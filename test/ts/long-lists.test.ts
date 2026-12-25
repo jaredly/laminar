@@ -15,8 +15,13 @@ import { createRuntime, resultProtocol } from '@/src/backends/ts/runtime.ts';
 setDefaultTimeout(900_000);
 
 const count = 100_000;
-/** Debug builds, and constants, which are emitted as one statement per cell, use this size. */
+/** Debug builds use this size. */
 const debugCount = 2_000;
+/**
+ * Constants are emitted as one statement per cell. Bun 1.4.2 overflows its own stack when it compiles
+ * a function of 2,000 such statements, whatever they do.
+ */
+const constantCount = 1_000;
 /** `build(n, [])` is `[1, ..., n]`. */
 const counted = (n: number) => Array.from({ length: n }, (_, k) => k + 1);
 const sum = (n: number) => (n * (n + 1)) / 2;
@@ -140,7 +145,7 @@ let old = ys := dup(build(3, []))
     });
 
     it('freezes a constant list in ordinary and debug builds', () => {
-        const n = debugCount;
+        const n = constantCount;
         expectRuns(
             'll_constant',
             `${build}
