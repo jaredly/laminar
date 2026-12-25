@@ -319,6 +319,28 @@ fn bumpUntil(mut ~xs, limit) {
     (stopped, before, xs)
 }`,
     },
+    ...bothWrites(
+        'channel: a value sent is written by the receiver while the sender keeps a copy',
+        `${setB}{
+    let mut src = {a: {b: 1}, c: 2}
+    let kept = dup(~src)
+    let ch = chanNew()
+    spawn(fn () { chanSend(ch, src) })
+    let mut src = chanRecv(ch)
+    {W}
+    (kept, src)
+}`,
+    ),
+    ...bothWrites(
+        'injected dependency: a dup of a dependency is written while the dependency is kept',
+        `${setB}{
+    let frozen = {a: {b: 1}, c: 2}
+    inject cfg = frozen
+    let mut src = dup(#cfg)
+    {W}
+    (#cfg, src)
+}`,
+    ),
 ];
 
 // One test per program, so a failure names the program and a crash in one does not hide the others.

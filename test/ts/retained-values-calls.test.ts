@@ -632,7 +632,7 @@ for (const optimize of [true, false])
             expect(ctx.host.seen.bumpBefore).not.toBe(input);
         });
 
-        it('restores the lender of a shared view without disturbing aliases', () => {
+        it('updates the lent value in place, so a host alias sees the update', () => {
             reset(ctx);
             const input = point(ctx, 5, 6);
             const alias = input;
@@ -640,10 +640,95 @@ for (const optimize of [true, false])
             ctx.program.nudge!(place);
             const owner = ctx.program.values.finish(place);
             expect(xy(owner)).toEqual([15, 6]);
-            // Updating a record rebuilds the path; the value the host lent is not mutated.
-            expect(xy(alias)).toEqual([5, 6]);
+            // Decision 7: a `mut` lend hands over the object itself, and the program writes it in place.
+            expect(owner).toBe(input);
+            expect(xy(alias)).toEqual([15, 6]);
         });
     });
+
+// Decision 7 of docs/plans/ts-pointer-lenses-plan.md: a host may lend only what it owns. Debug builds
+// freeze the shared values the program hands to a host, so a host that lends one, or writes to one,
+// fails at once. Ordinary builds freeze nothing.
+for (const optimize of [true, false]) {
+    describe(`shared values handed to a host are frozen in debug builds (optimize: ${optimize})`, () => {
+        let debug!: Ctx;
+        let ordinary!: Ctx;
+        it('loads a debug build and an ordinary build', async () => {
+            debug = await load({ optimize, debug: true });
+            ordinary = await load({ optimize });
+            expect(fileText(debug.emitted, 'laminar_generated/program.ts')).toContain(
+                '__lm_ref_freeze(',
+            );
+            expect(fileText(ordinary.emitted, 'laminar_generated/program.ts')).toContain(
+                '__lm_ref_freeze(',
+            );
+        });
+
+        it('freezes a shared result, so a host that lends it fails at once on write', () => {
+            reset(debug);
+            const out = debug.program.roundPt!(point(debug, 1, 2));
+            expect(Object.isFrozen(out)).toBe(true);
+            expect(Object.isFrozen(out.items[0])).toBe(true);
+            const place = debug.program.values.borrow(out);
+            const error = thrown(() => debug.program.nudge!(place));
+            expect(error).toBeInstanceOf(TypeError);
+            // The write never happened.
+            expect(xy(out)).toEqual([1, 2]);
+        });
+
+        it('freezes a shared argument the program hands to a hosted operation', () => {
+            reset(debug);
+            const input = point(debug, 3, 4);
+            debug.program.roundPt!(input);
+            // Without optimization the program hands the host its own copy, so only the copy is frozen.
+            if (optimize) expect(debug.host.seen.echoPt).toBe(input);
+            expect(Object.isFrozen(debug.host.seen.echoPt)).toBe(true);
+            expect(Object.isFrozen(debug.host.seen.echoPt.items[0])).toBe(true);
+        });
+
+        it('lends a value the host owns, and leaves a mut result unfrozen, in a debug build', () => {
+            reset(debug);
+            // `ownedBag` returns its `mut` argument: an owned result, which the host may keep and lend.
+            const moved = debug.program.ownedBag!(bag(debug, 'orig', [1]));
+            expect(Object.isFrozen(moved)).toBe(false);
+            expect(moved.items[0].name).toBe('moved');
+            // A value the host built and owns can be lent and updated.
+            const own = point(debug, 1, 2);
+            expect(Object.isFrozen(own)).toBe(false);
+            const place = debug.program.values.borrow(own);
+            debug.program.nudge!(place);
+            expect(debug.program.values.finish(place)).toBe(own);
+            expect(xy(own)).toEqual([11, 2]);
+        });
+
+        it('freezes the vector inside a shared result: its items and its array', () => {
+            reset(debug);
+            const out = debug.program.roundBag!(bag(debug, 'orig', [1, 2]));
+            const nums = out.items[0].nums;
+            expect(Object.isFrozen(nums)).toBe(true);
+            expect(Object.isFrozen(nums.items)).toBe(true);
+            expect(thrown(() => nums.items.push(3))).toBeInstanceOf(TypeError);
+            expect(nums.items).toEqual([1, 2]);
+        });
+
+        it('adopts a host array as a vector without a copy, the transfer the host gives up', () => {
+            // Audit item 16 of the plan: `values.vector` keeps the documented transfer. The host must not use
+            // the array afterwards, so the vector and the array are the same storage.
+            const items = [1, 2, 3];
+            const vector = ordinary.program.values.vector(items);
+            expect(vector.items).toBe(items);
+        });
+
+        it('freezes nothing in an ordinary build', () => {
+            reset(ordinary);
+            const input = point(ordinary, 5, 6);
+            const out = ordinary.program.roundPt!(input);
+            expect(Object.isFrozen(out)).toBe(false);
+            expect(Object.isFrozen(input)).toBe(false);
+            expect(Object.isFrozen(ordinary.host.seen.echoPt)).toBe(false);
+        });
+    });
+}
 
 // ---------------------------------------------------------------------------------------------
 // 2b. Audit of the copies a program makes of its own

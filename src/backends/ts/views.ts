@@ -3,7 +3,9 @@ import type { FocusFact, ViewOwnership } from '@/src/optimized-ir/focus.ts';
 
 /** Target storage choices are deliberately separate from semantic shape permission.
  * Public tuples and tagged payloads are readonly and can be shared by snapshots.
- * Owning a language place does not prove private ownership of its JS object. */
+ * Owning a language place proves private ownership of its JS object: writes assign in place, so the
+ * backend never puts one object in two owned places (shared values are immutable, `dup` copies, and a
+ * shared value a host sees is frozen in debug builds). A host that lends what it keeps is the exception. */
 export function focusBacking(fact: FocusFact | undefined, debug: boolean) {
     if (debug || !fact?.identityShaped) return 'runtime' as const;
     return 'functional' as const;

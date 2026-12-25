@@ -48,11 +48,17 @@ export function hostedReference(m: TsModule, i: Instance, hostSymbol: string): s
     const wireErrors = (wire?.signature.errors.cases ?? []).filter((entry) =>
         entry.payload.some(needsAdapter),
     );
-    const args = t.args.map((argument, k) =>
-        wireArguments[k]
-            ? toPublic(wireArguments[k]!, `a${k}`)
-            : hostArgument(m, `a${k}`, argument),
-    );
+    // Debug builds freeze a shared argument before the host gets it (decision 7). A lent place is not
+    // frozen: it may be storage the program still owns and writes after the call.
+    const frozenArguments = options.reference?.freeze?.hostParameters.get(i.definition);
+    const args = t.args.map((argument, k) => {
+        if (wireArguments[k]) return toPublic(wireArguments[k]!, `a${k}`);
+        const shape = frozenArguments?.[k];
+        const value = hostArgument(m, `a${k}`, argument);
+        return shape !== undefined && value === `a${k}`
+            ? `__lm_ref_freeze(${shape}, a${k})`
+            : value;
+    });
     const result = wireResult
         ? fromPublic(wireResult, 'r', `${label} + " result"`)
         : hostResult(m, 'r', t.result);

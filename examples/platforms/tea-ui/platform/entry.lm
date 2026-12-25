@@ -9,19 +9,22 @@
 // back (bad bytes are untrusted file contents, so they come back as status data). `platformView`
 // renders a model the host already holds, without `update`: a browser host calls it after a code swap
 // (docs/done/browser-dev-server.md) to repaint with the new `view`.
+// The host keeps the model it held, and the messages of its view, when an entry fails. Entries that
+// take a value the host keeps therefore work on a `dup` of it (decision 7 of
+// docs/plans/ts-pointer-lenses-plan.md): a write in place then never reaches the host's own value.
 fn platformStart(): Driver.Step(Model, Msg) { Driver.start(init, view) }
 
 fn platformStep(model: Model, msg: Msg): Driver.Step(Model, Msg) {
-    Driver.step(update, view, model, msg)
+    Driver.step(update, view, dup(model), dup(msg))
 }
 
-fn platformSave(model: Model): Driver.Saved { Driver.save(Model.schema(), model) }
+fn platformSave(model: Model): Driver.Saved { Driver.save(Model.schema(), dup(model)) }
 
 fn platformLoad(mut bytes): Driver.Step(Model, Msg) {
     Driver.load(Model.schema(), init, view, ~bytes)
 }
 
-fn platformView(model: Model): Driver.Step(Model, Msg) { Driver.show(view, model) }
+fn platformView(model: Model): Driver.Step(Model, Msg) { Driver.show(view, dup(model)) }
 
 // Foreign startup explicitly roots the wrappers; final-expression execution is unused.
 ()

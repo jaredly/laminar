@@ -26,15 +26,16 @@ export class Vector<T> {
         return this.holes.size === 0;
     }
     append(value: T): void {
-        if (!full(value)) this.holes.add(this.items.length);
+        // The array is written first: a frozen vector (debug, shared to a host) then fails with nothing changed.
         this.items.push(value);
+        if (!full(value)) this.holes.add(this.items.length - 1);
     }
     put(index: number, value: T | Empty): T | Empty {
         const old = this.items[index]!;
+        this.items[index] = value;
         // Remember completeness at insertion: a nested vector can mutate in place.
         if (full(value)) this.holes.delete(index);
         else this.holes.add(index);
-        this.items[index] = value;
         return old;
     }
 }
@@ -166,13 +167,17 @@ const getPath = (value: unknown, path: Path): unknown => {
     }
     return value;
 };
+/**
+ * Assigns `replacement` at `path` inside `value`, in place, and returns the same root. An empty path returns
+ * `replacement` itself. The caller owns the root (checker rule: a lent `mut` value has one owner), so no
+ * object along the path is copied.
+ */
 const setPath = (value: unknown, path: Path, replacement: unknown): unknown => {
     if (path.length === 0) return replacement;
     const [head, ...tail] = path;
     const child = getPath(value, [head]);
-    const result = Array.isArray(value) ? [...value] : { ...(value as object) };
-    (result as Record<string | number, unknown>)[head] = setPath(child, tail, replacement);
-    return result;
+    (value as Record<string | number, unknown>)[head] = setPath(child, tail, replacement);
+    return value;
 };
 
 export type TsHost = {

@@ -12,6 +12,8 @@ import { generateHostAdapter, needsHostAdapter } from './boundary-host-adapter.t
 import { runtimeSource, runtimeSupportFiles } from './build.ts';
 import { lowerTs } from './lower.ts';
 import { referenceExportTypes, referenceValuesSource } from './reference.ts';
+import { referenceNames, referenceShape } from '@/src/backend/boundary-reference.ts';
+import type { ReferenceBoundaryPlan, ReferenceValuePlan } from '@/src/backend/boundary-plan.ts';
 
 type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'debug'> & {
     /** ABI 3: `TsOptions.reference.sharedRuntime`, where `runtime` imports what it does not hold. */
@@ -93,6 +95,31 @@ export function tsHostAdapterFiles(
 }
 
 /**
+ * Debug builds: the declared shape of every export result and hosted parameter, as JSON literals the
+ * program passes to its freezer (`__lm_ref_freeze`). Shapes name declarations through the shape table.
+ */
+function referenceFreezeShapes(plan: ReferenceBoundaryPlan): {
+    results: Map<string, string>;
+    hostParameters: Map<string, (string | undefined)[]>;
+} {
+    const names = referenceNames(plan.declarations);
+    // Only `shared` values are frozen: an owned or lent value is one the host may write.
+    const shape = (value: ReferenceValuePlan) =>
+        value.mode === 'shared' ? JSON.stringify(referenceShape(value.plan, names)) : undefined;
+    return {
+        results: new Map(
+            plan.exports.flatMap((entry) => {
+                const text = shape(entry.signature.result);
+                return text === undefined ? [] : [[entry.symbol, text] as const];
+            }),
+        ),
+        hostParameters: new Map(
+            plan.hosts.map((entry) => [entry.definition, entry.signature.parameters.map(shape)]),
+        ),
+    };
+}
+
+/**
  * Emit TypeScript using caller-supplied runtime source. For a copy ABI with hosted operations,
  * validate the boundary with the adapter's assembly declaration (host file bytes are not needed)
  * so the generated program imports the declared operations module.
@@ -151,6 +178,7 @@ export function emitTsBoundarySource(
                           ]),
                       ),
                       values: referenceSource!.values,
+                      ...(options.debug ? { freeze: referenceFreezeShapes(reference!) } : {}),
                       ...(options.sharedRuntime ? { sharedRuntime: true } : {}),
                   },
               }
