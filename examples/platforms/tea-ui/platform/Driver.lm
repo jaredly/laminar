@@ -63,6 +63,11 @@ impl Driver {
         }
     }
 
+    // The view of a model the host already holds, with no `update`: a repaint after a code swap.
+    fn show(view: (model) ={![]}> Node(msg), model: model): Step(model, msg) {
+        {status: 0, model: model, view: view(model), message: ""}
+    }
+
     // Restore snapshot bytes and render the model. A snapshot saved by an older `Model` that still
     // decodes comes back in the current shape. Bad bytes give status 1 with `init()` as a
     // placeholder model, because a `Step` always carries one.

@@ -30,8 +30,9 @@ import {
     type EmittedBoundary,
     type ToolchainResolver,
     type ValidatedAssemblySection,
+    type ValidatedBoundary,
 } from './boundary/index.ts';
-import { collectFile, collectTree } from './boundary/assemble/index.ts';
+import { collectFile, collectTree, type InputMaterializer } from './boundary/assemble/index.ts';
 import {
     defaultAssemblyDrivers,
     defaultBoundaryTargets,
@@ -119,6 +120,15 @@ function failure(code: string, message: string, source?: SourceUnit): CompileErr
     ]);
 }
 
+/** Told of a path just before it is read, so that a caller can rebuild when it changes. */
+export interface ReadObserver {
+    file(path: string): void;
+    /** Every file under `directory` is read, except those that `ignores` accepts. */
+    tree(directory: string): void;
+    /** Whether an entry of a tree, by name, is not the author's (an editor's swap file). */
+    ignores(name: string): boolean;
+}
+
 export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     Required<Pick<CheckOptions, 'typeErrors'>> &
     Pick<CheckOptions, 'ints' | 'onTypeErrors'> & {
@@ -149,6 +159,11 @@ export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
          * bundled and locked immutable packages must pass `false`.
          */
         writeGeneratedSources?: boolean;
+        /**
+         * Observes what is read of the platform package. The caller already has the application,
+         * and imports go through `moduleHost`.
+         */
+        reads?: ReadObserver;
     };
 
 const readText = (path: string, what: string, source?: SourceUnit): string => {
@@ -399,9 +414,10 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             prepared.linkStart,
         );
     }
+    const { reads } = request;
     const { packageRoot, contract, config, configured, linkSource } = readLocalPlatformApplication(
         application,
-        undefined,
+        reads && observedFiles(reads),
         request.session?.parse,
     );
     const profile = profileForTarget(targetName);
@@ -414,7 +430,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         contract,
         config,
         host: request.moduleHost ?? createFilesystemModuleHost(),
-        loadPackage: packageLoader(),
+        loadPackage: packageLoader(reads && observedFiles(reads)),
         profile,
         adapterId: adapter.id,
         target,
@@ -432,18 +448,18 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     // host files are never used, so they do not count.
     const dependencies = prepared.packages.all
         .filter((one) => one !== prepared.packages.selected)
-        .map((one) => packageContents(one.root, one.contract!, one.config!, one.modules));
+        .map((one) => packageContents(one.root, one.contract!, one.config!, one.modules, reads));
     return attachAssembly(
         prepared,
         root,
         packageRoot,
         {
-            ...packageContents(packageRoot, contract, config, configured.modules ?? []),
+            ...packageContents(packageRoot, contract, config, configured.modules ?? [], reads),
             link,
             ...(dependencies.length ? { dependencies } : {}),
         },
         request.writeGeneratedSources === false ? undefined : packageRoot,
-        undefined,
+        reads && observedMaterializer(packageRoot, reads),
         linkStart,
     );
 }
@@ -454,15 +470,17 @@ const packageContents = (
     contract: SourceUnit,
     config: SourceUnit,
     modules: readonly string[],
+    reads?: ReadObserver,
 ) => ({
     contract: contract.text,
     // Canonical parsed config, not raw text: reformatting platform.json must not
     // invalidate the cache, but any recipe change must.
     config: JSON.parse(config.text) as unknown,
-    modules: modules.map((name) => [
-        name,
-        readText(join(root, `${name}.lm`), `module ${name}`, config),
-    ]),
+    modules: modules.map((name) => {
+        const path = join(root, `${name}.lm`);
+        reads?.file(path);
+        return [name, readText(path, `module ${name}`, config)];
+    }),
 });
 
 /** Filesystem-facing inputs shared by the CLI and editor platform check. */
@@ -476,6 +494,23 @@ const platformFiles: PlatformFiles = {
     realpath: realpathSync,
     read: (path) => readFileSync(path, 'utf8'),
 };
+
+const observedFiles = (reads: ReadObserver): PlatformFiles => ({
+    exists: (path) => (reads.file(path), platformFiles.exists(path)),
+    // A package's directory, which may be missing.
+    realpath: (path) => (reads.file(path), platformFiles.realpath(path)),
+    read: (path) => (reads.file(path), platformFiles.read(path)),
+});
+
+/** `deriveAssemblyFiles` asks for a tree, or for the kind of a file that it then reads. */
+function observedMaterializer(root: string, reads: ReadObserver): InputMaterializer {
+    const disk = diskInputMaterializer(root, (name) => reads.ignores(name));
+    return {
+        ...disk,
+        kind: (path) => (reads.file(resolve(root, path)), disk.kind(path)),
+        tree: (directory) => (reads.tree(resolve(root, directory)), disk.tree(directory)),
+    };
+}
 
 /** Reads the packages a contract's `uses` names, under their real paths. */
 export function packageLoader(host: PlatformFiles = platformFiles): LoadPackage {
@@ -634,10 +669,10 @@ function attachAssembly(
     };
 }
 
-export function emitProject(
-    project: PreparedPlatformProject,
-    options: { optimize?: boolean; hot?: HotVersion } = {},
-): EmittedBoundary {
+/** The project's boundary, or a `CompileError` saying why it has none. */
+export function validateProject(
+    project: Pick<PreparedPlatformProject, 'validate'>,
+): ValidatedBoundary {
     const validated = project.validate();
     if (!validated.ok)
         throw new CompileError(
@@ -645,8 +680,16 @@ export function emitProject(
             'boundary',
             validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
-    return emitBoundary(validated.value, defaultBoundaryTargets, {
+    return validated.value;
+}
+
+export function emitProject(
+    project: PreparedPlatformProject,
+    options: { optimize?: boolean; debug?: boolean; hot?: HotVersion } = {},
+): EmittedBoundary {
+    return emitBoundary(validateProject(project), defaultBoundaryTargets, {
         optimization: { optimize: options.optimize ?? false },
+        ...(options.debug ? { debug: true } : {}),
         optimizationMemo: project.moduleOptions.optimization,
         additionalFingerprints: project.fingerprints,
         product: project.product,
@@ -693,6 +736,8 @@ const describe = (result: Extract<AssemblyResult, { ok: false }>): string =>
 export type PlatformArtifactOptions = {
     destination: string;
     optimize?: boolean;
+    /** Emit the TypeScript backend's debug checks into the generated program. */
+    debug?: boolean;
     /** One version of a program whose running host loads new ones. */
     hot?: HotVersion;
     cache?: CachePolicy;

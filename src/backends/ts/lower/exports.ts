@@ -193,7 +193,7 @@ function checkExport(
         publicName === 'setHost' ||
         publicName === 'program' ||
         (options.reference !== undefined &&
-            (publicName === 'values' || publicName === 'createProgram')) ||
+            (publicName === 'values' || publicName === 'createProgram' || publicName === 'hot')) ||
         (m.library && (options.runtimeExports?.has(publicName) ?? false))
     )
         reject(`the public name ${publicName} is already taken`);

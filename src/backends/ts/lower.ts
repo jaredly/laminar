@@ -24,15 +24,15 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         optimized,
         emitted,
         () => {
-            const { code, castCount } = emitOptimizedTs(optimized, emitted);
-            return { code, castCount };
+            const { code, castCount, suspending } = emitOptimizedTs(optimized, emitted);
+            return { code, castCount, suspending };
         },
         optimizationMemo,
     );
     return { ...text, optimized };
 }
 
-const tsKind: EmitKind<{ code: string; castCount: number }> = {
+const tsKind: EmitKind<Omit<TsLowered, 'optimized'>> = {
     domain: 'ts',
     size: (text) => text.code.length,
 };
@@ -44,5 +44,5 @@ function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLow
     const definitions = lowerDefinitions(m);
     const entry = lowerEntry(m);
     const code = assembleModule(m, { ...exported, definitions, entry });
-    return { code, castCount: m.casts.count, optimized };
+    return { code, castCount: m.casts.count, suspending: m.suspending, optimized };
 }

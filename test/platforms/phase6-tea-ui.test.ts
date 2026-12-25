@@ -28,7 +28,7 @@
 //
 // Everything runs on Node and the pinned TypeScript compiler; there is no native toolchain. Nothing
 // here executes in a browser: the DOM mounting is compiled and driven against a minimal stand-in
-// document.
+// document (the Chromium tests in test/dev/browser.test.ts run it in a real page).
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import {
     appendFileSync,
@@ -143,6 +143,7 @@ type App = {
     send(msg: unknown): Frame;
     sendHost(msg: unknown): Frame;
     click(index: number): Frame;
+    refresh(): void;
     model(): any;
     snapshot(): Uint8Array | undefined;
     view(): any;
@@ -299,6 +300,7 @@ describe('the tea-ui platform: layout and contract', () => {
             'platformStep',
             'platformSave',
             'platformLoad',
+            'platformView',
         ]);
         for (const adapter of manifest.adapters) {
             expect(adapter.abiVersion).toBe(3);
@@ -308,6 +310,7 @@ describe('the tea-ui platform: layout and contract', () => {
                 platformStep: 'platformStep',
                 platformSave: 'platformSave',
                 platformLoad: 'platformLoad',
+                platformView: 'platformView',
             });
         }
         // No `hosted` declaration anywhere: the whole platform is Laminar code plus two host loops.
@@ -621,7 +624,7 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
         expect(seen).toBe(5);
     });
 
-    it('type-checks the DOM mounting, which no test executes', () => {
+    it('type-checks the DOM mounting, which a stand-in document and the Chromium tests run', () => {
         const built = build(app('counter'), 'ts-browser');
         // dom.ts is part of the compiled product (the build ran tsc over it with the DOM library).
         expect(existsSync(join(built.destination, 'dist/host/ts-browser/dom.js'))).toBe(true);
@@ -737,6 +740,24 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
         stop();
         buttons(root)[1]!.listeners.click![0]!({});
         expect(sent).toHaveLength(1);
+    });
+
+    it('refresh renders the held model again with platformView: no message, the same model', async () => {
+        const built = build(app('counter'), 'ts-browser', OPTIMIZED);
+        const browser = (await browserModule(built)) as Browser;
+        const instance = browser.createApp({ trace: false });
+        // Before the first entry there is no model and nothing to render.
+        instance.refresh();
+        expect(instance.view()).toBeUndefined();
+        instance.start();
+        const model = instance.model();
+        const sent: unknown[] = [];
+        const send = instance.send.bind(instance);
+        instance.send = (msg: unknown) => (sent.push(msg), send(msg));
+        instance.refresh();
+        expect(instance.model()).toBe(model);
+        expect(sent).toEqual([]);
+        expect(instance.actions().map((action) => action.label)).toEqual(['-', '+', 'x2', 'reset']);
     });
 });
 

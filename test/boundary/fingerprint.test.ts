@@ -147,10 +147,11 @@ describe('ABI fingerprint', () => {
 
         // Only the current generator version is accepted: it is part of the fingerprint, so
         // advancing it (version 2 publishes unions on every profile, version 3 lists, version 4
-        // nominal sums and recursive types, version 5 the TypeScript reference interface) changes
-        // every ABI fingerprint and cache key rather than being selectable per boundary.
-        expect(DEFAULT_GENERATOR_VERSION).toBe(5);
-        for (const generatorVersion of [1, 2, 3, 4]) {
+        // nominal sums and recursive types, version 5 the TypeScript reference interface, version 6
+        // its `hot` export) changes every ABI fingerprint and cache key rather than being
+        // selectable per boundary.
+        expect(DEFAULT_GENERATOR_VERSION).toBe(6);
+        for (const generatorVersion of [1, 2, 3, 4, 5]) {
             const generator = validateBoundary(fixture.program, {
                 ...fixture.spec,
                 generatorVersion,

@@ -43,11 +43,11 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Not started
 
+- [ ] [Lenses as pointers on TypeScript](plans/ts-pointer-lenses-plan.md) — Phases 1–7: a lens is an object and a slot, and writes go straight to the slot instead of rebuilding values. In-place list updates are about 30 times slower than they need to be. Also fixes `dup` overflowing the stack on long lists.
+
 - [ ] [Compound platforms](spikes/compound-platforms.md) (2/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), and [step 2](done/platform-composition-plan.md), re-exporting modules from other platforms, have landed. [Step 3](plans/platform-parts-plan.md), reusing a dependency's host files on TypeScript, is planned in phases 1–5. Steps 4–5 need plans.
 
-- [ ] [Functions across the TypeScript boundary](plans/ts-boundary-functions-plan.md) — Phases 1–4: let ordinary functions cross ABI 3 as plain typed JavaScript functions, trusting the host as for other values. Replaces the plan below for the TypeScript profiles.
-
-- [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary.
+- [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Now applies to C and Go only. Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary. The TypeScript profiles have direct function values under ABI 3, covered by the completed [functions across the TypeScript boundary](done/ts-boundary-functions-plan.md) plan.
 
 - [ ] [C green threads](plans/c-green-threads-plan.md) — Revised 2026-12-22 for platforms: a `c-native` adapter with a scheduler, implementing the task, channel and clock runtime services. Network calls need a boundary contract that lets a hosted operation park its task.
 

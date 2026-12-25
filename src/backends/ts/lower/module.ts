@@ -26,16 +26,11 @@ import { scalarLowering } from '../scalars.ts';
 import { tsTypes } from '../types.ts';
 import { analyzeVectorAccess } from '../vector-access.ts';
 import { identifier } from '../syntax.ts';
-import { isNative, nativeName, withoutNativePrefix } from '@/src/definition-names.ts';
+import { isNative, withoutNativePrefix } from '@/src/definition-names.ts';
+import { namesTaskNative, usesTasks } from '@/src/execution-behavior.ts';
 
 export const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
-};
-const taskNatives = new Set(nativeNamesInCategory('task'));
-/** Whether a definition is a native that the runtime runs as a task. */
-const isTaskNative = (definition: string): boolean => {
-    const name = nativeName(definition);
-    return name !== undefined && taskNatives.has(name);
 };
 const arithmetic = new Set(nativeNamesInCategory('arithmetic'));
 const needsNumeric = (n: string) =>
@@ -117,6 +112,14 @@ export type TsOptions = {
          * runtime.
          */
         readonly values: string;
+        /**
+         * One of several builds of a program that share values (`src/dev/facade.ts`). The factory
+         * takes the instance's runtime as a second argument instead of creating it, and the module
+         * exports `runtimeOptions`, what that runtime must be created with. `LifecycleError` is
+         * imported with the runtime, so that it is one class for every build, and there is no
+         * `hot`, which the facade exports.
+         */
+        readonly sharedRuntime?: boolean;
     };
     /**
      * Hot-reload emission (docs/plans/hot-reload.md): the caller supplies the runtime and the
@@ -140,7 +143,13 @@ export type TsOptions = {
     optimizationMemo?: OptimizationMemo;
 };
 
-export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
+export type TsLowered = {
+    code: string;
+    castCount: number;
+    /** Whether every function returns a run for a scheduler, as `TsOptions.suspending` says. */
+    suspending: boolean;
+    optimized: OptimizedProgram;
+};
 
 /** An export that the module publishes, with the definition it wraps. */
 export type ExportedUnit = { readonly spec: TsExport; readonly unit: IRUnit };
@@ -243,18 +252,6 @@ function indexFacts(facts: ProgramIndex) {
     };
 }
 
-/** Whether the program needs the scheduler: a task native or a detached call. */
-function detectsTasks(program: TsModule['program']): boolean {
-    return program.units.some((u) =>
-        [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))].some(
-            (i) =>
-                (i.op === 'call' && i.detached) ||
-                ((i.op === 'global' || i.op === 'native') &&
-                    isTaskNative(runtimeDefinition(program, i.instance.definition))),
-        ),
-    );
-}
-
 /** The export roots, each with its definition. Only a library module exports. */
 function exportedUnits(
     program: TsModule['program'],
@@ -322,9 +319,7 @@ function checkReachable(
     suspending: boolean,
 ): void {
     for (const i of reachable) {
-        const task =
-            (i.op === 'global' || i.op === 'native') &&
-            isTaskNative(runtimeDefinition(program, i.instance.definition));
+        const task = namesTaskNative(program, i);
         if ((i.op === 'call' && i.detached) || task) {
             if (!suspending)
                 throw new BackendDiagnostic(
@@ -394,11 +389,12 @@ function nameModule(
         u.signature.quantified.forEach((_, k) => moduleNames.taken.add(genericName(k)));
     for (const spec of exportSpecs) moduleNames.taken.add(identifier(spec.name));
     for (const runtime of options.runtimeExports ?? []) moduleNames.taken.add(runtime);
-    // The reference interface exports `values` from the program module, and imports the bindings
-    // module under a namespace; neither name may be taken by a program-internal declaration.
+    // The reference interface exports `createProgram` and `hot`, builds `values`, and imports the
+    // bindings module under a namespace; a program-internal declaration may take none of these.
     if (options.reference) {
         moduleNames.taken.add('values');
         moduleNames.taken.add('createProgram');
+        moduleNames.taken.add('hot');
         moduleNames.taken.add('hostOperations');
         moduleNames.taken.add(options.reference.qualifier);
     }
@@ -456,7 +452,7 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
     const name = (id: string) => typeNames.get(id) ?? moduleNames.get(id);
     const exportSpecs = options.exports ?? [];
     const library = exportSpecs.length > 0;
-    const suspending = options.suspending ?? detectsTasks(program);
+    const suspending = options.suspending ?? usesTasks(program);
     // Phase 3: a reader proven eligible by the TypeScript-specific analysis emits a direct
     // checked read instead of an element lens, tuple reconstruction and generic scalar copy.
     // Library/reference/host-module builds, exported definitions, debug, optimization-disabled

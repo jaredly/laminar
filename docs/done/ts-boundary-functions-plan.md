@@ -1,6 +1,6 @@
 # Functions across the TypeScript boundary
 
-Status: not started. Written 2026-12-24 against `d03808b0`.
+Status: complete (phases 1 to 4). Written 2026-12-24 against `d03808b0`.
 
 ## Goal
 
@@ -9,7 +9,7 @@ JavaScript functions, including inside records, unions and lists. The first user
 view holds its event handlers (see the [declarative UI note](../spikes/declarative-ui.md)):
 
 ```text
-type View(s) := [Text(String), Column(List(View(s))), Button(String, (mut ~s) ={![]}> ())]
+type View(s) = [Text(String), Column(List(View(s))), Button(String, (mut ~s) ={![]}> ())]
 ```
 
 ```ts
@@ -36,7 +36,7 @@ So the work is in admitting, describing and testing these types, not in a new ca
 
 ## Relation to the existing plan
 
-[Function values across the platform boundary](boundary-function-values-plan.md) proposes callback handles
+[Function values across the platform boundary](../plans/boundary-function-values-plan.md) proposes callback handles
 with a registry, generation-tagged tokens and call counting on every profile. This plan replaces it **for the
 TypeScript profiles**. C and Go still need an answer for how a host calls a closure and keeps its captures
 alive, so that plan stays open for them.
@@ -78,7 +78,7 @@ Phase 4 writes that down and phase 3 tests it.
 
 ## Phases
 
-### Phase 1: validate and describe function types (complex)
+### Phase 1: validate and describe function types (complex) — complete
 
 - Add a `fn` shape to `WireShape` in `src/boundary/types.ts`: its kind (reusable or `once`), its effects, and
   the type and ownership of each parameter and the result.
@@ -96,7 +96,26 @@ Phase 4 writes that down and phase 3 tests it.
 unchanged, and golden fingerprints are unchanged. Keep acceptance behind an internal policy flag until
 phase 2 can print the types.
 
-### Phase 2: generate the TypeScript declarations (simple)
+**As built**, for the later phases:
+
+- The flag is `BoundarySpec.allowFunctionValues` (off by default). Phase 2 removes it there and in
+  `TransferPolicy`, and replaces the `fn` case that throws in `ReferencePlans.plan`
+  (`src/backends/ts/boundary-plan.ts`).
+- `WireFunctionShape` holds `kind`, `effects`, `parameters` and `result`; each position is an
+  `{ownership, type}`, and a `mut ~T` parameter is `borrowed` with `T` as its type.
+- Codes: `boundary/function-linear`, `boundary/function-throws`, `boundary/function-effects` (an open row),
+  `boundary/hidden-effects` (decision 8's hosted operations), `boundary/unsupported-needs`,
+  `boundary/unresolved-parameter`, `boundary/lens` and `boundary/suspending`.
+- A function in a parameter must state its effects (`={![]}>` for none). `={}>` leaves them open, because
+  anything may be passed. A returned function may leave them to inference.
+- Decision 6 and the TypeScript backend share `usesTasks` (`src/execution-behavior.ts`), which looks at every
+  unit, reachable or not.
+- `typeKey` ignores a function's kind, effects and ownership, so nominals over function types are identified
+  by `boundaryTypeKey` (`src/boundary/function-types.ts`). Opaque types keep `typeKey`.
+- Only hosted operations are checked for hidden effects, as decision 8 says. A function the host supplies as a
+  value, whose own parameter is a function with effects it does not declare, is not.
+
+### Phase 2: generate the TypeScript declarations (simple) — complete
 
 - Add the function case to `src/backend/boundary-plan.ts` and `src/backend/boundary-reference.ts`. A `mut ~T`
   parameter prints as `LmBorrow<T>`; unit prints as `null`.
@@ -108,7 +127,26 @@ phase 2 can print the types.
 **Done when** a generated `View` type checks in a strict host, calling a handler with the wrong state type is
 a TypeScript error, and platforms without function types generate byte-identical bindings.
 
-### Phase 3: run it (simple)
+**As built**, for the later phases:
+
+- `ReferenceTypePlan` has a `fn` case holding `call: 'reusable' | 'once'` and `parameters` / `result` as
+  `ReferenceValuePlan` (`mode` is the wire ownership). `referenceType` prints `(a0: T, ...) => R`; a
+  `once` type is `LmOnce<F>`, a `borrowed` position is `LmBorrow<T>`, and unit is `null`. The function's own
+  positions always use runtime layouts, in the host spelling too, because the function is carried
+  unchanged: `referenceShape` maps it to `'id'` (like a resource or opaque value), so `toHost` / `fromHost`
+  pass it through.
+- `LmOnce<F>` and the decisions 3 to 5 bullets in the trusted-host comment are emitted only when the
+  boundary contains a function. A boundary without one generates byte-identical declarations (the
+  `abi3-*` emit-golden snapshots did not change). `LmOnce` is in `REFERENCE_RESERVED_NAMES` always.
+- The phase 1 flag is gone: ABI 3 admits functions by default. ABI 1/2, C, Go and Wasm still report
+  `boundary/function-field`; function values remain refused on a non-TypeScript profile even for ABI 3.
+- `test/boundary/function-bindings.test.ts` tests the spellings, the `id` shapes, the conditional comment
+  and `LmOnce`, the pinned digest of unchanged non-function bindings, and typechecks a strict host
+  against a generated recursive `View` (a `Button` handler called with the right and wrong state types).
+  Existing ABI 3 tests that expected `boundary/function-field` were updated to expect acceptance; ABI 1/2
+  assertions are unchanged.
+
+### Phase 3: run it (simple) — complete
 
 Extend the ABI 3 tests in `test/ts/retained-values-calls.test.ts` and
 `test/boundary/retained-values-conformance.test.ts`, on `ts-node` and `ts-browser`, in ordinary and optimized
@@ -125,7 +163,34 @@ builds:
 
 Update the existing tests that expect `boundary/function-field` for ABI 3, keeping them for ABI 1 and 2.
 
-### Phase 4: document it (simple)
+**As built**, for the later phases:
+
+- `test/ts/retained-values-calls.test.ts` section 7 adds a second fixture (`FUNCTION_MODULE`,
+  `FUNCTION_HOSTED`, `FUNCTION_EXPORTS`, `FUNCTION_HOST_MODULE`) loaded by `load({ module, hosted, exports,
+  hostModule, optimize, debug })`. It covers every scenario in ordinary and optimized builds, plus debug
+  builds at both optimization settings, and rejects a task program through `preparePlatformProject`'s
+  `validate()`. The `once` closure is made by capturing a nominal record holding a `Vector` (a non-copyable
+  mutable owned value), so inference gives it kind `once` without a checked error; a plain record of scalars is
+  copyable and inferred reusable.
+- `test/boundary/retained-values-conformance.test.ts` builds a small `local:functions` platform in a temp
+  workspace and runs the production assembler for `ts-node` and `ts-browser`, ordinary and optimized, with and
+  without debug. The platform contract has `requires {}`, the app's root definitions are the manifest's
+  `entries` directly (no link wrapper), and the host module exposes one `hostRepeatBack` hosted operation. The
+  host entries import the generated `program.js` and generated `bindings.js` values and types (`View`, `Model`,
+  `Handlers`, `LmList`, `LmBorrow`, `LmOnce`, `Carrier`) and report one JSON scenario result. A separate
+  temp platform declares a `Task.launch` runtime service and asserts `emitProject` fails with
+  `boundary/suspending`.
+- Debug boundary builds needed a small source addition: `EmitOptions.debug` (also `emitProject` and
+  `PlatformArtifactOptions`) threads into `lowerTs({ debug: true })` and is added to the lowering fingerprint
+  only when set, so existing golden fingerprints are unchanged. Flipping only the emitted runtime flag is not
+  a debug build: release lowering marks capture-free closures unshared, so reusable closures would trap on a
+  second call. With real debug lowering, reusable closures are shared and only a `once` closure traps, with
+  `LaminarTrap` code `affine-twice` (the first call returns 1; the second throws outside the entry guard).
+- The remaining `boundary/function-field` assertions in boundary tests (`lists`, `unions`, `fixture`,
+  `retained-values-baseline`, and the ABI 1/2 cases of `function-values`) are ABI 1 or unchanged ABI 1/2
+  checks; no ABI 3 expectation of `boundary/function-field` remained after phase 2.
+
+### Phase 4: document it (simple) — complete
 
 - Update the ABI 3 table and the "still rejected" lists in the
   [platform author guide](../platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3), with the
@@ -133,10 +198,16 @@ Update the existing tests that expect `boundary/function-field` for ABI 3, keepi
 - Say there that an opaque type may contain functions.
 - Narrow the older plan and its [roadmap](../roadmap.md) entry to C and Go.
 
+**As built:** the guide's ABI 3 section now has a "Functions" subsection covering decisions 1 to 9, the
+ownership table and availability list are updated, and opaque types containing functions are described. The
+older plan and its roadmap entry are scoped to C and Go, and this plan is archived in `docs/done/`.
+
 ## Test commands
 
 ```sh
 bun test ./test/boundary/retained-values.test.ts
+bun test ./test/boundary/function-values.test.ts
+bun test ./test/boundary/function-bindings.test.ts
 bun test ./test/boundary/fingerprint.test.ts
 bun test ./test/boundary/retained-values-conformance.test.ts
 bun test ./test/ts/retained-values-calls.test.ts

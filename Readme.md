@@ -10,7 +10,8 @@ For diagnostics, hover and navigation in Zed and Vim, see the [language server g
 
 See [hot reload and the live REPL](docs/hot-reload.md) for swapping definitions in a running
 program and evaluating REPL cells against it, in the playground and with `run --hot-reload` /
-`--repl`.
+`--repl`. `laminar dev` serves an application to a browser page on `127.0.0.1` and swaps or reloads
+the page on each edit; see [browser pages](docs/hot-reload.md#browser-pages-laminar-dev).
 
 **Breaking change: headerless CLI apps and playground programs now use `laminar:default`.**
 End `main` with `()` and use `Console.print(String)` or `Console.write(String)` instead of

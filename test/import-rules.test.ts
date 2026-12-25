@@ -35,6 +35,8 @@ const ORDER: string[][] = [
     ['backends'],
     // Checks and assembles platform packages, which choose boundary targets.
     ['platform'],
+    // Builds of a browser program for `laminar dev`.
+    ['dev'],
     ['hot'],
     ['cli', 'web', 'examples'],
     // The steps of checking one module. Only the loose `module-check.ts` may import them, since

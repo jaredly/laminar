@@ -66,6 +66,25 @@ export function run(stdout: (text: string) => void): number {
     return Number(entry());
 }
 `,
+    // The page appends output with textContent, never innerHTML.
+    'host/ts-browser/index.html': `<!doctype html>
+<meta charset="utf-8">
+<title>Laminar</title>
+<pre id="output"></pre>
+<script type="module">
+import { run } from './index.js';
+
+const output = document.getElementById('output');
+const append = (text) => {
+    output.textContent += text;
+};
+try {
+    await run(append);
+} catch (error) {
+    append('\\nError: ' + String(error) + '\\n');
+}
+</script>
+`,
 };
 
 export const defaultPlatformHostFiles: readonly AssemblyFile[] = Object.entries(files).map(

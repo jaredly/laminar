@@ -10,6 +10,7 @@
 //   platformStep(model, msg)     -> Step           `update`, then the new view
 //   platformSave(model)          -> Saved          the model as snapshot bytes (persistence)
 //   platformLoad(bytes)          -> Step           a model from snapshot bytes, and its view
+//   platformView(model)          -> Step           the view of a model the host holds (no `update`)
 //
 // A `Step` is `{status, model, view, message}`. `model` is the application's `Model` exactly as the
 // program holds it (the host keeps it and hands it back; it never looks inside), `view` is the `Node`
@@ -442,6 +443,16 @@ export class Loop {
         return action === undefined
             ? failure('click', -3, `no action ${index}`)
             : this.send(action.message, 'click');
+    }
+
+    /**
+     * Renders the current model again with `platformView`, for a new `view` (a code swap). It is neither a
+     * message nor a command: the model, the snapshot and the trace are kept. Nothing happens before the
+     * first entry. An exception from the program propagates to the caller.
+     */
+    refresh(): void {
+        if (!this.#held) return;
+        this.#view = this.#program.platformView(this.#model!).view;
     }
 
     /** The current model and view again, without calling the program. */

@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 import {
+    compileLeanSource,
     compileLinearProgram,
     compileWasmProgram,
     compileWasmSource,
 } from '../src/compiler-core.ts';
 import { defaultPlatformSelection, usesDefaultPlatform } from '../src/default-platform.ts';
 import { blankExpressions, splitDocumentCells } from '../src/document-cells.ts';
+import { describeError } from '../src/describe-error.ts';
 import { parseSource } from '../src/parse.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { basename, dirname, relative, resolve } from 'node:path';
@@ -15,6 +17,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  * Laminar compiler command.
  *
  *   laminar lsp [--stdio]
+ *   laminar dev   <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]
  *   laminar check <file> [--published]
  *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
@@ -27,6 +30,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *   printf 'xyz' | laminar run <file> --target ts   (piped stdin reaches the application)
  *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
+ *   laminar emit  <file> --target lean --definition <name> [-o <path>]
  *
  * `emit` writes C (native) or Go source without invoking a compiler. With
  * `--export`, it writes a C library exporting those definitions, and its header;
@@ -77,7 +81,6 @@ import {
 } from '../src/compiler.ts';
 import type { TypeErrorMode } from '../src/frontend.ts';
 import { detectTarget, targetNames, type TargetName } from '../src/backend/host.ts';
-import { BackendDiagnostic } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { readLine } from '../src/hot/node-terminal.ts';
 import { nodeHost } from '../src/node-host.ts';
@@ -103,7 +106,7 @@ import {
     emitArtifact,
     isPlatformApplication,
     localPlatformSelection,
-    prepareProject,
+    validateProject,
     runProject,
     type PlatformProjectRequest,
 } from '../src/platform-project.ts';
@@ -111,12 +114,15 @@ import { compileBoundary } from '../src/boundary-targets.ts';
 
 const usage = `usage: laminar check <file> [--published]
        laminar emit <file> [--target native|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
+       laminar emit <file> --target lean --definition <name> [-o <path>]
        laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar run <file> --hot-reload [--target reference|native|go] [--optimize]
        laminar run <file> --repl [--target reference]
        laminar lsp [--stdio]          start the editor language server
+       laminar dev <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]
+                                      serve a ts-browser application on 127.0.0.1; each edit swaps or reloads the page
        laminar cache stats [--json]   what the on-disk stores hold
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
        --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)
@@ -180,6 +186,7 @@ function parseArgs(argv: string[]) {
         output: undefined as string | undefined,
         header: undefined as string | undefined,
         exports: [] as string[],
+        definition: undefined as string | undefined,
         concrete: false,
         optimize: false,
         sanitize: false,
@@ -222,7 +229,11 @@ function parseArgs(argv: string[]) {
             flags.sourceRoot = resolve(root);
         } else if (arg === '--dependencies') flags.dependencies = true;
         else if (arg === '--target') flags.target = rest[++i] ?? '';
-        else if (arg === '-o') flags.output = rest[++i];
+        else if (arg === '--definition') {
+            flags.definition = rest[++i];
+            if (!flags.definition || flags.definition.startsWith('-'))
+                throw new CompileError('usage', 'usage', '--definition needs a name');
+        } else if (arg === '-o') flags.output = rest[++i];
         else if (arg === '--filter') {
             flags.filter = rest[++i];
             if (flags.filter === undefined)
@@ -280,6 +291,8 @@ function parseArgs(argv: string[]) {
                     '--specialize-lenses requires definition names or *',
                 );
             flags.specializeLenses.push(...names.split(',').map((n) => n.trim()));
+        } else if (arg === '--port' || arg === '--page') {
+            throw new CompileError('usage', 'usage', `${arg} needs dev\n${usage}`);
         } else throw new CompileError('usage', 'usage', `Unknown option ${arg}\n${usage}`);
     }
     if (!command || !file || !['check', 'emit', 'build', 'run', 'test'].includes(command))
@@ -340,7 +353,7 @@ function parseArgs(argv: string[]) {
                   ...(command === 'emit' || command === 'build'
                       ? ['ts-browser', 'wasm-direct-browser']
                       : []),
-                  ...(command === 'emit' ? ['linear', 'js'] : []),
+                  ...(command === 'emit' ? ['linear', 'js', 'lean'] : []),
               ];
     let target = hotTarget ?? flags.target ?? (command === 'test' ? 'reference' : 'native');
     if (target === 'c') target = 'native';
@@ -388,6 +401,25 @@ function parseArgs(argv: string[]) {
         );
     if (flags.ints && target !== 'ts')
         throw new CompileError('usage', 'usage', `--ints needs --target ts\n${usage}`);
+    if (target === 'lean' && !flags.definition)
+        throw new CompileError('usage', 'usage', '--target lean needs --definition <name>');
+    if (flags.definition && target !== 'lean')
+        throw new CompileError('usage', 'usage', '--definition needs emit --target lean');
+    if (
+        target === 'lean' &&
+        (flags.concrete ||
+            flags.exports.length ||
+            flags.specializeLenses.length ||
+            flags.optimize ||
+            flags.typeErrors === 'defer' ||
+            flags.platform ||
+            flags.adapter)
+    )
+        throw new CompileError(
+            'usage',
+            'usage',
+            '--target lean extracts a strictly checked definition and takes no ABI, optimization, platform or defer options',
+        );
     if (flags.sanitize && (target !== 'native' || !['run', 'test', 'build'].includes(command)))
         throw new CompileError('usage', 'usage', '--sanitize needs a native run, build or test');
     return { command, file, ...flags, target };
@@ -479,21 +511,8 @@ function report(error: CompileError, file: string, argv: string[]): string {
 }
 
 /** Any error that a command ends with, as it prints it. */
-function describeError(error: unknown, file: string, argv: string[]): string {
-    if (error instanceof CompileError)
-        return error.stage === 'usage' && !error.sources
-            ? error.message
-            : report(error, file, argv);
-    // A reached trap in process reads as it does from a compiled program.
-    if (error instanceof BackendDiagnostic && error.source) {
-        const { file: at, span } = error.source;
-        return `laminar trap [${error.code}]: ${error.message}\n${at}:${span.start}-${span.end}`;
-    }
-    if (error instanceof BackendDiagnostic)
-        return `${file}: error [${error.code}]: ${error.message}`;
-    if (error instanceof Error && error.name === 'DistributionError')
-        return `${file}: error [${(error as Error & { code: string }).code}]: ${error.message}`;
-    return `${file}: ${(error as Error).message}`;
+function describe(error: unknown, file: string, argv: string[]): string {
+    return describeError(error, file, (e) => report(e, file, argv));
 }
 
 /**
@@ -509,6 +528,90 @@ function mountableImports(source: string): boolean {
     );
 }
 
+const devUsage =
+    'usage: laminar dev <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]';
+
+/** The arguments of `laminar dev`: a single application, and the flags that apply to serving it. */
+function parseDevArgs(argv: string[]) {
+    const [file, ...rest] = argv;
+    if (!file || file.startsWith('-')) throw new CompileError('usage', 'usage', devUsage);
+    const args = {
+        file,
+        port: undefined as number | undefined,
+        adapter: undefined as string | undefined,
+        page: undefined as string | undefined,
+        noCache: false,
+    };
+    for (let i = 0; i < rest.length; i++) {
+        const arg = rest[i]!;
+        // The value of a flag is the next argument, which may not itself be a flag.
+        const value = (): string => {
+            const next = rest[i + 1];
+            i++;
+            if (next === undefined || next.startsWith('-'))
+                throw new CompileError('usage', 'usage', `${arg} needs a value\n${devUsage}`);
+            return next;
+        };
+        if (arg === '--port') {
+            const port = value();
+            if (!/^\d{1,5}$/.test(port) || Number(port) > 65535)
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    `--port needs a port number from 0 to 65535, got ${port}`,
+                );
+            args.port = Number(port);
+        } else if (arg === '--adapter') args.adapter = value();
+        else if (arg === '--page') args.page = value();
+        else if (arg === '--no-cache') args.noCache = true;
+        else if (arg.startsWith('-'))
+            throw new CompileError('usage', 'usage', `dev takes no ${arg}\n${devUsage}`);
+        else
+            throw new CompileError(
+                'usage',
+                'usage',
+                `dev takes one application; ${arg} is extra\n${devUsage}`,
+            );
+    }
+    return args;
+}
+
+/**
+ * Serves an application for the browser until interrupted. The page is the platform's, or the one
+ * given by `--page`; without either the build is refused before anything is served.
+ */
+async function runDev(argv: string[]): Promise<number> {
+    const args = parseDevArgs(argv);
+    const { DevSession } = await import('../src/dev/session.ts');
+    const { startDevServer } = await import('./dev/server.ts');
+    const { prepareApplication } = await import('./distribution/prepare.ts');
+    const session = new DevSession({
+        file: args.file,
+        adapterId: args.adapter,
+        page: args.page,
+        prepare: prepareApplication,
+        session: args.noCache ? undefined : sessionOf(itemCacheForCommand()),
+    });
+    const server = await startDevServer({
+        session,
+        port: args.port,
+        verify(build) {
+            if (!build.page)
+                throw new CompileError(
+                    'usage',
+                    'dev/page',
+                    `The adapter ${build.project.adapter.id} declares no page; pass --page <file.html> to serve one`,
+                );
+        },
+    });
+    await new Promise<void>((stop) => {
+        process.once('SIGINT', stop);
+        process.once('SIGTERM', stop);
+    });
+    await server.close();
+    return 0;
+}
+
 async function main(argv: string[]): Promise<number> {
     if (argv[0] === 'cache') return runCacheCommand(argv.slice(1));
     let file = '<source>';
@@ -519,10 +622,23 @@ async function main(argv: string[]): Promise<number> {
             const { runStdio } = await import('../src/lsp/node.ts');
             return runStdio();
         }
+        if (argv[0] === 'dev') return await runDev(argv.slice(1));
         const args = parseArgs(argv);
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
+        if (args.target === 'lean') {
+            const code = compileLeanSource(source, args.definition!, {
+                pure: args.pure,
+                source: { id: canonical, path: resolve(file) },
+                host: createFilesystemModuleHost(),
+                sourceRoot: args.sourceRoot,
+                session: args.noCache ? undefined : sessionOf(itemCacheForCommand()),
+            });
+            if (args.output) writeFileSync(args.output, code);
+            else process.stdout.write(code);
+            return 0;
+        }
         // The REPL, and hot reload by default, run the reference evaluator in this process, with
         // a terminal host; they never build a platform artifact.
         if (args.hotReload && args.target === 'reference') {
@@ -653,25 +769,9 @@ async function main(argv: string[]): Promise<number> {
                 onTypeErrors,
                 session,
             });
-            // A lockfile beside the application mounts the locked packages (cli/distribution):
-            // the installed tree is re-verified against the lock before anything is checked.
-            const locked = existsSync(join(dirname(canonical), 'laminar.lock.json'))
-                ? await import('./distribution/index.ts')
-                : undefined;
-            const resolution = locked?.loadResolution(dirname(canonical));
-            const prepare = (text: string, options: Partial<PlatformProjectRequest> = {}) => {
-                const plain = { ...plainRequest(text), ...options };
-                try {
-                    const prepared = prepareProject(
-                        resolution ? locked!.lockedRequest(resolution, plain) : plain,
-                    );
-                    return resolution ? locked!.withDistribution(prepared, resolution) : prepared;
-                } catch (error) {
-                    throw resolution && error instanceof CompileError
-                        ? locked!.explainDiagnostics(error, resolution)
-                        : error;
-                }
-            };
+            const { prepareApplication } = await import('./distribution/prepare.ts');
+            const prepare = (text: string, options: Partial<PlatformProjectRequest> = {}) =>
+                prepareApplication({ ...plainRequest(text), ...options });
             if (args.hotReload) {
                 const { runCompiledHot } = await import('../src/hot/compiled/runner.ts');
                 const { compiledHotTarget } = await import('../src/hot/compiled/targets.ts');
@@ -683,7 +783,7 @@ async function main(argv: string[]): Promise<number> {
                     args: args.programArgs,
                     prepare: (text, options) =>
                         prepare(text, { ...options, writeGeneratedSources: false }),
-                    describe: (error) => describeError(error, file, argv),
+                    describe: (error) => describe(error, file, argv),
                 });
             }
             // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
@@ -725,14 +825,7 @@ async function main(argv: string[]): Promise<number> {
                 return 0;
             }
             if (args.command === 'emit' && args.concrete && !directWasm) {
-                const validated = project.validate();
-                if (!validated.ok)
-                    throw new CompileError(
-                        'build',
-                        'boundary',
-                        validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
-                    );
-                const concrete = compileBoundary(validated.value, {
+                const concrete = compileBoundary(validateProject(project), {
                     optimization: { optimize: args.optimize },
                     optimizationMemo: project.moduleOptions.optimization,
                 }).concrete;
@@ -1046,7 +1139,7 @@ async function main(argv: string[]): Promise<number> {
             });
         });
     } catch (error) {
-        console.error(describeError(error, file, argv));
+        console.error(describe(error, file, argv));
         return 1;
     }
 }

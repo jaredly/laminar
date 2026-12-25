@@ -27,6 +27,8 @@ export type EmitOptions = {
     /** Stable compiler build identity supplied by production integration. */
     readonly compilerFingerprint?: string;
     readonly optimization?: BoundaryOptimizationOptions;
+    /** Emit the TypeScript backend's debug checks (affine closures, restoration, fullness). */
+    readonly debug?: boolean;
     /** The host's optimizer memo; absent when the program is not lowered against a cache. */
     readonly optimizationMemo?: OptimizationMemo;
     readonly additionalFingerprints?: readonly GeneratedInputFingerprint[];
@@ -144,6 +146,11 @@ type TsRecipeFields = {
     readonly operations?: string;
 };
 
+type TsBrowserRecipeFields = {
+    /** Staged HTML page inside `module`; the build copies it to `dist/` beside the compiled entry. */
+    readonly page?: string;
+};
+
 type WasmDirectRecipeFields = {
     /** Staged host module directory, e.g. `host/wasm`. */
     readonly module: string;
@@ -160,7 +167,7 @@ export type AssemblyRecipe = SharedAssemblyRecipe &
         | ({ readonly profile: 'c-native' } & CNativeRecipeFields)
         | ({ readonly profile: 'go-native' } & GoNativeRecipeFields)
         | ({ readonly profile: 'ts-node' } & TsRecipeFields)
-        | ({ readonly profile: 'ts-browser' } & TsRecipeFields)
+        | ({ readonly profile: 'ts-browser' } & TsRecipeFields & TsBrowserRecipeFields)
         | ({ readonly profile: 'wasm-direct-node' } & WasmDirectRecipeFields)
         | ({ readonly profile: 'wasm-direct-browser' } & WasmDirectRecipeFields)
     );

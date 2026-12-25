@@ -408,6 +408,34 @@ const goSection = (
     };
 };
 
+/** The ts-browser page: a path inside the host module that must name an `.html` file. */
+const pageField = (
+    value: JsonValue | undefined,
+    where: string,
+    diagnostics: BoundaryDiagnostic[],
+): string | undefined => {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string') {
+        diagnostics.push(
+            diag(
+                'assembly/wrong-type',
+                `Field "page" in ${where} must be a string, got ${describe(value)}`,
+            ),
+        );
+        return undefined;
+    }
+    if (!value.endsWith('.html')) {
+        diagnostics.push(
+            diag(
+                'assembly/page-extension',
+                `Field "page" in ${where} must name an .html file, got ${JSON.stringify(value)}`,
+            ),
+        );
+        return undefined;
+    }
+    return normalizePathField(value, `${where}.page`, diagnostics);
+};
+
 const tsSection = (
     table: { readonly [k: string]: JsonValue },
     diagnostics: BoundaryDiagnostic[],
@@ -415,12 +443,16 @@ const tsSection = (
 ): AssemblyTSSection | AssemblyWasmDirectSection => {
     const where = `the ${profile} assembly`;
     const directWasm = isDirectWasmProfile(profile);
+    const browser = profile === 'ts-browser';
+    // `page` is listed only for ts-browser, so any other profile gets an unknown-field diagnostic.
     diagnostics.push(
         ...unknownFields(
             table,
             directWasm
                 ? ['module', 'entry', 'operations', 'maxMemoryPages', 'assets']
-                : ['module', 'entry', 'operations', 'assets'],
+                : browser
+                  ? ['module', 'entry', 'operations', 'page', 'assets']
+                  : ['module', 'entry', 'operations', 'assets'],
             where,
         ),
     );
@@ -459,6 +491,7 @@ const tsSection = (
     };
     const entry = fileField('entry', true);
     const operations = fileField('operations', false);
+    const page = browser ? pageField(table.page, where, diagnostics) : undefined;
     const assets = parseAssets(table.assets, where, diagnostics);
     // The direct Wasm arena bound, in 64 KiB pages (lower.ts accepts [1, 32767]; default 256).
     const pages = table.maxMemoryPages;
@@ -477,6 +510,7 @@ const tsSection = (
         module: module ?? '',
         entry: entry ?? '',
         ...(operations !== undefined ? { operations } : {}),
+        ...(page !== undefined ? { page } : {}),
         assets,
     };
     return directWasm && maxMemoryPages !== undefined ? { ...section, maxMemoryPages } : section;
