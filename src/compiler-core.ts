@@ -167,7 +167,9 @@ export function compileLeanSource(
             `No local definition named ${definition}`,
         );
     try {
-        return emitLean(checked.program, root.id, unit.definition, unit.entry.origin);
+        const program = compileLinearDefinition(checked.program, unit.definition);
+        const fn = program.functions.find((candidate) => candidate.definition === unit.definition)!;
+        return emitLean(program, root.id, fn.name, unit.entry.origin);
     } catch (error) {
         throw backendError(error, checked.sources, checked.program);
     }
@@ -389,6 +391,13 @@ export function compileLinearWithDiagnostics(
         }),
         diagnostics: checked.diagnostics,
     };
+}
+
+/** Lower a named root directly from checked IR, preserving structural recursion for Lean. */
+function compileLinearDefinition(program: TypedProgram, root: string): LinearProgram {
+    const linear = lowerLinearProgram(program, root);
+    verifyLinearProgram(linear, { typed: true });
+    return linear;
 }
 
 /** Linear lowering for an already checked program, including linked applications. */

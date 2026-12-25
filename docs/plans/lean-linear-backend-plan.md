@@ -141,7 +141,7 @@ cover a write type different from the read type, restoration after a checked err
 and rejection of incorrect callback arguments, dropped obligations, and incorrect
 failure state. JavaScript retains its existing consumption verification.
 
-### 4. Switch the pure Lean target to typed Linear IR (complex)
+### 4. Switch the pure Lean target to typed Linear IR (complex, complete)
 
 - Add a named-root lowering entry in [compiler core](../../src/compiler-core.ts).
   Compute reachability before lowering unsupported bodies. Verify the result
@@ -157,6 +157,18 @@ failure state. JavaScript retains its existing consumption verification.
 handwritten proof builds after regenerating the module and Lean reports no
 axioms. An unsupported unreachable helper leaves extraction successful. An
 unsupported reachable operation reports its Laminar span before output is written.
+
+The CLI now lowers only the selected definition and its dependencies, then
+verifies their typed Linear IR before emission. The emitter preserves source
+names and matches on recursive constructor fields directly. It represents
+borrowed state with products, put-backs with Lean functions, and closed error
+rows and outcomes with inductives.
+
+The backend tests cover imported function values, unreachable definitions,
+refutable let patterns, reachable traps and unsupported natives. Lean 4.19.0
+built the unchanged checker proof and reported no axioms for `infer_sound`.
+The CLI also reported the source span for an unsupported native without
+creating the requested output file.
 
 ### 5. Prove properties of example programs using lenses and errors (complex)
 

@@ -1,15 +1,16 @@
 import { BackendDiagnostic } from '../../core/errors.ts';
-import type { SemanticFlow, SemanticType } from '../../core/semantic.ts';
-import { constructorDefinition, nativeDefinition } from '../../definition-names.ts';
+import { constructorDefinition } from '../../definition-names.ts';
 import { decodeDeclarationIdentity, decodeDefinitionIdentity } from '../../frontend/identity.ts';
 import type {
-    Cleanup,
-    Instruction,
-    IRBlock,
-    IRPattern,
-    SlotRef,
-    TypedProgram,
-} from '../../typed-ir/typed-ir.ts';
+    Block,
+    Expr,
+    LinearProgram,
+    LinearType,
+    Literal,
+    Pattern,
+    Var,
+} from '../../linear-ir/linear-ir.ts';
+import { linearConstructorFields, linearTogether } from '../../linear-ir/linear-types.ts';
 
 function unsupported(message: string, origin: string): never {
     throw new BackendDiagnostic(
@@ -26,57 +27,86 @@ function identifier(name: string, origin: string): string {
 
 const indent = (text: string) => text.replace(/^/gm, '  ');
 const qualified = (name: string) => `Generated.${name}`;
-const dup = nativeDefinition('dup');
 const application = (head: string, args: readonly string[]) => [head, ...args].join(' ');
+const encoded = (text: string) => Array.from(text, (c) => c.codePointAt(0)!.toString(16)).join('_');
+// Unit arguments keep nullary definitions and lambdas usable as first-class functions.
+const unit = '_root_.Unit';
+const dup = '(fun x => (x, x))';
 
-function tuple(items: readonly string[], unit: string): string {
-    if (items.length === 0) return unit;
+function tuple(items: readonly string[]): string {
+    if (!items.length) return '()';
     if (items.length === 1) return items[0]!;
     return `(${items.join(', ')})`;
 }
 
-function checkCleanup(steps: readonly Cleanup[], origin: string) {
-    for (const step of steps)
-        if (step.kind !== 'drop-place' || step.slot.path.length || step.slot.permit)
-            unsupported(`cleanup ${step.kind}`, origin);
+function product(items: readonly string[]): string {
+    const last = items.at(-1) ?? unit;
+    return items.slice(0, -1).reduceRight((right, left) => `(_root_.Prod ${left} ${right})`, last);
+}
+
+function literal(value: Literal, origin: string): string {
+    if (typeof value === 'boolean') return String(value);
+    return unsupported('this scalar literal', origin);
+}
+
+function outcomeName(type: Extract<LinearType, { tag: 'outcome' }>): string {
+    if (type.ok && type.raised) return '«$Outcome»';
+    return type.ok ? '«$Success»' : '«$Failure»';
 }
 
 type SymbolIdentity = { sourceId: string; path: string[] };
+type Constructor = { name: string; constructorId?: string; outcome?: 'ok' | 'raised' };
+
+const byName = (left: { name: string }, right: { name: string }) =>
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
 
 class Extraction {
-    private readonly units;
+    private readonly functions;
     private readonly nominalTypes;
-    private readonly schemes;
+    private readonly constructors;
+    private readonly names = new Map<string, string>();
     private readonly types = new Map<string, string>();
     private readonly definitions = new Map<string, string>();
     private readonly activeTypes = new Set<string>();
     private readonly activeDefinitions = new Set<string>();
 
     constructor(
-        program: TypedProgram,
+        program: LinearProgram,
         private readonly rootSourceId: string,
+        private readonly rootOrigin: string,
     ) {
-        this.units = new Map(
-            program.units.flatMap((unit) => (unit.definition ? [[unit.definition, unit]] : [])),
-        );
+        this.functions = new Map(program.functions.map((fn) => [fn.name, fn]));
         this.nominalTypes = new Map(program.nominalTypes?.map((type) => [type.name, type]));
-        this.schemes = new Map(program.imports.map((scheme) => [scheme.definition, scheme]));
+        this.constructors = new Map(program.constructors?.map((ctor) => [ctor.id, ctor]));
+        const counts = new Map<string, number>();
+        for (const fn of program.functions) {
+            if (!fn.definition)
+                unsupported('a function without a source identity', fn.origin ?? rootOrigin);
+            const instance = /~([a-f0-9]{64})$/.exec(fn.definition);
+            const definition = instance ? fn.definition.slice(0, instance.index) : fn.definition;
+            const base = this.name(decodeDefinitionIdentity(definition), fn.origin ?? rootOrigin);
+            const count = counts.get(fn.definition) ?? 0;
+            counts.set(fn.definition, count + 1);
+            const suffix = [instance?.[1], count ? String(count) : undefined]
+                .filter(Boolean)
+                .join('_');
+            this.names.set(fn.name, suffix ? `${base}.«$${suffix}»` : base);
+        }
     }
 
-    emit(root: string, origin: string): string {
-        this.definition(root, origin);
+    emit(root: string): string {
+        this.definition(root, this.rootOrigin);
         return (
             [
                 '-- Generated by Laminar. Edit the Laminar source to regenerate.',
                 'set_option autoImplicit false',
+                // Linear IR drops can leave unused Lean binders after ownership erasure.
+                'set_option linter.unusedVariables false',
                 'namespace Generated',
                 ...this.types.values(),
                 ...this.definitions.values(),
                 'end Generated',
-                '',
-            ]
-                .join('\n\n')
-                .trimEnd() + '\n'
+            ].join('\n\n') + '\n'
         );
     }
 
@@ -85,28 +115,89 @@ class Extraction {
         const path = identity.path.map((name) => identifier(name, origin)).join('.');
         if (identity.sourceId === this.rootSourceId) return path;
         // Include the full module identity so imported declarations with equal spellings are distinct.
-        const module = Array.from(identity.sourceId, (char) =>
-            char.codePointAt(0)!.toString(16),
-        ).join('_');
-        return `Imports.M${module}.${path}`;
+        return `Imports.M${encoded(identity.sourceId)}.${path}`;
     }
 
-    flow(type: SemanticFlow, origin: string, selfType?: string): string {
-        if (type.tag !== 'plain') unsupported('lens values', origin);
-        return this.type(type.value, origin, selfType);
-    }
-
-    private type(type: SemanticType, origin: string, selfType?: string): string {
-        if (type.tag === 'tuple') {
-            const items = type.items.map((item) => this.type(item, origin, selfType));
-            const last = items.pop() ?? '_root_.Unit';
-            return items.reduceRight((right, left) => `(_root_.Prod ${left} ${right})`, last);
+    type(type: LinearType | undefined, origin: string, selfType?: string): string {
+        const nested = (item: LinearType) => this.type(item, origin, selfType);
+        switch (type?.tag) {
+            case 'tuple':
+                return product(type.items.map(nested));
+            case 'record':
+                if (type.rest) return unsupported('open record types', origin);
+                return product(type.fields.toSorted(byName).map((field) => nested(field.type)));
+            case 'fn': {
+                const args = type.args.length ? type.args.map(nested) : [unit];
+                return `(${[...args, nested(type.result)].join(' → ')})`;
+            }
+            case 'con': {
+                if (type.args.length) return unsupported('parametric nominal types', origin);
+                if (type.name === 'Bool') return '_root_.Bool';
+                const identity = decodeDeclarationIdentity(type.name);
+                if (!identity) return unsupported(`the value type \`${type.name}\``, origin);
+                const name = this.name(identity, origin);
+                if (type.name !== selfType) this.nominal(type.name, name, origin);
+                return qualified(name);
+            }
+            case 'union':
+                return this.union(type, origin, selfType);
+            case 'outcome': {
+                const name = outcomeName(type);
+                const parameters = [
+                    ...(type.ok ? ['Success'] : []),
+                    ...(type.raised ? ['Failure'] : []),
+                ];
+                if (!parameters.length) return unsupported('an outcome without branches', origin);
+                if (!this.types.has(name)) {
+                    const result = application(qualified(name), parameters);
+                    this.types.set(
+                        name,
+                        [
+                            `inductive ${name} (${parameters.join(' ')} : Type) where`,
+                            ...(type.ok ? [`  | ok : Success → ${result}`] : []),
+                            ...(type.raised ? [`  | raised : Failure → ${result}`] : []),
+                        ].join('\n'),
+                    );
+                }
+                const payloads = [type.ok, type.raised].flatMap((fields) =>
+                    fields ? [nested(linearTogether(fields))] : [],
+                );
+                return `(${application(qualified(name), payloads)})`;
+            }
+            default:
+                return unsupported('this value type', origin);
         }
-        if (type.tag !== 'con' || type.args.length) unsupported('this value type', origin);
-        if (type.name === 'Bool') return '_root_.Bool';
-        const name = this.name(decodeDeclarationIdentity(type.name), origin);
-        if (type.name !== selfType) this.nominal(type.name, name, origin);
-        return qualified(name);
+    }
+
+    private union(
+        type: Extract<LinearType, { tag: 'union' }>,
+        origin: string,
+        selfType?: string,
+    ): string {
+        const { row } = type;
+        if (row.tag !== 'record' || row.rest) return unsupported('open union types', origin);
+        const cases = row.fields.toSorted(byName).map(({ name, type }) => {
+            if (type.tag !== 'tuple')
+                return unsupported('a union case without a tuple payload', origin);
+            return { name, fields: type.items };
+        });
+        // A generic inductive is shared by rows with the same labels and constructor arities.
+        const name = `«$Union${cases.map((c) => `_${encoded(c.name)}n${c.fields.length}`).join('')}»`;
+        const fields = cases.flatMap((c) => c.fields);
+        const parameters = fields.map((_, index) => `P${index}`);
+        if (!this.types.has(name)) {
+            const result = application(qualified(name), parameters);
+            let offset = 0;
+            const constructors = cases.map((c) => {
+                const args = parameters.slice(offset, offset + c.fields.length);
+                offset += c.fields.length;
+                return `  | ${identifier(c.name, origin)} : ${[...args, result].join(' → ')}`;
+            });
+            const binders = parameters.length ? ` (${parameters.join(' ')} : Type)` : '';
+            this.types.set(name, [`inductive ${name}${binders} where`, ...constructors].join('\n'));
+        }
+        const args = fields.map((field) => this.type(field, origin, selfType));
+        return args.length ? `(${application(qualified(name), args)})` : qualified(name);
     }
 
     private nominal(id: string, name: string, origin: string) {
@@ -124,67 +215,73 @@ class Extraction {
             unsupported('this nominal type', origin);
         this.activeTypes.add(id);
         const cases = type.cases.map((tag) => {
-            const signature = this.schemes.get(constructorDefinition(id, tag))?.type;
-            if (signature?.tag !== 'fn') unsupported('a constructor without a signature', origin);
-            const fields = signature.args.map((field) => this.flow(field, origin, id));
+            const signature = this.constructors.get(constructorDefinition(id, tag))?.signature;
+            if (!signature) unsupported('a constructor without a signature', origin);
+            const fields = signature.args.map((field) => this.type(field, origin, id));
             return `  | ${identifier(tag, origin)} : ${[...fields, qualified(name)].join(' → ')}`;
         });
         this.activeTypes.delete(id);
         this.types.set(id, [`inductive ${name} where`, ...cases].join('\n'));
     }
 
-    constructorName(type: SemanticType, tag: string, origin: string): string {
-        return `${this.type(type, origin)}.${identifier(tag, origin)}`;
+    constructorApplication(
+        constructor: Constructor,
+        type: LinearType | undefined,
+        items: (fields: LinearType[]) => string[],
+        origin: string,
+    ): string {
+        const renderedType = this.type(type, origin);
+        if (type?.tag === 'outcome' && constructor.outcome) {
+            const fields = type[constructor.outcome];
+            if (!fields) return unsupported('an unreachable outcome constructor', origin);
+            return application(`${qualified(outcomeName(type))}.${constructor.outcome}`, [
+                tuple(items(fields)),
+            ]);
+        }
+        const fields =
+            type &&
+            constructor.constructorId &&
+            linearConstructorFields(
+                type,
+                constructor.name,
+                constructor.constructorId,
+                this.constructors,
+            );
+        if (!fields) return unsupported('a constructor without a signature', origin);
+        // A union's type may be an application. Its constructors are in the head's namespace.
+        const head = renderedType.startsWith('(')
+            ? renderedType.slice(1).split(' ')[0]!
+            : renderedType;
+        return application(`${head}.${identifier(constructor.name, origin)}`, items(fields));
+    }
+
+    checkGlobal(id: string, origin: string): void {
+        if (id !== 'dup' && !this.functions.has(id)) unsupported(`the native \`${id}\``, origin);
     }
 
     definition(id: string, origin: string, caller?: string): string {
-        const unit = this.units.get(id);
-        if (!unit) unsupported('a call without a Laminar definition', origin);
-        const name = this.name(decodeDefinitionIdentity(id), origin);
+        const fn = this.functions.get(id);
+        if (!fn) {
+            if (id === 'dup') return dup;
+            return unsupported(`the native \`${id}\``, origin);
+        }
+        const name = this.names.get(id)!;
         if (id === caller || this.definitions.has(id)) return qualified(name);
         if (this.activeDefinitions.has(id)) unsupported('mutually recursive functions', origin);
+        const at = fn.origin ?? origin;
+        if (!fn.signature) unsupported('a function without a signature', at);
         this.activeDefinitions.add(id);
-        const [closure] = unit.entry.instructions;
-        if (
-            unit.constant ||
-            unit.signature.quantified.length ||
-            unit.signature.constraints?.length ||
-            unit.entry.cleanup.length ||
-            unit.entry.instructions.length !== 1 ||
-            closure?.op !== 'closure' ||
-            closure.out.id !== unit.entry.result ||
-            closure.captures.length
-        )
-            unsupported('this top-level definition', unit.entry.origin);
-        const fn = unit.functions.find((candidate) => candidate.id === closure.function);
-        if (
-            !fn ||
-            fn.captures.length ||
-            fn.type.needs ||
-            fn.type.throws ||
-            fn.type.effects?.names.length
-        )
-            unsupported('captures, dependencies, exceptions or effects', unit.entry.origin);
-
         const body = new FunctionBody(this, id);
-        const places = new Map<string, string>();
-        const parameters = fn.parameters.map(({ pattern, lensPlace }, index) => {
-            if (lensPlace || pattern.kind !== 'bind')
-                unsupported('lens or destructured parameters', fn.origin);
-            const binder = body.pattern(pattern, places, fn.origin);
-            return `(${binder} : ${this.flow(fn.type.args[index]!, fn.origin)})`;
-        });
-        const resultType = this.flow(fn.type.result, fn.origin);
-        const header = `def ${application(name, parameters)} : ${resultType} :=`;
-        const code = body.block(fn.body, places, new Map());
+        const values = new Map<string, string>();
+        const parameters = fn.params.map((param) => body.parameter(param, values, at));
+        const code = body.block(fn.body, values, at, fn.signature.result);
+        const resultType = this.type(fn.signature.result, at);
+        const header = `def ${application(name, parameters.length ? parameters : [`(_ : ${unit})`])} : ${resultType} :=`;
         this.activeDefinitions.delete(id);
         this.definitions.set(id, `${header}\n${indent(code)}`);
         return qualified(name);
     }
 }
-
-type Value = { kind: 'data' | 'lens' | 'global'; text: string };
-type Values = Map<string, Value>;
 
 class FunctionBody {
     private nextName = 0;
@@ -194,197 +291,271 @@ class FunctionBody {
         private readonly definition: string,
     ) {}
 
-    private fresh() {
+    private fresh(): string {
         return `v${this.nextName++}`;
     }
 
-    private place(slot: SlotRef, places: ReadonlyMap<string, string>, origin: string): string {
-        const name = places.get(slot.place);
-        if (!name || slot.path.length || slot.permit) unsupported('this place access', origin);
+    private bind(variable: Var, values: Map<string, string>, name = this.fresh()): string {
+        values.set(variable.id, name);
         return name;
     }
 
-    pattern(
-        pattern: IRPattern,
-        places: Map<string, string>,
+    parameter(variable: Var, values: Map<string, string>, origin: string): string {
+        return `(${this.bind(variable, values)} : ${this.extraction.type(variable.type, origin)})`;
+    }
+
+    private pattern(
+        pattern: Pattern,
+        type: LinearType | undefined,
+        values: Map<string, string>,
         origin: string,
-        binding = false,
+        binding: boolean,
     ): string {
+        const nested = (item: Pattern, field?: LinearType) =>
+            this.pattern(item, field, values, origin, binding);
         switch (pattern.kind) {
-            case 'bind': {
-                if (
-                    pattern.slot.path.length ||
-                    pattern.slot.permit ||
-                    places.has(pattern.slot.place)
-                )
-                    unsupported('rebinding or projected patterns', origin);
-                const name = this.fresh();
-                places.set(pattern.slot.place, name);
-                return name;
-            }
-            case 'drop':
-                return '_';
+            case 'bind':
+                return this.bind(pattern.var, values);
             case 'tuple':
                 return tuple(
-                    pattern.items.map((item) => this.pattern(item, places, origin, binding)),
-                    '()',
+                    pattern.items.map((item, index) =>
+                        nested(item, type?.tag === 'tuple' ? type.items[index] : undefined),
+                    ),
                 );
-            case 'constructor': {
-                if (binding) unsupported('refutable let patterns', origin);
-                const name = this.extraction.constructorName(pattern.type, pattern.name, origin);
-                const items = pattern.items.map((item) => this.pattern(item, places, origin));
-                return items.length ? `(${application(name, items)})` : name;
+            case 'record':
+                if (pattern.rest || type?.tag !== 'record' || type.rest)
+                    return unsupported('open record patterns', origin);
+                return tuple(
+                    type.fields.toSorted(byName).map((field) => {
+                        const item = pattern.fields.find((item) => item.name === field.name);
+                        if (!item) return unsupported('this record pattern', origin);
+                        return nested(item.pattern, field.type);
+                    }),
+                );
+            case 'construct': {
+                if (binding) return unsupported('refutable let patterns', origin);
+                const code = this.extraction.constructorApplication(
+                    pattern,
+                    type,
+                    (fields) => pattern.items.map((item, index) => nested(item, fields[index])),
+                    origin,
+                );
+                return code.includes(' ') ? `(${code})` : code;
             }
             case 'literal':
-                if (!binding && typeof pattern.value === 'boolean') return String(pattern.value);
-                return unsupported('this literal pattern', origin);
-            default:
-                return unsupported(`pattern ${pattern.kind}`, origin);
+                if (binding) return unsupported('refutable let patterns', origin);
+                return literal(pattern.value, origin);
         }
     }
 
     block(
-        block: IRBlock,
-        outerPlaces: ReadonlyMap<string, string>,
-        outerValues: ReadonlyMap<string, Value>,
+        block: Block,
+        outer: ReadonlyMap<string, string>,
+        origin: string,
+        expected = block.result.type,
     ): string {
-        checkCleanup(block.cleanup, block.origin);
-        const places = new Map(outerPlaces);
-        const values: Values = new Map(outerValues);
+        const values = new Map(outer);
         const lines: string[] = [];
-
-        for (const [index, instruction] of block.instructions.entries()) {
-            const { origin } = instruction;
-            const read = (id: string, kind: Value['kind'] = 'data'): string => {
-                const value = values.get(id);
-                if (value?.kind !== kind)
-                    unsupported(`a non-${kind} operand in ${instruction.op}`, origin);
-                return value.text;
-            };
-            switch (instruction.op) {
-                case 'bind': {
-                    const binder = this.pattern(instruction.pattern, places, origin, true);
-                    const value = read(instruction.value);
-                    if (binder !== '_') lines.push(`let ${binder} := ${value}`);
-                    continue;
-                }
-                case 'acquire': {
-                    const text = this.place(instruction.slot, places, origin);
-                    values.set(instruction.out.id, { kind: 'lens', text });
-                    continue;
-                }
-                case 'global':
-                    values.set(instruction.out.id, {
-                        kind: 'global',
-                        text: instruction.instance.definition,
-                    });
-                    continue;
-                case 'move':
-                    this.extraction.flow(instruction.out.type, origin);
-                    values.set(instruction.out.id, {
-                        kind: 'data',
-                        text: this.place(instruction.slot, places, origin),
-                    });
-                    continue;
-                case 'call':
-                    if (read(instruction.callee, 'global') === dup) {
-                        if (
-                            !instruction.share ||
-                            instruction.args.length !== 1 ||
-                            instruction.unwind?.length ||
-                            instruction.detached
-                        )
-                            unsupported('this copy operation', origin);
-                        this.extraction.flow(instruction.out.type, origin);
-                        values.set(instruction.out.id, {
-                            kind: 'data',
-                            text: read(instruction.args[0]!, 'lens'),
-                        });
-                        continue;
-                    }
-                    break;
+        const last = block.statements.findLast((statement) => statement.op === 'let');
+        for (const statement of block.statements) {
+            if (statement.op === 'drop') continue;
+            const at = statement.origin ?? origin;
+            const { value, pattern } = statement;
+            if (
+                statement === last &&
+                pattern.kind === 'bind' &&
+                pattern.var.id === block.result.id
+            ) {
+                return [...lines, this.expression(value, values, at, expected)].join('\n');
             }
-            if (!('out' in instruction)) unsupported(`operation ${instruction.op}`, origin);
-            const type = this.extraction.flow(instruction.out.type, origin);
-            const expr = this.expression(instruction, read, places, values, type);
-            if (instruction.out.id === block.result && index === block.instructions.length - 1)
-                return [...lines, expr].join('\n');
-            const name = this.fresh();
+            // A copy duplicates an immutable Lean value. Alias its two results so Lean still
+            // sees the original constructor field when it checks a recursive call.
+            if (
+                value.op === 'call' &&
+                this.read(value.callee, values, at) === dup &&
+                pattern.kind === 'tuple' &&
+                pattern.items.every((item) => item.kind === 'bind')
+            ) {
+                const copied = this.read(value.args[0]!, values, at);
+                for (const item of pattern.items) this.bind(item.var, values, copied);
+                continue;
+            }
+            const type = pattern.kind === 'bind' ? pattern.var.type : value.type;
+            const expr = this.expression(value, values, at, type);
+            // Keep scrutinees and constructor fields visible to structural recursion.
+            if (pattern.kind === 'bind' && (value.op === 'use' || value.op === 'global')) {
+                this.bind(pattern.var, values, expr);
+                continue;
+            }
+            const binder = this.pattern(pattern, type, values, at, true);
+            const annotation =
+                pattern.kind === 'bind' ? ` : ${this.extraction.type(type, at)}` : '';
             lines.push(
-                expr.includes('\n') ? `let ${name} :=\n${indent(expr)}` : `let ${name} := ${expr}`,
+                expr.includes('\n')
+                    ? `let ${binder}${annotation} :=\n${indent(expr)}`
+                    : `let ${binder}${annotation} := ${expr}`,
             );
-            values.set(instruction.out.id, { kind: 'data', text: name });
         }
-        const value = values.get(block.result);
-        if (value?.kind !== 'data') unsupported('a non-data block result', block.origin);
-        return [...lines, value.text].join('\n');
+        const result = this.widen(
+            this.read(block.result, values, origin),
+            block.result.type,
+            expected,
+            origin,
+        );
+        return [...lines, result].join('\n');
+    }
+
+    private read(variable: Var, values: ReadonlyMap<string, string>, origin: string): string {
+        return values.get(variable.id) ?? unsupported('an unbound variable', origin);
+    }
+
+    private widen(
+        value: string,
+        actual: LinearType | undefined,
+        expected: LinearType | undefined,
+        origin: string,
+    ): string {
+        const from = this.extraction.type(actual, origin);
+        const to = this.extraction.type(expected, origin);
+        if (from === to) return value;
+
+        const fresh = (fields: LinearType[]) => fields.map(() => this.fresh());
+        const adapt = (names: string[], fields: LinearType[], target: LinearType[]) =>
+            names.map((name, index) => this.widen(name, fields[index], target[index], origin));
+        const constructors: { constructor: Constructor; fields: LinearType[] }[] = [];
+        if (actual?.tag === 'outcome' && expected?.tag === 'outcome') {
+            for (const outcome of ['ok', 'raised'] as const) {
+                const fields = actual[outcome];
+                if (fields) constructors.push({ constructor: { name: outcome, outcome }, fields });
+            }
+        } else if (
+            actual?.tag === 'union' &&
+            actual.row.tag === 'record' &&
+            expected?.tag === 'union'
+        ) {
+            for (const { name, type } of actual.row.fields) {
+                if (type.tag !== 'tuple')
+                    return unsupported('a union case without a tuple payload', origin);
+                constructors.push({
+                    constructor: { name, constructorId: `variant/${name}` },
+                    fields: type.items,
+                });
+            }
+        } else if (actual?.tag === 'tuple' && expected?.tag === 'tuple') {
+            const names = fresh(actual.items);
+            const result = tuple(adapt(names, actual.items, expected.items));
+            return `(match ${value} with\n| ${tuple(names)} => ${result})`;
+        } else {
+            return unsupported('this value conversion', origin);
+        }
+
+        const cases = constructors.map(({ constructor, fields }) => {
+            const names = fresh(fields);
+            const pattern = this.extraction.constructorApplication(
+                constructor,
+                actual,
+                () => names,
+                origin,
+            );
+            const result = this.extraction.constructorApplication(
+                constructor,
+                expected,
+                (target) => adapt(names, fields, target),
+                origin,
+            );
+            return `| ${pattern} =>\n${indent(result)}`;
+        });
+        // The annotation fixes generic constructor parameters absent from the selected branch.
+        return [`(show ${to} from match ${value} with`, ...cases, ')'].join('\n');
     }
 
     private expression(
-        instruction: Instruction,
-        read: (id: string, kind?: Value['kind']) => string,
-        places: ReadonlyMap<string, string>,
-        values: ReadonlyMap<string, Value>,
-        type: string,
+        expr: Expr,
+        values: ReadonlyMap<string, string>,
+        origin: string,
+        expected = expr.type,
     ): string {
-        const { origin } = instruction;
-        switch (instruction.op) {
+        const read = (variable: Var) => this.read(variable, values, origin);
+        const arg = (variable: Var, target: LinearType | undefined = variable.type) =>
+            this.widen(read(variable), variable.type, target, origin);
+        const widen = (value: string) => this.widen(value, expr.type, expected, origin);
+        if (expr.op === 'trap') return unsupported('a reachable trap', origin);
+        switch (expr.op) {
+            case 'global':
+                this.extraction.checkGlobal(expr.name, origin);
+                this.extraction.type(expr.type, origin);
+                return widen(this.extraction.definition(expr.name, origin, this.definition));
             case 'constant':
-                if (typeof instruction.value === 'boolean') return String(instruction.value);
-                if (instruction.value === null) return '()';
-                return unsupported('this scalar literal', origin);
+                return widen(literal(expr.value, origin));
+            case 'use':
+                return arg(expr.value, expected);
             case 'tuple':
+                return expected?.tag === 'tuple'
+                    ? tuple(expr.items.map((item, index) => arg(item, expected.items[index])))
+                    : widen(tuple(expr.items.map(read)));
+            case 'record':
+                if (expr.rest || expected?.tag !== 'record' || expected.rest)
+                    return unsupported('open record expressions', origin);
                 return tuple(
-                    instruction.items.map((item) => read(item)),
-                    '()',
+                    expected.fields.toSorted(byName).map(({ name, type }) => {
+                        const field = expr.fields.find((item) => item.name === name);
+                        if (!field) return unsupported('this record expression', origin);
+                        return arg(field.value, type);
+                    }),
                 );
             case 'construct':
-                return application(
-                    `${type}.${identifier(instruction.name, origin)}`,
-                    instruction.items.map((item) => read(item)),
+                return this.extraction.constructorApplication(
+                    expr,
+                    expected,
+                    (fields) => expr.items.map((item, index) => arg(item, fields[index])),
+                    origin,
                 );
             case 'call': {
-                if (
-                    instruction.unwind?.length ||
-                    instruction.uncaught ||
-                    instruction.detached ||
-                    instruction.constant ||
-                    instruction.taskOperation
-                )
-                    unsupported('this call convention', origin);
-                const callee = read(instruction.callee, 'global');
-                const args = instruction.args.map((item) => read(item));
-                return application(
-                    this.extraction.definition(callee, origin, this.definition),
-                    args,
+                const signature = expr.callee.type;
+                if (signature?.tag !== 'fn')
+                    return unsupported('a call without a signature', origin);
+                const args = expr.args.length
+                    ? expr.args.map((item, index) => arg(item, signature.args[index]))
+                    : ['()'];
+                const callee = read(expr.callee);
+                return widen(
+                    callee === dup ? tuple([args[0]!, args[0]!]) : application(callee, args),
                 );
             }
-            case 'scope':
-                return this.block(instruction.body, places, values);
-            case 'case': {
-                if (!instruction.cases.length) unsupported('an empty match', origin);
-                const cases = instruction.cases.map((arm) => {
-                    checkCleanup(arm.setup ?? [], origin);
-                    checkCleanup(arm.restored ?? [], origin);
-                    const inner = new Map(places);
-                    const pattern = this.pattern(arm.pattern, inner, origin);
-                    return `| ${pattern} =>\n${indent(this.block(arm.body, inner, values))}`;
+            case 'lambda': {
+                if (expr.type?.tag !== 'fn')
+                    return unsupported('a lambda without a signature', origin);
+                const inner = new Map(values);
+                const params = expr.params.map((param) => this.parameter(param, inner, origin));
+                const body = this.block(expr.body, inner, origin, expr.type.result);
+                return `fun ${params.length ? params.join(' ') : `(_ : ${unit})`} =>\n${indent(body)}`;
+            }
+            case 'match': {
+                if (!expr.arms.length) return unsupported('an empty match', origin);
+                const cases = expr.arms.map((arm) => {
+                    const inner = new Map(values);
+                    const pattern = this.pattern(
+                        arm.pattern,
+                        expr.value.type,
+                        inner,
+                        origin,
+                        false,
+                    );
+                    return `| ${pattern} =>\n${indent(this.block(arm.body, inner, origin, expected))}`;
                 });
-                return [`match ${read(instruction.value)} with`, ...cases].join('\n');
+                return [`match ${read(expr.value)} with`, ...cases].join('\n');
             }
             default:
-                return unsupported(`operation ${instruction.op}`, origin);
+                return unsupported(`operation ${expr.op}`, origin);
         }
     }
 }
 
 export function emitLean(
-    program: TypedProgram,
+    program: LinearProgram,
     sourceId: string,
     definition: string,
     origin: string,
 ): string {
-    if (program.phase !== 'checked' || program.effectsErased)
-        unsupported('IR after specialization or effect erasure', origin);
-    return new Extraction(program, sourceId).emit(definition, origin);
+    return new Extraction(program, sourceId, origin).emit(definition);
 }
