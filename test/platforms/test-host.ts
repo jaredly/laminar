@@ -111,16 +111,12 @@ const platformModule =
     'platform "test:host"\nrequires {}\nexposes [Console, File, Random, Task, Channel, Clock, Network]';
 
 const platformConfig = () => ({
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: 'test:host',
-    root: '.',
     modules: ['Console', 'File', 'Random', 'Task', 'Channel', 'Clock', 'Network'],
     entries: ['__entry'],
-    adapters: [
-        {
-            id: 'test:host/go',
-            profile: 'go-native',
-            abiVersion: 1,
+    adapters: {
+        'go-native': {
             runtimeServices: {
                 schemaVersion: 1,
                 operations: {
@@ -151,7 +147,7 @@ const platformConfig = () => ({
                 },
             },
         },
-    ],
+    },
 });
 
 const message = (error: unknown): string =>
@@ -380,6 +376,7 @@ export function testHostProject(body: string, _options: TestHostOptions = {}) {
             '/pf/platform.lm': platformModule,
             '/pf/platform.json': config,
         }),
+        profile: 'go-native',
         target: goNativeTarget,
         typeErrors: 'strict',
     });

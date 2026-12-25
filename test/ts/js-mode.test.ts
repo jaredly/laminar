@@ -12,22 +12,21 @@ import '@/web/bundled-platform-files.ts';
 // A tiny ABI-2 platform whose one hosted operation returns a resource handle.
 registerBundledPlatform('js-mode-test', {
     'platform.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:js-mode-test',
-        root: '.',
         modules: ['Canvas'],
         entries: ['run'],
-        adapters: [
-            {
-                id: 'local:js-mode-test/ts-node',
-                profile: 'ts-node',
+        adapters: {
+            'ts-node': {
                 abiVersion: 2,
                 assembly: { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
             },
-        ],
+        },
     }),
     'platform.lm':
         'platform "local:js-mode-test"\nrequires { run :: () => Int }\nexposes [Canvas]\n',
+    // The application's `run` is the entry itself.
+    'entry.lm': '',
     'host.ts': 'export {};\n',
     'Canvas.lm':
         'type resource Canvas\n\nimpl Canvas {\n    hosted create :: (Int, Int) => mut Canvas\n    hosted release :: (mut Canvas) => ()\n}\n',

@@ -138,18 +138,13 @@ fn main() {
 // file the editor does not show.
 registerBundledPlatform('repl-origin-test', {
     'platform.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:repl-origin-test',
-        root: '.',
         modules: ['Thing'],
         entries: [],
-        adapters: [
-            {
-                id: 'local:repl-origin-test/ts-node',
-                profile: 'ts-node',
-                abiVersion: 1,
-            },
-        ],
+        adapters: {
+            'ts-node': {},
+        },
     }),
     'platform.lm':
         'platform "local:repl-origin-test"\nrequires { main :: () => () }\nexposes [Thing]\n',

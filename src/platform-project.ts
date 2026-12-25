@@ -47,7 +47,11 @@ import type { ModuleHost } from './modules.ts';
 import { parseSource } from './parse.ts';
 import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
 import { profileForTarget } from './platform-target.ts';
-import { loadPlatformConfig, selectPlatformAdapter } from './platform/manifest.ts';
+import {
+    loadPlatformConfig,
+    platformEntryFile,
+    selectPlatformAdapter,
+} from './platform/manifest.ts';
 import { preparePlatformProject } from './platform/prepare.ts';
 import { headerItems, linkApplication } from './platform/link.ts';
 import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';
@@ -127,7 +131,6 @@ export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
         sourceId: string;
         /** A CLI target name (`native`, `go`, `ts`, etc.). */
         target: string;
-        adapterId?: string;
         defaultPlatform?: boolean;
         optimize?: boolean;
         /** Supply a target without probing a foreign toolchain (tool-free emission). */
@@ -341,7 +344,6 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             profile,
             resolveTarget: request.resolveTarget ?? (inProcess ? undefined : resolveProfileTarget),
             host: request.moduleHost ?? createFilesystemModuleHost(),
-            adapterId: request.adapterId,
             sourceRoot,
             ints: request.ints,
             pure: request.pure,
@@ -387,9 +389,9 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     const configured = loadPlatformConfig(config);
     const profile = profileForTarget(request.target);
     // Adapter availability is decided here, before any target probing or tool invocation.
-    const adapter = selectPlatformAdapter(configured, config, profile, request.adapterId);
-    const link = configured.link
-        ? readText(join(packageRoot, configured.link.source), 'link source', application)
+    selectPlatformAdapter(configured, config, profile);
+    const link = configured.entries?.length
+        ? readText(join(packageRoot, platformEntryFile), 'entry source', application)
         : '';
     const { root, linkStart } = linkApplication(application, configured, app.alias.text, link);
     const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
@@ -399,7 +401,6 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         config,
         host: request.moduleHost ?? createFilesystemModuleHost(),
         profile,
-        adapterId: adapter.id,
         target,
         sourceRoot,
         ints: request.ints,
@@ -407,7 +408,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,
         session: request.session,
-        linkedModules: configured.link?.imports ?? [],
+        linkedModules: configured.linkImports,
         linkStart,
     });
 

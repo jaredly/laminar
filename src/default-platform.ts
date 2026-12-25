@@ -12,7 +12,6 @@ import {
     defaultPlatformRoot,
     loadPlatformConfig,
     selectPlatformAdapter,
-    type PlatformAdapter,
 } from './platform/manifest.ts';
 import { importInsertionPoint } from './platform/link.ts';
 import { preparePlatformProject } from './platform/prepare.ts';
@@ -129,13 +128,12 @@ const runtimeServices = {
 } as const;
 
 const adapters = {
-    'c-native': { assembly: { sources: ['host/c/main.c'] } },
-    'go-native': { assembly: { module: 'host/go' } },
-    'ts-node': { assembly: { module: 'host/ts-node', entry: 'index.ts' } },
-    'ts-browser': { assembly: { module: 'host/ts-browser', entry: 'index.ts' } },
+    'c-native': { runtimeServices, assembly: { sources: ['host/c/main.c'] } },
+    'go-native': { runtimeServices, assembly: { module: 'host/go' } },
+    'ts-node': { runtimeServices, assembly: { module: 'host/ts-node', entry: 'index.ts' } },
+    'ts-browser': { runtimeServices, assembly: { module: 'host/ts-browser', entry: 'index.ts' } },
     // The console is a hosted operation here, implemented by the host's own `operations.mjs`.
     'wasm-direct-node': {
-        hostsConsole: true,
         assembly: {
             module: 'host/wasm-direct-node',
             entry: 'index.mjs',
@@ -144,10 +142,7 @@ const adapters = {
     },
     // `wasm-direct-browser` has no bundled host: the default platform's console driver needs a
     // synchronous stdout/stdin, which a page product does not have. Use an explicit platform.
-} satisfies Record<
-    Exclude<BoundaryProfile, 'wasm-direct-browser'>,
-    { hostsConsole?: boolean; assembly: object }
->;
+} satisfies Record<Exclude<BoundaryProfile, 'wasm-direct-browser'>, object>;
 
 const source = (name: string, text: string): SourceUnit => {
     const path = `${defaultPlatformRoot}/${name}`;
@@ -161,7 +156,6 @@ export function prepareDefaultPlatform(
             profile?: BoundaryProfile;
             target?: TargetConfig;
             resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
-            adapterId?: string;
             /** Prompt source checked on top of the document, but not part of its runnable program. */
             prompt?: PromptSource;
             /** A long-lived host's cache for this project; see `CompileSession`. */
@@ -178,18 +172,11 @@ ${entry}()
 `;
     const root = { ...application, text: `${assembled.text}\n${link}` };
     const platformConfig = {
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: defaultPlatformId,
-        root: '.',
         modules: ['Console', 'Driver'],
         entries: [entry],
-        adapters: Object.entries(adapters).map(([profile, adapter]): PlatformAdapter => ({
-            id: `${defaultPlatformId}/${profile}`,
-            profile: profile as BoundaryProfile,
-            abiVersion: 1,
-            ...('hostsConsole' in adapter ? {} : { runtimeServices }),
-            assembly: adapter.assembly,
-        })),
+        adapters,
     };
     const packageHost = new MemoryModuleHost({
         [`${defaultPlatformRoot}/Console.lm`]: consoleModule,
@@ -199,7 +186,7 @@ ${entry}()
     const profile = options.profile ?? 'ts-node';
     if (options.resolveTarget)
         // Match the local-package path: refuse an unsupported adapter before probing tools.
-        selectPlatformAdapter(loadPlatformConfig(config), config, profile, options.adapterId);
+        selectPlatformAdapter(loadPlatformConfig(config), config, profile);
 
     const prepared = preparePlatformProject({
         root,
@@ -216,7 +203,6 @@ ${entry}()
             (profile === 'ts-browser'
                 ? tsTarget('default-platform', { features: ['browser'] })
                 : tsTarget('default-platform')),
-        adapterId: options.adapterId,
         sourceRoot: options.sourceRoot,
         ints: options.ints,
         pure: options.pure,

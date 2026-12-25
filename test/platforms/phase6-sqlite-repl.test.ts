@@ -181,7 +181,13 @@ describe('the sqlite-repl platform: layout and contract', () => {
 
     it('advertises C and ts-node, both embedded products with a repeatable entry policy', () => {
         expect(manifest.id).toBe('local:sqlite-repl');
-        expect(manifest.adapters.map((a: any) => [a.profile, a.product, a.entryPolicy])).toEqual([
+        expect(
+            Object.entries<any>(manifest.adapters).map(([profile, a]) => [
+                profile,
+                a.product,
+                a.entryPolicy,
+            ]),
+        ).toEqual([
             ['c-native', 'embedded', 'repeatable'],
             ['ts-node', 'embedded', 'repeatable'],
         ]);
@@ -189,7 +195,8 @@ describe('the sqlite-repl platform: layout and contract', () => {
     });
 
     it('binds no operation that opens or closes a database', () => {
-        for (const adapter of manifest.adapters) expect(adapter).not.toHaveProperty('operations');
+        for (const adapter of Object.values(manifest.adapters))
+            expect(adapter).not.toHaveProperty('operations');
         expect(readFileSync(join(platformDir, 'Db.lm'), 'utf8')).not.toMatch(
             /hosted (open|close)\b/,
         );
@@ -239,8 +246,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
             expect(error).toBeInstanceOf(CompileError);
             const first = (error as CompileError).diagnostics[0]!;
             expect(first.code).toBe('platform/unsupported-adapter');
-            expect(first.message).toContain('local:sqlite-repl/c-native');
-            expect(first.message).toContain('local:sqlite-repl/ts-node');
+            expect(first.message).toEndWith('; supported: c-native, ts-node');
         }
         expect(probed).toBe(false);
     });
@@ -283,7 +289,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
     describe('the entry policy is validated against the product', () => {
         const edit = (change: (adapter: any) => void) =>
             workspace({
-                manifest: (json) => change(json.adapters.find((a: any) => a.profile === 'ts-node')),
+                manifest: (json) => change(json.adapters['ts-node']),
             });
         const app = (w: Workspace) =>
             w.app('main', `${HEADER}fn handle(mut ~db, request) { request }\n`);
@@ -817,7 +823,7 @@ describe.skipIf(!available.native)(
             const w = workspace({
                 vendor: true,
                 manifest: (json) => {
-                    json.adapters.find((a: any) => a.profile === 'c-native').entryPolicy = 'single';
+                    json.adapters['c-native'].entryPolicy = 'single';
                 },
             });
             const file = w.app('repl', readFileSync(join(appsDir, 'repl.lm'), 'utf8'));

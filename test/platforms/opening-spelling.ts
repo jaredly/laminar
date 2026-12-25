@@ -4,13 +4,14 @@
  * owned), and reads `~A` as writable and `mut ~A` as owned. This writes a copy of dual-mode
  * sources the way it reads them, so that it still sees the programs these tests mean.
  *
- * It also reads the symbol of every hosted operation and entry from `platform.json`, which today's
- * compiler derives from the Laminar name, so the copy's manifests state those symbols.
+ * It also reads version 1 of `platform.json`, which lists the adapters in an array and states the
+ * symbol of every hosted operation and entry, so the copy's manifests are written that way.
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { parseSource } from '@/src/parse.ts';
 import { foreignName } from '@/src/platform/foreign-names.ts';
+import { loadPlatformConfig, platformEntryFile } from '@/src/platform/manifest.ts';
 
 type Edit = { pos: number; delete: number; insert: string };
 
@@ -87,19 +88,30 @@ export function openingSpelling(root: string): void {
     done.add(root);
     respell(root, inOpeningSpelling);
     for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' }))
-        if (basename(path) === 'platform.json') stateSymbols(join(root, path));
+        if (basename(path) === 'platform.json') writeVersion1(join(root, path));
 }
 
-/** Writes the symbol tables of the manifest at `path`, from the declarations beside it. */
-function stateSymbols(path: string): void {
-    const manifest = JSON.parse(readFileSync(path, 'utf8'));
+/** Rewrites the manifest at `path` as version 1, with symbols from the declarations beside it. */
+function writeVersion1(path: string): void {
+    const { id, modules, entries, linkImports, adapters } = loadPlatformConfig({
+        id: path,
+        path,
+        text: readFileSync(path, 'utf8'),
+    });
     const operations = declaredOperations(dirname(path));
-    for (const adapter of manifest.adapters) {
-        const table = (names: readonly string[]) =>
-            Object.fromEntries(names.map((name) => [name, foreignName(name, adapter.profile)]));
-        adapter.operations = table(operations);
-        adapter.exports = table(manifest.entries);
-    }
+    const manifest = {
+        schemaVersion: 1,
+        id,
+        root: '.',
+        modules,
+        entries,
+        link: { imports: linkImports, source: platformEntryFile },
+        adapters: adapters.map((adapter) => {
+            const table = (names: readonly string[]) =>
+                Object.fromEntries(names.map((name) => [name, foreignName(name, adapter.profile)]));
+            return { ...adapter, operations: table(operations), exports: table(entries ?? []) };
+        }),
+    };
     writeFileSync(path, JSON.stringify(manifest, null, 4));
 }
 

@@ -18,7 +18,7 @@ app { pf: platform "../platform" }
 // unannotated integer literal infers Int), and the Draw effect is named
 // `Draw.Draw`. `step` borrows the host-held state as a lens and mutates its
 // fields in place; `draw` and `done` read the state as an ordinary value.
-// link.imports brings Draw, Input and Driver into this root automatically.
+// linkImports brings Draw, Input and Driver into this root automatically.
 
 type State := {
     leftY: Float,

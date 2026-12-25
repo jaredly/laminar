@@ -1,52 +1,22 @@
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "id": "local:sqlite",
-    "root": ".",
-    "modules": [
-        "Sql",
-        "Console",
-        "Diag",
-        "Db",
-        "Stmt",
-        "Value",
-        "Query",
-        "Driver"
-    ],
-    "entries": [
-        "platformRun"
-    ],
-    "link": {
-        "imports": [
-            "Driver"
-        ],
-        "source": "entry.lm"
-    },
-    "adapters": [
-        {
-            "id": "local:sqlite/c-native",
-            "profile": "c-native",
+    "modules": ["Sql", "Console", "Diag", "Db", "Stmt", "Value", "Query", "Driver"],
+    "entries": ["platformRun"],
+    "linkImports": ["Driver"],
+    "adapters": {
+        "c-native": {
             "abiVersion": 2,
             "product": "executable",
             "assembly": {
-                "sources": [
-                    "host/c/main.c",
-                    "host/c/sqlite_amalgamation.c"
-                ],
-                "includeRoots": [
-                    "host/c/vendor"
-                ]
+                "sources": ["host/c/main.c", "host/c/sqlite_amalgamation.c"],
+                "includeRoots": ["host/c/vendor"]
             }
         },
-        {
-            "id": "local:sqlite/ts-node",
-            "profile": "ts-node",
+        "ts-node": {
             "abiVersion": 2,
             "product": "executable",
-            "assembly": {
-                "module": "host/ts",
-                "entry": "driver.ts",
-                "operations": "host.ts"
-            }
+            "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
         }
-    ]
+    }
 }

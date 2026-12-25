@@ -288,9 +288,6 @@ it('diagnoses application-incompatible flags instead of changing the selected pl
         expect(result.stderr).toContain('not supported for this platform command');
     }
     expect(cli('emit', file, '--concrete').stdout).toContain('concrete-ir');
-    expect(
-        cli('run', file, '--target', 'js', '--adapter', 'laminar:default/ts-node').stderr,
-    ).toContain('--adapter needs an assembled target');
     expect(cli('check', file, '--no-default-platform').stderr).toContain(
         'Unknown option --no-default-platform',
     );

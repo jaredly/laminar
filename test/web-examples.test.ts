@@ -86,21 +86,21 @@ it('classifies picker sources by parsed headers and entries, imports, and manife
             '../examples/sample/package/requires.lm': 'requires {}',
             '../examples/sample/package/exposes.lm': 'exposes [Inventory]',
             '../examples/sample/package/Inventory.lm': 'type Inventory := Int',
-            '../examples/sample/package/link/glue.lm': '()',
-            '../examples/sample/package/entry.lm': '42',
+            '../examples/sample/package/entry.lm': '()',
+            '../examples/sample/package/demo/entry.lm': '42',
         },
         {},
         {
             '../examples/sample/package/platform.json': {
                 modules: ['Inventory'],
-                link: { source: './link/glue.lm' },
+                entries: ['platformRun'],
             },
         },
     );
     expect(Object.keys(result).slice(Object.keys(starterExamples).length)).toEqual([
         'examples/sample/app.lm',
         'examples/sample/main.lm',
-        'examples/sample/package/entry.lm',
+        'examples/sample/package/demo/entry.lm',
         'examples/sample/script.lm',
     ]);
 });

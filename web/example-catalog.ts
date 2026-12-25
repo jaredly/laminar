@@ -1,12 +1,8 @@
 import { checkedEntry } from '../src/entry-boundary.ts';
 import { isHeader, isTypeDecl, type TopItem } from '../src/frontend/ast.ts';
-import {
-    importFilename,
-    ModuleHostError,
-    moduleDirectory,
-    normalizeModulePath,
-} from '../src/module-path.ts';
+import { importFilename, ModuleHostError, moduleDirectory } from '../src/module-path.ts';
 import { parseSource } from '../src/parse.ts';
+import { platformEntryFile } from '../src/platform/manifest.ts';
 import { starterExamples } from './starter-examples.ts';
 
 export const exampleGroups = ['Getting started', 'Examples', 'Benchmarks'] as const;
@@ -21,7 +17,7 @@ export type PlaygroundExample = {
 
 export type ExamplePlatformManifest = {
     modules?: readonly string[];
-    link?: { source: string };
+    entries?: readonly string[];
 };
 
 function isEntryItem(item: TopItem): boolean {
@@ -50,10 +46,10 @@ function pickerExamples(
 ): Set<string> {
     // Some inventory modules have no imports, and link files can end with an expression.
     const packageParts = new Set<string>();
-    for (const [path, { modules, link }] of Object.entries(manifests)) {
+    for (const [path, { modules, entries }] of Object.entries(manifests)) {
         const directory = moduleDirectory(path);
         for (const name of modules ?? []) packageParts.add(`${directory}/${name}.lm`);
-        if (link) packageParts.add(normalizeModulePath(`${directory}/${link.source}`));
+        if (entries?.length) packageParts.add(`${directory}/${platformEntryFile}`);
     }
 
     const parsed = new Map<string, { entry: boolean; imports: string[] }>();

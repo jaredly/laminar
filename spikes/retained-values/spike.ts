@@ -85,7 +85,7 @@ cpSync(join(root, 'examples/platforms/tea-ui'), join(dir, 'tea-ui'), { recursive
 const platform = join(dir, 'tea-ui/platform');
 const manifestPath = join(platform, 'platform.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-manifest.link.imports.push('Snapshot', 'Render');
+manifest.linkImports.push('Snapshot', 'Render');
 writeFileSync(manifestPath, JSON.stringify(manifest));
 writeFileSync(join(platform, 'entry.lm'), readFileSync(join(platform, 'entry.lm'), 'utf8') + extra);
 const file = join(dir, 'tea-ui/apps/todo/main.lm');

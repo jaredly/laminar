@@ -274,12 +274,8 @@ describe('an extension step edits declarations, the manifest and adapters only',
                 module,
             ]);
             expect(after.modules.length).toBe(before.modules.length + 1);
-            expect(after.adapters.map((x: any) => x.profile)).toEqual(
-                before.adapters.map((x: any) => x.profile),
-            );
             // The operation's name is derived from its declaration, so no adapter moves at all.
-            for (const [index, adapter] of after.adapters.entries())
-                expect(adapter).toEqual(before.adapters[index]);
+            expect(after.adapters).toEqual(before.adapters);
             expect(declaredOperations(join(walkthrough, from))).not.toContain(operation);
             expect(declaredOperations(join(walkthrough, to))).toContain(operation);
         });

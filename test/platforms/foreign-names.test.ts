@@ -58,14 +58,13 @@ const contract = (exposed: string) => `platform "local:names"
 requires { main :: () => Int }
 exposes [${exposed}]
 `;
-const manifest = (modules: readonly string[], entry: string, adapter: object) =>
+const manifest = (modules: readonly string[], entry: string, adapters: object) =>
     JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:names',
-        root: '.',
         modules,
         entries: [entry],
-        adapters: [{ id: 'one', abiVersion: 1, ...adapter }],
+        adapters,
     });
 const operationsModule = { module: 'host', entry: 'driver.ts', operations: 'host.ts' };
 
@@ -85,7 +84,9 @@ function symbols(
         contract: source('/pf/platform.lm', contract(names[0]!)),
         config: source(
             '/pf/platform.json',
-            manifest(names, entry, { profile, assembly: operationsModule, ...options.adapter }),
+            manifest(names, entry, {
+                [profile]: { assembly: operationsModule, ...options.adapter },
+            }),
         ),
         host: new MemoryModuleHost(
             Object.fromEntries(
@@ -155,17 +156,19 @@ describe('derived symbols', () => {
             ]);
     });
 
-    test('reject the removed tables, and name the rule in the message', () => {
+    test('reject symbol tables, and name the rule in the message', () => {
         const one = modules.slice(0, 1);
         const operations = refused(one, { adapter: { operations: { 'Console.print': 'out' } } });
         expect(operations).toHaveLength(1);
         expect(operations[0]!.code).toBe('platform/config');
-        expect(operations[0]!.message).toContain('"operations" table was removed');
+        expect(operations[0]!.message).toContain(
+            'Unknown field "operations" in the c-native adapter',
+        );
         expect(operations[0]!.message).toContain('`Console.print` is `console_print` in C');
         const exports = refused(one, { adapter: { exports: { platformRun: 'go' } } });
         expect(exports).toHaveLength(1);
         expect(exports[0]!.code).toBe('platform/config');
-        expect(exports[0]!.message).toContain('"exports" table was removed');
+        expect(exports[0]!.message).toContain('Unknown field "exports" in the c-native adapter');
         expect(exports[0]!.message).toContain('`platformRun` is `platform_run` in C');
     });
 
@@ -261,27 +264,20 @@ requires { main :: () ={!Console.Stdout}> Int }
 exposes [Console]
 `,
     'platform.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:derived',
-        root: '.',
         modules: ['Console'],
         entries: ['platformRun'],
-        link: { imports: [], source: 'entry.lm' },
         adapters,
     }),
     'entry.lm': 'platformRun :: () ={!Console.Stdout}> Int\nfn platformRun() { main() }\n',
     'Console.lm': consoleModule,
 });
-const adapters = [
-    { id: 'c', profile: 'c-native', abiVersion: 1, assembly: { sources: ['host/c/main.c'] } },
-    { id: 'go', profile: 'go-native', abiVersion: 1, assembly: { module: 'host/go' } },
-    {
-        id: 'ts',
-        profile: 'ts-node',
-        abiVersion: 1,
-        assembly: { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' },
-    },
-];
+const adapters = {
+    'c-native': { assembly: { sources: ['host/c/main.c'] } },
+    'go-native': { assembly: { module: 'host/go' } },
+    'ts-node': { assembly: { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' } },
+};
 const hostFiles = {
     'host/c/main.c': `#include "bindings.h"
 #include <stdio.h>

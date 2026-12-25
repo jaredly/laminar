@@ -91,10 +91,8 @@ function diagnose(file: string, extra: Partial<PlatformProjectRequest> = {}) {
 describe('the demo-net platform: layout and contract', () => {
     it('advertises exactly one adapter: a Go executable with the runtime-service table', () => {
         expect(manifest.id).toBe('local:demo-net');
-        expect(manifest.adapters).toHaveLength(1);
-        const [adapter] = manifest.adapters;
-        expect(adapter.id).toBe('local:demo-net/go-native');
-        expect(adapter.profile).toBe('go-native');
+        expect(Object.keys(manifest.adapters)).toEqual(['go-native']);
+        const adapter = manifest.adapters['go-native'];
         expect(adapter.product).toBe('executable');
         // The Go runtime implements spawn/sleep/channels itself; the entry stays a synchronous
         // host call, so the adapter opts into the boundary scheduler capability.
@@ -165,7 +163,7 @@ describe('the demo-net platform: layout and contract', () => {
             }
             expect(probed).toBe(false);
             expect(message).toBe(
-                `Platform local:demo-net has no adapter for profile ${profile}; supported: local:demo-net/go-native (go-native)`,
+                `Platform local:demo-net has no adapter for profile ${profile}; supported: go-native`,
             );
         });
     }

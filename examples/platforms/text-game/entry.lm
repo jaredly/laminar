@@ -1,9 +1,9 @@
-// Appended to the application root by the platform's `link` declaration. The loop lives here,
+// Appended to the application root by the compiler. The loop lives here,
 // not in a separate module, because this file is part of the application's own scope: every
 // iteration reads `fps`, `step`, `onKey`, `display` and `done` from the live definition table.
 // A running game therefore sees a same-type hot edit on its next frame. Passing those values to
 // a driver module as arguments would capture them once and freeze the game at its first version.
-// The platform manifest's `link.imports` supplies `Input` and `Screen` to this scope.
+// The platform manifest's `linkImports` supplies `Input` and `Screen` to this scope.
 
 // A wait that reports end of input instead of unwinding the loop, so the recursive call below
 // stays in tail position.

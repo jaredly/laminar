@@ -356,7 +356,7 @@ describe('a single-backend platform', () => {
     it('rejects another target with the adapter list before any toolchain probe', () => {
         const w = workspace(body('    ()'), {
             manifest: (json) => {
-                json.adapters = json.adapters.filter((a: any) => a.profile === 'go-native');
+                json.adapters = { 'go-native': json.adapters['go-native'] };
             },
         });
         let probed = false;
@@ -376,7 +376,7 @@ describe('a single-backend platform', () => {
             message = error.diagnostics[0]!.message;
         }
         expect(probed).toBe(false);
-        expect(message).toContain('local:spike/go-native (go-native)');
+        expect(message).toEndWith('; supported: go-native');
     });
 });
 

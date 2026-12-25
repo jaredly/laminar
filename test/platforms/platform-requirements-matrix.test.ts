@@ -29,11 +29,11 @@ type Outcome = 'OK' | { code: string; label: string | undefined; sourceId: strin
 
 function platformOf(requirements: readonly Requirement[]): LocalPlatform {
     return {
-        schemaVersion: 1,
         id: 'local:matrix',
         root: '/pf',
         exposes: ['Clock'],
         requirements,
+        linkImports: [],
         adapters: [],
     };
 }
@@ -173,16 +173,11 @@ describe('requirement shapes: type requirements with derivations', () => {
                     id: '/app/pf/platform.json',
                     path: '/app/pf/platform.json',
                     text: JSON.stringify({
-                        schemaVersion: 1,
+                        schemaVersion: 2,
                         id: 'local:matrix',
-                        root: '.',
-                        adapters: [
-                            {
-                                id: 'local:matrix/c-native',
-                                profile: 'c-native',
-                                abiVersion: 1,
-                            },
-                        ],
+                        adapters: {
+                            'c-native': {},
+                        },
                     }),
                 },
                 host: new MemoryModuleHost({}),

@@ -408,13 +408,10 @@ function emitResource(app: string, exports: readonly string[]): EmittedBoundary 
             id: `${PACKAGE}/platform.json`,
             path: `${PACKAGE}/platform.json`,
             text: JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'local:resources',
-                root: '.',
-                adapters: [
-                    {
-                        id: 'local:resources/ts-node',
-                        profile: 'ts-node',
+                adapters: {
+                    'ts-node': {
                         abiVersion: 2,
                         assembly: {
                             module: 'host/ts',
@@ -422,7 +419,7 @@ function emitResource(app: string, exports: readonly string[]): EmittedBoundary 
                             operations: 'host.ts',
                         },
                     },
-                ],
+                },
             }),
         },
         host: new MemoryModuleHost({ [`${PACKAGE}/Canvas.lm`]: CANVAS }),

@@ -289,7 +289,7 @@ export function createOperations(scale: number, seen: Seen): LmHostOperations {
         cpSync(example, root, { recursive: true });
         const manifest = join(root, 'platform/platform.json');
         const config = JSON.parse(readFileSync(manifest, 'utf8'));
-        for (const adapter of config.adapters) adapter.abiVersion = 1;
+        for (const adapter of Object.values<any>(config.adapters)) adapter.abiVersion = 1;
         writeFileSync(manifest, JSON.stringify(config, null, 2));
         expect(() => prepareProject(request(join(root, 'apps/ledger/main.lm'), 'ts'))).toThrow(
             /must declare its assembly "operations" module/,
@@ -298,7 +298,7 @@ export function createOperations(scale: number, seen: Seen): LmHostOperations {
 
     it('needs no operations module in the manifest', () => {
         const config = JSON.parse(readFileSync(join(example, 'platform/platform.json'), 'utf8'));
-        for (const adapter of config.adapters) {
+        for (const adapter of Object.values<any>(config.adapters)) {
             expect(adapter.abiVersion).toBe(3);
             expect(adapter.assembly.operations).toBeUndefined();
         }

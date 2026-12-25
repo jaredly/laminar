@@ -38,14 +38,14 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
         config: SourceUnit;
         /** Complete module inventory, including private and unused hosted modules. */
         modules?: readonly string[];
-        profile?: BoundaryProfile;
-        adapterId?: string;
+        /** Selects the platform's adapter. */
+        profile: BoundaryProfile;
         /** Source-level entry wrapper names; resolved only in the application root. */
         exports?: readonly string[];
         target: TargetConfig;
         bindings?: BindingFileInput;
         assembly?: AssemblyInput;
-        /** Trusted `link.imports` names the linker injects into the application root. */
+        /** Trusted `linkImports` names the linker injects into the application root. */
         linkedModules?: readonly string[];
         /** End of the application text (including injected imports), before appended link source. */
         linkStart?: number;
@@ -59,7 +59,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const resolved = resolvePlatformContract(input);
     const { platform, modules, entryNames } = resolved;
     const { parts, graph, extras, contractAliases } = platformGraph(input, resolved);
-    const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
+    const adapter = selectPlatformAdapter(platform, input.config, input.profile);
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
         input.config,
         adapter.runtimeServices,

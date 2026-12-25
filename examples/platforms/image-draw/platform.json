@@ -1,54 +1,24 @@
 {
-  "schemaVersion": 1,
-  "id": "local:image-draw",
-  "root": ".",
-  "modules": [
-    "Canvas",
-    "Rgb",
-    "Cli",
-    "Driver",
-    "Text"
-  ],
-  "entries": [
-    "platformRunArgs",
-    "platformRunInput"
-  ],
-  "link": {
-    "imports": [
-      "Driver"
-    ],
-    "source": "entry.lm"
-  },
-  "adapters": [
-    {
-      "id": "local:image-draw/c-native",
-      "profile": "c-native",
-      "abiVersion": 2,
-      "product": "executable",
-      "assembly": {
-        "sources": [
-          "host/c/main.c"
-        ]
-      }
-    },
-    {
-      "id": "local:image-draw/go-native",
-      "profile": "go-native",
-      "abiVersion": 2,
-      "product": "executable",
-      "assembly": {
-        "module": "host/go"
-      }
-    },
-    {
-      "id": "local:image-draw/ts-browser",
-      "profile": "ts-browser",
-      "abiVersion": 3,
-      "product": "embedded",
-      "assembly": {
-        "module": "host/ts-browser",
-        "entry": "index.ts"
-      }
+    "schemaVersion": 2,
+    "id": "local:image-draw",
+    "modules": ["Canvas", "Rgb", "Cli", "Driver", "Text"],
+    "entries": ["platformRunArgs", "platformRunInput"],
+    "linkImports": ["Driver"],
+    "adapters": {
+        "c-native": {
+            "abiVersion": 2,
+            "product": "executable",
+            "assembly": { "sources": ["host/c/main.c"] }
+        },
+        "go-native": {
+            "abiVersion": 2,
+            "product": "executable",
+            "assembly": { "module": "host/go" }
+        },
+        "ts-browser": {
+            "abiVersion": 3,
+            "product": "embedded",
+            "assembly": { "module": "host/ts-browser", "entry": "index.ts" }
+        }
     }
-  ]
 }

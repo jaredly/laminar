@@ -34,13 +34,22 @@ export function extractTeaUi(commit: string, into: string): string {
     const teaUi = join(into, 'examples/platforms/tea-ui');
     // Any commit on the structural ABI predates read-only lenses, when `~A` was writable.
     respell(teaUi, fromOpeningSpelling);
-    // That manifest stated the symbols, which are now derived. They are the same names.
+    // That manifest is version 1. The symbols it states are the names that are now derived.
     edit(join(teaUi, 'platform/platform.json'), (text) => {
-        const manifest = JSON.parse(text);
-        for (const adapter of manifest.adapters) {
-            delete adapter.operations;
-            delete adapter.exports;
-        }
+        const { id, modules, entries, link, adapters } = JSON.parse(text);
+        const manifest = {
+            schemaVersion: 2,
+            id,
+            modules,
+            entries,
+            linkImports: link.imports,
+            adapters: Object.fromEntries(
+                adapters.map(({ id, profile, operations, exports, ...adapter }: any) => [
+                    profile,
+                    adapter,
+                ]),
+            ),
+        };
         return JSON.stringify(manifest, null, 4);
     });
     return teaUi;

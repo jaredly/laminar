@@ -121,7 +121,7 @@ const usage = `usage: laminar check <file> [--published]
        applications: files without a header select laminar:default; an app header takes precedence.
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
-           Assembled run passes -- <args> through. Select an assembled adapter with --adapter <id>.
+           Assembled run passes -- <args> through.
        --platform <directory>: the platform compiler parameter for a headerless file
            (default: laminar:default). Compiler commands (check --published, emit --export,
            emit --concrete, emit --target ts --runtime <directory>) use its compiler authority;
@@ -165,7 +165,6 @@ function parseArgs(argv: string[]) {
         published: false,
         noCache: false,
         typeErrors: undefined as TypeErrorMode | undefined,
-        adapter: undefined as string | undefined,
         platform: undefined as string | undefined,
         hotReload: false,
         repl: false,
@@ -177,11 +176,7 @@ function parseArgs(argv: string[]) {
             flags.programArgs = rest.slice(i + 1);
             break;
         }
-        if (arg === '--adapter') {
-            flags.adapter = rest[++i];
-            if (!flags.adapter)
-                throw new CompileError('usage', 'usage', `--adapter needs an adapter id\n${usage}`);
-        } else if (arg === '--platform') {
+        if (arg === '--platform') {
             const path = rest[++i];
             if (!path || path.startsWith('--'))
                 throw new CompileError('usage', 'usage', '--platform needs a platform directory');
@@ -265,7 +260,6 @@ function parseArgs(argv: string[]) {
             flags.optimize && '--optimize',
             flags.sanitize && '--sanitize',
             flags.time && '--time',
-            flags.adapter !== undefined && '--adapter',
             flags.platform !== undefined && '--platform',
             flags.output !== undefined && '-o',
             flags.programArgs.length > 0 && 'program arguments after --',
@@ -495,8 +489,6 @@ async function main(argv: string[]): Promise<number> {
                 : defaultPlatformSelection();
         const bundled = usesDefaultPlatform(source, !standalone && args.platform === undefined);
         const platformApp = bundled || isPlatformApplication(source);
-        if (args.adapter && !platformApp)
-            throw new CompileError('usage', 'usage', '--adapter needs a platform application');
         // `check` is strict; the commands that execute or emit defer unless told otherwise.
         const typeErrors = args.command === 'check' ? 'strict' : (args.typeErrors ?? 'defer');
         /** Deferred errors stay errors to whoever reads them, though the command goes on. */
@@ -530,8 +522,6 @@ async function main(argv: string[]): Promise<number> {
                     'usage',
                     `${unsupported.join(', ')} not supported for this platform command`,
                 );
-            if (args.adapter && inProcess)
-                throw new CompileError('usage', 'usage', '--adapter needs an assembled target');
             if (inProcess && args.command === 'run' && (args.output || args.programArgs.length))
                 throw new CompileError(
                     'usage',
@@ -590,7 +580,6 @@ async function main(argv: string[]): Promise<number> {
                 text: args.command === 'test' ? blankExpressions(source) : source,
                 sourceId: canonical,
                 target,
-                adapterId: args.adapter,
                 defaultPlatform: bundled,
                 // Plain source checking previously needed no installed target toolchain.
                 resolveTarget: args.command === 'check' ? contractCheckTarget : undefined,

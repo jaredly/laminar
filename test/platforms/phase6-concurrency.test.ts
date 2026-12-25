@@ -307,21 +307,13 @@ const OPERATIONS: Record<string, [string, string]> = {
 };
 
 describe('worker-queue: layout and contract', () => {
-    const [go, ts] = manifest.adapters;
+    const { 'go-native': go, 'ts-node': ts } = manifest.adapters;
 
     it('advertises a Go executable and a ts-node embedded repeatable adapter, and nothing else', () => {
         expect(manifest.id).toBe('local:worker-queue');
-        expect(manifest.adapters).toHaveLength(2);
-        expect([go.profile, go.product, go.entryPolicy]).toEqual([
-            'go-native',
-            'executable',
-            undefined,
-        ]);
-        expect([ts.profile, ts.product, ts.entryPolicy]).toEqual([
-            'ts-node',
-            'embedded',
-            'repeatable',
-        ]);
+        expect(Object.keys(manifest.adapters)).toEqual(['go-native', 'ts-node']);
+        expect([go.product, go.entryPolicy]).toEqual(['executable', undefined]);
+        expect([ts.product, ts.entryPolicy]).toEqual(['embedded', 'repeatable']);
         expect(manifest.entries).toEqual(['platformMessage', 'platformTimer', 'platformSignal']);
     });
 
@@ -385,13 +377,12 @@ describe('worker-queue: layout and contract', () => {
         expect(message).toContain(
             'Platform local:worker-queue has no adapter for profile c-native',
         );
-        expect(message).toContain('local:worker-queue/go-native (go-native)');
-        expect(message).toContain('local:worker-queue/ts-node (ts-node)');
+        expect(message).toEndWith('; supported: go-native, ts-node');
     });
 
     it('go-http gained concurrency by a host option only: no manifest field, no entry policy', () => {
-        expect(httpManifest.adapters).toHaveLength(1);
-        expect(httpManifest.adapters[0].entryPolicy).toBeUndefined();
+        expect(Object.keys(httpManifest.adapters)).toEqual(['go-native']);
+        expect(httpManifest.adapters['go-native'].entryPolicy).toBeUndefined();
         const host = readFileSync(join(httpPlatform, 'host/go/main.go'), 'utf8');
         expect(host).toContain('"concurrency"');
         expect(host).not.toContain('s.lock');

@@ -81,10 +81,18 @@ describe('profile selection', () => {
         const w = workspace('portable-cli', APP);
         const manifest = join(w.root, 'pf/platform.json');
         const json = JSON.parse(readFileSync(manifest, 'utf8'));
-        json.adapters[0].profile = 'deno-web';
+        json.adapters['deno-web'] = {};
         writeFileSync(manifest, JSON.stringify(json));
         expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow(
-            /Invalid local platform contract/,
+            /Unknown profile "deno-web" in "adapters"; expected one of c-native, /,
+        );
+    });
+
+    test('a platform with entries needs its entry.lm', () => {
+        const w = workspace('portable-cli', APP);
+        rmSync(join(w.root, 'pf/entry.lm'));
+        expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow(
+            `Cannot read platform entry source ${join(w.root, 'pf/entry.lm')}`,
         );
     });
 });

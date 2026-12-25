@@ -146,9 +146,8 @@ const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'ut
 describe('the go-http platform: layout and contract', () => {
     it('advertises exactly one adapter: an executable Go product with the default entry policy', () => {
         expect(manifest.id).toBe('local:go-http');
-        expect(manifest.adapters).toHaveLength(1);
-        const [adapter] = manifest.adapters;
-        expect(adapter.profile).toBe('go-native');
+        expect(Object.keys(manifest.adapters)).toEqual(['go-native']);
+        const adapter = manifest.adapters['go-native'];
         expect(adapter.product).toBe('executable');
         // No `entryPolicy`: the Go lifecycle serves one entry per instance, and the host makes a
         // new instance per request instead (see the Readme); `repeatable` is not needed. Concurrent
@@ -192,7 +191,7 @@ describe('the go-http platform: layout and contract', () => {
             }
             expect(probed).toBe(false);
             expect(message).toBe(
-                `Platform local:go-http has no adapter for profile ${profile}; supported: local:go-http/go-native (go-native)`,
+                `Platform local:go-http has no adapter for profile ${profile}; supported: go-native`,
             );
         });
     }

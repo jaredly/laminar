@@ -59,13 +59,10 @@ function emit(profile: 'c-native' | 'go-native' | 'ts-node', target: TargetConfi
             id: CONFIG,
             path: CONFIG,
             text: JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'local:resources',
-                root: '.',
-                adapters: [
-                    {
-                        id: `local:resources/${profile}`,
-                        profile,
+                adapters: {
+                    [profile]: {
                         abiVersion: 2,
                         ...(profile === 'ts-node'
                             ? {
@@ -77,7 +74,7 @@ function emit(profile: 'c-native' | 'go-native' | 'ts-node', target: TargetConfi
                               }
                             : {}),
                     },
-                ],
+                },
             }),
         },
         host: new MemoryModuleHost({ [`${PACKAGE}/Canvas.lm`]: CANVAS }),

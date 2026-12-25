@@ -251,12 +251,11 @@ const HEADER = `${IMPORTS}${DESCRIBE}${SIGNATURE}`;
 // ---------------------------------------------------------------------------------------------
 
 const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'utf8'));
-const adapterManifest = (profile: string) =>
-    manifest.adapters.find((a: any) => a.profile === profile);
+const adapterManifest = (profile: string) => manifest.adapters[profile];
 
 describe('contract and layout', () => {
     it('advertises exactly the C and ts-node adapters', () => {
-        expect(manifest.adapters.map((a: any) => a.profile)).toEqual(['c-native', 'ts-node']);
+        expect(Object.keys(manifest.adapters)).toEqual(['c-native', 'ts-node']);
         expect(manifest.id).toBe('local:sqlite');
     });
 
@@ -280,8 +279,7 @@ describe('contract and layout', () => {
             message = error.diagnostics[0]!.message;
         }
         expect(probed).toBe(false);
-        expect(message).toContain('local:sqlite/c-native (c-native)');
-        expect(message).toContain('local:sqlite/ts-node (ts-node)');
+        expect(message).toEndWith('; supported: c-native, ts-node');
     });
 
     it('binds every operation on both adapters and implements each one', () => {

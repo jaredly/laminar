@@ -366,9 +366,7 @@ describe('wasm-direct-node: reproducibility and validation', () => {
     test('an adapter ABI version other than 1 is rejected before any host runs', () => {
         const w = workspace({
             manifest: (json) => {
-                json.adapters.find(
-                    (adapter: any) => adapter.profile === 'wasm-direct-node',
-                ).abiVersion = 2;
+                json.adapters['wasm-direct-node'].abiVersion = 2;
             },
         });
         const project = prepare(w);
@@ -444,8 +442,7 @@ impl Socket {
         const manifestPath = join(w.packageRoot, 'platform.json');
         const json = JSON.parse(readFileSync(manifestPath, 'utf8'));
         json.modules.push('Socket');
-        const adapter = json.adapters.find((entry: any) => entry.profile === 'wasm-direct-node');
-        adapter.abiVersion = 2;
+        json.adapters['wasm-direct-node'].abiVersion = 2;
         writeFileSync(manifestPath, JSON.stringify(json));
         const contractPath = join(w.packageRoot, 'platform.lm');
         writeFileSync(
@@ -519,7 +516,7 @@ describe('wasm-direct-node: embedded stepper product', () => {
         if (edit) {
             const path = join(root, 'platform/platform.json');
             const json = JSON.parse(readFileSync(path, 'utf8'));
-            edit(json.adapters[0]);
+            edit(json.adapters['wasm-direct-node']);
             writeFileSync(path, JSON.stringify(json));
         }
         const file = join(root, stepperApp);

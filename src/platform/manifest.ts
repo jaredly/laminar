@@ -2,17 +2,13 @@ import { SourceRegistry, type SourceUnit } from '../sources.ts';
 import { CompileError } from '../core/errors.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import type { Requirement } from '../frontend/ast.ts';
-import { normalizeModulePath, moduleDirectory, typeIdentifier } from '../module-path.ts';
+import { moduleDirectory } from '../module-path.ts';
 import {
     SUPPORTED_ABI_VERSIONS,
     abiAvailableOnProfile,
     type BoundaryProfile,
 } from '../abi-profiles.ts';
-import {
-    taskServiceSlots,
-    type RuntimeServiceTable,
-    type TaskServiceSlot,
-} from '../runtime-service-table.ts';
+import { taskServiceSlots, type RuntimeServiceTable } from '../runtime-service-table.ts';
 
 /** The platform contract and local package config: load, validate, and select an adapter. */
 export const defaultPlatformId = 'laminar:default';
@@ -32,6 +28,7 @@ export type PlatformRequirement =
     | { kind: 'type'; name: string; derives?: readonly string[] }
     | { kind: 'value'; name: string; signature: string };
 export type PlatformAdapter = {
+    /** Derived: `<platform id>/<profile>`. */
     id: string;
     profile: BoundaryProfile;
     abiVersion: number;
@@ -58,23 +55,23 @@ export type PlatformAdapter = {
      */
     scheduler?: boolean;
 };
-/** Source that links an application to the platform's entry wrappers. */
-export type PlatformLink = {
-    /** Modules (from the package inventory) imported into the application root. */
-    imports: readonly string[];
-    /** Package-relative Laminar source appended to the application root. */
-    source: string;
-};
+/**
+ * The package file with a platform's entry wrappers, which is appended to the application root.
+ * Every platform with `entries` has one.
+ */
+export const platformEntryFile = 'entry.lm';
 export type LocalPlatform = {
-    schemaVersion: number;
     id: string;
+    /** The package directory: the one that holds the manifest. */
     root: string;
     exposes: readonly string[];
     requirements: readonly PlatformRequirement[];
+    /** At most one per profile. */
     adapters: readonly PlatformAdapter[];
     modules?: readonly string[];
     entries?: readonly string[];
-    link?: PlatformLink;
+    /** Modules (from the package inventory) imported into the application root. */
+    linkImports: readonly string[];
 };
 export function fail(source: SourceUnit, code: string, message: string): never {
     throw CompileError.inSources(new SourceRegistry([source]), [
@@ -209,13 +206,148 @@ export function duplicateJsonKey(text: string): string | undefined {
     }
     return duplicate;
 }
+const boundaryProfiles = [
+    'c-native',
+    'go-native',
+    'ts-node',
+    'ts-browser',
+    'wasm-direct-node',
+    'wasm-direct-browser',
+] as const satisfies readonly BoundaryProfile[];
+
+/** What replaced a field that a manifest author may still expect. */
+const removedFields: Readonly<Record<string, string>> = {
+    exposes: '; platform.lm declares it',
+    requirements: '; platform.lm declares them',
+    operations:
+        '; a host names each hosted operation by the rule, so `Console.print` is `console_print` in C, `ConsolePrint` in Go and `consolePrint` in TypeScript',
+    exports:
+        '; a host names each entry by the rule, so `platformRun` is `platform_run` in C, `PlatformRun` in Go and `platformRun` in TypeScript',
+    output: '; "product" selects the artifact kind',
+};
+
+/** Reads JSON values of a platform config; a value of the wrong shape fails with its name. */
+function configReader(source: SourceUnit, code: string) {
+    const invalid = (message: string): never => fail(source, code, message);
+    return {
+        invalid,
+        /** An object with no fields but `known` (any, when it is omitted). */
+        object(value: unknown, what: string, known?: readonly string[]): Record<string, unknown> {
+            if (!value || typeof value !== 'object' || Array.isArray(value))
+                return invalid(`${what} must be an object`);
+            for (const field of Object.keys(value))
+                if (known && !known.includes(field))
+                    invalid(
+                        `Unknown field ${JSON.stringify(field)} in ${what}${Object.hasOwn(removedFields, field) ? removedFields[field] : ''}`,
+                    );
+            return value as Record<string, unknown>;
+        },
+        string(value: unknown, what: string): string {
+            return typeof value === 'string' && value
+                ? value
+                : invalid(`${what} must be a non-empty string`);
+        },
+        integer(value: unknown, what: string): number {
+            return Number.isInteger(value)
+                ? (value as number)
+                : invalid(`${what} must be an integer`);
+        },
+        strings(value: unknown, what: string): readonly string[] {
+            return Array.isArray(value) && value.every((item) => typeof item === 'string')
+                ? value
+                : invalid(`${what} must be an array of strings`);
+        },
+        oneOf<T extends string>(value: unknown, choices: readonly T[], what: string): T {
+            return choices.includes(value as T)
+                ? (value as T)
+                : invalid(
+                      `${what} must be ${choices.map((choice) => JSON.stringify(choice)).join(' or ')}`,
+                  );
+        },
+    };
+}
+
+function loadRuntimeServices(source: SourceUnit, value: unknown, what: string) {
+    const read = configReader(source, 'runtime-services');
+    const table = read.object(value, what, ['schemaVersion', 'operations', 'slots']);
+    if (table.schemaVersion !== 1) read.invalid(`${what} requires "schemaVersion": 1`);
+    for (const [name, entry] of Object.entries(
+        read.object(table.operations, `"operations" of ${what}`),
+    )) {
+        const where = `operation ${JSON.stringify(name)} of ${what}`;
+        const service = read.object(entry, where, ['service', 'version', 'effects']);
+        read.string(service.service, `"service" of ${where}`);
+        read.integer(service.version, `"version" of ${where}`);
+        read.strings(service.effects, `"effects" of ${where}`);
+    }
+    if (table.slots !== undefined) {
+        const slots = read.object(table.slots, `"slots" of ${what}`, taskServiceSlots);
+        for (const [slot, operation] of Object.entries(slots))
+            read.string(operation, `slot ${JSON.stringify(slot)} of ${what}`);
+    }
+    return table as RuntimeServiceTable;
+}
+
+function loadAdapter(
+    source: SourceUnit,
+    platformId: string,
+    key: string,
+    value: unknown,
+): PlatformAdapter {
+    const read = configReader(source, 'config');
+    const profile = boundaryProfiles.find((name) => name === key);
+    if (!profile)
+        return read.invalid(
+            `Unknown profile ${JSON.stringify(key)} in "adapters"; expected one of ${boundaryProfiles.join(', ')}`,
+        );
+    const what = `the ${profile} adapter`;
+    const data = read.object(value, what, [
+        'abiVersion',
+        'product',
+        'entryPolicy',
+        'scheduler',
+        'runtimeServices',
+        'assembly',
+    ]);
+    const { abiVersion = 1, product, entryPolicy, scheduler, runtimeServices, assembly } = data;
+    if (scheduler !== undefined && typeof scheduler !== 'boolean')
+        read.invalid(`"scheduler" of ${what} must be true or false`);
+    return {
+        id: `${platformId}/${profile}`,
+        profile,
+        abiVersion: read.integer(abiVersion, `"abiVersion" of ${what}`),
+        ...(product !== undefined && {
+            product: read.oneOf(product, ['executable', 'embedded'], `"product" of ${what}`),
+        }),
+        ...(entryPolicy !== undefined && {
+            entryPolicy: read.oneOf(
+                entryPolicy,
+                ['single', 'repeatable'],
+                `"entryPolicy" of ${what}`,
+            ),
+        }),
+        ...(scheduler !== undefined && { scheduler: scheduler as boolean }),
+        ...(runtimeServices !== undefined && {
+            runtimeServices: loadRuntimeServices(
+                source,
+                runtimeServices,
+                `"runtimeServices" of ${what}`,
+            ),
+        }),
+        ...(assembly !== undefined && {
+            assembly: read.object(assembly, `"assembly" of ${what}`),
+        }),
+    };
+}
+
 /** Data-only config; no build scripts are evaluated. */
 export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
-    let data: any;
+    const read = configReader(source, 'config');
+    let json: unknown;
     try {
-        data = JSON.parse(source.text);
+        json = JSON.parse(source.text);
     } catch {
-        fail(source, 'config', 'Invalid platform JSON');
+        read.invalid('Invalid platform JSON');
     }
     const duplicate = duplicateJsonKey(source.text);
     if (duplicate !== undefined)
@@ -224,177 +356,50 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
             'duplicate-key',
             `Duplicate JSON key ${JSON.stringify(duplicate)} in platform config`,
         );
-    if (data && typeof data === 'object') {
-        if (data.assembly !== undefined)
-            fail(
-                source,
-                'config',
-                'The platform "assembly" field was removed; move the assembly declaration into each adapter',
-            );
-        if (Array.isArray(data.adapters))
-            for (const adapter of data.adapters) {
-                if (!adapter || typeof adapter !== 'object') continue;
-                if (adapter.hostFiles !== undefined)
-                    fail(
-                        source,
-                        'config',
-                        'The adapter "hostFiles" field was removed; host files are derived from the adapter "assembly" declaration',
-                    );
-                if (adapter.output !== undefined)
-                    fail(
-                        source,
-                        'config',
-                        'The adapter "output" field was removed; use "product" to select the artifact kind',
-                    );
-                if (adapter.operations !== undefined)
-                    fail(
-                        source,
-                        'config',
-                        'The adapter "operations" table was removed: a host names each hosted operation by the rule, so `Console.print` is `console_print` in C, `ConsolePrint` in Go and `consolePrint` in TypeScript; delete the table and name the host functions that way',
-                    );
-                if (adapter.exports !== undefined)
-                    fail(
-                        source,
-                        'config',
-                        'The adapter "exports" table was removed: a host names each entry by the rule, so `platformRun` is `platform_run` in C, `PlatformRun` in Go and `platformRun` in TypeScript; delete the table and name the host functions that way',
-                    );
-            }
-        data = { exposes: [], requirements: [], ...data };
-    }
-    if (
-        !data ||
-        typeof data.id !== 'string' ||
-        !data.id ||
-        typeof data.root !== 'string' ||
-        !Array.isArray(data.exposes) ||
-        !data.exposes.every((x: unknown) => typeof x === 'string' && typeIdentifier.test(x)) ||
-        !Array.isArray(data.requirements) ||
-        !data.requirements.every(
-            (x: any) =>
-                x &&
-                typeof x.name === 'string' &&
-                /^[a-zA-Z][a-zA-Z0-9_]*$/.test(x.name) &&
-                (x.kind === 'type' ||
-                    (x.kind === 'value' &&
-                        typeof x.signature === 'string' &&
-                        !/[\r\n]/.test(x.signature))),
-        ) ||
-        ![data.modules, data.entries].every(
-            (list) =>
-                list === undefined ||
-                (Array.isArray(list) && list.every((name) => typeof name === 'string')),
-        ) ||
-        (data.link !== undefined &&
-            !(
-                data.link &&
-                typeof data.link.source === 'string' &&
-                Array.isArray(data.link.imports) &&
-                data.link.imports.every((x: unknown) => typeof x === 'string')
-            )) ||
-        !Array.isArray(data.adapters) ||
-        !data.adapters.every(
-            (x: any) =>
-                x &&
-                typeof x.id === 'string' &&
-                [
-                    'c-native',
-                    'go-native',
-                    'ts-node',
-                    'ts-browser',
-                    'wasm-direct-node',
-                    'wasm-direct-browser',
-                ].includes(x.profile) &&
-                Number.isInteger(x.abiVersion) &&
-                (x.assembly === undefined ||
-                    (!!x.assembly &&
-                        typeof x.assembly === 'object' &&
-                        !Array.isArray(x.assembly))) &&
-                (x.product === undefined ||
-                    x.product === 'executable' ||
-                    x.product === 'embedded') &&
-                (x.entryPolicy === undefined ||
-                    x.entryPolicy === 'single' ||
-                    x.entryPolicy === 'repeatable') &&
-                (x.scheduler === undefined || typeof x.scheduler === 'boolean'),
-        )
-    )
-        fail(source, 'config', 'Invalid local platform contract');
-    if (data.schemaVersion !== 1)
-        fail(source, 'config', 'Platform config requires "schemaVersion": 1');
-    for (const names of [
-        data.exposes,
-        data.requirements.map((x: any) => x.name),
-        data.adapters.map((x: any) => x.id),
-    ])
-        if (new Set(names).size !== names.length)
-            fail(source, 'duplicate-binding', 'Duplicate platform binding');
-    for (const adapter of data.adapters) {
-        const table = adapter.runtimeServices;
-        if (table === undefined) continue;
-        if (
-            !table ||
-            table.schemaVersion !== 1 ||
-            !table.operations ||
-            typeof table.operations !== 'object' ||
-            Array.isArray(table.operations) ||
-            Object.keys(table).some((k) => !['schemaVersion', 'operations', 'slots'].includes(k)) ||
-            Object.values(table.operations).some(
-                (v: any) =>
-                    !v ||
-                    typeof v.service !== 'string' ||
-                    !Number.isInteger(v.version) ||
-                    !Array.isArray(v.effects) ||
-                    !v.effects.every((e: unknown) => typeof e === 'string') ||
-                    Object.keys(v).some((k) => !['service', 'version', 'effects'].includes(k)),
-            ) ||
-            (table.slots !== undefined &&
-                (!table.slots ||
-                    typeof table.slots !== 'object' ||
-                    Array.isArray(table.slots) ||
-                    Object.entries(table.slots).some(
-                        ([k, v]) =>
-                            !taskServiceSlots.includes(k as TaskServiceSlot) ||
-                            typeof v !== 'string',
-                    )))
-        )
-            fail(source, 'runtime-services', 'Invalid versioned runtime service table');
-    }
+    const what = 'the platform config';
+    // The version decides which fields exist, so it is reported before any of them.
+    if (read.object(json, what).schemaVersion !== 2)
+        read.invalid(
+            'Platform config requires "schemaVersion": 2, which keys "adapters" by profile, replaces "link" with "linkImports" and always links entry.lm, and derives host function names; see docs/platform-author-guide.md',
+        );
+    const data = read.object(json, what, [
+        'schemaVersion',
+        'id',
+        'modules',
+        'entries',
+        'linkImports',
+        'adapters',
+    ]);
+    const id = read.string(data.id, '"id"');
     return {
-        ...data,
-        root: normalizeModulePath(
-            data.root.startsWith('/') ? data.root : `${moduleDirectory(source.path)}/${data.root}`,
+        id,
+        root: moduleDirectory(source.path),
+        // platform.lm declares these; `resolvePlatformContract` fills them in.
+        exposes: [],
+        requirements: [],
+        ...(data.modules !== undefined && { modules: read.strings(data.modules, '"modules"') }),
+        ...(data.entries !== undefined && { entries: read.strings(data.entries, '"entries"') }),
+        linkImports: read.strings(data.linkImports ?? [], '"linkImports"'),
+        adapters: Object.entries(read.object(data.adapters, '"adapters"')).map(([profile, value]) =>
+            loadAdapter(source, id, profile, value),
         ),
     };
 }
+
 export function selectPlatformAdapter(
     platform: LocalPlatform,
     source: SourceUnit,
-    profile?: BoundaryProfile,
-    id?: string,
+    profile: BoundaryProfile,
 ): PlatformAdapter {
-    const candidates = platform.adapters.filter(
-        (a) => (!profile || a.profile === profile) && (!id || a.id === id),
-    );
-    if (candidates.length !== 1) {
-        const available = platform.adapters.map((a) => `${a.id} (${a.profile})`).join(', ');
-        if (candidates.length)
-            fail(
-                source,
-                'ambiguous-adapter',
-                `Select exactly one adapter for ${platform.id}; available: ${available}`,
-            );
-        // A platform may support fewer backends than the CLI offers (a single-backend platform
-        // such as go-http): name what was asked for and what the platform supports.
-        const requested = [id && `adapter ${id}`, profile && `profile ${profile}`]
-            .filter(Boolean)
-            .join(' on ');
+    const adapter = platform.adapters.find((candidate) => candidate.profile === profile);
+    // A platform may support fewer backends than the CLI offers (a single-backend platform
+    // such as go-http): name what was asked for and what the platform supports.
+    if (!adapter)
         fail(
             source,
             'unsupported-adapter',
-            `Platform ${platform.id} has no adapter for ${requested || 'this target'}; supported: ${available}`,
+            `Platform ${platform.id} has no adapter for profile ${profile}; supported: ${platform.adapters.map((a) => a.profile).join(', ')}`,
         );
-    }
-    const adapter = candidates[0]!;
     if (!(SUPPORTED_ABI_VERSIONS as readonly number[]).includes(adapter.abiVersion))
         fail(source, 'abi-version', `Unsupported host ABI ${adapter.abiVersion}`);
     if (!abiAvailableOnProfile(adapter.abiVersion, adapter.profile))

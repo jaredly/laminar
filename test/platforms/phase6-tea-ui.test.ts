@@ -288,19 +288,21 @@ describe('the tea-ui platform: layout and contract', () => {
 
     it('advertises ts-browser and ts-node, both embedded and repeatable, and binds no host operation', () => {
         expect(manifest.id).toBe('local:tea-ui');
-        expect(manifest.adapters.map((a: any) => [a.profile, a.product])).toEqual([
+        expect(
+            Object.entries<any>(manifest.adapters).map(([profile, a]) => [profile, a.product]),
+        ).toEqual([
             ['ts-browser', 'embedded'],
             ['ts-node', 'embedded'],
         ]);
         // ts-browser is repeatable by its profile; ts-node declares it.
-        expect(manifest.adapters[1].entryPolicy).toBe('repeatable');
+        expect(manifest.adapters['ts-node'].entryPolicy).toBe('repeatable');
         expect(manifest.entries).toEqual([
             'platformStart',
             'platformStep',
             'platformSave',
             'platformLoad',
         ]);
-        for (const adapter of manifest.adapters) {
+        for (const adapter of Object.values<any>(manifest.adapters)) {
             expect(adapter.abiVersion).toBe(3);
             // No symbol tables: the entries are named by their Laminar names.
             expect(adapter).not.toHaveProperty('operations');
@@ -417,8 +419,7 @@ describe('the tea-ui platform: layout and contract', () => {
                 expect(error).toBeInstanceOf(CompileError);
                 const first = (error as CompileError).diagnostics[0]!;
                 expect(first.code).toBe('platform/unsupported-adapter');
-                expect(first.message).toContain('local:tea-ui/ts-browser');
-                expect(first.message).toContain('local:tea-ui/ts-node');
+                expect(first.message).toEndWith('; supported: ts-browser, ts-node');
             }
             expect(probed).toBe(false);
         }

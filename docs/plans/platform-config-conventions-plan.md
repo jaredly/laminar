@@ -1,6 +1,6 @@
 # Plan: platform config by convention
 
-Status: in progress. Phases 1 to 3 are complete.
+Status: in progress. Phases 1 to 4 are complete.
 
 `platform.json` makes a platform author write down names and paths that Laminar could decide. The
 worst case is the symbol tables: every adapter maps every hosted operation and entry to an arbitrary
@@ -233,7 +233,22 @@ table. Phase 5 removes it. `suffixOf` is gone, so generated names use the whole 
   - `stage4-commands.test.ts` changes a symbol to prove the cache key changes. Rename the hosted
     operation instead.
 
-### Phase 4: version 2 of the format (complex)
+### Phase 4: version 2 of the format (complex) — complete
+
+As built:
+
+- `LocalPlatform` has a flat `linkImports` and no `schemaVersion` or `link`. Its `root` is derived
+  from the manifest's path.
+- `preparePlatformProject` requires a `profile`, since the profile selects the adapter.
+- Strictness covers the `runtimeServices` table too, which keeps its own `schemaVersion` of 1 and
+  the code `platform/runtime-services`.
+- Manifests already omit `"abiVersion": 1`. They still state `product` and every `assembly` field;
+  phase 5 removes those that equal a default.
+- `scripts/bundle-playground-platforms.ts` no longer parses manifests: it already bundles every
+  `.lm` file of a package, `entry.lm` included.
+- `openingSpelling` writes version 1 for the old compiler from the loaded platform. The loader does
+  not fill in `assembly`, so phase 5 must apply its defaults there as well.
+
 
 - Rewrite `loadPlatformConfig` around the new shape with strict fields. Replace the single "Invalid
   local platform contract" message with one that names the bad field.

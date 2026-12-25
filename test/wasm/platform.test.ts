@@ -1641,16 +1641,13 @@ function platformWorkspace(options: { host?: string; abiVersion?: number } = {})
     mkdirSync(join(pf, 'host/wasm'), { recursive: true });
     mkdirSync(join(root, 'app'));
     const manifest = {
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:wasm-direct',
-        root: '.',
         modules: ['Console', 'Driver'],
         entries: ['platformRun'],
-        link: { imports: ['Driver'], source: 'entry.lm' },
-        adapters: [
-            {
-                id: 'local:wasm-direct/wasm-direct-node',
-                profile: 'wasm-direct-node',
+        linkImports: ['Driver'],
+        adapters: {
+            'wasm-direct-node': {
                 abiVersion: options.abiVersion ?? 1,
                 product: 'executable',
                 assembly: {
@@ -1659,7 +1656,7 @@ function platformWorkspace(options: { host?: string; abiVersion?: number } = {})
                     operations: 'host.mjs',
                 },
             },
-        ],
+        },
     };
     writeFileSync(join(pf, 'platform.json'), JSON.stringify(manifest, null, 2));
     writeFileSync(join(pf, 'platform.lm'), PLATFORM_LM);

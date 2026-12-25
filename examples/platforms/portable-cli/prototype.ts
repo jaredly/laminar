@@ -80,10 +80,13 @@ export function prepareLocalCli(options: LocalCliOptions): Validation<{
     // application source depend on the chosen backend or a temporary staging directory.
     const root = '/local-cli/main.lm';
     const packageRoot = '/local-cli/platform';
+    // The Go-only variant is the same package under its own identity, with one adapter.
+    const variant = CLI_PLATFORMS[platform];
+    const manifest = JSON.parse(read('platform.json'));
     const contract = {
         id: `${packageRoot}/platform.lm`,
         path: `${packageRoot}/platform.lm`,
-        text: read('platform.lm'),
+        text: read('platform.lm').replace(CLI_CONTRACT.id, variant.id),
     };
     const modules = {
         [`${packageRoot}/Console.lm`]: read('Console.lm'),
@@ -98,15 +101,11 @@ export function prepareLocalCli(options: LocalCliOptions): Validation<{
             id: `${packageRoot}/platform.json`,
             path: `${packageRoot}/platform.json`,
             text: JSON.stringify({
-                ...JSON.parse(read('platform.json')),
-                adapters: JSON.parse(read('platform.json'))
-                    .adapters.filter((a: { profile: string }) =>
-                        (CLI_PLATFORMS[platform].profiles as readonly string[]).includes(a.profile),
-                    )
-                    .map((a: { profile: string }) => ({
-                        ...a,
-                        id: `${CLI_PLATFORMS[platform].id}/${a.profile}`,
-                    })),
+                ...manifest,
+                id: variant.id,
+                adapters: Object.fromEntries(
+                    variant.profiles.map((name) => [name, manifest.adapters[name]]),
+                ),
             }),
         },
         host: new MemoryModuleHost(modules),

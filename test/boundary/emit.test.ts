@@ -49,19 +49,15 @@ describe('boundary source preview with only virtual compiler inputs', () => {
             const config = source(
                 '/playground/pf/platform.json',
                 JSON.stringify({
-                    schemaVersion: 1,
+                    schemaVersion: 2,
                     id: 'fixture',
-                    root: '.',
                     modules: ['Host'],
                     entries: ['run'],
-                    adapters: [
-                        {
-                            id: profile,
-                            profile,
-                            abiVersion: 1,
+                    adapters: {
+                        [profile]: {
                             assembly: declaration,
                         },
-                    ],
+                    },
                 }),
             );
             const host = new MemoryModuleHost({

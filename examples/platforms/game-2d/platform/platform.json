@@ -1,24 +1,15 @@
 {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "id": "local:game-2d",
-    "root": ".",
     "modules": ["Draw", "Input", "Driver"],
     "entries": ["platformConfig", "platformStart", "platformStep"],
-    "link": {
-        "imports": ["Driver", "Draw", "Input"],
-        "source": "entry.lm"
-    },
-    "adapters": [
-        {
-            "id": "local:game-2d/c-native",
-            "profile": "c-native",
+    "linkImports": ["Driver", "Draw", "Input"],
+    "adapters": {
+        "c-native": {
             "abiVersion": 2,
             "product": "executable",
             "entryPolicy": "repeatable",
-            "assembly": {
-                "sources": ["host/c/main.c"],
-                "pkgConfig": ["sdl2"]
-            }
+            "assembly": { "sources": ["host/c/main.c"], "pkgConfig": ["sdl2"] }
         }
-    ]
+    }
 }

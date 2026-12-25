@@ -60,13 +60,10 @@ function prepare(options: PrepareOptions = {}) {
             id: CONFIG,
             path: CONFIG,
             text: JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'local:resources',
-                root: '.',
-                adapters: [
-                    {
-                        id: `local:resources/${profile}`,
-                        profile,
+                adapters: {
+                    [profile]: {
                         abiVersion,
                         ...(profile === 'ts-node'
                             ? {
@@ -78,7 +75,7 @@ function prepare(options: PrepareOptions = {}) {
                               }
                             : {}),
                     },
-                ],
+                },
             }),
         },
         host: new MemoryModuleHost(options.files ?? { [`${PACKAGE}/Canvas.lm`]: CANVAS }),

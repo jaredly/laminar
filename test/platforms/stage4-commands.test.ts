@@ -160,7 +160,7 @@ describe('tool-free emission', () => {
     test('check and emit never resolve a target before the adapter is available', () => {
         const w = workspace({
             manifest: (json) => {
-                json.adapters = json.adapters.filter((a: any) => a.profile === 'go-native');
+                json.adapters = { 'go-native': json.adapters['go-native'] };
             },
         });
         let probed = false;
@@ -173,9 +173,7 @@ describe('tool-free emission', () => {
                     },
                 }),
             );
-        expect(attempt).toThrow(
-            /Select exactly one adapter|has no adapter for|platform\/unsupported-adapter/,
-        );
+        expect(attempt).toThrow(/has no adapter for profile c-native; supported: go-native$/);
         try {
             attempt();
         } catch (error) {
@@ -188,14 +186,11 @@ describe('tool-free emission', () => {
         expect(() => prepareProject(w.request('go', { resolveTarget: toolFree }))).not.toThrow();
     });
 
-    test('unknown targets and adapters fail before probing', () => {
+    test('unknown targets fail before probing', () => {
         const w = workspace();
         expect(() => prepareProject(w.request('browser'))).toThrow(
             /native, go, ts, ts-browser, wasm or wasm-direct-browser/,
         );
-        expect(() =>
-            prepareProject(w.request('go', { adapterId: 'nope', resolveTarget: toolFree })),
-        ).toThrow(/adapter/);
     });
 });
 
@@ -203,7 +198,7 @@ describe('embedding hosts', () => {
     test('run refuses an embedded product before building anything', () => {
         const w = workspace({
             manifest: (json) => {
-                for (const a of json.adapters) a.product = 'embedded';
+                for (const a of Object.values<any>(json.adapters)) a.product = 'embedded';
             },
         });
         const project = prepareProject(w.request('go', { resolveTarget: toolFree }));
@@ -397,14 +392,16 @@ describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
             writeFileSync(join(root, 'pf/help.txt'), 'help\n');
             const path = join(root, 'pf/platform.json');
             const json = JSON.parse(readFileSync(path, 'utf8'));
-            const go = json.adapters.find((a: any) => a.profile === 'go-native');
-            go.assembly.assets = [{ source: 'help.txt', destination: 'assets/help.txt' }];
+            json.adapters['go-native'].assembly.assets = [
+                { source: 'help.txt', destination: 'assets/help.txt' },
+            ];
             writeFileSync(path, JSON.stringify(json));
         });
         const services = changed((root) => {
             const path = join(root, 'pf/platform.json');
             const json = JSON.parse(readFileSync(path, 'utf8'));
-            for (const a of json.adapters) a.runtimeServices = { schemaVersion: 1, operations: {} };
+            for (const a of Object.values<any>(json.adapters))
+                a.runtimeServices = { schemaVersion: 1, operations: {} };
             writeFileSync(path, JSON.stringify(json));
         });
         const fingerprints = new Set([original, declaration, assembly, services]);
@@ -534,13 +531,12 @@ test "adds" {
         expect(result.status).toBe(0);
     });
 
-    test('unsupported targets, adapters and artifact destinations are usage errors', () => {
+    test('unsupported targets, removed options and artifact destinations are usage errors', () => {
         const hello = join(examples, 'hello-cli/main.lm');
         expect(cli('run', hello, '--target', 'js').status).toBe(1);
         expect(cli('emit', hello, '--target', 'go').stderr).toContain('-o');
-        expect(cli('check', hello, '--adapter', 'nope').status).toBe(1);
-        const plain = workspace({ app: 'fn main() { 1 }\n' });
-        expect(cli('check', plain.file, '--adapter', 'x').status).toBe(1);
+        // The target selects the adapter: a platform has one per profile.
+        expect(cli('check', hello, '--adapter', 'x').stderr).toContain('Unknown option --adapter');
     });
 
     test.skipIf(!hasGo)('run exits with the platform convention', () => {

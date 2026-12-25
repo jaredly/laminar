@@ -1,4 +1,4 @@
-// Appended to the application root by the platform's `link` declaration. The host owns the
+// Appended to the application root by the compiler. The host owns the
 // database and lends it to each entry as a borrowed handle; the program can only use it for the
 // call. The wrapper catches every checked error itself (the driver returns it as data), so the
 // same signature works on every adapter. Effects are inferred, so extending the contract never

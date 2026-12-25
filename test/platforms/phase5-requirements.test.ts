@@ -83,16 +83,11 @@ function prepare(options: PrepareOptions = {}) {
             id: CONFIG,
             path: CONFIG,
             text: JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'local:stage-one',
-                root: '.',
-                adapters: [
-                    {
-                        id: `local:stage-one/${profile}`,
-                        profile,
-                        abiVersion: 1,
-                    },
-                ],
+                adapters: {
+                    [profile]: {},
+                },
             }),
         },
         host: new MemoryModuleHost(options.files ?? {}),
