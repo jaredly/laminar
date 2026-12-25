@@ -80,7 +80,7 @@ it('disambiguates equal public names without filesystem identities', () => {
     expect(JSON.stringify(result)).not.toContain('/app');
 });
 it('redacts nested public names', () => {
-    const text = `type Ast := []\nimpl Ast { type opaque Token := String\nfn make() { Token.("${opaqueSentinel}") } }\nAst.make()`;
+    const text = `type Ast = []\nimpl Ast { type opaque Token = String\nfn make() { Token.("${opaqueSentinel}") } }\nAst.make()`;
     expect(executeTypedProgram(checkSource(text))).toBe('<Ast.Token>');
 });
 const resourceOptions = {

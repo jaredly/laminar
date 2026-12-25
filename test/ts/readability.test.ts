@@ -184,7 +184,7 @@ test('readability witnesses preserve leaf, calls, recursion, lenses, dependencie
             { name: 'direct generic calls', source: genericSource },
             {
                 name: 'tail recursion',
-                source: 'fn count(mut n, mut acc) {if !n == 0 then acc else count(n - 1, acc + 1)}\ncount(100, 0)',
+                source: 'fn count(mut n, mut acc) {if !n == 0 { acc } else { count(n - 1, acc + 1) }}\ncount(100, 0)',
             },
             {
                 name: 'borrowed lens',
@@ -275,7 +275,7 @@ test('Stage 1 independently selects tail, continuation, context and ownership ma
     for (const token of ['tail:', 'pending', 'drain', 'settle', 'entryContext', 'ownedState'])
         expect(leaf).not.toContain(token);
     const recursive = programOnly(
-        'fn loop(mut n) {if dup(~n) == 0 then 0 else loop(n - 1)}\nloop(100000)',
+        'fn loop(mut n) {if dup(~n) == 0 { 0 } else { loop(n - 1) }}\nloop(100000)',
     );
     expect(recursive).toContain('tail: while');
     for (const token of ['pending', 'drain', 'settle', 'entryContext', 'ownedState'])
@@ -363,7 +363,9 @@ test('Stage 3 simplifies immutable values, terminal moves and statement scopes',
     const debug = lowerTs(checkSource(genericSource), { debug: true }).code;
     expect(debug).toContain('=EMPTY');
     expect(debug).toContain('rt.restored(value)');
-    const branch = lowerTs(checkSource('fn choose(mut x) {if x then 1 else 2}\nchoose(true)')).code;
+    const branch = lowerTs(
+        checkSource('fn choose(mut x) {if x { 1 } else { 2 }}\nchoose(true)'),
+    ).code;
     expect(branch).toContain('if (x)');
     expect(branch).not.toContain('const matched');
     expect(branch).not.toContain('=>v)');
@@ -404,11 +406,11 @@ test('Stage 3 preserves effects, traps, snapshots, partial moves, restoration an
             },
             {
                 name: 'branch values',
-                source: 'fn choose(mut x) {if x then (1,2) else (3,4)}\n(choose(true),choose(false))',
+                source: 'fn choose(mut x) {if x { (1,2) } else { (3,4) }}\n(choose(true),choose(false))',
             },
             {
                 name: 'try keeps recursive catch destinations',
-                source: 'fn loop(mut n) {try {if dup(~n) == 0 then 1 / 0 else loop(n - 1)} catch {DivisionByZero -> 9}}\nloop(10)',
+                source: 'fn loop(mut n) {try {if dup(~n) == 0 { 1 / 0 } else { loop(n - 1) }} catch {DivisionByZero -> 9}}\nloop(10)',
             },
             {
                 name: 'deferred lens result',

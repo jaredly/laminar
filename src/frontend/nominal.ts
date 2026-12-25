@@ -25,7 +25,7 @@ export type AbstractNominalDefinition = {
         schema?: boolean;
     };
 };
-/** `type Name := Backing`: a type of its own, wrapping its backing type. */
+/** `type Name = Backing`: a type of its own, wrapping its backing type. */
 export type NominalDefinition = {
     kind: 'nominal';
     params: string[];

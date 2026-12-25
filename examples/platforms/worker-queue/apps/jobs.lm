@@ -31,10 +31,10 @@ import pf.Worker
 
 waitCancelled :: () ={!Worker.Control}> ()
 fn waitCancelled() {
-    if Worker.pause(20) then { () } else { waitCancelled() }
+    if Worker.pause(20) { () } else { waitCancelled() }
 }
 
-fn yesNo(flag: Bool): String { if flag then { "yes" } else { "no" } }
+fn yesNo(flag: Bool): String { if flag { "yes" } else { "no" } }
 
 onMessage :: (Queue.Message) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
 fn onMessage(message) {
@@ -49,7 +49,7 @@ fn onMessage(message) {
         "later" -> Timer.after(body, 100)
         "unlater" -> Log.line("unlater ${body}: ${yesNo(Timer.cancel(body))}")
         "retry" -> {
-            if message.attempt < 3 then { throw Retry("attempt ${message.attempt}") } else {
+            if message.attempt < 3 { throw Retry("attempt ${message.attempt}") } else {
                 Log.line("retried ${message.attempt}")
             }
         }
@@ -66,7 +66,7 @@ fn onMessage(message) {
             Queue.publish("echo", "too late")
         }
         "spin" -> {
-            if body == "self" then { Worker.shutdown() } else { () }
+            if body == "self" { Worker.shutdown() } else { () }
             Log.line("spinning")
             waitCancelled()
             Log.line("cancelled")
@@ -80,12 +80,12 @@ fn onMessage(message) {
 onTimer :: (Timer.Tick) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
 fn onTimer(tick) {
     Log.line("timer ${tick.name} due=${tick.due} now=${tick.now}")
-    if tick.name == "repeat" then { Timer.after("repeat", 50) } else { () }
+    if tick.name == "repeat" { Timer.after("repeat", 50) } else { () }
 }
 
 onSignal :: (Worker.Signal) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
 fn onSignal(signal) {
     let value = Stats.incr("signal.${signal.name}")
     Log.line("signal ${signal.name} (${value})")
-    if signal.name == "USR2" then { Queue.publish("echo", "from-usr2") } else { () }
+    if signal.name == "USR2" { Queue.publish("echo", "from-usr2") } else { () }
 }

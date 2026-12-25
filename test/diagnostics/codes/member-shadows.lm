@@ -1,4 +1,4 @@
-type Id := Int
+type Id = Int
 impl Id {
     fn clamp(mut n) { n }
     fn twice(mut n) { clamp(clamp(n)) }

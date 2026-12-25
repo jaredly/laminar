@@ -9,7 +9,7 @@
 import Canvas
 import Cli
 
-type Driver := []
+type Driver = []
 
 impl Driver {
     hosted report :: (String) => ()

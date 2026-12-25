@@ -129,7 +129,7 @@ function rebuiltInner(ctx: InferVisitContext, matched: Pat, written: Pat, view: 
                 fields.map((f) => f.pat),
             );
             const made = record(matched.fields.map((f, i) => ({ name: f.name, type: types[i]! })));
-            // The record a `:=` type wraps goes back wrapped.
+            // The record a nominal type wraps goes back wrapped.
             const key = ctx.nominal.resolved.get(matched);
             if (!key) return made;
             const result = ctx.solver.fresh();

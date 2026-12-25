@@ -208,7 +208,7 @@ describe('damaged files', () => {
         'const limit = 0x10 + 2',
         'fn add(x: Int, ~y: Pair<Int>): Int {\n    let z = f(x)(y.first)\n    z + 1\n}',
         'impl Pair {\n    /// Adds.\n    fn sum(self) { "sum ${self.first}\\n" }\n}',
-        'fn pick(n) {\n    match n {\n        Some(v) -> if v then 1 else 2\n        None -> 3\n    }\n}',
+        'fn pick(n) {\n    match n {\n        Some(v) -> if v { 1 } else { 2 }\n        None -> 3\n    }\n}',
         'test "adds" {\n    add(1, true)\n}',
     ];
     const source = items.join('\n\n');
@@ -225,7 +225,7 @@ describe('damaged files', () => {
         ['a half-typed parameter', 'fn add(x: Int, ~y: Pair<Int>)', 'fn add(x: Int, ~)'],
         ['an unfinished `let`', 'let z = f(x)(y.first)', 'let z ='],
         ['a missing arrow', 'None -> 3', 'None 3'],
-        ['an arm with no body', 'Some(v) -> if v then 1 else 2', 'Some(v) ->'],
+        ['an arm with no body', 'Some(v) -> if v { 1 } else { 2 }', 'Some(v) ->'],
         ['an unfinished type', 'second: Box<a>', 'second: '],
         ['a stray closer', 'z + 1', 'z + 1)'],
         ['a stray mark at the top', 'const limit', '= const limit'],

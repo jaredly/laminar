@@ -2,12 +2,12 @@
 app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
-type Cell := [Empty, X, O]
+type Cell = [Empty, X, O]
 
 // the nine places on the board, left to right and top to bottom
-type Square := [C0, C1, C2, C3, C4, C5, C6, C7, C8]
+type Square = [C0, C1, C2, C3, C4, C5, C6, C7, C8]
 
-type Outcome := [Won(Cell), Draw]
+type Outcome = [Won(Cell), Draw]
 
 fn symbol(c) {
     match c {
@@ -49,7 +49,7 @@ fn render(~board) {
 // who owns the line, or Empty if nobody does
 fn lineOwner(a, b, c, ~board) {
     let first = cellAt(a, ~board)
-    if first != Empty && first == cellAt(b, ~board) && first == cellAt(c, ~board) then first else Empty
+    if first != Empty && first == cellAt(b, ~board) && first == cellAt(c, ~board) { first } else { Empty }
 }
 
 fn winnerIn(lines, ~board) {
@@ -104,7 +104,7 @@ fn takeTurn(player, mut ~board) {
             takeTurn(player, ~board)
         }
         Some(square) -> {
-            if cellAt(square, ~board) != Empty then {
+            if cellAt(square, ~board) != Empty {
                 Console.print("That square is taken.")
                 takeTurn(player, ~board)
             } else {
@@ -120,7 +120,7 @@ fn play(player, turns, mut ~board) {
     render(~board)
     match winner(~board) {
         Empty -> {
-            if turns == 9 then Draw else {
+            if turns == 9 { Draw } else {
                 takeTurn(player, ~board)
                 play(other(player), turns + 1, ~board)
             }

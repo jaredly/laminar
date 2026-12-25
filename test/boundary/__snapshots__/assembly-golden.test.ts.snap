@@ -2,7 +2,7 @@
 
 exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:5ef9aec871ff878eb7f2286fb76798a3489739cae398914b9e4c4a6d447dd39f",
+  "assemblyFingerprint": "sha256:babadb3cdbdd71a647b6d2023b0c81ae8e8478ba9921bfe31cec322bb8bba6fd",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:a60a2ef22fd2bbad6b581f8ca4c896a40acb65081e631638414b74ede9617e48",
@@ -22,7 +22,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "f31d5ccda9b48a9ef0035611817f5d37e202422917336b18d81bd7ca7c998cc2",
+        "sha256": "42dca9fc10d925393d6b65edcb95214776efef52a5656c934f1a91dc01c3e676",
       },
       {
         "executable": false,

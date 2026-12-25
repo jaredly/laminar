@@ -1,1 +1,1 @@
-type t(a, a) = a
+alias t(a, a) = a

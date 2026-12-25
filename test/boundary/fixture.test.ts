@@ -156,8 +156,8 @@ describe('boundary fixture', () => {
     });
 
     it('keeps effects, ownership and error metadata in the validated description', () => {
-        const console = `type ReadError = [NotFound(Int), Bad({msg: String}), Empty]
-type Console := {}
+        const console = `alias ReadError = [NotFound(Int), Bad({msg: String}), Empty]
+type Console = {}
 impl Console {
     read :: (mut Int) ={ReadError, !Stdout}> mut String
     fn read(mut n) { "" }
@@ -194,15 +194,15 @@ fn main() {
     });
 
     it('accepts nested nominal records and preserves aliases as one nominal identity', () => {
-        const console = `type Console := {}
+        const console = `type Console = {}
 impl Console {
-    type Inner := { s: String }
-    type Outer := { n: U32, i: Inner }
-    type Alias = Outer
+    type Inner = { s: String }
+    type Outer = { n: U32, i: Inner }
+    alias Alias = Outer
     echo :: (mut Outer) => mut Outer
     fn echo(mut o) { o }
-    alias :: (mut Alias) => mut Alias
-    fn alias(mut a) { a }
+    copy :: (mut Alias) => mut Alias
+    fn copy(mut a) { a }
 }`;
         const fixture = buildFixture({
             modules: {
@@ -215,14 +215,14 @@ fn main() {
             },
             operations: [
                 { module: '/app/Console.lm', name: 'Console.echo', ownerId: 'cli' },
-                { module: '/app/Console.lm', name: 'Console.alias', ownerId: 'cli' },
+                { module: '/app/Console.lm', name: 'Console.copy', ownerId: 'cli' },
             ],
         });
         const result = validateFixture(fixture);
         expect(result.ok).toBe(true);
         if (!result.ok) return;
-        const [echo, alias] = result.value.operations;
-        expect(echo!.wire).toEqual(alias!.wire);
+        const [echo, copy] = result.value.operations;
+        expect(echo!.wire).toEqual(copy!.wire);
         const outerNode = [...result.value.wireTypes.nodes.values()].find(
             (node) => node.shape.tag === 'record' && node.shape.nominalId?.includes('Outer'),
         )!;
@@ -267,10 +267,10 @@ fn main() {
     it('keeps distinct nominal identities even when their shapes match', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
-    type A := { x: Int }
-    type B := { x: Int }
+    type A = { x: Int }
+    type B = { x: Int }
     a :: (mut A) => mut A
     fn a(mut value) { value }
     b :: (mut B) => mut B
@@ -373,9 +373,9 @@ fn main() { () }
     it('rejects recursive nominal records even when nested under an alias', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
-    type Node := { next: Node }
+    type Node = { next: Node }
     node :: (mut Node) => mut Node
     fn node(mut n) { n }
 }`,
@@ -397,9 +397,9 @@ fn main() { () }
     it('requires checked wire wrappers for opaque transfers even with caller authority', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
-    type opaque Secret := { x: Int }
+    type opaque Secret = { x: Int }
     id :: (mut Secret) => mut Secret
     fn id(mut s) { s }
 }`,
@@ -523,7 +523,7 @@ fn main() { () }
     it('reports missing operations even when the program never calls them', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
     line :: (mut String) ={!Stdout}> mut ()
     fn line(mut text) { () }
@@ -676,7 +676,7 @@ fn main() { Console.line("hi") }
     it('rejects a reachable operation carrying a caller-declared suspending effect', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
     wait :: () ={!Sleep}> mut ()
     fn wait() { () }

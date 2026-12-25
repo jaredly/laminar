@@ -1,2 +1,2 @@
-type opaque Callback := () ={![]}> mut Int
+type opaque Callback = () ={![]}> mut Int
 impl Callback { derive eq }

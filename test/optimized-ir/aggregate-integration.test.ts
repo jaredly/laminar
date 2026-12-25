@@ -175,7 +175,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
 
 test('C host library boundary accepts optimized copy/error bodies; Go preserves its explicit host ABI limitation', () => {
     const source =
-        'fn guarded(x: Int) {try {if x == 0 then throw Empty else x + 1} catch {Empty -> 9}}';
+        'fn guarded(x: Int) {try {if x == 0 { throw Empty } else { x + 1 }} catch {Empty -> 9}}';
     for (const optimize of [false, true]) {
         const options = { exports: [{ name: 'guarded' }], optimization: { optimize } };
         const library = compileLibrary(source, { ...options, target: detectTarget('native') });

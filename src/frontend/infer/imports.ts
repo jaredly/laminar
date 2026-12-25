@@ -8,7 +8,7 @@ export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 /** What a checker has published, which every body of a group is checked against. */
 export type Published = {
     values?: TypeEnvironment;
-    /** Every case constructor of every `:=` type in scope, by its type and tag. */
+    /** Every case constructor of every nominal type in scope, by its type and tag. */
     constructors?: TypeEnvironment;
     /** The stable identity of each value; one without is a native of the same name. */
     definitions?: ReadonlyMap<string, string>;

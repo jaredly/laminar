@@ -272,7 +272,7 @@ export function createCodec(plan: CodecPlan, rt: HostRuntime): Codec {
             };
         }
         case 'wrapper': {
-            // A nominal wrapper (`type Rgb := {...}`) is transparent: it has the plain form of
+            // A nominal wrapper (`type Rgb = {...}`) is transparent: it has the plain form of
             // what it holds.
             const held = recur(plan.held);
             const name = plan.name;

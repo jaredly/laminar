@@ -1,18 +1,18 @@
 app { pf: platform "../../../examples/platforms/demo-io" }
 import pf.Console
-type Key := String
+type Key = String
 impl Key {
     fn hash(Key.(s)) { go(String.charList(s), 7) }
     fn go(cs, h) { match cs { [] -> h
  [c, ...t] -> go(t, h * 31 + Char.code(c)) } }
 }
-type Entry(k, v) := [Empty, Full(k, v)]
-type Map(k, v) := {slots: Vector(Entry(k, v)), count: Int}
+type Entry(k, v) = [Empty, Full(k, v)]
+type Map(k, v) = {slots: Vector(Entry(k, v)), count: Int}
 find :: (k, Int, ~Vector(Entry(k, v))) =>  Int where [k.hash : (k) => Int]
 fn find(key, i, ~slots) {
     match dup(~slots[i]) {
         Entry.Empty -> i
-        Entry.Full(k, _) -> if k == key then i else find(key, (i + 1) % Vector.size(~slots), ~slots)
+        Entry.Full(k, _) -> if k == key { i } else { find(key, (i + 1) % Vector.size(~slots), ~slots) }
     }
 }
 put :: (k, v, mut ~Map(k, v)) => () where [k.hash : (k) => Int]

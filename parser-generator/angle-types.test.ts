@@ -193,7 +193,7 @@ it('checks a program with angle declarations and annotations', () => {
     expect(() =>
         typedProgram(
             [
-                'type Pair<a, b> = (a, b)',
+                'alias Pair<a, b> = (a, b)',
                 'fn first(x: Pair<U64, Bool>): U64 {\n let (a, _) = x\n a\n}',
                 'first((42, true))',
             ].join('\n'),

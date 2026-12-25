@@ -1,5 +1,5 @@
 // Screen.lm
-type Screen := {}
+type Screen = {}
 impl Screen {
     effect Output
     // One complete frame. The host replaces the previous frame.

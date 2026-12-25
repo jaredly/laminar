@@ -340,7 +340,7 @@ test('reloads workspace configuration and unsaved imports across edits, close an
     const alternate = join(directory, 'b', 'helpers');
     mkdirSync(imports, { recursive: true });
     mkdirSync(alternate, { recursive: true });
-    const disk = 'type Helper := {}\nimpl Helper { fn answer() { 42 } }\n';
+    const disk = 'type Helper = {}\nimpl Helper { fn answer() { 42 } }\n';
     const unsaved = disk.replace('42', 'true');
     const pathname = join(imports, 'Helper.lm');
     writeFileSync(pathname, disk);
@@ -420,11 +420,11 @@ test('pulls configuration on initialization and applies pushed configuration upd
     mkdirSync(join(directory, 'b', 'helpers'), { recursive: true });
     writeFileSync(
         join(directory, 'a', 'helpers', 'Helper.lm'),
-        'type Helper := {}\nimpl Helper { fn answer() { true } }\n',
+        'type Helper = {}\nimpl Helper { fn answer() { true } }\n',
     );
     writeFileSync(
         join(directory, 'b', 'helpers', 'Helper.lm'),
-        'type Helper := {}\nimpl Helper { fn answer() { 42 } }\n',
+        'type Helper = {}\nimpl Helper { fn answer() { 42 } }\n',
     );
     const rootUri = pathToFileURL(directory).href;
     const mainUri = pathToFileURL(join(directory, 'app.lm')).href;

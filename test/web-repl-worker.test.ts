@@ -134,7 +134,7 @@ registerBundledPlatform('dialog-fixture', {
         }],
     }),
     'platform.lm': 'platform "${dialogId}"\\nrequires { main :: () ={!Panel.Dialog}> Int }\\nexposes [Panel]\\n',
-    'Panel.lm': 'type Panel := {}\\nimpl Panel {\\n effect Dialog\\n hosted choose :: () ={!Dialog}> Int\\n}',
+    'Panel.lm': 'type Panel = {}\\nimpl Panel {\\n effect Dialog\\n hosted choose :: () ={!Dialog}> Int\\n}',
     'entry.lm': 'fn platformRun() { main() }',
 });
 registerBrowserPlatform({
@@ -1021,13 +1021,13 @@ it('a failed strict check keeps the old document, ledger and scope usable', asyn
 
 it('a Run drops only the prompt cells the new document breaks', async () => {
     const { session } = await sessionFor();
-    const before = 'type Mouse := {name: String}\n';
+    const before = 'type Mouse = {name: String}\n';
     expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
     expect(await session.submit('fn june() { Mouse.{name: "June"} }')).toBe('accepted');
     expect(await session.submit('fn mouseName(m: Mouse) { m.name }')).toBe('accepted');
     expect(session.ledger).toHaveLength(2);
 
-    const after = 'type Mouse := {name: String, age: Int}\n';
+    const after = 'type Mouse = {name: String, age: Int}\n';
     expect(await session.runDocument(after)).toEqual({ kind: 'proposed' });
     const proposal = session.getState().proposal!;
     expect(proposal.drops.map((drop) => drop.cell)).toEqual(['1']);
@@ -1153,14 +1153,14 @@ it('runs snake from the prompt after a document Run', async () => {
 
 /** The plan's reload fixture, with an observable document entry and a one-shot prompt print. */
 const reloadBefore = `fn bigger(n: Int) { n + 2 }
-type Mouse := {name: String}
+type Mouse = {name: String}
 
 fn main() {
     Console.print("RELOAD-ENTRY")
 }
 `;
 const reloadAfter = `fn bigger(n: Int) { {value: n + 2, amount: 2} }
-type Mouse := {name: String, age: Int}
+type Mouse = {name: String, age: Int}
 
 fn main() {
     Console.print("RELOAD-ENTRY")
@@ -1392,11 +1392,11 @@ it('aborts the whole proposal when preparation passes its compute limit', async 
 
 it('a same-type edit applies directly and the next prompt call sees the new behavior', async () => {
     const { session, workers } = await sessionFor();
-    const before = 'fn bigger(n: Int) { n + 2 }\ntype Mouse := {name: String}\n';
+    const before = 'fn bigger(n: Int) { n + 2 }\ntype Mouse = {name: String}\n';
     expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
     for (const text of reloadCells.slice(0, 4)) expect(await session.submit(text)).toBe('accepted');
 
-    const sameType = 'fn bigger(n: Int) { n + 3 }\ntype Mouse := {name: String}\n';
+    const sameType = 'fn bigger(n: Int) { n + 3 }\ntype Mouse = {name: String}\n';
     expect(await session.runDocument(sameType)).toEqual({ kind: 'activated', entry: false });
     // No warning: everything checked, so there was no proposal and no rejection.
     expect(session.getState().proposal).toBeUndefined();
@@ -1555,12 +1555,12 @@ it('does not reopen a cancelled revision until another edit or an explicit Run',
     const { session, workers } = await sessionFor(60_000, 400);
     jest.useFakeTimers();
     try {
-        const before = 'type Mouse := {name: String}\n';
+        const before = 'type Mouse = {name: String}\n';
         expect(await session.runDocument(before)).toEqual({ kind: 'activated', entry: false });
         await flushMicrotasks();
         expect(await session.submit('fn june() { Mouse.{name: "June"} }')).toBe('accepted');
 
-        const after = 'type Mouse := {name: String, age: Int}\n';
+        const after = 'type Mouse = {name: String, age: Int}\n';
         session.setEditorSource(after);
         jest.advanceTimersByTime(400);
         await flushUntil(() => session.getState().proposal !== undefined, 'the automatic proposal');
@@ -1583,7 +1583,7 @@ it('does not reopen a cancelled revision until another edit or an explicit Run',
         session.cancelProposal();
 
         // A genuinely new edit (a new revision) is offered automatically once more.
-        session.setEditorSource('type Mouse := {name: String, age: Int, color: String}\n');
+        session.setEditorSource('type Mouse = {name: String, age: Int, color: String}\n');
         jest.advanceTimersByTime(400);
         await flushUntil(() => session.getState().proposal !== undefined, 'the new proposal');
         expect(session.getState().proposal!.automatic).toBe(true);
@@ -2257,7 +2257,7 @@ it('shares declarations between engines and matches the reference outcomes', asy
         '(inc(1), "two", 3.5, \'c\')',
         '{name: "June", age: inc(2)}',
         '[Some(inc(1)), None]',
-        'type Mouse := {name: String, age: Int}\nMouse.{name: "Ada", age: 36}',
+        'type Mouse = {name: String, age: Int}\nMouse.{name: "Ada", age: 36}',
         '[:1, 2, 3:]',
         '9007199254740993',
         'String.charList("a long enough string to pass the item display limit of a hundred, a long enough string to pass the item display limit of a hundred")',
@@ -2526,7 +2526,7 @@ const inputApp = (
     config: string,
     marker = '',
 ) => `app { pf: platform "./platforms/${inputPlatformName}" }
-type Config := {${config}}
+type Config = {${config}}
 impl Config {
     derive schema
 }

@@ -202,8 +202,8 @@ provisional.
 
 ```lm
 fn merge(~left, ~right, ~out) {
-    if atEnd(~out) then () else {
-        if atEnd(~right) || (!atEnd(~left) && key(~peek(~left)) <= key(~peek(~right))) then {
+    if atEnd(~out) { () } else {
+        if atEnd(~right) || (!atEnd(~left) && key(~peek(~left)) <= key(~peek(~right))) {
             peek(~out) := dup(~peek(~left))
             advance(~left)
             ()

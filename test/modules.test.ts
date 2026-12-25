@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const root = { id: '/app/main.lm', path: '/app/main.lm', text: '' };
-const module = (name: string) => `type ${name} := Int`;
+const module = (name: string) => `type ${name} = Int`;
 function graph(text: string, files: Record<string, string> = {}, options: SourceOptions = {}) {
     return loadModuleGraph(
         { ...root, text },
@@ -104,9 +104,9 @@ describe('import grammar and graph', () => {
     });
     it('requires matching top-level nominal declarations and forbids module expressions', () => {
         for (const text of [
-            'type Other := Int',
-            'type Stack = Int',
-            'impl Stack { type Stack := Int }',
+            'type Other = Int',
+            'alias Stack = Int',
+            'impl Stack { type Stack = Int }',
         ])
             code(() => graph('import Stack', { '/app/Stack.lm': text }), 'module-type');
         for (const text of ['1', 'fn () { 1 }'])
@@ -209,12 +209,12 @@ it('checks filesystem spelling before realpath and canonicalizes symlink routes'
     try {
         mkdirSync(join(dir, 'lib'));
         writeFileSync(join(dir, 'lib', 'Stack.lm'), module('Stack'));
-        symlinkSync(join(dir, 'lib'), join(dir, 'alias'));
+        symlinkSync(join(dir, 'lib'), join(dir, 'link'));
         const host = createFilesystemModuleHost();
         const source = {
             id: join(dir, 'main.lm'),
             path: join(dir, 'main.lm'),
-            text: 'import lib/Stack\nimport alias/Stack',
+            text: 'import lib/Stack\nimport link/Stack',
         };
         const result = loadModuleGraph(source, { host, sourceRoot: dir });
         expect(result.order).toHaveLength(2);
@@ -269,10 +269,7 @@ it('tests every filesystem component against injected directory entries before c
 it('collects independent missing imports and preserves dependency syntax errors', () => {
     const error = code(() => graph('import A\nimport B'), 'import-not-found');
     expect(error.diagnostics).toHaveLength(2);
-    const syntax = code(
-        () => graph('import Stack', { '/app/Stack.lm': 'type Stack :=' }),
-        'syntax',
-    );
+    const syntax = code(() => graph('import Stack', { '/app/Stack.lm': 'type Stack =' }), 'syntax');
     expect(syntax.diagnostics[0]!.primary?.sourceId).toBe('/app/Stack.lm');
 });
 
@@ -286,13 +283,13 @@ it('reports invalid policy pragmas and locates a dependency pragma after blanks'
     code(() => graph('// laminar: ints bogus'), 'unknown-ints');
     code(
         () =>
-            graph('import Stack', { '/app/Stack.lm': '// laminar: ints bogus\ntype Stack := Int' }),
+            graph('import Stack', { '/app/Stack.lm': '// laminar: ints bogus\ntype Stack = Int' }),
         'unknown-ints',
     );
     const error = code(
         () =>
             graph('import Stack', {
-                '/app/Stack.lm': '\n\n//   laminar: ints exact\ntype Stack := Int',
+                '/app/Stack.lm': '\n\n//   laminar: ints exact\ntype Stack = Int',
             }),
         'integer-policy-mismatch',
     );
@@ -303,8 +300,8 @@ it('detects filesystem symlink cycles by canonical identity', () => {
     const dir = mkdtempSync(join(tmpdir(), 'laminar-module-cycle-'));
     try {
         mkdirSync(join(dir, 'lib'));
-        writeFileSync(join(dir, 'lib', 'Stack.lm'), 'import alias/Stack\ntype Stack := Int');
-        symlinkSync(join(dir, 'lib'), join(dir, 'alias'));
+        writeFileSync(join(dir, 'lib', 'Stack.lm'), 'import link/Stack\ntype Stack = Int');
+        symlinkSync(join(dir, 'lib'), join(dir, 'link'));
         code(
             () =>
                 loadModuleGraph(

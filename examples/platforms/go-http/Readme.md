@@ -37,9 +37,9 @@ exposes [Http, Log, Driver]
 ```
 
 ```text
-type Request  = {method: String, path: String, query: String, headers: String, body: Vector(U8)}
-type Response = {status: Int, headers: String, body: Vector(U8)}
-type Error    = [BadRequest(String), Conflict(String), Forbidden(String), Internal(String),
+alias Request  = {method: String, path: String, query: String, headers: String, body: Vector(U8)}
+alias Response = {status: Int, headers: String, body: Vector(U8)}
+alias Error    = [BadRequest(String), Conflict(String), Forbidden(String), Internal(String),
                  MethodNotAllowed(String), NotFound(String)]
 ```
 

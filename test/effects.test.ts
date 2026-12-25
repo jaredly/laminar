@@ -66,7 +66,7 @@ describe('inferred effects', () => {
 
     it('shares what a recursion group does', () => {
         const found = schemes(
-            'fn a(n) { if n == 0 then sleep(1) else b(n - 1) }\nfn b(n) { a(n) }',
+            'fn a(n) { if n == 0 { sleep(1) } else { b(n - 1) } }\nfn b(n) { a(n) }',
         );
         expect(found.a).toBe('(Int) ={!Sleep}> mut ()');
         expect(found.b).toBe('(Int) ={!Sleep}> mut ()');
@@ -94,7 +94,7 @@ describe('written effects', () => {
         ['f :: () ={!Heap}> ()\nfn f() sleep(1)', 'undeclared-effect'],
         ['f :: () ={!Sleep, !Heap}> ()\nfn f() sleep(1)', 'accepted'],
         ['f :: () ={!Nope}> ()\nfn f() 1', 'unknown-effect'],
-        ['type Io = [Sleep, Heap]\nf :: () ={!Io}> ()\nfn f() sleep(1)', 'accepted'],
+        ['alias Io = [Sleep, Heap]\nf :: () ={!Io}> ()\nfn f() sleep(1)', 'accepted'],
         // A limit on what a parameter may be given survives generalization.
         [
             'quiet :: (() ={![]}> ()) => ()\nfn quiet(g) g()\nfn h() quiet(fn () sleep(1))',
@@ -104,11 +104,11 @@ describe('written effects', () => {
             'quiet :: (() ={![]}> ()) => ()\nfn quiet(g) g()\nfn h(g) quiet(g)\nfn i() h(fn () sleep(1))',
             'undeclared-effect',
         ],
-        ['type T := [A(() => ())]\n1', 'missing-effects'],
-        ['type T := [A(() ={!e}> ())]\n1', 'open-effects'],
-        ['type T := [A(() ={![]}> ())]\nfn z() T.A(fn () sleep(1))', 'undeclared-effect'],
+        ['type T = [A(() => ())]\n1', 'missing-effects'],
+        ['type T = [A(() ={!e}> ())]\n1', 'open-effects'],
+        ['type T = [A(() ={![]}> ())]\nfn z() T.A(fn () sleep(1))', 'undeclared-effect'],
         [
-            'type T := [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\nz :: (T) ={![]}> ()\nfn z(t) y(t)',
+            'type T = [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\nz :: (T) ={![]}> ()\nfn z(t) y(t)',
             'undeclared-effect',
         ],
     ])('%s', (source, expected) => expect(code(source)).toBe(expected));
@@ -194,7 +194,7 @@ describe('constants', () => {
 });
 
 it('keeps limits and effects across module boundaries', () => {
-    const lib = `type Lib := Int
+    const lib = `type Lib = Int
 impl Lib {
  quiet :: (() ={![]}> ()) => ()
  fn quiet(g) g()
@@ -280,7 +280,7 @@ fn defer(own ~c) { fn () end(~c) }
         ],
         // The branches that keep a lens another moved end it.
         [
-            'fn f(b) { let c = ~noisy()\n if b then { let mut g = defer(~c)\n spawn(g) } else () }',
+            'fn f(b) { let c = ~noisy()\n if b { let mut g = defer(~c)\n spawn(g) } else { () } }',
             '(Bool) ={![Sleep, Spawn]}> mut ()',
         ],
         // Lenses that meet are one.
@@ -307,15 +307,15 @@ fn defer(own ~c) { fn () end(~c) }
         ['f :: () => own ~Int![]\nfn f() ~noisy()', 'undeclared-effect'],
         ['f :: (own ~Int!e) ={![]}> ()\nfn f(own ~c) ()', 'undeclared-effect'],
         ['f :: (mut ~Int![]) => ()\nfn f(mut ~c) ()', 'invalid-effects'],
-        ['type T := [A((own ~Int) ={![]}> ())]\n1', 'missing-effects'],
-        ['type T := [A(() ={![]}> own ~Int)]\n1', 'missing-effects'],
-        ['type T := [A((own ~Int!e) ={![]}> ())]\n1', 'open-effects'],
-        ['type T := [A(() ={![]}> own ~Int![])]\nfn z() T.A(fn () ~noisy())', 'undeclared-effect'],
+        ['type T = [A((own ~Int) ={![]}> ())]\n1', 'missing-effects'],
+        ['type T = [A(() ={![]}> own ~Int)]\n1', 'missing-effects'],
+        ['type T = [A((own ~Int!e) ={![]}> ())]\n1', 'open-effects'],
+        ['type T = [A(() ={![]}> own ~Int![])]\nfn z() T.A(fn () ~noisy())', 'undeclared-effect'],
         [
-            'type T := [A((own ~Int!Sleep) ={![]}> ())]\nfn z() T.A(fn (own ~c) ())',
+            'type T = [A((own ~Int!Sleep) ={![]}> ())]\nfn z() T.A(fn (own ~c) ())',
             'undeclared-effect',
         ],
-        ['type Io = [Sleep]\nf :: (own ~Int!Io) ={!Io}> ()\nfn f(own ~c) ()', 'accepted'],
+        ['alias Io = [Sleep]\nf :: (own ~Int!Io) ={!Io}> ()\nfn f(own ~c) ()', 'accepted'],
     ])('%s', (source, expected) => expect(code(lenses + source)).toBe(expected));
 
     it.each([
@@ -357,7 +357,7 @@ fn defer(own ~c) { fn () end(~c) }
 });
 
 it('keeps lens effects across module boundaries', () => {
-    const lib = `type Lib := Int
+    const lib = `type Lib = Int
 impl Lib {
  fn noisy() ~{
   lens v <- 1

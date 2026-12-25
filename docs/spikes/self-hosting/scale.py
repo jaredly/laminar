@@ -15,7 +15,7 @@ for n in map(int, sys.argv[2:]):
     os.makedirs(directory)
     for i in range(n):
         with open(f'{directory}/M{i}.lm', 'w') as f:
-            f.write(f'type M{i} := []\nimpl M{i} {{\n{body}\n}}\n')
+            f.write(f'type M{i} = []\nimpl M{i} {{\n{body}\n}}\n')
     calls = ' + '.join(f'M{i}.repeat(1, 0)' for i in range(n))
     imports = ''.join(f'import M{i}\n' for i in range(n))
     with open(f'{directory}/main.lm', 'w') as f:

@@ -1,8 +1,8 @@
 // Stable bottom-up mergesort
 // records are (key, original position).
-fn min(a, b) { if a < b then a else b }
+fn min(a, b) { if a < b { a } else { b } }
 fn fill(i, mut ~values, mut ~items) {
-    if i == Vector.size(~values) then () else {
+    if i == Vector.size(~values) { () } else {
         items[i] := (dup(~values[i]), dup(i))
         fill(i + 1, ~values, ~items)
     }
@@ -10,9 +10,9 @@ fn fill(i, mut ~values, mut ~items) {
 fn key(mut ~item) { let (k, _) = ~item
  dup(~k) }
 fn merge(i, j, mid, end, k, mut ~a, mut ~scratch) {
-    if k == end then () else {
-        let left = if i >= mid then false else if j >= end then true else key(~a[i]) <= key(~a[j])
-        if left then {
+    if k == end { () } else {
+        let left = if i >= mid { false } else if j >= end { true } else { key(~a[i]) <= key(~a[j]) }
+        if left {
             scratch[k] := dup(~a[i])
             merge(i + 1, j, mid, end, k + 1, ~a, ~scratch)
         } else {
@@ -22,13 +22,13 @@ fn merge(i, j, mid, end, k, mut ~a, mut ~scratch) {
     }
 }
 fn copyRange(i, end, mut ~scratch, mut ~a) {
-    if i >= end then () else {
+    if i >= end { () } else {
         a[i] := dup(~scratch[i])
         copyRange(i + 1, end, ~scratch, ~a)
     }
 }
 fn runs(start, width, n, mut ~a, mut ~scratch) {
-    if start >= n then () else {
+    if start >= n { () } else {
         let end = min(start + width * 2, n)
         merge(start, min(start + width, n), min(start + width, n), end, start, ~a, ~scratch)
         copyRange(start, end, ~scratch, ~a)
@@ -36,13 +36,13 @@ fn runs(start, width, n, mut ~a, mut ~scratch) {
     }
 }
 fn passes(width, n, mut ~a, mut ~scratch) {
-    if width >= n then () else {
+    if width >= n { () } else {
         runs(0, width, n, ~a, ~scratch)
         passes(width * 2, n, ~a, ~scratch)
     }
 }
 fn recordDigest(i, mut ~a, acc) {
-    if i == Vector.size(~a) then acc else {
+    if i == Vector.size(~a) { acc } else {
         let (k, pos) = dup(~a[i])
         recordDigest(i + 1, ~a, (acc * 131 + k * 17 + pos) % 1000000007)
     }
@@ -57,7 +57,7 @@ fn kernel(mut ~values) {
     (a, d)
 }
 fn batch(b, mut ~values, acc) {
-    if b == 1 then {
+    if b == 1 {
         let (out, d) = kernel(~values)
         (out, (acc + d) % 1000000007)
     } else {

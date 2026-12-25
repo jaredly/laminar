@@ -1,15 +1,15 @@
 app { pf: platform "../../../examples/platforms/demo-io" }
 import pf.Console
 
-type Expr := [Lit(Int), Var(Int), Lam(Expr), App(Expr, Expr), Add(Expr, Expr)]
-type Ty := [TInt, TVar(Int), Fn(Ty, Ty)]
+type Expr = [Lit(Int), Var(Int), Lam(Expr), App(Expr, Expr), Add(Expr, Expr)]
+type Ty = [TInt, TVar(Int), Fn(Ty, Ty)]
 
 fn gen(d, s) {
-    if d == 0 then (if s % 3 == 0 then Expr.Lit(s) else Expr.Var(s % 2)) else if s % 4 == 0 then Expr.App(Expr.Lam(gen(d - 1, (s * 7 + 1) % 1009)), gen(d - 1, (s * 5 + 3) % 1009)) else Expr.Add(gen(d - 1, (s * 3 + 1) % 1009), gen(d - 1, (s * 11 + 5) % 1009))
+    if d == 0 { (if s % 3 == 0 { Expr.Lit(s) } else { Expr.Var(s % 2) }) } else if s % 4 == 0 { Expr.App(Expr.Lam(gen(d - 1, (s * 7 + 1) % 1009)), gen(d - 1, (s * 5 + 3) % 1009)) } else { Expr.Add(gen(d - 1, (s * 3 + 1) % 1009), gen(d - 1, (s * 11 + 5) % 1009)) }
 }
 fn nth(env: List(Ty), n) { match env {
     [] -> Ty.TInt
-    [t, ...rest] -> if n == 0 then t else nth(rest, n - 1)
+    [t, ...rest] -> if n == 0 { t } else { nth(rest, n - 1) }
 } }
 fn resolve(t: Ty, ~subst) { match t {
     Ty.TVar(n) -> match dup(~subst[n]) {
@@ -28,7 +28,7 @@ fn unify(a: Ty, b: Ty, mut ~subst) {
     let y = resolve(b, ~subst)
     match (x, y) {
         (Ty.TInt, Ty.TInt) -> ()
-        (Ty.TVar(n), Ty.TVar(m)) -> if n == m then () else bind(n, y, ~subst)
+        (Ty.TVar(n), Ty.TVar(m)) -> if n == m { () } else { bind(n, y, ~subst) }
         (Ty.TVar(n), _) -> bind(n, y, ~subst)
         (_, Ty.TVar(m)) -> bind(m, x, ~subst)
         (Ty.Fn(a1, r1), Ty.Fn(a2, r2)) -> {
@@ -39,7 +39,7 @@ fn unify(a: Ty, b: Ty, mut ~subst) {
     }
 }
 fn bind(n, t: Ty, mut ~subst) {
-    if occurs(n, t, ~subst) then throw Occurs else {
+    if occurs(n, t, ~subst) { throw Occurs } else {
         subst[n] := Some(dup(t))
         ()
     }
@@ -79,7 +79,7 @@ fn repeat(n, acc) {
     let mut next = 0
     let t = infer(e, [], ~subst, ~next)
     let out = (acc * 31 + show(t, ~subst) + dup(~next)) % 1000007
-    if n <= 1 then out else repeat(n - 1, out)
+    if n <= 1 { out } else { repeat(n - 1, out) }
 }
 fn digits(xs, acc) { match xs { [] -> acc
  [c, ...t] -> digits(t, acc * 10 + Char.code(c) - 48) } }

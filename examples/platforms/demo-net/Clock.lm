@@ -1,4 +1,4 @@
-type Clock := {}
+type Clock = {}
 impl Clock {
     effect Sleep
 

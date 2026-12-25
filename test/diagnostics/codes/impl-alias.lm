@@ -1,4 +1,4 @@
-type Id = Int
+alias Id = Int
 impl Id {
     fn next(mut n) { n + 1 }
 }

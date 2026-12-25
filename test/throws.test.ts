@@ -42,7 +42,7 @@ const code = (source: string) => {
     return 'accepted';
 };
 
-const errors = 'type HttpError = [NotFound(Int), Unauthorized(String)]\n';
+const errors = 'alias HttpError = [NotFound(Int), Unauthorized(String)]\n';
 const both = '[NotFound(Int), Unauthorized(String)]';
 
 describe('throws: signatures', () => {
@@ -55,7 +55,7 @@ describe('throws: signatures', () => {
     ])('%s', (source, expected) => expect(scheme(source)).toBe(expected));
 
     it('lists needs and errors together', () => {
-        const source = `${errors}type Clock = {now: () => Int}\nf :: (Int) ={Clock, HttpError}> Int\nfn f(x) { x + #now() }`;
+        const source = `${errors}alias Clock = {now: () => Int}\nf :: (Int) ={Clock, HttpError}> Int\nfn f(x) { x + #now() }`;
         expect(scheme(source)).toBe(`(Int) ={now: () ={!e}> Int, ...a, ${both}, !e}> Int`);
     });
     it('merges unions, which may share no case', () => {
@@ -124,7 +124,7 @@ describe('throws: printed types', () => {
 
 const example = `${errors}someFn :: (Int) ={HttpError}> Int
 fn someFn(input) {
-    if input < 12 then throw NotFound(23) else ()
+    if input < 12 { throw NotFound(23) } else { () }
     15
 }
 `;
@@ -136,7 +136,7 @@ const handled = `try {
 }`;
 /** A function that throws `A` or `B`. */
 const two = `fn two(n) {
-    if n < 1 then throw A else throw B
+    if n < 1 { throw A } else { throw B }
 }
 `;
 
@@ -144,11 +144,11 @@ describe('throws: throw', () => {
     it.each([
         ['fn f() { throw A }', '() ={[A], ![]}> mut a'],
         [
-            'fn f(x) { if x then throw NotFound(23) else 1 }',
+            'fn f(x) { if x { throw NotFound(23) } else { 1 } }',
             '(Bool) ={[NotFound(Int)], ![]}> mut Int',
         ],
         [
-            'fn f(x, y) {\n if x then throw A else ()\n if y then throw B("no") else 2\n }',
+            'fn f(x, y) {\n if x { throw A } else { () }\n if y { throw B("no") } else { 2 }\n }',
             '(Bool, Bool) ={[A, B(String)], ![]}> mut Int',
         ],
         // Creating a closure throws nothing: calling it does.
@@ -165,12 +165,12 @@ describe('throws: throw', () => {
     });
     it('takes only structural unions', () => {
         expect(code('fn f() { throw 1 }')).toBe('throw-not-union');
-        expect(code('type E := [Gone]\nfn f() { throw E.Gone }')).toBe('throw-not-union');
-        expect(code('type E := [Gone]\nfn f() { throw Gone }')).toBe('accepted');
-        expect(code('type E := [Gone]\nfn f() { throw Failed(Gone) }')).toBe('accepted');
+        expect(code('type E = [Gone]\nfn f() { throw E.Gone }')).toBe('throw-not-union');
+        expect(code('type E = [Gone]\nfn f() { throw Gone }')).toBe('accepted');
+        expect(code('type E = [Gone]\nfn f() { throw Failed(Gone) }')).toBe('accepted');
     });
     it('gives one name one payload', () => {
-        expect(code('fn f(x) { if x then throw A(1) else throw A("a") }')).toBe('type-mismatch');
+        expect(code('fn f(x) { if x { throw A(1) } else { throw A("a") } }')).toBe('type-mismatch');
     });
     it('holds a body to its signature', () => {
         expect(code('f :: () ={[A]}> Int\nfn f() { throw B }')).toBe('undeclared-throw');
@@ -208,7 +208,7 @@ describe('throws: try and catch', () => {
     it('keeps a case that an arm only takes sometimes', () => {
         const source = `fn f(x) {
     try {
-        if x then throw A(1) else 2
+        if x { throw A(1) } else { 2 }
     } catch {
         A(1) -> 0
     }
@@ -257,7 +257,7 @@ describe('throws: try and catch', () => {
         expect(scheme(`${source}safe(fn () { 1 })`)).toBe('Int');
     });
     it('joins the types of the body and the arms', () => {
-        expect(code('try { if true then throw A else 1 } catch {\n A -> "no"\n }')).toBe(
+        expect(code('try { if true { throw A } else { 1 } } catch {\n A -> "no"\n }')).toBe(
             'type-mismatch',
         );
     });
@@ -270,14 +270,14 @@ describe('throws: try and catch', () => {
     });
 });
 
-const conn = `type linear Conn := Int
+const conn = `type linear Conn = Int
 fn finish(mut c) {
     match c {
         Conn.(_) -> ()
     }
 }
-fn mightThrow(n) { if n < 1 then throw Bad else () }
-fn parse(n) { if n < 1 then throw Bad else n * 1 }
+fn mightThrow(n) { if n < 1 { throw Bad } else { () } }
+fn parse(n) { if n < 1 { throw Bad } else { n * 1 } }
 `;
 const rule = (source: string) => code(`${conn}${source}`);
 
@@ -308,7 +308,7 @@ describe('throws: lenses that end are ended', () => {
         expect(signed('={e, []}>')).toBe('accepted');
     });
     it('lets a callback signed to throw nothing use any dependency', () => {
-        const source = `type Clock = {now: () => Int}
+        const source = `alias Clock = {now: () => Int}
 m :: (mut ~Int, (mut Int) ={e, []}> mut Int) ={e}> ()
 fn m(mut ~x, f) {
     x := f(x)
@@ -352,7 +352,7 @@ fn go() {
     }
 }`;
         expect(rule(source)).toBe('accepted');
-        const hole = `type Box := Int
+        const hole = `type Box = Int
 fn f(mut ~box) {
     match ~box {
         Box.(n) -> {
@@ -456,11 +456,11 @@ describe('throws: generic functions', () => {
     });
     it('does not think a function that throws nothing might, because it recurses', () => {
         expect(
-            scheme('fn count(value, n) {\n if n < 1 then value else count(value, n - 1)\n }'),
+            scheme('fn count(value, n) {\n if n < 1 { value } else { count(value, n - 1) }\n }'),
         ).not.toContain('Droppable');
         expect(
             rule(
-                'fn spin(n) {\n let mut c = Conn.(1)\n if n < 1 then finish(c) else {\n spin(n - 1)\n finish(c)\n }\n }',
+                'fn spin(n) {\n let mut c = Conn.(1)\n if n < 1 { finish(c) } else {\n spin(n - 1)\n finish(c)\n }\n }',
             ),
         ).toBe('accepted');
     });
@@ -502,7 +502,7 @@ const message = (source: string) => {
 describe('throws: a catch around a recursive call', () => {
     const looped = `fn f(n) {
     try {
-        if n > 0 then f(n - 1) else 1
+        if n > 0 { f(n - 1) } else { 1 }
     } catch {
         A -> 0
     }
@@ -518,23 +518,23 @@ describe('throws: a catch around a recursive call', () => {
     });
     it('says nothing of an error that is thrown, or that a signature lists', () => {
         const thrown = `fn f(n) {
-    if n > 0 then {
+    if n > 0 {
         try { f(n - 1) } catch {
             A -> 0
         }
-    } else throw A
+    } else { throw A }
 }
 f(1)`;
         expect(message(thrown)).not.toContain('may be listed');
         expect(message(`f :: (Int) ={[A]}> Int\n${looped}f(1)`)).not.toContain('may be listed');
-        expect(message('fn h(n) { if n > 0 then throw A else 1 }\nh(1)')).not.toContain(
+        expect(message('fn h(n) { if n > 0 { throw A } else { 1 } }\nh(1)')).not.toContain(
             'may be listed',
         );
     });
     const mixed = `fn f(n) {
     try {
-        if n > 5 then throw B else ()
-        if n > 0 then f(n - 1) else throw A
+        if n > 5 { throw B } else { () }
+        if n > 0 { f(n - 1) } else { throw A }
     } catch {
         A -> 0
     }
@@ -549,7 +549,7 @@ f(1)`;
 describe('throws: a callback that must throw nothing says why', () => {
     const mapInPlace = 'fn mapInPlace(mut ~x, mut f) {\n    x := f(x)\n    ()\n}\n';
     const given = (callee: string) =>
-        `fn go() {\n    let mut n = 1\n    ${callee}(~n, fn (v) { if v > 0 then throw Big else v * 1 })\n}`;
+        `fn go() {\n    let mut n = 1\n    ${callee}(~n, fn (v) { if v > 0 { throw Big } else { v * 1 } })\n}`;
     it('after a lens that would be left empty', () => {
         expect(message(mapInPlace + given('mapInPlace'))).toContain(
             '`mapInPlace` requires a function it is given to throw nothing: `x` is empty',
@@ -580,8 +580,8 @@ describe('throws: a callback that must throw nothing says why', () => {
 
 describe('throws: declared unions', () => {
     it('takes what a function it holds throws as a parameter, alone', () => {
-        expect(code('type Job(x) := [Job(() ={[...x], ![]}> Int)]\n1')).toBe('accepted');
-        expect(code('type Job(x) := [Job(() ={[Extra, ...x], ![]}> Int)]\n1')).toBe(
+        expect(code('type Job(x) = [Job(() ={[...x], ![]}> Int)]\n1')).toBe('accepted');
+        expect(code('type Job(x) = [Job(() ={[Extra, ...x], ![]}> Int)]\n1')).toBe(
             'open-throws-in-union',
         );
     });

@@ -9,19 +9,19 @@ import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import { executionBehavior } from '@/src/execution-behavior.ts';
 const source = (path: string, text: string) => ({ id: path, path, text });
-const task = `type Task := {}
+const task = `type Task = {}
 impl Task {
  effect Fork
  hosted launch :: (mut () ={!e}> mut ()) ={![Fork,e]}> mut ()
 }`;
-const channel = `type Channel := {}
+const channel = `type Channel = {}
 impl Channel {
  effect Transfer
  hosted make :: () ={!Transfer}> mut Chan(a)
  hosted put :: (Chan(a), mut a) ={!Transfer}> mut ()
  hosted take :: (Chan(a)) ={!Transfer}> mut a
 }`;
-const clock = `type Clock := {}
+const clock = `type Clock = {}
 impl Clock {
  effect Pause
  hosted pause :: (Int) ={!Pause}> mut ()
@@ -202,7 +202,7 @@ test('restricted selections reject direct, first class, detached and dependency 
             typeErrors,
             services: noTasks,
             slots,
-            files: { '/pf/Task.lm': 'type Task := {}' },
+            files: { '/pf/Task.lm': 'type Task = {}' },
         };
         for (const body of ['spawn(fn () ())', 'let escaped = spawn\n escaped(fn () ())'])
             expect(() => project(body, restricted)).toThrow('does not grant spawn');
@@ -212,8 +212,7 @@ test('restricted selections reject direct, first class, detached and dependency 
                 imports: 'import ./Escape',
                 files: {
                     ...restricted.files,
-                    '/app/Escape.lm':
-                        'type Escape := {}\nimpl Escape { fn launch(f) { spawn(f) } }',
+                    '/app/Escape.lm': 'type Escape = {}\nimpl Escape { fn launch(f) { spawn(f) } }',
                 },
             }),
         ).toThrow('does not grant spawn');
@@ -341,7 +340,7 @@ test('service authority validates complete inventories even for unused private o
 });
 
 test('unused private service declarations receive the same structural template validation', () => {
-    const privateTask = `${task}\ntype Hidden := {}\nimpl Hidden {\n effect Secret\n hosted nap :: (String) ={!Secret}> mut ()\n}`;
+    const privateTask = `${task}\ntype Hidden = {}\nimpl Hidden {\n effect Secret\n hosted nap :: (String) ={!Secret}> mut ()\n}`;
     const privateServices = {
         ...services,
         'Task.Hidden.nap': { service: 'clock.sleep', version: 1, effects: ['Task.Hidden.Secret'] },
@@ -360,7 +359,7 @@ test('indirect dependency helpers cannot conceal suspending services at a synchr
         imports: 'import ./Helper',
         files: {
             '/app/Helper.lm':
-                'import pf.Clock\ntype Helper := {}\nimpl Helper { fn wait() { let wait = Clock.pause\n wait(1) } }',
+                'import pf.Clock\ntype Helper = {}\nimpl Helper { fn wait() { let wait = Clock.pause\n wait(1) } }',
         },
     });
     expect(p.validate().ok).toBe(false);

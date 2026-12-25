@@ -13,7 +13,7 @@ test('Phase 6 explicit throws and dependency programs, strict batch, both Int mo
 
 test('Phase 6 dependency snapshots, checked cleanup and deep injected tail continuations', () => {
     const injected =
-        'f :: (Int) ={depth: Int}> Int\nfn f(n) {if !n > 0 then {inject depth = !n\nf(n - 1)} else #depth}\n{inject depth = 99\n(f(COUNT),#depth)}';
+        'f :: (Int) ={depth: Int}> Int\nfn f(n) {if !n > 0 {inject depth = !n\nf(n - 1)} else { #depth }}\n{inject depth = 99\n(f(COUNT),#depth)}';
     gate(
         [
             {
@@ -33,9 +33,9 @@ test('Phase 6 dependency snapshots, checked cleanup and deep injected tail conti
             // frame still owns checked-error/borrowed continuation work.
             {
                 name: 'deep tail throw closes outer temporary once',
-                source: 'fn noisy() ~{lens x <- 7\ntry {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(n,mut ~x) {if !n == 0 then throw Stop else loop(n - 1,~x)}\ntry {loop(30000,~noisy())} catch {Stop -> 9}',
+                source: 'fn noisy() ~{lens x <- 7\ntry {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(n,mut ~x) {if !n == 0 { throw Stop } else { loop(n - 1,~x) }}\ntry {loop(30000,~noisy())} catch {Stop -> 9}',
                 oracleSource:
-                    'fn noisy() ~{lens x <- 7\ntry {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(n,mut ~x) {if !n == 0 then throw Stop else loop(n - 1,~x)}\ntry {loop(30,~noisy())} catch {Stop -> 9}',
+                    'fn noisy() ~{lens x <- 7\ntry {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(n,mut ~x) {if !n == 0 { throw Stop } else { loop(n - 1,~x) }}\ntry {loop(30,~noisy())} catch {Stop -> 9}',
             },
         ],
         'witness',
@@ -107,7 +107,7 @@ test('Phase 6 call invocation catch excludes throwing normal cleanup; traps skip
             });
             const trap = checkSource(
                 checkedEntry(
-                    'fn temp() ~{lens x <- 7\ntry {print("cleanup")} catch {IoError(_) -> ()}}\nfn stop(mut ~x) {if true then panic("witness") else print("unreachable")}\ntry {stop(~temp())} catch {IoError(_) -> ()}',
+                    'fn temp() ~{lens x <- 7\ntry {print("cleanup")} catch {IoError(_) -> ()}}\nfn stop(mut ~x) {if true { panic("witness") } else { print("unreachable") }}\ntry {stop(~temp())} catch {IoError(_) -> ()}',
                 ),
             );
             samples.push({
