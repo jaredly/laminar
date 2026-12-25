@@ -1,6 +1,6 @@
 # Lenses as pointers on TypeScript
 
-Status: in progress. Written 2026-12-25 against `e9340574`.
+Status: not started. Written 2026-12-25 against `e9340574`.
 
 ## Goal
 
