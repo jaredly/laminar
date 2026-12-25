@@ -166,7 +166,7 @@ settling, `rt.call` delegation, `unexpected-suspend`, copied and supplied closur
 `rt.direct`; `test/ts/library-tasks.test.ts` adds an exported task library that calls a
 consumer-supplied JS function and returns a captured closure the consumer calls directly.
 
-### Phase 3: end-to-end task platform conformance, docs and task closeout (simple)
+### Phase 3: end-to-end task platform conformance, docs and task closeout (simple) — complete
 
 - In `test/boundary/retained-values-conformance.test.ts`, parameterize `functionWorkspace` to
   add a tasks variant (same `FUNCTION_APP` plus an import of `pf.Task` and an unused
@@ -191,6 +191,22 @@ consumer-supplied JS function and returns a captured closure the consumer calls 
 
 Mark phase complete and add an "As built" note when done. After all phases: run format,
 typecheck, targeted tests, then move the plan to `docs/done/`.
+
+As built: `functionWorkspace({ tasks })` writes the tasks variant with `platform/Task.lm`
+(`type Task = {}`, `effect Fork`, `hosted launch`), exposes `[Host, Task]`, adds `Task` to the
+manifest modules, and attaches the `task.spawn` runtime service (`slots: { spawn: 'Task.launch' }`)
+to both `ts-node` and `ts-browser` adapters while keeping `entries`, `Host.lm` and the host entry
+files unchanged. `FUNCTION_TASK_APP` adds `import pf.Task` and an unused `startTask` that calls
+`Task.launch`. A new describe builds the tasks workspace for both targets in ordinary and optimized
+builds and asserts the full `expectFunctionReport(..., false)` result; the host entry sources are
+asserted byte-identical between the non-task and task workspaces. (`bindings.ts` is not compared
+byte-for-byte because its doc comments embed each workspace's temp path; its function declarations
+are asserted instead.) `docs/platform-author-guide.md` now states the effect-row admission rule,
+the `unexpected-suspend` trap, the `boundary/suspending` rejection naming the effect, and that
+host-supplied JS functions work through the call bridge, in both the Functions and Availability
+sections. `docs/tasks/functions-in-task-programs.md` is absent from this worktree (untracked in the
+main checkout), so its status was not updated here. Test runs for the conformance function suites,
+`function-values.test.ts` and `retained-values-calls.test.ts` pass on both profiles.
 
 ## Test commands
 

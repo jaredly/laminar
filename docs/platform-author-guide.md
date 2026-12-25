@@ -1426,8 +1426,13 @@ As everywhere on ABI 3, nothing is checked at run time; the generated types and 
 - **Direct calls skip the entry guard.** Call a function either from inside a hosted operation or when no entry
   is running, and never start an entry from inside a function call. The guard still rejects a hosted operation
   that calls back into an entry of the same instance.
-- **Programs that use tasks or channels are rejected** with `boundary/suspending` at the function type, because
-  their functions compile to generators and cannot be called directly.
+- **Functions in programs that use tasks or channels cross when their effects are synchronous.** A function
+  whose closed effect row contains no suspending effect crosses and is called directly by the host; a host call
+  runs the function to completion and traps with `LaminarTrap` code `unexpected-suspend` if it yields. A function
+  whose effects include a suspending effect (a declared effect of a platform runtime service that suspends or
+  needs the scheduler, such as `Clock.Pause`) is rejected with `boundary/suspending`, naming the effect. A
+  JavaScript function supplied by the host is called through the call bridge and works the same: Laminar calls
+  it with `yield*` through the runtime, which accepts a plain return.
 - **Functions that can throw checked errors are rejected** with `boundary/function-throws`; return the failure
   as data.
 - **Effect rows must be closed and visible.** A function parameter must state its effects (`={![]}>` for
@@ -1456,8 +1461,8 @@ host cannot hold them without a lifetime manager); it is possible follow-up work
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
 functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
-unresolved generics and dependency rows, and a program that uses tasks or channels when its boundary holds a
-function (`boundary/suspending`). `Option(t)` crosses on the TypeScript profiles only, as before.
+unresolved generics and dependency rows, and a function whose effects include a suspending effect
+(`boundary/suspending`). `Option(t)` crosses on the TypeScript profiles only, as before.
 
 ### Migrating an ABI 1/2 TypeScript adapter
 

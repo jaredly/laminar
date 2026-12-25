@@ -655,7 +655,25 @@ export function run(): Report {
     );
 }
 
-function functionWorkspace() {
+const FUNCTION_TASK_APP =
+    FUNCTION_APP.replace('import pf.Host\n', 'import pf.Host\nimport pf.Task\n') +
+    `startTask :: () ={!Task.Fork}> mut ()
+fn startTask() { Task.launch(fn () { () }) }
+`;
+
+const FUNCTION_TASK_MODULE = `type Task = {}
+impl Task {
+    effect Fork
+    hosted launch :: (mut () ={!e}> mut ()) ={![Fork,e]}> mut ()
+}`;
+
+const FUNCTION_TASK_SERVICE = {
+    schemaVersion: 1,
+    operations: { 'Task.launch': { service: 'task.spawn', version: 1, effects: ['Task.Fork'] } },
+    slots: { spawn: 'Task.launch' },
+};
+
+function functionWorkspace({ tasks = false } = {}) {
     const root = tmp('retained-functions-');
     const platform = join(root, 'platform');
     const app = join(root, 'app');
@@ -664,27 +682,36 @@ function functionWorkspace() {
     mkdirSync(app, { recursive: true });
     writeFileSync(
         join(platform, 'platform.lm'),
-        'platform "local:functions"\nrequires {}\nexposes [Host]\n',
+        `platform "local:functions"\nrequires {}\nexposes [${tasks ? 'Host, Task' : 'Host'}]\n`,
     );
     writeFileSync(join(platform, 'Host.lm'), FUNCTION_HOST_MODULE);
+    if (tasks) writeFileSync(join(platform, 'Task.lm'), FUNCTION_TASK_MODULE);
     writeFileSync(join(platform, 'entry.lm'), '()\n');
     writeFileSync(
         join(platform, 'platform.json'),
         JSON.stringify({
             schemaVersion: 2,
             id: 'local:functions',
-            modules: ['Host'],
+            modules: tasks ? ['Host', 'Task'] : ['Host'],
             entries: [...FUNCTION_ENTRIES],
             adapters: {
-                'ts-node': { abiVersion: 3, product: 'embedded', entryPolicy: 'repeatable' },
-                'ts-browser': { abiVersion: 3 },
+                'ts-node': {
+                    abiVersion: 3,
+                    product: 'embedded',
+                    entryPolicy: 'repeatable',
+                    ...(tasks ? { runtimeServices: FUNCTION_TASK_SERVICE } : {}),
+                },
+                'ts-browser': {
+                    abiVersion: 3,
+                    ...(tasks ? { runtimeServices: FUNCTION_TASK_SERVICE } : {}),
+                },
             },
         }),
     );
     writeFileSync(join(platform, 'host/ts/driver.ts'), functionHostEntry('ts-node'));
     writeFileSync(join(platform, 'host/ts-browser/index.ts'), functionHostEntry('ts-browser'));
     const file = join(app, 'main.lm');
-    writeFileSync(file, FUNCTION_APP);
+    writeFileSync(file, tasks ? FUNCTION_TASK_APP : FUNCTION_APP);
     return { root, file };
 }
 
@@ -844,4 +871,59 @@ fn unused() { Task.launch(fn () { () }) }
             expect(String((error as Error).message)).not.toContain('tasks or channels');
         }
     });
+
+    it('keeps the host entry sources identical between the non-task and task workspaces', () => {
+        const plain = functionWorkspace();
+        const withTasks = functionWorkspace({ tasks: true });
+        for (const path of ['platform/host/ts/driver.ts', 'platform/host/ts-browser/index.ts'])
+            expect(readFileSync(join(withTasks.root, path), 'utf8')).toBe(
+                readFileSync(join(plain.root, path), 'utf8'),
+            );
+    });
+});
+
+describe('functions across the retained-value platform in programs that use tasks', () => {
+    for (const target of ['ts', 'ts-browser'] as const)
+        describe(target, () => {
+            const workspace = functionWorkspace({ tasks: true });
+
+            it('emits the same function declarations for the host', () => {
+                const emitted = emitProject(prepareProject(request(workspace.file, target)), {
+                    optimize: true,
+                });
+                const bindings = text(emitted, 'laminar_generated/bindings.ts');
+                expect(emitted.abiVersion).toBe(3);
+                expect(bindings).toContain('export type LmOnce<F> = F;');
+                expect(bindings).toContain(
+                    'applyFn(a0: (a0: number) => number, a1: number): number;',
+                );
+                expect(bindings).toContain(
+                    'hostRepeatBack(a0: (a0: number) => number, a1: number, a2: number): number;',
+                );
+            });
+
+            for (const optimize of [false, true])
+                it(`runs the host scenarios (optimize: ${optimize})`, async () => {
+                    const destination = join(tmp('retained-functions-tasks-artifact-'), 'artifact');
+                    const artifact = buildArtifact(
+                        prepareProject(request(workspace.file, target)),
+                        { destination, optimize },
+                    );
+                    let report: FunctionReport;
+                    if (target === 'ts') {
+                        const run = spawnSync('node', ['dist/host/ts/driver.js'], {
+                            cwd: artifact.root,
+                            encoding: 'utf8',
+                        });
+                        expect(run.status, run.stderr).toBe(0);
+                        report = JSON.parse(run.stdout) as FunctionReport;
+                    } else {
+                        const module = (await import(
+                            pathToFileURL(join(artifact.root, 'dist/host/ts-browser/index.js')).href
+                        )) as { run(): FunctionReport };
+                        report = module.run();
+                    }
+                    expectFunctionReport(report, false);
+                });
+        });
 });
