@@ -270,6 +270,7 @@ export function ltyped(program: TypedProgram): Node {
                     );
                     break;
                 case 'copy-read':
+                case 'borrow-read':
                 case 'scalar-read':
                 case 'move':
                 case 'acquire':

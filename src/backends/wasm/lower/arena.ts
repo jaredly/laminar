@@ -568,7 +568,8 @@ function analyzeInstruction(
             break;
         }
         case 'scalar-read':
-        case 'copy-read': {
+        case 'copy-read':
+        case 'borrow-read': {
             const place = i.slot.place;
             const taint = state.placeTaint.get(place) ?? noTaint();
             if (out && pointerLayout(low, outLayout)) mergeValueTaint(state, out.id, taint);
@@ -851,6 +852,7 @@ const instructionUses = (i: ConcreteInstruction): UseSite[] => {
             break;
         case 'scalar-read':
         case 'copy-read':
+        case 'borrow-read':
         case 'acquire':
             place(i.slot.place);
             break;

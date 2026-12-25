@@ -122,6 +122,7 @@ function lowerInstruction(
             return lowerMove(f, i, body, name);
         case 'scalar-read':
         case 'copy-read':
+        case 'borrow-read':
             return lowerRead(f, i, body, name);
         case 'acquire':
             return lowerAcquire(f, i);

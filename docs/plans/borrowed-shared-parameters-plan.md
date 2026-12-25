@@ -1,6 +1,6 @@
 # Borrow shared parameters
 
-Status: proposed, 2026-12-24. Nothing here is implemented. It covers item 7, "Move at last use", of the
+Status: phase 1 is complete (2026-12-25); phases 2–5 are proposed. It covers item 7, "Move at last use", of the
 [performance review](../spikes/performance-architecture-review.md) and the rest of blocker 3 in the
 [self-hosting research](../spikes/self-hosting.md).
 
@@ -27,7 +27,7 @@ fn look(xs: List(Int)) { match xs {
 } }
 ```
 
-the optimized IR is, in outline:
+the optimized IR was, in outline, before phase 1:
 
 ```text
 fn look($p0) {
@@ -69,9 +69,13 @@ about 12% longer. I did not find out why.
   function values, closures and evidence use the same rule as direct calls.
 - **The caller ends temporaries.** A fresh value passed to a shared parameter is dropped by the caller after
   the call, and by the call's `unwind` steps if it throws. `discard` already expresses that.
-- **Say it in the IR.** Add `borrow-read` to the optimized IR: the value in a place, without a reference of its
+- **Say it in the IR.** Add `borrow-read` to the typed IR, for specialized programs: the value in a place, without a reference of its
   own. Backends lower it to the place itself. `copy-read` keeps its meaning. Hiding the rule in the C
   backend would be less work, but the verifier could not check it and Wasm could not share it.
+- **Borrow after specialization.** The generic optimized IR never contains `borrow-read`. `linear` lowers from
+  it and has to consume each value once, so it would need the removed drops back. TypeScript lowers from it
+  too, and reading a shared value there is already an alias. Specialization also settles which types are
+  scalars and erases structural unions and record patterns, so more matches qualify.
 - **Handing over is an optimization, for direct calls only.** See phase 4. When unsure, borrow.
 - **Natives keep taking ownership** at first. Their wrappers are written that way, and few are hot.
 - **Values may live longer.** Today a callee can free a list as it walks it, if it holds the only reference.
@@ -86,7 +90,9 @@ plan, and add its `incr` example to phase 4's tests.
 
 ## Rules for `borrow-read`
 
-The verifier enforces these on the optimized IR, and again on the concrete IR:
+The typed verifier enforces these on the specialized program. The concrete verifier compares the concrete IR
+with that program, instruction by instruction. Phase 1 allows a value of rule 3 only as a `case` subject, and does
+not need rule 5:
 
 1. The place must be a shared binding: a parameter, a local, a capture, or a binding made by a borrowed match.
 2. The place may not be moved, dropped or assigned while the borrowed value can still be used.
@@ -97,11 +103,11 @@ The verifier enforces these on the optimized IR, and again on the concrete IR:
 
 ## Phases
 
-### Phase 1: read in place when matching (complex)
+### Phase 1: read in place when matching (complex) — complete
 
 - Add `borrow-read` to the typed IR's instruction set, its printers, walkers and verifier, and to
   `src/eval-typed.ts`, which must treat it as a plain read.
-- In `src/optimized-ir/`, turn the `copy-read` that feeds a `case` into a `borrow-read`, and remove the arm's
+- After specialization, turn the `copy-read` that feeds a `case` into a `borrow-read`, and remove the arm's
   drops of what it binds. Leave it alone if an arm assigns or moves out of a binding.
 - In C, bind the arm's places to the fields inside the box, in place of the `unique_context` copy in
   `bind` (`src/backends/c/lower/projections.ts`). In Wasm, load them without `clone`.
@@ -109,6 +115,27 @@ The verifier enforces these on the optimized IR, and again on the concrete IR:
 
 Exit: `look` above has one `retain` per step in C, for its call. Results match the reference on the shared
 corpus with the sanitizers on.
+
+What later phases need to know:
+
+- `borrowProgramMatches` (`src/optimized-ir/borrow.ts`) runs last in `specializeOptimizedProgram`.
+  `printOptimizedProgram` therefore does not show its work: print the specialized or concrete program.
+- It borrows when a `case` directly follows the `copy-read` that feeds it and nothing else uses the value. A
+  match keeps its copy if it gives a lens, if a pattern converts or collects what it binds (`others`, a
+  record's rest), or if an arm moves, writes, drops in part or lends for writing the matched place or a binding.
+- In the verifier, `State.borrows` holds each live borrow and what was bound from it. `take` rejects a borrowed
+  value anywhere but in a `case`: phase 2 widens that for arguments at shared positions. `unborrowed` rejects a
+  move, write or drop of a borrowed place. While a throw unwinds, dropping the place ends the borrows made
+  since the handler was entered, and with them the bindings.
+- C and Wasm keep the ids of borrowed values in `FunctionState.borrowed`. C binds with `bindInPlace`, so an arm's
+  place can be a field of a box: it is only valid while the matched place keeps that box.
+- Matching a tuple made for the match, as in `match (a, b)`, still copies, since its parts are stored in the
+  tuple. `unify` in `hm.lm` does this. Taking such a match apart would let each part be borrowed.
+
+Measured: `look(build(3))` went from 7 retains and 10 releases to 2 and 5, and a match inside a match on four
+elements from 8 and 12 to 1 and 5. `hm.lm` for input 45 took 0.58 s of CPU time, from 0.64 s (median of 25). For input
+20 it ran 14% fewer instructions. In Wasm, `look(build(200))` allocated 0.69 MB in all, from 1.33 MB. It
+still grows with the square of the length, because each call clones its argument until phase 2.
 
 ### Phase 2: borrow shared parameters (complex)
 

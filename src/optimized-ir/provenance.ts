@@ -59,7 +59,11 @@ export function analyzeBlock(
             effects = [];
             if (uses.get(instruction.out.id) === 1 && copied.has(instruction.out.id))
                 escape = 'none';
-        } else if (instruction.op === 'scalar-read' || instruction.op === 'copy-read') {
+        } else if (
+            instruction.op === 'scalar-read' ||
+            instruction.op === 'copy-read' ||
+            instruction.op === 'borrow-read'
+        ) {
             effects =
                 instruction.op === 'copy-read'
                     ? ['mutable-read', 'debug-fullness', 'language-copy']

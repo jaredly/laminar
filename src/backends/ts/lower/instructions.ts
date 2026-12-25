@@ -233,6 +233,7 @@ function lowerInstruction(b: BlockState, i: ValueInstruction): Outcome {
         case 'move':
             return lowerMove(b, i);
         case 'copy-read':
+        case 'borrow-read':
         case 'scalar-read':
             return lowerRead(b, i);
         case 'acquire':

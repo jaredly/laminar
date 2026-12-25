@@ -192,6 +192,13 @@ export type Instruction =
      * scalar-read additionally proves scalar identity in the TS representation.
      * The slot reference owns no restoration, even for an incoming/scoped source. */
     | (Output & { op: 'scalar-read' | 'copy-read'; slot: SlotRef; copy: Instance })
+    /**
+     * The shared value in a place, without a reference of its own. Only a `case` may take it.
+     * Until that ends, nothing moves, writes or drops the place, and what the arms bind is
+     * borrowed too: its scope does not drop it. Keeping either takes a `copy-read`.
+     * `src/optimized-ir/borrow.ts` makes these, in specialized programs.
+     */
+    | (Output & { op: 'borrow-read'; slot: SlotRef })
     | (Output & { op: 'lens-tuple'; items: ValueId[] })
     /**
      * A constructor of lenses: a tag plus one lens per field, with no storage of its own.

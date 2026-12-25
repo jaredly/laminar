@@ -1584,6 +1584,8 @@ class Lowering {
                     'canonical scalar reads (expand before linear lowering)',
                     i.origin,
                 );
+            case 'borrow-read':
+                return unsupported('borrowed matches', i.origin);
             case 'native':
                 return unsupported('direct native calls', i.origin);
             case 'scope': {

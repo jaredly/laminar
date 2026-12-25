@@ -507,6 +507,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     );
                     break;
                 case 'copy-read':
+                case 'borrow-read':
                 case 'scalar-read':
                     expression = words(i.op, slot(i.slot));
                     break;

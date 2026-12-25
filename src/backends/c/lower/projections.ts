@@ -6,7 +6,7 @@ import type { Statement } from '../syntax.ts';
 import { unsupported } from './layouts.ts';
 import type { CLowering } from './module.ts';
 import { drop, reaches, shareValue } from './ownership.ts';
-import { declare, type FunctionState } from './state.ts';
+import { declare, fresh, type FunctionState } from './state.ts';
 import { read } from './storage.ts';
 
 /** Puts the parts of `data` in the places that a pattern names. */
@@ -49,6 +49,33 @@ export function bind(
         else
             p.items.forEach((item, k) => bind(f, item, storage.parts(contents)[k]!, body, dynamic));
     } else if (p.kind === 'drop' || p.kind === 'literal') drop(low, data, body);
+}
+
+/**
+ * Puts the parts of `data` in the places that a pattern names, where they are: `data` keeps its
+ * references, and outlives the places.
+ */
+export function bindInPlace(f: FunctionState, p: IRPattern, data: Data, body: Statement[]): void {
+    const { low, storage } = f;
+    if (p.kind === 'bind') f.places.set(p.slot.place, storage.own(data));
+    else if (p.kind === 'tuple')
+        p.items.forEach((item, i) => bindInPlace(f, item, storage.parts(data)[i]!, body));
+    else if (p.kind === 'constructor') {
+        if (Array.isArray(data)) return unsupported('Constructor pattern over a tuple');
+        const n = low.layouts.tagOf(data.layout, p.name),
+            { boxed, layout } = low.layouts.variant(data.layout, n);
+        let expression = low.code.variantField(data.expression, n);
+        if (boxed) {
+            const box = fresh(f),
+                type = low.code.cc`${low.names.type(layout)} *`;
+            f.variables.push({ name: box, type: String(type) });
+            body.push(f.locals.declaration(box, String(type), expression, { pure: true }));
+            expression = low.code.star(box);
+        }
+        const contents: Data = { expression, layout };
+        if (p.items.length === 1) bindInPlace(f, p.items[0]!, contents, body);
+        else p.items.forEach((item, k) => bindInPlace(f, item, storage.parts(contents)[k]!, body));
+    }
 }
 
 /** An lvalue for the storage behind a leaf's address. */

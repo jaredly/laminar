@@ -209,6 +209,8 @@ export function foreignError(name: string, fields: Readonly<Record<string, Data>
 type Frame = {
     places: Map<string, Lens>;
     values: Map<string, Argument>;
+    /** Values that a `borrow-read` gave: the place they were read from still holds them. */
+    borrowed: Set<string>;
     loans: Map<string, Lens>;
     /** Owned lenses this call was handed, by place, until it ends or moves them. */
     held: Map<string, Lens>;
@@ -218,6 +220,7 @@ type Frame = {
 const frame = (): Frame => ({
     places: new Map(),
     values: new Map(),
+    borrowed: new Set(),
     loans: new Map(),
     held: new Map(),
     needs: new Map(),
@@ -846,35 +849,36 @@ function* runTypedProgram(
             }
         }
     };
-    const bind = (f: Frame, p: IRPattern, v: Data): void => {
+    /** `borrowed`: something else holds `v`, so nothing here disposes the parts left unnamed. */
+    const bind = (f: Frame, p: IRPattern, v: Data, borrowed = false): void => {
         switch (p.kind) {
             case 'bind':
                 f.places.set(p.slot.place, cell(v));
                 return;
             // A value is a label and what it holds, whatever type it has.
             case 'others':
-                bind(f, p.inner, v);
+                bind(f, p.inner, v, borrowed);
                 return;
             case 'drop':
             case 'literal':
-                dispose(v);
+                if (!borrowed) dispose(v);
                 return;
             case 'tuple':
             case 'constructor':
             case 'variant': {
                 if (!p.items.length) {
-                    dispose(v);
+                    if (!borrowed) dispose(v);
                     return;
                 }
                 const parts = patternParts(p, v);
-                p.items.forEach((q, i) => bind(f, q, parts[i]));
+                p.items.forEach((q, i) => bind(f, q, parts[i], borrowed));
                 return;
             }
             case 'record': {
                 const parts = patternParts(p, v),
                     items = subpatterns(p);
-                items.forEach((q, i) => bind(f, q, parts[i]!));
-                parts.slice(items.length).forEach(dispose);
+                items.forEach((q, i) => bind(f, q, parts[i]!, borrowed));
+                if (!borrowed) parts.slice(items.length).forEach(dispose);
                 return;
             }
         }
@@ -1708,6 +1712,10 @@ function* runTypedProgram(
                 case 'scalar-read':
                     result = copy(owned(reference(f, i.slot).peek()));
                     break;
+                case 'borrow-read':
+                    result = owned(reference(f, i.slot).peek());
+                    f.borrowed.add(i.out.id);
+                    break;
                 case 'acquire': {
                     const place = reference(f, i.slot);
                     result = u.shared?.includes(i.slot.place) ? reading(place) : place;
@@ -1945,7 +1953,7 @@ function* runTypedProgram(
                             i.origin,
                         );
                     const before = new Set(f.places.keys());
-                    if (i.op === 'case') bind(f, arm.pattern, value);
+                    if (i.op === 'case') bind(f, arm.pattern, value, f.borrowed.delete(i.value));
                     else {
                         const { place, loan, pattern, written } = i.cases[at]!;
                         const held = readingLike(cell(viewOf(pattern, value)), owner!);

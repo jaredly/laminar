@@ -132,7 +132,7 @@ export function lowerCase(
                         scalarValue(subjectId, scalarType(low, subjectId), scalarSubject.raw),
                         subjectLayout,
                     );
-                else bind(f, arm.pattern, subject!, subjectLayout);
+                else bind(f, arm.pattern, subject!, subjectLayout, f.borrowed.has(i.value));
                 const got = lowerBlock(f, arm.body);
                 if (!arm.body.diverges) {
                     if (join) b.emit(set(joined, readScalar(f, got, 'case join')));

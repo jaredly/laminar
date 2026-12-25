@@ -39,9 +39,9 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) (1/3) — Compiled C can count allocations, copies, retains and releases, and `test/backend/resource-metrics.ts` returns the numbers. Phases 2–3 remain: use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 
-## Not started
+- [ ] [Borrow shared parameters](plans/borrowed-shared-parameters-plan.md) (1/5) — A match reads a shared value where it is, without a reference in C or a copy in direct Wasm. Phases 2–5 remain: immutable parameters stop costing a reference count in C and a deep copy in direct Wasm, then values move at their last use and kept parameters are handed over. Covers item 7 of the [performance review](spikes/performance-architecture-review.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its tests. Land its phase 4 before [owned box reuse](plans/owned-box-reuse.md).
 
-- [ ] [Borrow shared parameters](plans/borrowed-shared-parameters-plan.md) — Proposed phases 1–5: immutable parameters stop costing a reference count in C and a deep copy in direct Wasm, then values move at their last use and kept parameters are handed over. Covers item 7 of the [performance review](spikes/performance-architecture-review.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its tests. Land its phase 4 before [owned box reuse](plans/owned-box-reuse.md).
+## Not started
 
 - [ ] [Functions across the TypeScript boundary](plans/ts-boundary-functions-plan.md) — Phases 1–4: let ordinary functions cross ABI 3 as plain typed JavaScript functions, trusting the host as for other values. Replaces the plan below for the TypeScript profiles.
 
