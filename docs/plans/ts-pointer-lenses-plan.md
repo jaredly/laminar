@@ -36,7 +36,8 @@ Reading 1,000 items through a `~List(Item)`, 1,000 times:
 | --- | ---: |
 | Generated today | 5,436 |
 | No `WeakMap`, unused borrow or cleanup stack | 332 |
-| The list passed as a plain value | 63 |
+| Lenses that are an object and a slot | 59 |
+| The list passed as a plain value | 51 |
 
 In a profile of the first program, garbage collection was 55% and `borrow` 23%. `borrow` puts every reborrow in
 a `WeakMap`, and a list walk does that twice per item.
@@ -74,9 +75,9 @@ copied the cell's fields, or tasks.
    cell and `rest` is slot 1. Nothing is copied out and nothing is put back.
 5. **Reshaping still builds a value.** An arm may leave a different case or type than it matched. That writes
    one new value to the slot that held the old one. `FocusFact.identityShaped` already tells the two apart.
-6. **A read-only lens is the value itself.** `~A` can only be read, so it is passed as an `A`. The language also
-   lets a function that takes `~A` stand where one taking `mut ~A` is wanted. That is implicit in the typed IR
-   today (`ownershipFits` in `src/typed-ir/typed-ir.ts`), so it has to become an explicit conversion.
+6. **A read-only lens is the same pointer.** `~A` and `mut ~A` look alike at run time, and the checker is what
+   stops a write through `~A`. So a function that takes `~A` can stand where one taking `mut ~A` is wanted, with
+   no conversion. Passing `~A` as a plain value would need one, and gains almost nothing (see the second table).
 7. **Hosts lend only what they own.** This changes behavior for ABI 3 hosts, and there is no compatibility mode:
    - After `values.finish(place)`, the object that was lent has been changed. Today it is usually left as it was.
    - A host that keeps old models, for undo or to compare with the new one, has to copy them first.
@@ -135,18 +136,9 @@ allocating it. The 100 ms row still allocates one per step, so measure before co
   needs the `pending` stack.
 
 **Done when** the toggle loop has no cleanup stack and builds no cells, and is no slower than rebuilding the
-list from shared values.
+list from shared values. The counting loop creates lenses but has no cleanup stack either.
 
-### Phase 5: read-only lenses as values (complex)
-
-- Add the conversion of decision 6 to the typed IR, its verifier and the evaluator. C, Go and Wasm lower it to
-  nothing.
-- Pass, return and store `~A` as an `A` on TypeScript, including through `v[i]`, which takes a writable lens
-  but may be given a read-only one (`INDEX_DEFINITION` in `src/typed-ir/read-only.ts`).
-
-**Done when** the counting loop creates no lenses and takes about as long as the same loop over a shared list.
-
-### Phase 6: copy long lists without recursion (simple)
+### Phase 5: copy long lists without recursion (simple)
 
 This does not depend on the other phases and can be done first. `dup` of a 4,000-item list fails with
 "Maximum call stack size exceeded", because `copy` recurses once per cell.
@@ -155,14 +147,14 @@ This does not depend on the other phases and can be done first. `dup` of a 4,000
 
 **Done when** a 100,000-item list can be copied, and can be a constant, in ordinary and debug builds.
 
-### Phase 7: remove what is no longer needed (simple)
+### Phase 6: remove what is no longer needed (simple)
 
 - `src/backends/ts/vector-access.ts` is about 1,100 lines, much of it proving that adapters can be skipped. Turn
   off each part, measure with the benchmarks in the [vector plan](ts-benchmark-improvements-plan.md), and delete
   the parts that no longer help.
 - Regenerate the snapshots and update the size checks in `test/ts/views.test.ts`.
 
-### Phase 8: document it (simple)
+### Phase 7: document it (simple)
 
 - Update the ownership section of the [platform author guide](../platform-author-guide.md#ownership-and-borrows),
   which says that record updates rebuild the path.
