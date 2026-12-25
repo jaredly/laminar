@@ -66,15 +66,6 @@ fn select(value: Bool): (Bool, Bool) { (invoke(Left.same, value), invoke(Right.s
 test.each([
     ['native `==`', 'fn check(value: Bool): Bool {\n    value == true\n}', 2],
     ['native `panic`', 'fn check(): Bool {\n    panic("stop")\n}', 2],
-    [
-        'refutable let patterns',
-        `type Example = [Here(Bool)]
-fn check(value: Example): Bool {
-    let Example.Here(v) = value
-    v
-}`,
-        3,
-    ],
 ])('Lean rejects reachable %s at the Laminar source', (message, source, line) => {
     expect(() => compileLeanSource(source, 'check')).toThrow(
         expect.objectContaining({
@@ -140,4 +131,15 @@ fn detect(fail: Bool, first: Bool): Result {
     expect(code).toContain('Generated.«$Outcome».raised');
     expect(code).toContain('«First»');
     expect(code).toContain('«Second»');
+});
+
+test('Lean extracts the todo edit with strings, Option and nominal record destructuring', async () => {
+    const item = await Bun.file(new URL('../examples/state/Item.lm', import.meta.url)).text();
+    const code = compileLeanSource(item, 'Item.Edit.apply');
+    expect(code).toContain('def «Item».«Edit».«apply»');
+    expect(code).toContain('_root_.String');
+    expect(code).toContain('_root_.BEq.beq');
+    expect(code).toContain('_root_.Option.some');
+    expect(code).toContain('_root_.Option.none');
+    expect(code).toContain('Generated.«Item».«mk»');
 });

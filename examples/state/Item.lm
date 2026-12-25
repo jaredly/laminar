@@ -21,3 +21,31 @@ impl Item {
         }
     }
 }
+
+test "a refused title edit preserves the item" {
+    let mut item = Item.{title: "milk", done: false}
+    assert(Item.Edit.apply(Item.Edit.Title(""), ~item) == None)
+    assert(item == Item.{title: "milk", done: false})
+}
+
+test "successful todo edits return inverses that restore the item" {
+    let before = Item.{title: "milk", done: false}
+    let mut item = dup(before)
+    let title = Item.Edit.Title("oat 🥛")
+    match Item.Edit.apply(dup(title), ~item) {
+        Some(inverse) -> {
+            assert(!item.title == "oat 🥛")
+            assert(Item.Edit.apply(inverse, ~item) == Some(title))
+        }
+        None -> panic("expected a title edit to apply")
+    }
+    let done = Item.Edit.Done(true)
+    match Item.Edit.apply(dup(done), ~item) {
+        Some(inverse) -> {
+            assert(!item.done)
+            assert(Item.Edit.apply(inverse, ~item) == Some(done))
+        }
+        None -> panic("expected a done edit to apply")
+    }
+    assert(item == before)
+}

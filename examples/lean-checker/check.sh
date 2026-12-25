@@ -20,17 +20,20 @@ emit checker infer GeneratedChecker
 emit environment insertAndLookup GeneratedEnvironment
 emit pair-lens replaceFirst GeneratedPairLens
 emit scanner scanOrRecover GeneratedScanner
+emit ../state/Item Item.Edit.apply GeneratedItem
 
 cd -- "$work"
 "$elan_bin" run --install "$toolchain" lean --version
 
 check_proof() {
     "$elan_bin" run "$toolchain" lean -DwarningAsError=true -o "$1.olean" "$1.lean"
-    cp -- "$example/$2.lean" "$2.lean"
-    LEAN_PATH="$work" "$elan_bin" run "$toolchain" lean -DwarningAsError=true "$2.lean"
+    local proof="${2##*/}.lean"
+    cp -- "$example/$2.lean" "$proof"
+    LEAN_PATH="$work" "$elan_bin" run "$toolchain" lean -DwarningAsError=true "$proof"
 }
 
 check_proof GeneratedChecker Soundness
 check_proof GeneratedEnvironment Environment
 check_proof GeneratedPairLens PairLens
 check_proof GeneratedScanner Scanner
+check_proof GeneratedItem ../state/ItemLaws

@@ -497,7 +497,9 @@ exhaustiveness and termination. Extraction reports unsupported
 reachable operations with Laminar source locations.
 
 The supported subset includes monomorphic functions over booleans, unit, tuples,
-closed records, and closed sums, with ordinary shared reads, direct mutable
+closed records, closed sums, strings with equality, and the built-in `Option`.
+Single-constructor nominal patterns can destructure values in bindings. The
+subset includes ordinary shared reads, direct mutable
 borrows, pure put-back functions from returned lenses, and closed checked errors.
 The `dup` native maps to copying an immutable Lean value. The emitter keeps
 matches and their constructor fields visible to Lean's structural recursion check.

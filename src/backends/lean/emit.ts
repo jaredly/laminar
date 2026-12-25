@@ -46,6 +46,16 @@ function product(items: readonly string[]): string {
 
 function literal(value: Literal, origin: string): string {
     if (typeof value === 'boolean') return String(value);
+    if (typeof value === 'string') {
+        if (!value.length) return '""';
+        const chars = Array.from(value, (char) => {
+            const point = char.codePointAt(0)!;
+            if (point >= 0xd800 && point <= 0xdfff)
+                return unsupported('a string containing an unpaired surrogate', origin);
+            return `(_root_.Char.ofNat ${point})`;
+        });
+        return `(_root_.String.mk [${chars.join(', ')}])`;
+    }
     return unsupported('this scalar literal', origin);
 }
 
@@ -131,7 +141,10 @@ class Extraction {
                 return `(${[...args, nested(type.result)].join(' → ')})`;
             }
             case 'con': {
+                if (type.name === 'Option' && type.args.length === 1)
+                    return `(_root_.Option ${nested(type.args[0]!)})`;
                 if (type.args.length) return unsupported('parametric nominal types', origin);
+                if (type.name === 'String') return '_root_.String';
                 if (type.name === 'Bool') return '_root_.Bool';
                 const identity = decodeDeclarationIdentity(type.name);
                 if (!identity) return unsupported(`the value type \`${type.name}\``, origin);
@@ -218,10 +231,16 @@ class Extraction {
             const signature = this.constructors.get(constructorDefinition(id, tag))?.signature;
             if (!signature) unsupported('a constructor without a signature', origin);
             const fields = signature.args.map((field) => this.type(field, origin, id));
-            return `  | ${identifier(tag, origin)} : ${[...fields, qualified(name)].join(' → ')}`;
+            const label = this.constructorLabel(id, tag, origin);
+            return `  | ${label} : ${[...fields, qualified(name)].join(' → ')}`;
         });
         this.activeTypes.delete(id);
         this.types.set(id, [`inductive ${name} where`, ...cases].join('\n'));
+    }
+
+    private constructorLabel(id: string, tag: string, origin: string): string {
+        // A nominal wrapper's internal tag embeds the full source identity.
+        return identifier(id === tag ? 'mk' : tag, origin);
     }
 
     constructorApplication(
@@ -248,23 +267,44 @@ class Extraction {
                 this.constructors,
             );
         if (!fields) return unsupported('a constructor without a signature', origin);
+        if (type?.tag === 'con' && type.name === 'Option') {
+            const name = constructor.name === 'Some' ? 'some' : 'none';
+            return application(`_root_.Option.${name}`, items(fields));
+        }
         // A union's type may be an application. Its constructors are in the head's namespace.
         const head = renderedType.startsWith('(')
             ? renderedType.slice(1).split(' ')[0]!
             : renderedType;
-        return application(`${head}.${identifier(constructor.name, origin)}`, items(fields));
+        const label = this.constructorLabel(
+            type?.tag === 'con' ? type.name : '',
+            constructor.name,
+            origin,
+        );
+        return application(`${head}.${label}`, items(fields));
     }
 
-    checkGlobal(id: string, origin: string): void {
-        if (id !== 'dup' && !this.functions.has(id)) unsupported(`the native \`${id}\``, origin);
+    isSingleConstructor(type: LinearType | undefined, name: string): boolean {
+        if (type?.tag !== 'con') return false;
+        const cases = this.nominalTypes.get(type.name)?.cases;
+        return cases?.length === 1 && cases[0] === name;
     }
 
-    definition(id: string, origin: string, caller?: string): string {
-        const fn = this.functions.get(id);
-        if (!fn) {
-            if (id === 'dup') return dup;
-            return unsupported(`the native \`${id}\``, origin);
-        }
+    global(id: string, type: LinearType | undefined, origin: string, caller: string): string {
+        if (id === 'dup') return dup;
+        if (
+            id === '==' &&
+            type?.tag === 'fn' &&
+            type.args.length === 2 &&
+            type.args.every((arg) => arg.tag === 'con' && arg.name === 'String')
+        )
+            return '(_root_.BEq.beq : _root_.String → _root_.String → _root_.Bool)';
+        if (!this.functions.has(id)) return unsupported(`the native \`${id}\``, origin);
+        this.type(type, origin);
+        return this.definition(id, origin, caller);
+    }
+
+    private definition(id: string, origin: string, caller?: string): string {
+        const fn = this.functions.get(id)!;
         const name = this.names.get(id)!;
         if (id === caller || this.definitions.has(id)) return qualified(name);
         if (this.activeDefinitions.has(id)) unsupported('mutually recursive functions', origin);
@@ -333,7 +373,8 @@ class FunctionBody {
                     }),
                 );
             case 'construct': {
-                if (binding) return unsupported('refutable let patterns', origin);
+                if (binding && !this.extraction.isSingleConstructor(type, pattern.name))
+                    return unsupported('refutable let patterns', origin);
                 const code = this.extraction.constructorApplication(
                     pattern,
                     type,
@@ -344,6 +385,8 @@ class FunctionBody {
             }
             case 'literal':
                 if (binding) return unsupported('refutable let patterns', origin);
+                if (typeof pattern.value === 'string')
+                    return unsupported('string literal patterns', origin);
                 return literal(pattern.value, origin);
         }
     }
@@ -482,9 +525,7 @@ class FunctionBody {
         if (expr.op === 'trap') return unsupported('a reachable trap', origin);
         switch (expr.op) {
             case 'global':
-                this.extraction.checkGlobal(expr.name, origin);
-                this.extraction.type(expr.type, origin);
-                return widen(this.extraction.definition(expr.name, origin, this.definition));
+                return widen(this.extraction.global(expr.name, expr.type, origin, this.definition));
             case 'constant':
                 return widen(literal(expr.value, origin));
             case 'use':
