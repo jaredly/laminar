@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fromOpeningSpelling, respell } from '../test/platforms/opening-spelling.ts';
+import { fromOpeningSpelling, respell } from './opening-spelling.ts';
 
 /** The last commit whose tea-ui is on the structural ABI (ABI 1): stage 4, before the stage 5 migration. */
 export const BASELINE_COMMIT = '1eee99e';

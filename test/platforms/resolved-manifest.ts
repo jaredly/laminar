@@ -3,9 +3,8 @@
  * defaults filled in (`product`, and every omitted `assembly` field). Tests that check what a
  * manifest selects read this, not the raw JSON, which now omits every default.
  */
-import { readFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { declaredOperations } from './opening-spelling.ts';
+import { readdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { defaultAssemblyDeclaration, defaultProduct } from '@/src/platform-project.ts';
 import { loadPlatformConfig } from '@/src/platform/manifest.ts';
 
@@ -36,4 +35,15 @@ export function resolvedAdapters(path: string): Record<string, ResolvedAdapter> 
             },
         ]),
     );
+}
+
+/** The hosted operations of a platform, as `Module.name` from the `Module.lm` files in `dir`. */
+export function declaredOperations(dir: string): string[] {
+    return readdirSync(dir)
+        .filter((file) => file.endsWith('.lm'))
+        .flatMap((file) =>
+            [...readFileSync(join(dir, file), 'utf8').matchAll(/^\s*hosted (\w+)\s*::/gm)].map(
+                (match) => `${basename(file, '.lm')}.${match[1]}`,
+            ),
+        );
 }

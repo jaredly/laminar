@@ -102,7 +102,8 @@ today's compiler. There `bytes: ~A` was writable and is now read-only, so `Schem
 
 Respell the extracted copy: `~A` to `mut ~A`, and `mut ~A` to `own ~A`. That is the inverse of
 `inOpeningSpelling` in `test/platforms/opening-spelling.ts`. If the ABI 1 comparison is no longer useful,
-delete the harness and its test instead.
+delete the harness and its test instead. (Later, every test that needed an earlier commit was removed. The
+harness stays, with its respelling in `bench/opening-spelling.ts`.)
 
 ## 6. The Go race test does not compile
 

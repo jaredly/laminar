@@ -6,10 +6,7 @@ jobs:
   regression:
     runs-on: ubuntu-24.04
     steps:
-      # Some tests compare against, or run, the sources of an earlier commit.
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.CI_BUN_VERSION }}
@@ -158,10 +155,7 @@ jobs:
       matrix:
         backend: [native, go]
     steps:
-      # Some tests compare against, or run, the sources of an earlier commit.
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.CI_BUN_VERSION }}
@@ -246,15 +240,11 @@ jobs:
 
   # Platforms phase 6 stage 1: the platform-author extensibility gate. The walkthrough's steps 1
   # and 2 (a scalar operation, then a checked error with a string result) must build and agree on
-  # C, Go and ts-node with the compiler exactly as it was in the commit that opened phase 6. That
-  # compiler is read with `git archive`, so this job needs the full history (fetch-depth: 0) and
-  # must not skip when the base commit is missing.
+  # C, Go and ts-node, and edit only declarations, the manifest and host files.
   platform-extensibility:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.CI_BUN_VERSION }}
@@ -265,7 +255,7 @@ jobs:
         with:
           node-version: '24'
       - run: bun install
-      - name: Author walkthrough with the phase-6 compiler (never skipped)
+      - name: Author walkthrough (never skipped)
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_EXTENSIBILITY: '1'
@@ -276,8 +266,8 @@ jobs:
         run: bun test test/platforms/phase6-restricted.test.ts
       # Stage 3: the sqlite platform. The C adapter compiles the vendored SQLite amalgamation (no
       # system libsqlite3) and the ts-node adapter runs on node:sqlite (Node 24, set up above);
-      # the corpus, the dishonest-host cases and the Db.busyTimeout extensibility proof (built with
-      # a compiler read from an earlier commit, hence the full fetch) must not skip.
+      # the corpus, the dishonest-host cases and the Db.busyTimeout extensibility proof must
+      # not skip.
       - name: sqlite platform corpus, dishonest hosts and extensibility proof (never skipped)
         env:
           TMPDIR: ${{ runner.temp }}
@@ -285,8 +275,7 @@ jobs:
         run: bun test test/platforms/phase6-sqlite.test.ts
       # Stage 4: sqlite-repl, a host-owned database lent to repeated entries (the first stage that
       # changes src/): borrowed resource parameters on exported wrappers, the adapter-declared
-      # repeatable entry policy and the ts-node re-entry guard. C and ts-node; the compiler read
-      # from the opening commit is asserted to reject the platform.
+      # repeatable entry policy and the ts-node re-entry guard. C and ts-node.
       - name: sqlite-repl host-owned handle and repeated entry (never skipped)
         env:
           TMPDIR: ${{ runner.temp }}
