@@ -1,6 +1,6 @@
 # Lenses as pointers on TypeScript
 
-Status: not started. Written 2026-12-25 against `e9340574`.
+Status: in progress. Written 2026-12-25 against `e9340574`. Phase 1 is complete.
 
 ## Goal
 
@@ -96,6 +96,8 @@ allocating it. The 100 ms row still allocates one per step, so measure before co
 
 ### Phase 1: tests, counts and the sharing audit (simple)
 
+Status: complete
+
 - Add `test/ts/pointer-lenses.test.ts`, comparing with the reference evaluator, in ordinary, optimized and debug
   builds. Keep a value and change its source through each of: a `dup`, a frozen binding, a record spread, a
   closure capture, a list tail, a nested record, a constant, a swap, and a value caught from an error.
@@ -106,6 +108,60 @@ allocating it. The 100 ms row still allocates one per step, so measure before co
   Record in this plan why each one is safe, or add a failing test.
 
 **Done when** the tests pass on the current compiler and the audit is written here.
+
+**Result.** `test/ts/pointer-lenses.test.ts` has one test per program, and each runs in ordinary, optimized and debug builds, in Bun and Node, against the reference evaluator. The programs are the listed cases, a constant read twice around a mutated copy, toggling items through a match (also inside a closure), and a throw midway through a match through a lens. Each case that writes a record field is written two ways: through a `mut ~` parameter (`setB(~src)`), and directly (`src.a.b := 9`). The list and toggling cases write through a match. All 23 tests pass on the unchanged compiler. Nothing in `src/` changed.
+
+**Sabotage check.** `setPath` was made to assign in place, and `copy` was made to return its argument. Each change was reverted from `HEAD` after its run.
+
+| Configuration | Failing tests |
+| --- | --- |
+| `setPath` assigns in place, `copy` intact | none |
+| `copy` returns its argument, `setPath` still copies | none |
+| both | 12: each direct write of dup, frozen binding, record spread, closure capture, nested record, constant, constant used twice and caught error; list tail; toggling; toggling in a closure; throw midway |
+
+Three things do not fail under both changes, and each has a reason:
+- The lens-parameter variants (`setB(~src)`) pass because the call site first rebuilds the lent record (`materialize`, then `replace`, in `lower/calls.ts` and `lower/lenses.ts`). The callee's `setPath` then writes into a fresh copy. Phase 3 removes that step, so these variants should become alias-sensitive then.
+- The swap case cannot form an alias: `:=` returns the old object, and the write goes to the new one. It still guards the returned value, which a wrong implementation would get wrong.
+- Writes that replace a list cell (`item := ...` on a list element) do not mutate objects, so they are not alias-sensitive. The throw case therefore writes a record field.
+
+**Measurements.** `bun test/ts/measure-pointer-lenses.ts` runs the two programs with the optimizer on. Each is run in three fresh processes, and the median is shown. Timings are observations only, and the counts are from the generated module.
+
+| Program | in-process ms | wall ms | `borrow` | `project` | `setPath` | cells |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Toggle the middle of 1,000 items, 1,001 times | 2,243 | 2,257 | 1,006,005 | 1,507,505 | 2,507,505 | 502,501 |
+| Read 1,000 items through `~List(Item)`, 1,000 times | 2,970 | 2,991 | 2,003,000 | 3,003,000 | 0 | 1,000 |
+
+Cells are `{tag:"cons", ...}` literals built by generated code, including the ones built when a match writes back. In the read program the 1,000 are the list built before the reads.
+
+### Sharing audit
+
+Method. Every place in the backend and optimizer that hands out or keeps a JS object without copying was read, and checked against the rule that matters once writes mutate in place: an object may be written only through the single owner that holds it, and no other live reference may see the write. The checker gives three facts the audit relies on:
+- A shared value cannot initialize `mut` storage, and cannot sit inside an owned aggregate. Probes on 2026-12-25 were all rejected with "A plain (shared) value cannot initialize a `mut` binding": `let mut w = {inner: s}`, `let mut w = (s, 0)`, `Box(s)`, `{xs: s}`, and a constant in the first position.
+- An owned value becomes shared only by a consuming move, which leaves its slot empty.
+- A shared value becomes owned only by `dup`, which copies.
+
+Entries. Each is safe, unless marked otherwise.
+
+1. `lower/lenses.ts` `lowerRead`, a shared `copy-read` or `scalar-read`: `rt.scalarRead` returns the object. Safe: the value is shared, so by the facts above it shares no object with owned storage, and it is never written. Only a non-shared `copy-read` copies (`rt.copy`). Covered by `test/ts/shared-reads.test.ts` and the `dup` cases.
+2. `src/optimized-ir/copy-read.ts` `rewriteRoot`: a `dup` is turned into `scalar-read` only when its type is a scalar (`src/scalars.ts`: Int, Float, Char, U8, U32, U64, Bool, String), and those are immutable. Other copies keep the `copy` instance. `retireReadLoans` removes loans and never a copy. Safe.
+3. `lower/lenses.ts` `copyThroughLens`: `rt.copy(rt.read(adapter))`. Safe.
+4. `lower/assemble.ts` `permanent` and `freezeConstant`: a constant is built once and deep-frozen in every build, and every read returns that object. Safe: a constant cannot enter owned storage (probe 3 above), and `dup(k)` copies. A missing copy shows up as a JavaScript TypeError on the frozen object, not as silent aliasing. Phase 2 must keep the freeze.
+5. `lower/exports.ts:270`: a constant export is copied. A program result is returned as the built object, which nothing else holds. Safe.
+6. `lower/places.ts` `materialize`, used at `lower/calls.ts:122` and `lower/lenses.ts:118`: rebuilds record and tuple shapes, and passes lists, vectors and tagged values through unchanged. Safe with in-place writes, since the lent object has one owner. This is the copy that protects lens-parameter writes today (see above). Phase 3 must account for it.
+7. `lower/lenses.ts:45` (take-out): `rt.getPath` followed by `rt.setPath(root, at, EMPTY)`. Safe: the moved object has no other holder.
+8. `runtime.ts` `project`, `borrow`, `setPath`: `project.replace` rebuilds the parent through `setPath`. In-place writes make the parent the owner's object, which is the intended change. Safe, given entries 1 to 3.
+9. `runtime.ts` `swap`, `logical`, `recordRest`: `logical` and `recordRest` rebuild only the top level with `Object.fromEntries`, and share the nested objects with a value that was moved out or consumed. Safe. Not tested directly.
+10. `runtime.ts` `Vector.array` copies the initializer for each element. `Vector.swapElements` moves elements between slots, so none is duplicated. Safe.
+11. `runtime.ts` `markReported` with a descriptor uses `Object.assign`, and is called only on freshly built aggregates in `aggregate.peek`. Safe.
+12. Closures (`runtime.ts` `closure`, and `copy` through `clone`). An owned capture is moved, and a shared capture is a shared value. Cloning a closure copies its captures. Safe. Covered by the closure cases.
+13. Functional match views (`src/backends/ts/views.ts` `focusBacking`, `lower/branches.ts`, `lower/patterns.ts`). Arm bindings are sub-objects of the matched cell, which is replaced when the arm ends, so the old cell is unreferenced after it. Safe, and this is why the toggle and throw cases pass with `setPath` in place. Phase 4 replaces this.
+14. `lower/function.ts` fast readers (`fastReaderBody`) return only scalar fields, as `vector-access.ts` checks with `scalarCopyType`. Safe.
+15. Hosts (`src/backends/ts/boundary-bindings.ts`, about line 200, "a direct read, no copy", and about line 510, `values.borrow` "holds the very value (no copy)"). A host that is lent a place receives the object itself. A host that keeps the object before the call sees the program's writes. **Needs a fix in phase 2**, under decision 7 (a host lends only what it owns, and must copy anything it keeps). The failing test is `test/ts/retained-values-calls.test.ts`, "restores the lender of a shared view without disturbing aliases", in both `optimize: true` and `optimize: false`. Confirmed in phase 1: with `setPath` in place and `copy` intact, those two tests fail and the other 124 tests in that file pass.
+16. Hosts, adopted arrays (`boundary-bindings.ts` about line 506): a `Vector` built over a host array adopts the array without a copy, and its documentation tells the host not to use the array afterwards. **Needs a decision in phase 2**, either to keep the documented transfer or to copy. No test was written in phase 1, because it needs host code that the existing fixtures do not provide. A host that keeps the array is misusing it as documented, but a test should be added before phase 2 changes anything here.
+17. `copyFromUint8Array` and `copyToUint8Array` copy. Safe.
+
+Not audited in phase 1: channel messages (`Channel` values are shared handles by design), and C, Go, Wasm and the `linear`/`js` backend, which are out of scope.
+
 
 ### Phase 2: write in place (simple)
 
