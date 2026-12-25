@@ -258,7 +258,7 @@ function functionalView(f: FunctionState, c: FocusArm, owner: string, fact: Focu
     const needsPayload = fact.read.fields.length || walk(c.body).some(uses);
     return (
         (needsPayload
-            ? `let ${f.name(c.place)}${annotation(`${type(read)} | Empty`)}=${cast(view(c.pattern, 'matched'), type(read))};`
+            ? `let ${f.name(c.place)}${annotation(`${type(read)} | Empty`)}=${cast(view(m, c.pattern, 'matched'), type(read))};`
             : '') + (restore ? `const ${restore}=${closeFn(m, reconstruction)};` : '')
     );
 }
@@ -276,5 +276,5 @@ function scopedView(f: FunctionState, c: FocusArm, ownerId: string): string {
         ? ''
         : `${owner}.replace(${cast(rebuild(m, c.written, `(${cast('rt.read(held)', type(focusViewType(c.written)), true)})`), 'never', true)});`;
     const close = restored + finishLens(m, owner);
-    return `const held=rt.cell${typeArgs([vt, 'unknown'])}(${cast(view(c.pattern, 'matched'), vt, true)});const ${f.name(c.loan)}=rt.scoped(held,${closeFn(m, close)});${f.name(c.place)}=${f.name(c.loan)};`;
+    return `const held=rt.cell${typeArgs([vt, 'unknown'])}(${cast(view(m, c.pattern, 'matched'), vt, true)});const ${f.name(c.loan)}=rt.scoped(held,${closeFn(m, close)});${f.name(c.place)}=${f.name(c.loan)};`;
 }
