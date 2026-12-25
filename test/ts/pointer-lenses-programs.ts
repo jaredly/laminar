@@ -42,6 +42,37 @@ fn countOn(~xs, acc) {
 }
 `;
 
+/** The same toggles as `toggleMiddleSource`, made by rebuilding the list from shared values. */
+export const rebuildMiddleSource = (
+    items: number,
+    toggles: number,
+): string => `alias Item = {on: Bool}
+fn build(i, mut acc) {
+    if i <= 0 { acc } else { build(i - 1, [{on: false}, ...acc]) }
+}
+fn walk(xs, i) {
+    match xs {
+        [] -> []
+        [item, ...rest] -> {
+            if i == 0 { [{on: not item.on}, ...rest] } else { [item, ...walk(rest, i - 1)] }
+        }
+    }
+}
+fn repeat(xs, n) {
+    if n <= 0 { xs } else { repeat(walk(xs, ${Math.floor(items / 2)}), n - 1) }
+}
+fn countOn(xs, acc) {
+    match xs {
+        [] -> acc
+        [item, ...rest] -> countOn(rest, if item.on { acc + 1 } else { acc })
+    }
+}
+{
+    let xs = build(${items}, [])
+    countOn(repeat(xs, ${toggles}), 0)
+}
+`;
+
 /** Builds `items` on-items and reads them through a read-only `~List(Item)` `passes` times, summing the items that are on. */
 export const readItemsSource = (items: number, passes: number): string => `alias Item = {on: Bool}
 fn build(i, mut acc) {

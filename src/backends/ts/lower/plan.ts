@@ -93,7 +93,7 @@ type ValuePlan = {
     readonly directSwaps: ReadonlyMap<string, SlotRef>;
     /** Who finishes each lens. */
     readonly endings: LensEndings;
-    /** The lenses matched by a `case-focus` whose arms all rebuild an immutable value. */
+    /** The lenses matched by a `case-focus` whose arms all point into what it is of. */
     readonly focusedValues: ReadonlySet<string>;
     /** The body has an `inject`, which is printed as a callback. */
     readonly injects: boolean;
@@ -338,10 +338,10 @@ function planValues(
     countUses(fn.body, valueUses);
     const usedValues = new Set(firstClass);
     for (const i of instructions) if (i.op === 'call') usedValues.add(i.callee);
-    const functionalPlaces = new Set(
+    const pointing = new Map(
         [...m.focusFacts.values()]
-            .filter((fact) => focusBacking(fact, !m.symbolicViews) === 'functional')
-            .map((fact) => fact.arm.place),
+            .filter((fact) => focusBacking(fact) === 'pointer')
+            .map((fact) => [fact.arm.place, fact.read] as const),
     );
     return {
         values,
@@ -357,10 +357,10 @@ function planValues(
         usedValues,
         valueUses,
         directSwaps: planDirectSwaps(m, instructions, firstClass, valueUses),
-        endings: lensEndings(m, unit, fn, values, instances, functionalPlaces),
+        endings: lensEndings(m, unit, fn, values, instances, pointing),
         focusedValues: new Set(
             instructions.flatMap((i) =>
-                i.op === 'case-focus' && i.cases.every((c) => functionalPlaces.has(c.place))
+                i.op === 'case-focus' && i.cases.every((c) => pointing.has(c.place))
                     ? [i.value]
                     : [],
             ),

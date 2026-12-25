@@ -175,28 +175,14 @@ function double<T, U>(shape: Lens<ErrorRow5<T>, ErrorRow5<T>>): null {
     const tmp = shape;
 
     {
-        const matched: ErrorRow5<T> = rt.read(shape) as ErrorRow5<T>;
-        if (matched.tag === 'Square' && true) {
-            let w: number | Empty = matched.items[0] as number;
-            const tmp_2 = () => {
-                shape.replace(
-                    markReported(
-                        { tag: 'Square', items: [w as number] },
-                        undefined,
-                    ) as unknown as never,
-                );
-            };
-            const tmp_3 = rt.scalarRead<number>(w);
-            const tmp_4 = checkedInt(tmp_3 * 2);
-            w = tmp_4 as unknown as number | Empty;
-            tmp_2();
+        const cell: ErrorRow5<T> = rt.target(shape) as ErrorRow5<T>;
+        if (cell.tag === 'Square' && true) {
+            const tmp_2 = rt.scalarRead<number>(cell.items[0]);
+            const tmp_3 = checkedInt(tmp_2 * 2);
+            rt.slot(cell.items, 0).replace(tmp_3);
+
             return null;
         } else {
-            let tmp_5: ErrorRow5<T> | Empty = matched as ErrorRow5<T>;
-            const tmp_6 = () => {
-                shape.replace(tmp_5 as ErrorRow5<T> as unknown as never);
-            };
-            tmp_6();
             return null;
         }
     }

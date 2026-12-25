@@ -4,13 +4,15 @@
  *
  *     bun test/ts/measure-pointer-lenses.ts
  *
- * It compiles the two programs of the plan's evidence (toggling the middle item of a 1,000-item
- * list 1,001 times through `mut ~List(Item)`, and reading 1,000 items through `~List(Item)` 1,000
+ * It compiles the programs of the plan's evidence (toggling the middle item of a 1,000-item
+ * list 1,001 times through `mut ~List(Item)`, making the same toggles by rebuilding the list from shared
+ * values, and reading 1,000 items through `~List(Item)` 1,000
  * times) with the optimizer on, and runs each in a fresh child process, three times. Each child
  * reports the time of `main` alone, and the counts of:
  *  - pointers made (`new Slot`, with `rt.cell` among them), and `rt.ref` lenses of whole locals;
  *  - list cells built by generated code (`{tag:"cons", ...}` literals, including the ones made when
  *    a match writes back).
+ * It also says whether the module has a cleanup stack (`pending`).
  * The parent also reports the median wall time of the whole process. Timings are observations; no
  * assertion depends on them.
  *
@@ -28,7 +30,11 @@ import { spawnSync } from 'node:child_process';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { checkedEntry } from '@/src/entry-boundary.ts';
 import { writeSupportFiles } from '@/src/backends/ts/build.ts';
-import { toggleMiddleSource, readItemsSource } from './pointer-lenses-programs.ts';
+import {
+    toggleMiddleSource,
+    readItemsSource,
+    rebuildMiddleSource,
+} from './pointer-lenses-programs.ts';
 
 const RUNS = 3;
 const ITEMS = 1000;
@@ -144,6 +150,7 @@ function measure(name: string, source: string) {
             milliseconds: median(reports.map((r) => r.milliseconds)),
             wallMilliseconds: median(wall),
             counts,
+            cleanupStacks: compiled.code.split('const pending: {').length - 1,
         };
     } finally {
         rmSync(directory, { recursive: true, force: true });
@@ -155,6 +162,10 @@ if (import.meta.main) {
         {
             name: `toggle the middle of a ${ITEMS}-item list ${TOGGLES} times`,
             source: toggleMiddleSource(ITEMS, TOGGLES),
+        },
+        {
+            name: `make the same toggles by rebuilding the list from shared values`,
+            source: rebuildMiddleSource(ITEMS, TOGGLES),
         },
         {
             name: `read ${ITEMS} items through ~List(Item) ${PASSES} times`,

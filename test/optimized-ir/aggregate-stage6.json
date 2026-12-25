@@ -2302,13 +2302,13 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "7b089c25c9941a49bbfca2147c2f09b932ad22912ed95186f12b6d533ee04c6c",
-                            "lines": 153,
-                            "locals": 28,
+                            "sha256": "c561ea2451f3631131873d8670308c0e94d862e1059ac5a194086c37fa3fde69",
+                            "lines": 79,
+                            "locals": 18,
                             "iifes": 1,
-                            "casts": 24,
-                            "arrows": 17,
-                            "bytes": 5967,
+                            "casts": 9,
+                            "arrows": 5,
+                            "bytes": 2561,
                             "sections": {
                                 "types": {
                                     "bytes": 146,
@@ -2319,7 +2319,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 5525,
+                                    "bytes": 2119,
                                     "declarations": 2
                                 },
                                 "entryAdapters": {
@@ -2330,8 +2330,8 @@
                             "functions": [
                                 {
                                     "name": "bump",
-                                    "bytes": 4841,
-                                    "lines": 113
+                                    "bytes": 1435,
+                                    "lines": 39
                                 },
                                 {
                                     "name": "program",
@@ -2355,12 +2355,12 @@
                                 }
                             ],
                             "observations": {
-                                "focusCells": 2,
-                                "rebuilds": 2,
+                                "focusCells": 0,
+                                "rebuilds": 0,
                                 "copiedValues": 0,
-                                "pendingEntries": 1,
-                                "catches": 1,
-                                "rethrows": 1,
+                                "pendingEntries": 0,
+                                "catches": 0,
+                                "rethrows": 0,
                                 "errorConversions": 0,
                                 "callableAdapters": 0
                             }
@@ -2568,13 +2568,13 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "4ee2f3dad42eb5bcabd4f0fda0be518e45aee70ddb7092795ae6f20aeb67f270",
-                            "lines": 126,
-                            "locals": 24,
+                            "sha256": "ba9a7278f750a524ce2b2d783a3065ef4b06e6e2e04de354aac89d82befc2826",
+                            "lines": 75,
+                            "locals": 17,
                             "iifes": 1,
-                            "casts": 17,
-                            "arrows": 13,
-                            "bytes": 4603,
+                            "casts": 9,
+                            "arrows": 3,
+                            "bytes": 2361,
                             "sections": {
                                 "types": {
                                     "bytes": 146,
@@ -2585,7 +2585,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 4161,
+                                    "bytes": 1919,
                                     "declarations": 2
                                 },
                                 "entryAdapters": {
@@ -2596,8 +2596,8 @@
                             "functions": [
                                 {
                                     "name": "bump",
-                                    "bytes": 3477,
-                                    "lines": 86
+                                    "bytes": 1235,
+                                    "lines": 35
                                 },
                                 {
                                     "name": "program",
@@ -2624,9 +2624,9 @@
                                 "focusCells": 0,
                                 "rebuilds": 0,
                                 "copiedValues": 0,
-                                "pendingEntries": 1,
-                                "catches": 1,
-                                "rethrows": 1,
+                                "pendingEntries": 0,
+                                "catches": 0,
+                                "rethrows": 0,
                                 "errorConversions": 0,
                                 "callableAdapters": 0
                             }
@@ -3092,13 +3092,13 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "65c01ed0a4ad54d59046b9a281af8aeb4de2325a95cc7d7c955ef7dcdfd85709",
-                            "lines": 377,
-                            "locals": 89,
+                            "sha256": "af2e5eb6989e946677090da7528b448cf16a263f059054416203575846c9c3f1",
+                            "lines": 222,
+                            "locals": 62,
                             "iifes": 5,
-                            "casts": 77,
-                            "arrows": 54,
-                            "bytes": 16212,
+                            "casts": 36,
+                            "arrows": 27,
+                            "bytes": 8604,
                             "sections": {
                                 "types": {
                                     "bytes": 285,
@@ -3109,7 +3109,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 15631,
+                                    "bytes": 8023,
                                     "declarations": 3
                                 },
                                 "entryAdapters": {
@@ -3120,18 +3120,18 @@
                             "functions": [
                                 {
                                     "name": "replace",
-                                    "bytes": 6178,
-                                    "lines": 135
+                                    "bytes": 3101,
+                                    "lines": 72
                                 },
                                 {
                                     "name": "find",
-                                    "bytes": 6560,
-                                    "lines": 139
+                                    "bytes": 3045,
+                                    "lines": 68
                                 },
                                 {
                                     "name": "program",
-                                    "bytes": 2893,
-                                    "lines": 82
+                                    "bytes": 1877,
+                                    "lines": 61
                                 },
                                 {
                                     "name": "disposalCount",
@@ -3150,12 +3150,12 @@
                                 }
                             ],
                             "observations": {
-                                "focusCells": 6,
-                                "rebuilds": 9,
+                                "focusCells": 0,
+                                "rebuilds": 2,
                                 "copiedValues": 4,
-                                "pendingEntries": 2,
-                                "catches": 2,
-                                "rethrows": 2,
+                                "pendingEntries": 0,
+                                "catches": 0,
+                                "rethrows": 0,
                                 "errorConversions": 0,
                                 "callableAdapters": 0
                             }
@@ -3376,13 +3376,13 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "e516e0df0602e8d2e8c4bf2eabc04d55ac438109ebb2fe2a3b8e78a75e292317",
-                            "lines": 324,
-                            "locals": 67,
+                            "sha256": "81a8cd58263f7ad7a8cd6828421a80c432159ae0ff988dd9d821f32116479769",
+                            "lines": 198,
+                            "locals": 50,
                             "iifes": 5,
-                            "casts": 58,
-                            "arrows": 33,
-                            "bytes": 13412,
+                            "casts": 36,
+                            "arrows": 11,
+                            "bytes": 7342,
                             "sections": {
                                 "types": {
                                     "bytes": 285,
@@ -3393,7 +3393,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 12831,
+                                    "bytes": 6761,
                                     "declarations": 3
                                 },
                                 "entryAdapters": {
@@ -3404,18 +3404,18 @@
                             "functions": [
                                 {
                                     "name": "replace",
-                                    "bytes": 4877,
-                                    "lines": 110
+                                    "bytes": 2449,
+                                    "lines": 59
                                 },
                                 {
                                     "name": "find",
-                                    "bytes": 5468,
-                                    "lines": 119
+                                    "bytes": 2435,
+                                    "lines": 57
                                 },
                                 {
                                     "name": "program",
-                                    "bytes": 2486,
-                                    "lines": 74
+                                    "bytes": 1877,
+                                    "lines": 61
                                 },
                                 {
                                     "name": "disposalCount",
@@ -3435,11 +3435,11 @@
                             ],
                             "observations": {
                                 "focusCells": 0,
-                                "rebuilds": 3,
+                                "rebuilds": 2,
                                 "copiedValues": 4,
-                                "pendingEntries": 2,
-                                "catches": 2,
-                                "rethrows": 2,
+                                "pendingEntries": 0,
+                                "catches": 0,
+                                "rethrows": 0,
                                 "errorConversions": 0,
                                 "callableAdapters": 0
                             }
@@ -5800,14 +5800,23 @@
         {
             "name": "bump",
             "outcome": {
-                "result": [2, 3, 4]
+                "result": [
+                    2,
+                    3,
+                    4
+                ]
             },
             "effects": []
         },
         {
             "name": "deep-update",
             "outcome": {
-                "result": [1, 5, 3, 4]
+                "result": [
+                    1,
+                    5,
+                    3,
+                    4
+                ]
             },
             "effects": []
         },
@@ -5817,39 +5826,127 @@
                 "result": {
                     "kind": "variant",
                     "name": "Completed",
-                    "items": [null]
+                    "items": [
+                        null
+                    ]
                 }
             },
             "effects": [
-                ["stdout", "42\n"],
-                ["raise", "module/source/definition/%40source%40number/n3"],
-                ["raise", "module/source/definition/%40source%40number/n3"],
-                ["stdout", "0\n"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40numberOrZero/n2"],
-                ["raise", "module/source/definition/%40source%40numberOrZero/n2"],
-                ["stdout", "not a number: x\n"],
-                ["stdout", "closing the log, read 7\n"],
-                ["stdout", "done\n"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["stdout", "closing the log, reading 'seven'\n"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["stdout", "stopped at 's'\n"],
-                ["dispose-closure"],
-                ["stdout", "18\n"],
-                ["stdout", "3\n"],
-                ["raise", "module/source/definition/%40source%40halve/n3"],
-                ["raise", "module/source/definition/%40source%40halve/n3"],
-                ["raise", "module/source/definition/%40source%40halve/n3"],
-                ["stdout", "3 is odd\n"]
+                [
+                    "stdout",
+                    "42\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40number/n3"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40number/n3"
+                ],
+                [
+                    "stdout",
+                    "0\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40numberOrZero/n2"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40numberOrZero/n2"
+                ],
+                [
+                    "stdout",
+                    "not a number: x\n"
+                ],
+                [
+                    "stdout",
+                    "closing the log, read 7\n"
+                ],
+                [
+                    "stdout",
+                    "done\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "stdout",
+                    "closing the log, reading 'seven'\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "stdout",
+                    "stopped at 's'\n"
+                ],
+                [
+                    "dispose-closure"
+                ],
+                [
+                    "stdout",
+                    "18\n"
+                ],
+                [
+                    "stdout",
+                    "3\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40halve/n3"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40halve/n3"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40halve/n3"
+                ],
+                [
+                    "stdout",
+                    "3 is odd\n"
+                ]
             ]
         },
         {
@@ -5858,39 +5955,127 @@
                 "result": {
                     "kind": "variant",
                     "name": "Completed",
-                    "items": [null]
+                    "items": [
+                        null
+                    ]
                 }
             },
             "effects": [
-                ["stdout", "42\n"],
-                ["raise", "module/source/definition/%40source%40number/n3"],
-                ["raise", "module/source/definition/%40source%40number/n3"],
-                ["stdout", "0\n"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40numberOrZero/n2"],
-                ["raise", "module/source/definition/%40source%40numberOrZero/n2"],
-                ["stdout", "not a number: x\n"],
-                ["raise", "module/source/definition/%40source%40log/n6"],
-                ["stdout", "done\n"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40log/n6"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["stdout", "stopped at 's'\n"],
-                ["dispose-closure"],
-                ["stdout", "18\n"],
-                ["stdout", "3\n"],
-                ["raise", "module/source/definition/%40source%40halve/n3"],
-                ["raise", "module/source/definition/%40source%40halve/n3"],
-                ["raise", "module/source/definition/%40source%40halve/n3"],
-                ["stdout", "3 is odd\n"]
+                [
+                    "stdout",
+                    "42\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40number/n3"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40number/n3"
+                ],
+                [
+                    "stdout",
+                    "0\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40numberOrZero/n2"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40numberOrZero/n2"
+                ],
+                [
+                    "stdout",
+                    "not a number: x\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40log/n6"
+                ],
+                [
+                    "stdout",
+                    "done\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40log/n6"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "stdout",
+                    "stopped at 's'\n"
+                ],
+                [
+                    "dispose-closure"
+                ],
+                [
+                    "stdout",
+                    "18\n"
+                ],
+                [
+                    "stdout",
+                    "3\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40halve/n3"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40halve/n3"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40halve/n3"
+                ],
+                [
+                    "stdout",
+                    "3 is odd\n"
+                ]
             ]
         },
         {
@@ -5903,30 +6088,89 @@
                         {
                             "kind": "variant",
                             "name": "IndexOutOfBounds",
-                            "items": [[0, 0]]
+                            "items": [
+                                [
+                                    0,
+                                    0
+                                ]
+                            ]
                         }
                     ]
                 }
             },
             "effects": [
-                ["stdout", "42\n"],
-                ["raise", "module/source/definition/%40source%40number/n3"],
-                ["raise", "module/source/definition/%40source%40number/n3"],
-                ["stdout", "0\n"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40digit/n23"],
-                ["raise", "module/source/definition/%40source%40numberOrZero/n2"],
-                ["raise", "module/source/definition/%40source%40numberOrZero/n2"],
-                ["stdout", "not a number: x\n"],
-                ["raise", "module/source/definition/%40source%40record/n29"],
-                ["raise", "module/source/definition/%40source%40log/n9"],
-                ["raise", "module/source/definition/%40source%40record/n29"],
-                ["raise", "module/source/definition/%40source%40record/n29"],
-                ["raise", "module/source/definition/%40source%40attempt/n2"],
-                ["raise", "module/source/definition/%40source%40attempt/n2"]
+                [
+                    "stdout",
+                    "42\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40number/n3"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40number/n3"
+                ],
+                [
+                    "stdout",
+                    "0\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40digit/n23"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40numberOrZero/n2"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40numberOrZero/n2"
+                ],
+                [
+                    "stdout",
+                    "not a number: x\n"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40record/n29"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40log/n9"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40record/n29"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40record/n29"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40attempt/n2"
+                ],
+                [
+                    "raise",
+                    "module/source/definition/%40source%40attempt/n2"
+                ]
             ]
         }
     ],

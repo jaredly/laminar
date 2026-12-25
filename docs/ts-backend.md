@@ -210,6 +210,12 @@ the JavaScript variable. A lens made of lenses (`~(a, b)`) has no object either,
 lens to use. Only a computed lens, a slice, and an aggregate that has one, have something to run when
 they end, and lowering (`lower/endings.ts`) decides which lenses those are.
 
+A match through a lens keeps the matched object in a `const`, and each name in the pattern is a slot of it:
+in `[item, ...rest]`, `item` is `cell.items[0]` and `rest` is `cell.items[1]`. Nothing is copied out or put
+back, so a tail call in the arm is a jump. `rt.target` gives the object. For a lens made of lenses it gives a
+stand-in whose items read and write those lenses. Only an arm that leaves another type than it matched works
+on copied parts, and writes one new value when it ends.
+
 Host services arrive as `TsHost` (all optional): `stdout`, `stdin`, `key`, `seed`,
 `readFileSync`, `writeFileSync`. A missing service traps. `hosts/node.ts` implements
 the Node/Bun host with raw byte I/O, synchronous key input that blocks until a byte or

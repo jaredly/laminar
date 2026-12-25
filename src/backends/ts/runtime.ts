@@ -263,6 +263,55 @@ class Slot<R, W = R> implements Lens<R, W> {
     }
     finish(): void {}
 }
+/** A lens without its finish. It is never made of another one, so passing a lens on is not a chain. */
+class Lent<R, W = R> implements Lens<R, W> {
+    readonly lens: Lens<R, W>;
+    readonly parts: Lens<R, W>['parts'];
+    constructor(lens: Lens<R, W>) {
+        this.lens = lens;
+        this.parts = lens.parts;
+    }
+    peek(): R | Empty {
+        return this.lens.peek();
+    }
+    replace(value: W | Empty): R | Empty {
+        return this.lens.replace(value);
+    }
+    finish(): void {}
+}
+/**
+ * The items of an aggregate lens, for a match to point into. There is no array that holds them, so
+ * each index reads and writes the lens it stands for. Only a match sees one: `copy` makes a plain
+ * array of it, and what is moved out of an aggregate comes from its lens.
+ */
+class PartItems extends Array<unknown> {
+    declare readonly lenses: readonly Lens<unknown, never>[];
+    /** `map` and the like make ordinary arrays. */
+    static override get [Symbol.species]() {
+        return Array;
+    }
+    constructor(lenses: readonly Lens<unknown, never>[]) {
+        super();
+        Object.defineProperty(this, 'lenses', { value: lenses });
+        lenses.forEach((lens, index) =>
+            Object.defineProperty(this, index, {
+                enumerable: true,
+                get: () => targetOf(lens),
+                set: (value) => lens.replace(value as never),
+            }),
+        );
+    }
+}
+/**
+ * What a lens is of, to point into: the object itself, or for a lens made of others a stand-in for
+ * it. `peek` builds an aggregate's value anew, and a write into that would be lost.
+ */
+const targetOf = (lens: Lens<unknown, never>): unknown => {
+    const value = lens.peek();
+    if (!lens.parts?.length) return value;
+    const items = new PartItems(lens.parts);
+    return Array.isArray(value) ? items : { ...(value as Tagged), items };
+};
 /** The pointer to a vector's element, which writes through `put` so that empty elements are counted. */
 class ElementSlot<T> implements Lens<T> {
     readonly vector: Vector<T>;
@@ -451,7 +500,9 @@ export function createRuntime(options: RuntimeOptions = {}) {
     const slot = <R, W = R>(value: unknown, key: string | number): Lens<R, W> =>
         value === null || typeof value !== 'object' || !Object.hasOwn(value, key)
             ? trap('projection', 'Projection into missing storage')
-            : new Slot<R, W>(value, key);
+            : value instanceof PartItems
+              ? (lent(value.lenses[key as number]!) as unknown as Lens<R, W>)
+              : new Slot<R, W>(value, key);
     /** A pointer to the part at `path` of what `lens` is of. An aggregate has it in one of its lenses. */
     const part = <R, W = R>(lens: Lens<unknown, never>, path: Path): Lens<R, W> => {
         let within = lens;
@@ -471,12 +522,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
      * A lens that someone else ends, for a holder that ends what it is given. Lowering makes one only
      * where a lens is passed on to such a holder; every other reborrow is the lens itself.
      */
-    const lent = <R, W>(lens: Lens<R, W>): Lens<R, W> => ({
-        parts: lens.parts,
-        peek: () => lens.peek(),
-        replace: (value) => lens.replace(value),
-        finish() {},
-    });
+    const lent = <R, W>(lens: Lens<R, W>): Lens<R, W> =>
+        lens instanceof Slot || lens instanceof ElementSlot || lens instanceof Lent
+            ? lens
+            : new Lent(lens);
     const scoped = <R, W>(inner: Lens<R, W>, close: () => void | Run<void>): Lens<R, W> => {
         let finished = false;
         return {
@@ -1102,6 +1151,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         scalarRead: <T>(value: unknown, path: Path = []): T =>
             checkFull(getPath(value, path) as T | Empty),
         read: <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek()),
+        /** What a lens is of, for a match to point into. */
+        target: <R, W>(lens: Lens<R, W>): R => checkFull(targetOf(lens)) as R,
         restored: (value: unknown): void => {
             checkFull(value, 'restored-empty');
         },

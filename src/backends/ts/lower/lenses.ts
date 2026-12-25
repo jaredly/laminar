@@ -1,4 +1,5 @@
 import { reportingDescriptor } from '@/src/reporting.ts';
+import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import type { SlotRef } from '@/src/typed-ir/typed-ir.ts';
 import { printExpression, type Expression } from '../syntax.ts';
 import {
@@ -11,12 +12,16 @@ import {
     type Of,
     type Outcome,
 } from './block.ts';
+import type { SymbolicView } from '../views.ts';
 import type { FunctionState } from './function.ts';
 import { fail } from './module.ts';
 import {
     closeFn,
     declareCell,
     finishView,
+    focusField,
+    member,
+    focusLens,
     passedOn,
     pathOf,
     pointer,
@@ -29,7 +34,7 @@ const q = JSON.stringify;
 
 export function lowerMove(b: BlockState, i: Of<'move'>): Outcome {
     const { f } = b;
-    const { js, options, cast, annotation, type, flow } = f.m;
+    const { js, options, cast, type, flow } = f.m;
     const { place, path } = i.slot;
     if (f.plan.terminalMoves.has(i)) {
         // Injection lowers to a callback. TypeScript cannot carry an outer
@@ -46,21 +51,11 @@ export function lowerMove(b: BlockState, i: Of<'move'>): Outcome {
     }
     const t = i.out.type;
     if (t.tag !== 'plain') return fail('Lens move');
-    const symbolic = f.symbolicPlaces.get(place);
-    if (symbolic?.kind === 'focus') {
-        const root = f.name(place),
-            at = pathOf(f, i.slot);
-        const value = at.length ? `${pointer(f, place, at)}.replace(EMPTY)` : root;
-        b.emit(
-            `const ${f.spelling(i.out.id)}${annotation(type(t.value))}=${cast(value, type(t.value))};${at.length ? '' : `${root}=${cast('EMPTY', `${type(symbolic.read)} | Empty`, true)};`}`,
-        );
-        return done;
-    }
     declareCell(f, place);
     if (!options.debug && !path.length && f.plan.directLensParameters.has(place))
         return { kind: 'value', value: runtimeCall('move', [f.reference(place)]) };
     return opaque(
-        path.length || f.lensPlaces.has(place)
+        path.length || f.lensPlaces.has(place) || f.symbolicPlaces.has(place)
             ? `rt.move(${slot(f, i.slot, t.value)})`
             : `(()=>{const value=${cast(f.name(place), type(t.value))};${options.debug ? `rt.restored(value);` : ''}${f.name(place)}=EMPTY;return value;})()`,
     );
@@ -77,10 +72,12 @@ function runtimeCall(name: string, args: Expression[], types?: string[]): Expres
 
 export function lowerRead(b: BlockState, i: Of<'copy-read' | 'scalar-read'>): Outcome {
     const { f } = b;
-    const { js, options, cast, type, typeArgs } = f.m;
+    const { options, cast } = f.m;
     const { place, path } = i.slot;
     const t = i.out.type;
     if (t.tag !== 'plain') return fail('Scalar read type');
+    const symbolic = f.symbolicPlaces.get(place);
+    if (symbolic?.kind === 'focus') return readFocus(f, symbolic, i, t);
     const lens = f.lensPlaces.has(place),
         cell = f.plan.cells.has(place);
     if (i.op === 'scalar-read' && !options.debug && !path.length && !lens && !cell) {
@@ -94,28 +91,64 @@ export function lowerRead(b: BlockState, i: Of<'copy-read' | 'scalar-read'>): Ou
     const base: Expression = lens
         ? { kind: 'opaque', source: `(${cast(f.name(place), 'Lens<unknown,unknown>')}).peek()` }
         : f.reference(place);
-    const at = pathOf(f, i.slot);
+    // A shared read of a plain value is an alias. The value is immutable and
+    // cannot be written through, so a copy is unobservable; only an owned
+    // read (an explicit `dup`/`!`) materializes independent storage.
+    const copied = i.op === 'copy-read' && (lens || t.mode !== 'shared');
+    return readAt(f, base, pathOf(f, i.slot), t.value, copied);
+}
+
+/** Reads `at` in the value of `base`. */
+function readAt(
+    f: FunctionState,
+    base: Expression,
+    at: readonly (string | number)[],
+    t: SemanticType,
+    copied: boolean,
+): Outcome {
+    const { js, type, typeArgs } = f.m;
     const items = at.map((value) => ({ kind: 'literal' as const, value }));
     const read = {
         kind: 'value' as const,
         value: runtimeCall(
             'scalarRead',
-            path.length ? [base, { kind: 'array', items }] : [base],
-            js ? undefined : [type(t.value)],
+            at.length ? [base, { kind: 'array', items }] : [base],
+            js ? undefined : [type(t)],
         ),
-        source: `rt.scalarRead${typeArgs([type(t.value)])}(${printExpression(base)}${path.length ? ',' + q(at) : ''})`,
+        source: `rt.scalarRead${typeArgs([type(t)])}(${printExpression(base)}${at.length ? ',' + q(at) : ''})`,
     };
-    // A shared read of a plain value is an alias. The value is immutable and
-    // cannot be written through, so a copy is unobservable; only an owned
-    // read (an explicit `dup`/`!`) materializes independent storage.
-    return i.op === 'copy-read' && (lens || t.mode !== 'shared')
+    return copied
         ? { ...read, value: runtimeCall('copy', [read.value]), source: `rt.copy(${read.source})` }
         : read;
 }
 
+/** Reads what a name of a borrowed match is of. */
+function readFocus(
+    f: FunctionState,
+    focus: Extract<SymbolicView, { kind: 'focus' }>,
+    i: Of<'copy-read' | 'scalar-read'>,
+    { value, mode }: Extract<SemanticFlow, { tag: 'plain' }>,
+): Outcome {
+    // Only a part of a shared value stays as it is. What a parameter lends may be written later.
+    const alias = mode === 'shared' && f.unit.shared?.includes(i.slot.place);
+    const copied = i.op === 'copy-read' && !alias;
+    const found = focusField(focus, pathOf(f, i.slot));
+    if (!found || 'lens' in found.field)
+        return readAt(
+            f,
+            { kind: 'opaque', source: `(${slot(f, i.slot, value)}).peek()` },
+            [],
+            value,
+            copied,
+        );
+    const { object, key } = found.field;
+    const base = { kind: 'verbatim-literal' as const, source: member(object, [key]) };
+    return readAt(f, base, found.rest, value, copied);
+}
+
 export function lowerAcquire(b: BlockState, i: Of<'acquire'>): Outcome {
     const { f } = b;
-    const { vectorAccess, instructionFacts, cast, flow } = f.m;
+    const { vectorAccess, instructionFacts, options, cast, flow } = f.m;
     const { plan, recipes, symbolicPlaces, symbolicValues } = f;
     const { place, path } = i.slot;
     const t = i.out.type;
@@ -131,23 +164,26 @@ export function lowerAcquire(b: BlockState, i: Of<'acquire'>): Outcome {
         });
         return done;
     }
-    const facts = instructionFacts.get(i);
-    const ownership = facts?.ownership;
     const symbolic = symbolicPlaces.get(place);
     if (symbolic?.kind === 'aggregate' && !path.length) {
-        symbolicValues.set(i.out.id, { ...symbolic, ownership });
+        symbolicValues.set(i.out.id, symbolic);
         recipes.set(i.out.id, f.reference(place));
         return done;
     }
-    const root = { kind: 'root' as const, root: place, path: pathOf(f, i.slot), read: t.read };
-    symbolicValues.set(i.out.id, { ...root, ownership });
+    symbolicValues.set(i.out.id, {
+        kind: 'root',
+        root: place,
+        path: pathOf(f, i.slot),
+        read: t.read,
+    });
     if (plan.directSwaps.has(i.out.id)) return done;
     const lens = slot(f, i.slot, t.read, t.write);
     const matchedOnce =
         symbolic?.kind === 'focus' &&
+        !options.debug &&
         plan.focusedValues.has(i.out.id) &&
         plan.valueUses.get(i.out.id) === 1 &&
-        facts?.completion === 'empty';
+        instructionFacts.get(i)?.completion === 'empty';
     if (!matchedOnce) {
         if (path.length) {
             b.waiting.set(i.out.id, { after: [], out: i.out, value: opaque(lens) });
@@ -173,21 +209,12 @@ export function lowerLensConstruct(
     f: FunctionState,
     i: Of<'lens-construct' | 'lens-variant'>,
 ): Outcome {
-    const { asConst, descriptors, symbolicViews, instructionFacts, cast, flow } = f.m;
+    const { asConst, descriptors, symbolicViews, cast, flow } = f.m;
     const t = i.out.type;
     const descriptor = reportingDescriptor(t.tag === 'flow' ? t.read : t.value, descriptors);
     const lens = `rt.constructorLens(${q(i.name)},[${partNames(f, i)}]${asConst},${q(descriptor)})`;
     if (!symbolicViews) return opaque(lens);
-    const ownership = instructionFacts.get(i)?.ownership;
-    f.symbolicValues.set(i.out.id, {
-        kind: 'aggregate',
-        tag: i.name,
-        items: i.items,
-        children: i.items.map(
-            (id) => f.symbolicValues.get(id) ?? { kind: 'runtime', value: f.name(id), ownership },
-        ),
-        ownership,
-    });
+    f.symbolicValues.set(i.out.id, { kind: 'aggregate', tag: i.name, items: i.items });
     // Creating the aggregate adapter has no reads or effects. Its
     // children are already evaluated immutable lens references;
     // defer this public ABI wrapper until it is actually consumed.
@@ -198,29 +225,27 @@ export function lowerLensConstruct(
 export function lowerLensTuple(f: FunctionState, i: Of<'lens-tuple'>): Outcome {
     const lens = `rt.tupleLens([${partNames(f, i)}]${f.m.asConst})`;
     if (!f.m.symbolicViews) return opaque(lens);
-    f.symbolicValues.set(i.out.id, {
-        kind: 'aggregate',
-        items: i.items,
-        children: i.items.map(
-            (id) => f.symbolicValues.get(id) ?? { kind: 'runtime', value: f.name(id) },
-        ),
-        ownership: f.m.instructionFacts.get(i)?.ownership,
-    });
+    f.symbolicValues.set(i.out.id, { kind: 'aggregate', items: i.items });
     f.recipes.set(i.out.id, { kind: 'opaque', source: lens });
     return done;
 }
 
 export function lowerGive(f: FunctionState, i: Of<'give'>): Outcome {
-    const { m, symbolicLoans, symbolicValues } = f;
+    const { m, symbolicValues } = f;
     if ('place' in i.from)
         return opaque(m.cast(`ownedState.give(${q(i.from.place)})`, m.flow(i.out.type)));
     const { loan } = i.from;
     const symbolic = symbolicValues.get(loan);
     if (symbolic) symbolicValues.set(i.out.id, symbolic);
-    const view = symbolicLoans.get(loan);
-    if (!view) return opaque(f.name(loan));
-    const lens = slot(f, { place: view.place, path: [] }, view.read, view.write);
-    return opaque(`rt.scoped(${lens},${closeFn(m, view.close)})`);
+    const pointing = f.pointingLoans.get(loan);
+    if (!pointing) return opaque(f.name(loan));
+    const { place, close } = pointing;
+    const t = i.out.type;
+    if (t.tag !== 'flow') return fail('give type');
+    const lens = slot(f, { place, path: [] }, t.read, t.write);
+    // The taker finishes it, and that ends what the arm matched only if the arm would have.
+    if (!close) return opaque(f.plan.endings.of.get(loan) === 'none' ? lens : `rt.lent(${lens})`);
+    return opaque(`rt.scoped(rt.lent(${lens}),${closeFn(m, close)})`);
 }
 
 export function lowerAsLens(f: FunctionState, i: Of<'aslens'>, lowerBlock: LowerBlock): Outcome {
@@ -257,19 +282,16 @@ export function lowerSwap(b: BlockState, i: Of<'swap'>): Outcome {
 /** Writes a value to a slot without a lens on it. */
 function writeDirectly(b: BlockState, to: SlotRef, value: string): void {
     const { f } = b;
-    const { cast, type } = f.m;
     const symbolic = f.symbolicPlaces.get(to.place);
-    if (to.path.length) {
+    if (symbolic?.kind === 'focus') {
+        b.emit(`(${focusLens(f, symbolic, pathOf(f, to))}).replace(${f.name(value)});`);
+    } else if (to.path.length) {
         const path = pathOf(f, to);
         declareCell(f, to.place);
         const target = f.lensPlaces.has(to.place)
             ? `rt.part(${storedLens(f, to.place)},${q(path)})`
             : pointer(f, to.place, path);
         b.emit(`${target}.replace(${f.name(value)});`);
-    } else if (symbolic?.kind === 'focus') {
-        b.emit(
-            `${f.name(to.place)}=${cast(f.name(value), `${type(symbolic.read)} | Empty`, true)};`,
-        );
     } else if (f.lensPlaces.has(to.place)) {
         const source = `${storedLens(f, to.place)}.replace`;
         const callee = { kind: 'verbatim-literal' as const, source };

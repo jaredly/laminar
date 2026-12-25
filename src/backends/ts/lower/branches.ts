@@ -1,9 +1,9 @@
-import { focusViewType, type FocusArm, type Instruction } from '@/src/typed-ir/typed-ir.ts';
+import { focusViewType, type FocusArm } from '@/src/typed-ir/typed-ir.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
 import type { FocusFact } from '@/src/optimized-ir/focus.ts';
 import { matchStatements } from '../control.ts';
 import type { Statement } from '../syntax.ts';
-import { focusBacking, type SymbolicView } from '../views.ts';
+import { focusBacking } from '../views.ts';
 import {
     assigned,
     blockText,
@@ -19,9 +19,9 @@ import {
     type Outcome,
 } from './block.ts';
 import type { FunctionState } from './function.ts';
-import { walk } from './module.ts';
+import { partAt } from './endings.ts';
 import { bind, rebuild, test, view } from './patterns.ts';
-import { actions, closeFn, finishView, readView, restoreView, unwindActions } from './places.ts';
+import { actions, closeFn, finishView, member, targetText, unwindActions } from './places.ts';
 import { effectiveUnwind } from './plan.ts';
 
 const q = JSON.stringify;
@@ -156,27 +156,28 @@ function booleanArms(
 }
 
 function matchTree(f: FunctionState, i: Match, exit: Exit, lowerBlock: LowerBlock): Statement {
-    const { program, js, cast, type } = f.m;
+    const { program, annotation, cast, type } = f.m;
     const matchedFlow = f.plan.values.get(i.value)!;
     const semantic = matchedFlow.tag === 'flow' ? matchedFlow.read : matchedFlow.value;
     const matchedType = type(semantic);
-    const subject = i.op === 'case-focus' ? readView(f, i.value) : f.name(i.value);
+    const borrowed = i.op === 'case-focus';
+    // The arms of a borrowed match point into it, also from a match inside them, so it has a name of its own.
+    const name = borrowed ? f.fresh(`${i.out.id}/cell`, 'cell') : 'matched';
+    const value = cast(borrowed ? targetText(f, i.value) : f.name(i.value), matchedType);
     const matched: Statement = {
-        kind: 'variable',
-        name: 'matched',
-        type: js ? undefined : matchedType,
-        value: { kind: 'opaque', source: cast(subject, matchedType) },
+        kind: 'opaque',
+        source: `const ${name}${annotation(matchedType)} = ${value};`,
     };
     const arms = i.cases.map((c) => {
-        const body = armBody(f, i, c, exit, lowerBlock);
-        const condition = { kind: 'opaque' as const, source: test(f.m, c.pattern, 'matched') };
+        const body = armBody(f, i, c, name, exit, lowerBlock);
+        const condition = { kind: 'opaque' as const, source: test(f.m, c.pattern, name) };
         return { pattern: c.pattern, condition, body };
     });
     const { kind } = exit.completion;
     const terminal = kind !== 'assign' && kind !== 'discard';
     return {
         kind: 'block',
-        body: [matched, ...matchStatements(semantic, program.imports, arms, terminal)],
+        body: [matched, ...matchStatements(semantic, program.imports, arms, terminal, name)],
     };
 }
 
@@ -184,89 +185,75 @@ function armBody(
     f: FunctionState,
     i: Match,
     c: Arm,
+    matched: string,
     exit: Exit,
     lowerBlock: LowerBlock,
 ): Statement[] {
     const { after } = exit;
     const body: Statement[] = [];
-    const start = armStart(f, c, i.value);
+    const start = armStart(f, c, i.value, matched);
     if (start) body.push({ kind: 'opaque', source: start });
-    const rendered = lowerBlock(f, c.body, {
-        ...exit,
-        after: {
-            plain: actions(f, c.setup ?? []) + actions(f, c.restored ?? []) + after.plain,
-            lens: actions(f, c.restored ?? []) + after.lens,
-            prepare: actions(f, c.setup ?? []) + after.prepare,
-            sameCompletion: !c.setup?.length && after.sameCompletion,
-        },
-    });
-    // The body made the adapter of the arm's view if it needed one.
-    const focus = 'place' in c ? f.symbolicPlaces.get(c.place) : undefined;
-    const adapter = focus?.kind === 'focus' ? focus.adapter : undefined;
-    if (adapter)
-        body.push({
-            kind: 'local',
-            id: adapter.name,
-            spelling: adapter.name,
-            value: { kind: 'opaque', source: adapter.source },
-        });
-    body.push(...rendered);
+    body.push(
+        ...lowerBlock(f, c.body, {
+            ...exit,
+            after: {
+                plain: actions(f, c.setup ?? []) + actions(f, c.restored ?? []) + after.plain,
+                lens: actions(f, c.restored ?? []) + after.lens,
+                prepare: actions(f, c.setup ?? []) + after.prepare,
+                sameCompletion: !c.setup?.length && after.sameCompletion,
+            },
+        }),
+    );
     return body;
 }
 
 /** The statements that open an arm: they bind its pattern, or lend its view of the owner. */
-function armStart(f: FunctionState, c: Arm, owner: string): string {
-    if (!('place' in c)) return bind(f, c.pattern, 'matched');
+function armStart(f: FunctionState, c: Arm, owner: string, matched: string): string {
+    if (!('place' in c)) return bind(f, c.pattern, matched);
     const fact = f.m.focusFacts.get(c);
-    return focusBacking(fact, !f.m.symbolicViews) === 'functional' && fact
-        ? functionalView(f, c, owner, fact)
-        : scopedView(f, c, owner);
+    if (focusBacking(fact) === 'rebuilt') return rebuiltView(f, c, owner);
+    pointingView(f, c, owner, matched, fact!);
+    return '';
 }
 
-/** A view kept as its payload, from which the owner's value is rebuilt when the arm ends. */
-function functionalView(f: FunctionState, c: FocusArm, owner: string, fact: FocusFact): string {
-    const { m } = f;
-    const { suspending, cast, annotation, type } = m;
-    const read = focusViewType(c.pattern),
-        write = focusViewType(c.written);
-    f.placeTypes.set(c.place, read);
-    f.typedPlaces.set(c.place, read);
-    const reconstruction = restoreView(
-        f,
-        owner,
-        rebuild(m, c.written, `(${cast(f.name(c.place), type(write))})`),
-        c.written.type,
-    );
-    // Branches share one ordered update plan. This is real immutable
-    // reconstruction, retained by an escaping selected view; it is
-    // neither a payload cell nor a runtime scoped-lens adapter.
-    const restore = fact.read.fields.length ? f.spelling(`${c.loan}/restore`) : undefined;
-    const close = restore ? `${suspending ? 'yield* ' : ''}${restore}();` : reconstruction;
-    const descriptor: Extract<SymbolicView, { kind: 'focus' }> = {
-        kind: 'focus',
-        place: c.place,
-        read,
-        write,
-        ownership: fact.view,
-        close,
+/**
+ * The names of an arm as pointers into what it matched. The pattern's own objects stay where they
+ * are while the arm runs, because only its names can be written. So nothing is copied out of them,
+ * and the end of the arm has only the owner's own ending to do.
+ */
+function pointingView(
+    f: FunctionState,
+    c: FocusArm,
+    owner: string,
+    matched: string,
+    fact: FocusFact,
+): void {
+    const { type, fields } = fact.read;
+    const partsOf = (id: string) => {
+        const v = f.symbolicValues.get(id);
+        return v?.kind === 'aggregate' ? v.items : undefined;
     };
-    f.symbolicPlaces.set(c.place, descriptor);
-    f.symbolicLoans.set(c.loan, descriptor);
-    const uses = (i: Instruction) =>
-        ('slot' in i && i.slot.place === c.place) ||
-        (i.op === 'give' && 'loan' in i.from && i.from.loan === c.loan);
-    const needsPayload = fact.read.fields.length || walk(c.body).some(uses);
-    return (
-        (needsPayload
-            ? `let ${f.name(c.place)}${annotation(`${type(read)} | Empty`)}=${cast(view(c.pattern, 'matched'), type(read))};`
-            : '') + (restore ? `const ${restore}=${closeFn(m, reconstruction)};` : '')
-    );
+    f.placeTypes.set(c.place, type);
+    f.symbolicPlaces.set(c.place, {
+        kind: 'focus',
+        type,
+        fields: fields.map(({ view, source }) => {
+            const lens = partAt(partsOf, owner, source);
+            if (lens !== undefined) return { view, lens };
+            const path = source.flatMap((step) =>
+                typeof step === 'object' ? ['items', step.field] : [step],
+            );
+            return { view, object: member(matched, path.slice(0, -1)), key: path.at(-1)! };
+        }),
+    });
+    const check = f.m.options.debug ? `rt.read(${f.name(owner)});` : '';
+    f.pointingLoans.set(c.loan, { place: c.place, close: check + finishView(f, owner) });
 }
 
-/** A view kept in a cell of its own, behind a lens that puts it back when it is finished. */
-function scopedView(f: FunctionState, c: FocusArm, ownerId: string): string {
+/** A view of copied parts, behind a lens that builds the owner's new value when it is finished. */
+function rebuiltView(f: FunctionState, c: FocusArm, ownerId: string): string {
     const { m, plan } = f;
-    const { cast, type, typeArgs } = m;
+    const { js, cast, type, typeArgs } = m;
     const owner = f.name(ownerId);
     f.lensPlaces.add(c.place);
     f.locals.add(c.place);
@@ -276,5 +263,6 @@ function scopedView(f: FunctionState, c: FocusArm, ownerId: string): string {
         ? ''
         : `${owner}.replace(${cast(rebuild(m, c.written, `(${cast('rt.read(held)', type(focusViewType(c.written)), true)})`), 'never', true)});`;
     const close = restored + finishView(f, ownerId);
-    return `const held=rt.cell${typeArgs([vt, 'unknown'])}(${cast(view(c.pattern, 'matched'), vt, true)});const ${f.name(c.loan)}=rt.scoped(held,${closeFn(m, close)});${f.name(c.place)}=${f.name(c.loan)};`;
+    // Read again as a plain value: an aggregate's `rt.target` is not one that can be kept.
+    return `const matched${js ? '' : ': any'}=rt.read(${owner});const held=rt.cell${typeArgs([vt, 'unknown'])}(${cast(view(c.pattern, 'matched'), vt, true)});const ${f.name(c.loan)}=rt.scoped(held,${closeFn(m, close)});${f.name(c.place)}=${f.name(c.loan)};`;
 }

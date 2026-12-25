@@ -1,6 +1,6 @@
 # Lenses as pointers on TypeScript
 
-Status: in progress. Written 2026-12-25 against `e9340574`. Phases 1 to 3 are complete, and phase 5 is partly complete.
+Status: in progress. Written 2026-12-25 against `e9340574`. Phases 1 to 4 are complete, and phase 5 is partly complete.
 
 ## Goal
 
@@ -282,6 +282,8 @@ the commit message lists them.
 
 ### Phase 4: matching through a lens (complex)
 
+Status: complete
+
 - Replace the `functional` view in `views.ts` and `lower/branches.ts` with one that maps each pattern variable
   to a slot of the matched object. `focusPatternView` already gives the paths.
 - Keep building a value only for arms that reshape (decision 5).
@@ -290,6 +292,43 @@ the commit message lists them.
 
 **Done when** the toggle loop has no cleanup stack and builds no cells, and is no slower than rebuilding the
 list from shared values. The counting loop creates lenses but has no cleanup stack either.
+
+**Result.**
+
+- **Names are slots.** An arm keeps the matched object in a `const` (`cell`), and `FocusField` in `views.ts` says
+  where each name is: `item` is `cell.items[0]`, `rest` is `cell.items[1]`. The object cannot be replaced while the arm
+  runs, since only the names can be written, so it is read once. The view's copied fields, the function that rebuilt
+  the cell, and `restoreView` are gone.
+- **The end of the arm** is now only the end of the lens that was matched, which `lower/endings.ts` decides. For a
+  plain or lent lens there is none, so a tail call in the arm is a jump. A match through a computed lens still
+  finishes it when the arm ends.
+- **Lenses made of lenses.** Where the parts are known, a name that is a whole part is that lens. Otherwise
+  `rt.target` returns a stand-in for the object (`PartItems`), whose items read and write the lenses, and `rt.slot`
+  into it gives the lens itself. An ordinary lens pays one check for this.
+- **Passing a lens on is never a chain.** `rt.lent` of a pointer, or of a lens that is already lent, is that lens.
+  Without this, `loop(n - 1, ~Box(x))` inside `match ~box { Box(x) -> ... }` overflowed the stack.
+- **Reshaping arms** copy the parts and write one new value when they end, as before. Only arms whose
+  `identityShaped` is false do this, now in every build. A generic function that writes another type than it reads
+  (`item := "s"` over a list of numbers) is one of these, so its loop keeps its cleanup stack. The object layout is the
+  same, so it could be written in place too, but decision 5 does not ask for it.
+- **All builds** now point, also those without the optimizer. Debug builds check at the end of an arm that the
+  matched value is full, so their loops keep the cleanup stack.
+
+**Measurements.** `bun test/ts/measure-pointer-lenses.ts`, median of three processes on Bun, in-process ms. The rebuild
+program is new. It makes the same toggles on a shared list, copying the cells before the toggled item.
+
+| Program                                             | after phase 3 | after phase 4 | lens objects | cells built | cleanup stacks |
+| --------------------------------------------------- | ------------: | ------------: | -----------: | ----------: | -------------: |
+| Toggle the middle of 1,000 items, 1,001 times       |           500 |            93 |      502,503 |       1,000 |              0 |
+| The same toggles, rebuilding the list               |             - |           369 |            0 |     502,501 |              0 |
+| Read 1,000 items through `~List(Item)`, 1,000 times |           828 |           157 |    1,000,001 |       1,000 |              0 |
+
+The 1,000 cells are the list itself. Without the counters, on Node 22, the toggles take 44 ms and the rebuild 45 to 52
+ms. On Bun they take 83 to 87 ms and 362 to 364 ms.
+
+**Tests.** `test/ts/pointer-lenses.test.ts` gained the matches listed in this phase, each also as a suspending run, checks
+on the generated loops, and a list of 50,000 items. `test/ts/views.test.ts` pinned the old view: a host that lends a
+list now sees its own reference updated, the lens is finished but never replaced, and no work is left pending.
 
 ### Phase 5: copy long lists without recursion (simple)
 
