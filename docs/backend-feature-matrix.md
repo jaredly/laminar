@@ -157,7 +157,7 @@ boundary accepts a typed wire subset; the full per-profile table is in
 ### Runtime host notes
 
 These describe the host services each backend/runtime provides directly, beside any hosted
-operations a platform manifest declares. A platform can implement arbitrary operations (files,
+operations a platform declares. A platform can implement arbitrary operations (files,
 random, network) in its own host language on any profile that language supports; the shipped
 example adapters are the reference, not the limit of the compiler.
 

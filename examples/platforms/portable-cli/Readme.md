@@ -41,7 +41,7 @@ checking; the default is `defer`.
 Each adapter's `assembly` object in `platform.json` supplies its declarative host inputs; the
 coordinator derives the host file set from it and assigns the generated binding file a fixed
 reserved path. `prototype.ts` resolves the checked operation and wrapper IDs into version-1
-foreign binding maps (`host_line`/`app_run` for C, `Line`/`Run` for Go). The same virtual source
+foreign binding maps (`console_line`/`platform_run` for C, `ConsoleLine`/`PlatformRun` for Go). The same virtual source
 paths and source bytes feed both adapters, preserving public module, operation and checked error
 identities. Host source is supplied as assembly input, never injected
 into Laminar or lowered through a second code generator. Go uses no cgo.
@@ -102,8 +102,8 @@ unsupported suspension and lifecycle/cleanup behavior in more depth.
 ## Normal commands
 
 `../hello-cli/main.lm` is an ordinary application with an `app` header selecting this package.
-`platform.json` also declares the entry `link` (imports and `entry.lm`) and, per adapter, its
-`assembly` declaration and `product`. From `ts/`:
+`platform.json` also declares the `linkImports` and, per adapter, any `assembly` or `product` setting
+that differs from the defaults. From `ts/`:
 
 ```sh
 bun cli/laminar.ts check examples/platforms/hello-cli/main.lm

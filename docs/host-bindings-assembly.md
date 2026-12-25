@@ -90,38 +90,32 @@ never publishes `state: "built"`.
 
 ## Adapter assembly declaration
 
-A platform package declares one `assembly` object per adapter in `platform.json`. Only the
+A platform package declares an optional `assembly` object in each adapter of `platform.json`. Only the
 selected adapter's declaration is validated and assembled; the other adapters' declarations are
-not read. Unknown fields, wrong types and fields belonging to the other profile are rejected.
+not read. Unknown fields, wrong types and fields belonging to the other profile are rejected. A
+field that the declaration omits takes the default of its profile (see
+[the author guide](platform-author-guide.md#assembly-defaults)), so most adapters state none.
 
 ```json
-{
-    "adapters": [
-        {
-            "id": "local:cli/c-native",
-            "profile": "c-native",
-            "abiVersion": 1,
-            "assembly": {
-                "sources": ["host/c/main.c", "host/c/console.c"],
-                "sourceRoots": ["host/c"],
-                "includeRoots": ["host/c/include"],
-                "assets": [{ "source": "data/help.txt", "destination": "assets/help.txt" }]
-            }
-        },
-        {
-            "id": "local:cli/go-native",
-            "profile": "go-native",
-            "abiVersion": 1,
-            "assembly": { "module": "host/go", "assets": [] }
+"adapters": {
+    "c-native": {
+        "assembly": {
+            "sources": ["host/c/main.c", "host/c/console.c"],
+            "sourceRoots": ["host/c"],
+            "includeRoots": ["host/c/include"],
+            "assets": [{ "source": "data/help.txt", "destination": "assets/help.txt" }]
         }
-    ]
+    },
+    "go-native": {
+        "assembly": { "module": "host/go", "assets": [] }
+    }
 }
 ```
 
 | Profile | Required         | Optional                                                                                                                          |
 | ------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| C       | `sources` (non-empty) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`) |
-| Go      | `module`         | `assets` (default `[]`)                                                                                                           |
+| C       | `sources` (non-empty; defaults to `["host/c/main.c"]`) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`) |
+| Go      | `module` (defaults to `host/go`) | `assets` (default `[]`)                                                                                                           |
 
 The platform coordinator derives the set of host bytes from the declaration: the listed C
 sources, the complete trees under `sourceRoots`/`includeRoots`, the complete Go module tree, and
@@ -134,9 +128,9 @@ The coordinator assigns the generated binding file the fixed path
 it: `bindings` is not an accepted declaration field, and the reserved path collides with any
 author file of the same name. Stage 1/2 already validated the resolved binding map.
 
-`platform.json` carries one top-level `"schemaVersion": 1`; `loadPlatformConfig` rejects other
-versions and duplicate JSON keys. Packages that still use the removed top-level `assembly` string,
-adapter `hostFiles` or adapter `output` fail with a migration diagnostic.
+`platform.json` is version 2 (`"schemaVersion": 2`). The loader rejects other versions, duplicate
+JSON keys and unknown fields, including the removed adapter `hostFiles` and `output`. The author
+guide lists every field and how to convert a version 1 manifest.
 
 ### Path policy (shared by disk and in-memory inputs)
 
@@ -213,7 +207,7 @@ C host snapshots are staged under `host/` + the declared input path (for example
         { "path": "bin/program", "role": "executable", "sha256": "...", "executable": true }
     ],
     "execution": { "command": "bin/program", "args": [], "cwd": "." },
-    "exports": ["app_0"],
+    "exports": [{ "definition": "...", "symbol": "platform_run" }],
     "requirements": {
         "toolchain": { "id": "clang", "fingerprint": "sha256:..." },
         "runtime": ["native"]

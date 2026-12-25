@@ -27,7 +27,7 @@ that was compared by hand when the transport moved.
 
 | Directory | Contents |
 | --- | --- |
-| `platform/` | The package: `Node` (the view vocabulary), `Ui` (the one checked error), `Snapshot` (snapshot writer, for persistence), `Driver`, `entry.lm`, `host/ts-browser`, `host/ts-node` |
+| `platform/` | The package: `Node` (the view vocabulary), `Ui` (the one checked error), `Snapshot` (snapshot writer, for persistence), `Driver`, `entry.lm`, `host/ts-browser`, `host/ts` |
 | `apps/` | `counter` (smallest program), `form` (every scalar shape, and a sixteen-case payload-union `Msg`), `todo` (a `List` of records in the model, a payload-union `Msg`), `fatal` (a deliberate unexpected failure) |
 
 Tests: `test/platforms/phase6-tea-ui.test.ts` with the shared corpus `test/platforms/tea-ui-corpus.ts` (CI job
@@ -141,11 +141,11 @@ live `mount` path does not build).
 ```sh
 # from ts/
 bun cli/laminar.ts build examples/platforms/tea-ui/apps/counter/main.lm --target ts -o /tmp/tea
-printf '%s\n' '{"op":"start"}' '{"op":"click","index":2}' '{"op":"click","index":3}' | node /tmp/tea/dist/host/ts-node/driver.js screen
+printf '%s\n' '{"op":"start"}' '{"op":"click","index":2}' '{"op":"click","index":3}' | node /tmp/tea/dist/host/ts/driver.js screen
 # count: 0 (0 handled)
 # [1] -  [2] +  [3] x2  [4] reset
 # ...
-node /tmp/tea/dist/host/ts-node/driver.js trace --state /tmp/tea/model.hex < commands.jsonl   # one JSON frame per line; the model survives the process
+node /tmp/tea/dist/host/ts/driver.js trace --state /tmp/tea/model.hex < commands.jsonl   # one JSON frame per line; the model survives the process
 bun cli/laminar.ts build examples/platforms/tea-ui/apps/counter/main.lm --target ts-browser -o /tmp/tea-web   # dist/host/ts-browser/index.js
 ```
 

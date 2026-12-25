@@ -1,6 +1,6 @@
 # Plan: platform config by convention
 
-Status: in progress. Phases 1 to 5 are complete.
+Status: complete. All six phases are complete.
 
 `platform.json` makes a platform author write down names and paths that Laminar could decide. The
 worst case is the symbol tables: every adapter maps every hosted operation and entry to an arbitrary
@@ -293,7 +293,7 @@ As built:
   outside the package imports those paths.
 - Check that a missing default file gives an error naming the path and the field that overrides it.
 
-### Phase 6: documentation (simple)
+### Phase 6: documentation (simple) — complete
 
 - `docs/platform-author-guide.md`: state the naming rule near the top; update the steps for adding
   an operation, the code samples, the alias table, the ts-node warning and the final checklist.

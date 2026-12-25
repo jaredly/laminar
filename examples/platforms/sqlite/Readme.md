@@ -158,8 +158,8 @@ and the vendored sources with this platform byte for byte.
 ## Extending it
 
 `Db.busyTimeout` is the proof that an operation can be added to this platform by declarations and
-adapter edits alone: one `hosted` line in `Db.lm`, one manifest entry per adapter, a function in each
-adapter, and no change to the contract, the driver, the entry wrapper or the compiler. The test
+adapter edits alone: one `hosted` line in `Db.lm`, a function in each adapter, and no change to the
+manifest, the contract, the driver, the entry wrapper or the compiler. The test
 applies exactly those edits to a copy of the platform, checks the diff shape, and builds and runs the
 result with the compiler from the commit that opened phase 6. See
 [Stage 3 findings](../../../docs/done/platforms-plan-phase6.md#stage-3-findings).

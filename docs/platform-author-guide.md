@@ -24,27 +24,153 @@ A platform is a package of ordinary Laminar modules plus a manifest and host cod
 | `platform.lm` | The contract: the platform id, the names an application must supply (`requires`) and the modules it may import (`exposes`). |
 | Public modules (`Console.lm`, `Random.lm`, ...) | Types, effects, checked errors and **hosted operations**: bodyless `hosted name :: signature` declarations inside an `impl`. |
 | `Driver.lm` | Platform code that calls the application's `main` and maps outcomes (checked errors, success) to an exit status. The platform never imports the application. |
-| `entry.lm` | A wrapper appended to the application root by the manifest's `link`; it passes `main` to the driver. Only the wrapper crosses the host ABI. |
-| `platform.json` | The module inventory, the entry wrappers and, per adapter, the profile, the ABI version and the symbol each hosted operation and entry is bound to. |
+| `entry.lm` | Present when the platform has entries. It is appended to the application root and holds the wrappers that pass `main` to the driver. Only the wrappers cross the host ABI. |
+| `platform.json` | The configuration: the module inventory, the entries, the linked imports and one adapter per profile. See [the configuration](#the-configuration-platformjson). |
 | `host/<adapter>/...` | The adapters: foreign code implementing every hosted operation and owning process startup. |
 
 An application selects a platform with `app { pf: platform "../path" }` and imports its public
 modules as `pf.Name`. Checking needs no foreign toolchain; only building an adapter does.
 
+## Names come from the Laminar name
+
+A host never gets a name from `platform.json`. Every hosted operation and every entry has one
+foreign name per adapter, given by the module and the operation (or the entry), in that language's
+own casing:
+
+| Laminar | C (`snake_case`) | Go (`PascalCase`) | TypeScript and direct Wasm (`camelCase`) |
+| --- | --- | --- | --- |
+| `Console.print` (hosted) | `console_print` | `ConsolePrint` | `consolePrint` |
+| `Stmt.columnText` (hosted) | `stmt_column_text` | `StmtColumnText` | `stmtColumnText` |
+| `Random.nextU32` (hosted) | `random_next_u32` | `RandomNextU32` | `randomNextU32` |
+| `platformRun` (entry) | `platform_run` | `PlatformRun` | `platformRun` |
+
+- The name is split into words at `.`, `_` and case changes, and the words are joined. A run of
+  capitals is one word, so `Http.readHTTPBody` is `http_read_http_body` in C, `HttpReadHTTPBody` in
+  Go and `httpReadHTTPBody` in TypeScript.
+- The module is always part of the name, so `Db.close` and `File.close` do not collide.
+- C names these fields of the `lm_host` table (`.console_print = print`; the function assigned to
+  it can be named anything). Go names them as methods on the host value (`ConsolePrint`), and
+  TypeScript exports them from the operations module (`consolePrint`).
+- Two declarations that give the same foreign name are an error (`platform/foreign-name`), and it
+  names both. `Db.fooBar` and `DbFoo.bar` both become `db_foo_bar` in C and `dbFooBar` in TypeScript. A name is also refused when it is a
+  C keyword, `main` or starts with `lm_` in C; starts with `Lm` or is one of the generated names
+  (`Host`, `Instance`, `New`, `Destroy`, `Outcome`, `Status`, `Fatal`, `EntryArgs`) in Go; or is a
+  JavaScript keyword in TypeScript. Rename the declaration to fix it. There is no per-operation
+  override.
+- The generated types follow the same name: `lm_console_print_outcome` in C,
+  `LmConsolePrintOutcome` in Go and TypeScript.
+
+The rule is `foreignName` in `src/platform/foreign-names.ts`, the only place that spells a derived
+name. The browser playground's hosts key their operations by the Laminar qualified name instead
+(`'Console.print'`), so they do not use it.
+
+## The configuration: `platform.json`
+
+Version 2 is the only format. The loader rejects anything else with `platform/config`, which names
+this guide. Unknown fields are errors at every level, and so are duplicate keys.
+
+Top level:
+
+| Field | Required | Default | Meaning |
+| --- | --- | --- | --- |
+| `schemaVersion` | yes | | Must be `2`. |
+| `id` | yes | | The platform id. It must match the `platform.lm` contract (`contract-identity`). |
+| `modules` | yes | | The module names the package provides (`Console`, `Driver`, ...). Each one is a `<Name>.lm` file in the package root. |
+| `entries` | yes | | The entry wrappers, as Laminar names (`["platformRun"]`). `[]` is allowed for a platform with no entry. Each one is exported by every adapter. A non-empty list needs `entry.lm`. |
+| `linkImports` | no | `[]` | Modules from `modules` that the linker imports into the application root (`import pf.Driver`). An application then must not import them itself. |
+| `adapters` | yes | | An object keyed by profile: `c-native`, `go-native`, `ts-node`, `ts-browser`, `wasm-direct-node` or `wasm-direct-browser`. |
+
+State `linkImports` for every module the linked wrapper calls, usually the driver. The
+`platform.lm` contract owns `exposes` and `requirements`; `platform.json` cannot set them.
+
+Each adapter:
+
+| Field | Default | State it when |
+| --- | --- | --- |
+| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, `ts-node` and `ts-browser` only). |
+| `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
+| `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
+| `scheduler` | `false` | The native runtime provides tasks and channels (Go's goroutines); see `demo-net`. |
+| `runtimeServices` | none | Some operations are compiler runtime services (spawn, sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
+| `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig`, `includeRoots`, `maxMemoryPages`). |
+
+An adapter that needs no setting is written as an empty object: `"ts-node": {}`. An `abiVersion`
+that the profile does not have fails with `platform/abi-version`, so `abiVersion: 3` on `c-native`
+is refused.
+
+### Assembly defaults
+
+Each omitted `assembly` field takes its default, field by field. A stated field keeps its value.
+
+| Profile | `module` | `entry` | `operations` | `sources` |
+| --- | --- | --- | --- | --- |
+| `c-native` | | | | `["host/c/main.c"]` |
+| `go-native` | `host/go` | | | |
+| `ts-node` | `host/ts` | `driver.ts` | `host.ts` | |
+| `ts-browser` | `host/ts-browser` | `index.ts` | `host.ts` | |
+| `wasm-direct-node`, `wasm-direct-browser` | `host/wasm` | `driver.mjs` | `host.mjs` | |
+
+- `operations` is defaulted only when the platform has hosted operations and the ABI is 1 or 2.
+  ABI 3 builds its program from the host, so it has no operations module.
+- A defaulted file that is missing fails with `assembly/missing-default`. The message names the
+  path and the field that overrides it, for example `host/ts/driver.ts not found; set "entry" in the
+  ts-node adapter's "assembly"`.
+- The fields with no default are listed in [the assembly declaration](host-bindings-assembly.md#adapter-assembly-declaration).
+
+A minimal platform therefore looks like this:
+
+```json
+{
+    "schemaVersion": 2,
+    "id": "local:demo-io",
+    "modules": ["Console", "File", "Random", "Driver"],
+    "entries": ["platformRun"],
+    "linkImports": ["Driver"],
+    "adapters": {
+        "c-native": {},
+        "go-native": {},
+        "ts-node": {},
+        "wasm-direct-node": {}
+    }
+}
+```
+
+`game-2d` states what is unusual about its one adapter:
+
+```json
+"adapters": {
+    "c-native": {
+        "abiVersion": 2,
+        "entryPolicy": "repeatable",
+        "assembly": { "pkgConfig": ["sdl2"] }
+    }
+}
+```
+
+### Converting a version 1 manifest
+
+Version 1 had a `link` object, `root`, `exposes` and `requirements`, and an `adapters` array with an
+`id` on each adapter, plus `operations`/`exports` tables. To convert: set `"schemaVersion": 2`; move
+`link.imports` to `linkImports`; delete `root`, every adapter `id`, `link.source`, `exposes`,
+`requirements`, `operations`, `exports`, `output` and `hostFiles`; turn the `adapters` array into an
+object keyed by `profile`; and delete the fields that equal their defaults. Host symbols are not
+converted: the host renames its functions to the derived names.
+
 ## The first boundary: what declarations and adapters can do
 
-Adding a host operation is three edits and no compiler change. The walkthrough does exactly this
-twice, each time with the compiler of the commit that opened phase 6 (see
-[the extensibility gate](#the-extensibility-gate)).
+Adding a host operation is two edits and no compiler change: declare it, then implement it once per
+adapter. The walkthrough does exactly this twice, each time with the compiler of the commit that
+opened phase 6 (see [the extensibility gate](#the-extensibility-gate)).
 
 1. **Declare it.** Add a `hosted` operation to a public module (a new one if you like) and give it
    an effect if it touches the outside world: `effect Draw` inside `impl Random`, used as
    `={!Draw}>`. Effects are identified by the platform id plus their path, so they cannot collide
    with another platform's effects. Expected failures are a closed error union in the signature
    (`={Error, !Read}>`); callers catch them like any other checked error.
-2. **Bind it.** In `platform.json` add the module to `modules` (if new) and one entry per adapter in
-   `operations`, mapping `Module.operation` to the adapter's symbol.
-3. **Implement it** once per adapter, in that adapter's language.
+2. **Register the module** if it is new: add it to `modules` in `platform.json`. Adding an operation to
+   a module that already exists needs no manifest edit.
+3. **Implement it** once per adapter, in that adapter's language, under the name in
+   [the naming table](#names-come-from-the-laminar-name).
 
 Then widen what the application may use: add the effects and checked errors to the `requires`
 signature in `platform.lm` and to the driver's parameter type, and catch new checked errors in the
@@ -58,10 +184,10 @@ effects).
 | --- | --- | --- | --- |
 | 1 | `Random.nextU32 :: () ={!Draw}> U32` | `Random.lm` | `platform.lm`, `Driver.lm`, `platform.json`, three host files |
 | 2 | `Env.get :: (String) ={Error, !Read}> String` with `Error = [Invalid(String), NotFound(String)]` | `Env.lm` | the same seven |
-| 3 | `Env.lookup :: (String) ={!Read}> [Found(String), Missing]` and `Env.describe :: ([Found(String), Missing]) ={!Read}> String` | none | `Env.lm`, `platform.json`, three host files (needed compiler support for unions first) |
+| 3 | `Env.lookup :: (String) ={!Read}> [Found(String), Missing]` and `Env.describe :: ([Found(String), Missing]) ={!Read}> String` | none | `Env.lm`, three host files (needed compiler support for unions first) |
 
 The test asserts this shape: no removed files, one new declaration file, no edit to `entry.lm`, and
-a manifest change that is exactly one module and one operation per adapter.
+a manifest change that adds exactly one module and leaves the adapters as they are.
 
 ### The wire subset (what an operation may mention)
 
@@ -128,7 +254,7 @@ option `maxMemoryPages` (default 256 pages, 16 MiB; the frame cap is 64 MiB); se
 
 | | C (`c-native`) | Go (`go-native`) | TypeScript (`ts-node`) |
 | --- | --- | --- | --- |
-| Operation | `lm_status f(void *context, <args>, lm_<op>_outcome *out)` in the `lm_host` table | method on the host value passed to `bindings.New` | `export function f(...)` in the manifest's `operations` module |
+| Operation | `lm_status console_print(void *context, <args>, lm_console_print_outcome *out)`, assigned to the `console_print` field of the `lm_host` table | method `ConsolePrint` on the host value passed to `bindings.New` | `export function consolePrint(...)` in the operations module (`host/ts/host.ts` by default) |
 | Success | set `out->status = LM_STATUS_OK` and `out->as.ok.value` | `Outcome{Status: StatusOk, Value: v}` | return the value (`null` for unit) |
 | Checked error | `LM_STATUS_DECLARED_ERROR`, `out->as.declared.error.tag = n`, payload in `as.c<n>.v<k>` | `StatusDeclaredError`, `Error.Case = n`, payload in `Error.C<n>V<k>` | `throw new LaminarThrow({ tag: 'Case', items: [...] })` |
 | Union value in or out | generated constructors and `__is_`/`__get_` helpers; a union parameter arrives as a `const` pointer | generated `LmU_..._Found(v)` functions and `__Get_`/`__Is_` helpers; a union is a plain struct value | `{ tag: 'Found', items: [v] }` built with the generated constructors; switch on `tag` |
@@ -163,9 +289,12 @@ Rules every adapter must follow:
   only within the safe range on ts-node, reports a checked `Range` error otherwise, and transports
   exact 64-bit values as text or `U64` (which arrives as a `bigint`). A platform whose adapters
   cannot agree advertises less instead of diverging.
-- **Missing ts-node symbols are not build errors.** C and Go fail to compile when an adapter lacks
-  an operation; a ts-node adapter fails at the first call with `f is not a function`. The extensibility
-  test checks every manifest symbol against the TypeScript host's exports for this reason.
+- **A missing ts-node operation is named at the first entry call.** C and Go fail to compile when an
+  adapter lacks an operation. An ABI 1/2 TypeScript program checks its host before the
+  first entry and reports every missing function, for example ``the host does not export `consolePrint`
+  for `Console.print` ``. The check runs at the entry, not at import, because the host module imports
+  the program back. The extensibility test also checks each operation against the TypeScript host's
+  exports.
 - **Trust model.** Hosts are trusted foreign code. Handle checks catch mistakes and are not a
   sandbox.
 
@@ -187,8 +316,8 @@ platform) uses authored ESM instead of a compiled language. An operation is an
 `export function f(...)` returning `{ status: 'ok', value }` or
 `{ status: 'declared-error', error: { tag: 'Case', items?: [...] } }`; any other exception is a
 host fault. Unit is `null`, `Int`/`U64` are `bigint`, `Vector(U8)` is a `Uint8Array`, records are
-plain objects, unions are `{ tag, items }`, and adding an operation is still a declaration plus
-`platform.json` plus a host edit, with no compiler change.
+plain objects, unions are `{ tag, items }`, and adding an operation is a declaration plus a host
+edit, with no compiler change.
 
 For a page, `wasm-direct-browser` (`--target wasm-direct-browser`) builds the same adapter as an
 embedded module; its operations module must be browser-safe (no `process`, `require`, `Buffer` or
@@ -204,7 +333,7 @@ lifecycle and the per-entry memory budget.
 ```text
 host/wasm/
   driver.mjs    # entry: reads laminar_generated/, owns exit status
-  host.mjs      # operations: one export per declared symbol
+  host.mjs      # operations: one export per hosted operation, named as the rule says (`consoleLine`)
 laminar_generated/
   program.wasm  # emitted binary
   loader.mjs    # generated createProgram(bytes, operations)
@@ -212,7 +341,7 @@ laminar_generated/
 
 ```js
 // host/wasm/host.mjs
-export function line(text) {
+export function consoleLine(text) {
     process.stdout.write(`${text}\n`);
     return { status: 'ok', value: null };
 }
@@ -234,17 +363,14 @@ try {
 }
 ```
 
-The manifest names the host directory and the two files inside it:
+The defaults already name this directory and these two files, so the adapter is `"wasm-direct-node": {}`.
+A stated `assembly` overrides a field, for example `"assembly": { "entry": "run.mjs" }`.
 
-```json
-"assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs" }
-```
-
-An optional `"maxMemoryPages"` (integer in `[1, 32767]`, default 256 = 16 MiB) in the same table
+An optional `"maxMemoryPages"` (integer in `[1, 32767]`, default 256 = 16 MiB) in the `assembly` table
 bounds the execution arena; it changes the emitted module and so the artifact identity.
 
 `emit` and `build` do not import the host or need C, Go or `tsc`; `run` needs Node only
-to execute it. A missing operation symbol fails when `createProgram` is called, before any
+to execute it. A missing operation fails when `createProgram` is called, before any
 entry, including symbols the program never uses. See the
 [direct Wasm backend](wasm-backend.md#explicit-platforms-wasm-direct-node) for the value
 mapping, the `ok`/`declared-error` protocol and the lifecycle/fatal exit policy.
@@ -271,7 +397,7 @@ packages never receive writes.
 
 ### Linking details that surprised the walkthrough
 
-- `link.imports` names are injected into the **application root** as `import pf.Name`. An
+- `linkImports` names are injected into the **application root** as `import pf.Name`. An
   application that also writes `import pf.Name` fails with `import-conflict`, so list only modules
   the application does not import itself (the walkthrough links just `Driver`).
 - `entry.lm` is appended to the application root, so any name it mentions must resolve there.
@@ -357,11 +483,11 @@ is separate work (see the table), and callbacks and open unions stay out.
 | Test a case | `lm_u_<fp>__is_Found(&value)` | `LmU_<fp>__Is_Found(value)` | `LmU_<fp>__is.Found(value)` or `value.tag === 'Found'` |
 | Read a payload | `lm_u_<fp>__get_Found(&value, &out0)` returns `bool` (writes nothing on a mismatch) | `LmU_<fp>__Get_Found(value)` returns the payload and a `bool` (zero values on a mismatch) | `value.items[0]` after narrowing on `tag` |
 | Tag constants | `LM_U_<FP>_TAG_Found`, `LM_U_<FP>_TAG_Missing` | `LmU_<fp>__Tag_Found` | `LmU_<fp>__tags` (the case names) |
-| Readable aliases | per signature, from the binding symbol: `lm_env_lookup_result`, `lm_env_lookup_result_Found`, `lm_env_lookup_result__get_Found`, `LM_ENV_LOOKUP_RESULT_TAG_Found`; parameters are `lm_<symbol>_arg0`, `lm_<symbol>_arg1` | `LmEnvLookupResult`, `LmEnvLookupResult_Found`, `LmEnvLookupResult__Get_Found`, `LmEnvLookupResult__Tag_Found`; parameters are `Lm<Symbol>Arg0` | `LmEnvLookupResult` (a type and a constructor object), `LmEnvLookupResult__is`, `LmEnvLookupResult__tags`; parameters are `Lm<Symbol>Arg0` |
+| Readable aliases | per signature, from the foreign name: `lm_env_lookup_result`, `lm_env_lookup_result_Found`, `lm_env_lookup_result__get_Found`; parameters are `lm_env_describe_arg0`, `lm_env_describe_arg1` | `LmEnvLookupResult`, `LmEnvLookupResult_Found`, `LmEnvLookupResult__Get_Found`, `LmEnvLookupResult__Tag_Found`; parameters are `Lm<Symbol>Arg0` | `LmEnvLookupResult` (a type and a constructor object), `LmEnvLookupResult__is`, `LmEnvLookupResult__tags`; parameters are `Lm<Symbol>Arg0` |
 
 The `<fp>` identifiers are the union's content hash: do not copy them. Use the signature aliases
-(they are derived from the symbol you wrote in `platform.json`, with a leading `host_` or `app_`
-removed for C, and `Lm` plus the symbol for Go and TypeScript), or read the exact spellings from
+(they are built from the operation's foreign name, `env_lookup` in C, `EnvLookup` in Go and
+`envLookup` in TypeScript, with `Lm` before the Pascal-cased name in Go and TypeScript), or read the exact spellings from
 `generated/bindings.h`, `laminar_generated/bindings/bindings.go` or `laminar_generated/bindings.ts`,
 which also name every case in a comment. A case name that is not a plain ASCII letter or digit string is
 encoded in identifiers (every other character, `_` included, becomes `_` plus six lowercase hex digits of
@@ -603,8 +729,8 @@ tested by `test/platforms/phase6-restricted.test.ts`):
   not pinned to one platform identity.
 - This restricts the language, not the host: adapters are trusted foreign code with no sandbox.
 
-Known gap: diagnostics in the application root are positioned in the text the platform's `link`
-declaration rewrites (stage 2 finding R1), so line numbers can be off by the number of linked imports
+Known gap: diagnostics in the application root are positioned in the text the linker rewrites (it
+injects the `linkImports` lines) (stage 2 finding R1), so line numbers can be off by the number of linked imports
 and a contract error about `main` can point into the appended wrapper. Annotating `main` with the
 contract signature keeps such errors in your own text.
 
@@ -668,7 +794,7 @@ repeatedly, lending the resource to each call. Unlike the sections above, this n
 the guide's boundary line now reads: declarations and adapters can add operations; the *shape of an
 entry* (what a host may pass in, how often it may enter) is the compiler's.
 
-- **Declare the entry in `platform.json`.** The wrapper (`entries`) is exported per adapter as usual. The
+- **Set the entry policy on the adapter.** The wrapper (`entries`) is exported per adapter as usual. The
   adapter declares `"product": "embedded"` (so `laminar run` refuses it; use `build`) and
   `"entryPolicy": "repeatable"`: after an entry ends normally, the instance is ready for another.
   `single` stays the default. A `c-native` executable can also be repeatable: its linked host owns
@@ -711,7 +837,7 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
 `handle` and whose host serves HTTP. It needed no compiler work beyond a clearer diagnostic.
 
 - **Advertise one backend and let the rest fail early.** List one adapter in `platform.json`; any other
-  `--target` fails with `platform/unsupported-adapter` while the manifest is read, before a toolchain is
+  `--target` fails with `platform/unsupported-adapter` when the adapter is selected, before a toolchain is
   probed, naming the platform's support list.
 - **Request and response are closed records.** A list of header records is not transferable, so headers are a
   string of `name: value` lines and the body is `Vector(U8)`. Put the conventions in the platform's modules
@@ -890,13 +1016,12 @@ ABI 1 and 2 convert every compound value at every crossing. On the two TypeScrip
 select **ABI 3**, which passes the program's actual runtime values, unchanged, in both directions:
 
 ```json
-{
-    "id": "local:tea-ui/ts-browser",
-    "profile": "ts-browser",
-    "abiVersion": 3,
-    "product": "embedded"
+"adapters": {
+    "ts-browser": { "abiVersion": 3 }
 }
 ```
+
+Its `product` defaults to `embedded` on a browser profile, so the adapter states only the ABI.
 
 Only the version changes; the platform's Laminar declarations (`entry.lm`, the driver, the hosted signatures) are
 the same ones an ABI 1 adapter uses. Every supported compound type in the interface follows the one rule, nested
@@ -985,7 +1110,7 @@ state = step.state;                              // handed back unchanged on the
 missing operation fails at creation, not at the first call). Two instances of one imported module are independent:
 each has its own operations and guard, and no module-cache busting is needed. Plain data is not tied to an instance,
 so either program takes the very object; closures, resources and borrowed places are bound to their runtime and must
-stay with the instance that made them. An ABI 3 platform needs no operations module in its manifest (a file that is
+stay with the instance that made them. An ABI 3 adapter has no operations module (the default applies to ABI 1 and 2 only; a file that is
 named is still staged and typechecked, never imported by the program); `LmHostOperations` types the object the
 authored host entry supplies. If an operation needs the instance's `values` (for example to build a vector), it reads
 them lazily from the instance at call time, so there is still no program/host import cycle.
@@ -1202,9 +1327,9 @@ The claim "a platform author adds a host operation with `src/` unchanged" is enf
    with a full `fetch-depth: 0` checkout.
 
 The same method gates the extensibility proof for `sqlite` (a new operation after the platform
-exists): `Db.busyTimeout` is one `hosted` line in `Db.lm`, one manifest entry per adapter and one
-function in each of the two adapters (C and ts-node), and the test asserts exactly those four files
-change before building and running the result with the pristine compiler.
+exists): `Db.busyTimeout` is one `hosted` line in `Db.lm` and one function in each of the two
+adapters (C and ts-node). The manifest does not change, and the test asserts exactly those three
+files change before building and running the result with the pristine compiler.
 
 ## Blocking input, files and random numbers: `demo-io`
 
@@ -1256,7 +1381,7 @@ requires {
 exposes [Random]
 ```
 
-`Screen.show` and `Input.wait` are private hosted modules (the manifest's `link.imports` supplies
+`Screen.show` and `Input.wait` are private hosted modules (the manifest's `linkImports` supplies
 them to the linked entry; the application never imports them). `Random.lm` is public: an
 application writes `import pf.Random` and calls `Random.below(n)`, the same hosted operation as in
 `demo-io`, with its own xorshift32 stream seeded from `LAMINAR_SEED` or the clock. The contract
@@ -1285,8 +1410,8 @@ worth stealing:
 
 The package also ships two compiled executable adapters beside `ts-node`: **Go** (`go-native`,
 `host/go`, `--target go`) and **C** (`c-native`, `host/c`, `--target native`). Both are ABI 1
-executables implementing the same three synchronous hosted operations — `Show`/`Wait`/`Below` on
-Go and `host_show`/`host_wait`/`host_below` on C — with `platformRun` exported as `Run`/`app_run`.
+executables implementing the same three synchronous hosted operations — `Screen.show`/`Input.wait`/`Random.below` on
+Go and `screen_show`/`input_wait`/`random_below` on C — with `platformRun` exported as `PlatformRun`/`platform_run`.
 The frame loop remains in the linked `entry.lm`; the hosts own only stdout writes, the timed key
 reader, and xorshift32. The seed rule is shared across adapters: an absent `LAMINAR_SEED` uses the
 clock in milliseconds truncated to `uint32` (zero becomes `2463534242`); a present value accepts
@@ -1307,7 +1432,7 @@ the runtime's tagged list (`list([...])` from `src/runtime-values.ts`); a compil
 
 ### The loop lives in the linked entry
 
-`entry.lm` is appended to the application root by the manifest's `link`, and the loop is its body:
+`entry.lm` is appended to the application root when the platform has entries, and the loop is its body:
 `waitForKeys` catches `Closed` (keeping the recursive `play` call in tail position), `press`
 delivers each key through `onKey`, then `step` runs unless `fps == 0`, `display` is shown, and
 `done` decides whether to continue. Because the loop is part of the application's own scope, every
@@ -1550,8 +1675,9 @@ support list (design decision 11 of
 ## Adding the next operation (checklist)
 
 1. Declare the operation and, if it touches the outside, an effect.
-2. Add the symbol for each adapter to `platform.json`.
-3. Implement it in C, Go and ts-node; read the generated bindings for the exact types.
+2. Add its module to `modules` in `platform.json` if the module is new. Otherwise touch nothing in the manifest.
+3. Implement it in C, Go and ts-node under its derived name (`consolePrint`, `ConsolePrint`,
+   `console_print`); read the generated bindings for the exact types.
 4. Widen `requires` and the driver for new effects and checked errors.
 5. Add an application and an expectation to the cross-adapter corpus; run the extensibility test.
 6. If a signature is rejected by the boundary, restate it inside the wire subset or treat it as
