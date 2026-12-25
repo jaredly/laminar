@@ -173,8 +173,8 @@ describe('phase 6 reachability, shape-keyed helpers and cold outlining', () => {
     });
 
     it('shares helpers by required physical shape and operation across distinct layouts', () => {
-        const compiled = compile(`type A := [One(Int), Two]
-type B := [One(Int), Two]
+        const compiled = compile(`type A = [One(Int), Two]
+type B = [One(Int), Two]
 { (A.Two, B.Two) }`);
         const layouts = compiled.concrete().layouts;
         const module = lowerWasm(compiled.concrete(), { maxMemoryPages: 4096 });

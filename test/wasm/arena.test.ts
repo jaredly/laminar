@@ -64,7 +64,7 @@ fn kernel(mut ~v) {
   ([:1, 2, 3, 4:], s)
 }
 fn batch(b, mut ~v, acc) {
-  if b == 1 then {
+  if b == 1 {
     let (out, d) = kernel(~v)
     (out, (acc + d) % ${MOD})
   } else {
@@ -80,13 +80,13 @@ fn batch(b, mut ~v, acc) {
 /** Like discardSource, but the intermediate kernel output is retained in `kept`. */
 const escapingSource = (batches: number, inputSize = 16) => `
 fn fill(i, mut ~v, mut ~a) {
-  if i == Vector.size(~v) then () else {
+  if i == Vector.size(~v) { () } else {
     a[i] := dup(~v[i])
     fill(i + 1, ~v, ~a)
   }
 }
 fn digest(i, mut ~a, acc) {
-  if i == Vector.size(~a) then acc else {
+  if i == Vector.size(~a) { acc } else {
     digest(i + 1, ~a, (acc * 131 + dup(~a[i])) % ${MOD})
   }
 }
@@ -98,7 +98,7 @@ fn kernel(mut ~v) {
   (a, d)
 }
 fn keep(b, mut ~v, mut ~kept, acc) {
-  if b == 0 then acc else {
+  if b == 0 { acc } else {
     let (out, d) = kernel(~v)
     kept[b - 1] := dup(~out)
     keep(b - 1, ~v, ~kept, (acc + d) % ${MOD})
@@ -112,19 +112,19 @@ fn keep(b, mut ~v, mut ~kept, acc) {
 /** A kernel whose branch throws after earlier discard iterations have succeeded. */
 const throwingSource = (batches: number) => `
 fn fill(i, mut ~v, mut ~a) {
-  if i == Vector.size(~v) then () else {
+  if i == Vector.size(~v) { () } else {
     a[i] := dup(~v[i])
     fill(i + 1, ~v, ~a)
   }
 }
 fn digest(i, mut ~a, acc) {
-  if i == Vector.size(~a) then acc else {
+  if i == Vector.size(~a) { acc } else {
     digest(i + 1, ~a, (acc * 131 + dup(~a[i])) % ${MOD})
   }
 }
 fn kernel(tag, mut ~v) {
   let n = Vector.size(~v)
-  if tag == 2 then {
+  if tag == 2 {
     let bad = dup(~v[n])
     (Vector.array(n, 0), bad)
   } else {
@@ -135,7 +135,7 @@ fn kernel(tag, mut ~v) {
   }
 }
 fn batch(b, mut ~v, acc) {
-  if b == 1 then {
+  if b == 1 {
     let (out, d) = kernel(b, ~v)
     (out, (acc + d) % ${MOD})
   } else {
@@ -151,13 +151,13 @@ fn batch(b, mut ~v, acc) {
 /** A discard loop followed by printing, intervening allocations and a caught error payload. */
 const liveAndErrorSource = (batches: number) => `
 fn fill(i, mut ~v, mut ~a) {
-  if i == Vector.size(~v) then () else {
+  if i == Vector.size(~v) { () } else {
     a[i] := dup(~v[i])
     fill(i + 1, ~v, ~a)
   }
 }
 fn digest(i, mut ~a, acc) {
-  if i == Vector.size(~a) then acc else {
+  if i == Vector.size(~a) { acc } else {
     digest(i + 1, ~a, (acc * 131 + dup(~a[i])) % ${MOD})
   }
 }
@@ -169,7 +169,7 @@ fn kernel(mut ~v) {
   (a, d)
 }
 fn batch(b, mut ~v, acc) {
-  if b == 1 then {
+  if b == 1 {
     let (out, d) = kernel(~v)
     (out, (acc + d) % ${MOD})
   } else {

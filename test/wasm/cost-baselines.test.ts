@@ -127,7 +127,7 @@ describe('Wasm cost baselines', () => {
                 dataSize: null,
                 source: () => `fn inc(x) { x + 1 }
 fn dec(x) { x - 1 }
-{ let f = if true then inc else dec
+{ let f = if true { inc } else { dec }
   f(4) }`,
             },
             0,
