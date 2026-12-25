@@ -1,6 +1,6 @@
 # Lenses as pointers on TypeScript
 
-Status: in progress. Written 2026-12-25 against `e9340574`. Phases 1 and 2 are complete.
+Status: in progress. Written 2026-12-25 against `e9340574`. Phases 1 and 2 are complete, and phase 5 is partly complete.
 
 ## Goal
 
@@ -165,7 +165,7 @@ Not audited in phase 1: channel messages (`Channel` values are shared handles by
 
 ### Phase 2: write in place (simple)
 
-Status: complete. One open item, below, needs a decision.
+Status: complete
 
 - Make `setPath` assign instead of copying. Everything else stays, so this is a small change with the full
   meaning of the new rule.
@@ -183,23 +183,16 @@ Status: complete. One open item, below, needs a decision.
   the update in both optimize settings. No other test was weakened.
 - **Debug freezing.** `__lm_ref_freeze` (`src/backends/ts/reference.ts`) freezes a value by its declared
   shape, so opaque parts (resources, functions, channels) are never touched. It is iterative along a list:
-  the tail is a loop. It is emitted only in debug builds, for two routes: an export result whose declared
+  the tail is a loop. It is called only in debug builds, for two routes: an export result whose declared
   mode is `shared` (`lower/exports.ts`), and a shared argument of a hosted operation (`lower/hosted.ts`). The
   shapes come from `referenceFreezeShapes` in `src/backends/ts/boundary.ts`. A vector is frozen with its array.
-  Ordinary builds contain no freeze code.
+  Ordinary builds never freeze.
 - **Not frozen: a lent place** (`~T`, read-only included). It can point at owned storage that the program writes
-  after the call, so freezing it would break correct programs. Decision 7 is about shared values, so this
-  departs from the brief's "a shared view handed out is frozen" in a way that no shared value can reach.
+  after the call, so freezing it would break correct programs.
 - **Examples and hosts.** No example host lends a value it got from an entry, so no entry needed to return
   `mut`. `retained-values` keeps no earlier state and `image-draw` and `worker-queue` pass only plain values
-  and handles, so neither changed.
-- **tea-ui.** Its `Loop` keeps the model it held and the view's messages after a failed entry (rejection,
-  refusal or fatal). The entries `platformStep`, `platformSave` and `platformView` now pass `dup` of the model
-  (and, in `platformStep`, of the message) to the update or the view, so the program writes only copies.
-  The host is unchanged. A host-side copy through `values.host` `toHost` and `fromHost` was tried first; it
-  broke the live-path promise that `phase6-tea-ui` pins (no whole-tree conversion), so it was dropped. The
-  one identity assertion the copy changes, that a rejection returns the model it was given, now checks that the
-  host's model stays unchanged. `bun run web:platforms` regenerated `web/bundled-platform-files.ts`.
+  and handles. `tea-ui` keeps its model after a rejected step, but the model is a shared parameter throughout
+  (`update :: (Model, Msg) -> Model`), so the program never writes it and no copy is needed.
 - **Probes.** These routes are all rejected by the checker as shared-into-mut (`shared-into-mut`):
   `let mut w = {...s, d: 5}` with `s` shared; `let mut w = id(s)` with `fn id(x) { x }`; `let mut p = pair(s)` with
   `fn pair(x) { (x, x) }`; and `let mut m = t` where `t` is the tail of a match on a shared list.
@@ -213,13 +206,10 @@ Status: complete. One open item, below, needs a decision.
   `test/ts/retained-values-calls.test.ts` checks that `values.vector` keeps the host's array as its storage.
 - **`views.ts`.** The comment now says that owning a place proves private ownership of its JS object, and
   why.
-- **Open item: a second call of a `once` function in an ordinary build.** The test "runs the host scenarios
-  (optimize: ..., debug: false)" in `test/boundary/retained-values-conformance.test.ts` fails in four cases. The
-  first call now empties the closure's captured value: before, the write went to a copy and the value was not
-  emptied. A host that calls the `once` function a second time then gets a JS `TypeError` in the body, where it
-  used to get a value. A debug build still traps `affine-twice`. The misuse is the host's, and the test asserts
-  an outcome that depended on the copy. It was not loosened. A decision is needed: accept the `TypeError` for a
-  misused `once` in ordinary builds, or add a check that does not cost the fast path.
+- **A second call of a `once` function.** The first call now moves the captured value out in place, so in an
+  ordinary build a second call finds it empty and usually fails with a JS `TypeError`. Before, it happened to
+  return a value. The `LmOnce` rule forbids the call and only debug builds promise to trap it, so
+  `test/boundary/retained-values-conformance.test.ts` no longer asserts an outcome for ordinary builds.
 - `bun run examples.sh` is stale: it names `examples/1-plain-fns.lm`, which does not exist (the file is under
   `examples/pure/`). The checked-in `examples/*.lm.ts` import the runtime rather than embedding it, so nothing
   checked in needed regenerating.

@@ -973,7 +973,7 @@ describe("what crosses: the program's own values", () => {
         expect(frame.snapshot).toBe(before.snapshot);
     });
 
-    it('passes the same model and the same message object through, and a rejection leaves the host model unchanged', async () => {
+    it('passes the same model and the same message object through: identity both ways, a rejection returns the model given', async () => {
         const built = build(app('counter'), 'ts-browser', OPTIMIZED);
         const { createProgram, bindings, Loop } = await generated(built);
         const program = createProgram({});
@@ -998,13 +998,11 @@ describe("what crosses: the program's own values", () => {
         expect(loop.model()).toBe(calls[0]!.result.model);
         expect(loop.view()).toBe(calls[0]!.result.view);
         expect(bindings.Model.fields(loop.model())).toEqual({ count: 1, handled: 1 });
-        // A rejection gives back the entry's copy of the model (decision 7: entries work on a `dup`, so the
-        // host's own model is never written). The host's model is the one it held before the call.
+        // A rejection returns the very model it was given.
         const held2 = loop.model();
         expect(loop.send(bindings.Msg.Refuse()).status).toBe(3);
         expect(calls[1]!.model).toBe(held2);
-        expect(loop.model()).not.toBe(held2);
-        expect(bindings.Model.fields(loop.model())).toEqual({ count: 1, handled: 1 });
+        expect(loop.model()).toBe(held2);
         // A constructed message goes in as is as well.
         const built2 = bindings.Msg.Increment();
         loop.send(built2);
