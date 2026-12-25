@@ -129,7 +129,7 @@ function readAt(
 function readFocus(
     f: FunctionState,
     focus: Extract<SymbolicView, { kind: 'focus' }>,
-    i: Of<'copy-read' | 'scalar-read'>,
+    i: Of<'copy-read' | 'scalar-read' | 'borrow-read'>,
     { value, mode }: Extract<SemanticFlow, { tag: 'plain' }>,
 ): Outcome {
     // Only a part of a shared value stays as it is. What a parameter lends may be written later.
