@@ -228,15 +228,18 @@ export function createDistributionHost(
     };
 }
 
-/** The request fields a locked project fixes: path-independent ids and the mounting host. */
-export function lockedRequest<T extends Pick<PlatformProjectRequest, 'file'>>(
+/**
+ * The request fields a locked project fixes: path-independent ids and the mounting host, which
+ * loads through the request's own host if it has one.
+ */
+export function lockedRequest<T extends Pick<PlatformProjectRequest, 'file' | 'moduleHost'>>(
     resolution: Resolution,
     request: T,
 ): T & Pick<PlatformProjectRequest, 'sourceId' | 'moduleHost' | 'writeGeneratedSources'> {
     return {
         ...request,
         sourceId: applicationSourceId(resolution, request.file),
-        moduleHost: createDistributionHost(resolution),
+        moduleHost: createDistributionHost(resolution, request.moduleHost),
         // Installed packages are content-addressed and immutable; never write derived files there.
         writeGeneratedSources: false,
     };

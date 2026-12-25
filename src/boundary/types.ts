@@ -118,6 +118,11 @@ export type AssemblyTSSection = {
     readonly module: string;
     readonly entry: string;
     readonly operations?: string;
+    /**
+     * ts-browser only: an HTML page inside `module`. The build copies it to `dist/` beside the
+     * compiled entry, so the product can be opened from any static server.
+     */
+    readonly page?: string;
     /** Coordinator-assigned generated binding file, relative to the assembly root. */
     readonly bindings?: string;
     readonly assets: readonly AssemblyAsset[];
@@ -313,9 +318,10 @@ export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
  * (a recursive reference is a pointer in C and Go, a named recursive alias in TypeScript, and every
  * adapter carries the shared nesting cap); version 5 adds the TypeScript reference interface (ABI 3:
  * runtime values cross unchanged, so tuples, vectors, opaque nominals and the runtime layouts and
- * ownership modes become part of the convention). It is part of every ABI fingerprint and cache key.
+ * ownership modes become part of the convention); version 6 adds the `hot` export of an ABI 3 program
+ * and its declaration `LmHot`. It is part of every ABI fingerprint and cache key.
  */
-export const DEFAULT_GENERATOR_VERSION = 5;
+export const DEFAULT_GENERATOR_VERSION = 6;
 export const RESOURCE_ABI_VERSION = 2;
 export const SUPPORTED_ABI_VERSION = 1;
 export const BINDING_SCHEMA_VERSION = 1;

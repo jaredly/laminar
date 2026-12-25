@@ -69,7 +69,7 @@ export function assembleModule(m: TsModule, lowered: Lowered): string {
         : '';
     const guardState =
         options.entryGuard && wrappers.length
-            ? `${js ? '' : 'export '}class LifecycleError extends Error { constructor(message${m.annotation('string')}) { super(message); this.name = 'LifecycleError'; } }\nlet entryActive${m.annotation('boolean')} = false;\n`
+            ? `${js ? '' : 'export '}${lifecycleErrorClass(m.annotation)}\nlet entryActive${m.annotation('boolean')} = false;\n`
             : '';
     const parts: Parts = {
         definitions,
@@ -89,6 +89,10 @@ export function assembleModule(m: TsModule, lowered: Lowered): string {
     return library ? libraryModule(m, parts) : programModule(m, parts);
 }
 
+/** The error of an entry that overlaps another. Ordinary programs each declare their own. */
+export const lifecycleErrorClass = (annotation: TsModule['annotation']): string =>
+    `class LifecycleError extends Error { constructor(message${annotation('string')}) { super(message); this.name = 'LifecycleError'; } }`;
+
 /** A hot module: the definitions, the registration and the entry. */
 function hotModule(definitions: string, registration: string, entry: string): string {
     return `${definitions}\n${registration}\n${entry}`;
@@ -107,7 +111,8 @@ function libraryModule(m: TsModule, p: Parts): string {
 /**
  * ABI 3: nothing runs when the module is imported. `createProgram` allocates the runtime, the
  * definition closures, the entry guard and the helpers once per instance, and binds that
- * instance's hosted operations; the declared exports and `values` are its result.
+ * instance's hosted operations; the declared exports and `values` are its result. With
+ * `sharedRuntime` the caller allocates the runtime.
  */
 function referenceModule(
     m: TsModule,
@@ -121,10 +126,16 @@ function referenceModule(
     const shims = [...hostShims].map(
         ([shim, id]) => `const ${id}${annotation('any')} = ${shim};\n`,
     );
-    const factory = `export function createProgram(hostOperations: ${reference.qualifier}.LmHostOperations): ${reference.qualifier}.LmProgram {\nconst rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${hostRecord}${shims.join('')}let entryActive${annotation('boolean')} = false;\n${p.definitions}\n${p.wrappers}\nconst values${annotation(`${reference.qualifier}.LmValues`)} = ${reference.values};\nreturn { ${[...factoryExports, 'values', 'setHost: (host: any) => rt.setHost(host)', 'disposalCount: () => rt.disposalCount()'].join(', ')} };\n}`;
+    const shared = reference.sharedRuntime ?? false;
+    const runtimeOptions = `{debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}}`;
+    const { qualifier } = reference;
+    const head = shared
+        ? `export const runtimeOptions = ${runtimeOptions};\nexport function createProgram(hostOperations: ${qualifier}.LmHostOperations, rt: ReturnType<typeof createRuntime>): ${qualifier}.LmProgram {\n`
+        : `export const hot: ${qualifier}.LmHot | undefined = undefined;\nexport function createProgram(hostOperations: ${qualifier}.LmHostOperations): ${qualifier}.LmProgram {\nconst rt = createRuntime(${runtimeOptions});\n`;
+    const factory = `${head}${hostRecord}${shims.join('')}let entryActive${annotation('boolean')} = false;\n${p.definitions}\n${p.wrappers}\nconst values${annotation(`${qualifier}.LmValues`)} = ${reference.values};\nreturn { ${[...factoryExports, 'values', 'setHost: (host: any) => rt.setHost(host)', 'disposalCount: () => rt.disposalCount()'].join(', ')} };\n}`;
     const lifecycle =
-        options.entryGuard && p.exportCount
-            ? `export class LifecycleError extends Error { constructor(message${annotation('string')}) { super(message); this.name = 'LifecycleError'; } }\n`
+        options.entryGuard && p.exportCount && !shared
+            ? `export ${lifecycleErrorClass(annotation)}\n`
             : '';
     return `${p.typeImport}${p.declarations}${lifecycle}${factory}\n`;
 }

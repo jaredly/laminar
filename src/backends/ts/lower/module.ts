@@ -112,6 +112,14 @@ export type TsOptions = {
          * runtime.
          */
         readonly values: string;
+        /**
+         * One of several builds of a program that share values (`src/dev/facade.ts`). The factory
+         * takes the instance's runtime as a second argument instead of creating it, and the module
+         * exports `runtimeOptions`, what that runtime must be created with. `LifecycleError` is
+         * imported with the runtime, so that it is one class for every build, and there is no
+         * `hot`, which the facade exports.
+         */
+        readonly sharedRuntime?: boolean;
     };
     /**
      * Hot-reload emission (docs/plans/hot-reload.md): the caller supplies the runtime and the
@@ -135,7 +143,13 @@ export type TsOptions = {
     optimizationMemo?: OptimizationMemo;
 };
 
-export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
+export type TsLowered = {
+    code: string;
+    castCount: number;
+    /** Whether every function returns a run for a scheduler, as `TsOptions.suspending` says. */
+    suspending: boolean;
+    optimized: OptimizedProgram;
+};
 
 /** An export that the module publishes, with the definition it wraps. */
 export type ExportedUnit = { readonly spec: TsExport; readonly unit: IRUnit };
@@ -375,11 +389,12 @@ function nameModule(
         u.signature.quantified.forEach((_, k) => moduleNames.taken.add(genericName(k)));
     for (const spec of exportSpecs) moduleNames.taken.add(identifier(spec.name));
     for (const runtime of options.runtimeExports ?? []) moduleNames.taken.add(runtime);
-    // The reference interface exports `values` from the program module, and imports the bindings
-    // module under a namespace; neither name may be taken by a program-internal declaration.
+    // The reference interface exports `createProgram` and `hot`, builds `values`, and imports the
+    // bindings module under a namespace; a program-internal declaration may take none of these.
     if (options.reference) {
         moduleNames.taken.add('values');
         moduleNames.taken.add('createProgram');
+        moduleNames.taken.add('hot');
         moduleNames.taken.add('hostOperations');
         moduleNames.taken.add(options.reference.qualifier);
     }

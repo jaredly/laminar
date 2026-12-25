@@ -3,7 +3,7 @@
     "id": "local:tea-ui",
     "root": ".",
     "modules": ["Node", "Ui", "Snapshot", "Driver"],
-    "entries": ["platformStart", "platformStep", "platformSave", "platformLoad"],
+    "entries": ["platformStart", "platformStep", "platformSave", "platformLoad", "platformView"],
     "link": {
         "imports": ["Driver"],
         "source": "entry.lm"
@@ -18,12 +18,14 @@
                 "platformStart": "platformStart",
                 "platformStep": "platformStep",
                 "platformSave": "platformSave",
-                "platformLoad": "platformLoad"
+                "platformLoad": "platformLoad",
+                "platformView": "platformView"
             },
             "product": "embedded",
             "assembly": {
                 "module": "host/ts-browser",
-                "entry": "index.ts"
+                "entry": "index.ts",
+                "page": "index.html"
             }
         },
         {
@@ -35,7 +37,8 @@
                 "platformStart": "platformStart",
                 "platformStep": "platformStep",
                 "platformSave": "platformSave",
-                "platformLoad": "platformLoad"
+                "platformLoad": "platformLoad",
+                "platformView": "platformView"
             },
             "product": "embedded",
             "entryPolicy": "repeatable",
