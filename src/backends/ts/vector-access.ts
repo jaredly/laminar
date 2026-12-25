@@ -1,8 +1,8 @@
 /**
- * Phase 2 of docs/plans/ts-benchmark-improvements-plan.md: prove, from the optimized IR alone,
- * that a function is a read-only "vector field reader" whose element storage is trusted. The
- * result is a decision per reader-shaped definition; production lowering is unchanged until
- * phase 3 consumes it.
+ * Proves, from the optimized IR alone, that a function is a read-only "vector field reader" whose
+ * element storage is trusted. The result is a decision per reader-shaped definition, and lowering
+ * turns each eligible reader into one checked read (see docs/plans/ts-pointer-lenses-plan.md,
+ * phase 6, for the measurements that kept this and dropped the lens-passing proofs).
  *
  * Two shapes are recognized, both purely structurally:
  *
@@ -69,13 +69,6 @@ export type VectorAccessAnalysis = {
     decisions: readonly AccessDecision[];
     /** Only eligible decisions, keyed by definition identity. */
     fastReader(definition: string): AccessDecision | undefined;
-    /**
-     * Phase 4: a direct call argument that may pass the caller's own lens handle with no
-     * caller-side finish.
-     */
-    transparentArgument(call: Instruction, position: number): boolean;
-    /** The `acquire` value that lowering may leave out, for the lens itself. */
-    transparentAcquire(value: ValueId): boolean;
 };
 
 const NATIVE_ARRAY = nativeDefinition('array');
@@ -93,26 +86,11 @@ function flatten(block: IRBlock): Instruction[] {
     return out;
 }
 
-/** Every block in a root, including nested bodies, so cleanup obligations are visible. */
-function allBlocks(block: IRBlock): IRBlock[] {
-    const out: IRBlock[] = [block];
-    for (const instruction of block.instructions)
-        for (const nested of nestedBlocks(instruction)) out.push(...allBlocks(nested));
-    return out;
-}
-
 const hasOut = (i: Instruction): i is Instruction & { out: { id: ValueId; type: SemanticFlow } } =>
     'out' in i;
 
 const slotEmptyNoPermit = (slot: SlotRef): boolean =>
     slot.path.length === 0 && slot.permit === undefined;
-
-/**
- * Tuples and records are left out: calls used to rebuild them before lending them. Nothing is
- * rebuilt now, so this only keeps the set of decisions as it was.
- */
-const inertMaterialization = (flow: SemanticFlow): boolean =>
-    flow.tag !== 'flow' || (flow.read.tag !== 'tuple' && flow.read.tag !== 'record');
 
 const valueOfFlow = (flow: SemanticFlow): SemanticType =>
     flow.tag === 'plain' ? flow.value : flow.read;
@@ -172,7 +150,6 @@ function functionTypeOf(
 
 type RootInfo = {
     unit: IRUnit;
-    root: IRBlock;
     /** Present when the root is a function body rather than the unit entry. */
     fn?: IRFunction;
     /** Set only when `fn` is the definition's entry-closure function. */
@@ -247,7 +224,6 @@ function buildRoot(unit: IRUnit, root: IRBlock, fn: IRFunction | undefined): Roo
     });
     return {
         unit,
-        root,
         ...(fn ? { fn } : {}),
         producer,
         order,
@@ -663,293 +639,6 @@ export function analyzeVectorAccess(
         info.captured.has(place) ||
         (index !== undefined && (info.invalidated.get(place) ?? []).some((event) => event < index));
 
-    // Phase 4: prove that a direct call may receive the caller's own lens handle directly. The
-    // callee parameter must be a non-owned flow lens whose body never gives, moves, captures,
-    // returns, ends or owns-out the handle (writes are fine), and the caller's parameter must
-    // itself be reachable only from compiler-created storage. Opaque roots and cycles stay
-    // untrusted, so they are lowered as any other lens.
-    const infoByDefinition = new Map<string, RootInfo>();
-    for (const info of roots) if (info.defId) infoByDefinition.set(info.defId, info);
-
-    /** A producer map for a definition body, reusing the root's when it is the same body. */
-    const definitionProducer = (def: DefinitionRecord): ReadonlyMap<ValueId, Instruction> => {
-        const info = infoByDefinition.get(def.id);
-        if (info) return info.producer;
-        const producer = new Map<ValueId, Instruction>();
-        for (const instruction of flatten(def.fn.body))
-            if (hasOut(instruction)) producer.set(instruction.out.id, instruction);
-        return producer;
-    };
-
-    const safety = new Map<string, boolean>();
-    /** The callee's parameter at `index` is a non-owned lens that never finishes or escapes. */
-    const safeParameter = (def: DefinitionRecord, index: number): boolean => {
-        const key = `${def.id}#${index}`;
-        const cached = safety.get(key);
-        if (cached !== undefined) return cached;
-        const decide = (): boolean => {
-            const { fn, unit } = def;
-            const parameter = fn.parameters[index];
-            if (!parameter?.lensPlace) return false;
-            if (
-                parameter.pattern.kind !== 'bind' ||
-                parameter.pattern.slot.place !== parameter.lensPlace
-            )
-                return false;
-            if (signatureOwns(unit, index)) return false;
-            const signature = unit.signature.type;
-            if (signature.tag !== 'fn') return false;
-            const flow = signature.args[index];
-            if (flow?.tag !== 'flow') return false;
-            // A flow result could hand a lens (or a view of it) back to the caller.
-            if (fn.type.result.tag === 'flow') return false;
-            const producer = definitionProducer(def);
-            const instructions = flatten(fn.body);
-            // A borrowed match or an explicit lens transform could observe or re-back the
-            // parameter. Reject every parameter rather than reason about each shape.
-            if (instructions.some((i) => i.op === 'aslens' || i.op === 'case-focus')) return false;
-            for (const instruction of instructions) {
-                if (instruction.op === 'move') {
-                    if (
-                        !instruction.slot.path.length &&
-                        instruction.slot.place === parameter.lensPlace
-                    )
-                        return false;
-                } else if (instruction.op === 'give') {
-                    const from = instruction.from;
-                    const place =
-                        'place' in from
-                            ? from.place
-                            : unit.loans.find((loan) => loan.id === from.loan)?.place;
-                    if (place === parameter.lensPlace) return false;
-                } else if (instruction.op === 'closure') {
-                    for (const capture of instruction.captures) {
-                        if (capture.place === parameter.lensPlace) return false;
-                        const captured = producer.get(capture.value);
-                        if (
-                            captured?.op === 'acquire' &&
-                            captured.slot.place === parameter.lensPlace
-                        )
-                            return false;
-                    }
-                } else if (instruction.op === 'call' || instruction.op === 'native') {
-                    const type = functionTypeOf(instruction, producer);
-                    for (const [position, actual] of instruction.args.entries()) {
-                        const target = type?.args[position];
-                        if (target?.tag !== 'flow' || target.lensMode !== 'own') continue;
-                        const produced = producer.get(actual);
-                        if (
-                            produced?.op === 'acquire' &&
-                            produced.slot.place === parameter.lensPlace
-                        )
-                            return false;
-                    }
-                }
-            }
-            for (const block of allBlocks(fn.body))
-                for (const cleanup of block.cleanup)
-                    if (cleanup.kind === 'end' && cleanup.slot.place === parameter.lensPlace)
-                        return false;
-            const result = producer.get(fn.body.result);
-            if (result?.op === 'acquire' && result.slot.place === parameter.lensPlace) return false;
-            if (result?.op === 'move' && result.slot.place === parameter.lensPlace) return false;
-            if (result?.op === 'borrow') {
-                const lens = producer.get(result.lens);
-                if (lens?.op === 'acquire' && lens.slot.place === parameter.lensPlace) return false;
-            }
-            return true;
-        };
-        const value = decide();
-        safety.set(key, value);
-        return value;
-    };
-
-    // A definition used beyond its direct call sites (first-class, exported, indirectly invoked)
-    // could receive an opaque lens, so no parameter is trusted.
-    const firstClassDefinition = new Set<string>();
-    for (const [id, entries] of globalsByDefinition)
-        for (const entry of entries) {
-            const computational = entry.info.uses.computational.get(entry.global.out.id) ?? 0;
-            const callees = entry.info.calleeCount.get(entry.global.out.id) ?? 0;
-            if (computational > callees) {
-                firstClassDefinition.add(id);
-                break;
-            }
-        }
-
-    // Every non-owned lens parameter of a direct definition is a candidate trust target.
-    const lensParameterKeys = new Map<string, { def: DefinitionRecord; index: number }>();
-    for (const def of definitions.values()) {
-        const signature = def.unit.signature.type;
-        def.fn.parameters.forEach((parameter, index) => {
-            if (!parameter.lensPlace) return;
-            if (signature.tag !== 'fn') return;
-            const flow = signature.args[index];
-            if (flow?.tag !== 'flow' || flow.lensMode === 'own') return;
-            lensParameterKeys.set(`${def.id}#${index}`, { def, index });
-        });
-    }
-    const parameterTrusted = new Map<string, boolean>();
-    const untrusted = new Set<string>();
-    for (const [key, { def }] of lensParameterKeys) {
-        parameterTrusted.set(key, false);
-        if (firstClassDefinition.has(def.id) || options.exported?.has(def.id)) untrusted.add(key);
-    }
-    // Each direct call edge into a lens parameter contributes: the actual must be a plain
-    // acquire, otherwise that path may be opaque.
-    const incoming = new Map<
-        string,
-        { info: RootInfo; acquire: Instruction & { op: 'acquire' } }[]
-    >();
-    for (const edge of edges) {
-        if (edge.call.taskOperation) continue;
-        edge.call.args.forEach((actual, position) => {
-            const key = `${edge.callee.id}#${position}`;
-            if (!lensParameterKeys.has(key)) return;
-            const acquire = edge.info.producer.get(actual);
-            if (!acquire || acquire.op !== 'acquire' || !slotEmptyNoPermit(acquire.slot)) {
-                untrusted.add(key);
-                return;
-            }
-            const list = incoming.get(key);
-            if (list) list.push({ info: edge.info, acquire });
-            else incoming.set(key, [{ info: edge.info, acquire }]);
-        });
-    }
-    type EdgeSource =
-        | { kind: 'local' }
-        | { kind: 'parameter'; key: string }
-        | { kind: 'untrusted' };
-    /** Where the caller's actual handle came from: compiler storage, a trusted parameter, or not. */
-    const edgeSource = (info: RootInfo, acquire: Instruction & { op: 'acquire' }): EdgeSource => {
-        const place = acquire.slot.place;
-        if (info.captured.has(place)) return { kind: 'untrusted' };
-        const index = info.order.get(acquire);
-        if (index === undefined) return { kind: 'untrusted' };
-        if ((info.invalidated.get(place) ?? []).some((event) => event < index))
-            return { kind: 'untrusted' };
-        const parameter = info.paramByPlace.get(place);
-        if (parameter !== undefined) {
-            if (!info.defId) return { kind: 'untrusted' };
-            const bound = info.fn?.parameters[parameter];
-            if (!bound || bound.lensPlace !== place) return { kind: 'untrusted' };
-            return { kind: 'parameter', key: `${info.defId}#${parameter}` };
-        }
-        // Captures may hold host-injected lenses; only compiler-created locals are trusted.
-        if (info.fn?.captures.some((capture) => capture.place === place))
-            return { kind: 'untrusted' };
-        return { kind: 'local' };
-    };
-    // Trust is a property of each lens parameter. Parameters that only forward among themselves
-    // are one strongly connected component: it is trusted when every edge from outside the
-    // component comes from trusted storage and at least one such edge exists. A closed,
-    // unseeded cycle never becomes trusted. Process components in dependency order.
-    const adjacency = new Map<string, string[]>();
-    for (const key of lensParameterKeys.keys()) adjacency.set(key, []);
-    for (const [target, list] of incoming)
-        for (const edge of list) {
-            const source = edgeSource(edge.info, edge.acquire);
-            if (source.kind === 'parameter' && adjacency.has(source.key))
-                adjacency.get(source.key)!.push(target);
-        }
-    let counter = 0;
-    const indices = new Map<string, number>();
-    const low = new Map<string, number>();
-    const stack: string[] = [];
-    const onStack = new Set<string>();
-    const components: string[][] = [];
-    const connect = (node: string): void => {
-        indices.set(node, counter);
-        low.set(node, counter);
-        counter += 1;
-        stack.push(node);
-        onStack.add(node);
-        for (const next of adjacency.get(node)!) {
-            if (!indices.has(next)) {
-                connect(next);
-                low.set(node, Math.min(low.get(node)!, low.get(next)!));
-            } else if (onStack.has(next))
-                low.set(node, Math.min(low.get(node)!, indices.get(next)!));
-        }
-        if (low.get(node) !== indices.get(node)) return;
-        const component: string[] = [];
-        while (true) {
-            const member = stack.pop()!;
-            onStack.delete(member);
-            component.push(member);
-            if (member === node) break;
-        }
-        components.push(component);
-    };
-    for (const node of lensParameterKeys.keys()) if (!indices.has(node)) connect(node);
-    // Tarjan emits sinks first; trusting flows against the edges, so visit sources first.
-    const ordered = [...components].reverse();
-    const componentOf = new Map<string, number>();
-    ordered.forEach((component, index) => component.forEach((key) => componentOf.set(key, index)));
-    const trustedComponents = ordered.map(() => false);
-    ordered.forEach((component, index) => {
-        const members = new Set(component);
-        if (component.some((key) => untrusted.has(key))) return;
-        let external = 0;
-        for (const key of component)
-            for (const edge of incoming.get(key) ?? []) {
-                const source = edgeSource(edge.info, edge.acquire);
-                if (source.kind === 'untrusted') return;
-                if (source.kind === 'local') {
-                    external += 1;
-                    continue;
-                }
-                if (members.has(source.key)) continue;
-                const owner = componentOf.get(source.key);
-                if (owner === undefined || !trustedComponents[owner]) return;
-                external += 1;
-            }
-        if (!external) return;
-        trustedComponents[index] = true;
-        for (const key of component) parameterTrusted.set(key, true);
-    });
-
-    const transparentCalls = new Map<Instruction, Set<number>>();
-    const transparentAcquires = new Set<ValueId>();
-    const callerPlaceEligible = (info: RootInfo, place: string): boolean => {
-        if (!info.fn || !info.defId) return false;
-        const parameter = info.paramByPlace.get(place);
-        if (parameter === undefined) return false;
-        const bound = info.fn.parameters[parameter];
-        if (!bound || bound.lensPlace !== place) return false;
-        return parameterTrusted.get(`${info.defId}#${parameter}`) === true;
-    };
-    for (const edge of edges) {
-        if (edge.call.taskOperation) continue;
-        edge.call.args.forEach((actual, position) => {
-            const key = `${edge.callee.id}#${position}`;
-            if (!lensParameterKeys.has(key) || !safeParameter(edge.callee, position)) return;
-            // The ordinary emitter takes the read type from the instantiated callee signature;
-            // the tail emitter takes it from the acquire. Neither may be a tuple or record.
-            const instantiated = functionTypeOf(edge.call, edge.info.producer)?.args[position];
-            if (instantiated?.tag !== 'flow' || !inertMaterialization(instantiated)) return;
-            const acquire = edge.info.producer.get(actual);
-            if (!acquire || acquire.op !== 'acquire' || !slotEmptyNoPermit(acquire.slot)) return;
-            if (!inertMaterialization(acquire.out.type)) return;
-            const id = (acquire as Instruction & { out: { id: ValueId } }).out.id;
-            if ((edge.info.uses.computational.get(id) ?? 0) !== 1) return;
-            // Discard unwind steps may name a not-yet-consumed temporary. Its
-            // finish is a no-op, so lowering drops those steps rather than finishing the
-            // caller's own handle; no other cleanup edge is representable here.
-            if (!callerPlaceEligible(edge.info, acquire.slot.place)) return;
-            const index = edge.info.order.get(acquire);
-            if (
-                index === undefined ||
-                (edge.info.invalidated.get(acquire.slot.place) ?? []).some((event) => event < index)
-            )
-                return;
-            const positions = transparentCalls.get(edge.call);
-            if (positions) positions.add(position);
-            else transparentCalls.set(edge.call, new Set([position]));
-            transparentAcquires.add(id);
-        });
-    }
-
     const tupleCallSite = (
         info: RootInfo,
         call: Instruction & { op: 'call' },
@@ -1078,10 +767,5 @@ export function analyzeVectorAccess(
         decisions.push(decision);
         if (eligible) fast.set(def.id, decision);
     }
-    return {
-        decisions,
-        fastReader: (definition) => fast.get(definition),
-        transparentArgument: (call, position) => transparentCalls.get(call)?.has(position) === true,
-        transparentAcquire: (value) => transparentAcquires.has(value),
-    };
+    return { decisions, fastReader: (definition) => fast.get(definition) };
 }

@@ -106,12 +106,12 @@ fn exercise(i, end, acc, mut ~nodes) {
   exercise(0, ${iterations}, 0, ~nodes) }`;
 
 /**
- * Phase 4 adversarial fixtures. `laterArgumentThrows` evaluates a transparent first argument
- * and then a throwing second argument; `permutedLoans` forwards two lens parameters in swapped
- * positions across a tail call; `opaqueFirstClass` makes the forwarding parameter reachable
- * first-class, so its adapter and preparation must remain.
+ * Adversarial forwarding fixtures, checked against the reference evaluator. `laterArgumentThrows`
+ * evaluates a lens-forwarding first argument and then a throwing second argument; `permutedLoans`
+ * forwards two lens parameters in swapped positions across a tail call; `opaqueFirstClass` makes
+ * the forwarding parameter reachable first-class, so it is called through its value.
  */
-export const transparentSources = {
+export const forwardingSources = {
     laterArgumentThrows: `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 fn first(mut ~nodes, x) { () }

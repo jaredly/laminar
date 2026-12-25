@@ -145,7 +145,7 @@ const collectValueTypes = (program: TypedProgram): Map<string, SemanticFlow> => 
 type FunctionDiagnostic = ReturnType<typeof diagnose>;
 /**
  * What the compiler sees after optimization for one source function: the ordered operations,
- * the index native with its operand types and materialization facts, loans and field paths,
+ * the index native with its operand types, loans and field paths,
  * copy-read/scalar-read effects, normal and checked-throw releases, unwind uses and direct
  * calls with concrete argument types.
  */
@@ -168,7 +168,6 @@ function diagnose(optimized: OptimizedProgram, name: string) {
     const indexReads: {
         index: string;
         vector: string;
-        materialization: readonly string[] | null;
         completion: string;
     }[] = [];
     const loans: { operation: string; path: readonly (string | number)[]; permit: string }[] = [];
@@ -195,7 +194,6 @@ function diagnose(optimized: OptimizedProgram, name: string) {
                 indexReads.push({
                     index: describeType(valueTypes.get(instruction.args[0]!)),
                     vector: describeType(valueTypes.get(instruction.args[1]!)),
-                    materialization: facts.get(instruction)?.call?.materialization ?? null,
                     completion: typeof completion === 'string' ? completion : 'cleanup',
                 });
             }

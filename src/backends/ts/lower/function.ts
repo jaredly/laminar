@@ -83,7 +83,7 @@ export function fastReaderBody(f: FunctionState, reader: FastReader): string {
         return `return rt.scalarRead${typeArgs([type(reader.fieldType)])}(${lens}.peek(),[${reader.field}]);`;
     const at = f.parameterNames[reader.index]!;
     const guard = reader.guarded ? `if(${at}<0)return ${literal({ int: '0' })};` : '';
-    return `${guard}return rt.scalarRead${typeArgs([type(reader.fieldType)])}(rt.readElement${typeArgs([type(reader.element)])}(${at},${lens},${exact}),[${reader.field}]);`;
+    return `${guard}return rt.scalarRead${typeArgs([type(reader.fieldType)])}(rt.element${typeArgs([type(reader.element)])}(${at},${lens},${exact}).peek(),[${reader.field}]);`;
 }
 
 /** The statements that move the parameters into the places the body reads. */

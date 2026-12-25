@@ -16,7 +16,7 @@ import {
     benchmarkFunctionBody,
     lowerBenchmark,
     pureReadSource,
-    transparentSources,
+    forwardingSources,
     vectorReadSources,
     type BenchmarkWorkload,
 } from './vector-read-bench.ts';
@@ -221,17 +221,19 @@ describe('emission keeps each reader in its own function', () => {
 });
 
 describe('eligible readers emit direct checked reads without write-back', () => {
-    const generic = ['rt.element', 'rt.part', 'rt.slot', 'rt.copy', '.replace('];
+    // A fast reader reads through one element lens, so 'rt.element' is allowed; adapters and copies are not.
+    const generic = ['rt.part', 'rt.slot', 'rt.copy', '.replace('];
 
     it('reads each AVL field through one checked element read', () => {
         const code = lowered(avlReaders.source);
         for (const name of ['key', 'left', 'right', 'height']) {
             const body = functionBody(code, name);
-            expect(body).toContain('rt.readElement');
+            expect(body).toContain('rt.element');
+            expect(body).toContain('.peek(),[');
             for (const absent of generic) expect(body).not.toContain(absent);
         }
         const height = functionBody(code, 'height');
-        expect(height.indexOf('<0')).toBeLessThan(height.indexOf('rt.readElement'));
+        expect(height.indexOf('<0')).toBeLessThan(height.indexOf('rt.element'));
     });
 
     it('uses the checked scalar read in pair-key, comparison and mergesort keys', () => {
@@ -251,12 +253,13 @@ describe('eligible readers emit direct checked reads without write-back', () => 
         const code = lowerBenchmark('avl-tree').code;
         for (const name of ['key', 'left', 'right']) {
             const body = benchmarkFunctionBody(code, name);
-            expect(body).toContain('rt.readElement');
+            expect(body).toContain('rt.element');
+            expect(body).toContain('.peek(),[');
             for (const absent of generic) expect(body).not.toContain(absent);
         }
         const height = benchmarkFunctionBody(code, 'height');
-        expect(height).toContain('rt.readElement');
-        expect(height.indexOf('<0')).toBeLessThan(height.indexOf('rt.readElement'));
+        expect(height).toContain('rt.element');
+        expect(height.indexOf('<0')).toBeLessThan(height.indexOf('rt.element'));
         for (const absent of generic) expect(height).not.toContain(absent);
     });
 
@@ -272,7 +275,7 @@ describe('eligible readers emit direct checked reads without write-back', () => 
             const body = functionBody(lowered(source), 'key');
             expect(body).toContain('rt.element');
             expect(body).toContain('rt.copy');
-            expect(body).not.toContain('rt.readElement');
+            expect(body).not.toContain('.peek(),[');
         }
     });
 
@@ -285,7 +288,7 @@ describe('eligible readers emit direct checked reads without write-back', () => 
         for (const code of modes) {
             const body = functionBody(code, 'key');
             expect(body).toContain('rt.element');
-            expect(body).not.toContain('rt.readElement');
+            expect(body).not.toContain('.peek(),[');
         }
     });
 });
@@ -355,7 +358,8 @@ describe('an eligible pure read performs no writes', () => {
                 Object.entries(counts).map(([key, value]) => [key, value - setup[key]!]),
             );
             expect(delta.put).toBe(0);
-            expect(delta.element).toBe(0);
+            // Each read is one element peek, with no adapter or copy.
+            expect(delta.element).toBe(iterations);
             expect(delta.copy).toBe(0);
             // The read itself still happens through the checked scalar path.
             expect(delta.scalarRead).toBeGreaterThan(0);
@@ -394,10 +398,9 @@ describe('real benchmark bodies are capturable', () => {
     });
 });
 
-// Phase 4: a direct call over the caller's own lens parameter passes the handle itself. The
-// callee must be proven not to finish, consume, capture or return it, and the caller's storage
-// must be reachable only through compiler-created handles. Otherwise the adapter stays.
-describe('phase 4 transparent call arguments', () => {
+// Calls that forward a lens parameter, and the loops and tail calls that do it. The values are
+// checked against the reference, and the generated loops are counted.
+describe('calls that forward a lens parameter', () => {
     // The counted build returns its counters in the same sorted order as the Phase 1 helper.
     const countsOf = (value: unknown): Record<string, number> =>
         Object.fromEntries(
@@ -436,48 +439,13 @@ describe('phase 4 transparent call arguments', () => {
     it('creates no empty-path adapter per forwarded-vector iteration', () => {
         const small = countAt(32);
         const large = countAt(256);
-        // Setup traffic cancels; a trusted tail loop adds nothing per pass.
+        // Setup traffic cancels. Each extra pass adds one element peek and no adapter.
         expect(large.part! - small.part!).toBe(0);
         expect(large.slot! - small.slot!).toBe(0);
-        expect(large.element! - small.element!).toBe(0);
+        expect(large.element! - small.element!).toBe(256 - 32);
         expect(large.copy! - small.copy!).toBe(0);
         expect(large.put! - small.put!).toBe(0);
         expect(large.scalarRead! - small.scalarRead!).toBeGreaterThan(0);
-    });
-
-    it('passes the caller handle to AVL readers and setters directly', () => {
-        const code = lowerBenchmark('avl-tree').code;
-        const update = benchmarkFunctionBody(code, 'update');
-        for (const name of ['left', 'right', 'height'])
-            expect(update).toMatch(new RegExp(`${name}<[^>]*>\\([^,]+, nodes as unknown as Lens`));
-        const insert = benchmarkFunctionBody(code, 'insert');
-        expect(insert).toMatch(/key<[^>]*>\([^,]+, nodes as unknown as Lens/);
-        expect(insert).toMatch(/insert<[^>]*>\([^,]+, [^,]+, nodes as unknown as Lens/);
-        expect(insert).toMatch(/setLeft<[^>]*>\([^,]+, [^,]+, nodes as unknown as Lens/);
-        expect(insert).toMatch(/setRight<[^>]*>\([^,]+, [^,]+, nodes as unknown as Lens/);
-        expect(insert).toMatch(/balance<[^>]*>\([^,]+, nodes as unknown as Lens/);
-        // The owned `mut ~next` parameter is forwarded as its own handle too.
-        expect(insert).toContain('next as unknown as Lens');
-    });
-
-    it('passes the sort run handles directly and stages tail rebinding', () => {
-        const code = lowerBenchmark('mergesort').code;
-        for (const name of ['runs', 'passes'])
-            expect(benchmarkFunctionBody(code, name)).not.toMatch(/rt\.(part|slot|ref|lent)\b/);
-        const merge = benchmarkFunctionBody(code, 'merge');
-        // Both tail branches stage the caller handles directly, with no adapter.
-        expect(
-            merge.match(
-                /const tmp_\d+ = a_2 as Lens<unknown,unknown>;const tmp_\d+ = scratch_2 as Lens<unknown,unknown>;/g,
-            )?.length,
-        ).toBe(2);
-        // The six lenses it makes are of elements, for `~a[i]`/`~scratch[i]`.
-        expect(merge.match(/rt\.element/g)?.length).toBe(6);
-        expect(merge).not.toMatch(/rt\.(part|slot|ref|lent)\b/);
-        const runs = benchmarkFunctionBody(code, 'runs');
-        expect(runs).toContain('merge<');
-        expect(runs).toContain('copyRange<');
-        expect(benchmarkFunctionBody(code, 'passes')).toContain('runs<');
     });
 
     it('keeps the loop-forwarding body free of adapters and preparation', () => {
@@ -490,7 +458,7 @@ describe('phase 4 transparent call arguments', () => {
     });
 
     it('passes a tuple parameter on as it is, with nothing prepared', () => {
-        const source = transparentSources.tupleForward;
+        const source = forwardingSources.tupleForward;
         const body = functionBody(lowered(source), 'caller');
         expect(body).not.toMatch(/rt\.(part|slot|ref|lent)\b/);
         expect(body).not.toContain('.replace(');
@@ -504,7 +472,7 @@ describe('phase 4 transparent call arguments', () => {
 
     it('passes an opaque incoming lens on without writing it back, and finishes it once', () => {
         const source =
-            compileTs(dual(checkedEntry(transparentSources.opaqueFirstClass))).code.replace(
+            compileTs(dual(checkedEntry(forwardingSources.opaqueFirstClass))).code.replace(
                 'export function main(',
                 'export function programMain(',
             ) +
@@ -538,13 +506,13 @@ export function main() {
 
     const adversarial = [
         {
-            name: 'a later argument throws after a transparent first argument',
-            source: transparentSources.laterArgumentThrows,
+            name: 'a later argument throws after a lens-forwarding first argument',
+            source: forwardingSources.laterArgumentThrows,
             expected: 701,
         },
         {
             name: 'tail calls forward permuted loans without early rebinding',
-            source: transparentSources.permutedLoans,
+            source: forwardingSources.permutedLoans,
             expected: 60,
         },
     ];
@@ -566,8 +534,8 @@ export function main() {
         );
     });
 
-    it('keeps the throw fixture cleanup-free at the transparent argument', () => {
-        const body = functionBody(lowered(transparentSources.laterArgumentThrows), 'run');
+    it('keeps the throw fixture cleanup-free at its lens-forwarding argument', () => {
+        const body = functionBody(lowered(forwardingSources.laterArgumentThrows), 'run');
         expect(body).not.toMatch(/rt\.(part|slot|ref|lent)\b/);
         expect(body).not.toContain('.replace(');
         // The throwing second argument still propagates its checked error.

@@ -1,7 +1,7 @@
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
-import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
+import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import type { Instance } from '@/src/typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printExpression, type Expression } from '../syntax.ts';
@@ -94,13 +94,6 @@ export function nameAdapters(b: BlockState, i: Of<'call'>): void {
     }
 }
 
-/**
- * Phase 4: whether argument `k` is proven to pass the caller's own lens handle.
- */
-function isTransparent(f: FunctionState, i: CallInstruction, k: number): boolean {
-    return i.op === 'call' && f.m.vectorAccess?.transparentArgument(i, k) === true;
-}
-
 /** Finishes the borrowed arguments. An owned one is the callee's to finish. */
 function finishArguments(
     f: FunctionState,
@@ -148,20 +141,12 @@ export function returnSelfCall(b: BlockState, i: Of<'call'>): Outcome | undefine
 function rebindParameters(b: BlockState, i: Of<'call'>): void {
     const { f } = b;
     const { cast, flow } = f.m;
-    // Phase 4: transparent arguments are staged before any parameter is rebound, so a permuted
-    // forwarding keeps the pre-rebinding handles. Same-position rebinding is a no-op.
-    const stagedName = (k: number) => f.spelling(`${i.out.id}/tail-argument/${k}`);
     b.emit(
         i.args
-            .map((a, k) => (isTransparent(f, i, k) ? `const ${stagedName(k)} = ${f.name(a)};` : ''))
-            .join(''),
-    );
-    b.emit(
-        i.args
-            .map((a, k) => {
-                const source = isTransparent(f, i, k) ? stagedName(k) : f.name(a);
-                return `${f.parameterNames[k]} = ${cast(source, flow(f.fn.type.args[k]!), true)};`;
-            })
+            .map(
+                (a, k) =>
+                    `${f.parameterNames[k]} = ${cast(f.name(a), flow(f.fn.type.args[k]!), true)};`,
+            )
             .join(''),
     );
 }
@@ -191,10 +176,10 @@ export function lowerCall(b: BlockState, i: CallInstruction): Outcome {
     const { f } = b;
     const signature = signatureOf(f, i);
     if (i.op === 'call' && i.detached) return spawnTask(f, i, signature);
-    const text = invocationText(f, i, signature);
+    const text = invocationText(f, i);
     const finish = finishArguments(f, i, signature);
     const direct = i.op === 'native' || f.plan.directGlobals.has(i.callee);
-    const tree = !finish && direct ? invocationTree(f, i, signature) : undefined;
+    const tree = !finish && direct ? invocationTree(f, i) : undefined;
     const call = { finish, text, tree };
     if (effectiveUnwind(f.m, i).length || finish || i.uncaught)
         return i.out.type.tag === 'plain'
@@ -223,47 +208,24 @@ function spawnTask(f: FunctionState, i: Of<'call'>, signature: Signature | undef
     );
 }
 
-function argumentText(
-    f: FunctionState,
-    i: CallInstruction,
-    k: number,
-    t: SemanticFlow | undefined,
-): string {
-    const { cast, flow } = f.m;
-    const name = f.name(i.args[k]!);
-    return isTransparent(f, i, k) && t?.tag === 'flow' ? cast(name, flow(t), true) : name;
-}
-
 function nativeTree(f: FunctionState, i: Of<'native'>): Expression {
     const args = i.args.map((v) => f.reference(v));
     return f.m.nativeExpression(i.instance, args);
 }
 
-function invocationText(
-    f: FunctionState,
-    i: CallInstruction,
-    signature: Signature | undefined,
-): string {
+function invocationText(f: FunctionState, i: CallInstruction): string {
     if (i.op === 'native') return printExpression(nativeTree(f, i));
     const callee = calleeText(f, i.callee);
-    const args = i.args.map((_, k) => argumentText(f, i, k, signature?.args[k])).join(',');
+    const args = i.args.map((a) => f.name(a)).join(',');
     return f.m.suspending ? `yield* rt.call(${callee},[${args}])` : `${callee}(${args})`;
 }
 
-function invocationTree(
-    f: FunctionState,
-    i: CallInstruction,
-    signature: Signature | undefined,
-): Expression {
+function invocationTree(f: FunctionState, i: CallInstruction): Expression {
     if (i.op === 'native') return nativeTree(f, i);
     const { js, suspending, flow } = f.m;
     const verbatim = (source: string): Expression => ({ kind: 'verbatim-literal', source });
     const callee = verbatim(calleeText(f, i.callee));
-    const args = i.args.map((a, k): Expression =>
-        isTransparent(f, i, k)
-            ? { kind: 'opaque', source: argumentText(f, i, k, signature?.args[k]) }
-            : f.reference(a),
-    );
+    const args = i.args.map((a): Expression => f.reference(a));
     if (!suspending) return { kind: 'call', callee, args };
     const run: Expression = {
         kind: 'call',

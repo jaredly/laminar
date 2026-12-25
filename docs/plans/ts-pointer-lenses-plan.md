@@ -353,6 +353,95 @@ ordinary build copies and swaps a 100,000-item list, and the runtime functions h
 
 ### Phase 6: remove what is no longer needed (simple)
 
+Status: complete. The transparent lens-passing proofs, the optimizer `materialization` fact and the `readElement`
+read were measured, and deleted because removing each cost no more than 5%. The fast readers are kept.
+
+**Result.** Each part was switched off with a temporary environment variable, which was removed before the commit.
+Each variant was built from the same tree with `bench/algorithms/build.ts laminar-ts`, and every variant printed the
+same digest. Runs were separate processes, timed on the wall clock, on Node 22.24 and Bun 1.4.5, with nothing else
+running. A runner alternated the variants: one warm-up round and seven timed rounds, reporting medians. Workloads: the
+AVL tree (`avl-tree`, 100 batches) and mergesort (`mergesort`, 500 batches), from `bench/algorithms/fixtures.ts`.
+Identical-code builds differed by up to 2.2%, which is the noise floor. The rule was to delete a part only when
+removing it costs no more than 5% on both runtimes.
+
+| Part (switch)                                          | AVL, Node (median ms, change) | AVL, Bun                     | Mergesort, Node   | Mergesort, Bun    | Verdict                                  |
+| ------------------------------------------------------ | ----------------------------- | ---------------------------- | ----------------- | ----------------- | ---------------------------------------- |
+| Baseline (HEAD)                                        | 616                           | 3,085                        | 579               | 2,669             |                                          |
+| Vector-field fast readers (`nofast-vector`)            | 670 (+8.8%)                   | 3,227 (+4.6%)                | 592 (+2.2%, control) | 2,676 (+0.3%, control) | Keep: AVL cost is over 4% on both runtimes |
+| Tuple-field fast readers (`nofast-tuple`)              | 612 (-0.6%, control)          | 3,066 (-0.6%, control)       | 621 (+7.3%)       | 2,742 (+2.7%)     | Keep: mergesort cost is over 2.5% on both runtimes |
+| All fast readers (`nofast`)                            | 680 (+10.4%)                  | 3,215 (+4.2%)                | 620 (+7.1%)       | 2,748 (+3.0%)     | Keep                                     |
+| Direct `rt.readElement` (`noelement`, vs `element(...).peek()`) | 628 (+1.9%)          | 3,190 (+3.4%)                | 585 (+1.0%)       | 2,707 (+1.4%)     | Delete: within 5%                        |
+| Transparent argument (`noargs`)                        | 611 (-0.8%)                   | 3,069 (-0.5%)                | 587 (+1.4%)       | 2,685 (+0.6%)     | Delete: within noise                     |
+| Transparent acquire (`noacq`)                          | 621 (+0.8%)                   | 3,073 (-0.4%)                | 600 (+3.6%)       | 2,628 (-1.5%)     | Delete: within 5%                        |
+| Both transparent parts (`nolens`)                      | 599 (-2.8%)                   | 3,097 (+0.4%)                | 590 (+1.9%)       | 2,645 (-0.9%)     | Delete                                   |
+
+A pointer-lens helper, Bun, in-process, median of three processes: toggle program 92.2 ms with the transparent parts
+and 92.7 ms without (+0.5%); read through a `~List` 160.4 ms and 162.3 ms (+1.2%); a rebuild program of identical code
+367.7 ms and 365.4 ms (noise). The helper shows no cost from deleting the transparent parts.
+
+After the deletions, the final code against `HEAD`, alternating with seven timed rounds: AVL Node 625 to 635 ms
+(+1.6%), AVL Bun 3,084 to 3,183 ms (+3.2%); mergesort Node 600 to 604 ms (+0.7%), mergesort Bun 2,734 to 2,653 ms
+(-3.0%). All four digests match `HEAD`.
+
+Size of the generated `program.ts` for each benchmark: AVL 109,394 to 104,095 bytes (-4.8%); mergesort 86,701 to
+88,242 bytes (+1.8%). Mergesort grows because calls that used to pass the caller's lens now make an adapter at each
+call. The runtime text is 7 lines shorter (1,277 to 1,270 lines).
+
+Deleted:
+
+- In `src/backends/ts/vector-access.ts`, the transparent lens-passing proofs (`transparentArgument`,
+  `transparentAcquire`, their safe-parameter and call-place checks, and the call graph they used), the unread
+  `inertMaterialization` and `allBlocks`, and the `RootInfo.root` field nothing read. The file went from 1,087 to 771 lines.
+- In `src/backends/ts/lower/calls.ts`, the transparent staging in `rebindParameters` and `argumentText`
+  (316 to 278 lines). In `src/backends/ts/lower/lenses.ts`, the transparent branch of `lowerAcquire` (307 to 296 lines).
+- In `src/backends/ts/runtime.ts`, the `readElement` export (the fast readers now call `element(...).peek()`).
+- In `src/optimized-ir/optimized-ir.ts` and `provenance.ts`, the `materialization` fact and its assignments. No other
+  reader exists in `src/`, including C, Go and Wasm.
+
+Kept:
+
+- The fast readers, and `sameCompletion` and `pending`. They are live whenever `symbolicViews` is on, which is the
+  optimized, non-debug path.
+- `rt.finishBorrowed` in the runtime. Only `test/ts/phase0.test.ts` calls it, to pin the order in which borrowed
+  call lenses finish. It is the next candidate, once a compiled test pins that order.
+
+Changed:
+
+- `src/backends/ts/runtime.ts`: the `Slot` class comment no longer says a writable lens's source cannot be replaced.
+  It now says that a lent place's root may be replaced by a later argument or the right side, so a pointer is made
+  where it is used.
+- Tests deleted, because their only subject was the deleted parts: the transparent-argument describe in
+  `test/ts/vector-access.test.ts` (343 to 214 lines), and two `test/ts/vector-reads.test.ts` tests that asserted the
+  caller's handle is passed with no adapter. The programs stay checked against the reference, including the
+  throwing and permuted-loan cases.
+- Tests retargeted to the element peek: the AVL reader assertions in `test/ts/vector-reads.test.ts` (`rt.element`
+  with `.peek(),[`, no `rt.part`, `rt.slot`, `rt.copy` or `.replace(`), and the counted reads (one element peek per
+  read, and `256 - 32` for the forwarding loop). The `materialization` assertions in `test/optimized-ir/permissions.test.ts`
+  and `representation.test.ts` were removed; the higher-order check in `permissions.test.ts` was removed because the
+  program is now specialized, both calls resolve to `empty`. The fixture `transparentSources` is renamed
+  `forwardingSources` in `test/ts/vector-read-bench.ts` and `test/ts/vector-reads.test.ts`.
+- `test/ts/views.test.ts`: the Stage 0 comparison is kept, and ceilings are added at the current sizes (`bump` 1,235
+  bytes, `deep-update` `replace` 2,449 and `find` 2,435). These equal the sizes before this phase, so they guard against
+  growth.
+- Snapshots regenerated: `test/boundary/__snapshots__/emit-golden.test.ts.snap` and `assembly-golden.test.ts.snap`
+  change only in hashes and byte counts, which move with the runtime text. `test/optimized-ir/__snapshots__/inspection.test.ts.snap`
+  changes only by the removed `materialization` key. The six `examples/*.lm.ts` regenerate byte-identical.
+
+Tests: `bun run typecheck` and `bun run format:check` pass. Ninety-two files were run with `ptest.sh`: `test/ts/*`,
+`test/optimized-ir/*`, the boundary retained-values and golden tests, `test/platforms/phase6-tea-ui.test.ts`,
+`test/hot-*`, `test/repl*`, `test/web-*`, the `test/go/*` tests, four C tests on optimizer and lens lowering, and
+`test/wasm/reborrow.test.ts`. Three files fail, and each was checked against a clean `HEAD`, with the work stashed:
+
+- `test/optimized-ir/aggregate-baseline.test.ts`: the Go golden for `examples/bump` expects
+  `Func_List_Int_to_Unit_56dc7d61c2`; `HEAD` and this commit both emit `19d917a3e3`. The golden is stale in `HEAD` and this
+  phase does not regenerate it. The cause was not investigated.
+- `test/wasm/reborrow.test.ts`, "traps as arena exhaustion when a loop still retains per-iteration storage": the test's
+  own Laminar source uses `then`, which the checker rejects.
+- `test/web-hot-worker.test.ts`, "checks a hot load with the view's arguments": timed out at Bun's 5 s limit under
+  four-way parallel load. It passes when run alone.
+
+All other files pass, with no new failures against the baseline.
+
 - `src/backends/ts/vector-access.ts` is about 1,100 lines, much of it proving that adapters can be skipped. Turn
   off each part, measure with the benchmarks in the [vector plan](ts-benchmark-improvements-plan.md), and delete
   the parts that no longer help. The optimizer's `materialization` fact (`src/optimized-ir/provenance.ts`) has no

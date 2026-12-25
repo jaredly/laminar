@@ -110,10 +110,9 @@ test('typed storage permissions reject type changes, projections, retained alias
     expect(lowered).toContain('rt.restored');
 });
 
-test('typed scalar materialization and completion permissions remain bound to the body', () => {
+test('completion permissions remain bound to the body', () => {
     const optimized = prepareProgram(checkSource(witnesses[1]!.source));
     const call = factsOf(optimized).instructions.find((f) => f.instruction.op === 'call')!.call!;
-    expect(call.materialization).toEqual(['scalar-identity']);
     expect(call.normal).toBe('empty');
     expect(call.checkedThrow.arguments).toBe('empty');
 });

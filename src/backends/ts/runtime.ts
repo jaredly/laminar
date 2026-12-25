@@ -243,8 +243,11 @@ const getPath = (value: unknown, path: Path): unknown => {
 };
 /**
  * A lens is a pointer: an object, and the key in it that the lens is of. Nothing is copied to make
- * one or put back when it ends. The checker lets nothing else use the source of a live lens, so the
- * object it holds cannot be replaced behind it.
+ * one or put back when it ends. While a writable lens is live, the checker lets nothing else use its
+ * source, so no other pointer can be left aimed at an object that is replaced. One case is not
+ * covered: a place lent as an argument, or assigned to, may have its root replaced by a later
+ * argument or by the right side, as in `f(~p.a.b, { p := {...}; 3 })`. So a pointer is made where
+ * it is used, not where its source is lent (see docs/plans/ts-pointer-lenses-plan.md, phase 3).
  */
 class Slot<R, W = R> implements Lens<R, W> {
     readonly object: Record<string | number, unknown>;
@@ -724,7 +727,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         return Number(value);
     };
     // A missing parent traps before any index validation or element access. Shared by the
-    // element lens and the immediate checked read so both report the same empty-place trap.
+    // element lens and the checked read through it so both report the same empty-place trap.
     const parentVector = <T>(parent: Lens<Vector<T>>): Vector<T> => {
         const v = parent.peek();
         if (v === EMPTY) return trap('empty-place');
@@ -735,15 +738,6 @@ export function createRuntime(options: RuntimeOptions = {}) {
         return new ElementSlot(vector, index(at, vector, exact));
     };
     const read = <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek());
-    /** Read one element directly: peek the parent once and validate the original index. */
-    const readElement = <T extends readonly unknown[]>(
-        at: number | bigint,
-        parent: Lens<Vector<T>>,
-        exact: boolean,
-    ): T => {
-        const value = parentVector(parent);
-        return value.items[index(at, value, exact)]! as T;
-    };
     const slice = <T>(
         start: number | bigint,
         end: number | bigint,
@@ -1050,7 +1044,6 @@ export function createRuntime(options: RuntimeOptions = {}) {
         runProgram,
         scheduleProgram,
         element,
-        readElement,
         slice,
         array: <T>(length: number | bigint, value: T): Vector<T> => {
             if (length < 0) {

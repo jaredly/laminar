@@ -17,7 +17,6 @@ export type InstructionFacts = {
     readonly completion: Completion;
     readonly provenance: LensProvenance;
     readonly call?: {
-        readonly materialization: readonly ('scalar-identity' | 'unknown')[];
         readonly normal: Completion;
         readonly checkedThrow: {
             readonly arguments: Completion;

@@ -148,22 +148,11 @@ function readFocus(
 
 export function lowerAcquire(b: BlockState, i: Of<'acquire'>): Outcome {
     const { f } = b;
-    const { vectorAccess, instructionFacts, options, cast, flow } = f.m;
+    const { instructionFacts, options, cast, flow } = f.m;
     const { plan, recipes, symbolicPlaces, symbolicValues } = f;
     const { place, path } = i.slot;
     const t = i.out.type;
     if (t.tag !== 'flow') return fail('Acquire type');
-    // Phase 4: a proven call argument passes the caller's own lens handle
-    // directly. No adapter (and so no prepare or finish) is created.
-    if (vectorAccess?.transparentAcquire(i.out.id)) {
-        recipes.set(i.out.id, {
-            kind: 'opaque',
-            source: plan.directLensParameters.has(place)
-                ? f.name(place)
-                : cast(f.name(place), 'Lens<unknown,unknown>'),
-        });
-        return done;
-    }
     const symbolic = symbolicPlaces.get(place);
     if (symbolic?.kind === 'aggregate' && !path.length) {
         symbolicValues.set(i.out.id, symbolic);

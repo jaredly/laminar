@@ -24,15 +24,21 @@ test('matches that point shrink the aggregate function bodies against Stage 0', 
             modes: { targets: { ts: ReturnType<typeof decomposedMetrics> } }[];
         }[];
     };
+    // Formatted bytes of each function after phase 6, when the lens-passing proofs were removed. A
+    // growth past these fails the test, so the shrink from Stage 0 is kept as the function sizes move.
+    const ceilings: Record<string, Record<string, number>> = {
+        bump: { bump: 1235 },
+        'deep-update': { replace: 2449, find: 2435 },
+    };
     for (const name of ['bump', 'deep-update']) {
         const source = exampleSource(name);
         const current = decomposedMetrics(formatted(lowerTs(checkSource(source)).code), source);
         const original = before.metrics.find((m) => m.name === name)!.modes.find((_, k) => k === 1)!
             .targets.ts;
         for (const fn of name === 'bump' ? ['bump'] : ['replace', 'find']) {
-            expect(current.functions.find((f) => f.name === fn)!.bytes).toBeLessThan(
-                original.functions.find((f) => f.name === fn)!.bytes,
-            );
+            const bytes = current.functions.find((f) => f.name === fn)!.bytes;
+            expect(bytes).toBeLessThan(original.functions.find((f) => f.name === fn)!.bytes);
+            expect(bytes).toBeLessThanOrEqual(ceilings[name]![fn]!);
         }
     }
 });
