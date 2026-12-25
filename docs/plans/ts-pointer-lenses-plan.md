@@ -1,6 +1,6 @@
 # Lenses as pointers on TypeScript
 
-Status: not started. Written 2026-12-25 against `e9340574`.
+Status: in progress. Written 2026-12-25 against `e9340574`.
 
 ## Goal
 
@@ -78,7 +78,8 @@ copied the cell's fields, or tasks.
 6. **A read-only lens is the same pointer.** `~A` and `mut ~A` look alike at run time, and the checker is what
    stops a write through `~A`. So a function that takes `~A` can stand where one taking `mut ~A` is wanted, with
    no conversion. Passing `~A` as a plain value would need one, and gains almost nothing (see the second table).
-7. **Hosts lend only what they own.** This changes behavior for ABI 3 hosts, and there is no compatibility mode:
+7. **Hosts follow Laminar's rules.** A host that lends a `mut` lens must expect the value to be mutated, and may
+   lend only what it owns. This changes behavior for ABI 3 hosts, and there is no compatibility mode:
    - After `values.finish(place)`, the object that was lent has been changed. Today it is usually left as it was.
    - A host that keeps old models, for undo or to compare with the new one, has to copy them first.
    - A host cannot lend a *shared* value, because parts of it may be held elsewhere, for example in a view. An
