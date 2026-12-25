@@ -1,4 +1,4 @@
-// docs/plans/platform-config-conventions-plan.md, phases 1 and 3: every symbol comes from the Laminar
+// docs/done/platform-config-conventions-plan.md, phases 1 and 3: every symbol comes from the Laminar
 // name, and an adapter that still states a table is refused.
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

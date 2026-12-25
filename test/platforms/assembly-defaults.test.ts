@@ -1,4 +1,4 @@
-// The assembly defaults of `platform.json` (docs/plans/platform-config-conventions-plan.md,
+// The assembly defaults of `platform.json` (docs/done/platform-config-conventions-plan.md,
 // decision 4): each field an adapter omits takes its default, per field, in the coordinator.
 import { afterAll, describe, expect, it } from 'bun:test';
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
