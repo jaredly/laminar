@@ -1,0 +1,2 @@
+// Keys use browser `KeyboardEvent.key` names: "ArrowUp", "Enter", "Escape", or the typed character.
+type Event := [Key(String), Tick, Resize(U32, U32)]

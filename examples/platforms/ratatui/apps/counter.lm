@@ -1,0 +1,26 @@
+// The smallest app: up and down change a number, q quits.
+app { pf: platform "../platform" }
+import pf.Event
+import pf.Widget
+
+type State = {count: Int, over: Bool}
+
+tickMs :: U32
+const tickMs = 0
+
+fn init(): State { {count: 0, over: false} }
+
+fn update(state: State, event: Event): State {
+    match event {
+        Key("ArrowUp") -> {...state, count = state.count + 1}
+        Key("ArrowDown") -> {...state, count = state.count - 1}
+        Key("q") -> {...state, over = true}
+        _ -> state
+    }
+}
+
+fn view(state: State): Widget {
+    Widget.block("counter", Widget.text("count: ${state.count}"))
+}
+
+fn done(state: State): Bool { state.over }

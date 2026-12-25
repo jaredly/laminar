@@ -16,13 +16,15 @@ would help C, Go and Wasm too.
 
 The real reasons to build it are:
 
-1. **Rust hosts and crates.** A platform author could write the host in Rust.
+1. **Rust hosts and crates.** A platform author could write the host in Rust. A
+   [C shim](#result-the-c-shim) already covers this.
 2. **A second ownership check.** `rustc` would reject many wrong moves and aliases that C compiles silently.
 3. **Tasks on a native target without a garbage collector.** C has no task runtime.
 
-**Recommendation:** if reason 1 matters to you, land last-use moves and the
-[lowerer split](../plans/architecture-review-steps-7-8.md), then run the [spike](#proposed-spike). If it
-does not, skip this backend: a fifth full code generator is a permanent cost on every language change.
+**Recommendation:** skip this backend for now. A C shim already makes Rust crates usable, and a fifth full
+code generator is a permanent cost on every language change. If reasons 2 and 3 come to matter, land last-use
+moves and the [lowerer split](../plans/architecture-review-steps-7-8.md), then run the rest of the
+[spike](#proposed-spike).
 
 ## What was tested
 
@@ -174,17 +176,40 @@ explicit drops but must be exact about moves.
 
 ## Cheaper alternatives
 
-- **A Rust host on the C backend.** The `c-native` profile accepts C sources and `pkgConfig` modules, so a
-  Rust library with a C ABI could sit behind a thin C shim. This may deliver much of reason 1 for far less
-  work. I have not tried it; try it first.
+- **A Rust host on the C backend.** This works; see [the result](#result-the-c-shim).
 - **Better C.** Last-use moves target the cost measured here, and sanitizers already cover part of reason 2.
+
+## Result: the C shim
+
+I wrapped a subset of ratatui as [`examples/platforms/ratatui`](../../examples/platforms/ratatui/Readme.md):
+eight widgets, styles, keys, ticks and resizing. It runs in a real terminal and in a scripted mode for tests.
+**The shim is good enough for using Rust crates, so reason 1 no longer justifies a backend.**
+
+It took about 200 lines of C, a 50-line header and 620 lines of Rust. The compiler needed no changes. A
+Rust backend would remove the C and the header, but most of the Rust would remain.
+
+What got in the way, most serious first:
+
+- **Hosted calls leak their arguments on C.** The generated wrapper never drops them, and nothing else does.
+  This is an existing bug that affects any `c-native` platform passing heap values, and a widget tree
+  per frame makes it obvious: about 35 KB per event in the dashboard. Dropping the arguments after the call
+  in `src/backends/c/boundary-marshal.ts` kept memory flat over 20,000 events, and valgrind found no invalid
+  accesses. That fix is not in this change.
+- **The natural event loop recurses.** `play(update(state, event))` leaves a drop after the call, so C uses
+  more stack per event. Lending the state avoids that, but the tail-call pass also misses a call inside
+  `if … else if …`, so the loop had to be one flat `if`. Last-use moves would fix the first half.
+- **Nested types have no readable C names.** The shim reaches them with `__typeof__`, hex field names and
+  `as.cN` numbers that follow alphabetical case order. A wrong number can compile. Named accessors in
+  `bindings.h` would help every C host.
+- **The library is a separate build step.** Users run a script and set `PKG_CONFIG_PATH`. The build cache
+  sees only a library's version, so the script puts a content hash in it. A Cargo assembly step would fix both.
 
 ## Proposed spike
 
 Aim to answer risk 1 and nothing else. No CLI target, platforms, tasks or readable names.
 
-1. **Try the C-shim alternative (simple).** Call one Rust crate from a `c-native` platform. Stop here if that
-   is good enough.
+1. **Try the C-shim alternative (simple).** Done, and [good enough](#result-the-c-shim) for reason 1. Go on only
+   if reasons 2 and 3 matter enough by themselves.
 2. **Emit the core (complex).** Scalars, records, unions, direct calls, and same-type, scattered and
    type-changing lenses. Use `Rc`, and clone wherever C shares.
 3. **Add computed lenses, lens joins, callables and errors (complex).**
@@ -197,7 +222,7 @@ awkward C, and the C backend already exists.
 
 ## Open questions for you
 
-- Is there a Rust host or crate you want to use? If not, reasons 2 and 3 seem too weak alone.
+- Is there a Rust crate that a C shim would not suit, such as one built around callbacks, generics or async?
 - Must output be readable enough to maintain by hand, or only to debug?
 - Should `rust-native` own `main`, like Go, or produce a crate that a Rust program depends on? The second
   suits reason 1 better, but it needs a public export ABI, which Go does not have either.

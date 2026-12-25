@@ -1,0 +1,21 @@
+import Event
+import Widget
+
+// Used by the platform's own loop; not exposed to applications.
+type Terminal := {}
+impl Terminal {
+    effect Screen
+    // Input ended, or a signal asked the program to stop.
+    type Error = [Closed]
+    type Next := [Got(Event), Ended]
+
+    // Draw one whole frame.
+    hosted draw :: (Widget) ={!Screen}> ()
+    // The next event, or `Tick` once every given milliseconds. 0 waits for input without ticks.
+    hosted next :: (U32) ={Error, !Screen}> Event
+
+    // Catching here, not in the loop, keeps the loop's recursive call in tail position.
+    fn wait(tickMs: U32): Next {
+        try { Next.Got(next(tickMs)) } catch { Closed -> Next.Ended }
+    }
+}

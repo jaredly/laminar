@@ -1,0 +1,11 @@
+type Style := {fg: Style.Color, bg: Style.Color, bold: Bool, reversed: Bool}
+
+impl Style {
+    // `Default` is the terminal's own color.
+    type Color := [Default, Black, Red, Green, Yellow, Blue, Magenta, Cyan, Gray, White, Rgb(U8, U8, U8)]
+
+    fn plain(): Style { Style.{fg: Color.Default, bg: Color.Default, bold: false, reversed: false} }
+    fn withColor(fg: Color): Style { Style.{...plain(), fg = fg} }
+    fn withBold(style: Style): Style { Style.{...style, bold = true} }
+    fn withReversed(style: Style): Style { Style.{...style, reversed = true} }
+}

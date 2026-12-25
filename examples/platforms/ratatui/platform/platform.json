@@ -1,0 +1,30 @@
+{
+    "schemaVersion": 1,
+    "id": "local:ratatui",
+    "root": ".",
+    "modules": ["Event", "Style", "Widget", "Terminal"],
+    "entries": ["platformRun"],
+    "link": {
+        "imports": ["Terminal"],
+        "source": "entry.lm"
+    },
+    "adapters": [
+        {
+            "id": "local:ratatui/c-native",
+            "profile": "c-native",
+            "abiVersion": 1,
+            "operations": {
+                "Terminal.draw": "host_draw",
+                "Terminal.next": "host_next"
+            },
+            "exports": {
+                "platformRun": "app_run"
+            },
+            "product": "executable",
+            "assembly": {
+                "sources": ["host/c/main.c"],
+                "pkgConfig": ["laminar_ratatui"]
+            }
+        }
+    ]
+}

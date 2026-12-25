@@ -1,0 +1,31 @@
+import Style
+
+// A subset of ratatui's widgets. The tree is plain data: the host draws it and keeps nothing.
+type Widget := [
+    // Wrapped text; newlines start new lines.
+    Text(Style, String),
+    // Items, the selected index (out of range selects nothing), and the selected item's style.
+    Items(List(String), Int, Style),
+    // A ratio, clamped to 0 through 1, and its label.
+    Gauge(Style, Float, String),
+    Sparkline(Style, List(U32)),
+    // Header, rows, and column sizes.
+    Table(List(String), List(List(String)), List(Widget.Size)),
+    // A border with a title around one child.
+    Block(Style, String, Widget),
+    Row(List(Widget.Cell)),
+    Column(List(Widget.Cell)),
+]
+
+impl Widget {
+    // How much of a row's width or a column's height a child takes.
+    type Size := [Length(U32), Percent(U32), Min(U32), Fill(U32)]
+    type Cell := {size: Widget.Size, child: Widget}
+
+    fn text(content: String): Widget { Widget.Text(Style.plain(), content) }
+    fn block(title: String, child: Widget): Widget { Widget.Block(Style.plain(), title, child) }
+
+    fn length(cells: U32, child: Widget): Cell { Cell.{size: Size.Length(cells), child: child} }
+    fn percent(share: U32, child: Widget): Cell { Cell.{size: Size.Percent(share), child: child} }
+    fn fill(weight: U32, child: Widget): Cell { Cell.{size: Size.Fill(weight), child: child} }
+}

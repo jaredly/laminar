@@ -1465,6 +1465,12 @@ exiting 70, and a window-mode smoke when a display exists. The build/run cases s
 run. `apps/pong.lm` is the example game (arrow keys or a/d/w/s for the left paddle, the mouse for
 the right, first to 5).
 
+## A Rust library behind a C host
+
+[`examples/platforms/ratatui`](../examples/platforms/ratatui/Readme.md) (`local:ratatui`) is a `c-native`
+platform whose C host is a thin shim over a Rust static library. Its build script writes a pkg-config file for
+the library, with a content hash in the version so that rebuilding it invalidates cached builds.
+
 ## Browser playground support
 
 A platform package can also run inside the web playground. Its glue lives in the package at

@@ -1,0 +1,125 @@
+// Every widget in the platform's subset: a task list with progress, a history and a table.
+app { pf: platform "../platform" }
+import pf.Event
+import pf.Style
+import pf.Widget
+
+type Task = {name: String, percent: U32}
+type State = {tasks: List(Task), selected: Int, history: List(U32), ticks: U32, over: Bool}
+
+tickMs :: U32
+const tickMs = 250
+
+fn init(): State {
+    {
+        tasks: [
+            {name: "parse", percent: 100},
+            {name: "check", percent: 60},
+            {name: "lower", percent: 25},
+            {name: "emit", percent: 0},
+        ],
+        selected: 1,
+        history: [],
+        ticks: 0,
+        over: false,
+    }
+}
+
+fn size(items: List(a)): Int {
+    match items {
+        [] -> 0
+        [_, ...rest] -> 1 + size(rest)
+    }
+}
+
+fn take(items: List(a), count: Int): List(a) {
+    match items {
+        [] -> []
+        [item, ...rest] -> if count <= 0 then [] else [item, ...take(rest, count - 1)]
+    }
+}
+
+// Advance the task at `index` by a tick's work.
+fn work(tasks: List(Task), index: Int): List(Task) {
+    match tasks {
+        [] -> []
+        [task, ...rest] -> if index == 0 {
+            let next = if task.percent >= 95 then 100 else task.percent + 5
+            [{...task, percent = next}, ...rest]
+        } else { [task, ...work(rest, index - 1)] }
+    }
+}
+
+fn total(tasks: List(Task)): U32 {
+    match tasks {
+        [] -> 0
+        [task, ...rest] -> task.percent + total(rest)
+    }
+}
+
+fn update(state: State, event: Event): State {
+    match event {
+        Key("q") -> {...state, over = true}
+        Key("Escape") -> {...state, over = true}
+        Key("ArrowUp") -> {...state, selected = if state.selected > 0 then state.selected - 1 else 0}
+        Key("ArrowDown") -> {
+            let last = size(state.tasks) - 1
+            {...state, selected = if state.selected < last then state.selected + 1 else last}
+        }
+        Tick -> {
+            let tasks = work(state.tasks, state.selected)
+            {...state, tasks = tasks, history = take([total(tasks), ...state.history], 200), ticks = state.ticks + 1}
+        }
+        _ -> state
+    }
+}
+
+fn names(tasks: List(Task)): List(String) {
+    match tasks {
+        [] -> []
+        [task, ...rest] -> [task.name, ...names(rest)]
+    }
+}
+
+fn rows(tasks: List(Task)): List(List(String)) {
+    match tasks {
+        [] -> []
+        [task, ...rest] -> {
+            let status = if task.percent == 100 then "done" else if task.percent == 0 then "waiting" else "running"
+            [[task.name, "${task.percent}%", status], ...rows(rest)]
+        }
+    }
+}
+
+fn gauges(tasks: List(Task)): List(Widget.Cell) {
+    match tasks {
+        [] -> []
+        [task, ...rest] -> {
+            let color = if task.percent == 100 then Style.Color.Green else Style.Color.Yellow
+            // Division can throw, which the contract does not allow in `view`.
+            let ratio = Float.fromInt(Int.fromInteger(task.percent)) * 0.01
+            let gauge = Widget.Gauge(Style.withColor(color), ratio, "${task.name} ${task.percent}%")
+            [Widget.length(1, gauge), ...gauges(rest)]
+        }
+    }
+}
+
+fn view(state: State): Widget {
+    let accent = Style.withBold(Style.withColor(Style.Color.Rgb(120, 180, 255)))
+    let list = Widget.Items(names(state.tasks), state.selected, Style.withReversed(Style.plain()))
+    let columns = [Widget.Size.Fill(2), Widget.Size.Length(6), Widget.Size.Fill(1)]
+    Widget.Column([
+        Widget.length(1, Widget.Text(accent, "laminar + ratatui  tick ${state.ticks}")),
+        Widget.fill(1, Widget.Row([
+            Widget.percent(30, Widget.block("tasks", list)),
+            Widget.fill(1, Widget.Column([
+                Widget.length(6, Widget.block("progress", Widget.Column(gauges(state.tasks)))),
+                Widget.fill(1, Widget.block("table", Widget.Table(["task", "done", "status"], rows(state.tasks), columns))),
+            ])),
+        ])),
+        Widget.length(4, Widget.block("history", Widget.Sparkline(Style.withColor(Style.Color.Cyan), state.history))),
+        Widget.length(1, Widget.text("up/down select   q quit")),
+    ])
+}
+
+fn done(state: State): Bool { state.over }

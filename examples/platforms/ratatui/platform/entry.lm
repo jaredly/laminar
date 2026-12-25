@@ -1,0 +1,29 @@
+// Linked into the application root, so the loop reads the application's own definitions.
+
+// Draw one frame, then wait for an event and apply it. False when the program should stop.
+fn frame(mut ~state): Bool {
+    Terminal.draw(view(dup(~state)))
+    if done(dup(~state)) then false else {
+        match Terminal.wait(tickMs) {
+            Ended -> false
+            Got(event) -> {
+                state := dup(update(dup(~state), event))
+                true
+            }
+        }
+    }
+}
+
+// Lending the state leaves nothing to drop after the recursive call, and one flat `if` keeps that
+// call last, so the C backend compiles this as a loop. A test checks that it still does: otherwise
+// every event would use more stack.
+fn play(mut ~state): Int {
+    if frame(~state) then play(~state) else 0
+}
+
+fn platformRun(): Int {
+    let mut state = dup(init())
+    play(~state)
+}
+
+()

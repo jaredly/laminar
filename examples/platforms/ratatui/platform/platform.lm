@@ -1,0 +1,12 @@
+// The local:ratatui contract: a state machine whose view is a tree of ratatui widgets.
+platform "local:ratatui"
+requires {
+    type State
+    // Milliseconds between `Tick` events. 0 means no ticks.
+    tickMs :: U32
+    init :: () ={![]}> State
+    update :: (State, Event) ={![]}> State
+    view :: (State) ={![]}> Widget
+    done :: (State) ={![]}> Bool
+}
+exposes [Event, Style, Widget]
