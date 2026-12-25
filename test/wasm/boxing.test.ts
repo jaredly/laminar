@@ -91,7 +91,7 @@ const expectPointerConversion = (raw: ReturnType<typeof scalarValue>, operation:
 describe('scalar values stay distinct from arena addresses', () => {
     it('keeps zero, eight and heap-looking offsets as numbers through places, joins and swaps', () => {
         const source = `fn permute(n, a, b, c) {
-  if n == 0 then (a, b, c) else permute(n - 1, c, a, b)
+  if n == 0 { (a, b, c) } else { permute(n - 1, c, a, b) }
 }
 fn choose(flag, a, b) {
   match flag {
@@ -109,7 +109,7 @@ fn choose(flag, a, b) {
     let mut v = [:0, 8, 16, 24:]
     Vector.swapElements(0, 3, ~v)
     let first = dup(~v[0])
-    if first == 0 then 32 else first + dup(~v[1])
+    if first == 0 { 32 } else { first + dup(~v[1]) }
   } catch { mut IndexOutOfBounds(_) -> 40 }
   (cells, squeezed)
 }`;
@@ -144,7 +144,7 @@ fn choose(flag, a, b) {
 }
 fn pickTry(flag) {
   try {
-    if flag then 16 else {
+    if flag { 16 } else {
       let mut v = [:1:]
       v[2] := 24
       24
@@ -477,7 +477,7 @@ fn fromCode(n) { try { Char.fromCode(n) } catch { mut InvalidCharCode(_) -> '?' 
 
     it('keeps checked failures branching to the wrapper handler inside functions and loops', () => {
         const source = `fn divide(n, a, b) {
-  if n == 0 then a / b else divide(n - 1, a, b)
+  if n == 0 { a / b } else { divide(n - 1, a, b) }
 }
 fn shift(x, n) { bitShiftLeft(x, n) }
 {
@@ -563,7 +563,7 @@ describe('phase 3 scalar places, joins and loops', () => {
 }
 fn pickTry(flag) {
   try {
-    if flag then 10 else {
+    if flag { 10 } else {
       let mut v = [:1:]
       v[3] := 2
       2
@@ -585,7 +585,7 @@ fn pickPair(flag) {
             name: 'pure accumulator',
             dataSize: null,
             source: (n: number) =>
-                `fn sum(n, acc) { if n == 0 then acc else sum(n - 1, acc + n) }\n{ sum(${n}, 0) }`,
+                `fn sum(n, acc) { if n == 0 { acc } else { sum(n - 1, acc + n) } }\n{ sum(${n}, 0) }`,
         };
         const counts = [0, 1, 8, 64].map(
             (n) => measureSmall(fixture, n).counters.allocations.entries,
@@ -598,7 +598,7 @@ fn pickPair(flag) {
                         name: 'scalar recurrence',
                         dataSize: null,
                         source: (m: number) =>
-                            `fn rec(n, x, y) { if n == 0 then x else rec(n - 1, y, (x * 3 + y) % 1000000007) }\n{ rec(${m}, 1, 2) }`,
+                            `fn rec(n, x, y) { if n == 0 { x } else { rec(n - 1, y, (x * 3 + y) % 1000000007) } }\n{ rec(${m}, 1, 2) }`,
                     },
                     n,
                 ).counters.allocations.entries,
@@ -607,7 +607,7 @@ fn pickPair(flag) {
     });
 
     it('emits no allocator calls or allocating wrappers in the pure accumulator loop body', () => {
-        const source = `fn sum(n, acc) { if n == 0 then acc else sum(n - 1, acc + n) }
+        const source = `fn sum(n, acc) { if n == 0 { acc } else { sum(n - 1, acc + n) } }
 { sum(8, 0) }`;
         const compiled = compileWasmSource(source, {
             optimization: { optimize: true },

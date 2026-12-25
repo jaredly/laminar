@@ -519,6 +519,7 @@ export function inferRepresentations(
                     break;
                 }
                 case 'copy-read':
+                case 'borrow-read':
                 case 'scalar-read':
                 case 'constant':
                 case 'string':

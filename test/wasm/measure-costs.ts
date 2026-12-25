@@ -720,14 +720,14 @@ export const SMALL_FIXTURES: readonly SmallFixture[] = [
         dataSize: null,
         source: (
             n,
-        ) => `fn rec(n, x, y) { if n == 0 then x else rec(n - 1, y, (x * 3 + y) % 1000000007) }
+        ) => `fn rec(n, x, y) { if n == 0 { x } else { rec(n - 1, y, (x * 3 + y) % 1000000007) } }
 { rec(${n}, 1, 2) }`,
     },
     {
         name: 'fixed vector reads and swaps',
         dataSize: 8,
         source: (n) => `fn spin(i, n, acc, mut ~v) {
-  if i == n then acc else {
+  if i == n { acc } else {
     let a = dup(~v[i % 8])
     let b = dup(~v[(i + 3) % 8])
     Vector.swapElements(i % 8, (i + 5) % 8, ~v)
@@ -744,7 +744,7 @@ export const SMALL_FIXTURES: readonly SmallFixture[] = [
         name: 'pairs copied into scratch',
         dataSize: 8,
         source: (n) => `fn copy(i, n, mut ~src, mut ~scratch) {
-  if i == n then () else {
+  if i == n { () } else {
     let j = i % 8
     scratch[j] := dup(~src[(j + 1) % 8])
     copy(i + 1, n, ~src, ~scratch)
@@ -762,7 +762,7 @@ export const SMALL_FIXTURES: readonly SmallFixture[] = [
         dataSize: null,
         source: (n) => `fn build(n, acc) {
   let cell = (dup(n), dup(acc))
-  if n == 0 then cell else build(n - 1, (acc + n) % 1000000007)
+  if n == 0 { cell } else { build(n - 1, (acc + n) % 1000000007) }
 }
 fn readAt(i, mut ~v) { dup(~v[i]) }
 {

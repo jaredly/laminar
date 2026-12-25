@@ -25,6 +25,7 @@ import {
     type CharValue,
     type WordValue,
 } from './typed-ir/typed-ir.ts';
+import { borrowedArguments, borrowedParameters } from './typed-ir/place-semantics.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { ConstantDiagnostic, constantName, decodeConstant } from './constants.ts';
 import { nativeSemantics } from './native-semantics.ts';
@@ -209,6 +210,8 @@ export function foreignError(name: string, fields: Readonly<Record<string, Data>
 type Frame = {
     places: Map<string, Lens>;
     values: Map<string, Argument>;
+    /** Values that a `borrow-read` gave: the place they were read from still holds them. */
+    borrowed: Set<string>;
     loans: Map<string, Lens>;
     /** Owned lenses this call was handed, by place, until it ends or moves them. */
     held: Map<string, Lens>;
@@ -218,6 +221,7 @@ type Frame = {
 const frame = (): Frame => ({
     places: new Map(),
     values: new Map(),
+    borrowed: new Set(),
     loans: new Map(),
     held: new Map(),
     needs: new Map(),
@@ -846,35 +850,36 @@ function* runTypedProgram(
             }
         }
     };
-    const bind = (f: Frame, p: IRPattern, v: Data): void => {
+    /** `borrowed`: something else holds `v`, so nothing here disposes the parts left unnamed. */
+    const bind = (f: Frame, p: IRPattern, v: Data, borrowed = false): void => {
         switch (p.kind) {
             case 'bind':
                 f.places.set(p.slot.place, cell(v));
                 return;
             // A value is a label and what it holds, whatever type it has.
             case 'others':
-                bind(f, p.inner, v);
+                bind(f, p.inner, v, borrowed);
                 return;
             case 'drop':
             case 'literal':
-                dispose(v);
+                if (!borrowed) dispose(v);
                 return;
             case 'tuple':
             case 'constructor':
             case 'variant': {
                 if (!p.items.length) {
-                    dispose(v);
+                    if (!borrowed) dispose(v);
                     return;
                 }
                 const parts = patternParts(p, v);
-                p.items.forEach((q, i) => bind(f, q, parts[i]));
+                p.items.forEach((q, i) => bind(f, q, parts[i], borrowed));
                 return;
             }
             case 'record': {
                 const parts = patternParts(p, v),
                     items = subpatterns(p);
-                items.forEach((q, i) => bind(f, q, parts[i]!));
-                parts.slice(items.length).forEach(dispose);
+                items.forEach((q, i) => bind(f, q, parts[i]!, borrowed));
+                if (!borrowed) parts.slice(items.length).forEach(dispose);
                 return;
             }
         }
@@ -1395,6 +1400,11 @@ function* runTypedProgram(
                 );
         }
     };
+    /** The arguments that a call at a function type borrows, in this program. */
+    const lentAt = (type: SemanticType & { tag: 'fn' }, handed?: number[]): number[] =>
+        program.borrowsShared ? borrowedArguments(type, handed) : [];
+    const borrowedBy = (f: IRFunction): number[] =>
+        program.borrowsShared ? borrowedParameters(f) : [];
     const call = function* (
         callee: FunctionValue,
         args: Argument[],
@@ -1414,6 +1424,7 @@ function* runTypedProgram(
             callee.captures.clear();
             callee.lenses.clear();
         }
+        const borrowed = borrowedBy(callee.fn);
         callee.fn.parameters.forEach((p, i) => {
             const type = callee.fn.type.args[i]!;
             if (p.lensPlace && type.tag === 'flow' && type.lensMode === 'own')
@@ -1425,7 +1436,7 @@ function* runTypedProgram(
                         ? reading(lens(args[i]))
                         : lens(args[i]),
                 );
-            else bind(f, p.pattern, owned(data(args[i])));
+            else bind(f, p.pattern, owned(data(args[i])), borrowed.includes(i));
         });
         const frameDefinition = live ? callee.unit.definition : undefined;
         if (live && frameDefinition)
@@ -1481,7 +1492,16 @@ function* runTypedProgram(
             detached: boolean | undefined,
             unwindSteps: UnwindStep[] | undefined,
             origin: string,
+            /** The arguments that it lends. A native owns what it takes. */
+            lent: number[],
         ): Run<Argument | Raised> {
+            // The two sides may disagree, as `adapt-borrows` wrappers settle in compiled code.
+            const kept =
+                fn && typeof fn === 'object' && !Array.isArray(fn) && fn.kind === 'function'
+                    ? borrowedBy(fn.fn)
+                    : [];
+            for (const n of lent) if (!kept.includes(n)) args[n] = copy(owned(data(args[n]!)));
+            const given = kept.filter((n) => !lent.includes(n)).map((n) => data(args[n]!));
             // Reify an empty unit focus as a unit value at the call boundary.
             // The callee's input contract describes initialized values, not caller availability.
             args.forEach((arg, n) => {
@@ -1521,6 +1541,7 @@ function* runTypedProgram(
                         const called = invoke(fn, args, supplied);
                         const returned: Argument | Raised =
                             'run' in called ? yield* enter(called.run) : called.value;
+                        given.forEach((v) => dispose(owned(v)));
                         // Generic code only shows what it returns here.
                         if (returned !== null) error('A spawned task must return ()', origin);
                     })(),
@@ -1537,6 +1558,7 @@ function* runTypedProgram(
             }
             const returned: Argument | Raised =
                 'run' in called ? yield* enter(called.run) : called.value;
+            given.forEach((v) => dispose(owned(v)));
             // An owned argument is the callee's to end.
             const borrowed = args.filter((arg, n): arg is Lens => {
                 const t = signature.args[n]!;
@@ -1708,6 +1730,10 @@ function* runTypedProgram(
                 case 'scalar-read':
                     result = copy(owned(reference(f, i.slot).peek()));
                     break;
+                case 'borrow-read':
+                    result = owned(reference(f, i.slot).peek());
+                    f.borrowed.add(i.out.id);
+                    break;
                 case 'acquire': {
                     const place = reference(f, i.slot);
                     result = u.shared?.includes(i.slot.place) ? reading(place) : place;
@@ -1799,6 +1825,7 @@ function* runTypedProgram(
                         i.detached,
                         i.unwind,
                         i.origin,
+                        i.detached ? [] : lentAt(sourceCallType.value, i.handed),
                     );
                     if (isRaised(returned)) {
                         // Nothing at this boundary names the case, so no `catch` sees it.
@@ -1832,6 +1859,7 @@ function* runTypedProgram(
                         i.detached,
                         i.unwind,
                         i.origin,
+                        [],
                     );
                     if (isRaised(returned)) {
                         if (i.uncaught)
@@ -1945,7 +1973,7 @@ function* runTypedProgram(
                             i.origin,
                         );
                     const before = new Set(f.places.keys());
-                    if (i.op === 'case') bind(f, arm.pattern, value);
+                    if (i.op === 'case') bind(f, arm.pattern, value, f.borrowed.delete(i.value));
                     else {
                         const { place, loan, pattern, written } = i.cases[at]!;
                         const held = readingLike(cell(viewOf(pattern, value)), owner!);

@@ -1395,9 +1395,12 @@ export function addBoundaryExport(
             },
             cc`*${arena} = (lm_arena){0};`,
         ];
-        const releaseBorrows = borrowedCells.map(
+        const releaseBorrows: Statement[] = borrowedCells.map(
             (cell) => cc`${use('release_context')}(${cell}.read);`,
         );
+        // The entry only borrows its shared arguments, which were made for this call.
+        for (const n of abi.borrowed ?? [])
+            drop(low, { expression: callArgs[n]!, layout: abi.arguments[n]! }, releaseBorrows);
         if (abi.error) {
             const err = wireVar(marshal, 'error');
             body.push(cc`${returns(abi)} ${raised} = ${call};`, ...releaseBorrows);

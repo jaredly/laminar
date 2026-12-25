@@ -65,6 +65,8 @@ export class FunctionState {
     readonly outputTypes = new Map<string, SemanticFlow>();
     /** Values whose type is shared: other holders may reference their allocations. */
     readonly sharedValues = new Set<string>();
+    /** Values that a place still holds, given by a `borrow-read`. */
+    readonly borrowed = new Set<string>();
     /** Lens-valued instructions whose result is the function's returned lens. */
     readonly returned = new Set<string>();
 

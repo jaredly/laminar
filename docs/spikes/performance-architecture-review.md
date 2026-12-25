@@ -1,6 +1,7 @@
 # Performance architecture review
 
-Status: items 1–6 are implemented ([results](#items-16-as-implemented)). The rest are recommendations.
+Status: items 1–6 are implemented ([results](#items-16-as-implemented)). Item 7 is done, in the
+[borrowed shared parameters plan](../done/borrowed-shared-parameters-plan.md). The rest are recommendations.
 Date: 2026-12-22. Base: `main` at `d051d0b1`. Apple M5 Pro, Bun 1.4.2, macOS arm64.
 
 This covers the compiler, the CLI, the edit loop, generated code on every target, the reference
@@ -30,7 +31,7 @@ There are two main problems.
 | C list build and sum, hand-edited to move at last use | 1,893 ms | 1,003 ms | 1.9× |
 
 **Do first:** items 1–6 below. They are small, and each is already prototyped. **Then** build
-last-use moves (item 7), which has the largest effect on generated code. **Longer term**, intern types
+last-use moves (item 7, now done), which has the largest effect on generated code. **Longer term**, intern types
 (item 11), which addresses the cause of most cloning, hashing and comparison cost.
 
 ## Recommendations in order
@@ -43,7 +44,7 @@ last-use moves (item 7), which has the largest effect on generated code. **Longe
 | 4 | Stop fully verifying the program on every platform check | every check | simple | prototype |
 | 5 | Build the default platform selection only when it is used; build builtin tables once | CLI, every check | simple | prototype |
 | 6 | Flatten reborrow chains in the reference evaluator | reference runs, tests, playground | simple | prototype |
-| 7 | Turn the last copy of an owned value into a move | all generated code | complex | hand-edited C |
+| 7 | **Done** ([plan](../done/borrowed-shared-parameters-plan.md)): turn the last copy of an owned value into a move | all generated code | complex | hand-edited C |
 | 8 | Verify each IR once in tests | test suite, CI | simple | counted |
 | 9 | Unbox scalars and direct field access in Wasm; finish TS phases 5–6 | Wasm, TS runtime | complex | benchmark |
 | 10 | Share one builtin environment between definition groups | cold checks | complex | profile |
@@ -198,7 +199,7 @@ batches; TS and Wasm ran 4.
 C is close to handwritten on these array-heavy kernels. They contain almost no lists or strings,
 which is why they miss the next problem.
 
-### 7. Move at last use (complex, highest value)
+### 7. Move at last use (complex, highest value) — done
 
 This program builds a list with an accumulator:
 
@@ -216,6 +217,8 @@ drop_List_Int(acc);                      // after the call, so it is not a tail 
 
 Consequences:
 
+The figures in this item are from before the change, at `d051d0b1`.
+
 - **C:** the call stays recursive. A 200,000-element list overflows the stack and crashes with
   SIGSEGV. Moving `acc` instead runs in constant stack and is 1.9× faster.
 - **C:** the extra reference keeps the count above one, so `unique_context` fails and in-place reuse
@@ -230,16 +233,15 @@ Consequences:
   At the default memory limit, a **1,000-element list traps**. At 4,000, with the limit raised, it
   overflows the call stack.
 
-Add a target-neutral pass in `src/optimized-ir/`: when a `copy-read` of a whole, owned, uncaptured
-place is its last use on every path, make it a `move` and remove the later drop. The backward
-liveness in `permissions.ts` is a starting point. The C and Go tail-call lowering then applies without
-change. The hard parts are throws between the use and the drop, captures, loans still open on the
-place, and values that must be disposed exactly once.
+Done, in the [borrowed shared parameters plan](../done/borrowed-shared-parameters-plan.md). Values are moved at
+their last use, shared parameters are borrowed instead of counted at each call, and a parameter that a function keeps is
+handed over, so `build` is a loop in C. With `--optimize`, the list program now sums 200,000 elements in an 8 MB stack
+(5.4 ms of CPU and 10.5 MB at peak), and direct Wasm memory grows with the length. The plan's phase 4 table has the
+Wasm sizes: 0.37 MiB at 2,000 elements, against 61.6 MiB in the phase 3 tree.
 
-Start with straight-line code and `if`/`match` arms with no throwing instruction in between. Accept it
-when the list program runs at 200,000 elements in C, Wasm memory grows linearly, and disposal
-counts match the reference. The [resource regression plan](../done/optimization-resource-regressions-plan.md)
-describes suitable checks.
+The acceptance criteria were the list program at 200,000 elements in C, linear Wasm memory and disposal counts that
+match the reference. The [resource regression plan](../done/optimization-resource-regressions-plan.md) describes
+suitable checks.
 
 This also applies to [owned box reuse](../plans/owned-box-reuse.md), which depends on seeing unique
 values.

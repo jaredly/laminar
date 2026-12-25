@@ -274,6 +274,7 @@ export function ltyped(program: TypedProgram): Node {
                     );
                     break;
                 case 'copy-read':
+                case 'borrow-read':
                 case 'scalar-read':
                 case 'move':
                 case 'acquire':
@@ -326,6 +327,7 @@ export function ltyped(program: TypedProgram): Node {
                         call(value(i.callee), i.args.map(value)),
                         ...(i.share ? ['shared'] : []),
                         ...(i.detached ? ['detached'] : []),
+                        ...(i.handed ? ['handed', tuple(i.handed.map(String))] : []),
                         ...(i.unwind ? [unwind(i.unwind)] : []),
                     );
                     break;
@@ -502,6 +504,7 @@ export function ltyped(program: TypedProgram): Node {
                                 ),
                             ),
                         ),
+                        ...(f.handed ? ['handed', tuple(f.handed.map(String))] : []),
                         block(f.body),
                     ),
                 ),

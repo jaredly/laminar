@@ -59,6 +59,7 @@ export function operands(i: Instruction): readonly ValueId[] {
         case 'need':
         case 'global':
         case 'copy-read':
+        case 'borrow-read':
         case 'scalar-read':
         case 'move':
         case 'acquire':

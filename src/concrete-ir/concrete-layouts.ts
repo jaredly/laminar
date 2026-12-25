@@ -75,6 +75,24 @@ export function sumLensFields(
     ];
 }
 
+/** What a call ABI is, as text: two calls agree exactly when theirs is the same. */
+export const abiKey = (
+    target: string,
+    args: readonly string[],
+    result: string,
+    error?: string,
+    borrowed: readonly number[] = [],
+): string =>
+    JSON.stringify([
+        'call-abi',
+        target,
+        'opaque-pointer',
+        args,
+        result,
+        ...(error ? ['throws', error] : []),
+        ...(borrowed.length ? ['borrows', borrowed] : []),
+    ]);
+
 /** C storage descriptions. Pointer/code edges are distinct from by-value dependencies. */
 export class ConcreteLayoutTable {
     readonly layouts = new Map<string, ConcreteLayout>();
@@ -147,16 +165,12 @@ export class ConcreteLayoutTable {
         }
         return id;
     }
-    /** `error` is the layout of what a call may throw instead of returning. */
-    abi(args: string[], result: string, error?: string): string {
-        const key = JSON.stringify([
-            'call-abi',
-            this.targetIdentity,
-            'opaque-pointer',
-            args,
-            result,
-            ...(error ? ['throws', error] : []),
-        ]);
+    /**
+     * `error` is the layout of what a call may throw instead of returning, and `borrowed` the
+     * arguments that its caller lends.
+     */
+    abi(args: string[], result: string, error?: string, borrowed: number[] = []): string {
+        const key = abiKey(this.targetIdentity, args, result, error, borrowed);
         const id = concreteName('abi', key);
         if (!this.abis.has(id))
             this.abis.set(
@@ -168,6 +182,7 @@ export class ConcreteLayoutTable {
                     arguments: [...args],
                     result,
                     ...(error ? { error } : {}),
+                    ...(borrowed.length ? { borrowed: [...borrowed] } : {}),
                 }),
             );
         return id;

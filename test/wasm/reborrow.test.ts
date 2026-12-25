@@ -766,7 +766,7 @@ describe('reborrow stack bound on Wasm', () => {
         // The increment loop still allocates per pass; 8 pages is far below its total.
         const source = checkedEntry(
             dual(`fn count(n, mut ~v) {
-    if n == 0 then dup(~v[0]) else {
+    if n == 0 { dup(~v[0]) } else {
         v[0] := dup(~v[0]) + 1
         count(n - 1, ~v)
     }

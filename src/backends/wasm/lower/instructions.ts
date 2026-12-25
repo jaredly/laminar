@@ -125,7 +125,13 @@ function define(f: FunctionState, i: ValueInstruction): void {
     const saved = saveValue(f, lowerInstruction(f, i));
     // Only a genuine box gets a disposer header. A scalar or inline aggregate stays raw until a
     // consuming edge materializes it with its own header; a lens or unit keeps its own form.
-    if (saved.kind === 'boxed' && !f.lensValues.has(id) && layout(low, type).kind !== 'unit')
+    // What was borrowed has a header already.
+    if (
+        saved.kind === 'boxed' &&
+        i.op !== 'borrow-read' &&
+        !f.lensValues.has(id) &&
+        layout(low, type).kind !== 'unit'
+    )
         b.disposerHeader(saved.pointer, tableIndex(low, disposer(low, type)));
     f.values.set(id, saved);
 }
@@ -175,6 +181,12 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
                 i.out,
                 call(clone(f.low, i.out.layout), call('lens_get', slot.pointer)),
             );
+        }
+        case 'borrow-read': {
+            f.borrowed.add(i.out.id);
+            const place = i.slot.path.length ? undefined : f.scalarPlaces.get(i.slot.place);
+            if (place) return scalarValue(place.layout, place.type, get(place.local));
+            return valueFromPointer(f.low, i.out, call('lens_get', ref(f, i.slot).pointer));
         }
         case 'acquire': {
             const direct = f.allowDirect ? f.directPlaces.get(i.slot.place) : undefined;

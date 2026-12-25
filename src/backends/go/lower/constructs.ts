@@ -110,9 +110,10 @@ export function lowerTuple(f: FunctionState, i: Of<'tuple'>, { datum, value }: O
     return { expr, removable: true };
 }
 
+/** A shared read is an alias, which the collector keeps alive, so a borrowed one is the same. */
 export function lowerRead(
     f: FunctionState,
-    i: Of<'copy-read' | 'scalar-read'>,
+    i: Of<'copy-read' | 'scalar-read' | 'borrow-read'>,
     body: Statement[],
     name: string,
 ): void {

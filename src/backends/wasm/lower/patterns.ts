@@ -24,8 +24,11 @@ import {
 } from './state.ts';
 import { disposer, equality } from './values.ts';
 
-/** Puts the parts of `input`, a value of layout `id`, in the places that a pattern names. */
-export function bind(f: FunctionState, p: IRPattern, input: I, id: string): void {
+/**
+ * Puts the parts of `input`, a value of layout `id`, in the places that a pattern names. Those
+ * left unnamed are disposed, unless `input` is `borrowed`: then something else holds it.
+ */
+export function bind(f: FunctionState, p: IRPattern, input: I, id: string, borrowed = false): void {
     const { low, b } = f;
     if (p.kind === 'bind') {
         if (p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
@@ -37,15 +40,18 @@ export function bind(f: FunctionState, p: IRPattern, input: I, id: string): void
             f.placeTypes.set(p.slot.place, id);
         }
     } else if (p.kind === 'tuple')
-        p.items.forEach((p, n) => bind(f, p, load(input, n * 4), children(low, id)[n]));
+        p.items.forEach((p, n) => bind(f, p, load(input, n * 4), children(low, id)[n], borrowed));
     else if (p.kind === 'constructor') {
         const v = variantLayout(low, id, p.name),
             payload = b.save(load(input, 4));
-        if (p.items.length === 1) bind(f, p.items[0], payload, v);
-        else p.items.forEach((p, n) => bind(f, p, load(payload, n * 4), children(low, v)[n]));
-    } else if (p.kind === 'others') bind(f, p.inner, input, id);
+        if (p.items.length === 1) bind(f, p.items[0], payload, v, borrowed);
+        else
+            p.items.forEach((p, n) =>
+                bind(f, p, load(payload, n * 4), children(low, v)[n], borrowed),
+            );
+    } else if (p.kind === 'others') bind(f, p.inner, input, id, borrowed);
     else if (p.kind === 'drop') {
-        if (!scalarKind(low, id)) b.emit(drop(call(disposer(low, id), input)));
+        if (!borrowed && !scalarKind(low, id)) b.emit(drop(call(disposer(low, id), input)));
     } else if (p.kind !== 'literal') unsupported(`Pattern ${p.kind}`);
 }
 

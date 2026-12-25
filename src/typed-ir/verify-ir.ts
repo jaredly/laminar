@@ -1,7 +1,12 @@
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
-import { placeComponent, scalarCopyType } from './place-semantics.ts';
+import {
+    borrowedArguments,
+    borrowedParameters,
+    placeComponent,
+    scalarCopyType,
+} from './place-semantics.ts';
 import { stronglyConnected } from '../frontend/dependencies.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
@@ -49,6 +54,7 @@ import {
     type IRScheme,
     type UnwindStep,
     wrapperStep,
+    definedFunction,
     rewrapped,
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
@@ -75,7 +81,14 @@ type Slot = {
     empty: Step[][];
     version: Revisions;
     excluded?: ReadonlySet<string>;
+    /**
+     * A borrowed match bound this place, or it is a parameter that the caller keeps, so it is
+     * not its scope's to dispose.
+     */
+    borrowed?: true;
 };
+/** What a `borrow-read` reads, which stays as it is while `bound`, what a match named of it, lives. */
+type Borrow = { slot: SlotRef; bound: string[] };
 type Cap =
     | { kind: 'place'; slot: SlotRef }
     | { kind: 'tuple'; items: Cap[] }
@@ -129,7 +142,13 @@ type Cap =
           guards: { place: string; path: Step[]; version: number }[];
           arms: { state: State; cap: Cap; restored: Cleanup[] }[];
       };
-type Value = { type: SemanticFlow; cap?: Cap; excluded?: ReadonlySet<string> };
+type Value = {
+    type: SemanticFlow;
+    cap?: Cap;
+    excluded?: ReadonlySet<string>;
+    /** A `borrow-read` made it, so it holds no reference of its own. */
+    borrowed?: true;
+};
 type State = {
     slots: Map<string, Slot>;
     values: Map<string, Value>;
@@ -139,6 +158,8 @@ type State = {
      * what ending it performs.
      */
     held: Map<string, { write: SemanticType; effects?: SemanticEffects }>;
+    /** By the value that was borrowed. */
+    borrows: Map<string, Borrow>;
 };
 
 /**
@@ -823,6 +844,8 @@ export function verifyTypedProgram(
         let reading: ReadOnlyLenses = { places: shared, lenses: new Set() };
         /** The values of `INDEX_DEFINITION`, and the loans of read-only lenses. */
         const indexCallees = new Set<string>(),
+            /** What each `global` that names a definition here gives its function: `handed`. */
+            handing = new Map<string, readonly number[]>(),
             readLoans = new Set<string>();
         /** The focus of `loan` may be a shared place only if its lens is of nothing else. */
         const checkSharedFocus = (place: string, lens: string, refs: SlotRef[]): void => {
@@ -864,6 +887,7 @@ export function verifyTypedProgram(
             values: new Map(),
             loans: new Map(),
             held: new Map(),
+            borrows: new Map(),
         });
         const clone = (s: State): State => ({
             slots: new Map(
@@ -875,6 +899,7 @@ export function verifyTypedProgram(
             values: new Map(s.values),
             loans: new Map(s.loans),
             held: new Map(s.held),
+            borrows: new Map(s.borrows),
         });
         // Facts describe owned whole values only. Never infer them from mutable lens reads.
         const coverageDomain = (type: SemanticType, excluded?: ReadonlySet<string>) => {
@@ -893,11 +918,41 @@ export function verifyTypedProgram(
             for (const slot of s.slots.values()) delete slot.excluded;
             for (const [id, value] of s.values) s.values.set(id, { ...value, excluded: undefined });
         };
-        const take = (s: State, id: string): Value => {
+        const take = (s: State, id: string, mayBorrow = false): Value => {
             const v =
                 s.values.get(id) ?? fail(`Undefined, out-of-scope, or consumed temporary ${id}`);
+            if (v.borrowed && !mayBorrow) fail('A borrowed value is used where it may be kept');
             s.values.delete(id);
             return v;
+        };
+        /** Places that stand for what a lens is of, which are not bindings of a value. */
+        const focusPlaces = new Set([
+            ...u.loans.flatMap((l) => (l.owners ? [l.place] : [])),
+            ...u.functions.flatMap((f) => [
+                ...f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])),
+                ...f.captures.flatMap((c) => (c.lens ? [c.place] : [])),
+            ]),
+        ]);
+        /** The borrows that a throw ends, while its unwinding is followed. */
+        let leaving: ReadonlySet<string> = new Set();
+        /** Forget borrow `id`, and with it what was bound by it or borrowed from that. */
+        const endBorrow = (s: State, id: string): void => {
+            const bound = s.borrows.get(id)?.bound ?? [];
+            s.borrows.delete(id);
+            s.values.delete(id);
+            for (const [inner, borrow] of [...s.borrows])
+                if (bound.includes(borrow.slot.place)) endBorrow(s, inner);
+            bound.forEach((place) => s.slots.delete(place));
+        };
+        /** Check that slot `r` is not borrowed, now that it is moved, written or dropped. */
+        const unborrowed = (s: State, r: SlotRef): void => {
+            if (s.slots.get(r.place)?.borrowed)
+                fail('A borrowed binding is moved, written or dropped');
+            for (const [id, { slot }] of [...s.borrows]) {
+                if (slot.place !== r.place || !overlap(slot.path, r.path)) continue;
+                if (!leaving.has(id)) fail('A place is moved, written or dropped while borrowed');
+                endBorrow(s, id);
+            }
         };
         const plain = (v: Value): SemanticType => valueType(v.type);
         const cap = (v: Value): Cap =>
@@ -944,10 +999,14 @@ export function verifyTypedProgram(
         const conflict = (a: SlotRef, b: SlotRef): boolean =>
             a.place === b.place && !shared.has(a.place) && overlap(a.path, b.path);
         const full = (s: State, r: SlotRef) => !access(s, r).empty.some((p) => overlap(p, r.path));
+        /** Whether `place` still holds something that its scope has to dispose. */
+        const owns = (s: State, place: string) =>
+            !s.slots.get(place)?.borrowed && full(s, { place, path: [] });
         const write = (s: State, r: SlotRef, value: SemanticType, empty = false): void => {
             const slot = access(s, r);
             // Ending a lens of a shared value leaves it as it was; only its scope drops it.
             if (shared.has(r.place) && !empty) return eq(focus(s, r), value);
+            unborrowed(s, r);
             const positions: number[] = [];
             const update = (t: SemanticType, path: Step[]): SemanticType => {
                 if (!path.length) return value;
@@ -1279,6 +1338,7 @@ export function verifyTypedProgram(
             values: Set<string>;
             loans: Set<string>;
             places: Set<string>;
+            borrows: Set<string>;
         } & (
             | { kind: 'try'; arrivals: State[] }
             | { kind: 'function'; lenses: { place: string; write: SemanticType }[] }
@@ -1290,6 +1350,7 @@ export function verifyTypedProgram(
             values: new Set(),
             loans: new Set(),
             places: new Set(),
+            borrows: new Set(),
         });
         let handler: Handler = nowhere();
         const thrownBy = (t: SemanticType): SemanticType | undefined => {
@@ -1319,6 +1380,8 @@ export function verifyTypedProgram(
             const surrounding = handler;
             // Ending a lens may run a cleanup, from which nothing can be thrown.
             handler = nowhere();
+            const outer = leaving;
+            leaving = new Set([...s.borrows.keys()].filter((id) => !to.borrows.has(id)));
             for (const step of steps) {
                 if (step.kind !== 'discard') {
                     cleanup(s, [step]);
@@ -1327,6 +1390,8 @@ export function verifyTypedProgram(
                 const v = take(s, step.value);
                 if (v.type.tag === 'flow') apply(s, cap(v), v.type.read);
             }
+            leaving.forEach((id) => endBorrow(s, id));
+            leaving = outer;
             handler = surrounding;
             const outside = (held: Iterable<string>, kept: Set<string>, what: string) => {
                 for (const name of held)
@@ -1336,7 +1401,7 @@ export function verifyTypedProgram(
             outside(s.loans.keys(), to.loans, 'a loan');
             for (const [place] of s.slots)
                 if (!to.places.has(place)) {
-                    if (full(s, { place, path: [] })) fail('A throw loses a value', origin);
+                    if (owns(s, place)) fail('A throw loses a value', origin);
                     s.slots.delete(place);
                 }
             // Nothing catches an uncaught throw, so it is not an arrival at a `try`.
@@ -1356,7 +1421,7 @@ export function verifyTypedProgram(
         const agree = (first: State, others: State[], places: string[]): void => {
             [first, ...others].forEach(forgetFacts);
             for (const other of others) {
-                for (const key of ['loans', 'held', 'values'] as const)
+                for (const key of ['loans', 'held', 'values', 'borrows'] as const)
                     if (
                         JSON.stringify([...first[key].keys()].sort()) !==
                         JSON.stringify([...other[key].keys()].sort())
@@ -1644,8 +1709,11 @@ export function verifyTypedProgram(
             uncaught = false,
             /** `v[i]`: see `INDEX_DEFINITION`, the one callee that takes a read-only lens writable. */
             indexing = false,
+            /** The arguments that it lends. A native owns what it takes. */
+            lends: readonly number[] = [],
         ): Cap | undefined => {
             if (f.args.length !== args.length) fail('Call arity mismatch');
+            const borrows = new Set(lends);
             supplies(ambient, f.needs, origin);
             performs(f.effects, origin);
             if (detached && program.runtimeAuthority) {
@@ -1665,7 +1733,9 @@ export function verifyTypedProgram(
             const effects: { cap: Cap; type: SemanticType }[] = [];
             const lent: SlotRef[] = [];
             args.forEach((id, index) => {
-                const v = take(s, id);
+                const v = take(s, id, borrows.has(index));
+                if (borrows.has(index) && !v.borrowed)
+                    fail('A shared argument is passed without being borrowed', origin);
                 feq(v.type, f.args[index]);
                 const expected = f.args[index]!;
                 if (v.type.tag === 'plain' && expected.tag === 'plain')
@@ -1700,8 +1770,11 @@ export function verifyTypedProgram(
             fits(f.result, out);
             // Restorations apply like nested scopes, the last argument first.
             // A lens result keeps argument order, which its targets are listed in.
-            const restore = (state: State): void =>
+            // What the call borrows is borrowed until then, so no lens argument may write it.
+            const restore = (state: State): void => {
                 [...effects].reverse().forEach((e) => apply(state, e.cap, e.type));
+                borrows.forEach((n) => endBorrow(state, args[n]!));
+            };
             const throws = !!f.throws && !detached;
             if (throws !== !!unwind)
                 fail('Exactly a call that may throw says how to unwind', origin);
@@ -1913,6 +1986,11 @@ export function verifyTypedProgram(
                         if (isConstructor(i.instance.definition))
                             fail('Constructor signature used as a global value');
                         if (i.instance.definition === INDEX_DEFINITION) indexCallees.add(i.out.id);
+                        if (defined.has(i.instance.definition))
+                            handing.set(
+                                i.out.id,
+                                definedFunction(defined.get(i.instance.definition)!)?.handed ?? [],
+                            );
                         fits(irPlain(instantiate(i.instance)), i.out.type);
                         effectsFit(i.instance.type, valueType(i.out.type), i.origin);
                         break;
@@ -1948,6 +2026,18 @@ export function verifyTypedProgram(
                         eq(arg.read, focus(s, i.slot));
                         eq(arg.write, arg.read);
                         fits(f.result, i.out.type);
+                        break;
+                    }
+                    case 'borrow-read': {
+                        lexicalPlace(i.slot.place);
+                        if (i.slot.permit || focusPlaces.has(i.slot.place))
+                            fail('Only a binding of a value can be borrowed', i.origin);
+                        if (i.out.type.tag !== 'plain' || i.out.type.mode !== 'shared')
+                            fail('A borrowed value is shared', i.origin);
+                        if (!full(s, i.slot)) fail('Use after move', i.origin);
+                        fits(irPlain(focus(s, i.slot)), i.out.type);
+                        result.borrowed = true;
+                        s.borrows.set(i.out.id, { slot: i.slot, bound: [] });
                         break;
                     }
                     case 'acquire':
@@ -2112,6 +2202,13 @@ export function verifyTypedProgram(
                     }
                     case 'call': {
                         const f = functionType(plain(take(s, i.callee)));
+                        // A task owns all it takes, since it outlives this call.
+                        const handed = i.detached ? [] : (handing.get(i.callee) ?? []);
+                        if (JSON.stringify(i.handed ?? []) !== JSON.stringify(handed))
+                            fail(
+                                'A call and the function it names disagree about what is handed over',
+                                i.origin,
+                            );
                         const computed = verifyCall(
                             s,
                             f,
@@ -2123,6 +2220,9 @@ export function verifyTypedProgram(
                             i.taskOperation,
                             !!i.uncaught,
                             indexCallees.has(i.callee),
+                            program.borrowsShared && !i.detached
+                                ? borrowedArguments(f, i.handed)
+                                : [],
                         );
                         if (computed) result.cap = computed;
                         break;
@@ -2224,6 +2324,7 @@ export function verifyTypedProgram(
                                     instruction.op === 'move' ||
                                     instruction.op === 'scalar-read' ||
                                     instruction.op === 'copy-read' ||
+                                    instruction.op === 'borrow-read' ||
                                     instruction.op === 'acquire'
                                 )
                                     refs.push(instruction.slot);
@@ -2360,6 +2461,7 @@ export function verifyTypedProgram(
                             values: new Set(s.values.keys()),
                             loans: new Set(s.loans.keys()),
                             places: new Set(s.slots.keys()),
+                            borrows: new Set(s.borrows.keys()),
                             arrivals: [],
                         };
                         const succeeded = clone(s);
@@ -2386,6 +2488,7 @@ export function verifyTypedProgram(
                         s.values = joined.values;
                         s.loans = joined.loans;
                         s.held = joined.held;
+                        s.borrows = joined.borrows;
                         break;
                     }
                     case 'need': {
@@ -2439,7 +2542,10 @@ export function verifyTypedProgram(
                     }
                     case 'case':
                     case 'case-focus': {
-                        const scrutinee = take(s, i.value);
+                        const scrutinee = take(s, i.value, i.op === 'case');
+                        const borrow = s.borrows.get(i.value);
+                        if (borrow && i.out.type.tag !== 'plain')
+                            fail('A borrowed match cannot give a lens', i.origin);
                         const owner = i.op === 'case-focus' ? cap(scrutinee) : undefined;
                         const t = owner ? read(s, owner) : plain(scrutinee);
                         if (owner && empty(s, owner).length) fail('Use after move', i.origin);
@@ -2496,6 +2602,15 @@ export function verifyTypedProgram(
                                     ]);
                                 }
                             }
+                            if (borrow) {
+                                if (c.pattern.kind === 'others')
+                                    fail('A borrowed match cannot convert what it binds', i.origin);
+                                const bound = [...branch.slots.keys()].filter(
+                                    (place) => !s.slots.has(place),
+                                );
+                                bound.forEach((p) => (branch.slots.get(p)!.borrowed = true));
+                                branch.borrows.set(i.value, { ...borrow, bound });
+                            }
                             const v = verifyBlock(c.body, branch);
                             if (c.body.diverges)
                                 return {
@@ -2512,7 +2627,7 @@ export function verifyTypedProgram(
                                 cleanup(branch, c.restored ?? []);
                                 for (const place of branch.slots.keys())
                                     if (!s.slots.has(place)) {
-                                        if (full(branch, { place, path: [] }))
+                                        if (owns(branch, place))
                                             fail('Case pattern value has no disposal');
                                         branch.slots.delete(place);
                                     }
@@ -2606,6 +2721,7 @@ export function verifyTypedProgram(
                         s.values = first.values;
                         s.loans = first.loans;
                         s.held = first.held;
+                        s.borrows.delete(i.value);
                         break;
                     }
                     default:
@@ -2650,6 +2766,17 @@ export function verifyTypedProgram(
             if (f.parameters.length !== f.type.args.length)
                 fail('Function parameter arity mismatch');
             const lensPlaces = new Set<string>();
+            const borrows = new Set(program.borrowsShared ? borrowedParameters(f) : []);
+            if (f.handed) {
+                const lent = program.borrowsShared ? borrowedArguments(f.type) : [];
+                if (
+                    !f.handed.length ||
+                    f.handed.some((n, i) => !lent.includes(n) || n <= (f.handed![i - 1] ?? -1))
+                )
+                    fail('Only shared parameters are handed over', f.origin);
+                if (f !== definedFunction(u))
+                    fail('Only a function that calls can name is handed anything', f.origin);
+            }
             f.parameters.forEach((p, n) => {
                 const argument = f.type.args[n];
                 const input = argument.tag === 'flow' ? argument.read : argument.value;
@@ -2671,7 +2798,11 @@ export function verifyTypedProgram(
                     pattern(state, p.pattern, argument.read, p.lensPlace);
                 } else {
                     if (p.lensPlace) fail('Plain parameter has a lens place');
+                    const before = new Set(state.slots.keys());
                     pattern(state, p.pattern, argument.value);
+                    if (borrows.has(n))
+                        for (const [place, slot] of state.slots)
+                            if (!before.has(place)) slot.borrowed = true;
                 }
             });
             ambient = f.type.needs ?? irUnit();
@@ -2683,6 +2814,7 @@ export function verifyTypedProgram(
                 loans: new Set(),
                 // What the caller owns stays; everything else is the function's to dispose.
                 places: new Set(f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : []))),
+                borrows: new Set(),
                 lenses: f.parameters.flatMap((p, n) => {
                     const argument = f.type.args[n]!;
                     return p.lensPlace && argument.tag === 'flow' && argument.lensMode !== 'own'
@@ -2741,7 +2873,7 @@ export function verifyTypedProgram(
             if (state.loans.size || state.values.size)
                 fail('Function has outstanding loans or temporaries');
             for (const [id] of state.slots)
-                if (!lensPlaces.has(id) && full(state, { place: id, path: [] }))
+                if (!lensPlaces.has(id) && owns(state, id))
                     fail('Function-owned value has no disposal');
         }
         if (
@@ -2772,12 +2904,7 @@ const methodsType = (methods: readonly SemanticType[]): SemanticType => ({
     args: methods.map(irPlain),
     result: irPlain({ tag: 'tuple', items: [] }),
 });
-function bodyType(u: IRUnit): SemanticType | undefined {
-    const made = u.entry.instructions[0];
-    return made?.op === 'closure'
-        ? u.functions.find((f) => f.id === made.function)?.type
-        : undefined;
-}
+const bodyType = (u: IRUnit): SemanticType | undefined => definedFunction(u)?.type;
 
 /**
  * For each definition that refers to itself, directly or around a cycle, the definitions on

@@ -239,15 +239,24 @@ with all of its cleanup in place. It stays an ordinary call, using stack on each
 
 - its result is used, as in `n + sum(n - 1)`;
 - **something is dropped after it**, such as a string or buffer that the function still
-  owns and does not pass on. Nothing yet moves that cleanup ahead of the call. Pass the value
-  on, replace it before the call, or end its scope first. Go has no drops, so such a function
-  may loop there and not in C;
+  owns and does not pass on, or a temporary that the call lends to a shared parameter (see
+  below). Pass the value on, replace it before the call, or end its scope first. Go has no
+  drops, so such a function may loop there and not in C;
 - a lens must be ended after it, as when it is given `~Vector.slice(...)`, `~v[i]` or another lens
   that has something to restore;
 - in C, it is given a lens on a local, which points into the frame that a loop would
   reuse. Go's local outlives its pass, so there the call loops;
 - its error is caught, or changed on the way out, rather than passed straight on;
 - it is a closure that captured something, or it calls itself through a function value.
+
+A shared parameter is lent: the caller keeps its own value, and drops any temporary it passed for the
+parameter after the call. A function that keeps such a parameter, by returning or storing it on every path
+that returns, or by taking it apart to rebuild the same type, is instead handed a reference, which the
+callee drops. So a self call is a loop when it passes a fresh value to a parameter the function keeps, as
+`build(n - 1, [n, ...acc])` does, and when it only lends what it was lent. It is not a loop when it lends a
+temporary to a parameter the function does not keep, as `temp(n - 1, [n])` does, because the caller drops
+the temporary after the call. Only optimized builds hand parameters over. A `--hot-reload` build lends
+every parameter, so the first example is not a loop there.
 
 In C, dropping a boxed value also loops over the last field of its own type, so a list of any length is
 freed in one frame. A tree's other branches are dropped by nested calls.

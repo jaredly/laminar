@@ -156,6 +156,7 @@ export function lowerConcreteBoundary(
     boundary: ValidatedBoundary,
     optimization: EmitOptions['optimization'],
     optimizationMemo: EmitOptions['optimizationMemo'],
+    hot = false,
 ): LoweredConcreteBoundary {
     const optimized = prepareProgram(boundary.program, optimization, optimizationMemo);
     const roots = boundary.roots.map((root) => ({
@@ -165,6 +166,8 @@ export function lowerConcreteBoundary(
     }));
     const concrete = compileOptimizedConcreteProgram(optimized, boundary.target, roots, {
         hostOperations: boundary.operations.map((operation) => operation.id),
+        // A function's slot goes with how it is called, which editing its body must not change.
+        lendsAlways: hot,
     });
     return { optimized, concrete };
 }
@@ -185,6 +188,7 @@ export function compileBoundary(
         boundary,
         options.optimization,
         options.optimizationMemo,
+        !!options.hot,
     );
     const wires = new WirePlans(boundary.wireTypes);
     const errors = new Map<string, BoundaryErrorPlan>();

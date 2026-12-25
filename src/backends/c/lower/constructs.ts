@@ -138,6 +138,26 @@ export function lowerRead(f: FunctionState, i: Of<'copy-read' | 'scalar-read'>):
     return { expr: (shared ? shareValue : duplicate)(f.low, source, layout) };
 }
 
+/**
+ * The value where it is. A place in parts is put together in a local, which holds no reference
+ * either.
+ */
+export function lowerBorrowRead(
+    f: FunctionState,
+    i: Of<'borrow-read'>,
+    body: Statement[],
+    name: string,
+): void {
+    const { id, layout } = i.out;
+    const data = f.storage.get(ref(f, i.slot));
+    const source = read(f.low, data, layout);
+    f.borrowed.add(id);
+    f.values.set(
+        id,
+        Array.isArray(data) ? declare(f, layout, source, body, name, { pure: true }) : source,
+    );
+}
+
 export function lowerMove(f: FunctionState, i: Of<'move'>): Lowered {
     const view = ref(f, i.slot);
     homeTracker(f).rememberHome(view);

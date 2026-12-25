@@ -41,7 +41,7 @@ const directReadLoop: SmallFixture = {
     name: 'direct scalar read loop',
     dataSize: 8,
     source: (n) =>
-        `fn read(i, n, acc, mut ~v) { if i == n then acc else read(i + 1, n, acc + dup(~v[i % 8]), ~v) }
+        `fn read(i, n, acc, mut ~v) { if i == n { acc } else { read(i + 1, n, acc + dup(~v[i % 8]), ~v) } }
 { let mut v = [:1, 2, 3, 4, 5, 6, 7, 8:]
   try { read(0, ${n}, 0, ~v) } catch { mut IndexOutOfBounds(_) -> 0 } }`,
 };
@@ -186,7 +186,7 @@ describe('phase 4 direct accesses', () => {
 
     it('retains the conservative path for changing layouts and aggregate reconstruction', () => {
         expect(
-            bothOptimizations(`type R := {a: Int}
+            bothOptimizations(`type R = {a: Int}
 {
   let mut x = {p: 0, q: true}
   x.p := R.{a: 11}

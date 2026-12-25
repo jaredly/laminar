@@ -682,6 +682,9 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
             case 'copy-read':
                 usePlace(i.slot.place, { kind: 'read', instr: i, deferred });
                 break;
+            case 'borrow-read':
+                usePlace(i.slot.place, { kind: 'other', role: i.op, deferred });
+                break;
             case 'acquire': {
                 usePlace(i.slot.place, { kind: 'acquire', instr: i, deferred });
                 result.acquires.set(i.out.id, i);
@@ -950,6 +953,7 @@ function lensParamAliasSafe(code: ConcreteCode, place: string): boolean {
                     break;
                 case 'scalar-read':
                 case 'copy-read':
+                case 'borrow-read':
                     if (i.slot.place === place) return false;
                     break;
                 case 'aslens':

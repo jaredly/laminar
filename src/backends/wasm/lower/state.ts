@@ -318,6 +318,8 @@ export class FunctionState {
     inlineValues: ReadonlySet<string> = new Set();
     /** Direct swaps whose old value is provably discarded. */
     deadSwaps: ReadonlySet<string> = new Set();
+    /** Values that a place still holds, given by a `borrow-read`. */
+    readonly borrowed = new Set<string>();
     /** The layout of each value, and of what each place holds now. */
     readonly types: Map<string, string>;
     placeTypes: Map<string, string>;

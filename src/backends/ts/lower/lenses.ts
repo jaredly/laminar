@@ -70,7 +70,10 @@ function runtimeCall(name: string, args: Expression[], types?: string[]): Expres
     };
 }
 
-export function lowerRead(b: BlockState, i: Of<'copy-read' | 'scalar-read'>): Outcome {
+export function lowerRead(
+    b: BlockState,
+    i: Of<'copy-read' | 'scalar-read' | 'borrow-read'>,
+): Outcome {
     const { f } = b;
     const { options, cast } = f.m;
     const { place, path } = i.slot;

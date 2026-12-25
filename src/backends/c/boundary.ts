@@ -19,6 +19,7 @@ import {
 import { generateC } from './boundary-bindings.ts';
 import { hotHeader, hotSource } from './hot-runtime.ts';
 import { lowerC } from './lower.ts';
+import type { COptions } from './lower/module.ts';
 import { printC } from './syntax.ts';
 
 type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'hot'>;
@@ -92,14 +93,19 @@ export const cBoundaryTarget: BoundaryTarget = {
 };
 
 /** Emit C for the native C boundary profile. */
-export function emitCBoundarySource(boundary: ValidatedBoundary, options: SourceOptions = {}) {
+export function emitCBoundarySource(
+    boundary: ValidatedBoundary,
+    options: SourceOptions & Pick<COptions, 'counters'> = {},
+) {
     if (!isCProfile(boundary.profile))
         throw Error(`Cannot emit C boundary source for profile ${boundary.profile}`);
     const { optimized, concrete, c } = compileBoundary(boundary, options);
-    const { hot } = options;
+    const { counters, hot } = options;
     const unit = lowerC(
         concrete,
-        hot ? { boundary: { ...c, headers: [...c.headers, 'hot.h'] }, hot } : { boundary: c },
+        hot
+            ? { boundary: { ...c, headers: [...c.headers, 'hot.h'] }, counters, hot }
+            : { boundary: c, counters },
     );
     return { ...generateC(boundary, c), program: printC(unit), optimized, concrete };
 }

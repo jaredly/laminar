@@ -54,6 +54,12 @@ export type ConcreteABI = {
     result: string;
     /** A call returns either `result` or an error of this layout. */
     error?: string;
+    /**
+     * The arguments, by position, that the caller lends: it keeps each until the call returns or
+     * throws, and the code called neither drops nor keeps it without adding a reference. All
+     * others are given to it. Absent when there are none.
+     */
+    borrowed?: number[];
 };
 export type ConcreteWrapper = {
     id: string;
@@ -77,6 +83,19 @@ export type ConcreteWrapper = {
           to: string;
           ownership: 'restore-source-and-release';
           order: ['restore-source', 'release'];
+      }
+    /**
+     * Calls `source` where the two disagree about which arguments are borrowed. A native, a
+     * hosted operation, a task and a function used at a type that owns its arguments need it.
+     */
+    | {
+          kind: 'adapt-borrows';
+          source: string;
+          /** What the caller lends and `source` takes for its own: one more reference each. */
+          shared: number[];
+          /** What the caller gives and `source` borrows: dropped once `source` returns or throws. */
+          dropped: number[];
+          ownership: 'share-before-and-drop-after';
       }
     | { kind: 'dispose'; captures: string[]; ownership: 'drop-captures-and-free' }
 );

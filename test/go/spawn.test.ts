@@ -47,6 +47,11 @@ execute.each([
     ['a named function', 'fn idle() { () }\n{ spawn(idle) }', ''],
     ['two tasks', '{spawn(fn () { () })\n spawn(fn () { () })}', ''],
     ['a task that spawns one', '{spawn(fn () { spawn(fn () { () }) })\n sleep(20)}', ''],
+    [
+        'a task that keeps what its caller was lent',
+        'fn start(s: String, n: Int) { spawn(fn () { print("${s}${s}") }) }\n{ start("a${n0()}", 1)\n sleep(20) }\nfn n0() { 7 }',
+        'a7a7\n',
+    ],
     ['a task that captures', '{let k = 7\n spawn(fn () {print("${k}")})\n sleep(20)}', '7\n'],
     [
         'a task passed in',

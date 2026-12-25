@@ -10,7 +10,7 @@ import { unsupported } from './layouts.ts';
 import { closureLens, forwardable, runtimeLens } from './lenses.ts';
 import { emitMatch } from './matches.ts';
 import { drop } from './ownership.ts';
-import { bind } from './projections.ts';
+import { bind, bindInPlace } from './projections.ts';
 import {
     declare,
     fresh,
@@ -67,13 +67,9 @@ function enterArm(
     nested: Statement[],
 ): void {
     if ('place' in arm) return enterFocus(f, i.value, arm, subject.expression, nested);
-    bind(
-        f,
-        arm.pattern,
-        { expression: value(f, i.value), layout: f.outputLayouts.get(i.value)! },
-        nested,
-        f.sharedValues.has(i.value),
-    );
+    const data = { expression: value(f, i.value), layout: f.outputLayouts.get(i.value)! };
+    if (f.borrowed.has(i.value)) bindInPlace(f, arm.pattern, data, nested);
+    else bind(f, arm.pattern, data, nested, f.sharedValues.has(i.value));
 }
 
 /** A case whose arms give a value, which each assigns to `name`. */

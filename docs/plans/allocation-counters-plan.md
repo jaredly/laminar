@@ -1,6 +1,6 @@
 # Allocation counters and cost benchmarks
 
-Status: proposed; rewritten 2026-12-22. This replaces the plan "Optimization reports and cost
+Status: phase 1 complete; phases 2 and 3 proposed. Rewritten 2026-12-22. This replaces the plan "Optimization reports and cost
 measurements", which was built around the deleted `retains`/`reuses` contract. The parts about
 checking a specific optimization moved to [owned box reuse](owned-box-reuse.md). The idea comes from
 [Goose learnings](../spikes/goose-learnings.md).
@@ -19,7 +19,7 @@ These plans need the counters:
 
 ## Today
 
-`src/backends/c/lower.ts` emits `allocate_context` and its release helper, with a `live_contexts`
+`src/backends/c/lower/runtime.ts` emits `allocate_context` and its release helper, with a `live_contexts`
 count that boundary builds omit. The count detects leaks at exit. It says nothing about how much was
 allocated on the way.
 
@@ -38,6 +38,9 @@ allocated on the way.
 ## Phases
 
 ### Phase 1: counters (complex)
+
+Complete: the option is `counters` on `emitC` and `emitCBoundarySource`, implemented in
+`src/backends/c/lower/counters.ts`, and the helper is `resourceMetrics` in `test/backend/resource-metrics.ts`.
 
 - Add the option to C emission. Count allocations, frees, requested payload bytes, current and peak
   live bytes, retains and releases. Report header bytes separately.

@@ -173,6 +173,7 @@ export function eligibleScalarPlaces(low: WasmLowering, code: ConcreteCode): Map
                 break;
             case 'scalar-read':
             case 'copy-read':
+            case 'borrow-read':
                 allowRead(i.slot, deferred);
                 break;
             case 'give':

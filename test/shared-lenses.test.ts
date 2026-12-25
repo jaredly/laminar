@@ -603,7 +603,7 @@ fn fails(~s: ~State): Int { draw(~s) + dup(~s.v[9]) }
     });
 
     it('is no copy either: lending, projecting and indexing leave the elements alone', () => {
-        // One read of the value by name counts one more holder of it, which this can tell.
+        // Passing the value by name lends it. Storing it counts one more holder, which this can tell.
         const reads = (by: string) =>
             compileSource(
                 checkedEntry(
@@ -618,7 +618,8 @@ fn fails(~s: ~State): Int { draw(~s) + dup(~s.v[9]) }
         const copies =
             /\b(vector|\w*State|\w*Load)_(dup|share)\w*\(|\b(dup|share)_(Load|Tuple)\w*\(/;
         expect(reads('draw(~s)')).not.toMatch(copies);
-        expect(reads('named(s)')).toMatch(copies);
+        expect(reads('named(s)')).not.toMatch(copies);
+        expect(reads('{ let two = {a: s, b: s}\n draw(~two.a) }')).toMatch(copies);
     });
 
     it('is not by Go', () => {

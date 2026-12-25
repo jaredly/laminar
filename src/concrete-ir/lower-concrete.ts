@@ -26,6 +26,7 @@ import {
 } from '../specialize/specialize.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
+import { borrowedParameters, lentArguments } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import {
     layoutDefinitionsKey,
@@ -55,6 +56,8 @@ type Contract = {
     targets?: string[];
     arguments: ValueRepresentation[];
     result: ValueRepresentation;
+    /** The arguments that the caller lends: see `ConcreteABI`. */
+    borrowed: number[];
 };
 type Group = {
     descriptor: CallableLayout['descriptor'];
@@ -126,7 +129,19 @@ export function lowerConcreteProgram(
         if (v.kind === 'callable') typeGroup(v.type);
     }
     const contractKey = (c: Contract): string =>
-        JSON.stringify([c.target, c.arguments.map(representationKey), representationKey(c.result)]);
+        JSON.stringify([
+            c.target,
+            c.arguments.map(representationKey),
+            representationKey(c.result),
+            ...(c.borrowed.length ? ['borrows', c.borrowed] : []),
+        ]);
+    /** What the code for `target` borrows of its arguments, whoever calls it. */
+    const ownBorrows = (target: string): number[] => {
+        const v = variants.get(target);
+        return v ? borrowedParameters(codeOf(v)) : [];
+    };
+    const codeOf = (v: RepresentationVariant) =>
+        units.get(v.unit)!.functions.find((f) => f.id === v.function)!;
     function rawResult(g: Group, c: Contract): ValueRepresentation | undefined {
         const variant = variants.get(c.target);
         if (variant) return variant.result;
@@ -186,6 +201,7 @@ export function lowerConcreteProgram(
     function index(body: IRBlock, record: Pick<RepresentationVariant, 'values' | 'calls'>): void {
         const values = new Map(record.values.map((v) => [v.value, v.representation]));
         const calls = new Map(record.calls.map((c) => [c.value, c]));
+        const lent = lentArguments(body);
         record.values.forEach((v) => discover(v.representation));
         const walk = (b: IRBlock) => {
             for (const i of b.instructions) {
@@ -201,7 +217,11 @@ export function lowerConcreteProgram(
                     if (callee.kind !== 'callable') return fail('Call operand is not callable');
                     // Indirect calls are entries of the callee type's record; direct
                     // calls use their member's exact wrapper.
-                    if (!call.callee) addContract(typeGroup(callee.type), call);
+                    if (!call.callee)
+                        addContract(typeGroup(callee.type), {
+                            ...call,
+                            borrowed: lent.get(i.out.id)!,
+                        });
                 } else nestedBlocks(i).forEach(walk);
             }
         };
@@ -300,7 +320,7 @@ export function lowerConcreteProgram(
     };
     /** The ABI of one contract of the function type `g` holds values of. */
     const contractAbi = (g: Group, c: Contract): string =>
-        table.abi(c.arguments.map(layout), layout(c.result), errorLayout(g.type));
+        table.abi(c.arguments.map(layout), layout(c.result), errorLayout(g.type), c.borrowed);
     function wrapper(g: Group, c: Contract, environment: string): ConcreteWrapper {
         const abi = contractAbi(g, c);
         const key = JSON.stringify([
@@ -316,6 +336,23 @@ export function lowerConcreteProgram(
         const prior = wrappers.get(id);
         if (prior) return prior;
         if (g.descriptor.kind === 'callable') return fail('Type entries have no code wrapper');
+        const borrows = ownBorrows(c.target);
+        if (JSON.stringify(borrows) !== JSON.stringify(c.borrowed)) {
+            const source = wrapper(g, { ...c, borrowed: borrows }, environment);
+            const w: ConcreteWrapper = {
+                id,
+                key,
+                kind: 'adapt-borrows',
+                abi,
+                environment,
+                source: source.id,
+                shared: c.borrowed.filter((n) => !borrows.includes(n)),
+                dropped: borrows.filter((n) => !c.borrowed.includes(n)),
+                ownership: 'share-before-and-drop-after',
+            };
+            wrappers.set(id, w);
+            return w;
+        }
         const raw = rawResult(g, c);
         if (raw && representationKey(raw) !== representationKey(c.result)) {
             if (raw.kind === 'lens' && c.result.kind === 'lens') {
@@ -457,6 +494,7 @@ export function lowerConcreteProgram(
                                   target: contract.targets![listed]!,
                                   arguments: contract.arguments,
                                   result: contract.result,
+                                  borrowed: contract.borrowed,
                               },
                               environment,
                           );
@@ -485,7 +523,13 @@ export function lowerConcreteProgram(
         divergentResult: ValueRepresentation,
     ): ConcreteBlock => {
         const values = new Map(record.values.map((v) => [v.value, v.representation]));
-        const calls = new Map(record.calls.map((c) => [c.value, c]));
+        const lent = lentArguments(body);
+        const calls = new Map(
+            record.calls.map((c) => [
+                c.value,
+                { ...c, borrowed: lent.get(c.value) ?? [] } as Contract & typeof c,
+            ]),
+        );
         /** How a lens-valued branch joins the lenses of its arms. */
         const selected = (
             i: Extract<IRBlock['instructions'][number], { op: 'case' | 'case-focus' }>,
@@ -662,6 +706,7 @@ export function lowerConcreteProgram(
                 v.arguments.map(layout),
                 layout(v.result),
                 errorLayout(typeKey(fn.type)),
+                borrowedParameters(fn),
             ),
             environment: c.environment,
             captures: fn.captures.map((c, i) => ({
@@ -724,6 +769,8 @@ export type ConcreteCompileOptions = {
     optimizationMemo?: OptimizationMemo;
     specializeLenses?: readonly string[];
     maxInstances?: number;
+    /** See `specializeOptimizedProgram`. */
+    lendsAlways?: boolean;
     maxVariants?: number;
     maxWorkItems?: number;
     layoutDefinitions?: readonly NominalLayoutDefinition[];
@@ -756,6 +803,7 @@ export function compileOptimizedConcreteProgram(
     if (verifyIR) verifyOptimizedProgram(optimized);
     const semantic = specializeOptimizedProgram(optimized, target, roots, {
         maxInstances: options.maxInstances,
+        lendsAlways: options.lendsAlways,
     });
     const analysis = inferRepresentations(semantic, {
         specializeLenses: options.specializeLenses,
