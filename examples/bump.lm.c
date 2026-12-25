@@ -4,16 +4,16 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <errno.h>
+typedef struct Lens_List_Int Lens_List_Int;
 typedef struct Unit Unit;
 typedef struct List_Int List_Int;
 typedef struct Tuple_Int_List_Int Tuple_Int_List_Int;
-typedef struct Lens_List_Int Lens_List_Int;
-typedef Unit (*Func_List_Int_to_Unit_5eb670d8da)(void *, List_Int);
+typedef Unit (*Func_List_Int_to_Unit_8c215f98a2)(void *, List_Int);
+struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_8c215f98a2 restore; void *context; };
 struct Unit { unsigned char inhabitant; };
 enum { List_Int_nil = 0, List_Int_cons = 1 };
 struct List_Int { uint32_t tag; union { Unit v0; Tuple_Int_List_Int *v1; } as; };
 struct Tuple_Int_List_Int { int64_t item0; List_Int item1; };
-struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_5eb670d8da restore; void *context; };
 typedef struct { List_Int read0; } Backing_List_Int;
 static size_t live_contexts = 0;
 void laminar_out_of_memory(const char *operation);
@@ -75,26 +75,27 @@ void laminar_out_of_memory(const char *operation) {
     exit(71);
 }
 void *allocate_context(size_t size) {
-    if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+    if (size > SIZE_MAX - sizeof(uint64_t)) {
         laminar_out_of_memory("a heap allocation");
     }
-    size_t *context = malloc(size + 2 * sizeof *context);
+    uint64_t *context = malloc(size + sizeof *context);
     if (!context) {
         laminar_out_of_memory("a heap allocation");
     }
     ++live_contexts;
-    *context = 1;
-    return context + 2;
+    *context = 256;
+    return context + 1;
 }
 _Bool unique_context(void *context) {
-    return ((size_t *)context)[-2] == 1;
+    return ((uint64_t *)context)[-1] / 256 == 1;
 }
 void release_context(void *context) {
     if (!context || live_contexts == 0) {
         abort();
     }
-    size_t *refs = (size_t *)context - 2;
-    if (--*refs) {
+    uint64_t *refs = (uint64_t *)context - 1;
+    *refs -= 256;
+    if (*refs >= 256) {
         return;
     }
     --live_contexts;
@@ -131,11 +132,16 @@ void print_List_Int(List_Int value) {
     putchar(']');
 }
 Unit drop_List_Int(List_Int value) {
-    if (value.tag == List_Int_cons) {
-        if (unique_context(value.as.v1)) {
-            drop_List_Int((*value.as.v1).item1);
+    for (;;) {
+        if (value.tag == List_Int_cons) {
+            if (unique_context(value.as.v1)) {
+                List_Int rest = (*value.as.v1).item1;
+                release_context(value.as.v1);
+                value = rest;
+                continue;
+            }
+            release_context(value.as.v1);
         }
-        release_context(value.as.v1);
+        return (Unit){0};
     }
-    return (Unit){0};
 }

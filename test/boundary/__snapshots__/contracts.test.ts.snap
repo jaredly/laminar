@@ -69,11 +69,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-<<<<<<< HEAD
-        "sha256": "bbedd3145f02bdfeb381cd35dec8eada8a96e5090325bdc4138ccfe1c21d5c63",
-=======
-        "sha256": "dd578089e500a68c39aa1487f2601a9f581007a2aabce8a4515a97d4891dd8dd",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+        "sha256": "77901bb80e25f9cc1437e8aa18a1b5fe84f233dc58c29bc2c69127d7e4fbb060",
       },
       {
         "executable": false,
@@ -103,11 +99,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-<<<<<<< HEAD
-        "sha256": "fe85b027a04a1294e430156600cc8baad31df81f52418a0519e7965b9a332cbb",
-=======
-        "sha256": "e1ab56783ad5de90350dc8208952da7019944aa3db00778c3f3f5b2dd102f7b5",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+        "sha256": "3006a0dbad3c3e77326f5b63d488b023cb7d6fce8580b0fb1b827bef05520f9d",
       },
       {
         "executable": false,
@@ -181,11 +173,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-<<<<<<< HEAD
-        "sha256": "bbedd3145f02bdfeb381cd35dec8eada8a96e5090325bdc4138ccfe1c21d5c63",
-=======
-        "sha256": "dd578089e500a68c39aa1487f2601a9f581007a2aabce8a4515a97d4891dd8dd",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+        "sha256": "77901bb80e25f9cc1437e8aa18a1b5fe84f233dc58c29bc2c69127d7e4fbb060",
       },
       {
         "executable": false,
@@ -215,11 +203,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-<<<<<<< HEAD
-        "sha256": "fe85b027a04a1294e430156600cc8baad31df81f52418a0519e7965b9a332cbb",
-=======
-        "sha256": "e1ab56783ad5de90350dc8208952da7019944aa3db00778c3f3f5b2dd102f7b5",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+        "sha256": "3006a0dbad3c3e77326f5b63d488b023cb7d6fce8580b0fb1b827bef05520f9d",
       },
       {
         "executable": false,
@@ -473,11 +457,7 @@ lm_status app_4(lm_instance *instance, const lm_app_4_args *args, lm_app_4_outco
       {
         "path": "generated/program.c",
         "role": "source",
-<<<<<<< HEAD
-        "sha256": "fe85b027a04a1294e430156600cc8baad31df81f52418a0519e7965b9a332cbb",
-=======
-        "sha256": "e1ab56783ad5de90350dc8208952da7019944aa3db00778c3f3f5b2dd102f7b5",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+        "sha256": "3006a0dbad3c3e77326f5b63d488b023cb7d6fce8580b0fb1b827bef05520f9d",
       },
       {
         "path": "generated/bindings.json",

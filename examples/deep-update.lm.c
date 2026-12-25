@@ -4,22 +4,22 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <errno.h>
-typedef struct Fields_Option_Int Fields_Option_Int;
+typedef struct Lens_List_Int Lens_List_Int;
 typedef struct Unit Unit;
 typedef struct List_Int List_Int;
 typedef struct Tuple_Int_List_Int Tuple_Int_List_Int;
 typedef struct Option_Int Option_Int;
-typedef struct Lens_List_Int Lens_List_Int;
-typedef Unit (*Func_Option_Int_to_Unit_50d9f2166d)(void *, Option_Int);
-typedef Unit (*Func_List_Int_to_Unit_5eb670d8da)(void *, List_Int);
-struct Fields_Option_Int { uint32_t tag; int64_t *v0; Func_Option_Int_to_Unit_50d9f2166d restore; void *context; };
+typedef struct Fields_Option_Int Fields_Option_Int;
+typedef Unit (*Func_Option_Int_to_Unit_0f346abe7d)(void *, Option_Int);
+typedef Unit (*Func_List_Int_to_Unit_8c215f98a2)(void *, List_Int);
+struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_8c215f98a2 restore; void *context; };
 struct Unit { unsigned char inhabitant; };
 enum { List_Int_nil = 0, List_Int_cons = 1 };
 struct List_Int { uint32_t tag; union { Unit v0; Tuple_Int_List_Int *v1; } as; };
 struct Tuple_Int_List_Int { int64_t item0; List_Int item1; };
 enum { Option_Int_Some = 0, Option_Int_None = 1 };
 struct Option_Int { uint32_t tag; union { int64_t v0; Unit v1; } as; };
-struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_5eb670d8da restore; void *context; };
+struct Fields_Option_Int { uint32_t tag; int64_t *v0; Func_Option_Int_to_Unit_0f346abe7d restore; void *context; };
 typedef struct { List_Int read0; } Backing_List_Int;
 static size_t live_contexts = 0;
 void laminar_out_of_memory(const char *operation);
@@ -33,65 +33,71 @@ void print_int(int64_t value);
 void print_List_Int(List_Int value);
 Unit drop_List_Int(List_Int value);
 Fields_Option_Int find(void *environment, int64_t needle, Lens_List_Int lst) {
-    (void)environment;
-    List_Int v4 = *lst.read;
-    int v5 = 0;
-    (void)v5;
-    Fields_Option_Int v22 = (Fields_Option_Int){0};
-    switch (v4.tag) {
-        case List_Int_cons:
-        {
-            Tuple_Int_List_Int *v7 = v4.as.v1;
-            int64_t one = ((*v7)).item0;
-            int v10 = 0;
-            (void)v10;
-            Fields_Option_Int v19 = (Fields_Option_Int){0};
-            if (one == needle) {
-                v19 = (Fields_Option_Int){.tag=Option_Int_Some, .v0=&(*v7).item0};
+    for (;;) {
+        (void)environment;
+        List_Int v4 = *lst.read;
+        int v5 = 0;
+        (void)v5;
+        Fields_Option_Int v22 = (Fields_Option_Int){0};
+        switch (v4.tag) {
+            case List_Int_cons:
+            {
+                Tuple_Int_List_Int *v7 = v4.as.v1;
+                int64_t one = ((*v7)).item0;
+                int v10 = 0;
+                (void)v10;
+                Fields_Option_Int v19 = (Fields_Option_Int){0};
+                if (one == needle) {
+                    v19 = (Fields_Option_Int){.tag=Option_Int_Some, .v0=&(*v7).item0};
+                }
+                else {
+                    Lens_List_Int v18 = (Lens_List_Int){.read=&(*v7).item1};
+                    lst = v18;
+                    continue;
+                }
+                v22 = v19;
+                break;
             }
-            else {
-                Lens_List_Int v18 = (Lens_List_Int){.read=&(*v7).item1};
-                v19 = find(NULL, needle, v18);
+            case List_Int_nil:
+            {
+                v22 = (Fields_Option_Int){.tag=Option_Int_None};
+                break;
             }
-            v22 = v19;
-            break;
         }
-        case List_Int_nil:
-        {
-            v22 = (Fields_Option_Int){.tag=Option_Int_None};
-            break;
-        }
+        return v22;
     }
-    return v22;
 }
 Unit replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst) {
-    (void)environment;
-    List_Int v4 = *lst.read;
-    Unit v3 = {0};
-    switch (v4.tag) {
-        case List_Int_cons:
-        {
-            Tuple_Int_List_Int *v5 = v4.as.v1;
-            int64_t one = ((*v5)).item0;
-            Unit v7 = {0};
-            if (one == needle) {
-                (*v5).item0 = repl;
-                v7 = (Unit){0};
+    for (;;) {
+        (void)environment;
+        List_Int v4 = *lst.read;
+        Unit v3 = {0};
+        switch (v4.tag) {
+            case List_Int_cons:
+            {
+                Tuple_Int_List_Int *v5 = v4.as.v1;
+                int64_t one = ((*v5)).item0;
+                Unit v7 = {0};
+                if (one == needle) {
+                    (*v5).item0 = repl;
+                    v7 = (Unit){0};
+                }
+                else {
+                    Lens_List_Int v15 = (Lens_List_Int){.read=&(*v5).item1};
+                    lst = v15;
+                    continue;
+                }
+                v3 = v7;
+                break;
             }
-            else {
-                Lens_List_Int v15 = (Lens_List_Int){.read=&(*v5).item1};
-                v7 = replace(NULL, needle, repl, v15);
+            case List_Int_nil:
+            {
+                v3 = (Unit){0};
+                break;
             }
-            v3 = v7;
-            break;
         }
-        case List_Int_nil:
-        {
-            v3 = (Unit){0};
-            break;
-        }
+        return v3;
     }
-    return v3;
 }
 List_Int entry(void *environment) {
     (void)environment;
@@ -145,26 +151,27 @@ void laminar_out_of_memory(const char *operation) {
     exit(71);
 }
 void *allocate_context(size_t size) {
-    if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+    if (size > SIZE_MAX - sizeof(uint64_t)) {
         laminar_out_of_memory("a heap allocation");
     }
-    size_t *context = malloc(size + 2 * sizeof *context);
+    uint64_t *context = malloc(size + sizeof *context);
     if (!context) {
         laminar_out_of_memory("a heap allocation");
     }
     ++live_contexts;
-    *context = 1;
-    return context + 2;
+    *context = 256;
+    return context + 1;
 }
 _Bool unique_context(void *context) {
-    return ((size_t *)context)[-2] == 1;
+    return ((uint64_t *)context)[-1] / 256 == 1;
 }
 void release_context(void *context) {
     if (!context || live_contexts == 0) {
         abort();
     }
-    size_t *refs = (size_t *)context - 2;
-    if (--*refs) {
+    uint64_t *refs = (uint64_t *)context - 1;
+    *refs -= 256;
+    if (*refs >= 256) {
         return;
     }
     --live_contexts;
@@ -198,11 +205,16 @@ void print_List_Int(List_Int value) {
     putchar(']');
 }
 Unit drop_List_Int(List_Int value) {
-    if (value.tag == List_Int_cons) {
-        if (unique_context(value.as.v1)) {
-            drop_List_Int((*value.as.v1).item1);
+    for (;;) {
+        if (value.tag == List_Int_cons) {
+            if (unique_context(value.as.v1)) {
+                List_Int rest = (*value.as.v1).item1;
+                release_context(value.as.v1);
+                value = rest;
+                continue;
+            }
+            release_context(value.as.v1);
         }
-        release_context(value.as.v1);
+        return (Unit){0};
     }
-    return (Unit){0};
 }

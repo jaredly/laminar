@@ -2,7 +2,7 @@
 
 exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:11a0e7e7dd220cdb946fe39b091f50070f003e6e29f0e9588f245a302970ddc5",
+  "assemblyFingerprint": "sha256:366727f406fd1e67ca251862e796a2727eb1b404933f1997f978852bb66a5760",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:1fe2745fd35a906174d0c1e1ef28008f21a70a9b117c76a345f418e90053e26e",
@@ -196,11 +196,7 @@ exports[`boundary assembly golden output go-native: writeEmittedArtifact 1`] = `
 
 exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
 {
-<<<<<<< HEAD
-  "assemblyFingerprint": "sha256:69a6586544a0db8b3f834693aa01f6fb39b4b51b23309c4bb252be082f0b1e9f",
-=======
-  "assemblyFingerprint": "sha256:c40671b818e9f0f32952194ffc0c528550b779a40517dc6be6240917cf827c33",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+  "assemblyFingerprint": "sha256:c7c2caa6fa992df9f639c43c15fbcc107d8003e6c215b368c3be2560a2ef4619",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:066a0025bc59c57a88b9bdcc6e7884a8e5dc77b32768b23f60b85aa77604ea5e",
@@ -220,11 +216,7 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-<<<<<<< HEAD
-        "sha256": "7eec2b253b48b07d74cfc23f6d3289424b2a4a88898b17cbc276a6f758073228",
-=======
-        "sha256": "555ef2dcbadf014a0f42a2018f6045cf1cdc5f2d24fb9d167e744f98fa5d715f",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+        "sha256": "ff5f4ce8b827f5a83905f94a29039c571c5701f1072cf2c4cf37f17947f07c25",
       },
       {
         "executable": false,
@@ -260,11 +252,7 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "laminar_generated/program.ts",
         "role": "source",
-<<<<<<< HEAD
-        "sha256": "0d32cf7f7e1ab35acd1a1ed48c8e6bde6ec99df3bac54efd86e3032559f31937",
-=======
-        "sha256": "347bed5699dea14c02425668441bd124468f649f0a28efb585795186a59071a4",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+        "sha256": "837ea6b203bd7f882e9e2ad61b35489e8fbed32ba48643b43068c08ce6e95b7a",
       },
     ],
     "kind": "node-script",
@@ -290,11 +278,7 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
 
 exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = `
 {
-<<<<<<< HEAD
-  "assemblyFingerprint": "sha256:16a4599e4fb899256100bdc4291085b5c16fe920593aa6fdae21832eb74d08cf",
-=======
-  "assemblyFingerprint": "sha256:96c672da832bd415eef0343b49dd58e3f83323411159e42bef4cab56f0236869",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+  "assemblyFingerprint": "sha256:1da154d3d76dcd2bb6a738b556a622c81c18ed28488cf49a63e1aac08af30f72",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:ff5794c688e744345de500417b0293efea7f1ddc8e51d314e87d8de750d2d29d",
@@ -314,11 +298,7 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-<<<<<<< HEAD
-        "sha256": "b9b61832e1b2099b526c013920dde99cbdd3c5be62e02b8c914ab3c3c9451537",
-=======
-        "sha256": "8438d5cc6bb2a9659a211607c0c1480642394f9f614bc145f1edd6a2b368c817",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+        "sha256": "f73cf16aa3f566553ea8b1b6bbf9987ba741a37e5dd14cbb8393a03776ce952b",
       },
       {
         "executable": false,
@@ -354,11 +334,7 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
         "executable": false,
         "path": "laminar_generated/program.ts",
         "role": "source",
-<<<<<<< HEAD
-        "sha256": "0d32cf7f7e1ab35acd1a1ed48c8e6bde6ec99df3bac54efd86e3032559f31937",
-=======
-        "sha256": "347bed5699dea14c02425668441bd124468f649f0a28efb585795186a59071a4",
->>>>>>> origin/claude/affectionate-hawking-lgg73s
+        "sha256": "837ea6b203bd7f882e9e2ad61b35489e8fbed32ba48643b43068c08ce6e95b7a",
       },
     ],
     "kind": "browser-module",
