@@ -1,4 +1,4 @@
-import { executionBehavior } from '../execution-behavior.ts';
+import { executionBehavior, usesTasks } from '../execution-behavior.ts';
 // The internal boundary API's validation entrypoint. It is synchronous, deterministic and has
 // no filesystem/network/subprocess access: unsupported shapes, incomplete maps, invalid foreign
 // symbols, ABI/profile mismatches and suspending conventions all fail before any foreign tool.
@@ -379,6 +379,7 @@ export function validateBoundary(
         // wait for task 07.
         allowOption: spec.profile === 'ts-node' || spec.profile === 'ts-browser',
         reference: referenceInterface,
+        usesTasks: referenceInterface && usesTasks(program),
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.
         suspendingEffects: new Set(spec.suspendingEffects ?? []),

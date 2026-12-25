@@ -27,6 +27,8 @@ export type EmitOptions = {
     /** Stable compiler build identity supplied by production integration. */
     readonly compilerFingerprint?: string;
     readonly optimization?: BoundaryOptimizationOptions;
+    /** Emit the TypeScript backend's debug checks (affine closures, restoration, fullness). */
+    readonly debug?: boolean;
     /** The host's optimizer memo; absent when the program is not lowered against a cache. */
     readonly optimizationMemo?: OptimizationMemo;
     readonly additionalFingerprints?: readonly GeneratedInputFingerprint[];

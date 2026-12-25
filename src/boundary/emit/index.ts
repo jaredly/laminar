@@ -63,6 +63,7 @@ export function emitBoundary(
             abiFingerprint: boundary.abiFingerprint,
             program: canonicalCheckedProgram(program),
             optimization: { optimize: options.optimization?.optimize !== false },
+            ...(options.debug ? { debug: true } : {}),
             ...(maxMemoryPages !== undefined ? { maxMemoryPages } : {}),
             languagePolicy: boundary.languagePolicy,
             additionalFingerprints: options.additionalFingerprints ?? [],

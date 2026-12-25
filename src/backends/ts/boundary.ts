@@ -13,7 +13,7 @@ import { runtimeSource, runtimeSupportFiles } from './build.ts';
 import { lowerTs } from './lower.ts';
 import { referenceExportTypes, referenceValuesSource } from './reference.ts';
 
-type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo'>;
+type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'debug'>;
 
 export const tsBoundaryTarget: BoundaryTarget = {
     profiles: ['ts-node', 'ts-browser'],
@@ -138,6 +138,7 @@ export function emitTsBoundarySource(
               }
             : {}),
         ...(options.optimization !== undefined ? { optimization: options.optimization } : {}),
+        ...(options.debug ? { debug: true } : {}),
         ...(options.optimizationMemo !== undefined
             ? { optimizationMemo: options.optimizationMemo }
             : {}),
