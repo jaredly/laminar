@@ -1,411 +1,415 @@
-# Split backends: a Go server and a TypeScript frontend from one Laminar source tree
+# Split backends: seamless Go/TypeScript calls from one Laminar program
 
-> **Design spike, 2026-12-25.** Thinking, not a plan. No compiler work was done and nothing here
-> was prototyped; the constraints below are read from the current repo, and syntax is a sketch.
+> **Design spike, 2026-12-25 (revised).** Thinking, not a plan. Nothing here was built or
+> measured. An earlier draft used hand-written `Request`/`Response` sum types and host-driven
+> command loops; this version rejects that. Because the compiler owns both sides and both
+> targets, the **function call itself is the protocol**. The previous approach survives only as a
+> rejected alternative.
 
 ## Short answer
 
-Yes, this fits the existing architecture, but it should be framed as **two programs and one
-explicit protocol**, not one program with transparent remote calls.
+Write one Laminar program. Ordinary function calls cross between the Go server and the
+TypeScript client without a hand-written message type, stub, handler table, codec or schema:
 
-- **Two ordinary applications in one project.** The backend is a `go-native` app with a Go shell
-  (the `go-http`/`worker-queue` kind); the frontend is a `ts-browser` app with a browser shell
-  (the `tea-ui` kind). Each keeps its own `app { pf: platform ... }` header, platform contract and
-  artifact. "Split" is a project-level arrangement, not a second platform kind.
-- **Placement is by whole module and is explicit**: each module is `shared`, `server` or
-  `client`. Shared modules are pure and compiled into both bundles. The only cross-side surface
-  is a protocol of data messages, also declared in shared modules and using the ABI 1 wire types.
-- **No usage analysis decides placement or turns calls into RPCs.** A network call is not a local
-  call: it can fail, is delayed, copies its arguments and must fit the wire subset. Let authors
-  declare boundaries; use analysis only to lint conflicts and suggest splits.
-- **"Channels" become host events and typed messages, not `Chan(a)` values.** Every hosted
-  operation is synchronous and the host drives exported entries; the browser cannot block on a
-  fetch anyway. Start with HTTP request/reply; add WebSocket frames when server push or streaming
-  is needed. A real `Chan(a)` across machines would require a suspending boundary that the repo
-  explicitly does not have yet.
-- **ABI 1 is the type vocabulary for the wire, not a byte format.** ABI 1 defines which Laminar
-  types are transferable and how they are validated and copied; a serializer/framing layer still
-  has to be chosen. ABI 3 stays an in-process TypeScript optimisation and never goes on the wire.
+```laminar
+// TodoStore.lm — goes in the Go artifact because it uses the server's Db effect
+type TodoStore = []
+impl TodoStore {
+    fn todosFor(user: Int) ={Db.Error, !Db.Read}> List(Todo) { ... }
+}
 
-## What exists today
+// Ui.lm — goes in the TypeScript artifact because it uses the browser platform
+type Ui = []
+impl Ui {
+    fn refresh(state: State) {
+        let list = TodoStore.todosFor(state.user)   // an RPC call; suspends while waiting
+        {...state, todos: list}
+    }
+}
+```
 
-These constraints come from the current platform model, not from guesses:
+The compiler does the work that would otherwise be manual:
 
-- An application selects **one platform** and a build selects **one target**. The platform
-  boundary is a synchronous foreign-function boundary: the host calls an exported wrapper, the
-  program calls `hosted` operations, and only wrappers cross the host ABI
-  ([platform author guide](../platform-author-guide.md#the-first-boundary-what-declarations-and-adapters-can-do)).
-- Source modules are files that declare a matching nominal type and its `impl`; relative imports
-  work across directories. A nominal type used by two apps and compiled from the same source is
-  therefore the same type in both builds. Under a lockfile, application source ids are already
-  `app:<path below the project directory>` (`cli/distribution/resolve.ts:142-149`), so both sides
-  can share stable identities.
-- The **ABI 1 wire subset** (`src/boundary/transfer.ts`; summarised at
-  [platform-author-guide.md:194-214](../platform-author-guide.md)) admits scalars, `String`,
-  `Vector(U8)` bytes, `List(t)`, `Vector(t)` (folded to a list on the wire), closed records,
-  structural unions, nominal sums, recursive types over unions/lists, and closed checked-error
-  rows. It rejects functions, lenses, opaque values, open/empty unions, tuples, `Char` and
-  `Chan`. `Option` crosses only on the TypeScript profiles (`src/boundary/validate.ts:380`), so
-  it is not portable to a Go side. Resources need ABI 2 and only at the top level of a hosted
-  signature. ABI 3 exists on `ts-node`/`ts-browser` only and passes runtime values by reference;
-  it cannot represent a Go boundary.
-- **Concurrency is host-driven.** A hosted operation is synchronous (`convention: 'sync'` is the
-  only one). Only the TypeScript profiles own a scheduler, and their wrapper runs it to
-  completion synchronously (`rt.runProgram`); main-task completion drops outstanding tasks. The
-  concurrency contract's second decision is explicit: *"A Laminar task never waits for the host
-  to wake it. Timers, queue messages and signals are host events"*
-  ([concurrency contract](../done/platforms-phase6-concurrency-contract.md)). Laminar tasks and
-  channels are useful **inside one entry**; they are not a cross-process or cross-entry channel.
-- The closest existing pieces are `go-http` (one Go instance per HTTP request, fresh state,
-  optional `-concurrency N`), `tea-ui` (browser host holds the model and calls `step`, ABI 3),
-  `worker-queue` (host delivers events to a handler entry), and `async-cli`/`demo-net` (tasks,
-  channels and sleep within a platform that provides them; `demo-net` is Go-only).
-- The Go hosts are standard-library only (`net/http`, `context`, `flag` ...). WebSocket on Go
-  would need a vendored library or hand-written framing. Server-sent events are available from
-  `net/http` alone if push is one-way.
-- **ABI 1 is not a serialization.** Today its generated bindings convert between a Laminar value
-  and each host language's in-memory wire shape (C structs, Go structs/`LmU_...` unions,
-  TypeScript tagged objects). Separately, `derive schema` has a canonical byte format
-  (`platform-author-guide.md:1158-1181`) with a Laminar writer, a Laminar decoder and a generated
-  TypeScript codec; it supports scalars, records, `Option`, nominal unions and lists, is capped
-  at 1 MiB and 64 nesting levels, and has no Go codec today.
+- **Capability placement.** Each definition is placed by its platform authority: a function
+  that directly uses client effects runs in the browser, one that directly uses server
+  effects runs in Go, and a pure function is compiled locally wherever it is called (both
+  sides if both call it). No module needs to be declared "shared", "server" or "client", and
+  a module can contain functions that end up on different sides. Explicit pins override the
+  default for secrets, bundle size or architecture.
+- **Calls become endpoints only where they have to.** A call whose caller and callee are on
+  the same side stays an ordinary direct call. A call from client code to a server-placed
+  function is lowered to an RPC: the compiler generates a typed client stub, a Go dispatcher
+  entry, a per-signature encoder/decoder, and an endpoint id. There is no global
+  `Request`/`Response` sum and no schema written by hand; each function's checked signature
+  supplies the wire shape.
+- **Source code sees the same call.** The callee's **server-only effects are erased** on the
+  client side (the client needs no `!Db.Read`; it gets the client platform's suspending RPC
+  effect instead), its **declared errors still cross as checked errors**, and the compiler
+  adds a built-in transport error to the client-side row. Every network failure is a normal
+  Laminar checked error; no call site needs a `Result` or a promise type.
+- **The runtime suspends, not the author.** Client functions that can reach an RPC are
+  compiled in the TypeScript backend's existing generator/suspension mode. The browser host
+  drives an async program runner that yields to the JS event loop on `fetch`/WebSocket. Server
+  code stays synchronous Go; a server function runs directly, with one fresh instance per
+  request as `go-http` does today.
+- **Data is copied, values only.** Cross-side arguments and results must be transferable data
+  (the ABI 1 wire subset, generated for both targets). Lenses, resources, functions, opaque
+  values and `Chan` cannot cross a call; the call still looks normal until the compiler
+  explains the restriction. A function that opens a database inside its own body is fine; one
+  that takes a `~Db` lens from a client call is not.
+- **Streams, channels and reverse calls are a later layer.** Once calls can suspend, a
+  WebSocket-backed remote channel or callback is an extension of the same machinery, not a
+  separate message protocol. It is out of scope for the first version (see below).
 
-## Code organisation
+"Seamless" here means **seamless call syntax and a compiler-generated boundary**, not a hidden
+heuristic. Placement follows declared platform effects and the whole-program call graph, is
+deterministic, and is reported by the compiler (which functions are on which side and which
+calls became RPCs). Authors can pin placement; the compiler never guesses that a pure function
+should be remote just because it is called from somewhere.
 
-### One project, two sides
+## What the repo already gives us
+
+- The platform boundary and effect system already separate authority: `hosted` operations are
+  declared by a platform, effects are explicit in rows, and the checker propagates both. A
+  function's direct use of a hosted operation is a concrete, checkable capability fact.
+- The TypeScript backend already has a **suspension mode** for task programs: affected
+  functions compile to generators, and the runtime scheduler drives them, yielding
+  `HostRequest` values for host operations
+  (`src/backends/ts/runtime.ts:862-1002`, `scheduleProgram`/`runProgram`). Today the driver is
+  synchronous (`driveHost`), so a host call cannot wait on `fetch`; the scheduler is otherwise
+  the right machinery for "pause a call until the browser replies".
+- The Go backend and `go-http` already provide a per-request synchronous entry pattern with
+  fresh instances and optional concurrency; a generated dispatcher can slot into that shell.
+- The boundary validator (`src/boundary/transfer.ts`) already defines the ABI 1 data subset,
+  structural validation, nominal identities and union/case conventions. For generated
+  program-to-program calls we can reuse its type rules and codec conventions while generating
+  both ends from the same checked signatures.
+- Compiler-generated host bindings prove codecs can be emitted per signature in Go and
+  TypeScript (`src/backends/{go,ts}/boundary*`). This spike moves that generation up a level:
+  instead of a host hand-writing calls to hosted operations, the compiler emits calls between
+  two compiled Laminar targets.
+
+## Placement: capability analysis, not module tags
+
+This answers the earlier "whole module or usage analysis?" question: **per definition, from
+platform authority**, with optional explicit pins.
+
+### The rule
+
+1. Every hosted operation and effect belongs to the platform that declared it; a split project
+   has a server platform and a client platform, so each authority is side-tagged.
+2. A definition that directly uses a **client-only** effect/operation is placed **client**.
+3. Otherwise, a definition that directly uses a **server-only** effect/operation is placed
+   **server**.
+4. A definition with **no host authority** (pure Laminar) is **free**: it is compiled locally
+   on every side that calls it (both, if both call it). Pure code never needs RPC.
+5. A definition that directly uses both client and server authority is ambiguous; reject with
+   a diagnostic asking for a split or an explicit pin (it can still call a server wrapper; it
+   just cannot call both hosts directly). The fix is usually to move the server part into its
+   own function, which then crosses seamlessly.
+6. Explicit placement pins (`server fn ...`, a module-level pin, or a manifest entry) override
+   rules 2-4. Pinning a pure function server is how a secret or server-only algorithm stays out
+   of the client bundle; pinning it client asserts the opposite. A pinned conflict is reported.
+
+This is usage analysis, but not heuristic usage analysis. It observes only where the
+program's declared authority can execute. A call is remote exactly when a client-placed caller
+invokes a server-placed callee (or a pinned server definition); pure functions, client
+functions and server functions called from server code are all direct calls. Every decision is
+visible in a build report (`laminar check --split` lists each side's functions and each
+generated endpoint), and pins make policy explicit where the default is not what the author
+wants.
+
+Consequences worth noting:
+
+- **Modules do not need to be split by side.** A `Todo.lm` type module may hold a pure `title`
+  helper, a server-placed `load`, and a client-placed `view`; the pure helper compiles into
+  both artifacts, `load` only to Go, `view` only to TS. Data types used by both are compiled
+  into both and get the same project-relative identity.
+- **No client secret leaks by default**: a definition with server authority never compiles to
+  TS. A pure definition with embedded sensitive data could be shipped if client code names it,
+  so security-sensitive pure code should be pinned server; the build report flags functions
+  that cross into the client bundle.
+- **No automatic reverse calls initially.** A server-placed function calling a client-placed
+  function (or a client-only hosted operation) is a compile error for now; the client is not a
+  server and may not be connected. Server→client push, events and callback handles are later
+  features built on WebSocket sessions.
+- **Endpoints exist only for actual calls.** The generated server surface is the set of
+  server-placed definitions (and data-only server hosted operations, if allowed) reachable
+  from client-placed definitions in the source call graph. A client cannot request an arbitrary
+  function id; the compiler emits only those endpoints. As with any public API, authorizing
+  the caller is still the server's job (see Security).
+
+### Project shape
+
+The source stays ordinary Laminar. The sketch adds two side declarations and a combined
+platform namespace so a module can call both sides' hosted operations; the exact header syntax
+is open:
 
 ```text
 todo/
-  shared/
-    Api.lm          // protocol: request/reply types, failures, pure helpers
-    Todo.lm         // domain type + pure operations, compiled into both sides
-  server/
-    Store.lm        // server-only module; imports the Go platform (db, files, ...)
-    main.lm         // app { pf: platform "../../platforms/go-rpc" }  -> Go
-  client/
-    State.lm        // model, messages, update, view
-    main.lm         // app { pf: platform "../../platforms/tea-rpc" } -> ts-browser
-  platforms/
-    go-rpc/         // a go-http-like shell (or a copy/extension of go-http)
-    tea-rpc/        // a tea-ui-like shell with a fetch/WebSocket command loop
+  main.lm          // frontend entry, plus the server root/entry if any
+  Domain.lm        // pure types and helpers; compiled wherever used
+  TodoStore.lm     // server-placed functions (uses the server platform's Db/File/...)
+  Ui.lm            // client-placed functions (uses the client platform's DOM/Event/...)
+  platform/        // the chosen server and client platform packages
 ```
-
-The two roots are ordinary apps. The project manifest only adds the side mapping, placement
-rules and protocol entry; the platform headers stay where they are today:
-
-```jsonc
-// sketch
-{
-  "schemaVersion": 1,
-  "sides": {
-    "server": { "entry": "server/main.lm", "target": "go" },
-    "client": { "entry": "client/main.lm", "target": "ts-browser" }
-  },
-  "placement": { "shared/": "shared", "server/": "server", "client/": "client" },
-  "protocol": "shared/Api.lm"
-}
-```
-
-A one-root program with both targets inside one `app` header was considered and rejected for the
-first version: the two sides need different platform contracts, drivers, entry wrappers and
-effects, and they deploy independently. Two roots reuse every existing check, build and adapter.
-
-### Whole modules, three placements
-
-| Placement | Compiled to | Imports allowed | Reaches the network? |
-| --- | --- | --- | --- |
-| `shared` | both Go and TS bundles | shared modules and builtins only; no `pf.*` and no hosted operations | only by being the protocol's data |
-| `server` | Go only | shared, server, and its Go platform (`pf.*`) | only through the protocol |
-| `client` | TS browser only | shared, client, and its browser platform (`pf.*`) | only through the protocol |
-
-Rules that make this checkable from the import graph:
-
-- A module reachable from both roots must be `shared`, and shared modules are pure: no platform
-  import, no hosted op, no `Chan`/tasks, no resources. They may throw closed checked errors;
-  those are ordinary Laminar behaviour on whichever side calls them.
-- A `client` module cannot import a `server` module (and vice versa), and a `shared` module
-  cannot import either. A violation is a clear `split/placement` error at the import, not a
-  missing-symbol error.
-- **Functions do not move across the boundary implicitly.** Either a function is compiled onto
-  the side that calls it (shared code is duplicated and runs locally on both), or it is part of
-  the protocol and its call becomes a message. A module that mixes both must be split: data and
-  pure helpers go to a shared type module, database/UI code stays in a server/client one, and
-  the protocol module names what crosses.
-
-This matches Laminar's module shape: a module is a nominal type plus its `impl`. Splitting a
-mixed module means giving the pure part its own nominal type (e.g. `Todo.lm`) and keeping
-`Store.lm` as a server type that imports it.
-
-### What usage analysis should and should not do
-
-**Not decide placement.** The compiler could compute each definition's transitive effects and
-pick a side ("uses `!Sql.Read` ⇒ server; uses `!Dom` ⇒ client; pure ⇒ shared"), but that is the
-wrong kind of inference here:
-
-- A pure module is not necessarily harmless in the browser bundle. Placement is also a security
-  and bundle-size boundary; the compiler cannot know that a "pure" helper contains a secret or
-  that a client should not carry code.
-- Effects are declared by platforms, not a global taxonomy. `Log`/`Console` exist on both sides,
-  and a module's effect set says what it may do, not where it should live. Two modules with the
-  same effects can belong on opposite sides for latency or data-locality reasons.
-- Turning a call remote changes its type contract: the wire subset rejects functions, lenses,
-  resources and `Chan`; a network call can fail in ways the declared error row does not list;
-  ownership and identity become copy semantics. A helper gaining one effect must not silently
-  change a local call into an HTTP request and change callers' error types and latency.
-- Source placement should be stable across edits and reviewable in the diff. Implicit movement
-  makes build output and behaviour depend on transitive analysis.
-
-**Do use it as a lens.** Useful optional checks and suggestions:
-
-- Find pure modules reachable from both roots and suggest moving them to `shared`.
-- Find a `client` module that needs a function currently implemented only in a server module and
-  list the candidates to add to the protocol (migration assistance; still a manual design).
-- Report unused shared modules and the client bundle's size by module.
-- Validate the protocol's message types against the ABI 1 subset before generating anything.
-
-So: explicit module placement for semantics; usage analysis only for advice/lint. Function-level
-placement is reserved for the protocol, where each endpoint/message is deliberately chosen.
-
-### The protocol as Laminar data
-
-In this model the sides do not call each other's functions; they exchange values. A shared type
-module is the whole contract:
 
 ```laminar
-// shared/Api.lm (sketch)
-type Api = []
-
-impl Api {
-    type Todo = {id: Int, title: String, done: Bool}
-
-    type Failure = [NotFound(Int), Rejected(String), Failed(String)]
-
-    // client -> server
-    type Request = [List, Add(String), Toggle(Int), Remove(Int)]
-
-    // server -> client; one reply shape per request shape
-    type Reply = [Listed(List(Todo)), Changed(Todo), Removed, Failed(Failure)]
-
-    fn titleIsValid(title) { ... }   // pure helper, runs on both sides
+// sketch of a split app header; names and module qualification are loose
+app {
+    server: platform "../platforms/go-http"
+    client: platform "../platforms/tea-ui"
 }
 ```
 
-- `Request` and `Reply` are nominal sums, which are in the ABI 1 subset; `List(Todo)` and
-  `List(String)` are wire lists; the record `Todo` is a closed record. No `Option`, tuples,
-  functions, `Chan`, lenses or resources are in the protocol, so it crosses Go and TS the same
-  way. (The server may use a richer internal model; only protocol values are constrained.)
-- Message sums are the simplest surface because they need no new call syntax and match the
-  host-driven execution model below. A later `remote`/interface declaration could generate these
-  same sums and codecs; it would not change the wire contract.
-- Failures that are part of the application contract are variants or a closed checked-error row
-  carried in the ABI 1 outcome; transport failures are a separate, always-possible result (see
-  Errors below).
+The project build runs the checker once over the whole program with both platforms' modules
+available, computes placement, and emits two artifacts (Go server, TS browser bundle) from one
+checked graph. The two platforms' `pf.*` modules need a namespace rule if their names collide;
+a server module and a client module in the same program is the natural place for that rule.
 
-## Who calls what: host-driven execution
+## What a cross-side call looks like
 
-The key design choice is that **the hosts own all waiting**. Laminar code stays synchronous, as
-today; a request is a value the host sends, and the response is a future host event carrying a
-value back in.
+Suppose the server module is:
 
-### HTTP request/reply (first transport)
+```laminar
+// TodoStore.lm
+import pf.Db
 
-Server (Go host, `go-http`-like):
+type TodoStore = []
+impl TodoStore {
+    fn todosFor(user: Int) ={Db.Error, !Db.Read}> List(Todo) {
+        Db.with(path, fn (mut ~db) { ... })
+    }
+}
+```
 
-1. The Go host accepts `POST /rpc` (one endpoint per protocol, or one per route if wanted),
-   reads the body, and rejects a body outside the size limit.
-2. It calls the server entry synchronously. With a Laminar-side codec (see Encoding) the entry
-   receives the raw body bytes and returns response bytes; with host-side codecs the host decodes
-   `Api.Request` into the generated Go wire value and passes it. In either case the handler runs
-   in a **fresh Go instance** exactly as `go-http` does, so nothing survives the request.
-3. The Laminar handler matches on the request case, performs its work through the server
-   platform's operations (database, files, ...), and returns a reply or throws a declared error.
-4. The host writes the encoded outcome. A trap/unexpected failure is the existing fatal outcome
-   and becomes a 500; it cannot affect another request because another request has another
-   instance.
+and client code calls `TodoStore.todosFor(7)`. The source stays one call. The compiler lowers
+it as follows:
 
-Client (`tea-ui`-like browser host):
+| Side | Generated result |
+| --- | --- |
+| Client type | `todosFor :: (Int) ={Db.Error, Rpc.Error, !Rpc.Call}> List(Todo)` — server effects (`!Db.Read`) erased; declared `Db.Error` preserved; `Rpc.Error` and `!Rpc.Call` added |
+| Client code | a stub that encodes argument 0 into a call frame (`endpoint id`, `signature fingerprint`, payload), performs a host `rpc` request (suspend), decodes the reply outcome into `List(Todo)` or throws the declared/RPC error |
+| Wire | per-signature codec generated from `Int -> List(Todo)` and the declared error row; one endpoint for this function, no shared `Request` sum |
+| Server code | the original function compiled to Go unchanged; a generated dispatcher entry decodes a call frame, calls it with checked arguments, encodes `Ok`/declared error/fatal outcome |
+| Transport | HTTP `POST` to the generated endpoint (or a multiplexed call id) handled by the Go shell; a malformed frame is rejected before the Laminar function runs |
 
-1. The host holds the model and calls the frontend's `update`/`step` on DOM events, as `tea-ui`
-   already does. A step returns the model, the view and **commands** (e.g. `Send(Api.Request)`),
-   or the frontend encodes them to bytes itself.
-2. The host performs each command asynchronously (`fetch`/WebSocket), assigns a request id, and
-   when a response or transport failure arrives calls the frontend entry again with a message
-   like `Received(id, Outcome)`.
-3. The frontend model records pending requests (`Loading(id)`, retry counters, offline state)
-   and on `update` matches the reply to them. Nothing blocks and no exception crosses the async
-   gap.
+The same treatment applies to a server hosted operation called from a client-placed function
+(e.g. a data-only `Http`/`Db` operation with no resource or lens parameters) if we choose to
+auto-expose hosted operations. For the first version it may be simpler to require that client
+code call a server **function** wrapper, so all resources, context and validation live in
+Laminar code; either way the call site needs no protocol boilerplate.
 
-This is the Elm/`tea-ui` loop with a command port added; `worker-queue` is the same shape on the
-server side (host events call a handler entry). The frontend's own host boundary can be **ABI
-3** for speed as in `tea-ui`; the request/reply values on the wire remain ABI 1.
+### Errors and effects
 
-### WebSocket, streaming and "channels"
+- **Declared errors stay typed.** If `todosFor` throws `Db.NotFound(id)`, the client catches
+  `Db.NotFound` (or lets it propagate), exactly as if it were local. The generator serializes
+  the error case by the same one-based case ordering and payload rules as ABI 1.
+- **Transport errors are ordinary checked errors.** Every RPC can additionally fail before the
+  callee returns: no network, DNS/TLS, timeout, server process down, malformed/oversized reply,
+  protocol fingerprint mismatch, server fatal/panic. The compiler adds one built-in error row
+  (working name `Rpc.Error`: `[Unreachable(String), Timeout, BadResponse(String),
+  VersionMismatch(String), Internal(String), Cancelled]`) to the client-side signature of any
+  function that can reach an RPC. Because Laminar propagates checked errors through callers,
+  the row appears automatically and `try`/`catch` works without changing call syntax. A client
+  function whose declared signature has a closed error row must include `Rpc.Error` (or catch
+  it) so the type remains sound.
+- **Effects are erased at the boundary.** The client must not acquire server authority from
+  calling a server function. The callee's server effects are hidden, just as an application
+  does not inherit a host's effects from a hosted operation, and replaced by the client
+  platform's `!Rpc.Call` suspending effect. Server-internal state (database handles, file
+  handles, host resources) stays server-side; only signature data crosses.
+- **Lenses, resources and copies.** Cross calls pass values by copy, as ABI 1 does. A lens
+  parameter (`mut ~T`), resource (`type resource`), function, `Chan`, or opaque value in the
+  signature is rejected at the call with a diagnostic naming the parameter. Inside a server
+  function, ordinary lenses/resources work normally. A client or server function may hold a
+  local lens while calling across if the runtime can suspend with that place live; this needs
+  verification. If a live borrow cannot survive suspension, remote calls inside that scope
+  become a compile error rather than corrupting the place.
+- **Generics/functions.** Cross calls must have concrete argument/result types at the call
+  site; the compiler emits a codec for each concrete signature/monomorphization it crosses.
+  Passing a function as a value (including a closure or callback) is not transferable at
+  first; a generated callback handle over WebSocket is a later feature, not a silent
+  serialization.
 
-Unary HTTP covers request/reply. When the server needs to push events or a client needs a live
-stream, use a WebSocket connection (or server-sent events for one-way push first):
+### One call, no protocol object
 
-- A connection is a **session** with a typed message stream, not a `Chan(a)` value. Define
-  `ClientMsg` and `ServerMsg` nominal sums in the protocol (e.g. `Subscribe(String)`,
-  `Unsubscribe(String)`, `Event(List(Todo))`, `Ping`). Each inbound frame is one synchronous
-  server entry with the message and session identity; each outbound message is returned as data
-  or enqueued by a non-blocking host operation.
-- Ordering is per connection; retries need request/message ids and idempotency; reconnect is
-  host owned and the frontend model re-subscribes. Put a bound on the host's outgoing queue and
-  decide drop/close policy explicitly; this is standard stream protocol work, not something the
-  compiler should hide.
-- Server session state is explicit. The Go host makes a fresh instance per entry, and repeatable
-  embedded Go instances are not supported today (`platform/entry-policy`), so state across
-  frames is either passed in and returned as data per message (copied on each crossing) or kept
-  in the host/database keyed by session id. A long-lived Laminar instance per connection would be
-  separate work; a Go-owned resource lent to entries (`~R`) is not supported on Go either
-  (`boundary/unsupported-lending`).
-- A real `Chan(a)` cannot be the wire abstraction. `Chan` is not in the ABI 1 transfer subset
-  (`src/boundary/transfer.ts:534-538`), the current concurrency contract forbids suspended
-  operations and host wakeups, and local channels are unbuffered rendezvous with no reconnect,
-  backpressure or serialization story. The network channel is a typed message stream with
-  explicit semantics; inside a single Go entry, ordinary Laminar tasks/channels remain available
-  where the server platform enables a scheduler.
+The compiler's internal protocol is per definition: `(definition identity + signature
+fingerprint) -> endpoint`, plus the generated per-type codec graph. There is no shared JSON
+envelope schema to version separately; changing a function's signature changes its
+fingerprint and regenerates both the client stub and the server dispatcher. Both artifacts are
+normally built together, so mismatch is a build error; independent deployment adds a handshake
+carrying the accepted signature fingerprints and the generator version.
 
-### Errors, failures and copies
+## The async runtime is the enabling piece
 
-- ABI 1's outcome carries `Ok`, `DeclaredError`, `Fatal` and `LifecycleError`. Application
-  errors stay data: a declared error row crosses as a typed value, not as an untyped HTTP status
-  or a thrown JS exception. HTTP status codes are for transport/authentication/proxy concerns.
-- Every network call can additionally fail in ways the server's error row cannot declare:
-  offline, DNS/TLS, timeout, server restart, malformed or oversized body, protocol fingerprint
-  mismatch. The generated/browser client turns these into data (`RpcFailure`) that the frontend
-  model handles; nothing throws across the async boundary.
-- Wire values are copies (ABI 1 `deep-copy-at-boundary`): two sides never share mutable state
-  or nominal object identity. Optimistic UI and conflict resolution are application logic.
-- Large payloads pay a program↔host copy plus serialization. `go-http` measures about 0.05 ms per
-  request on loopback for tiny bodies (optimized, keep-alive); this ignores JSON/serialization,
-  which should be measured before committing to a format. Streaming/chunking is a protocol
-  decision later.
+Seamless source syntax hides suspension, so the runtime must provide it:
 
-## Encoding and ABI details
+### Frontend (TypeScript)
 
-### Types
+- **Generator mode already exists.** The TypeScript backend emits a task/suspending program as
+  generators and the runtime scheduler yields `HostRequest`s for host interaction
+  (`src/backends/ts/runtime.ts:907-1002`). First version: compile any client program that
+  reaches an RPC entirely in this mode (the existing behavior for task programs); per-function
+  coloring is an optimization for later.
+- **New host request: `rpc`.** A remote call lowers to a runtime scheduler request carrying the
+  endpoint/signature id and encoded arguments. The scheduler blocks the calling task just like
+  `receive`/`sleep` and runs other ready tasks if present.
+- **Async driver and entry.** Add an async sibling of `runProgram`/`driveHost` that awaits the
+  browser transport (`fetch` or WebSocket send/response) and resumes the scheduler when the
+  reply arrives. The `ts-browser` host calls this async entry and waits for the returned
+  promise before handing the new model/view to rendering; the JS event loop stays free during
+  the wait. The server's `ts-node` host does not need this unless a TS side calls out.
+- **UI event semantics must be explicit.** While a frontend entry is suspended on a server
+  call, the host must not start a second entry on the same instance (the reentry guard is
+  `LifecycleError`). The simple first rule is a host mailbox: the existing view stays painted,
+  DOM events queue, and the next entry runs when the pending one finishes. That is seamless
+  but can feel laggy on slow responses. For responsive loading states, either:
+  - the host can render a **read-only view snapshot** while the entry is suspended (safe if
+    the model is left valid before the call), or
+  - the author uses an explicit Laminar task/channel: spawn a background task that calls the
+    server and sends the result to the model actor, so `update` returns a loading view
+    immediately. This needs task/channel integration with host events, which the current
+    concurrency contract defers.
 
-The compiler already has the right validator: the protocol's message types and operation
-signatures can be checked with the same transfer rules as ABI 1 (`src/boundary/transfer.ts`),
-including closed-union case ordering (sorted by name, one-based), ordered record fields, nominal
-identity, blocked shapes and field-qualified diagnostics. Notes for protocol authors:
+  Deciding which of these is the built-in UX (and how a mid-suspension model is snapshotted)
+  is a core runtime design question, not a detail.
 
-- Avoid `Option` on anything shared with Go; use a nominal sum `[None, Some(t)]` or a record
-  field if needed.
-- `Vector(t)` and `List(t)` fold to one wire list on ABI 1; only `Vector(U8)` is bytes.
-- Resources, sessions and subscriptions start as explicit ids/data (`Int`/`String` tokens) or
-  host-maintained state. ABI 2 handles are a later feature and would need a network lifetime
-  model, not just an ABI bump.
+- **Cancellation/timeouts.** The runtime owns a call handle; `fetch` abort or a timer rejects
+  the host request and resumes the task by throwing `Rpc.Error`. Cancellation when an entry
+  is abandoned or a better request supersedes an older one can be layered on the same handle.
 
-### Bytes
+### Backend (Go)
 
-ABI 1 supplies in-memory wire shapes and validation, not a framing. Options:
+- Incoming RPCs are ordinary server entries in the `go-http` shape: one request, one fresh Go
+  instance, synchronous function execution, optional worker pool for concurrency. No
+  suspension or continuation machinery is required to serve a call.
+- A server function can call other server functions and server hosted operations directly. It
+  cannot call client-placed code in the first version; reverse calls and callbacks will need a
+  live client session.
+- Server-side Laminar tasks/channels remain available where the chosen Go platform enables a
+  scheduler (`demo-net`); they are local to the server process and unrelated to network calls.
 
-| Option | What it reuses | Cost / limits |
-| --- | --- | --- |
-| **Laminar-generated codec** (recommended for the first version) | One pure Laminar module generated from the protocol types (or written by hand for a prototype), compiled into both Go and TS; hosts pass `Vector(U8)` | One implementation and one set of validation errors; hosts stay dumb byte pipes; encoding/decoding runs in Laminar, so measure it for large payloads |
-| **Reuse schema transport bytes** (prototype shortcut) | `derive schema` + `Snapshot.lm` writer/decoder already in the repo; generated TS codec exists; add a Go codec only if the host needs one | Types must be schema-supported (records, lists, nominal sums, `Option`); 1 MiB / depth 64 cap; a Go codec does not exist yet unless codec lives in Laminar |
-| **Host-native generated codecs** (later, if measured) | Extend existing Go/TS boundary generators to emit a JSON or binary serializer for the ABI 1 wire graph | Fast native Go/TS, but two implementations and parity tests; JSON needs explicit rules for 64-bit integers, floats and bytes |
+### Channels and streaming later
 
-Whatever the encoding, the rules should be explicit and tested across both sides: integers as
-canonical decimal strings or fixed-width bytes (never JSON numbers for `Int`/`U64`), floats as
-IEEE-754 bits (non-finite rejected, as ABI 1 does), bytes as length-prefixed or base64, unions as
-case name plus positional payloads, records in field order. Decoders validate structure, UTF-8,
-lengths and depth with paths and treat failures as protocol errors, never trusting the peer.
-A protocol fingerprint (wire types, case names/arities, error rows, encoding version) is
-generated for both sides and sent in a header/hello; a mismatch fails before dispatch. Both
-sides being generated from the same source and built together makes mismatches a build/packaging
-problem rather than a guess, but independent deployment still needs versioning; adding a union
-case is breaking for old decoders unless unknown-case handling/version negotiation is designed.
+Because the frontend already suspends, a future extension can make certain stream/channel
+operations network-backed:
 
-## Suggested first prototype
+- A WebSocket session multiplexes calls and server-pushed events by call/session id; the
+  compiler can generate a bidirectional stream endpoint from a function that takes or returns a
+  channel/stream type.
+- A remote `Chan(a)` cannot have the unchanged semantics of a local unbuffered rendezvous:
+  it needs a bounded network buffer, ordering per connection, backpressure, reconnect and
+  failure rules. Define those semantics in a `RemoteChan`/stream type (or document the
+  differences clearly), lower sends/receives to host requests, and let the compiler reject
+  cross-side `Chan` use until that exists.
+- Server-to-client calls and callbacks can then be lifted the same way: a function value
+  passed to a server-side function becomes a compiler-generated callback handle over the
+  session, with the client running it when invoked and returning a result.
 
-The closest end-to-end proof needs no compiler change, only existing pieces and copies:
+## Security, authority and auditing
 
-1. A tiny shared `Api.lm` (a request sum, a reply sum, a pure helper).
-2. Server: use `go-http` as the shell; the handler reads `request.body` bytes, decodes with a
-   shared Laminar codec (`derive schema`/`Snapshot`, or hand-written), dispatches to a handler
-   module, encodes the reply/outcome into `response.body`. No Go codec generator.
-3. Client: copy the `tea-ui` browser host and add a command port: when `update` returns
-   commands, the host `fetch`es `/rpc`, assigns ids and feeds response bytes or transport
-   failures back through a `Received` entry/message. Use `go-http`'s static files or a tiny
-   proxy to serve the page.
-4. Put a pure `Todo` module in `shared/` and import it from both roots to prove source sharing,
-   placement and nominal identity.
+- **Placement is authority-based, not a sandbox bypass.** Client code can only name functions
+  visible through its imports and definitions; any server-placed function it calls becomes an
+  endpoint by construction. The compiler should emit an endpoint list and warn when a pinned
+  or server-only definition is called from client code, so the public RPC surface is a review
+  artifact.
+- **Authentication stays server-side.** The Go host keeps its middleware/session handling;
+  server functions can use server platform context operations (current user, request id) that
+  the client never gains. A generated dispatcher should make the caller identity/context
+  available to server code as a server resource/context, not trust any client-supplied token
+  beyond what the host verifies.
+- **Validate everything from the network.** Even though the client is generated, the wire is
+  untrusted: decoders check structure, scalar ranges, UTF-8, union tags, lengths and depth with
+  paths and size caps, using the same rules as the ABI boundary. Malformed input is a protocol
+  error and must not poison a shared server; the fresh-instance-per-request shell contains
+  traps.
+- **Bundle and secrets.** Build output should list definitions included in the TS client
+  bundle. Pure functions with no host authority run locally on both sides by design; keep
+  secrets behind server authority or an explicit server pin.
 
-That prototype answers the important unknowns (codec placement, command port, error/result
-shape, copy cost) before any language or compiler design. Automation follows only what survives.
+## Suggested build order
 
-## Suggested order for the real feature
+1. **Async host request in the TypeScript runtime** (complex). Extend the scheduler with an
+   `rpc` host request, add `runProgramAsync`/async driver and an async host entry; test with a
+   synthetic suspending host operation that resolves from a promise. No split compiler yet.
+   This proves generator stack + suspension + host event-loop integration and surfaces the
+   UI/event-queue questions early.
+2. **Split project check and capability placement** (complex). Let a project declare one
+   server platform and one client platform; side-tag hosted operations/effects; compute each
+   definition's placement (`client`/`server`/`free`) from direct authority; support explicit
+   pins; report placement and endpoint candidates; reject reverse calls and mixed-authority
+   definitions. No wire code yet.
+3. **Generated call lowering and codecs** (complex). Mark client→server call sites; erase
+   server effects, inject the RPC effect and transport error row; emit client stubs and Go
+   dispatcher entries keyed by definition identity/signature fingerprint; generate per-type
+   encoders/decoders and validation for both targets; add tests for declared errors, transport
+   errors, lens/resource/function diagnostics, generics and malformed frames.
+4. **End-to-end transport shells** (complex, partly simple). A Go HTTP platform shell with the
+   generated dispatcher and a browser `fetch` host with the async entry and event mailbox;
+   `laminar build` emits both artifacts from one project; a small example (pure shared
+   module, server DB function, client call) runs in a browser. Add endpoint/bundle audit
+   output and explicit placement pins.
+5. **UX and runtime refinements** (complex). Decide and implement mid-suspension view
+   snapshots or task/channel integration, timeouts/abort, cancellation, and lens restoration
+   across suspension; add per-function coloring if measurements justify it.
+6. **Streaming, callbacks and remote channels** (complex, later). WebSocket sessions,
+   server-pushed events, callback handles, remote channel/stream semantics, and protocol
+   evolution/version negotiation for independently deployed sides.
 
-1. **Project/split manifest and placement check** (simple). Two side roots, directory/module
-   placement, import rules, shared purity, stable project-relative source ids, a combined
-   `check` command. No codegen.
-2. **Protocol validation and fingerprint** (simple-to-complex). A declared protocol module of
-   request/reply/message types; validate its types against the ABI 1 subset using the existing
-   transfer policy; compute a cross-side fingerprint; clear diagnostics for blocked shapes.
-3. **Codec generation** (complex). Generate one Laminar codec module per protocol from the wire
-   graph (recommended), with canonical encoding, validation limits and tests on Go and TS. Keep
-   the option of host-native codecs behind measurement.
-4. **Transport shells** (complex). An HTTP command/send loop for the browser side and a request
-   dispatch wrapper for the Go side (or minimal extensions to copies of `go-http`/`tea-ui`);
-   end-to-end sample with shared types, outcome mapping and transport failures.
-5. **Streaming sessions** (complex). WebSocket message sums, per-connection ordering,
-   subscriptions, reconnect/resubscribe, bounded queues and backpressure; SSE first if only
-   server push is needed.
-6. **Later** (open): ABI 2 session/subscription handles; binary codec if measured; protocol
-   evolution/version negotiation; `laminar dev` supervising both targets and restarting the Go
-   server on change; a `remote` function declaration that compiles to these messages; direct
-   suspending remote calls only if a future runtime contract makes them possible.
-
-## Alternatives considered
+## Alternatives
 
 | Option | Verdict |
 | --- | --- |
-| **Single checked program, compiler decides what is remote** | Reject for semantics. Useful only as a lint/migration suggestion; implicit RPC changes error rows, latency and wire constraints and is unsafe for secrets/bundle placement. |
-| **One root with two targets / a split platform** | Reject initially. An app selects one platform and one target; the two sides need different contracts, entries, drivers and effects, and they deploy independently. Two roots reuse the existing checks; one root would only add compiler coupling. |
-| **Transparent remote functions with promises/tasks** | Defer. Hosted ops are synchronous and TS scheduler runs to completion; would need a suspending boundary, TS async integration or generator coloring, plus transport failure in signatures. |
-| **Cross-machine `Chan(a)` with `send`/`recv` blocking** | Reject. Local channel semantics are synchronous rendezvous inside one entry; ABI 1 rejects `Chan`; distributed channels need sessions, buffering, ordering, reconnect and backpressure as explicit protocol. |
-| **gRPC/Protobuf/OpenAPI as the source of truth** | No for internal Laminar-to-Laminar. It duplicates types the compiler already has. Export a schema/OpenAPI view later for non-Laminar clients. |
-| **Compile shared logic to Wasm once for both sides** | Unnecessary. Pure shared Laminar code already compiles to both targets; it still needs a network protocol for data, so this adds a runtime without removing the boundary. |
+| **Hand-written `Request`/`Response` sums and dispatch loops** (the first draft) | Rejected. Duplicates every API as data, forces authors to maintain codecs/routes/handlers, and throws away the compiler's knowledge of both sides. |
+| **Explicit `remote fn` interface declarations with generated stubs** | Closer, but still asks authors to declare an interface that is already a set of functions. Capability placement plus per-signature generation can do it with no new declaration surface; a `remote` annotation could remain as an explicit pin/allowlist if needed. |
+| **Module-level placement only** | Simpler to explain, but forces refactors when a module mixes pure, UI and DB functions. Per-definition placement gives the same predictability with fewer artificial modules; pins cover deliberate grouping. |
+| **Heuristic usage analysis chooses RPCs silently** | Rejected. Placement must come from declared platform authority and be visible; pure functions run locally, and pins control secrets/bundle size. |
+| **External IDL (Protobuf/gRPC/OpenAPI)** | Rejected internally. The compiler already has checked types and emits both ends. An exported schema/OpenAPI view for non-Laminar clients can be a later byproduct. |
+| **Promise/Result types exposed to Laminar authors** | Rejected. Checked errors plus the checked RPC effect keep call syntax identical; transport failures are ordinary catchable errors. |
+| **Awaited task/channel API instead of transparent calls** | Useful as an explicit escape hatch for concurrent work (load two things in parallel, background refresh), not as the default call model. |
 
 ## Decisions and open questions
 
 **Recommended decisions**
 
-- Two ordinary app roots in one project; one Go platform, one `ts-browser` platform.
-- Whole-module, explicit placement (`shared`/`server`/`client`); protocol messages are the only
-  cross-side surface; no usage analysis deciding boundaries or generating RPCs.
-- Host-driven async: HTTP request/reply first; WebSocket/SSE message streams for push later;
-  Laminar code stays synchronous; "channels" are typed protocol messages, not `Chan` values.
-- Protocol types live in shared Laminar modules and are validated against ABI 1's wire subset;
-  failures are data; transport failures are explicit results.
-- Start with a Laminar-side codec compiled to both targets; consider native Go/TS codecs only
-  after measuring.
-- Frontend host↔program boundary may use ABI 3 (`tea-ui` already does); the network contract
-  remains ABI 1.
+- One program, one check, two emitted artifacts; cross-side function calls are generated RPCs
+  from the checked signatures, with no hand-written protocol objects.
+- Placement per definition from platform authority (client effects → client, server effects →
+  server, pure → local everywhere), with explicit pins and a placement/endpoint report.
+- Client→server calls first; reverse calls, streaming and callbacks later.
+- Same call syntax; declared errors stay typed; transport failures are an injected checked
+  error row; server effects are erased across the boundary; `!Rpc.Call` makes suspension part
+  of the client's effect row.
+- Client program compiled in generator/suspending mode; async browser driver and event queue;
+  server stays synchronous fresh-instance Go.
+- Wire codecs generated per concrete signature/type from the ABI 1 transfer rules; both ends
+  built together with signature fingerprints.
 
 **Open**
 
-- Message-sum protocol vs a `remote` function declaration that generates the same sums: start
-  with sums; define per-operation error rows and correlation precisely when RPC stubs are added.
-- Encoding: reuse schema bytes vs a new compact/binary ABI 1 format vs JSON; measure size, speed
-  and debuggability. If JSON, settle integer/float/bytes rules before generating anything.
-- Session state for long-lived sockets: pass a state value per frame, hold it in Go keyed by
-  session, or add repeatable Go instances/lending.
-- Error vocabulary: one protocol `Failure` union (one case per library, as in compound platforms)
-  vs per-operation declared error rows; how transport errors appear in the frontend model.
-- Protocol evolution across independently deployed client/server builds; handshake and
-  unknown-case policy.
-- Where the browser command port lives: a new RPC platform or extensions to `tea-ui`; likewise
-  the Go dispatch shell versus `go-http`.
-- Whether shared library packages may cross sides and how their placement is declared.
+- Project header and namespace syntax for two platforms (`pf.*` collisions, server/client
+  module qualification); whether the server needs its own root/entry in addition to the
+  generated dispatcher.
+- Runtime UI semantics while a remote call suspends: queue events behind the entry, snapshot a
+  view mid-call, or make background tasks/channels the recommended path; how model ownership
+  survives suspension.
+- Exact `Rpc.Error` cases and propagation rules; whether an error row from a remote call is
+  inferred or must be listed in explicit signatures; retry/idempotency/timeout policy.
+- Lens/borrow state across a suspension (`mut ~` while calling across); verify the runtime or
+  reject.
+- Handling of functions with both client and server direct authority; generics and
+  higher-order calls; endpoint exposure of raw server hosted operations versus wrappers.
+- Codec format (binary canonical vs JSON) and supported type set for generated calls
+  (`Option`, tuples, `Vector(t)`); size/depth limits; protocol versioning/handshake.
+- Authentication/context injection into server functions; audit/allowlist policy for endpoints.
+- Remote channel/stream/callback semantics and session lifecycle; reverse RPC over WebSocket.
 
 ## Not done / limits of this spike
 
-No codec, transport, compiler check or prototype was built or measured. The cost of Laminar-side
-encoding, the right HTTP/JSON vs binary tradeoff, WebSocket framing on Go without dependencies,
-and the ergonomics of the command port are all open until the prototype runs. The repository
-facts cited are from the platform author guide, the boundary validator, and the existing
-`go-http`, `tea-ui`, `worker-queue`, `async-cli` and distribution sources.
+No compiler, runtime or prototype changes were made. The critical unknowns are the async
+frontend execution model (especially UI events and loading states while a call is suspended),
+the split-target compiler pipeline and capability coloring, the generated codec lowerings in
+both backends, and the security/audit surface of auto-generated endpoints. The piece that makes
+this direction plausible is already in the repo: the TypeScript suspension scheduler and the
+per-signature boundary generators exist separately and can be joined by the compiler.
