@@ -5,6 +5,7 @@ import { declareFunctions, declareHeaders, declareTypes } from './lower/declarat
 import { testProgram } from './lower/entries.ts';
 import { libraryExports } from './lower/exports.ts';
 import { lowerCodes } from './lower/functions.ts';
+import { startHot, withHotTable } from './lower/hot.ts';
 import { startModule, type COptions } from './lower/module.ts';
 import { addRuntime } from './lower/runtime.ts';
 import { addDisposers, addNativeWrappers, addResultAdapters } from './lower/wrappers.ts';
@@ -30,7 +31,8 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
     addNativeWrappers(low, marshal);
     addResultAdapters(low);
     const constants = declareConstants(low);
-    const functions = lowerCodes(low, constants, !!options.optimize);
+    const hot = options.hot && startHot(options.hot, program);
+    const functions = lowerCodes(low, constants, !!options.optimize, hot);
     // Helpers generated while emitting the entry adapter (result printing and drops) follow.
     const { helpers } = low.registry;
     const emittedHelpers = helpers.length;
@@ -54,5 +56,6 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
         functions.push(...helpers.slice(emittedHelpers));
     }
     functions.push(...constantLoader(low, constants));
-    return { ...low.registry.finish(functions), ...(header && { header }) };
+    const unit = { ...low.registry.finish(functions), ...(header && { header }) };
+    return hot ? withHotTable(low, hot, unit) : unit;
 }

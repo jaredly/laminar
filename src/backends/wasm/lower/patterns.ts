@@ -99,7 +99,9 @@ export function condition(f: FunctionState, p: IRPattern, input: I, id: string):
     if (p.kind === 'tuple') return allMatch(f, p.items, input, id);
     if (p.kind === 'constructor') {
         // Nested tests must be guarded by the tag, since the other case can have no payload.
+        // The result is cleared first: a looped self tail call keeps the locals of its last pass.
         const out = b.local();
+        b.emit(set(out, i32(0)));
         const side = b.into(() => {
             const v = variantLayout(low, id, p.name),
                 payload = load(input, 4);

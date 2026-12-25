@@ -1,8 +1,10 @@
 import type { ConcreteCode } from '@/src/concrete-ir/concrete-ir.ts';
+import { isBlock } from '@/src/backend/imperative/statements.ts';
 import type { Statement, TranslationUnit } from '../syntax.ts';
 import { loopSelfTailCalls } from '../tail-calls.ts';
 import type { Constant } from './constants.ts';
 import { signature } from './declarations.ts';
+import { forwardToCurrent, type CHot } from './hot.ts';
 import { lowerBlock } from './instructions.ts';
 import { closureLens, forwardsQuietly, runtimeLens } from './lenses.ts';
 import type { CLowering } from './module.ts';
@@ -19,47 +21,63 @@ export const lowerCodes = (
     low: CLowering,
     constants: ReadonlyMap<string, Constant>,
     optimize: boolean,
+    hot?: CHot,
 ): CFunction[] =>
     low.layouts.program.code.flatMap((c) =>
         low.names.refs.within(low.names.codes.get(c.id)!, () => {
             const lowered = lowerCode(low, c, optimize);
+            const forward = hot ? forwardToCurrent(low, hot, c) : [];
             const kept = constants.get(c.id);
-            return kept ? constantFunctions(low, kept, lowered) : [lowered];
+            return kept
+                ? constantFunctions(low, kept, lowered.fn, forward)
+                : [startWith(forward, lowered)];
         }),
     );
 
-function lowerCode(low: CLowering, c: ConcreteCode, optimize: boolean): CFunction {
+/** A function, and whether its body is one loop that its self tail calls start again. */
+type Lowered = { fn: CFunction; loops: boolean };
+
+/** The body with `first` before it, or at the start of each pass of a self tail call's loop. */
+function startWith(first: Statement[], { fn, loops }: Lowered): CFunction {
+    const [loop] = fn.body;
+    const body =
+        loops && isBlock(loop!)
+            ? [{ ...loop, body: [...first, ...loop.body] }]
+            : [...first, ...fn.body];
+    return { ...fn, body };
+}
+
+function lowerCode(low: CLowering, c: ConcreteCode, optimize: boolean): Lowered {
     const { bodies, codes, spelling, type } = low.names;
     const f = new FunctionState(low, c, optimize);
     low.code.activeLocals = f.locals;
-    const body: Statement[] = [];
-    bindParameters(f, body);
+    const statements: Statement[] = [];
+    bindParameters(f, statements);
     holdOwnedParameters(f);
-    bindCaptures(f, body);
-    lowerBody(f, body);
-    const placed = f.locals.place(body);
+    bindCaptures(f, statements);
+    lowerBody(f, statements);
+    const placed = f.locals.place(statements);
     low.code.activeLocals = undefined;
     const name = codes.get(c.id)!;
     const { parameterNames } = bodies.get(c.id)!;
-    return {
-        name,
-        signature: signature(low, c),
-        body: loopSelfTailCalls(
-            {
-                name,
-                parameters: c.parameters.map((p, i) => ({
-                    name: parameterNames[i]!,
-                    type: type(p.layout),
-                })),
-                // Spelled here, since asking `zero` for it would keep the type.
-                unit: `(${spelling(low.layouts.unit.id)}){0}`,
-            },
-            mentionDeclared(
-                f,
-                suppressUnused(f.locals, placed, ['environment', ...parameterNames]),
-            ),
-        ),
-    };
+    const straight = mentionDeclared(
+        f,
+        suppressUnused(f.locals, placed, ['environment', ...parameterNames]),
+    );
+    const fn = { name, signature: signature(low, c), body: straight };
+    const body = loopSelfTailCalls(
+        {
+            name,
+            parameters: c.parameters.map((p, i) => ({
+                name: parameterNames[i]!,
+                type: type(p.layout),
+            })),
+            // Spelled here, since asking `zero` for it would keep the type.
+            unit: `(${spelling(low.layouts.unit.id)}){0}`,
+        },
+        straight,
+    );
+    return { fn: { ...fn, body }, loops: body !== straight };
 }
 
 /**
@@ -159,9 +177,14 @@ function lowerBody(f: FunctionState, body: Statement[]): void {
 
 /**
  * The function that was lowered is the builder. The name that readers call is a
- * function that gives the value the loader kept.
+ * function that gives the value the loader kept. Only the reader can be replaced.
  */
-function constantFunctions(low: CLowering, kept: Constant, lowered: CFunction): CFunction[] {
+function constantFunctions(
+    low: CLowering,
+    kept: Constant,
+    lowered: CFunction,
+    forward: Statement[],
+): CFunction[] {
     const { use } = low.names;
     const reader = low.code.cc`return ${shareValue(low, kept.pool, kept.code.body.layout)};`;
     use(kept.pool);
@@ -175,6 +198,6 @@ function constantFunctions(low: CLowering, kept: Constant, lowered: CFunction): 
             ),
             body: lowered.body,
         },
-        { ...lowered, body: ['(void)environment;', reader] },
+        { ...lowered, body: [...forward, '(void)environment;', reader] },
     ];
 }

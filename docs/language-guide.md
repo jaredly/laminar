@@ -855,6 +855,9 @@ no wildcard imports, constructor-only imports, per-member aliases, or re-export 
 Without `exposing`, call `Stack.push(...)`. An empty nominal union, `type Math = []`, can serve
 as a namespace for members; it has no constructible values.
 
+A larger multi-file example is the [state library](state-library.md): two modules in `lib/state/` with
+hand-written edit types, and a todo example that imports them.
+
 ### Builtin type members
 
 These are available without imports:

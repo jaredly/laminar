@@ -15,6 +15,7 @@ import type {
     ReferenceTypePlan,
     ReferenceValuePlan,
 } from './boundary-plan.ts';
+import { declaringPackage, decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { tsPropertyKey } from './boundary-wire.ts';
 
 const q = JSON.stringify;
@@ -48,21 +49,32 @@ export type ReferenceDeclarationNames = {
 
 export type ReferenceNames = ReadonlyMap<string, ReferenceDeclarationNames>;
 
+/** The declaration identity in a nominal's name, which may be the name itself or a type key. */
+function nominalIdentity(nominal: string): string {
+    if (nominal.startsWith('[')) {
+        try {
+            const parsed: unknown = JSON.parse(nominal);
+            if (Array.isArray(parsed) && typeof parsed[1] === 'string') return parsed[1];
+        } catch {
+            // Not a type key; fall back to the text.
+        }
+    }
+    return nominal;
+}
+
+/** The platform package that declares a nominal, spelled as part of an identifier. */
+function nominalPackage(nominal: string): string | undefined {
+    const source = decodeDeclarationIdentity(nominalIdentity(nominal))?.sourceId;
+    return declaringPackage(source)?.replace(/[^A-Za-z0-9_$]/g, '_');
+}
+
 /**
  * The readable part of a nominal identity: `@%2FProbe%2Elm@Probe.Model` is `Model`, the opaque
  * `["con","@...@Probe.Token",[]]` is `Token`, the prelude `Option` is `Option`. Two instantiations
  * of one generic nominal share it; `referenceNames` disambiguates them.
  */
 export function nominalBaseName(nominal: string): string {
-    let id = nominal;
-    if (nominal.startsWith('[')) {
-        try {
-            const parsed: unknown = JSON.parse(nominal);
-            if (Array.isArray(parsed) && typeof parsed[1] === 'string') id = parsed[1];
-        } catch {
-            // Not a type key; fall back to the text.
-        }
-    }
+    const id = nominalIdentity(nominal);
     const path = id.slice(id.lastIndexOf('@') + 1);
     const last = path.slice(path.lastIndexOf('.') + 1) || path;
     const safe = last.replace(/[^A-Za-z0-9_$]/g, '_') || 'Type';
@@ -89,14 +101,16 @@ const spellings = (names: ReferenceDeclarationNames): string[] => [
  * several declarations share one (distinct instantiations of one generic nominal, or equally named
  * types from different modules) every one of them gets `<Base>_<fingerprint prefix>`, so the
  * result depends on the declaration set alone and a name is never reassigned by signature order.
+ * When each of them comes from a different platform package, they are named after their packages
+ * instead: `Entry_local_fs` and `Entry_local_net`, which host files can rely on.
  * A name that would shadow a reserved export or another declaration's derived spelling is
  * disambiguated the same way, with a longer prefix on a further collision.
  */
 export function referenceNames(declarations: readonly ReferenceDeclarationPlan[]): ReferenceNames {
-    const bases = new Map<string, number>();
-    for (const declaration of declarations) {
-        const base = nominalBaseName(declaration.nominal);
-        bases.set(base, (bases.get(base) ?? 0) + 1);
+    const packages = new Map<string, (string | undefined)[]>();
+    for (const { nominal } of declarations) {
+        const base = nominalBaseName(nominal);
+        packages.set(base, [...(packages.get(base) ?? []), nominalPackage(nominal)]);
     }
     const sorted = [...declarations].sort((a, b) =>
         a.nominal === b.nominal
@@ -111,9 +125,13 @@ export function referenceNames(declarations: readonly ReferenceDeclarationPlan[]
     const out = new Map<string, ReferenceDeclarationNames>();
     for (const declaration of sorted) {
         const base = nominalBaseName(declaration.nominal);
+        const sharing = packages.get(base)!;
+        const byPackage = !sharing.includes(undefined) && new Set(sharing).size === sharing.length;
         let length = 8;
         let candidate =
-            bases.get(base) === 1 ? base : `${base}_${declaration.fingerprint.slice(0, length)}`;
+            sharing.length === 1
+                ? base
+                : `${base}_${byPackage ? nominalPackage(declaration.nominal) : declaration.fingerprint.slice(0, length)}`;
         while (spellings(derived(candidate)).some((spelling) => taken.has(spelling))) {
             length += 4;
             candidate = `${base}_${declaration.fingerprint.slice(0, length)}`;

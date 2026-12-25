@@ -32,6 +32,7 @@ import {
     saveScalarPlace,
     type TailParameter,
 } from './state.ts';
+import { selfTailCalls } from './tail-calls.ts';
 import { clone, disposer } from './values.ts';
 import { lowerHostWrapper } from './wire.ts';
 
@@ -71,28 +72,29 @@ function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void 
     f.inlineValues = access.inlineValues;
     f.deadSwaps = access.deadSwaps;
     f.regions = arenaRegions(low, c, scalarPlaces);
-    const selfCall = tailSelfCall(low, c);
+    const selfCalls = selfTailCalls(low, c),
+        loops = selfCalls.size > 0;
     const skipped = new Set<string>(access.skipDefinitions);
-    if (selfCall !== undefined) for (const id of skippedTailCallees(c, selfCall)) skipped.add(id);
+    for (const call of selfCalls) for (const id of skippedTailCallees(c, call)) skipped.add(id);
     if (skipped.size) f.skipInstructions = skipped;
     let tailParameters: TailParameter[] | undefined;
-    if (selfCall === undefined) bindParameters(f, c);
-    else tailParameters = prepareTailParameters(f, c);
+    if (loops) tailParameters = prepareTailParameters(f, c);
+    else bindParameters(f, c);
     bindCaptures(f, c);
     const result = b.local();
     // A scalar self-tail loop keeps its outgoing value in a typed local and boxes it once after
     // the loop, so the repeated loop body contains no allocator call.
     const scalarResult =
-        selfCall !== undefined && tailParameters !== undefined && scalarKind(low, c.body.layout)
+        tailParameters !== undefined && scalarKind(low, c.body.layout)
             ? b.local(scalarType(low, c.body.layout))
             : undefined;
     const body =
-        selfCall === undefined || tailParameters === undefined
+        tailParameters === undefined
             ? b.into(() => {
                   const value = pointerWord(f, lowerBlock(f, c.body), 'function result');
                   b.emit(set(result, value));
               })
-            : [tailLoop(f, c, selfCall, result, scalarResult, tailParameters)];
+            : [tailLoop(f, c, selfCalls, result, scalarResult, tailParameters)];
     b.emit({ op: 'block', args: [], immediate: 'exit', then: body });
     if (scalarResult !== undefined) {
         const layoutId = c.body.layout,
@@ -174,14 +176,14 @@ function bindCaptures(f: FunctionState, c: ConcreteCode): void {
 function tailLoop(
     f: FunctionState,
     c: ConcreteCode,
-    selfCall: string,
+    selfCalls: ReadonlySet<string>,
     result: string,
     scalarResult: string | undefined,
     parameters: TailParameter[],
 ): I {
     const { b } = f;
     const label = `tail${b.fn.locals.length}`;
-    f.tail = { label, parameters, call: selfCall };
+    f.tail = { label, parameters, calls: selfCalls };
     const body = b.into(() => {
         bindParameters(f, c);
         const got = lowerBlock(f, c.body);
@@ -192,40 +194,6 @@ function tailLoop(
         b.emit(ins('br', [], 'exit'));
     });
     return { op: 'loop', args: [], immediate: label, then: body };
-}
-
-/**
- * The output id of the self call this function makes in tail position, if any, or undefined
- * when it makes no loopable one. The call must be the last thing the body does, judged on
- * the lowered block tree with all of its cleanup in place, so a call whose result is used or
- * followed by a drop stays a call. The body is searched through the blocks a `case`,
- * `scope`, or `try` holds, since a recursive call sits in an arm.
- */
-function tailSelfCall(low: WasmLowering, c: ConcreteCode): string | undefined {
-    if (c.captures.length) return undefined;
-    const selfInvoke = (i: ConcreteInstruction): string | undefined => {
-        if (i.op !== 'invoke' || i.field !== undefined || i.detached) return undefined;
-        const w = low.wrapperDefinitions.get(i.wrapper);
-        return w && w.kind === 'invoke' && w.code === c.id ? i.out.id : undefined;
-    };
-    // A pass of the loop reuses the frame, so nothing may be dropped or ended after the
-    // call: such a call stays a call, using stack on each step. The check is on the block
-    // that ends in the call, not the function body, whose own cleanup runs only when the
-    // base case returns and drops parameters the loop reassigns anyway.
-    const walk = (block: ConcreteBlock): string | undefined => {
-        const instructions = block.instructions;
-        const last = instructions[instructions.length - 1];
-        if (last === undefined) return undefined;
-        const self = selfInvoke(last);
-        if (self !== undefined) return block.cleanup.length ? undefined : self;
-        // The call may sit in an arm of a final `case`, `scope`, or `try`.
-        for (const child of concreteBlocks(last)) {
-            const found = walk(child);
-            if (found !== undefined) return found;
-        }
-        return undefined;
-    };
-    return walk(c.body);
 }
 
 /**

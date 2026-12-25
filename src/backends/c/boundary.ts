@@ -3,7 +3,13 @@
 import { executablePathForTriple, stageHostPath } from '@/src/boundary/assemble/path.ts';
 import { textFile } from '@/src/boundary/emit/files.ts';
 import { compileBoundary } from '@/src/backend/boundary-compile.ts';
-import type { AssemblyRecipe, EmitOptions, RecipeInputs } from '@/src/boundary/emit/types.ts';
+import type { HotVersion } from '@/src/backend/hot.ts';
+import type {
+    AssemblyRecipe,
+    EmitOptions,
+    EmittedFile,
+    RecipeInputs,
+} from '@/src/boundary/emit/types.ts';
 import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
 import {
     isCProfile,
@@ -11,11 +17,12 @@ import {
     type ValidatedBoundary,
 } from '@/src/boundary/types.ts';
 import { generateC } from './boundary-bindings.ts';
+import { hotHeader, hotSource } from './hot-runtime.ts';
 import { lowerC } from './lower.ts';
 import type { COptions } from './lower/module.ts';
 import { printC } from './syntax.ts';
 
-type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo'>;
+type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'hot'>;
 
 const cInputs = (section: AssemblyCNativeSection): RecipeInputs => ({
     bindings: section.bindings,
@@ -27,6 +34,15 @@ const cInputs = (section: AssemblyCNativeSection): RecipeInputs => ({
 const stagedHostRoot = (root: string): string => (root === '.' ? 'host' : stageHostPath(root));
 
 const stagedHostSource = (source: string): string => stageHostPath(source);
+
+/** The hot reload runtime. A module has only the header: the host has the rest. */
+const hotFiles = (hot: HotVersion | undefined): EmittedFile[] =>
+    hot
+        ? [
+              textFile('generated/hot.h', 'binding', hotHeader),
+              ...(hot.module ? [] : [textFile('generated/hot.c', 'source', hotSource)]),
+          ]
+        : [];
 
 export const cBoundaryTarget: BoundaryTarget = {
     profiles: ['c-native'],
@@ -41,6 +57,7 @@ export const cBoundaryTarget: BoundaryTarget = {
             textFile('generated/bindings.c', 'binding', generated.bindings),
             textFile('generated/program.c', 'source', generated.program),
             textFile('generated/bindings.json', 'binding', ctx.bindingsJson),
+            ...hotFiles(options.hot),
         ];
         const c = assembly?.profile === 'c-native' ? assembly.section : undefined;
         const recipe: AssemblyRecipe = {
@@ -54,11 +71,15 @@ export const cBoundaryTarget: BoundaryTarget = {
             output: 'executable',
             bindings: 'generated/bindings.json',
             executable,
-            sources: [
-                'generated/program.c',
-                'generated/bindings.c',
-                ...(c ? c.sources.map(stagedHostSource) : []),
-            ],
+            sources: options.hot?.module
+                ? // The rest of the program is in the host that loads it.
+                  ['generated/program.c']
+                : [
+                      'generated/program.c',
+                      'generated/bindings.c',
+                      ...(options.hot ? ['generated/hot.c'] : []),
+                      ...(c ? c.sources.map(stagedHostSource) : []),
+                  ],
             sourceRoots: ['generated', ...(c ? c.sourceRoots.map(stagedHostRoot) : [])],
             includeRoots: ['generated', ...(c ? c.includeRoots.map(stagedHostRoot) : [])],
             ...(c?.pkgConfig?.length ? { pkgConfig: c.pkgConfig } : {}),
@@ -79,6 +100,12 @@ export function emitCBoundarySource(
     if (!isCProfile(boundary.profile))
         throw Error(`Cannot emit C boundary source for profile ${boundary.profile}`);
     const { optimized, concrete, c } = compileBoundary(boundary, options);
-    const unit = lowerC(concrete, { boundary: c, counters: options.counters });
+    const { counters, hot } = options;
+    const unit = lowerC(
+        concrete,
+        hot
+            ? { boundary: { ...c, headers: [...c.headers, 'hot.h'] }, counters, hot }
+            : { boundary: c, counters },
+    );
     return { ...generateC(boundary, c), program: printC(unit), optimized, concrete };
 }

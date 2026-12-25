@@ -253,11 +253,8 @@ export type TailLoop = {
     readonly label: string;
     /** The parameter locals in call order. */
     readonly parameters: readonly TailParameter[];
-    /**
-     * The output id of the self call that becomes the jump, so only that call is rewritten and a
-     * self call elsewhere stays a call.
-     */
-    readonly call: string;
+    /** The output ids of the self calls that become jumps. Any other self call stays a call. */
+    readonly calls: ReadonlySet<string>;
 };
 
 /**

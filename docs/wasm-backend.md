@@ -477,9 +477,13 @@ once, and not at all again.
 
 A function that ends by calling itself is lowered to a loop, as it is on C and Go: the body
 runs inside a loop, and each self call in tail position reassigns the parameters and jumps
-back, so the frame is reused rather than grown. The call must be the last thing the function
-does, with nothing dropped or ended after it, and it must not be a closure that captured
-something or a call through a function value; those stay calls, using stack on each step.
+back, so the frame is reused rather than grown. A jump never comes back, so a
+self call stays a call, using stack on each step, when something observable is due after it: a
+lens to end that has a restoration to run, including one passed as an argument, or an enclosing
+`try` that may have to catch the call's error. A pending drop does not prevent the loop, since
+dropping a value is not observable and frees no storage. Calls from a closure that captured
+something and calls through a function value also stay calls. The analysis is in
+`src/backends/wasm/lower/tail-calls.ts`.
 Other recursion still uses the engine's call stack. A looped pass reuses the frame and can
 reclaim storage at a proven discard region, but passes whose allocations escape the region,
 carry unproven effects or return aggregates still accumulate, so a very deep loop can exhaust

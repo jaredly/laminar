@@ -9,7 +9,7 @@
  * solvers, so a type may be carried from one graph to another without colliding.
  */
 
-import { decodeDeclarationIdentity } from './frontend/identity.ts';
+import { declaringPackage, decodeDeclarationIdentity } from './frontend/identity.ts';
 import { freshEffect, type EffectEntry, type EffectLimit } from './core/semantic.ts';
 
 // The effect vocabulary lives in core; re-exported here so existing import sites keep working.
@@ -399,15 +399,22 @@ export function writeEffects(terms: readonly string[]): string {
 /** Package prefixes of the in-repo test platforms; their fixtures print short effect names. */
 const testFixturePackages = ['package/test%3Alegacy-host/', 'package/test-boundary/'];
 
-/** IDs remain semantic; names are derived only at presentation boundaries. */
+/**
+ * IDs remain semantic; names are derived only at presentation boundaries. A qualified name of a
+ * platform package's effect is its package id and its path, as in `local:log/Log.Write`. A source
+ * that no package declares is qualified by its source id instead.
+ */
 export function displayEffect(id: string, qualified = false): string {
     const declaration = decodeDeclarationIdentity(id);
     if (!declaration) return id;
-    if (!qualified && testFixturePackages.some((prefix) => declaration.sourceId.startsWith(prefix)))
-        return declaration.path.at(-1)!;
-    return declaration
-        ? `${qualified ? declaration.sourceId + ':' : ''}${declaration.path.join('.')}`
-        : id;
+    const path = declaration.path.join('.');
+    if (!qualified) {
+        if (testFixturePackages.some((prefix) => declaration.sourceId.startsWith(prefix)))
+            return declaration.path.at(-1)!;
+        return path;
+    }
+    const owner = declaringPackage(declaration.sourceId);
+    return owner === undefined ? `${declaration.sourceId}:${path}` : `${owner}/${path}`;
 }
 
 /** Stage 1 accepts declared IDs; operation binding verification is added in Stage 2. */

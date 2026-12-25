@@ -87,14 +87,18 @@ function semanticFlow(
  * A one-line rendering of one semantic type, naming its quantified parameters as `printType`
  * does. Types without a checker scheme, such as a file's entry expression, print this way.
  */
-export function printSemanticType(type: SemanticType, quantified: readonly string[] = []): string {
+export function printSemanticType(
+    type: SemanticType,
+    quantified: readonly string[] = [],
+    display?: TypeDisplay,
+): string {
     const names = new Map(
         quantified.map((id, index) => [
             id,
             String.fromCharCode(97 + (index % 26)) + (index >= 26 ? Math.floor(index / 26) : ''),
         ]),
     );
-    return stringify(semanticType(type, names));
+    return stringify(semanticType(type, names, display));
 }
 
 /** Display a solved occurrence, using stable names for all type variables it mentions. */

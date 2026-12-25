@@ -35,7 +35,10 @@ import {
     type ResolvedToolchain,
 } from '@/src/boundary/assemble/toolchain.ts';
 
-const cCompilerFlags = (options: BuildOptions): string[] => {
+/** The build options that a C compiler's flags depend on. */
+export type CFlagOptions = Pick<BuildOptions, 'optimization' | 'sanitizers'>;
+
+const cCompilerFlags = (options: CFlagOptions): string[] => {
     const args = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
     // Apple SDK headers use Clang nullability extensions under strict C11.
     if (process.platform === 'darwin')
@@ -55,23 +58,30 @@ const cCompilerFlags = (options: BuildOptions): string[] => {
     return args;
 };
 
-function invokeC(
+/**
+ * Compiles a staged recipe. `variant` is for a product other than its ordinary executable: the
+ * path of the output below the stage, and flags that follow the sources.
+ */
+export function invokeC(
     emitted: EmittedBoundary,
     toolchain: ResolvedToolchain,
     environment: NodeJS.ProcessEnv,
     stage: string,
-    options: BuildOptions,
+    options: CFlagOptions,
+    variant: { output?: string; flags?: readonly string[] } = {},
 ): AssemblyDiagnostic | undefined {
     const recipe = emitted.recipe;
     if (recipe.profile !== 'c-native') throw Error('invokeC called for a non-C recipe');
-    const output = join(stage, recipe.executable);
+    const product = variant.output ?? recipe.executable;
+    const output = join(stage, product);
     mkdirSync(dirname(output), { recursive: true });
     const includeDirs = [...new Set([...recipe.includeRoots, ...recipe.sourceRoots])];
     const args = cCompilerFlags(options);
     for (const include of includeDirs) args.push(`-I${join(stage, include)}`);
     if (toolchain.pkgConfig) args.push(...toolchain.pkgConfig.cflags);
     for (const source of recipe.sources) args.push(join(stage, source));
-    args.push('-o', output, ...(toolchain.pkgConfig?.libs ?? []), '-lm');
+    args.push('-o', output, ...(variant.flags ?? []));
+    args.push(...(toolchain.pkgConfig?.libs ?? []), '-lm');
     const result = runTool(toolchain.compiler, args, { cwd: stage, env: environment });
     if (result.status !== 0)
         return invocationDiagnostic(
@@ -85,16 +95,12 @@ function invokeC(
     try {
         const stat = lstatSync(output);
         if (!stat.isFile())
-            return diag(
-                'assembly/tool-failure',
-                `C build did not produce ${recipe.executable}`,
-                'tool',
-            );
+            return diag('assembly/tool-failure', `C build did not produce ${product}`, 'tool');
         if ((stat.mode & 0o111) === 0) chmodSync(output, 0o755);
     } catch (error) {
         return diag(
             'assembly/tool-failure',
-            `C build did not produce ${recipe.executable}: ${(error as Error).message}`,
+            `C build did not produce ${product}: ${(error as Error).message}`,
             'tool',
         );
     }

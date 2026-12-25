@@ -33,7 +33,13 @@ import {
 } from './module-path.ts';
 export { ModuleHostError } from './module-path.ts';
 
-export type ImportRequest = { path: string; importer: SourceUnit; sourceRoot: string };
+export type ImportRequest = {
+    path: string;
+    importer: SourceUnit;
+    sourceRoot: string;
+    /** Where the importer writes the import, if it does. */
+    loc?: number;
+};
 /** Implementations enforce exact requested spelling before canonicalizing aliases/symlinks. */
 export interface ModuleHost {
     load(request: ImportRequest): SourceUnit;
@@ -407,11 +413,13 @@ export function loadModuleGraph(
                     item.loc,
                 );
             try {
-                const packageSource = options.resolveImport?.({
+                const found = options.resolveImport?.({
                     path: item.path,
                     importer: source,
                     sourceRoot,
+                    loc: item.loc,
                 });
+                const packageSource = found?.source;
                 // With nothing to load from, the missing host is the error; the path is not.
                 if (!options.host && !packageSource) {
                     fail(
@@ -440,7 +448,16 @@ export function loadModuleGraph(
                 }
                 stack.push({ source, item });
                 try {
-                    unit.imports.push({ item, target: visit(target, { source, item }) });
+                    const imported = visit(target, { source, item });
+                    // A package may expose a module under another name, which the import binds.
+                    const renamed =
+                        !item.alias && found?.name !== undefined && found.name !== imported.typeName
+                            ? { type: 'id' as const, text: found.name, loc: item.loc }
+                            : undefined;
+                    unit.imports.push({
+                        item: renamed ? { ...item, alias: renamed } : item,
+                        target: imported,
+                    });
                 } finally {
                     stack.pop();
                 }
@@ -492,6 +509,7 @@ export function loadModuleGraph(
         for (const unit of units.values())
             if (unit !== schemaUnit) unit.imports.push({ item, target: schemaUnit });
     }
+    diagnostics.push(...(options.validateGraph?.(sources) ?? []));
     if (diagnostics.length) throw CompileError.inSources(sources, diagnostics);
     return {
         root,

@@ -1,0 +1,26 @@
+// The todo list: a title, and the items keyed by ids that never change. Its `Edit` type nests the
+// edits of the parts it contains.
+import ../../lib/state/Seq
+import ./Item
+
+type State = {title: String, items: Seq(Int, Item)}
+
+impl State {
+    // `Title` renames the list. `Items` holds an edit of the sequence, which in turn holds an
+    // edit of one item, so `Items(Seq.Edit.At(1, Item.Edit.Done(true)))` marks item 1 as done.
+    type Edit = [Title(String), Items(Seq.Edit(Int, Item, Item.Edit))]
+
+    impl Edit {
+        // Each part applies its own edit. The sequence returns `None` when its edit is refused,
+        // and that `None` becomes the state's own refusal, with nothing changed.
+        fn apply(edit: Edit, mut ~state: mut ~State): Option(Edit) {
+            match edit {
+                Edit.Title(v) -> Some(Edit.Title(state.title := dup(v)))
+                Edit.Items(inner) -> match Seq.apply(inner, ~state.items) {
+                    Some(back) -> Some(Edit.Items(back))
+                    None -> None
+                }
+            }
+        }
+    }
+}

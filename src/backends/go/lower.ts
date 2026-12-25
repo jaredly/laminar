@@ -11,7 +11,7 @@ import type { GoFile } from './syntax.ts';
 
 /** Lower ConcreteProgram to Go syntax tree. */
 export function lowerGo(program: ConcreteProgram, options: GoOptions = {}): GoFile {
-    const low = startModule(program);
+    const low = startModule(program, options);
     const { helpers } = low.registry;
     // The order of these steps is the order of what they declare.
     declareTypes(low);

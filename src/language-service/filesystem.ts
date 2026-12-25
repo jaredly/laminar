@@ -6,7 +6,7 @@ import type { BoundaryProfile } from '../boundary/types.ts';
 import { analyzeDefaultPlatform } from '../default-platform.ts';
 import { isHeader } from '../frontend/ast.ts';
 import { createFilesystemModuleHost } from '../module-filesystem.ts';
-import { readLocalPlatformApplication } from '../platform-project.ts';
+import { packageLoader, readLocalPlatformApplication } from '../platform-project.ts';
 import { analyzePlatformProject } from '../platform/prepare.ts';
 import { defaultPlatformId, selectPlatformAdapter } from '../platform/manifest.ts';
 import { parseSource } from '../parse.ts';
@@ -115,6 +115,7 @@ export function analyzeFileDocument(
     const read = (file: string) => files.get(canonical(file))?.text ?? readFileSync(file, 'utf8');
     const exists = (file: string) =>
         files.has(canonical(file)) || openEntries.has(canonical(file)) || existsSync(file);
+    const platformFiles = { exists, realpath: canonical, read };
     const host = createFilesystemModuleHost({ readdir, readFile: read, realpath: canonical });
 
     const analyze = (application?: SourceUnit) =>
@@ -155,7 +156,7 @@ export function analyzeFileDocument(
                     config: manifest,
                     configured,
                     linkSource,
-                } = readLocalPlatformApplication(root, { exists, realpath: canonical, read });
+                } = readLocalPlatformApplication(root, platformFiles);
                 const profile =
                     config.profile ??
                     (!config.adapterId &&
@@ -178,6 +179,7 @@ export function analyzeFileDocument(
                             contract,
                             config: manifest,
                             host,
+                            loadPackage: packageLoader(platformFiles),
                             sourceRoot,
                             session,
                             profile: adapter.profile,

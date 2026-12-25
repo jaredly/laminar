@@ -39,3 +39,23 @@ export function decodeDeclarationIdentity(
         return undefined;
     }
 }
+
+/** The declaration behind a `definitionIdentity`, when it names one. */
+export function decodeDefinitionIdentity(
+    definition: string,
+): { sourceId: string; path: string[] } | undefined {
+    const name = definition.split('/definition/')[1];
+    return name ? decodeDeclarationIdentity(decodeURIComponent(name)) : undefined;
+}
+
+/** The source id of a file that a platform package declares, by its path inside the package. */
+export const packageSourceId = (packageId: string, path: string): string =>
+    `package/${encodeURIComponent(packageId)}/${path}`;
+/**
+ * The id of the platform package that declares a source, or `undefined` for any other source. A
+ * declaration belongs to this package in every platform that uses it.
+ */
+export function declaringPackage(sourceId: string | undefined): string | undefined {
+    const id = sourceId && /^package\/([^/]+)\//.exec(sourceId)?.[1];
+    return id ? decodeURIComponent(id) : undefined;
+}
