@@ -97,6 +97,7 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
     let settings: WorkspaceConfiguration = {};
     let revision = 0;
     let configurationRevision = 0;
+    let configurationRequest = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lifecycle: 'starting' | 'running' | 'stopped' = 'starting';
     let markdown = false;
@@ -305,15 +306,14 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         if (!initialConfigurationPending && (analyses.size > 0 || published.size > 0)) invalidate();
     }
 
-    async function pullSettings(merge: boolean): Promise<void> {
+    async function pullSettings(request: number): Promise<void> {
         if (!pullConfiguration || lifecycle !== 'running') return;
         try {
             const value = await connection.workspace.getConfiguration('laminar');
-            if (lifecycle !== 'running' || value === null || typeof value !== 'object') return;
-            const incoming = definedSettings(readSettings(value));
-            applySettings(merge ? { ...settings, ...incoming } : incoming);
+            if (lifecycle !== 'running' || request !== configurationRequest) return;
+            if (value !== null && typeof value === 'object') applySettings(readSettings(value));
         } catch (error) {
-            workspace.logError('configuration', error);
+            if (request === configurationRequest) workspace.logError('configuration', error);
         }
     }
 
@@ -322,6 +322,7 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         // initialization options so a workspace can override just the fields it changes. Bound the
         // wait so a client that advertised configuration but never answers cannot stall requests.
         if (!pullConfiguration) return;
+        const request = ++configurationRequest;
         initialConfigurationPending = true;
         let finish!: () => void;
         initialConfiguration = new Promise<void>((resolve) => {
@@ -341,6 +342,7 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
                 if (
                     !settled &&
                     lifecycle === 'running' &&
+                    request === configurationRequest &&
                     value !== null &&
                     typeof value === 'object'
                 ) {
@@ -350,14 +352,16 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
                 done();
             },
             (error) => {
-                if (!settled) workspace.logError('configuration', error);
+                if (!settled && request === configurationRequest)
+                    workspace.logError('configuration', error);
                 done();
             },
         );
     });
     connection.onDidChangeConfiguration(({ settings: incoming }) => {
+        const request = ++configurationRequest;
         if (incoming === null || incoming === undefined) {
-            void pullSettings(false);
+            void pullSettings(request);
             return;
         }
         applySettings(unwrapSettings(incoming));
