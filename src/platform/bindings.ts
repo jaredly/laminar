@@ -10,7 +10,7 @@ import {
     type RuntimeAuthority,
     type ServiceBindingInput,
 } from '../runtime-services.ts';
-import { isCProfile, isDirectWasmProfile, isReferenceAbi } from '../boundary/types.ts';
+import { isCProfile, isDirectWasmProfile } from '../boundary/types.ts';
 import type { BindingFileInput } from '../boundary/types.ts';
 import { backendForProfile, backendLabel, symbolProblem } from '../boundary/bindings.ts';
 import { foreignName } from './foreign-names.ts';
@@ -204,21 +204,6 @@ export function deriveBindings(input: {
     bindings: BindingFileInput | undefined;
 } {
     const { root, config, checked, adapter, entryNames, foreignOperations, hostedNames } = input;
-    if (
-        (adapter.profile === 'ts-node' ||
-            adapter.profile === 'ts-browser' ||
-            isDirectWasmProfile(adapter.profile)) &&
-        foreignOperations.length &&
-        // The reference interface (ABI 3) has no static operations module: the authored host entry
-        // constructs the program with `createProgram(operations)`, from wherever it keeps them.
-        !isReferenceAbi(adapter.abiVersion ?? 1) &&
-        typeof (adapter.assembly as { operations?: unknown } | undefined)?.operations !== 'string'
-    )
-        fail(
-            config,
-            'assembly-operations',
-            `A ${adapter.profile} adapter with hosted operations must declare its assembly "operations" module`,
-        );
     const exports = entryNames.map((name) => {
         const definition = checked.rootScope.values.get(name);
         if (!definition) fail(root, 'missing-entry', `No application root entry ${name}`);

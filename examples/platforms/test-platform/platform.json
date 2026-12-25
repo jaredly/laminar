@@ -4,21 +4,9 @@
     "modules": ["Console"],
     "entries": ["platformRun"],
     "adapters": {
-        "c-native": {
-            "product": "executable",
-            "assembly": { "sources": ["host/c/main.c"] }
-        },
-        "go-native": {
-            "product": "executable",
-            "assembly": { "module": "host/go" }
-        },
-        "ts-node": {
-            "product": "executable",
-            "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
-        },
-        "wasm-direct-node": {
-            "product": "executable",
-            "assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs" }
-        }
+        "c-native": {},
+        "go-native": {},
+        "ts-node": {},
+        "wasm-direct-node": {}
     }
 }

@@ -46,6 +46,7 @@ import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
 import { CASES } from './worker-queue-corpus.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(900_000);
 
@@ -293,6 +294,7 @@ const normalize = (lines: readonly string[]) =>
 
 const manifest = JSON.parse(readFileSync(join(queuePlatform, 'platform.json'), 'utf8'));
 const httpManifest = JSON.parse(readFileSync(join(httpPlatform, 'platform.json'), 'utf8'));
+const resolved = resolvedAdapters(join(queuePlatform, 'platform.json'));
 const OPERATIONS: Record<string, [string, string]> = {
     // contract name: [Go method, ts export], both derived from the contract name
     'Worker.cancelled': ['WorkerCancelled', 'workerCancelled'],
@@ -312,8 +314,8 @@ describe('worker-queue: layout and contract', () => {
     it('advertises a Go executable and a ts-node embedded repeatable adapter, and nothing else', () => {
         expect(manifest.id).toBe('local:worker-queue');
         expect(Object.keys(manifest.adapters)).toEqual(['go-native', 'ts-node']);
-        expect([go.product, go.entryPolicy]).toEqual(['executable', undefined]);
-        expect([ts.product, ts.entryPolicy]).toEqual(['embedded', 'repeatable']);
+        expect([resolved['go-native']!.product, go.entryPolicy]).toEqual(['executable', undefined]);
+        expect([resolved['ts-node']!.product, ts.entryPolicy]).toEqual(['embedded', 'repeatable']);
         expect(manifest.entries).toEqual(['platformMessage', 'platformTimer', 'platformSignal']);
     });
 

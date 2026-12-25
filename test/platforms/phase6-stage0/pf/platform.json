@@ -6,19 +6,13 @@
     "linkImports": ["Driver"],
     "adapters": {
         "c-native": {
-            "abiVersion": 2,
-            "product": "executable",
-            "assembly": { "sources": ["host/c/main.c"] }
+            "abiVersion": 2
         },
         "go-native": {
-            "abiVersion": 2,
-            "product": "executable",
-            "assembly": { "module": "host/go" }
+            "abiVersion": 2
         },
         "ts-node": {
-            "abiVersion": 2,
-            "product": "executable",
-            "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
+            "abiVersion": 2
         }
     }
 }

@@ -5,9 +5,6 @@
     "entries": ["platformHandle"],
     "linkImports": ["Driver"],
     "adapters": {
-        "go-native": {
-            "product": "executable",
-            "assembly": { "module": "host/go" }
-        }
+        "go-native": {}
     }
 }

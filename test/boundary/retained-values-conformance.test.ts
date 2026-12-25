@@ -24,6 +24,7 @@ import {
 } from '@/src/platform-project.ts';
 import { tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
+import { resolvedAdapters } from '../platforms/resolved-manifest.ts';
 
 setDefaultTimeout(600_000);
 
@@ -173,7 +174,7 @@ describe('the built keeper platform', () => {
             destination,
             optimize: true,
         });
-        const run = spawnSync('node', ['dist/host/ts-node/driver.js'], {
+        const run = spawnSync('node', ['dist/host/ts/driver.js'], {
             cwd: artifact.root,
             encoding: 'utf8',
         });
@@ -249,7 +250,7 @@ describe('authored host entry code', () => {
 
     it('fails the build when an operation breaks the generated contract', () => {
         const app = variant(
-            'ts-node',
+            'ts',
             'host.ts',
             `import type { LmHostOperations } from '../../laminar_generated/bindings.js';
 export type Seen = { texts: string[]; tags: string[][] };
@@ -270,7 +271,7 @@ export function createOperations(scale: number, seen: Seen): LmHostOperations {
     });
 
     it('imports the generated contract as a type only, and the program only in the entry', () => {
-        for (const host of ['ts-node', 'ts-browser']) {
+        for (const host of ['ts', 'ts-browser']) {
             const operations = readFileSync(
                 join(example, 'platform/host', host, 'host.ts'),
                 'utf8',
@@ -278,29 +279,32 @@ export function createOperations(scale: number, seen: Seen): LmHostOperations {
             expect(operations).toMatch(/^import type \{ LmHostOperations \}/m);
             expect(operations).not.toMatch(/laminar_generated\/program/);
         }
-        const driver = readFileSync(join(example, 'platform/host/ts-node/driver.ts'), 'utf8');
+        const driver = readFileSync(join(example, 'platform/host/ts/driver.ts'), 'utf8');
         expect(driver).toContain(
             "import { createProgram } from '../../laminar_generated/program.js'",
         );
     });
 
-    it('still requires an operations module under ABI 1', () => {
+    it('defaults the operations module under ABI 1, and names it', () => {
         const root = tmp('retained-abi1-');
         cpSync(example, root, { recursive: true });
         const manifest = join(root, 'platform/platform.json');
         const config = JSON.parse(readFileSync(manifest, 'utf8'));
         for (const adapter of Object.values<any>(config.adapters)) adapter.abiVersion = 1;
         writeFileSync(manifest, JSON.stringify(config, null, 2));
-        expect(() => prepareProject(request(join(root, 'apps/ledger/main.lm'), 'ts'))).toThrow(
-            /must declare its assembly "operations" module/,
-        );
+        const prepared = prepareProject(request(join(root, 'apps/ledger/main.lm'), 'ts'));
+        expect(prepared.spec.assembly?.declaration).toMatchObject({
+            module: 'host/ts',
+            operations: 'host.ts',
+        });
     });
 
-    it('needs no operations module in the manifest', () => {
-        const config = JSON.parse(readFileSync(join(example, 'platform/platform.json'), 'utf8'));
-        for (const adapter of Object.values<any>(config.adapters)) {
+    it('needs no operations module under ABI 3', () => {
+        for (const adapter of Object.values(
+            resolvedAdapters(join(example, 'platform/platform.json')),
+        )) {
             expect(adapter.abiVersion).toBe(3);
-            expect(adapter.assembly.operations).toBeUndefined();
+            expect(adapter.assembly).not.toHaveProperty('operations');
         }
     });
 });

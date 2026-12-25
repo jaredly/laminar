@@ -17,8 +17,7 @@
         "ts-node": {
             "abiVersion": 2,
             "product": "embedded",
-            "entryPolicy": "repeatable",
-            "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
+            "entryPolicy": "repeatable"
         }
     }
 }

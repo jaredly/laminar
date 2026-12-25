@@ -12,6 +12,7 @@ import { basename, dirname, join } from 'node:path';
 import { parseSource } from '@/src/parse.ts';
 import { foreignName } from '@/src/platform/foreign-names.ts';
 import { loadPlatformConfig, platformEntryFile } from '@/src/platform/manifest.ts';
+import { defaultAssemblyDeclaration, defaultProduct } from '@/src/platform-project.ts';
 
 type Edit = { pos: number; delete: number; insert: string };
 
@@ -109,7 +110,19 @@ function writeVersion1(path: string): void {
         adapters: adapters.map((adapter) => {
             const table = (names: readonly string[]) =>
                 Object.fromEntries(names.map((name) => [name, foreignName(name, adapter.profile)]));
-            return { ...adapter, operations: table(operations), exports: table(entries ?? []) };
+            // Version 1 has no defaults: the file states every field the compiler of that commit reads.
+            return {
+                ...adapter,
+                product: adapter.product ?? defaultProduct(adapter.profile),
+                assembly: defaultAssemblyDeclaration({
+                    profile: adapter.profile,
+                    abiVersion: adapter.abiVersion,
+                    foreignOperations: operations.length > 0,
+                    declaration: adapter.assembly,
+                }),
+                operations: table(operations),
+                exports: table(entries ?? []),
+            };
         }),
     };
     writeFileSync(path, JSON.stringify(manifest, null, 4));

@@ -575,7 +575,7 @@ describe('wasm-direct-node: embedded stepper product', () => {
         );
         expect(artifact.files.some((file) => file.role === 'executable')).toBe(false);
         // The authored host entry was not given a shebang or an executable bit.
-        expect(readFileSync(join(destination, 'host/wasm/index.mjs'), 'utf8')).not.toStartWith(
+        expect(readFileSync(join(destination, 'host/wasm/driver.mjs'), 'utf8')).not.toStartWith(
             '#!',
         );
         expect(() => runProject(project)).toThrow(/embedding host/);

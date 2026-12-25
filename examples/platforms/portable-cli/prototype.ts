@@ -15,7 +15,11 @@ import {
     type Validation,
 } from '@/src/boundary/index.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
-import { GENERATED_BINDINGS_PATH, deriveAssemblyFiles } from '@/src/platform-project.ts';
+import {
+    GENERATED_BINDINGS_PATH,
+    defaultAssemblyDeclaration,
+    deriveAssemblyFiles,
+} from '@/src/platform-project.ts';
 
 export const CLI_CONTRACT = {
     id: 'local:portable-cli',
@@ -133,11 +137,17 @@ export function prepareLocalCli(options: LocalCliOptions): Validation<{
     const diskRoot = fileURLToPath(new URL('.', import.meta.url));
     // The adapter's assembly declaration names the host files; the coordinator assigns the
     // generated binding file a fixed reserved path.
+    const declaration = defaultAssemblyDeclaration({
+        profile,
+        abiVersion: fixture.adapter.abiVersion,
+        foreignOperations: fixture.operations.length > 0,
+        declaration: fixture.adapter.assembly,
+    });
     const section = validateAssemblyDeclaration(
         {
             root: diskRoot,
             profile,
-            declaration: fixture.adapter.assembly,
+            declaration,
             bindings: GENERATED_BINDINGS_PATH,
         },
         profile,
@@ -151,7 +161,7 @@ export function prepareLocalCli(options: LocalCliOptions): Validation<{
     fixture.spec.assembly = {
         root: diskRoot,
         profile,
-        declaration: fixture.adapter.assembly,
+        declaration,
         bindings: GENERATED_BINDINGS_PATH,
         files,
     };

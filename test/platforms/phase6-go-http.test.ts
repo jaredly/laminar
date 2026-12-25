@@ -40,6 +40,7 @@ import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(600_000);
 
@@ -148,7 +149,9 @@ describe('the go-http platform: layout and contract', () => {
         expect(manifest.id).toBe('local:go-http');
         expect(Object.keys(manifest.adapters)).toEqual(['go-native']);
         const adapter = manifest.adapters['go-native'];
-        expect(adapter.product).toBe('executable');
+        expect(resolvedAdapters(join(platformDir, 'platform.json'))['go-native']!.product).toBe(
+            'executable',
+        );
         // No `entryPolicy`: the Go lifecycle serves one entry per instance, and the host makes a
         // new instance per request instead (see the Readme); `repeatable` is not needed. Concurrent
         // entries are a host option (`-concurrency`), not a manifest field: no compiler support.

@@ -6,36 +6,15 @@
     "linkImports": ["Driver"],
     "adapters": {
         "go-native": {
-            "product": "executable",
             "scheduler": true,
             "runtimeServices": {
                 "schemaVersion": 1,
                 "operations": {
-                    "Task.spawn": {
-                        "service": "task.spawn",
-                        "version": 1,
-                        "effects": ["Task.Spawn"]
-                    },
-                    "Channel.new": {
-                        "service": "channel.new",
-                        "version": 1,
-                        "effects": ["Channel.Channel"]
-                    },
-                    "Channel.send": {
-                        "service": "channel.send",
-                        "version": 1,
-                        "effects": ["Channel.Channel"]
-                    },
-                    "Channel.recv": {
-                        "service": "channel.receive",
-                        "version": 1,
-                        "effects": ["Channel.Channel"]
-                    },
-                    "Clock.sleep": {
-                        "service": "clock.sleep",
-                        "version": 1,
-                        "effects": ["Clock.Sleep"]
-                    }
+                    "Task.spawn": { "service": "task.spawn", "version": 1, "effects": ["Task.Spawn"] },
+                    "Channel.new": { "service": "channel.new", "version": 1, "effects": ["Channel.Channel"] },
+                    "Channel.send": { "service": "channel.send", "version": 1, "effects": ["Channel.Channel"] },
+                    "Channel.recv": { "service": "channel.receive", "version": 1, "effects": ["Channel.Channel"] },
+                    "Clock.sleep": { "service": "clock.sleep", "version": 1, "effects": ["Clock.Sleep"] }
                 },
                 "slots": {
                     "spawn": "Task.spawn",
@@ -44,8 +23,7 @@
                     "chanRecv": "Channel.recv",
                     "sleep": "Clock.sleep"
                 }
-            },
-            "assembly": { "module": "host/go" }
+            }
         }
     }
 }

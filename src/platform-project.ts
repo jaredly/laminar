@@ -24,6 +24,7 @@ import {
     type AssemblyResult,
     isBrowserProfile,
     isDirectWasmProfile,
+    isReferenceAbi,
     type BoundaryProfile,
     type CachePolicy,
     type EmittedBoundary,
@@ -456,6 +457,90 @@ function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
     }
 }
 
+/** The product a manifest's adapter gets when it does not state one (`embedded` for browsers). */
+export const defaultProduct = (profile: BoundaryProfile): 'executable' | 'embedded' =>
+    isBrowserProfile(profile) ? 'embedded' : 'executable';
+
+/**
+ * The complete assembly declaration of an adapter: each field the manifest omits takes its
+ * default from `platform.json` decision 4. A stated field keeps its value, so the defaults are
+ * per field. The operations module defaults only when the platform has hosted operations and the
+ * ABI has a static operations module (ABI 1 and 2); ABI 3 builds its program from the host.
+ */
+export function defaultAssemblyDeclaration(input: {
+    profile: BoundaryProfile;
+    abiVersion: number;
+    /** Whether the platform has hosted operations that the host must implement. */
+    foreignOperations: boolean;
+    /** The declaration as the manifest states it, if it states one. */
+    declaration?: Readonly<Record<string, unknown>>;
+}): Record<string, unknown> {
+    const { profile, abiVersion, foreignOperations, declaration = {} } = input;
+    const defaults: Record<string, unknown> = {};
+    switch (profile) {
+        case 'c-native':
+            defaults.sources = ['host/c/main.c'];
+            break;
+        case 'go-native':
+            defaults.module = 'host/go';
+            break;
+        case 'ts-node':
+            Object.assign(defaults, { module: 'host/ts', entry: 'driver.ts' });
+            if (foreignOperations && !isReferenceAbi(abiVersion)) defaults.operations = 'host.ts';
+            break;
+        case 'ts-browser':
+            Object.assign(defaults, { module: 'host/ts-browser', entry: 'index.ts' });
+            if (foreignOperations && !isReferenceAbi(abiVersion)) defaults.operations = 'host.ts';
+            break;
+        case 'wasm-direct-node':
+        case 'wasm-direct-browser':
+            Object.assign(defaults, { module: 'host/wasm', entry: 'driver.mjs' });
+            if (foreignOperations && !isReferenceAbi(abiVersion)) defaults.operations = 'host.mjs';
+            break;
+    }
+    return { ...defaults, ...declaration };
+}
+
+/**
+ * A defaulted file or directory that is not in the package. The message names the path and the
+ * field that overrides it; a stated field is checked by the declaration validator instead.
+ */
+function missingDefaultInput(
+    profile: BoundaryProfile,
+    stated: Readonly<Record<string, unknown>>,
+    declaration: Record<string, unknown>,
+    inputs: ReturnType<typeof diskInputMaterializer>,
+): CompileError | undefined {
+    const isMissing = (path: string): boolean => {
+        try {
+            return inputs.kind(path) === 'missing';
+        } catch {
+            // A malformed path is reported by the declaration validator or the file collector.
+            return false;
+        }
+    };
+    const module = typeof declaration.module === 'string' ? declaration.module : undefined;
+    const checks: { field: string; path: string }[] = [];
+    if (!('module' in stated) && module !== undefined)
+        checks.push({ field: 'module', path: module });
+    for (const field of ['entry', 'operations'] as const) {
+        const file = declaration[field];
+        if (!(field in stated) && typeof file === 'string' && module !== undefined)
+            checks.push({ field, path: `${module}/${file}` });
+    }
+    if (!('sources' in stated) && Array.isArray(declaration.sources))
+        for (const source of declaration.sources)
+            if (typeof source === 'string') checks.push({ field: 'sources', path: source });
+    for (const { field, path } of checks)
+        if (isMissing(path))
+            return new CompileError(
+                'build',
+                'assembly/missing-default',
+                `${path} not found; set "${field}" in the ${profile} adapter's "assembly"`,
+            );
+    return undefined;
+}
+
 function attachAssembly(
     prepared: ReturnType<typeof preparePlatformProject>,
     root: SourceUnit,
@@ -467,13 +552,23 @@ function attachAssembly(
 ): PreparedPlatformProject {
     const { adapter } = prepared;
     const { profile } = adapter;
-    // The adapter's assembly declaration decides the host files; the coordinator assigns the
-    // generated bindings file a fixed path outside any author-controlled tree.
+    const inputs = materializer ?? diskInputMaterializer(packageRoot);
+    // The adapter's assembly declaration decides the host files, with defaults for the fields it
+    // omits; the coordinator assigns the generated bindings file a fixed path outside any
+    // author-controlled tree.
+    const declaration = defaultAssemblyDeclaration({
+        profile,
+        abiVersion: adapter.abiVersion,
+        foreignOperations: prepared.spec.operations.length > 0,
+        declaration: adapter.assembly,
+    });
+    const missing = missingDefaultInput(profile, adapter.assembly ?? {}, declaration, inputs);
+    if (missing) throw missing;
     const section = validateAssemblyDeclaration(
         {
             root: packageRoot,
             profile,
-            declaration: adapter.assembly,
+            declaration,
             bindings: GENERATED_BINDINGS_PATH,
         },
         profile,
@@ -484,7 +579,7 @@ function attachAssembly(
             'assembly/invalid-declaration',
             section.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
-    const files = deriveAssemblyFiles(packageRoot, section.value, materializer);
+    const files = deriveAssemblyFiles(packageRoot, section.value, inputs);
     // The bindings file is generated from the checked operation and entry IDs, never authored.
     const bindingFile = prepared.spec.bindings;
     if (bindingFile?.kind === 'parsed')
@@ -495,7 +590,7 @@ function attachAssembly(
     prepared.spec.assembly = {
         root: packageRoot,
         profile,
-        declaration: adapter.assembly,
+        declaration,
         bindings: GENERATED_BINDINGS_PATH,
         files,
     };
@@ -522,7 +617,7 @@ function attachAssembly(
         packageRoot,
         generatedSourceRoot,
         profile,
-        product: adapter.product ?? (isBrowserProfile(profile) ? 'embedded' : 'executable'),
+        product: adapter.product ?? defaultProduct(profile),
         files,
         fingerprints,
     };

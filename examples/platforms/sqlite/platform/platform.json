@@ -7,16 +7,13 @@
     "adapters": {
         "c-native": {
             "abiVersion": 2,
-            "product": "executable",
             "assembly": {
                 "sources": ["host/c/main.c", "host/c/sqlite_amalgamation.c"],
                 "includeRoots": ["host/c/vendor"]
             }
         },
         "ts-node": {
-            "abiVersion": 2,
-            "product": "executable",
-            "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
+            "abiVersion": 2
         }
     }
 }

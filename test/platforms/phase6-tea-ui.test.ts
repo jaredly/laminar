@@ -71,6 +71,7 @@ import {
     type Model,
     type Script,
 } from './tea-ui-corpus.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(900_000);
 
@@ -285,24 +286,23 @@ const frames = (run: Run): Frame[] => run.stdout.map((line) => JSON.parse(line) 
 
 describe('the tea-ui platform: layout and contract', () => {
     const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'utf8'));
+    const resolved = resolvedAdapters(join(platformDir, 'platform.json'));
 
     it('advertises ts-browser and ts-node, both embedded and repeatable, and binds no host operation', () => {
         expect(manifest.id).toBe('local:tea-ui');
-        expect(
-            Object.entries<any>(manifest.adapters).map(([profile, a]) => [profile, a.product]),
-        ).toEqual([
+        expect(Object.entries(resolved).map(([profile, a]) => [profile, a.product])).toEqual([
             ['ts-browser', 'embedded'],
             ['ts-node', 'embedded'],
         ]);
         // ts-browser is repeatable by its profile; ts-node declares it.
-        expect(manifest.adapters['ts-node'].entryPolicy).toBe('repeatable');
+        expect(resolved['ts-node']!.entryPolicy).toBe('repeatable');
         expect(manifest.entries).toEqual([
             'platformStart',
             'platformStep',
             'platformSave',
             'platformLoad',
         ]);
-        for (const adapter of Object.values<any>(manifest.adapters)) {
+        for (const adapter of Object.values(resolved)) {
             expect(adapter.abiVersion).toBe(3);
             // No symbol tables: the entries are named by their Laminar names.
             expect(adapter).not.toHaveProperty('operations');
@@ -323,7 +323,7 @@ describe('the tea-ui platform: layout and contract', () => {
                 /hexOf|Render\./,
             );
         for (const file of ['driver.ts', 'view.ts', 'index.ts', 'vdom.ts', 'dom.ts']) {
-            const dir = file === 'driver.ts' ? 'ts-node' : 'ts-browser';
+            const dir = file === 'driver.ts' ? 'ts' : 'ts-browser';
             expect(readFileSync(join(platformDir, 'host', dir, file), 'utf8')).not.toMatch(
                 /parseView|JSON\.parse\(result|platformRestore/,
             );
@@ -337,7 +337,7 @@ describe('the tea-ui platform: layout and contract', () => {
     it('instantiates the generated program once per host loop and keeps retained-value concepts out of src/', () => {
         const hostFile = (dir: string, file: string) =>
             readFileSync(join(platformDir, 'host', dir, file), 'utf8');
-        const driver = hostFile('ts-node', 'driver.ts');
+        const driver = hostFile('ts', 'driver.ts');
         const index = hostFile('ts-browser', 'index.ts');
         // The program is a factory (ABI 3): neither host imports the module as a namespace of entries.
         for (const text of [driver, index]) {
@@ -347,7 +347,7 @@ describe('the tea-ui platform: layout and contract', () => {
         }
         // The shared loop reads the generated declarations; it never decodes or encodes a message
         // or a model, and builds no wire object by hand.
-        const view = hostFile('ts-node', 'view.ts');
+        const view = hostFile('ts', 'view.ts');
         expect(view).toContain("from '../../laminar_generated/bindings.js'");
         expect(view).not.toMatch(/\.Node\.(toHost|fromHost)|\.Model\.(toHost|fromHost)/);
         // Nothing in the compiler knows this platform.
@@ -377,7 +377,7 @@ describe('the tea-ui platform: layout and contract', () => {
     it('keeps the two hosts on one copy of the shared host file', () => {
         // The assembler does not follow symlinks and a manifest has no shared root, so the file is
         // copied; this is what keeps the copies from drifting.
-        expect(readFileSync(join(platformDir, 'host/ts-node/view.ts'), 'utf8')).toBe(
+        expect(readFileSync(join(platformDir, 'host/ts/view.ts'), 'utf8')).toBe(
             readFileSync(join(platformDir, 'host/ts-browser/view.ts'), 'utf8'),
         );
     });
@@ -512,7 +512,7 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
             expect(files(target)).toContain('laminar_generated/schema/model.ts');
             expect(files(target)).toContain('laminar_generated/schema/msg.ts');
             expect(files(target)).toContain(
-                `host/${target === 'ts' ? 'ts-node' : 'ts-browser'}/view.ts`,
+                `host/${target === 'ts' ? 'ts' : 'ts-browser'}/view.ts`,
             );
         }
         expect(files('ts-browser')).toContain('host/ts-browser/vdom.ts');

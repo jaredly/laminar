@@ -5,17 +5,8 @@
     "entries": ["platformRun"],
     "linkImports": ["Input", "Screen"],
     "adapters": {
-        "ts-node": {
-            "product": "executable",
-            "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
-        },
-        "go-native": {
-            "product": "executable",
-            "assembly": { "module": "host/go" }
-        },
-        "c-native": {
-            "product": "executable",
-            "assembly": { "sources": ["host/c/main.c"] }
-        }
+        "ts-node": {},
+        "go-native": {},
+        "c-native": {}
     }
 }

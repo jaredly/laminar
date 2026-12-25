@@ -5,14 +5,10 @@
     "entries": ["platformMessage", "platformTimer", "platformSignal"],
     "linkImports": ["Driver"],
     "adapters": {
-        "go-native": {
-            "product": "executable",
-            "assembly": { "module": "host/go" }
-        },
+        "go-native": {},
         "ts-node": {
             "product": "embedded",
-            "entryPolicy": "repeatable",
-            "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
+            "entryPolicy": "repeatable"
         }
     }
 }

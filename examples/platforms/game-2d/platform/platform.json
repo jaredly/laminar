@@ -7,9 +7,8 @@
     "adapters": {
         "c-native": {
             "abiVersion": 2,
-            "product": "executable",
             "entryPolicy": "repeatable",
-            "assembly": { "sources": ["host/c/main.c"], "pkgConfig": ["sdl2"] }
+            "assembly": { "pkgConfig": ["sdl2"] }
         }
     }
 }

@@ -46,6 +46,7 @@ import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
 import { openingSpelling } from './opening-spelling.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(900_000);
 
@@ -178,15 +179,12 @@ handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Stri
 
 describe('the sqlite-repl platform: layout and contract', () => {
     const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'utf8'));
+    const resolved = resolvedAdapters(join(platformDir, 'platform.json'));
 
     it('advertises C and ts-node, both embedded products with a repeatable entry policy', () => {
         expect(manifest.id).toBe('local:sqlite-repl');
         expect(
-            Object.entries<any>(manifest.adapters).map(([profile, a]) => [
-                profile,
-                a.product,
-                a.entryPolicy,
-            ]),
+            Object.entries(resolved).map(([profile, a]) => [profile, a.product, a.entryPolicy]),
         ).toEqual([
             ['c-native', 'embedded', 'repeatable'],
             ['ts-node', 'embedded', 'repeatable'],

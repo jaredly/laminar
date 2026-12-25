@@ -27,6 +27,7 @@ import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(600_000);
 
@@ -93,7 +94,8 @@ describe('the demo-net platform: layout and contract', () => {
         expect(manifest.id).toBe('local:demo-net');
         expect(Object.keys(manifest.adapters)).toEqual(['go-native']);
         const adapter = manifest.adapters['go-native'];
-        expect(adapter.product).toBe('executable');
+        const resolved = resolvedAdapters(join(platformDir, 'platform.json'))['go-native']!;
+        expect(resolved.product).toBe('executable');
         // The Go runtime implements spawn/sleep/channels itself; the entry stays a synchronous
         // host call, so the adapter opts into the boundary scheduler capability.
         expect(adapter.scheduler).toBe(true);
@@ -121,7 +123,7 @@ describe('the demo-net platform: layout and contract', () => {
             chanRecv: 'Channel.recv',
             sleep: 'Clock.sleep',
         });
-        expect(adapter.assembly).toEqual({ module: 'host/go' });
+        expect(resolved.assembly).toEqual({ module: 'host/go' });
     });
 
     it('implements every foreign operation in the Go host and exposes the modules', () => {

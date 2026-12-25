@@ -197,7 +197,7 @@ describe('wasm-direct-browser: embedded stepper product', () => {
         expect(built.description.execution).toBeUndefined();
         expect(built.files.map((file) => file.path)).toEqual(expect.arrayContaining(expectedFiles));
         expect(built.files.some((file) => file.role === 'executable')).toBe(false);
-        expect(readFileSync(join(destination, 'host/wasm/index.mjs'), 'utf8')).not.toStartWith(
+        expect(readFileSync(join(destination, 'host/wasm/driver.mjs'), 'utf8')).not.toStartWith(
             '#!',
         );
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));

@@ -1,6 +1,6 @@
 # Plan: platform config by convention
 
-Status: in progress. Phases 1 to 4 are complete.
+Status: in progress. Phases 1 to 5 are complete.
 
 `platform.json` makes a platform author write down names and paths that Laminar could decide. The
 worst case is the symbol tables: every adapter maps every hosted operation and entry to an arbitrary
@@ -262,7 +262,28 @@ As built:
 - Convert every `platform.json` with a throwaway script, then update manifests built in tests and
   the default platform. Run `bun run web:platforms`.
 
-### Phase 5: default the assembly (simple)
+### Phase 5: default the assembly (simple) — complete
+
+As built:
+
+- The defaults are `defaultAssemblyDeclaration` in `src/platform-project.ts`, a pure function of
+  the profile, ABI, whether the platform has hosted operations and the stated declaration.
+  `defaultProduct` gives the product default, and `attachAssembly` uses both. The loader still
+  leaves `assembly` and `product` unset.
+- A defaulted path that is not in the package fails with `assembly/missing-default`, for example
+  `host/ts/driver.ts not found; set "entry" in the ts-node adapter's "assembly"`. A stated path
+  keeps the existing errors.
+- `deriveBindings` no longer has the `assembly-operations` check, and its test is gone.
+- Every manifest omits each field that equals its default. Each rewritten adapter was checked
+  against the declaration, product and ABI that the old manifest stated. `stepper`'s `index.mjs`
+  is `driver.mjs`. `tea-ui` and `retained-values` use `host/ts`.
+- The benchmark platform still needs no host files: its build goes through
+  `preparePlatformProject`, which never assembles.
+- The tests that read `product` or `assembly` from raw JSON now read resolved values through
+  `test/platforms/resolved-manifest.ts`. `opening-spelling.ts` writes the defaults for version 1.
+- New tests: `test/platforms/assembly-defaults.test.ts`.
+- The Readmes under `examples/platforms/` still name `host/ts-node` and `index.mjs`. Phase 6 updates them.
+
 
 - Add the defaults from decision 4 in the coordinator (`attachAssembly` in
   `src/platform-project.ts`), and remove the "must declare its assembly `operations` module" check

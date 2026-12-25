@@ -6,35 +6,14 @@
     "linkImports": ["Console", "Task", "Channel", "Clock", "Driver"],
     "adapters": {
         "ts-node": {
-            "product": "executable",
             "runtimeServices": {
                 "schemaVersion": 1,
                 "operations": {
-                    "Task.launch": {
-                        "service": "task.spawn",
-                        "version": 1,
-                        "effects": ["Task.Fork"]
-                    },
-                    "Channel.make": {
-                        "service": "channel.new",
-                        "version": 1,
-                        "effects": ["Channel.Transfer"]
-                    },
-                    "Channel.put": {
-                        "service": "channel.send",
-                        "version": 1,
-                        "effects": ["Channel.Transfer"]
-                    },
-                    "Channel.take": {
-                        "service": "channel.receive",
-                        "version": 1,
-                        "effects": ["Channel.Transfer"]
-                    },
-                    "Clock.pause": {
-                        "service": "clock.sleep",
-                        "version": 1,
-                        "effects": ["Clock.Pause"]
-                    }
+                    "Task.launch": { "service": "task.spawn", "version": 1, "effects": ["Task.Fork"] },
+                    "Channel.make": { "service": "channel.new", "version": 1, "effects": ["Channel.Transfer"] },
+                    "Channel.put": { "service": "channel.send", "version": 1, "effects": ["Channel.Transfer"] },
+                    "Channel.take": { "service": "channel.receive", "version": 1, "effects": ["Channel.Transfer"] },
+                    "Clock.pause": { "service": "clock.sleep", "version": 1, "effects": ["Clock.Pause"] }
                 },
                 "slots": {
                     "spawn": "Task.launch",
@@ -43,8 +22,7 @@
                     "chanRecv": "Channel.take",
                     "sleep": "Clock.pause"
                 }
-            },
-            "assembly": { "module": "host/ts", "entry": "driver.ts", "operations": "host.ts" }
+            }
         }
     }
 }

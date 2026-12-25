@@ -8,13 +8,10 @@
         "ts-node": {
             "abiVersion": 3,
             "product": "embedded",
-            "entryPolicy": "repeatable",
-            "assembly": { "module": "host/ts-node", "entry": "driver.ts" }
+            "entryPolicy": "repeatable"
         },
         "ts-browser": {
-            "abiVersion": 3,
-            "product": "embedded",
-            "assembly": { "module": "host/ts-browser", "entry": "index.ts" }
+            "abiVersion": 3
         }
     }
 }

@@ -392,9 +392,10 @@ describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
             writeFileSync(join(root, 'pf/help.txt'), 'help\n');
             const path = join(root, 'pf/platform.json');
             const json = JSON.parse(readFileSync(path, 'utf8'));
-            json.adapters['go-native'].assembly.assets = [
-                { source: 'help.txt', destination: 'assets/help.txt' },
-            ];
+            // The go-native adapter omits its module, so the assets are the whole declaration.
+            json.adapters['go-native'].assembly = {
+                assets: [{ source: 'help.txt', destination: 'assets/help.txt' }],
+            };
             writeFileSync(path, JSON.stringify(json));
         });
         const services = changed((root) => {

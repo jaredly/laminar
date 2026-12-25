@@ -7,12 +7,11 @@
         "wasm-direct-node": {
             "product": "embedded",
             "entryPolicy": "repeatable",
-            "assembly": { "module": "host/wasm", "entry": "index.mjs", "maxMemoryPages": 8 }
+            "assembly": { "maxMemoryPages": 8 }
         },
         "wasm-direct-browser": {
-            "product": "embedded",
             "entryPolicy": "repeatable",
-            "assembly": { "module": "host/wasm", "entry": "index.mjs", "maxMemoryPages": 8 }
+            "assembly": { "maxMemoryPages": 8 }
         }
     }
 }
