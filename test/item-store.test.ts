@@ -198,7 +198,7 @@ describe('DirectoryItemBacking', () => {
 describe('ItemCache over a directory', () => {
     const files = {
         '/app/Dep.lm':
-            'type Dep := Int\nimpl Dep {\n    fn one() { 1 }\n    fn two() { one() + 1 }\n}\n',
+            'type Dep = Int\nimpl Dep {\n    fn one() { 1 }\n    fn two() { one() + 1 }\n}\n',
     };
     const text = 'import Dep\nDep.two() + 2';
     const root = (source: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text: source });

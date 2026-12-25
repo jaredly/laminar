@@ -36,8 +36,8 @@ explain the non-obvious cells.
 | Scalars & operators (`Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String`; arithmetic, bit ops, conversions) | Yes | Yes | Yes¹ | Yes | Yes | Yes² |
 | String interpolation & builtin members (`String.*`, `Vector.*`, scalar type members) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Tuples, records, structural unions | Yes | Yes | Yes | Yes | Yes | Yes |
-| Nominal records & sums (`type T := ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
-| Opaque types (`type opaque T := ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
+| Nominal records & sums (`type T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Opaque types (`type opaque T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
 | Generics & specialization | Yes | Yes | Yes | Yes | Yes | Yes |
 | Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |

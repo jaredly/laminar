@@ -1974,7 +1974,7 @@ export class Inferencer implements InferVisitContext {
         );
         this.pattern(pat.inner, this.otherCases(scrutinee, handled, pat.loc), env);
     }
-    /** The cases of a `:=` type over a union other than `handled`, as a structural union. */
+    /** The cases of a nominal type over a union other than `handled`, as a structural union. */
     private unwrappedCases(
         type: Ty & { tag: 'con' },
         definition: NominalDefinition,
@@ -1997,7 +1997,7 @@ export class Inferencer implements InferVisitContext {
     }
     /**
      * What a `...rest` arm binds: the structural union `type` without the cases in
-     * `handled`, which it is known to list. A `:=` type over a union is unwrapped first.
+     * `handled`, which it is known to list. A nominal type over a union is unwrapped first.
      */
     private otherCases(type: Ty, handled: Set<string>, loc: number): Ty {
         this.nominal.requireRepresentation(type, loc);
@@ -2878,7 +2878,7 @@ export class Inferencer implements InferVisitContext {
         return place;
     }
     /**
-     * The steps from `type` to its field `name`. On a type known to be a `:=` type over a
+     * The steps from `type` to its field `name`. On a type known to be a nominal type over a
      * record, that is through what it wraps; an unknown is taken to be a structural record.
      */
     fieldSteps(type: Ty, name: string, loc: number): Step[] {

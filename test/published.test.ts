@@ -40,7 +40,7 @@ const pasted = (text: string, signatures: ReadonlyMap<string, string>) =>
 /** Every export is reported, and what is offered for each one checks. */
 const roundTrip = (members: string[], before = '') => {
     const names = members.map((m) => /^(?:fn|const) (\w+)/.exec(m)![1]!);
-    const text = `${before}type Lib := Int\nimpl Lib {\n${members.join('\n')}\n}`;
+    const text = `${before}type Lib = Int\nimpl Lib {\n${members.join('\n')}\n}`;
     const first = check(text);
     const signatures = offered(first);
     expect([...signatures.keys()].sort()).toEqual([...names].sort());
@@ -59,7 +59,7 @@ describe('published libraries', () => {
             'fn logged(f) { print("calling")\n f() }',
             'fn nested(p) { p()() }',
             'fn quietly(g) 1',
-            'fn boom(x) { if x == 0 then throw Boom else throw Bad(x) }',
+            'fn boom(x) { if x == 0 { throw Boom } else { throw Bad(x) } }',
             'fn recover(f) { try f() catch { Boom -> 0 } }',
             'fn needy() #log(1)',
             'fn provide() {\n inject log = sleep\n needy()\n }',
@@ -101,13 +101,13 @@ describe('published libraries', () => {
 
     it('offers one signature for each member of a recursion group', () => {
         roundTrip([
-            'fn even(n) { if n == 0 then true else { sleep(1)\n odd(n - 1) } }',
-            'fn odd(n) { if n == 0 then false else even(n - 1) }',
+            'fn even(n) { if n == 0 { true } else { sleep(1)\n odd(n - 1) } }',
+            'fn odd(n) { if n == 0 { false } else { even(n - 1) } }',
         ]);
     });
 
     it('says which requirements cannot be written, and leaves them out', () => {
-        const [found] = check('type Lib := Int\nimpl Lib {\nfn same(a, b) { a == b }\n}');
+        const [found] = check('type Lib = Int\nimpl Lib {\nfn same(a, b) { a == b }\n}');
         expect(found?.help).toEqual([
             'write the signature `same :: (a, a) ={![]}> mut Bool`',
             '`where Copyable(a), Comparable(a)` is left out of it: that cannot be written, and is still inferred',
@@ -115,15 +115,15 @@ describe('published libraries', () => {
     });
 
     it('says when an offered type has no name here', () => {
-        const [found] = check('import Mid\ntype Lib := Int\nimpl Lib {\nfn g() Mid.m()\n}', {
+        const [found] = check('import Mid\ntype Lib = Int\nimpl Lib {\nfn g() Mid.m()\n}', {
             '/app/Mid.lm':
-                'import Dep\ntype Mid := Int\nimpl Mid {\nm :: () ={![]}> Dep\nfn m() Dep.d()\n}',
-            '/app/Dep.lm': 'type Dep := Int\nimpl Dep {\nd :: () ={![]}> Dep\nfn d() Dep.(1)\n}',
+                'import Dep\ntype Mid = Int\nimpl Mid {\nm :: () ={![]}> Dep\nfn m() Dep.d()\n}',
+            '/app/Dep.lm': 'type Dep = Int\nimpl Dep {\nd :: () ={![]}> Dep\nfn d() Dep.(1)\n}',
         });
         expect(found?.help[1]).toContain('`Dep` has no name in this file');
     });
 
-    const library = (body: string) => `type Lib := Int\nimpl Lib {\n${body}\n}`;
+    const library = (body: string) => `type Lib = Int\nimpl Lib {\n${body}\n}`;
 
     it.each([
         ['f :: () => Int\nfn f() 1', '`=>`'],
@@ -146,18 +146,18 @@ describe('published libraries', () => {
     });
 
     it('counts what a structural alias leaves out, where an export uses it', () => {
-        const text = `type Job = () => ()\n${library('f :: (Job) ={![]}> ()\nfn f(j) ()')}`;
+        const text = `alias Job = () => ()\n${library('f :: (Job) ={![]}> ()\nfn f(j) ()')}`;
         expect(check(text)[0]?.message).toContain('in the alias `Job`');
-        const nested = library('type Job = () => ()');
+        const nested = library('alias Job = () => ()');
         expect(check(nested)[0]?.message).toStartWith('Published `Lib.Job`');
     });
 
     it('accepts a fully specified library, and leaves private definitions to infer', () => {
-        const text = `type Job = () ={![]}> ()
+        const text = `alias Job = () ={![]}> ()
 fn helper() sleep(1)
-type Lib := Int
+type Lib = Int
 impl Lib {
-    type Held := [Held(() ={!Sleep}> ())]
+    type Held = [Held(() ={!Sleep}> ())]
     f :: (Job) ={!Sleep}> ()
     fn f(j) helper()
 }`;
@@ -165,11 +165,11 @@ impl Lib {
     });
 
     it('checks the nested members and the modules a library imports', () => {
-        const dependency = 'type Dep := Int\nimpl Dep {\n fn g() 1\n}';
-        const text = `import Dep\n${library('type Inner := Int\nimpl Inner {\n fn h() 1\n }')}`;
+        const dependency = 'type Dep = Int\nimpl Dep {\n fn g() 1\n}';
+        const text = `import Dep\n${library('type Inner = Int\nimpl Inner {\n fn h() 1\n }')}`;
         const found = check(text, { '/app/Dep.lm': dependency });
         expect(found.map((d) => d.message.split('`')[1])).toEqual(['Dep.g']);
-        const own = check(text, { '/app/Dep.lm': 'type Dep := Int' });
+        const own = check(text, { '/app/Dep.lm': 'type Dep = Int' });
         expect(own.map((d) => d.message.split('`')[1])).toEqual(['Lib.Inner.h']);
     });
 });

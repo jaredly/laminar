@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { CompileError, checkSource } from './backend/checked-source.ts';
 
-const fd = 'type linear Fd := Float\n';
+const fd = 'type linear Fd = Float\n';
 const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     try {
         checkSource(source, { pure: mode === 'pure' });
@@ -19,17 +19,18 @@ it('needs dual mode for `type linear`', () => {
 });
 
 it('declares generic linear unions', () => {
-    expect(code('type linear Own(a) := [Own(a)]\n1')).toBe('ok');
+    expect(code('type linear Own(a) = [Own(a)]\n1')).toBe('ok');
 });
 
-it('rejects a linear alias, which would be transparent', () => {
-    expect(code('type linear Fd = Float\n1')).toBe('linear-alias');
+it('declares a linear nominal with `type linear X =`', () => {
+    expect(code('type linear Fd = Float\n1')).toBe('ok');
+    expect(code('type linear Fd = Float\n{let mut f = Fd.(1)\n !f}')).toBe('dup-linear');
 });
 
 it('rejects dup of a linear value', () => {
     expect(code(`${fd}{let mut f = Fd.(1)\n !f}`)).toBe('dup-linear');
     expect(code(`${fd}{let mut t = (Fd.(1), 2)\n !t}`)).toBe('dup-linear');
-    expect(code(`${fd}type Wrap(a) := [Wrap(a)]\n{let mut w = Wrap(Fd.(1))\n !w}`)).toBe(
+    expect(code(`${fd}type Wrap(a) = [Wrap(a)]\n{let mut w = Wrap(Fd.(1))\n !w}`)).toBe(
         'dup-linear',
     );
 });
@@ -39,9 +40,9 @@ it('still allows dup of values that are not linear', () => {
 });
 
 it('requires a union that holds a linear value to be linear too', () => {
-    expect(code(`${fd}type Box := [Box(Fd)]\n1`)).toBe('linear-field');
-    expect(code(`${fd}type linear Box := [Box(Fd)]\n1`)).toBe('ok');
-    expect(code(`${fd}type Box(a) := [Box(a)]\n1`)).toBe('ok');
+    expect(code(`${fd}type Box = [Box(Fd)]\n1`)).toBe('linear-field');
+    expect(code(`${fd}type linear Box = [Box(Fd)]\n1`)).toBe('ok');
+    expect(code(`${fd}type Box(a) = [Box(a)]\n1`)).toBe('ok');
 });
 
 it('requires a linear local to be consumed', () => {
@@ -63,7 +64,7 @@ it('binds `lens p <- v` names as ordinary mut values of their own type', () => {
 });
 
 it('requires a linear parameter to be consumed', () => {
-    const conn = 'type linear Conn := Int\n';
+    const conn = 'type linear Conn = Int\n';
     // dropped: nothing consumes it
     expect(code(`${conn}fn forget(mut c) {match ~c {Conn.(fd) -> dup(~fd)}}\n1`)).toBe(
         'linear-unconsumed',
@@ -79,7 +80,7 @@ it('requires a linear parameter to be consumed', () => {
 });
 
 it('rejects a linear argument for a function that drops its parameter', () => {
-    const conn = 'type linear Conn := Int\n';
+    const conn = 'type linear Conn = Int\n';
     const ignore = 'fn ignore(mut x) {0}\n';
     expect(code(`${conn}${ignore}{let mut c = Conn.(1)\n ignore(c)}`)).toBe('linear-unconsumed');
     // dropping a value that can be copied is fine

@@ -3,7 +3,7 @@ import Db
 import Diag
 import Sql
 
-type Driver := []
+type Driver = []
 
 // The driver owns the database: it opens the target named by the host (the first command-line
 // argument, or `:memory:`), lends it to the application as `mut ~Db`, and closes it on every checked

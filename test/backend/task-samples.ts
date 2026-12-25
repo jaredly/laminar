@@ -28,7 +28,7 @@ const cases: [string, string, unknown, string?][] = [
     ],
     [
         'many tasks, one reply each',
-        'fn ask(ch, n) {if n == 0 then () else {spawn(fn () {chanSend(ch, n)})\n ask(ch, n - 1)}}\nfn total(ch, n, acc) {if n == 0 then acc else total(ch, n - 1, acc + chanRecv(ch))}\n{let ch = chanNew()\n ask(ch, 50)\n total(ch, 50, 0)}',
+        'fn ask(ch, n) {if n == 0 { () } else {spawn(fn () {chanSend(ch, n)})\n ask(ch, n - 1)}}\nfn total(ch, n, acc) {if n == 0 { acc } else { total(ch, n - 1, acc + chanRecv(ch)) }}\n{let ch = chanNew()\n ask(ch, 50)\n total(ch, 50, 0)}',
         1275,
         '',
     ],
@@ -56,13 +56,13 @@ const cases: [string, string, unknown, string?][] = [
     [
         'an accept loop gives each connection to its own task',
         `${reporting}fn serve(n, closed) {
-    if n == 0 then () else {
+    if n == 0 { () } else {
         let conn = ~connection(n, closed)
         spawn(fn () {double(~conn)})
         serve(n - 1, closed)
     }
 }
-fn total(n, closed, sum) {if n == 0 then sum else total(n - 1, closed, sum + chanRecv(closed))}
+fn total(n, closed, sum) {if n == 0 { sum } else { total(n - 1, closed, sum + chanRecv(closed)) }}
 {let closed = chanNew()
  spawn(fn () {serve(100, closed)})
  total(100, closed, 0)}`,
@@ -92,13 +92,13 @@ fn total(n, closed, sum) {if n == 0 then sum else total(n - 1, closed, sum + cha
     worker(jobs)
 }
 fn accepting(n, jobs, closed) {
-    if n == 0 then () else {
+    if n == 0 { () } else {
         let conn = ~connection(dup(n), closed)
         chanSend(jobs, fn () {double(~conn)})
         accepting(n - 1, jobs, closed)
     }
 }
-fn total(n, closed, sum) {if n == 0 then sum else total(n - 1, closed, sum + chanRecv(closed))}
+fn total(n, closed, sum) {if n == 0 { sum } else { total(n - 1, closed, sum + chanRecv(closed)) }}
 {let jobs = chanNew()
  let closed = chanNew()
  spawn(fn () {worker(jobs)})

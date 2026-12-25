@@ -1,4 +1,4 @@
-type Mode := [
+type Mode = [
     /// Checkerboard tiles.
     Blocks
     /// Diagonal stripes.

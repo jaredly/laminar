@@ -31,9 +31,9 @@ it('omits unused definitions and imports', () => {
     expect(r.generic.units).toHaveLength(2);
 });
 it('retains nested nominal wrappers needed only by a field projection', () => {
-    const r = run(`        type Timing := {dt: Float, valid: Bool}
-        type Input := {timing: Timing}
-        type Unused := {unused: Bool}
+    const r = run(`        type Timing = {dt: Float, valid: Bool}
+        type Input = {timing: Timing}
+        type Unused = {unused: Bool}
         fn read(input: Input): Float { input.timing.dt }
     `);
     expect(r.generic.imports.map((i) => i.definition)).toContain('constructor/Unused/Unused');

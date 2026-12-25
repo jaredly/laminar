@@ -67,7 +67,7 @@ const samples: { name: string; source: string; expected: unknown }[] = [
     },
     {
         name: 'a field of a nominal record',
-        source: `type Doc := ${doc}
+        source: `type Doc = ${doc}
 fn title(mut ~doc: mut ~Doc) ~{
     lens final <- doc.title
     doc.title := final

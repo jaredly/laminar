@@ -44,11 +44,11 @@ afterAll(() => {
 // The data fixture: shared and owned compound values, a call-scoped lens, a checked error.
 // ---------------------------------------------------------------------------------------------
 
-const MODULE = `type Err = [Bad(String)]
-type Probe := {}
+const MODULE = `alias Err = [Bad(String)]
+type Probe = {}
 impl Probe {
-    type Pt := {x: Int, y: Int}
-    type Bag := {name: String, nums: Vector(Int)}
+    type Pt = {x: Int, y: Int}
+    type Bag = {name: String, nums: Vector(Int)}
     echo :: (Pt) => Pt
     fn echo(p) { p }
     take :: (mut Bag) => Int
@@ -496,8 +496,8 @@ describe('ABI 2 borrowed resource parameter on ts-node', () => {
 // Signatures that must keep being rejected (they have no faithful reference bridge yet).
 // ---------------------------------------------------------------------------------------------
 
-const PRELUDE = `type Pt := {x: Int, y: Int}
-type Bag := {name: String, nums: Vector(Int)}
+const PRELUDE = `type Pt = {x: Int, y: Int}
+type Bag = {name: String, nums: Vector(Int)}
 `;
 
 /**
@@ -509,7 +509,7 @@ const indent = (text: string) => text.replace(/^(?=.)/gm, '    ') + '\n';
 function wrapperOutcome(source: string, hosted = false): string[] {
     const inside = hosted ? `${indent(PRELUDE)}${indent(source)}` : '';
     const outside = hosted ? 'viaHost :: (Int) => Int\nfn viaHost(n) { n }\n' : source;
-    const hostedModule = `type Probe := {}\nimpl Probe {\n${inside}}\n${hosted ? '' : PRELUDE}${outside}`;
+    const hostedModule = `type Probe = {}\nimpl Probe {\n${inside}}\n${hosted ? '' : PRELUDE}${outside}`;
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
         modules: { '/main.lm': 'import Probe\n()', '/Probe.lm': hostedModule },

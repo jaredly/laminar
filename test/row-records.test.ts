@@ -118,7 +118,7 @@ describe('row records: rejections', () => {
         ['fn f(mut a, mut b) { {...a, ...b} }', 'unknown-spread'],
         ['fn f(mut m) { {...{x: 1}, ...m, ...{x: 2}} }', 'duplicate-field'],
         ['fn f(mut ~{x, ...r}) { 1 }', 'unsupported-lens-rest'],
-        ['type U(r) := [U({a: Int, ...r})]', 'open-record-in-union'],
+        ['type U(r) = [U({a: Int, ...r})]', 'open-record-in-union'],
         // A moved field must be removed or replaced, and `=` keeps the type it had.
         ['fn f(mut m) { {...m, copy: m.name} }', 'use-after-move'],
         ['fn g(mut x) { 1 }\nfn f(mut m) { {...m, x: g(m)} }', 'use-after-move'],
@@ -127,7 +127,7 @@ describe('row records: rejections', () => {
             'type-mismatch',
         ],
         [
-            'type B := {a: Int, b: Int}\nfn f(mut v) {\n match ~v {\n B.({a}) -> 1\n }\n }',
+            'type B = {a: Int, b: Int}\nfn f(mut v) {\n match ~v {\n B.({a}) -> 1\n }\n }',
             'type-mismatch',
         ],
     ])('%s', (source, expected) => {
@@ -144,7 +144,7 @@ describe('row records: signatures', () => {
         expect(scheme('f :: (mut {x: Int, ..._}) => mut Int\nfn f(mut {x}) { x }')).toBe(
             '(mut {x: Int, ...a}) ={![]}> mut Int where Droppable(a)',
         );
-        const named = 'type Named(r) = {name: String, ...r}\n';
+        const named = 'alias Named(r) = {name: String, ...r}\n';
         expect(
             scheme(`${named}f :: (mut Named({age: Int})) => mut Int\nfn f(mut m) { m.age }`),
         ).toBe('(mut {age: Int, name: String}) ={![]}> mut Int');
@@ -168,7 +168,7 @@ describe('row records: signatures', () => {
     });
 });
 
-const closeH = 'type linear H := Int\nfn close(H.(n)) { n }\n';
+const closeH = 'type linear H = Int\nfn close(H.(n)) { n }\n';
 const holder = 'fn go() { f({h: H.(1), a: 2}) }';
 
 describe('row records: functions hidden in a row', () => {
@@ -197,7 +197,7 @@ describe('row records: functions hidden in a row', () => {
     });
     it('must still be called when the sender needs that', () => {
         const owning = 'fn () { close(h) }';
-        const spends = 'type linear H := Int\nfn close(mut h) { match h { mut H.(n) -> n } }\n';
+        const spends = 'type linear H = Int\nfn close(mut h) { match h { mut H.(n) -> n } }\n';
         const send = (body: string) =>
             worker(body, owning, spends).replace('spawn(', 'let mut h = H.(2)\n    spawn(');
         expect(result(send('let mut {tag, job} = chanRecv(ch)\n    job() + tag'))).toBe(3);
@@ -306,12 +306,12 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'borrowed constructor pattern with fields out of order',
-        'type Box := {a: Int, b: Int}\n{\n let mut v = Box.({b: 2, a: 1})\n match ~v {\n Box.({b, a}) -> {\n b := b + 10\n 0\n }\n }\n v\n}',
+        'type Box = {a: Int, b: Int}\n{\n let mut v = Box.({b: 2, a: 1})\n match ~v {\n Box.({b, a}) -> {\n b := b + 10\n 0\n }\n }\n v\n}',
         { kind: 'variant', name: 'Box', items: [[1, 12]] },
     ],
     [
         'recursion on an open record',
-        'fn count(mut m) {\n if dup(~m.n) > 0 then count({...m, -n = m.n - 1}) else m\n }\ncount({n: 3, s: "s"})',
+        'fn count(mut m) {\n if dup(~m.n) > 0 { count({...m, -n = m.n - 1}) } else { m }\n }\ncount({n: 3, s: "s"})',
         [0, 's'],
     ],
     // Nothing constrains these rows, so specialization makes them empty.

@@ -27,9 +27,9 @@ writeFileSync(file, '');
 const app = `app { pf: platform "./demo-io" }
 import pf.Console
 
-type Shape := [Circle(Int), Dot]
-type Point := {x: Int}
-type Pair = {a: Int}
+type Shape = [Circle(Int), Dot]
+type Point = {x: Int}
+alias Pair = {a: Int}
 
 const size = 3
 

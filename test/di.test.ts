@@ -54,7 +54,7 @@ const code = (source: string) => {
 };
 
 const aliases =
-    'type Http = {get: (String) => String, put: (String, String) => String}\ntype Clock = {now: () => String}\n';
+    'alias Http = {get: (String) => String, put: (String, String) => String}\nalias Clock = {now: () => String}\n';
 
 describe('dependencies: syntax', () => {
     it('writes function types as record fields without extra parentheses', () => {
@@ -100,7 +100,7 @@ describe('dependencies: inferred needs', () => {
             '() ={now: () ={!e}> mut a, ...b, !e}> mut String where Display(a), Display(String)',
         ],
         [
-            'fn loop(n) { if n > 0 then loop(n - #step) else 0 }',
+            'fn loop(n) { if n > 0 { loop(n - #step) } else { 0 } }',
             '(Int) ={step: Int, ...a, ![]}> mut Int',
         ],
     ])('%s', (source, expected) => {
@@ -123,7 +123,7 @@ describe('dependencies: rejections', () => {
             'fn bump(mut ~x) { x := x + #k }\n{\n inject k = 1\n inject f = bump\n 1\n }',
             'unsupported-dependency',
         ],
-        ['type linear H := Int\nfn go() {\n inject h = H.(1)\n 1\n }', 'linear-dependency'],
+        ['type linear H = Int\nfn go() {\n inject h = H.(1)\n 1\n }', 'linear-dependency'],
         ['fn go() {\n let mut v = #v\n v\n }', 'shared-into-mut'],
     ])('%s', (source, expected) => {
         expect(code(source)).toBe(expected);
@@ -181,11 +181,11 @@ describe('dependencies: signatures', () => {
         ).toBe('needs-mismatch');
     });
     it('means no needs in a union, unless the union takes the row', () => {
-        const union = 'type Job := () ={![]}> Int\n';
+        const union = 'type Job = () ={![]}> Int\n';
         expect(code(`${union}fn a() { #a + 0 }\nfn go() { Job.(a) }`)).toBe('needs-mismatch');
         expect(
             scheme(
-                'type Job(e) := [Job(() ={e, ![]}> Int)]\nfn run(j) { match j { Job.Job(f) -> f() } }\nfn a() { #a + 0 }\nfn go() { run(Job.Job(a)) }',
+                'type Job(e) = [Job(() ={e, ![]}> Int)]\nfn run(j) { match j { Job.Job(f) -> f() } }\nfn a() { #a + 0 }\nfn go() { run(Job.Job(a)) }',
             ),
         ).toBe('() ={a: Int, ...a, ![]}> Int');
     });
@@ -212,10 +212,10 @@ describe('`mut` in written function types', () => {
         [ap('(String) => String') + takes + 'ap(take)', 'mode-mismatch'],
         // A function that only reads fits where one that takes ownership is expected.
         [ap('(mut String) => String') + reads + 'ap(show)', 'accepted'],
-        ['type Op := (String) ={![]}> String\n' + reads + 'Op.(show)', 'accepted'],
-        ['type Op := (mut String) ={![]}> String\n' + takes + 'Op.(take)', 'accepted'],
+        ['type Op = (String) ={![]}> String\n' + reads + 'Op.(show)', 'accepted'],
+        ['type Op = (mut String) ={![]}> String\n' + takes + 'Op.(take)', 'accepted'],
         [
-            'type Op = {run: (mut String) => String}\nx :: (Op) => String\nfn x(o) { match o { {run: r} -> r("a") } }\n1',
+            'alias Op = {run: (mut String) => String}\nx :: (Op) => String\nfn x(o) { match o { {run: r} -> r("a") } }\n1',
             'accepted',
         ],
         // A signature must agree with its definition about `mut`.

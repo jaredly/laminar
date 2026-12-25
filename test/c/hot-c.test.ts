@@ -39,7 +39,7 @@ const app = ({ loop = 'A', greeting = 'hello', names = '"a", "b"', field = '' } 
 app { pf: platform "${platform}" }
 import pf.Console
 
-type Seen := {total: Int${field && ', extra: Int'}}
+type Seen = {total: Int${field && ', extra: Int'}}
 
 const names = [${names}]
 
@@ -76,13 +76,13 @@ app { pf: platform "${platform}" }
 import pf.Console
 
 fn pass(n) {
-    if Console.getInput("?\\n") == "" then false else {
+    if Console.getInput("?\\n") == "" { false } else {
         Console.print("at \${n}")
         true
     }
 }
 
-fn loop(n) { if pass(n) then loop(n + ${step}) else () }
+fn loop(n) { if pass(n) { loop(n + ${step}) } else { () } }
 
 fn main() { loop(0) }
 `;

@@ -1,1 +1,1 @@
-type t = List(u)
+alias t = List(u)

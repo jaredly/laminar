@@ -42,7 +42,7 @@ function temp(prefix: string): string {
 const encoder = new TextEncoder();
 const bytes = (text: string): Uint8Array => encoder.encode(text);
 
-const SCALAR_MODULE = `type Lookup := {}
+const SCALAR_MODULE = `type Lookup = {}
 impl Lookup {
     plain :: (mut Int) => mut Int
     fn plain(mut n) { n }

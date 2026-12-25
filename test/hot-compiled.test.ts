@@ -32,7 +32,7 @@ const application = `app { pf: platform "./demo-io" }
 import pf.Console
 import Words
 
-type Seen := {total: Int}
+type Seen = {total: Int}
 
 const label = "A"
 
@@ -50,7 +50,7 @@ fn loop(seen: Seen) {
 
 fn main() { loop(Seen.{total: 0}) }
 `;
-const words = `type Words := {}
+const words = `type Words = {}
 impl Words {
     fn word(n: Int): String { "one \${n}" }
 }
@@ -59,7 +59,7 @@ impl Words {
 /** A game that steps by itself, on text-game. */
 const game = `app { pf: platform "./text-game" }
 
-type State = {steps: Int, keys: Int}
+alias State = {steps: Int, keys: Int}
 
 fps :: U32
 const fps = 50
@@ -94,7 +94,7 @@ fn answer(text, requests) { "A \${text} \${next(requests)}\n" }
 
 fn serve(conn, requests) {
     let text = Network.recv(conn)
-    if text == "" then Network.closeHandle(conn) else {
+    if text == "" { Network.closeHandle(conn) } else {
         Network.send(conn, answer(text, requests))
         serve(conn, requests)
     }
@@ -327,7 +327,7 @@ describe.skipIf(!targets.length || process.platform === 'win32').each(targets)(
         it('watches a file that a rejected edit has begun to import', async () => {
             const run = new Run({ 'app.lm': application, 'Words.lm': words }).hot(target);
             expect(await run.say('a')).toBe('a: A one 0');
-            run.write('More.lm', 'type More := {}\nimpl More {\n    fn more(): String { 5 }\n}\n');
+            run.write('More.lm', 'type More = {}\nimpl More {\n    fn more(): String { 5 }\n}\n');
             const text = application
                 .replace('import Words', 'import Words\nimport More')
                 .replace('"${label}', '"${More.more()}');
@@ -411,11 +411,11 @@ describe.skipIf(!targets.length || process.platform === 'win32').each(targets)(
         it('runs an application of laminar:default', async () => {
             // It has no input, so `wait` spins until an edit gives it another number.
             const source = `const number = 1
-fn wait(last) { if number == last then wait(last) else number }
+fn wait(last) { if number == last { wait(last) } else { number } }
 fn loop(last, n) {
     let now = wait(last)
     Console.print("\${n}: \${now}")
-    if now == 0 then () else loop(now, n + 1)
+    if now == 0 { () } else { loop(now, n + 1) }
 }
 fn main() { loop(0, 0) }
 `;
@@ -431,7 +431,7 @@ fn main() { loop(0, 0) }
 
         it('ends with the status of the program', async () => {
             const failing = application.replace('Console.print("end ${seen.total}")', 'fail(0)');
-            const text = `${failing}\nfn fail(n: Int): () { if 1 / n == 1 then fail(n) else () }\n`;
+            const text = `${failing}\nfn fail(n: Int): () { if 1 / n == 1 { fail(n) } else { () } }\n`;
             const run = new Run({ 'app.lm': text, 'Words.lm': words });
             const plain = spawnSync(process.execPath, [cli, 'run', run.file, '--target', target], {
                 input: 'a\n\n',

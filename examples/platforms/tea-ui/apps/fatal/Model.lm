@@ -1,4 +1,4 @@
-type Model := {
+type Model = {
     /// The current count.
     count: Int,
 }

@@ -2,7 +2,7 @@
 app { pf: platform "./platforms/demo-io" }
 import pf.Console
 
-type Direction := [Higher, Lower]
+type Direction = [Higher, Lower]
 
 fn nextGuess(direction, ~(min, max, lastGuess)) {
     // halfway, rounding up

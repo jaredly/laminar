@@ -1,4 +1,4 @@
-// What a checker knows of each `:=` type in scope: whether its values can be compared, and what
+// What a checker knows of each nominal type in scope: whether its values can be compared, and what
 // that asks of its parameters. It is worked out once for each group of types, from what the group
 // holds and what is known already.
 import { comparableUnions, type Nominal } from './constraints.ts';

@@ -73,8 +73,8 @@ function numberEffects(scheme: Scheme): void {
 }
 
 /**
- * The built-in `:=` types, as these would declare them:
- * `type List(a) := [nil, cons(a, List(a))]` and `type Option(a) := [Some(a), None]`.
+ * The built-in nominal types, as these would declare them:
+ * `type List(a) = [nil, cons(a, List(a))]` and `type Option(a) = [Some(a), None]`.
  * Only `List` may have lowercase cases, and its order is the order of its tags.
  */
 export function preludeTypes(): Map<string, NominalDefinition> {

@@ -19,12 +19,12 @@ const split = (
     authority: parts.authority,
 });
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
-const declaration = `type Hidden := {}
+const declaration = `type Hidden = {}
 impl Hidden { effect Secret }
-type Console := {}
+type Console = {}
 impl Console {
  effect Stdout
- type Output = [Stdout]
+ alias Output = [Stdout]
  hosted line :: (String) ={!Output}> ()
 }`;
 const platform: LocalPlatform = {
@@ -113,7 +113,7 @@ fn main() { let output = Console.line
 test('ordinary source, private effects and ambient effect names cannot gain declaration authority', () => {
     for (const typeErrors of ['strict', 'defer'] as const) {
         expect(() =>
-            analyzeProgram(root('type Fake := {}\nimpl Fake { effect Stdout }'), { typeErrors }),
+            analyzeProgram(root('type Fake = {}\nimpl Fake { effect Stdout }'), { typeErrors }),
         ).toThrow('authority');
         expect(() =>
             checked(

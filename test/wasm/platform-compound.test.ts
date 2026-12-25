@@ -205,8 +205,8 @@ const ROW = '{name: String, tags: Vector(String), point: {x: Int, y: Float}, ok:
 const PICK = '[Found(String), Missing]';
 const PAIR = '[Pair(String, Int), None]';
 
-const HOST_MODULE = `type HostError = [Broken(String), Listed(Vector(String)), Plain]
-type Lookup := {}
+const HOST_MODULE = `alias HostError = [Broken(String), Listed(Vector(String)), Plain]
+type Lookup = {}
 impl Lookup {
     echoRow :: (mut ${ROW}) => mut ${ROW}
     fn echoRow(mut value) { value }
@@ -501,9 +501,9 @@ for (const optimize of [false, true]) {
         });
 
         describe('memory and limits', () => {
-            // About 22 arena bytes per payload byte through an entry and about 44 through a hosted
-            // call (measured), so the 16 MiB default holds well under 1 MiB; the larger cases
-            // raise `maxMemoryPages`.
+            // Inline Vector(U8) storage is packed bytes: about 3 arena bytes per payload byte
+            // through an entry and about 5 through a hosted call, so the 16 MiB default holds
+            // several MiB; the larger cases raise `maxMemoryPages`.
             for (const size of [0, 1, 64 * 1024, 1024 * 1024 - 5])
                 it(`round trips Vector(U8) of ${size} bytes through entries and a hosted call`, () => {
                     const loader = instantiate(plan, echoHost, 2048);
@@ -516,9 +516,9 @@ for (const optimize of [false, true]) {
                     expect(loader.pages()).toBe(peak);
                 });
 
-            it('exhausts the default arena on a 1 MiB payload (trap 1)', () => {
+            it('exhausts the default arena on an 8 MiB payload (trap 1)', () => {
                 const loader = make();
-                const bytes = new Uint8Array(1024 * 1024);
+                const bytes = new Uint8Array(8 * 1024 * 1024);
                 expect(() => loader.call('echo_bytes', [bytes])).toThrow();
                 expect(loader.lastTrap()).toBe(1);
                 // 256 KiB still fits through a hosted call within the default.
@@ -584,8 +584,8 @@ const LIST_EXPORTS = [
     'run_failing',
 ];
 
-const LIST_MODULE = `type HostError = [Broken(String), Listed(Vector(String))]
-type Lookup := {}
+const LIST_MODULE = `alias HostError = [Broken(String), Listed(Vector(String))]
+type Lookup = {}
 impl Lookup {
     rows :: (mut Int) => mut List(${LIST_ROW})
     fn rows(mut n) { [] }
@@ -840,15 +840,15 @@ const NOMINAL_EXPORTS = [
     'run_reflect',
     'run_failing',
 ];
-const NOMINAL_MODULE = `type HostError = [Bad(Lookup.Point), Plain]
-type Lookup := {}
+const NOMINAL_MODULE = `alias HostError = [Bad(Lookup.Point), Plain]
+type Lookup = {}
 impl Lookup {
-    type Point := {x: Int, y: Int}
-    type One := {only: String}
-    type Unit := {}
-    type Shape := [Circle(Int), Rect(Point, Point), Empty]
-    type Solo := [Only(Int)]
-    type Boxed := {point: Point, shape: Shape, names: List(One), unit: Unit, solo: Solo}
+    type Point = {x: Int, y: Int}
+    type One = {only: String}
+    type Unit = {}
+    type Shape = [Circle(Int), Rect(Point, Point), Empty]
+    type Solo = [Only(Int)]
+    type Boxed = {point: Point, shape: Shape, names: List(One), unit: Unit, solo: Solo}
     reflect :: (mut Boxed) => mut Boxed
     fn reflect(mut value) { value }
     failing :: (mut Int) ={HostError}> mut Point
@@ -1042,16 +1042,16 @@ const RECURSIVE_EXPORTS = [
     'run_reflect',
     'run_failing',
 ];
-const RECURSIVE_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
-type Lookup := {}
+const RECURSIVE_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
+type Lookup = {}
 impl Lookup {
-    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
-    type A := [X(Int), Y(B)]
-    type B := [Z, W(A)]
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
-    type Rose := {value: Int, kids: List(Rose)}
+    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type A = [X(Int), Y(B)]
+    type B = [Z, W(A)]
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Rose = {value: Int, kids: List(Rose)}
     reflect :: (mut Tree) => mut Tree
     fn reflect(mut t) { t }
     failing :: (mut Int) ={HostError}> mut Tree
@@ -1557,12 +1557,12 @@ fn main() {
     });
 
     it('applies the knob: a small arena is a fatal exit, and the module differs', () => {
-        const small = roundTrip({ pages: 8, count: 100_000 });
+        const small = roundTrip({ pages: 8, count: 300_000 });
         // Out-of-memory is a guest trap (fatal exit 70), not an invalid-value or host failure.
         expect(small.status).toBe(70);
         expect(small.stderr).toContain('Laminar trap 1');
-        const big = roundTrip({ count: 100_000 });
-        expect(big).toMatchObject({ status: 0, stdout: 'copied 100000 bytes\n', copied: 100_000 });
+        const big = roundTrip({ count: 300_000 });
+        expect(big).toMatchObject({ status: 0, stdout: 'copied 300000 bytes\n', copied: 300_000 });
         // The bound is part of the emitted module, hence of the artifact identity.
         expect(Buffer.concat(small.wasm).equals(Buffer.concat(big.wasm))).toBe(false);
     });

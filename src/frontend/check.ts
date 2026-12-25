@@ -731,20 +731,6 @@ export class Checker {
                 );
             return { ...node, linear: true, opaque: true };
         });
-        for (const node of nodes) {
-            if (node.opaque && node.type === 'type-alias')
-                throw new TypeDiagnostic(
-                    'opaque-alias',
-                    node.loc,
-                    'An opaque type must be a type of its own, declared with `:=`: an alias exposes its representation',
-                );
-            if (node.linear && node.type === 'type-alias')
-                throw new TypeDiagnostic(
-                    'linear-alias',
-                    node.loc,
-                    'A linear type must be a type of its own, declared with `:=`: an alias is transparent, so it cannot keep its own linearity',
-                );
-        }
         const inferencer = new Inferencer(new Group(this.published), undefined, {
             effectAliases: this.effectAliases,
             selected: this.platformSelected,

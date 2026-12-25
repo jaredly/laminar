@@ -142,7 +142,7 @@ import Settings
         expect(
             codes(`import Schema
 import Settings
-type Other := Int
+type Other = Int
 fn wantsOther(schema: Schema(Other)): Int { 1 }
 wantsOther(Settings.schema())`),
         ).toContain('type-mismatch');

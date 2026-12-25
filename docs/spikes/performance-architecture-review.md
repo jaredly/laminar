@@ -203,7 +203,7 @@ which is why they miss the next problem.
 This program builds a list with an accumulator:
 
 ```text
-fn build(n, acc) { if n == 0 then acc else build(n - 1, [n, ...acc]) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, [n, ...acc]) } }
 ```
 
 The generated C for the recursive branch is, in outline:
@@ -246,7 +246,7 @@ values.
 
 ### 9. Wasm and TS representation (complex)
 
-The [Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md) is still the right next step for
+The [Wasm boxing plan](../done/wasm-boxing-and-allocation-plan.md) is still the right next step for
 AVL-like code: every scalar place is an allocation and every field access goes through a lens
 descriptor. Do item 7 first, because it changes which values escape.
 

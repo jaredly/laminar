@@ -1,6 +1,6 @@
 import pf.Fs
 
-type Lib := {}
+type Lib = {}
 impl Lib {
     apply :: ((String) ={Fs.Error, ![]}> String, String) ={Fs.Error, ![]}> String
     fn apply(f, x) { f(x) }

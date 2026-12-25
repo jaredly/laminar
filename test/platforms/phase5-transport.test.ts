@@ -240,7 +240,7 @@ fn render(input: Schema.Input): String {
 fn renderAll(items: List(Schema.Input), acc: String): String {
     match items {
         [] -> acc
-        [one, ...rest] -> renderAll(rest, if acc == "" then render(one) else "\${acc},\${render(one)}")
+        [one, ...rest] -> renderAll(rest, if acc == "" { render(one) } else { "\${acc},\${render(one)}" })
     }
 }
 fn element(input: Schema.Input, path: List(String)): Schema.Result(String, List(Schema.ValidationError)) {
@@ -264,7 +264,7 @@ fn summarize(input: Schema.Input): Schema.Result(String, List(Schema.ValidationE
             }
         }
         Schema.Input.ICase(name, items) -> {
-            if Schema.hasArity(items, 2) then { Schema.Result.Ok("\${name}:\${render(input)}") } else {
+            if Schema.hasArity(items, 2) { Schema.Result.Ok("\${name}:\${render(input)}") } else {
                 Schema.Result.Err([Schema.arityError(["case"], 2)])
             }
         }
@@ -454,7 +454,7 @@ exposes []
     writeFileSync(join(root, 'pf/host/ts/driver.ts'), 'export const probe = 0;\n');
     writeFileSync(
         join(root, 'app/Settings.lm'),
-        'type opaque Settings := {title: String, width: U8}\nimpl Settings { derive schema }\n',
+        'type opaque Settings = {title: String, width: U8}\nimpl Settings { derive schema }\n',
     );
     const file = join(root, 'app/main.lm');
     writeFileSync(

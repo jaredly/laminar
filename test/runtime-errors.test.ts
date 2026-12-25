@@ -32,7 +32,7 @@ const cases = [
 ] as const;
 
 for (const [type, value] of cases) {
-    const source = `type Failure = [${type}]\nf :: () ={Failure}> Int\nfn f() { throw ${value} }\ntry { f() } catch { _ -> 42 }`;
+    const source = `alias Failure = [${type}]\nf :: () ={Failure}> Int\nfn f() { throw ${value} }\ntry { f() } catch { _ -> 42 }`;
     it(`represents and catches the runtime contract ${type}`, () => {
         expect(executeTypedProgram(checkSource(source))).toBe(42);
         // Exercise union erasure, representations, and both existing compiled error ABIs.

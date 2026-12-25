@@ -155,9 +155,9 @@ bindings.
 | tuple | `(a, b)` | its items |
 | record | `{x: a, y: b}` | its fields |
 | record that may have more fields | `{x: a, ..rest}` | the fields its type names, and the others as one record |
-| wrapper, a `:=` type | `Point(p)` | what it holds |
+| wrapper, a nominal type | `Point(p)` | what it holds |
 
-A step of `.x` on a `:=` type over a record is two steps here: into the wrapper, then to the
+A step of `.x` on a nominal type over a record is two steps here: into the wrapper, then to the
 field. A wrapper built again after its content changed type is the same constructor.
 
 ### Lenses
@@ -248,7 +248,7 @@ Rule 7 covers every `lambda` that holds one. The put-back of a lens result or of
 `match` is in its block's result, so it needs no mark. A closure that captured an owned lens,
 and a new `back` for an owned lens that moves, are bound `!`.
 
-**Records.** A record literal is a `record` of its values, and so is a `:=` one, which is then
+**Records.** A record literal is a `record` of its values, and so is a nominal record literal, which is then
 constructed. A record pattern that leaves fields out binds them as `rest` and drops them,
 since a linear pattern without `rest` matches no record that has more. A record update takes
 each spread source apart, drops what a later part removes or replaces, and builds the result

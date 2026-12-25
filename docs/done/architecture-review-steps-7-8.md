@@ -18,7 +18,7 @@ builds the tool for it. Line numbers are for `88d0f1f9`.
 
 - Step 6 ([shared schemes](shared-published-schemes-plan.md)) works in the frontend. Only phase 3 here
   edits the same files, so land step 6 before phase 3. The other phases do not depend on it.
-- [Wasm boxing](../plans/wasm-boxing-and-allocation-plan.md) and phases 5 and 6 of the
+- [Wasm boxing](../done/wasm-boxing-and-allocation-plan.md) and phases 5 and 6 of the
   [TS benchmark plan](../plans/ts-benchmark-improvements-plan.md) change emitted code in these files. Do them
   after the phases here for that backend, or finish them first. Do not interleave them.
 - Step 9 (one record per native) builds on phases 3 and 6.

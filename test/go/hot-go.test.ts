@@ -62,8 +62,8 @@ import pf.Task
  * not reach the task, so the loop can be a version ahead of it.
  */
 const app = ({ mark = 'A', greeting = 'hello', names = '"a", "b"', field = '' } = {}) => `${imports}
-type Job := {id: Int, text: String}
-type Seen := {total: Int${field && ', extra: Int'}}
+type Job = {id: Int, text: String}
+type Seen = {total: Int${field && ', extra: Int'}}
 
 const names = [${names}]
 
@@ -81,7 +81,7 @@ fn note(seen) { seen.total }
 
 // The error has a payload that each version has a type of its own for.
 fn risky(text) {
-    if text == "throw" then throw Odd({by: "${mark}", text: text}) else "\${count(names)}"
+    if text == "throw" { throw Odd({by: "${mark}", text: text}) } else { "\${count(names)}" }
 }
 
 fn say(text) { Console.print(text) }
@@ -111,7 +111,7 @@ fn loop(n, jobs, done, idle, stored) {
         }
         _ -> {
             let checked = try { risky(line) } catch { Odd({by, text}) -> "caught \${text} by \${by}" }
-            say(if line == "fail" then line else "${mark} \${n} / \${ask(jobs, done, idle, n, line)} / \${checked}")
+            say(if line == "fail" { line } else { "${mark} \${n} / \${ask(jobs, done, idle, n, line)} / \${checked}" })
             loop(n + 1, jobs, done, idle, stored)
         }
     }
@@ -131,13 +131,13 @@ fn main() {
 /** A loop whose self tail call is a jump, so that one frame runs every pass. */
 const counter = (step: number) => `${imports}
 fn pass(n) {
-    if Network.recv(0) == "" then false else {
+    if Network.recv(0) == "" { false } else {
         Console.print("at \${n}")
         true
     }
 }
 
-fn loop(n) { if pass(n) then loop(n + ${step}) else () }
+fn loop(n) { if pass(n) { loop(n + ${step}) } else { () } }
 
 fn main() { loop(0) }
 `;

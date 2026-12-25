@@ -8,6 +8,8 @@ import type { Validation, ValidatedBoundary } from '@/src/boundary/index.ts';
 import { buildBoundaryFixture, type BuildBoundaryFixtureInput } from '@/test/boundary/fixture.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
+import { encodeWasm } from '@/src/backends/wasm/encode.ts';
+import { lowerWasm } from '@/src/backends/wasm/lower.ts';
 import {
     BRIDGE_VERSION,
     readArgumentFrame,
@@ -211,9 +213,9 @@ function echoPlan() {
     );
 }
 
-const CONSOLE_MODULE = (throws = false) => `type Console := {}
+const CONSOLE_MODULE = (throws = false) => `type Console = {}
 impl Console {
-    ${throws ? 'type OutputError = [OutputFailed]' : ''}
+    ${throws ? 'alias OutputError = [OutputFailed]' : ''}
     line :: (String) ={${throws ? 'OutputError, ' : ''}!Stdout}> ()
     fn line(text) { () }
 }`;
@@ -241,6 +243,32 @@ function hostedPlan(source = HOSTED_RUN, throws = false) {
 }
 
 describe('wasm-direct-node: entry thunks and the bridge', () => {
+    it('keeps loader-facing exports, the versioned bridge and reproducible bytes after pruning', () => {
+        const plan = echoPlan();
+        const module = lowerWasm(plan.concrete, { boundary: plan.boundary });
+        const names = module.exports.map((entry) => entry.name);
+        expect(names).toEqual(
+            expect.arrayContaining([
+                'memory',
+                'allocate',
+                'reset',
+                'bridge_version',
+                ...plan.boundary.entries.map((_, index) => `entry_${index}`),
+            ]),
+        );
+        // Standalone main is replaced in boundary mode; unused runtime lens helpers are pruned.
+        expect(names).not.toContain('main');
+        expect(module.functions.some((fn) => fn.name === 'lens_finish')).toBe(false);
+        expect(module.functions.some((fn) => fn.name === 'entry_0')).toBe(true);
+        expect(module.functions.some((fn) => fn.name.startsWith('bridge_'))).toBe(true);
+        const bytes = emitWasm(plan.concrete, { boundary: plan.boundary });
+        expect(encodeWasm(module)).toEqual(bytes);
+        expect(emitWasm(plan.concrete, { boundary: plan.boundary })).toEqual(bytes);
+        expect(WebAssembly.validate(bytes)).toBe(true);
+        const loader = instantiate(plan);
+        expect(loader.call(4, [])).toEqual({ status: 0, value: 42n });
+    });
+
     it('round-trips a parameterized string entry and can be reset and called again', () => {
         const plan = echoPlan();
         const loader = instantiate(plan);
@@ -344,9 +372,9 @@ describe('wasm-direct-node: validation rejections', () => {
         expect(echoPlan().boundary.entries).toHaveLength(ECHO_EXPORTS.length);
     });
 
-    const mixedSource = `type Console := {}
+    const mixedSource = `type Console = {}
 impl Console {
-    type Tree := {value: Int, kids: List(Tree)}
+    type Tree = {value: Int, kids: List(Tree)}
     putRecord :: ({a: Int}) => ()
     fn putRecord(value) { () }
     putList :: (List(Int)) => ()
@@ -376,7 +404,7 @@ impl Console {
         const result = validate({
             root: '/app/main.lm',
             modules: {
-                '/app/main.lm': `type Failure = [Boom]
+                '/app/main.lm': `alias Failure = [Boom]
 run :: () ={Failure}> ()
 fn run() { throw Boom }
 `,
@@ -392,8 +420,8 @@ fn run() { throw Boom }
         const result = validate({
             root: '/app/main.lm',
             modules: {
-                '/app/Console.lm': `type Failure = [Boom(String)]
-type Console := {}
+                '/app/Console.lm': `alias Failure = [Boom(String)]
+type Console = {}
 impl Console {
     line :: () ={Failure}> ()
     fn line() { () }

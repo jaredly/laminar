@@ -49,11 +49,11 @@ const temp = (prefix: string): string => {
 // ---------------------------------------------------------------------------------------------
 
 const CATCH_ALL = 'catch { Stop -> (); IndexOutOfBounds(_) -> (); InvalidSlice(_) -> () }';
-const MODULE = `type Err = [Bad(Probe.Pt)]
-type Probe := {}
+const MODULE = `alias Err = [Bad(Probe.Pt)]
+type Probe = {}
 impl Probe {
-    type Pt := {x: Int, y: Int}
-    type Bag := {name: String, nums: Vector(Int)}
+    type Pt = {x: Int, y: Int}
+    type Bag = {name: String, nums: Vector(Int)}
     echoPt :: (Pt) => Pt
     fn echoPt(p) { p }
     echoBag :: (Bag) => Bag
@@ -61,7 +61,7 @@ impl Probe {
     take :: (mut Bag) => Int
     fn take(mut b) { Vector.size(~b.nums) }
     boom :: (Int) ={Err}> Pt
-    fn boom(n) { if n < 0 then throw Bad(Pt.{x: n, y: 0}) else Pt.{x: n, y: n + 1} }
+    fn boom(n) { if n < 0 { throw Bad(Pt.{x: n, y: 0}) } else { Pt.{x: n, y: n + 1} } }
     bump :: (mut ~Pt) => ()
     fn bump(mut ~p) { p.x := p.x + 1000
  () }
@@ -872,9 +872,9 @@ describe('hosted checked errors and failures', () => {
 // ---------------------------------------------------------------------------------------------
 
 /** A small module for signatures the boundary must refuse (the full fixture declares more). */
-const SMALL = `type Probe := {}
+const SMALL = `type Probe = {}
 impl Probe {
-    type Pt := {x: Int, y: Int}
+    type Pt = {x: Int, y: Int}
     bump :: (mut ~Pt) => ()
     fn bump(mut ~p) { p.x := p.x + 1000
  () }

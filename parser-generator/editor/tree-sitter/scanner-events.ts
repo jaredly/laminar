@@ -45,7 +45,10 @@ export function readerEvents(text: string): Event[] {
             case 'sequence':
                 walk(node.head);
                 for (const { gap: g, atom } of node.tail) {
-                    gap(g.kind);
+                    // A newline directly before `else` is layout space (see layout-cursor gapRank).
+                    const newlineElse =
+                        g.kind === '\n' && atom.type === 'id' && atom.text === 'else';
+                    gap(newlineElse ? ' ' : g.kind);
                     walk(atom);
                 }
                 return;

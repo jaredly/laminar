@@ -22,9 +22,9 @@ const prepared = (source: string) => prepareProgram(checkSource(source));
 
 test('literal boolean cases simplify without evaluating operations or losing chosen cleanup', () => {
     for (const source of [
-        'if true then 2 else 3',
-        'if false then 2 else {try {print("chosen")} catch {IoError(_) -> ()}\n4}',
-        'if true then {let mut x = 4\nx} else 3',
+        'if true { 2 } else { 3 }',
+        'if false { 2 } else {try {print("chosen")} catch {IoError(_) -> ()}\n4}',
+        'if true {let mut x = 4\nx} else { 3 }',
     ]) {
         const original = checkSource(source);
         const optimized = prepareProgram(original);
@@ -98,7 +98,7 @@ test('unused traps, checked throws, scalar diagnostic reads and cleanup remain e
 });
 
 test('terminal move permissions are path sensitive, release only, and retain semantic invalidation', () => {
-    const source = 'fn choose(mut b,mut x) {if b then x else x}\nchoose(true,4)';
+    const source = 'fn choose(mut b,mut x) {if b { x } else { x }}\nchoose(true,4)';
     const optimized = prepared(source);
     const storage = factsOf(optimized).storage.find((s) => s.releaseTerminalMoves.length === 3)!;
     expect(storage).toBeDefined();
@@ -198,9 +198,9 @@ test('returned and incoming lenses stay conservative and checked calls list thei
 test('generic simplification executes through every selected backend', async () => {
     for (const backend of selectedBackends())
         for (const [source, expected] of [
-            ['if true then 2 else 3', 2],
+            ['if true { 2 } else { 3 }', 2],
             ['{123\n4}', 4],
-            ['fn choose(mut b,mut x) {if b then x else x}\nchoose(false,4)', 4],
+            ['fn choose(mut b,mut x) {if b { x } else { x }}\nchoose(false,4)', 4],
             ['try {1 / 0} catch {DivisionByZero -> 8}', 8],
         ] as const)
             await expectRun(backend, source, { expected });
@@ -209,7 +209,7 @@ test('generic simplification executes through every selected backend', async () 
 test('lens-valued and divergent cases retain their proof structure', () => {
     for (const source of [
         '{let mut x = 1\nlet mut y = 2\nlet f = ~{match true {true -> x; false -> y}}\n!f}',
-        'try {if true then throw Boom(2) else 1} catch {Boom(n) -> n}',
+        'try {if true { throw Boom(2) } else { 1 }} catch {Boom(n) -> n}',
     ]) {
         const original = checkSource(source);
         const optimized = prepareProgram(original);
@@ -230,7 +230,7 @@ test('lens-valued and divergent cases retain their proof structure', () => {
 });
 
 test('dead-value and branch cleanup preserve integer-realization diagnostics', () => {
-    for (const source of ['{9007199254740992\n4}', 'if true then 4 else 9007199254740992']) {
+    for (const source of ['{9007199254740992\n4}', 'if true { 4 } else { 9007199254740992 }']) {
         const original = checkSource(source);
         for (const optimize of [false, true]) {
             expect(() => lowerTs(original, { optimization: { optimize } })).toThrow('safe range');
