@@ -52,8 +52,8 @@ own casing:
   it can be named anything). Go names them as methods on the host value (`ConsolePrint`), and
   TypeScript exports them from the operations module (`consolePrint`).
 - Two declarations that give the same foreign name are an error (`platform/foreign-name`), and it
-  names both. `Db.fooBar` and `DbFoo.bar` both become `db_foo_bar` in C and `dbFooBar` in TypeScript. A name is also refused when it is a
-  C keyword, `main` or starts with `lm_` in C; starts with `Lm` or is one of the generated names
+  names both. `Db.fooBar` and `DbFoo.bar` both become `db_foo_bar` in C and `dbFooBar` in
+  TypeScript. A name is also refused when it is a C keyword, `main` or starts with `lm_` in C; starts with `Lm` or is one of the generated names
   (`Host`, `Instance`, `New`, `Destroy`, `Outcome`, `Status`, `Fatal`, `EntryArgs`) in Go; or is a
   JavaScript keyword in TypeScript. Rename the declaration to fix it. There is no per-operation
   override.
@@ -1676,8 +1676,8 @@ support list (design decision 11 of
 
 1. Declare the operation and, if it touches the outside, an effect.
 2. Add its module to `modules` in `platform.json` if the module is new. Otherwise touch nothing in the manifest.
-3. Implement it in C, Go and ts-node under its derived name (`consolePrint`, `ConsolePrint`,
-   `console_print`); read the generated bindings for the exact types.
+3. Implement it in C, Go and ts-node under its derived name (`console_print`, `ConsolePrint`,
+   `consolePrint`); read the generated bindings for the exact types.
 4. Widen `requires` and the driver for new effects and checked errors.
 5. Add an application and an expectation to the cross-adapter corpus; run the extensibility test.
 6. If a signature is rejected by the boundary, restate it inside the wire subset or treat it as

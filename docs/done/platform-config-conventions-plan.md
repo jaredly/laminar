@@ -315,6 +315,6 @@ module needs no manifest edit, and `foreignName` is the only place that spells a
 
 ## Overlap with other plans
 
-[Module-local generated files](platform-module-local-generated.md) edits the same host files, for
+[Module-local generated files](../plans/platform-module-local-generated.md) edits the same host files, for
 import paths rather than names. The two are independent, but should not run in parallel. If this
 plan lands first, that one can assume the default host directories.
