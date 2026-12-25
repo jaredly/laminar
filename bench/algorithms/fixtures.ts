@@ -1,3 +1,4 @@
+import { featureModels, featureWorkloads, isFeature, type FeatureWorkload } from './features.ts';
 export const variantControls = {
     'adler32-packed': 'adler32',
     'adler32-view': 'adler32',
@@ -15,7 +16,8 @@ export type Workload =
     | 'zlib-stored'
     | keyof typeof variantControls
     | 'crc32'
-    | 'fnv1a32';
+    | 'fnv1a32'
+    | FeatureWorkload;
 export type Fixture = { id: string; workload: Workload; values: number[] };
 export function fixtures(sizes: readonly number[], seed: number): Fixture[] {
     let state = seed >>> 0;
@@ -77,6 +79,13 @@ export function fixtures(sizes: readonly number[], seed: number): Fixture[] {
                 workload: 'adler32' as const,
                 values: v,
             })),
+            ...featureWorkloads.flatMap((workload) =>
+                [values, values.map((x) => x % 4)].map((v, i) => ({
+                    id: `${workload}-${['random', 'duplicates'][i]}-${n}`,
+                    workload,
+                    values: v,
+                })),
+            ),
         ];
     });
     return [
@@ -116,6 +125,12 @@ export function expected(f: Fixture, batches: number): [number | number[] | numb
             { ...f, workload: variantControls[f.workload as keyof typeof variantControls] },
             batches,
         );
+    if (isFeature(f.workload)) {
+        const out = featureModels[f.workload](f.values);
+        const d =
+            typeof out === 'number' ? out : out.reduce((a, x) => (a * 131 + x + 3) % 1000000007, 0);
+        return [out, Number((BigInt(d) * BigInt(batches)) % 1000000007n)];
+    }
     if (f.workload === 'crc32' || f.workload === 'fnv1a32') {
         let h = f.workload === 'crc32' ? 0xffffffff : 0x811c9dc5;
         for (const x of f.values) {

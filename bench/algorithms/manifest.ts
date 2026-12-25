@@ -1,3 +1,5 @@
+import { featureWorkloads } from './features.ts';
+
 export const manifest = {
     schema: 3,
     group: 'matched',
@@ -26,6 +28,7 @@ export const manifest = {
         'heap-swap',
         'crc32',
         'fnv1a32',
+        ...featureWorkloads,
     ],
     sizes: [0, 1, 31, 256],
     seed: 1729,
@@ -50,6 +53,25 @@ export const manifest = {
             'Adler-32 byte values in unpacked vectors; modular reduction each byte; no packed-byte performance claim.',
         'ring-queue':
             'Integer slots; capacity 2 doubling, copy live slots on growth. Nonnegative enqueue; -1 dequeue; output -2 on enqueue, -1 on empty pop. Full per-operation output.',
+        'string-build':
+            'Append each decimal value and a comma to one string, then hash its characters. Handwritten versions append to a growing buffer (C, Go, WAT) or use += (TS).',
+        'word-count':
+            'Format "item-" and value%32, then count it in an association list ordered by first appearance. Laminar rebuilds the immutable prefix; handwritten linked lists update in place.',
+        'float-format':
+            'Hash the shortest round-trip decimal text of value/7. C tries 15 to 17 digits; the WAT module imports its JavaScript host formatter.',
+        particles:
+            'Four Float fields; 16 quarter steps bouncing in [0,1000]; exact intermediates. Laminar and TS rebuild the record; C and Go update a struct copy; WAT keeps the axes in locals.',
+        'list-pipeline':
+            'Linked list build, map with a capturing closure, filter, reverse, and fold. Handwritten C and WAT pass function pointers with one captured integer.',
+        'expr-tree':
+            'Heap-allocated expression nodes: balanced build, simplifying rewrite that leaves its input alone, then modular evaluation and node count.',
+        'checked-errors':
+            'One in five values throws through three calls; one in seven of the rest recovers midway. Status codes in C and WAT, error values in Go, exceptions in TS.',
+        dispatch:
+            'Three stored closures, a generic method on two types, an injected closure and a constant table per value.',
+        grid: 'Longest common subsequence against 16 symbols in separately allocated rows of 17 integers (contiguous in WAT).',
+        snapshots:
+            'Copy a record holding 16 integers per edit, with the previous version still read afterwards. WAT alternates two buffers.',
     },
     variants: {
         'adler32-packed':

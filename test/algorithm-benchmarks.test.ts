@@ -14,6 +14,7 @@ import {
     ratioInterval,
     nextBatchCount,
     percentDifference,
+    growthExponent,
 } from '../bench/algorithms/measure.ts';
 const root = join(import.meta.dir, '../bench/algorithms');
 describe('algorithm fixtures on typed-IR reference', () => {
@@ -217,6 +218,30 @@ test('batch calibration keeps a common bounded workload and reports signed time 
     expect(nextBatchCount(200, 1, 40, 200)).toBe(200);
     expect(percentDifference(1.25)).toBe(25);
     expect(percentDifference(0.75)).toBe(-25);
+});
+
+test('growth exponents separate linear from quadratic cost and ignore noise', () => {
+    const curve = (cost: (n: number) => number) =>
+        [500, 2000, 8000].map((n) => [n, cost(n)] as const);
+    expect(
+        growthExponent(
+            curve((n) => n / 100),
+            8,
+        ),
+    ).toBeCloseTo(1);
+    expect(
+        growthExponent(
+            curve((n) => (n / 1000) ** 2),
+            8,
+        ),
+    ).toBeCloseTo(2);
+    expect(
+        growthExponent(
+            curve((n) => n / 10000),
+            8,
+        ),
+    ).toBeNull();
+    expect(growthExponent([[500, 100]], 8)).toBeNull();
 });
 
 test('packed zlib decoder accepts binary oracle streams and rejects corrupt lengths/checksums', () => {

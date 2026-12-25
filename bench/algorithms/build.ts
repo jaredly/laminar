@@ -1,4 +1,5 @@
 import { baseline } from './implementations.ts';
+import { scalarFeatures } from './features.ts';
 import { variantControls } from './fixtures.ts';
 import { checkedEntry } from '@/src/entry-boundary.ts';
 // Invoked in a fresh Bun process by the runner. Never part of execution samples.
@@ -211,7 +212,7 @@ process.stdout.write(runWasm(readInput(import.meta.dir+'/program.wasm'),{stdin})
                 ? 'records'
                 : kernel === 'zlib-stored'
                   ? 'stream'
-                  : ['adler32', 'crc32', 'fnv1a32'].includes(kernel)
+                  : ['adler32', 'crc32', 'fnv1a32', ...scalarFeatures].includes(kernel)
                     ? 'scalar'
                     : 'trace';
         sourceFiles.push('program.ts');
@@ -223,9 +224,17 @@ process.stdout.write(runWasm(readInput(import.meta.dir+'/program.wasm'),{stdin})
             wat,
             [
                 '(module',
-                read('wat/common.wat'),
-                ['adler32', 'zlib-stored'].includes(kernel) ? read('wat/adler.wat') : '',
-                read('wat/' + kernel + '.wat'),
+                // Imports come before every definition.
+                ...(kernel === 'float-format'
+                    ? [read('wat/float-format.wat'), read('wat/common.wat')]
+                    : [
+                          read('wat/common.wat'),
+                          ['adler32', 'zlib-stored'].includes(kernel) ? read('wat/adler.wat') : '',
+                          ['string-build', 'word-count'].includes(kernel)
+                              ? read('wat/text.wat')
+                              : '',
+                          read('wat/' + kernel + '.wat'),
+                      ]),
                 ')',
             ].join('\n'),
         );

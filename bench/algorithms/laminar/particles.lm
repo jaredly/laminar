@@ -1,0 +1,43 @@
+// Float arithmetic on records rebuilt with update syntax. Every intermediate is exact, so
+// fused and separate multiply-add agree.
+fn moveX(p) {
+    let x = p.x + p.vx * 0.25
+    if x < 0.0 || x > 1000.0 { {...p, vx = 0.0 - p.vx} } else { {...p, x = x} }
+}
+fn moveY(p) {
+    let y = p.y + p.vy * 0.25
+    if y < 0.0 || y > 1000.0 { {...p, vy = 0.0 - p.vy} } else { {...p, y = y} }
+}
+fn advance(steps, p) { if steps == 0 { p } else { advance(steps - 1, moveY(moveX(p))) } }
+fn step(value) {
+    let x = Float.fromInt(value)
+    let p = advance(16, {x: x, y: x * 0.5, vx: Float.fromInt((value % 7) - 3), vy: Float.fromInt((value % 5) - 2)})
+    Float.floor(p.x + p.y)
+}
+fn trace(i, mut ~values, mut ~out) {
+    if i == Vector.size(~values) { () } else {
+        out[i] := dup(step(dup(~values[i])))
+        trace(i + 1, ~values, ~out)
+    }
+}
+fn kernel(mut ~values) {
+    let mut out = Vector.array(Vector.size(~values), 0)
+    trace(0, ~values, ~out)
+    let d = digest(0, ~out, 0)
+    (out, d)
+}
+fn batch(b, mut ~values, acc) {
+    if b == 1 {
+        let (out, d) = kernel(~values)
+        (out, (acc + d) % 1000000007)
+    } else {
+        let d = { let (_, value) = kernel(~values)
+                  value }
+        batch(b - 1, ~values, (acc + d) % 1000000007)
+    }
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut values = Vector.array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

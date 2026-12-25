@@ -1,0 +1,36 @@
+// Copy a shared record holding a vector, edit the copy, and keep the previous version readable.
+fn edit(x, state) {
+    let mut next = dup(state)
+    next.cells[x % 16] := dup(x)
+    next.edits := dup(state.edits + 1)
+    next
+}
+fn trace(i, mut ~values, mut ~out, state) {
+    if i == Vector.size(~values) { () } else {
+        let x = dup(~values[i])
+        let next = edit(x, state)
+        out[i] := dup(dup(~state.cells[x % 16]) + dup(~next.cells[(x + 1) % 16]) + next.edits)
+        trace(i + 1, ~values, ~out, next)
+    }
+}
+fn kernel(mut ~values) {
+    let mut out = Vector.array(Vector.size(~values), 0)
+    trace(0, ~values, ~out, {cells: Vector.array(16, 0), edits: 0})
+    let d = digest(0, ~out, 0)
+    (out, d)
+}
+fn batch(b, mut ~values, acc) {
+    if b == 1 {
+        let (out, d) = kernel(~values)
+        (out, (acc + d) % 1000000007)
+    } else {
+        let d = { let (_, value) = kernel(~values)
+                  value }
+        batch(b - 1, ~values, (acc + d) % 1000000007)
+    }
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut values = Vector.array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

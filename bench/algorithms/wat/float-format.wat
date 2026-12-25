@@ -1,0 +1,20 @@
+;; The practical choice in a JavaScript host: import its number formatting.
+(import "host" "formatNumber" (func $format (param f64 i32) (result i32)))
+(func $kernel (param $n i32) (param $out i32) (param $tmp i32) (result i32)
+  (local $i i32) (local $p i32) (local $end i32) (local $h i32)
+  (block $done (loop $values
+    (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
+    (local.set $p (local.get $tmp))
+    (local.set $h (i32.const 0))
+    (local.set $end (i32.add (local.get $tmp)
+      (call $format (f64.div (f64.convert_i32_u (call $get (i32.const 0) (local.get $i))) (f64.const 7))
+                    (local.get $tmp))))
+    (loop $chars
+      (local.set $h (i32.rem_u (i32.add (i32.mul (local.get $h) (i32.const 31)) (i32.load8_u (local.get $p)))
+                               (i32.const 1000003)))
+      (local.set $p (call $inc (local.get $p)))
+      (br_if $chars (i32.lt_u (local.get $p) (local.get $end))))
+    (call $put (local.get $out) (local.get $i) (local.get $h))
+    (local.set $i (call $inc (local.get $i)))
+    (br $values)))
+  (local.get $n))

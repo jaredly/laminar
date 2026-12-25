@@ -1,0 +1,20 @@
+;; Two 64-byte buffers alternate as the previous and next version. Edits equal $i + 1.
+(func $kernel (param $n i32) (param $out i32) (param $tmp i32) (result i32)
+  (local $i i32) (local $x i32) (local $state i32) (local $next i32) (local $swap i32)
+  (local.set $state (local.get $tmp))
+  (local.set $next (i32.add (local.get $tmp) (i32.const 64)))
+  (memory.fill (local.get $state) (i32.const 0) (i32.const 64))
+  (block $done (loop $edits
+    (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
+    (local.set $x (call $get (i32.const 0) (local.get $i)))
+    (memory.copy (local.get $next) (local.get $state) (i32.const 64))
+    (call $put (local.get $next) (i32.and (local.get $x) (i32.const 15)) (local.get $x))
+    (call $put (local.get $out) (local.get $i) (i32.add (call $inc (local.get $i)) (i32.add
+      (call $get (local.get $state) (i32.and (local.get $x) (i32.const 15)))
+      (call $get (local.get $next) (i32.and (call $inc (local.get $x)) (i32.const 15))))))
+    (local.set $swap (local.get $state))
+    (local.set $state (local.get $next))
+    (local.set $next (local.get $swap))
+    (local.set $i (call $inc (local.get $i)))
+    (br $edits)))
+  (local.get $n))

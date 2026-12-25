@@ -5,7 +5,11 @@ function execute(packed: boolean, shape: 'records' | 'scalar' | 'stream' | 'trac
     const [n, batches, ...values] = readFileSync(0, 'utf8').trim().split('\n').map(Number);
     if (values.length !== n || !(batches > 0)) throw Error('invalid input');
     const module = new WebAssembly.Module(readFileSync(import.meta.dir + '/program.wasm'));
-    const { memory, run } = new WebAssembly.Instance(module).exports as {
+    // Only float-format imports this; WebAssembly has no number formatting of its own.
+    const formatNumber = (x: number, at: number) =>
+        new TextEncoder().encodeInto(String(x), new Uint8Array(memory.buffer, at)).written;
+    const { memory, run } = new WebAssembly.Instance(module, { host: { formatNumber } })
+        .exports as {
         memory: WebAssembly.Memory;
         run: (
             n: number,
@@ -20,8 +24,9 @@ function execute(packed: boolean, shape: 'records' | 'scalar' | 'stream' | 'trac
     const out = (stride * n + 7) & ~7;
     const length = shape === 'records' ? 2 * n : shape === 'stream' ? n + 11 : n;
     const scratch = (out + stride * length + 7) & ~7;
-    // Space for AVL nodes (16 bytes per operation), queue growth, or 64 map slots.
-    const pages = Math.ceil((scratch + 16 * n + 1536) / 65536);
+    // Space for expression trees (up to 72 bytes per input), grid rows (68), AVL nodes (16),
+    // queue growth, or 64 map slots.
+    const pages = Math.ceil((scratch + 72 * n + 1536) / 65536);
     memory.grow(pages);
     const cells = packed ? new Uint8Array(memory.buffer) : new Int32Array(memory.buffer);
     cells.set(values);

@@ -71,3 +71,17 @@ export function nextBatchCount(
     return Math.min(maximum, Math.max(current + 1, Math.ceil(current * factor)));
 }
 export const percentDifference = (ratio: number) => (ratio - 1) * 100;
+
+/**
+ * The power of size that cost grows with between the two largest points: 1 is linear, 2 quadratic.
+ * Null when the smaller cost is under a quarter of `minimum` or the larger is under `minimum`, because
+ * the quotient would then describe noise.
+ */
+export function growthExponent(
+    points: readonly (readonly [size: number, cost: number])[],
+    minimum: number,
+) {
+    const [before, after] = points.slice(-2);
+    if (!before || !after || after[1] < minimum || before[1] < minimum / 4) return null;
+    return Math.log(after[1] / before[1]) / Math.log(after[0] / before[0]);
+}

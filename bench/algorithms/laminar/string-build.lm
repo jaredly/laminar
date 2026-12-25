@@ -1,0 +1,21 @@
+// Append to one accumulated string, then visit its characters once.
+fn build(i, mut ~values, text) {
+    if i == Vector.size(~values) { text } else { build(i + 1, ~values, "${text}${dup(~values[i])},") }
+}
+fn hash(chars, h) {
+    match chars {
+        [] -> h
+        [c, ...tail] -> hash(tail, (h * 131 + Char.code(c)) % 1000000007)
+    }
+}
+fn kernel(mut ~values) { hash(String.charList(build(0, ~values, "")), 0) }
+fn batch(b, mut ~values, acc) {
+    let d = kernel(~values)
+    let total = (acc + d) % 1000000007
+    if b == 1 { (d, total) } else { batch(b - 1, ~values, total) }
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut values = Vector.array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

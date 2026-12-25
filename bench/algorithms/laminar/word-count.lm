@@ -1,0 +1,42 @@
+// Count words in an association list: string construction, equality and shared string keys.
+fn increment(word, counts) {
+    match counts {
+        [] -> [(word, 1)]
+        [(key, n), ...tail] -> if key == word { [(key, n + 1), ...tail] } else { [(key, n), ...increment(word, tail)] }
+    }
+}
+fn lookup(word, counts) {
+    match counts {
+        [] -> 0
+        [(key, n), ...tail] -> if key == word { n } else { lookup(word, tail) }
+    }
+}
+fn trace(i, mut ~values, mut ~out, counts) {
+    if i == Vector.size(~values) { () } else {
+        let word = "item-${dup(~values[i]) % 32}"
+        let next = increment(word, counts)
+        out[i] := dup(lookup(word, next))
+        trace(i + 1, ~values, ~out, next)
+    }
+}
+fn kernel(mut ~values) {
+    let mut out = Vector.array(Vector.size(~values), 0)
+    trace(0, ~values, ~out, [])
+    let d = digest(0, ~out, 0)
+    (out, d)
+}
+fn batch(b, mut ~values, acc) {
+    if b == 1 {
+        let (out, d) = kernel(~values)
+        (out, (acc + d) % 1000000007)
+    } else {
+        let d = { let (_, value) = kernel(~values)
+                  value }
+        batch(b - 1, ~values, (acc + d) % 1000000007)
+    }
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut values = Vector.array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

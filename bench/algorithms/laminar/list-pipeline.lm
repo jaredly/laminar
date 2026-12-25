@@ -1,0 +1,32 @@
+// Generic list functions taking closures: build, map, filter, reverse, fold.
+fn toList(i, mut ~values, acc) {
+    if i < 0 { acc } else { toList(i - 1, ~values, [dup(~values[i]), ...acc]) }
+}
+fn map(xs, f) { match xs { [] -> []
+                           [x, ...tail] -> [f(x), ...map(tail, f)] } }
+fn filter(xs, keep) {
+    match xs {
+        [] -> []
+        [x, ...tail] -> if keep(x) { [x, ...filter(tail, keep)] } else { filter(tail, keep) }
+    }
+}
+fn reverse(xs, acc) { match xs { [] -> acc
+                                 [x, ...tail] -> reverse(tail, [x, ...acc]) } }
+fn fold(xs, acc, f) { match xs { [] -> acc
+                                 [x, ...tail] -> fold(tail, f(acc, x), f) } }
+fn kernel(mut ~values) {
+    let offset = Vector.size(~values) % 7
+    let xs = toList(Vector.size(~values) - 1, ~values, [])
+    let kept = filter(map(xs, fn (x) { x * 3 + offset }), fn (x) { (x % 2) == 0 })
+    fold(reverse(kept, []), 0, fn (h, x) { (h * 131 + x) % 1000000007 })
+}
+fn batch(b, mut ~values, acc) {
+    let d = kernel(~values)
+    let total = (acc + d) % 1000000007
+    if b == 1 { (d, total) } else { batch(b - 1, ~values, total) }
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut values = Vector.array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

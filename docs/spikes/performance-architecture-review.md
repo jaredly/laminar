@@ -321,6 +321,10 @@ The existing benchmarks report time only, and miss lists, strings and scaling. A
   operation count or memory grows about 4×.
 - **List and string kernels** in `bench/algorithms/`.
 
+The kernels and a growth report now exist: see the
+[feature results](../../bench/algorithms/feature-results.md). The report is run by hand, so growth is
+still not a test.
+
 ## What was not covered
 
 Browser timings, web bundle size, platform boundary marshalling, C and Go compiler time, concurrency,

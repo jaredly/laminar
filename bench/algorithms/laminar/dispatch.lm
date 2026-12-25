@@ -1,0 +1,44 @@
+// Indirect calls: closures stored in a list, a `where` method, an injected function, and a
+// constant table.
+const weights = [:3, 1, 4, 1, 5, 9, 2, 6:]
+type Line = {slope: Int, base: Int}
+impl Line { fn at(line: Line, x: Int): Int { line.slope * x + line.base } }
+type Square = Int
+impl Square { fn at(Square.(k), x: Int): Int { x * x + k } }
+sample :: (a, Int) => Int where [a.at : (a, Int) => Int]
+fn sample(curve, x) { curve.at(x) + curve.at(x + 1) }
+fn chain(fs, x) { match fs { [] -> x
+                             [f, ...tail] -> chain(tail, f(x)) } }
+fn step(x, fs) {
+    let curves = sample(Line.{slope: 3, base: 2}, x) + sample(Square.(5), x)
+    (chain(fs, x) * dup(~weights[x % 8]) + curves + #rate(x)) % 1009
+}
+fn trace(i, mut ~values, mut ~out, fs) {
+    if i == Vector.size(~values) { () } else {
+        out[i] := dup(step(dup(~values[i]), fs))
+        trace(i + 1, ~values, ~out, fs)
+    }
+}
+fn kernel(mut ~values) {
+    let n = Vector.size(~values)
+    inject rate = fn (x) { x * 11 + n }
+    let mut out = Vector.array(n, 0)
+    trace(0, ~values, ~out, [fn (x) { x + n }, fn (x) { x * 2 }, fn (x) { x + 13 }])
+    let d = digest(0, ~out, 0)
+    (out, d)
+}
+fn batch(b, mut ~values, acc) {
+    if b == 1 {
+        let (out, d) = kernel(~values)
+        (out, (acc + d) % 1000000007)
+    } else {
+        let d = { let (_, value) = kernel(~values)
+                  value }
+        batch(b - 1, ~values, (acc + d) % 1000000007)
+    }
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut values = Vector.array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

@@ -1,0 +1,26 @@
+;; One axis: 16 quarter steps, reversing instead of leaving [0, 1000].
+(func $bounce (param $p f64) (param $v f64) (result f64)
+  (local $next f64) (local $steps i32)
+  (local.set $steps (i32.const 16))
+  (loop $step
+    (local.set $next (f64.add (local.get $p) (f64.mul (local.get $v) (f64.const 0.25))))
+    (if (i32.or (f64.lt (local.get $next) (f64.const 0)) (f64.gt (local.get $next) (f64.const 1000)))
+      (then (local.set $v (f64.neg (local.get $v))))
+      (else (local.set $p (local.get $next))))
+    (br_if $step (local.tee $steps (call $dec (local.get $steps)))))
+  (local.get $p))
+(func $speed (param $x i32) (param $m i32) (param $shift i32) (result f64)
+  (f64.convert_i32_s (i32.sub (i32.rem_u (local.get $x) (local.get $m)) (local.get $shift))))
+(func $kernel (param $n i32) (param $out i32) (param i32) (result i32)
+  (local $i i32) (local $value i32) (local $x f64)
+  (block $done (loop $particles
+    (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
+    (local.set $value (call $get (i32.const 0) (local.get $i)))
+    (local.set $x (f64.convert_i32_u (local.get $value)))
+    (call $put (local.get $out) (local.get $i) (i32.trunc_f64_u (f64.floor (f64.add
+      (call $bounce (local.get $x) (call $speed (local.get $value) (i32.const 7) (i32.const 3)))
+      (call $bounce (f64.mul (local.get $x) (f64.const 0.5))
+                    (call $speed (local.get $value) (i32.const 5) (i32.const 2)))))))
+    (local.set $i (call $inc (local.get $i)))
+    (br $particles)))
+  (local.get $n))

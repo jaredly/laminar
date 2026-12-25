@@ -1,0 +1,35 @@
+// Checked errors: throw through callers, recover from one case, rethrow the other.
+fn check(x) {
+    if (x % 5) == 0 { throw Rejected(x) } else if (x % 7) == 0 { throw Missing } else { x * 2 }
+}
+fn recover(x) { try { check(x) } catch { Missing -> 7
+                                         ...rest -> throw rest } }
+fn nested(x) { recover(x) + 1 }
+fn step(x) { try { nested(x) } catch { Rejected(value) -> value + 3 } }
+fn trace(i, mut ~values, mut ~out) {
+    if i == Vector.size(~values) { () } else {
+        out[i] := dup(step(dup(~values[i])))
+        trace(i + 1, ~values, ~out)
+    }
+}
+fn kernel(mut ~values) {
+    let mut out = Vector.array(Vector.size(~values), 0)
+    trace(0, ~values, ~out)
+    let d = digest(0, ~out, 0)
+    (out, d)
+}
+fn batch(b, mut ~values, acc) {
+    if b == 1 {
+        let (out, d) = kernel(~values)
+        (out, (acc + d) % 1000000007)
+    } else {
+        let d = { let (_, value) = kernel(~values)
+                  value }
+        batch(b - 1, ~values, (acc + d) % 1000000007)
+    }
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut values = Vector.array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

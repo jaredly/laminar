@@ -1,0 +1,55 @@
+// A recursive nominal union: build a balanced tree, rewrite it, then evaluate and measure it.
+type Expr = [Num(Int), Add(Expr, Expr), Mul(Expr, Expr), Neg(Expr)]
+fn build(lo, hi, mut ~values) {
+    let width = hi - lo
+    if width == 0 { Expr.Num(0) } else if width == 1 { Expr.Num(dup(~values[lo]) % 10) } else {
+        let mid = lo + width / 2
+        let left = build(lo, mid, ~values)
+        let right = build(mid, hi, ~values)
+        let kind = width % 3
+        if kind == 0 { Expr.Mul(left, right) } else if kind == 1 { Expr.Add(left, right) } else { Expr.Neg(Expr.Add(left, right)) }
+    }
+}
+fn simplify(expr) {
+    match expr Expr.{
+        Num(n) -> Expr.Num(n)
+        Neg(inner) -> match simplify(inner) { Expr.Neg(e) -> e
+                                              e -> Expr.Neg(e) }
+        Add(a, b) -> match (simplify(a), simplify(b)) { (Expr.Num(0), e) -> e
+                                                        (e, Expr.Num(0)) -> e
+                                                        (x, y) -> Expr.Add(x, y) }
+        Mul(a, b) -> match (simplify(a), simplify(b)) { (Expr.Num(0), _) -> Expr.Num(0)
+                                                        (_, Expr.Num(0)) -> Expr.Num(0)
+                                                        (x, y) -> Expr.Mul(x, y) }
+    }
+}
+fn eval(expr) {
+    match expr Expr.{
+        Num(n) -> n
+        Neg(e) -> (1009 - eval(e)) % 1009
+        Add(a, b) -> (eval(a) + eval(b)) % 1009
+        Mul(a, b) -> (eval(a) * eval(b)) % 1009
+    }
+}
+fn nodes(expr) {
+    match expr Expr.{
+        Num(_) -> 1
+        Neg(e) -> 1 + nodes(e)
+        Add(a, b) -> 1 + nodes(a) + nodes(b)
+        Mul(a, b) -> 1 + nodes(a) + nodes(b)
+    }
+}
+fn kernel(mut ~values) {
+    let expr = simplify(build(0, Vector.size(~values), ~values))
+    (eval(expr) * 4096 + nodes(expr)) % 1000000007
+}
+fn batch(b, mut ~values, acc) {
+    let d = kernel(~values)
+    let total = (acc + d) % 1000000007
+    if b == 1 { (d, total) } else { batch(b - 1, ~values, total) }
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut values = Vector.array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

@@ -1,0 +1,17 @@
+(func $kernel (param $n i32) (param i32) (param $tmp i32) (result i32)
+  (local $i i32) (local $p i32) (local $end i32) (local $h i64)
+  (local.set $end (local.get $tmp))
+  (block $done (loop $append
+    (br_if $done (i32.ge_u (local.get $i) (local.get $n)))
+    (local.set $end (call $decimal (local.get $end) (call $get (i32.const 0) (local.get $i))))
+    (i32.store8 (local.get $end) (i32.const 44))
+    (local.set $end (call $inc (local.get $end)))
+    (local.set $i (call $inc (local.get $i)))
+    (br $append)))
+  (local.set $p (local.get $tmp))
+  (block $done (loop $chars
+    (br_if $done (i32.ge_u (local.get $p) (local.get $end)))
+    (local.set $h (call $mod (i64.add (i64.mul (local.get $h) (i64.const 131)) (i64.load8_u (local.get $p)))))
+    (local.set $p (call $inc (local.get $p)))
+    (br $chars)))
+  (i32.wrap_i64 (local.get $h)))

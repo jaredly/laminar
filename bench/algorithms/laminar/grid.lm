@@ -1,0 +1,43 @@
+// Longest common subsequence against a fixed pattern in a vector of vectors.
+fn cell(i, j, mut ~grid) { dup(~grid[i][j]) }
+fn columns(i, j, x, mut ~grid) {
+    if j == 16 { () } else {
+        let best = if (x % 4) == (j * 7 + j / 3) % 4 { cell(i, j, ~grid) + 1 } else {
+            let up = cell(i, j + 1, ~grid)
+            let left = cell(i + 1, j, ~grid)
+            if up > left { up } else { left }
+        }
+        grid[i + 1][j + 1] := dup(best)
+        columns(i, j + 1, x, ~grid)
+    }
+}
+fn rows(i, mut ~values, mut ~out, mut ~grid) {
+    if i == Vector.size(~values) { () } else {
+        columns(i, 0, dup(~values[i]), ~grid)
+        out[i] := dup(cell(i + 1, 16, ~grid))
+        rows(i + 1, ~values, ~out, ~grid)
+    }
+}
+fn kernel(mut ~values) {
+    let n = Vector.size(~values)
+    let mut grid = Vector.array(n + 1, Vector.array(17, 0))
+    let mut out = Vector.array(n, 0)
+    rows(0, ~values, ~out, ~grid)
+    let d = digest(0, ~out, 0)
+    (out, d)
+}
+fn batch(b, mut ~values, acc) {
+    if b == 1 {
+        let (out, d) = kernel(~values)
+        (out, (acc + d) % 1000000007)
+    } else {
+        let d = { let (_, value) = kernel(~values)
+                  value }
+        batch(b - 1, ~values, (acc + d) % 1000000007)
+    }
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut values = Vector.array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

@@ -132,6 +132,43 @@ table with median milliseconds, signed percentage differences and uncertainty
 markers. [Portable samples](extended-samples.jsonl) retain all 31 measured samples
 per implementation/fixture; the report links the raw artifact directory.
 
+## Language feature workloads
+
+The families above are almost entirely integer loops over vectors. These ten cover the rest of
+the language, with the same eight implementations, fixtures and checks. The models in
+[features.ts](features.ts) are their specification.
+
+| Workload | Features |
+| --- | --- |
+| `string-build` | Interpolation, appending to an accumulator, `String.charList` |
+| `word-count` | String equality, strings and tuples shared inside a list |
+| `float-format` | Shortest round-trip `Float` display |
+| `particles` | `Float` arithmetic, record update syntax |
+| `list-pipeline` | List building and matching, generic functions taking closures |
+| `expr-tree` | Recursive nominal union, nested patterns, boxed allocation |
+| `checked-errors` | `throw`, `try`/`catch`, partial recovery and rethrow |
+| `dispatch` | Stored closures, `where` methods, `inject`, a `const` table |
+| `grid` | Vector of vectors, nested index lenses |
+| `snapshots` | Copying a shared record and vector before editing |
+
+Not covered: tasks and channels, platform boundary marshalling, schemas, computed lenses,
+multi-module programs, and the `U64` and `Char` operations.
+
+### Growth with input size
+
+A ratio at one small size hides quadratic work. After an experiment has built its programs,
+`growth.ts` runs them at increasing sizes and reports how time and peak memory grow:
+
+```sh
+bun bench/algorithms/run.ts --quick --workloads string-build,list-pipeline --out /tmp/algorithm-build
+bun bench/algorithms/growth.ts /tmp/algorithm-build /tmp/algorithm-growth
+```
+
+An exponent near 1 is linear and near 2 is quadratic. `growth.md` marks generated programs that
+crash, time out, or grow much faster than the handwritten version. Those are findings and do not
+fail the command; a wrong result or a failing handwritten program does. It is not run in CI.
+See the [feature results](feature-results.md) for what it found.
+
 ## Implemented suggestion comparisons
 
 The original seven sources remain controls. Added workloads:
