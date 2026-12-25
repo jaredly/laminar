@@ -450,9 +450,30 @@ All other files pass, with no new failures against the baseline.
 
 ### Phase 7: document it (simple)
 
+Status: complete
+
 - Update the ownership section of the [platform author guide](../platform-author-guide.md#ownership-and-borrows),
   which says that record updates rebuild the path.
 - Re-measure the table in the [declarative UI note](../spikes/declarative-ui.md#what-in-place-updates-cost).
+
+**Result.**
+
+- **Guide.** The ownership section now says that a program writes into the lent object, and that `finish` returns
+  the owner, which is a new value after a whole replacement. It states decision 7's host rules and the debug freeze.
+  Checked against `src/backends/ts/runtime.ts`, `lower/hosted.ts`, `lower/exports.ts`, `boundary.ts` and the
+  "Decision 7" tests in `test/ts/retained-values-calls.test.ts`. Other text outside `docs/done/` that mentions rebuilt
+  paths or `WeakMap` is in dated research notes or plans, and was left as history. `docs/spikes/umkehr-state-library.md`
+  (2026-12-24) advises comparing identities to skip unchanged subtrees. That no longer works on TypeScript, since a
+  write keeps the root object, so it is reported here rather than edited.
+- **Note.** The declarative UI note's cost section was re-measured with rewritten programs, because the programs
+  behind the earlier table were not kept. Old values are from `e9340574` and new ones from `199b57a`. The
+  standalone programs, and the native binaries, were measured with the same harness on both trees. The
+  `platformStep` variants were measured on a small test platform. The native C was byte-identical on both trees.
+  The prose now follows the new numbers. The rollback copy is now the most expensive part of an in-place update
+  on both backends.
+- **Not measured.** The 100-item figure, which the note gave as 0.9 ms. The earlier `platformStep` programs were not
+  kept, so those rows were written again and measured on both trees, and they are not comparable with the earlier
+  figures.
 
 ## Test commands
 

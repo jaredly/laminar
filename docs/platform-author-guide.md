@@ -1218,9 +1218,10 @@ hosted operation), and the generated declarations repeat the mode on each parame
 
 A borrowed non-resource argument (`mut ~T`, `T` with equal read and write types and a replaceable place) is a
 call-scoped place of storage. The host lends one with `values.borrow(value)`, which holds the very value (no copy),
-and ends it with `values.finish(place)`, which returns the restored owner: the lent value or the whole replacement
-the callee wrote. Record updates rebuild the path, so use the result of `finish`, not the object you lent. A place can
-be lent again for any number of calls.
+and ends it with `values.finish(place)`, which returns the restored owner: the lent value, or the whole replacement
+the callee wrote. The program writes straight into the lent object, so that object changes during the call. The owner
+can still be a different value, when the callee replaces the whole value. So use the result of `finish`, not the
+object you lent. A place can be lent again for any number of calls.
 
 ```laminar
 nudge :: (mut ~Pt) => ()
@@ -1234,6 +1235,19 @@ program.nudge(place);                          // the callee reads and updates t
 const moved = program.values.finish(place);    // the restored owner; use this, not `point`
 // values.move(place) instead takes the value out and leaves the place empty (do not finish it afterwards)
 ```
+
+Because the program writes into the object, a host may lend a value, or pass it as an owned `mut` argument, only
+when the host owns it and has not shared it. The declarations cannot enforce this, so the host must follow these rules:
+
+- Lend only what the host built, or got as an owned `mut` result. A shared result, such as a plain `Pt` returned
+  by an entry, is still the program's value, even when the host holds it. The program may hold parts of it
+  elsewhere, for example in a view.
+- A host that keeps an old value, for undo or to compare with a new one, must copy it first. After a lend and
+  `finish`, the lent object holds the new value.
+- Debug builds freeze shared values before the host gets them: a shared result, and a shared argument that the
+  program hands to a hosted operation. A write to one throws a `TypeError` at once. Ordinary builds freeze
+  nothing, so the same write changes the program's value without any error. A lent place is not frozen, since
+  it can be storage the program still owns.
 
 A hosted operation that takes `mut ~T` receives the program's lens as `LmBorrow<T>` and uses `peek()` and `replace(v)`.
 It must not keep the place past the call or finish it: the program ends it, as for any call, so a scoped lens's

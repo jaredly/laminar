@@ -3,17 +3,20 @@
 > **Research note, 2026-12-24, against `d03808b0`.** It revisits the study on the
 > [`declarative-ui` branch](https://github.com/jaredly/laminar/tree/declarative-ui) (baseline `4d013e3`,
 > 2026-11-29, about 1,060 commits earlier). Nothing here is implemented in the repository. The probes were
-> throwaway programs; "checked" and "ran" below mean on the current compiler.
+> throwaway programs; "checked" and "ran" below mean on the current compiler. The timings under
+> "What in-place updates cost" were re-measured on 2026-12-25, after pointer lenses, and the TypeScript
+> numbers and the conclusions drawn from them were updated to match.
 
 **Recommendation: views whose handlers are in-place updates, `View(s)`, embedded in a parent through a
 lens.** The old study favoured one owner for the state plus typed event messages. The single owner still
 looks right, but the language has since gained what it takes to drop most of the message plumbing. The idea
 type checks today, and a small version ran on the real `tea-ui` host.
 
-**The main obstacle is performance on TypeScript.** Updating a 1,000-item list in place is about 33 times
-faster than rebuilding it on native, and about 33 times slower on TypeScript, the backend a browser UI
-would use. Nothing in the language requires that; [making lenses pointers](../plans/ts-pointer-lenses-plan.md)
-fixes it, and should come before building the library.
+**Performance on TypeScript was the main obstacle.** Before pointer lenses, updating a 1,000-item list in place
+was about 30 times slower than rebuilding it on TypeScript, the backend a browser UI would use. On native it was
+about 8 times faster. [Making lenses pointers](../plans/ts-pointer-lenses-plan.md) removed that gap: an in-place
+update now costs about the same as a rebuild. The rollback copy is now the most expensive part of an in-place
+update, on both backends (see [below](#what-in-place-updates-cost)).
 
 ## What the old study concluded
 
@@ -181,33 +184,78 @@ run it on a copy and keep the copy only on success.
 
 ## What in-place updates cost
 
-One toggle in the middle of 1,000 items, optimized builds, on a 4-core Linux cloud container with Node 22.24.
-These are quick runs to find large differences, not benchmarks.
+One toggle in the middle of 1,000 items, optimized builds, on a 4-core Linux cloud container with Node 22.24.0,
+Bun 1.4.5 and clang 18.1.3. These are quick runs to find large differences, not benchmarks.
 
-Standalone programs, time per step (total run time divided by steps, so it includes startup):
+Re-measured on 2026-12-25 with the compiler before pointer lenses (`e9340574`, "old") and after phase 6 of the
+[plan](../plans/ts-pointer-lenses-plan.md) (`199b57a`, "now"). The programs behind the earlier table were throwaway
+probes that were not kept, so every row here uses a rewritten program. The earlier figures are in
+`git show f8e0902:docs/spikes/declarative-ui.md`.
 
-| Per step | Native | TypeScript |
+The standalone programs, each with 1,000 items and 1,001 steps:
+
+- **Rebuild** and **in place** are `rebuildMiddleSource` and `toggleMiddleSource` in `test/ts/pointer-lenses-programs.ts`.
+- **Update and view, shared** rebuilds the list up to the middle, then counts the items that are on, through a shared parameter.
+- **Update and view, borrowed** toggles the item in place, then counts through a read-only lens.
+- **Copy** duplicates the list with `dup`, toggles the copy in place, counts it, and keeps the copy.
+
+Every row prints the same result, 1. TypeScript is the optimized module, bundled to JavaScript with `bun build` and
+run with Node. Native is the `laminar build --target native --optimize` binary, run with the result printed through
+`Console.print`. The generated C is byte-identical before and after, so the native differences are run-to-run noise.
+Each figure is a median of 5 fresh processes. Per step is the whole-process time divided by 1,001, so it includes
+startup. An empty Node script took 36 ms. The zero-step program (1,000 items built, no steps) took 46 ms old and 42 ms
+now, so every TypeScript row carries about 0.04 ms per step of startup.
+
+| Per step, whole process | Native, old | Native, now | TypeScript, old | TypeScript, now |
+| --- | ---: | ---: | ---: | ---: |
+| Update only: rebuild the list | 19.7 µs | 20.2 µs | 0.078 ms | 0.080 ms |
+| Update only: in place | 2.4 µs | 2.7 µs | 2.23 ms | 0.071 ms |
+| Update and view: shared values | 39.1 µs | 50.3 µs | 0.102 ms | 0.105 ms |
+| Update and view: in place, borrowed view | 4.4 µs | 4.5 µs | 6.23 ms | 0.130 ms |
+| The same, updating a copy so it can roll back | 36.0 µs | 36.0 µs | 7.30 ms | 0.529 ms |
+
+The same TypeScript runs, timed inside `main`, so without startup and loading the module:
+
+| Per step, inside `main` | TypeScript, old | TypeScript, now |
 | --- | ---: | ---: |
-| Update only: rebuild the list | 76 µs | 0.09 ms |
-| Update only: in place | **2.3 µs** | **2.9 ms** |
-| Update and view: shared values | 198 µs | 0.28 ms |
-| Update and view: in place, borrowed view | 145 µs | 7.3 ms |
-| The same, updating a copy so it can roll back | 253 µs | about 10 ms |
+| Update only: rebuild the list | 0.044 ms | 0.046 ms |
+| Update only: in place | 2.19 ms | 0.036 ms |
+| Update and view: shared values | 0.067 ms | 0.069 ms |
+| Update and view: in place, borrowed view | 6.18 ms | 0.093 ms |
+| The same, updating a copy so it can roll back | 7.26 ms | 0.493 ms |
 
-`platformStep` on the TypeScript host, median ranges over the runs:
+`platformStep` on the TypeScript host, with a 1,000-item model and 1,001 steps. The host is the `ts-node` driver of a
+small test platform, optimized, and each step makes the host calls its row describes. The figure is the whole-process
+time per step, a median of 5 fresh processes. The driver with no steps took 40.5 ms old and 39.6 ms now, so each row
+carries about 0.04 ms of startup. These rows are rewritten too, so the earlier rows (1.1 to 11 ms) cannot be compared
+with them.
 
-| Variant | 1,000 items |
-| --- | ---: |
-| Shipped `tea-ui` style: shared model in and out | 1.1 to 1.7 ms |
-| In-place `update`, shared `view` | 4.7 ms |
-| In-place `update`, borrowed `view` | 10.3 to 11.0 ms |
-| The same, without the rollback copy | 7.9 to 8.9 ms |
+| Variant | TypeScript, old | TypeScript, now |
+| --- | ---: | ---: |
+| Shipped `tea-ui` style: shared model in and out, shared `view` | 0.107 ms | 0.111 ms |
+| In-place `update`, shared `view` | 2.67 ms | 0.143 ms |
+| In-place `update`, borrowed `view`, with the rollback copy | 8.22 ms | 0.669 ms |
+| The same, without the rollback copy | 7.52 ms | 0.177 ms |
 
-- **On native the design pays off for updates.** With a view included the gain is smaller, and the rollback
-  copy more than cancels it.
-- **On TypeScript both halves are slow, and don't need to be.** The backend rebuilds each cell and keeps every
-  reborrow in a `WeakMap`. A hand-edited toggle that writes into the cells was about as fast as rebuilding. Cost grew roughly in
-  line with list length, so small screens are fine: 100 items took about 0.9 ms.
+The shipped row rebuilds the list up to the middle and passes the model in and out. The in-place rows lend the model
+with `values.borrow`, toggle the item, and end the loan with `values.finish`. The copy row duplicates the model,
+toggles the copy, puts it back whole, and counts it through a read-only lens.
+
+- **Native: in place is still much cheaper than rebuilding.** An update took 2.7 µs in place, against 20 µs rebuilt.
+  A borrowed view of the in-place list took 4.5 µs, against 39 to 50 µs for a rebuilt list with a shared view.
+- **The rollback copy is now the most expensive part of an in-place update, on both backends.** On native it takes
+  36 µs per step. That is most of the 39 to 50 µs a rebuild with a shared view costs, so most of the gain over
+  rebuilding is lost. On TypeScript it takes about 0.5 ms per step: about five times the shared rebuild (0.105 ms)
+  and four times the in-place borrowed view (0.130 ms). The platform rows agree: 0.67 ms with the copy and 0.18 ms
+  without. The cause was not profiled.
+- **On TypeScript an in-place update no longer costs more than a rebuild.** It took 2.23 ms before pointer lenses
+  and 0.071 ms now, against 0.080 ms for the rebuild. Whole-process figures this small are close to the 0.04 ms
+  startup, so the time inside `main` is the better guide. It shows the same order: 0.036 ms in place, against
+  0.046 ms rebuilt.
+- The earlier note gave 0.9 ms for 100 items. That was not re-measured, so it is not repeated here.
+- **What this means for the design.** Handlers that update in place are cheap on both backends. The rollback copy
+  is the expensive part, so a handler that cannot reject (see "Can a handler reject?" below) keeps the copy out of
+  the loop.
 
 ## Choices to make
 
@@ -217,7 +265,8 @@ application that wants messages can still have them, with handlers of the form
 `fn (mut ~m) { update(~m, Msg.Add) }`. The reverse is not possible. Tooling can log the action and
 payload, though that is less readable than a message.
 
-**Can a handler reject?** I suggest not at first (`={![]}>`, as above), which removes the rollback copy.
+**Can a handler reject?** I suggest not at first (`={![]}>`, as above), which removes the rollback copy. That copy
+cost about 0.5 ms per step on TypeScript in the measurements above, against 0.13 ms for the in-place update.
 Validation errors can live in the model.
 
 **Limits to design around**
@@ -230,8 +279,8 @@ Validation errors can live in the model.
 
 ## Suggested next steps
 
-1. **Make lenses pointers on TypeScript** (complex), following
-   [the plan](../plans/ts-pointer-lenses-plan.md). It helps any program that uses lenses, UI or not.
+1. ~~Make lenses pointers on TypeScript.~~ [Done](../plans/ts-pointer-lenses-plan.md). It helps any program that
+   uses lenses, UI or not.
 2. **Add list helpers** (simple): `map`, `filter`, `append`, and an "update the matching item" that lends a lens.
 3. ~~Let functions cross the TypeScript boundary.~~ [Done](../done/ts-boundary-functions-plan.md).
 4. **Build a `View(s)` platform next to `tea-ui`** (complex): keys, attributes, text input, `focus` and
@@ -240,5 +289,5 @@ Validation errors can live in the model.
    identity are the acceptance test. None of them has been run against this design.
 6. **Then try `Request`** with a real fetch, and decide what one-shot commands look like.
 
-Steps 2 to 5 can start before step 1 lands, since small screens are fast enough. Signals or a staged graph
-should wait until step 5 shows a real screen where rerunning the view is the bottleneck.
+Step 1 has landed, so steps 2 to 5 can build on it. Signals or a staged graph should wait until step 5 shows a
+real screen where rerunning the view is the bottleneck.
