@@ -6,7 +6,10 @@ jobs:
   regression:
     runs-on: ubuntu-24.04
     steps:
+      # Some tests compare against, or run, the sources of an earlier commit.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.CI_BUN_VERSION }}
@@ -14,6 +17,10 @@ jobs:
         with:
           go-version: '1.26.x'
       - run: bun install
+      # Several test files build a tree-sitter grammar. The first build downloads its toolchain, so do
+      # it once here instead of racing for it inside the tests.
+      - name: Fetch the tree-sitter Wasm toolchain
+        run: bun -e "await (await import('./parser-generator/editor/tree-sitter/laminar-build.ts')).loadGenerated()"
       - name: Source formatting (TypeScript, JavaScript, HTML, CSS)
         run: bun run format:check
       - name: TypeScript
@@ -148,7 +155,10 @@ jobs:
       matrix:
         backend: [native, go]
     steps:
+      # Some tests compare against, or run, the sources of an earlier commit.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.CI_BUN_VERSION }}
@@ -157,6 +167,10 @@ jobs:
         with:
           go-version: '1.26.x'
       - run: bun install
+      # Several test files build a tree-sitter grammar. The first build downloads its toolchain, so do
+      # it once here instead of racing for it inside the tests.
+      - name: Fetch the tree-sitter Wasm toolchain
+        run: bun -e "await (await import('./parser-generator/editor/tree-sitter/laminar-build.ts')).loadGenerated()"
       - name: Identify artifact-cache toolchain
         id: toolchain
         shell: bash
