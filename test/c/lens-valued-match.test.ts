@@ -49,7 +49,8 @@ it('returns a pointer into the matched box, with no restoration', () => {
     expect(find).toMatch(/\.read=&\(\*v\d+\)\.item0/);
     // The tail is passed by address and the callee's lens is returned as is.
     expect(find).toMatch(/\.read=&\(\*v\d+\)\.item1/);
-    expect(find).toMatch(/= find_\(NULL, needle, v\d+\);/);
+    // The next cell is the next pass of a loop, still a pointer into the list.
+    expect(find).toMatch(/lst = v\d+;\s*continue;/);
     // Only the empty-list arm needs a callback; the cons arm allocates nothing.
     const cons = find.slice(
         find.indexOf('case List_Float_cons'),
@@ -100,7 +101,7 @@ it('returns a pointer into the matched box in Go too', () => {
     const { code } = compileSource(update('[1, 2, 3]', 2, 20), { target: goTarget('test') });
     const find = goBody(code, 'find_');
     expect(find).toMatch(/Lens_int64\{read: &\(\*v\d+\)\.item0\}/);
-    expect(find).toMatch(/= find_\(needle, Lens_List_Int\{read: &\(\*v\d+\)\.item1\}\)/);
+    expect(find).toMatch(/lst = Lens_List_Int\{read: &\(\*v\d+\)\.item1\}\s*continue/);
     const cons = find.slice(
         find.indexOf('case List_Float_cons'),
         find.indexOf('case List_Float_nil'),

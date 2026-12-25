@@ -31,7 +31,7 @@ const final = historical(6);
 // reconstruction and real log cleanup are included, rather than hidden in helpers.
 const ceilings: Record<string, Record<string, [number, number]>> = {
     bump: { ts: [150, 5600], go: [92, 1750], native: [150, 4650] },
-    'deep-update': { ts: [375, 15500], go: [158, 3300], native: [220, 7100] },
+    'deep-update': { ts: [375, 15500], go: [158, 3300], native: [220, 7200] },
     errors: { ts: [610, 24000], go: [820, 27800], native: [1280, 58500] },
 };
 

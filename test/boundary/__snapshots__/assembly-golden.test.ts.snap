@@ -2,7 +2,7 @@
 
 exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:430d0f2d45affb10ff2abe34a5c5dcfa628028822b6b5f6959a0e71c778397bc",
+  "assemblyFingerprint": "sha256:11a0e7e7dd220cdb946fe39b091f50070f003e6e29f0e9588f245a302970ddc5",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:1fe2745fd35a906174d0c1e1ef28008f21a70a9b117c76a345f418e90053e26e",
@@ -22,13 +22,13 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "126d69e631c252104cc674c3a964083f40df895e94e0930ef7b1a9a9233d7492",
+        "sha256": "1969f0b3e106cc3d84d7b611fa4508b988a8e3466b5f59b8c7e7e36da5890b7f",
       },
       {
         "executable": false,
         "path": "generated/bindings.c",
         "role": "binding",
-        "sha256": "6ad4e15322382bcf5ee5e57dd62e4eceea6ad6e24807d8f40f0678ef582aec57",
+        "sha256": "35f30e5e942560bb5a8bf8a2dee201e1f06860114a62221f2f18ffe5e8480635",
       },
       {
         "executable": false,
@@ -46,7 +46,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "generated/bindings_internal.h",
         "role": "binding",
-        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+        "sha256": "63948d0bdaec5e0ffeb1ff63ed8bedc6a6226fe55863e20a86cd16056103ded4",
       },
       {
         "executable": false,

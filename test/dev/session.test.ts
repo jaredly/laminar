@@ -409,6 +409,39 @@ it('builds a program of the default platform, which has a page', () => {
     expect(programText(next)).toContain('goodbye');
 });
 
+it('takes the packages a platform uses as inputs, whether or not they are there', () => {
+    const project = ledgerIn(temporary);
+    const session = open(project);
+    good(session.rebuild());
+    const contract = project.read('platform/platform.lm');
+    const uses = 'uses {\n    words: "../words" [Words]\n}\nrequires {';
+    project.write('platform/platform.lm', contract.replace('requires {', uses));
+    bad(session.rebuild());
+    expect(session.stale()).toBe(false);
+
+    project.write('words/platform.lm', 'platform "local:words"\nrequires {}\nexposes [Words]\n');
+    project.write(
+        'words/platform.json',
+        JSON.stringify({
+            schemaVersion: 1,
+            id: 'local:words',
+            root: '.',
+            modules: ['Words'],
+            entries: [],
+            adapters: [],
+        }),
+    );
+    project.write('words/Words.lm', 'type Words = {}\nimpl Words { fn total() { "total" } }\n');
+    expect(session.stale()).toBe(true);
+    good(session.rebuild());
+    for (const file of ['platform.lm', 'platform.json', 'Words.lm']) {
+        expect(session.stale()).toBe(false);
+        project.write(`words/${file}`, `${project.read(`words/${file}`)}\n`);
+        expect(session.stale()).toBe(true);
+        good(session.rebuild());
+    }
+});
+
 it('builds an application whose packages a lockfile mounts', async () => {
     const project = ledgerIn(temporary);
     // The platform and a library as bundles, and an application that has nothing else.

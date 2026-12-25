@@ -112,6 +112,72 @@ const programs: Program[] = [
         expected: () => null,
         output: (n) => (n === large ? 'at 30000000\nat 20000000\nat 10000000\n' : ''),
     },
+    {
+        // Each branch gives its value to a variable of its own, copied out to the result.
+        name: 'calls in nested branches',
+        loops: 'collatz',
+        source: (n) => `fn collatz(n, x, most) {
+    if n == 0 { most } else {
+        let top = if x > most { x } else { most }
+        if x == 1 { collatz(n - 1, 27, top) } else {
+            let half = x / 2
+            if half * 2 == x { collatz(n - 1, half, top) } else { collatz(n - 1, x * 3 + 1, top) }
+        }
+    }
+}
+{try { collatz(${n}, 27, 0) } catch { _ -> -1 }}`,
+        expected: (n) => {
+            let [x, most] = [27, 0];
+            // The sequence from 27 is back at 1 after 111 steps.
+            for (let i = 0; i < Math.min(n, 200); i++) {
+                most = Math.max(most, x);
+                x = x === 1 ? 27 : x % 2 ? x * 3 + 1 : x / 2;
+            }
+            return most;
+        },
+    },
+    {
+        name: 'throwing unit calls in nested branches',
+        loops: 'mark',
+        source: (n) => `fn mark(i, mut ~v) {
+    if i == ${n} { () } else {
+        let at = i % 2
+        if at == 0 {
+            v[at] := dup(i)
+            mark(i + 1, ~v)
+        } else {
+            v[at] := 0 - i
+            mark(i + 1, ~v)
+        }
+    }
+}
+{try {
+    let mut v = [:0, 0:]
+    mark(0, ~v)
+    (dup(~v[0]), dup(~v[1]))
+} catch { _ -> (-1, -1) }}`,
+        expected: (n) => [n - 2, 1 - n],
+    },
+    {
+        name: 'a call in a nested match, with an error thrown after many passes',
+        loops: 'scan',
+        source: (n) => `fn scan(n, acc) {
+    if n < 0 { acc } else {
+        if n == 0 { throw Found(acc) } else {
+            let odd = n % 2
+            match odd {
+                0 -> scan(n - 1, acc + n)
+                _ -> scan(n - 1, acc)
+            }
+        }
+    }
+}
+{try { scan(${n}, 0) } catch {
+    Found(total) -> 0 - total
+    _ -> 1
+}}`,
+        expected: (n) => -((n / 2) * (n / 2 + 1)),
+    },
 ];
 
 /**
@@ -131,6 +197,19 @@ const calls: {
         function: 'sum',
         source: dual('fn sum(n) { if n == 0 { 0 } else { dup(n) + sum(n - 1) } }\n{sum(30)}'),
         expected: 465,
+    },
+    {
+        targets: ['native', 'go'],
+        name: 'the value of the branch it ends is used',
+        function: 'depth',
+        source: `fn depth(n) {
+    if n == 0 { 0 } else {
+        let below = if n % 2 == 0 { depth(n - 1) } else { depth(n - 1) }
+        below + 1
+    }
+}
+{try { depth(30) } catch { _ -> -1 }}`,
+        expected: 30,
     },
     {
         // Go has no drop to run, so there the call is the last thing and is a jump.
@@ -333,3 +412,102 @@ try {
         },
         60000,
     );
+
+describe('dropping a long chain', () => {
+    const chains = [
+        {
+            name: 'a list',
+            layout: 'List_Int',
+            // The one mention is the signature: nothing in the function calls it.
+            mentions: 1,
+            source: (n: number) => `fn build(n, mut acc) {
+    if n == 0 { acc } else {
+        let mut next = [dup(n), ...acc]
+        build(n - 1, next)
+    }
+}
+{
+    let mut end = []
+    let xs = build(${n}, end)
+    match xs {
+        [] -> 0
+        [first, ..._] -> dup(first)
+    }
+}`,
+        },
+        {
+            // The left side is dropped by a call, along with the string beside it.
+            name: 'a tree down its right side',
+            layout: 'Tree',
+            mentions: 2,
+            source: (n: number) => `type Tree = [Leaf(Int), Node(Tree, String, Tree)]
+fn right(n, mut acc) {
+    if n == 0 { acc } else {
+        let mut next = Tree.Node(Tree.Leaf(dup(n)), "n=\${n}", acc)
+        right(n - 1, next)
+    }
+}
+{
+    let mut end = Tree.Leaf(0)
+    let tree = right(${n}, end)
+    match tree {
+        Tree.Leaf(_) -> 0
+        Tree.Node(_, _, _) -> 1
+    }
+}`,
+        },
+        {
+            // Two lists end in the same cells, which must outlive the first one dropped.
+            name: 'a list whose end is shared',
+            layout: 'List_Int',
+            mentions: 1,
+            source: (n: number) => `fn build(n, mut acc) {
+    if n == 0 { acc } else {
+        let mut next = [dup(n), ...acc]
+        build(n - 1, next)
+    }
+}
+{
+    let mut end = []
+    let xs = build(${n}, end)
+    let first = {
+        let longer = [7, 8, ...xs]
+        match longer {
+            [] -> 0
+            [x, ..._] -> dup(x)
+        }
+    }
+    match xs {
+        [] -> 0
+        [x, ..._] -> first + x
+    }
+}`,
+        },
+    ];
+    const results = [1, 1, 8];
+    chains.forEach((chain, i) => {
+        it(`loops over ${chain.name} in C`, () => {
+            const { code } = compileSource(checkedEntry(chain.source(5)), {
+                target: detectTarget('native'),
+            });
+            const name = `drop_${chain.layout}`;
+            const at = code.lastIndexOf(`Unit ${name}(${chain.layout} value) {`);
+            const text = code.slice(at, code.indexOf('\n}', at));
+            expect(text).toContain('continue;');
+            expect(text.split(`${name}(`)).toHaveLength(chain.mentions + 1);
+        });
+        it(`agrees on ${chain.name} in the reference evaluator`, () => {
+            const run = referenceRun(checkSource(checkedEntry(chain.source(5))));
+            expect(successfulValue(run.result)).toEqual(results[i] as never);
+        });
+        for (const name of ['native', 'go'] as const)
+            execution(name)(
+                `drops ${chain.name} on ${name} in a bounded stack`,
+                async () => {
+                    for (const n of [5, 1_000_000])
+                        await expectRun(name, chain.source(n), { expected: results[i] });
+                },
+                120000,
+            );
+    });
+});

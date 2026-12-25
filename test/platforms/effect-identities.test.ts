@@ -136,7 +136,9 @@ test('equal display paths are qualified by package at presentation boundaries', 
     ];
     const terms = effectPrinter([{ id: 1, names: ids, includes: [], limits: [] }], new Set())(1);
     expect(new Set(terms).size).toBe(2);
-    expect(writeEffects(terms)).toContain('package/');
+    expect(writeEffects(terms)).toBe(
+        '![local:effects/Console.Stdout, other:effects/Console.Stdout]',
+    );
 });
 
 test('checked effect interfaces round trip with identities and reject old formats', () => {

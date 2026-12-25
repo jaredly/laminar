@@ -1,0 +1,6 @@
+// Appended to the application root by the platform's `link` declaration. The host calls it once per
+// request, with the database of the application's `handle` opened and closed around the call.
+fn platformHandle(mut request) { Driver.serve(handle, ":memory:", request) }
+
+// Foreign startup explicitly roots platformHandle; final-expression execution is unused.
+()

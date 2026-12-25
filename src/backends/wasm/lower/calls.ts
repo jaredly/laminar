@@ -114,18 +114,15 @@ function lowerNativeInstruction(f: FunctionState, i: NativeInstruction): Lowered
 /**
  * Turns a self tail call into a jump to the loop head, so the frame is reused rather than grown:
  * reassigns each parameter local to the call's argument, then branches. Emits nothing and returns
- * false unless `i` is a direct invoke of the enclosing code, in tail position, with arguments the
- * loop can take.
+ * false unless `selfTailCalls` found that `i` may jump.
  *
- * A pass of the loop reuses the frame, so a call may not be given anything that points into
- * it or that it must keep alive past the jump; those stay calls. The arguments are read and
+ * The arguments are read and
  * materialized at the consuming edge before any parameter is replaced, so an argument that is
  * another parameter's own value is safe to assign last.
  */
 function selfTailJump(f: FunctionState, i: CallInstruction): boolean {
     const { b, tail } = f;
-    if (!tail || i.op !== 'invoke' || i.out.id !== tail.call) return false;
-    if (i.args.length !== tail.parameters.length) return false;
+    if (!tail || i.op !== 'invoke' || !tail.calls.has(i.out.id)) return false;
     // Stage every next operand in its own local before updating any parameter, so a permuted
     // argument that reads another parameter's value is safe. Typed loop locals take the raw
     // scalar, reading boxed arguments once; boxed parameters stage a pointer word.

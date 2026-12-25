@@ -386,6 +386,7 @@ const unsupported = (item: TopItem, allowImports: boolean): string | undefined =
         case 'app-header':
         case 'platform-header':
         case 'requires-header':
+        case 'uses-header':
         case 'exposes-header':
             return 'platform headers are not supported in the REPL';
         case 'impl':

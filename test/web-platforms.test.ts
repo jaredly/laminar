@@ -31,6 +31,15 @@ import { consolePlatformReducer } from '../src/browser-platform.ts';
 import { checkPlaygroundSource, clearPlaygroundItemCache } from '../web/platform.ts';
 import { countElaborations } from '../scripts/count-elaborations.ts';
 import { CompileError } from './backend/checked-source.ts';
+import { packages as composites } from './platforms/composite-wrap/files.ts';
+
+/** The package `name` of a fixture set, as the bundle registers it: its files by relative path. */
+const packageFiles = (name: string) =>
+    Object.fromEntries(
+        Object.entries(composites)
+            .filter(([path]) => path.startsWith(`${name}/`))
+            .map(([path, text]) => [path.slice(name.length + 1), text]),
+    );
 
 it('embeds the current platform compiler inputs without host assets', () => {
     // Run `bun run web:platforms` after editing a bundled input.
@@ -365,4 +374,26 @@ it('checks a platform with runtime slots (demo-net) the same from the cache as u
         expect(warm.value.hosted).toEqual(uncached.value.hosted);
         expect(warm.value.schemas).toEqual(uncached.value.schemas);
     }
+});
+
+it('checks a composite of bundled platforms, loading the packages it uses from the bundle', () => {
+    // Test-only packages: the playground's visible examples are unchanged.
+    registerBundledPlatform('kv', packageFiles('kv'));
+    registerBundledPlatform('store', packageFiles('store'));
+    const text = `app { pf: platform "./platforms/store" }
+import pf.Log
+import pf.Store
+
+main :: (mut ~Store) ={Store.Error, !Log.Write}> ()
+fn main(mut ~store) {
+    Log.line("start")
+}
+`;
+    const { checked } = prepareBundledPlatform(
+        { id: playgroundMainPath, path: playgroundMainPath, text },
+        'store',
+    );
+    expect(checked.diagnostics).toEqual([]);
+    // The dependency's module is in the graph, under the package that declares it.
+    expect(checked.graph.units.has('package/local%3Akv/Db.lm')).toBe(true);
 });

@@ -153,7 +153,7 @@ function checkArrayLength(n: NativeFunction): void {
     body.push({
         // Check division before multiplication, including the allocation
         // header. This works on both native and wasm32 size_t.
-        head: cText`if ((uint64_t)arg0 > ${maxCollectionLength} || (uint64_t)arg0 > (${maxCollectionBytes} - 2 * sizeof(size_t)) / sizeof arg1)`,
+        head: cText`if ((uint64_t)arg0 > ${maxCollectionLength} || (uint64_t)arg0 > (${maxCollectionBytes} - sizeof(uint64_t)) / sizeof arg1)`,
         body: [...discard, ...failure(n, 'ResourceLimit', newString(low, arrayResourceMessage))],
     });
 }

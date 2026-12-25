@@ -1,5 +1,6 @@
 // Stage 2 types: the pure, deterministic result of `emitBoundary`. Nothing here performs I/O;
 // stage 3 consumes the files and the declarative recipe and does the assembling.
+import type { HotVersion } from '@/src/backend/hot.ts';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import type { OptimizationMemo } from '@/src/cache-types.ts';
 import type { AssemblyAsset, BoundaryProfile } from '../types.ts';
@@ -44,6 +45,11 @@ export type EmitOptions = {
      * Wasm recipe has no launcher (`output: 'module'`). Browser profiles are always modules.
      */
     readonly product?: 'executable' | 'embedded';
+    /**
+     * Emits one version of a program that can be replaced while it runs, for the targets that
+     * can do so. The emitter records in it which functions this version has.
+     */
+    readonly hot?: HotVersion;
 };
 
 /** Every emitted regular file carries one of the plan's inventory roles. */

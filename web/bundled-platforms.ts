@@ -9,6 +9,7 @@ import { parseSource, type Parse } from '../src/parse.ts';
 import { headerItems } from '../src/platform/link.ts';
 import { loadPlatformConfig, selectPlatformAdapter } from '../src/platform/manifest.ts';
 import { preparePlatformProject } from '../src/platform/prepare.ts';
+import type { LoadPackage } from '../src/platform/packages.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
 import type { CheckOptions } from '../src/check-options.ts';
 import type { SourceUnit } from '../src/sources.ts';
@@ -88,6 +89,21 @@ export function playgroundModuleHost(): MemoryModuleHost {
         Object.fromEntries([...files].filter(([path]) => path.endsWith('.lm'))),
     ));
 }
+
+/**
+ * The package at a directory of the bundle, for the `uses` entries of a composite. It reads the same
+ * registered files as `bundledPlatformProject`, so a composite needs no copy of what it uses.
+ */
+const bundledLoadPackage: LoadPackage = (directory) => {
+    const unit = (name: string) => {
+        const path = `${directory}/${name}`;
+        const text = files.get(path);
+        return text === undefined ? undefined : { id: path, path, text };
+    };
+    const contract = unit('platform.lm');
+    const config = unit('platform.json');
+    return contract && config ? { contract, config } : undefined;
+};
 
 /** The bundled package a local header path names, relative to the authored document. */
 export function bundledPlatformName(
@@ -244,6 +260,7 @@ export function prepareBundledPlatform(
             onTypeErrors: options.onTypeErrors,
             session: options.session,
             linkedModules: configured.link?.imports ?? [],
+            loadPackage: bundledLoadPackage,
             // An implicit `main` folds only the authored document's expressions.
             linkStart: assembled.layout.bodyStart,
         }),

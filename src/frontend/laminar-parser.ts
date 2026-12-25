@@ -55,6 +55,8 @@ import {
     LensCase,
     LinearInterp,
     HeaderItem,
+    UsesEntry,
+    Exposure,
     Requirement,
     Derivation,
 } from './ast.ts';
@@ -3898,12 +3900,113 @@ grammar.add('HeaderItem', [
     ),
     // HeaderItem:6
     option(
-        list(' ', lit('exposes'), b('names', 'Exposures')),
-        ({ names, node }: { names: Exposures; node: Node }): HeaderItem => ({
-            type: 'exposes-header',
-            names,
+        list(' ', lit('uses'), wrapper('{', list('\n', many('entries', 'UsesEntry')))),
+        ({ entries, node }: { entries: UsesEntry[]; node: Node }): HeaderItem => ({
+            type: 'uses-header',
+            entries,
             loc: node.loc,
         }),
+    ),
+    // HeaderItem:7
+    option(
+        list(' ', lit('uses'), wrapper('{', b('entry', 'UsesEntry'))),
+        ({ entry, node }: { entry: UsesEntry; node: Node }): HeaderItem => ({
+            type: 'uses-header',
+            entries: [entry],
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:8
+    option(list(' ', lit('uses'), wrapper('{', null)), ({ node }: { node: Node }): HeaderItem => ({
+        type: 'uses-header',
+        entries: [],
+        loc: node.loc,
+    })),
+    // HeaderItem:9
+    option(
+        list(' ', lit('exposes'), wrapper('[', list(',', many('items', 'Exposure')))),
+        ({ items, node }: { items: Exposure[]; node: Node }): HeaderItem => ({
+            type: 'exposes-header',
+            items,
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:10
+    option(
+        list(' ', lit('exposes'), wrapper('[', b('item', 'Exposure'))),
+        ({ item, node }: { item: Exposure; node: Node }): HeaderItem => ({
+            type: 'exposes-header',
+            items: [item],
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:11
+    option(
+        list(' ', lit('exposes'), wrapper('[', null)),
+        ({ node }: { node: Node }): HeaderItem => ({
+            type: 'exposes-header',
+            items: [],
+            loc: node.loc,
+        }),
+    ),
+]);
+
+grammar.add('UsesEntry', [
+    // UsesEntry:1
+    option(
+        list(
+            ' ',
+            list(':', b('alias', 'id'), list('"', b('path', 'chars'))),
+            b('modules', 'Exposures'),
+        ),
+        ({
+            alias,
+            path,
+            modules,
+            node,
+        }: {
+            alias: Id;
+            path: Id;
+            modules: Exposures;
+            node: Node;
+        }): UsesEntry => ({ alias, path, modules, loc: node.loc }),
+    ),
+]);
+
+grammar.add('Exposure', [
+    // Exposure:1
+    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): Exposure => ({
+        name,
+        loc: node.loc,
+    })),
+    // Exposure:2
+    option(
+        b('module', 'UsedModule'),
+        ({ module, node }: { module: { alias: Id; name: Id }; node: Node }): Exposure => ({
+            ...module,
+            loc: node.loc,
+        }),
+    ),
+    // Exposure:3
+    option(
+        list(' ', b('module', 'UsedModule'), lit('as'), b('target', 'id')),
+        ({
+            module,
+            target,
+            node,
+        }: {
+            module: { alias: Id; name: Id };
+            target: Id;
+            node: Node;
+        }): Exposure => ({ ...module, as: target, loc: node.loc }),
+    ),
+]);
+
+grammar.add('UsedModule', [
+    // UsedModule:1
+    option(
+        list('', b('alias', 'id'), lit('.'), b('name', 'id')),
+        ({ alias, name }: { alias: Id; name: Id }): { alias: Id; name: Id } => ({ alias, name }),
     ),
 ]);
 

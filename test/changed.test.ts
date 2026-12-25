@@ -67,6 +67,43 @@ test('dynamic inputs select all file-read consumers and standalone benchmark gat
     expect(selectedTests('src/frontend/check.ts')).toContain('./test/diagnostics-coverage.test.ts');
 });
 
+test('the undo library, its fixtures and the todo example select their tests, not the full suite', () => {
+    const library = [
+        './test/state/modules.test.ts',
+        './test/state/random.test.ts',
+        './test/state/example.test.ts',
+        './test/wasm/state-random.test.ts',
+        './test/web-format.test.ts',
+    ];
+    for (const status of ['M', 'A', '?'])
+        for (const path of ['lib/state/Seq.lm', 'lib/state/History.lm']) {
+            const plan = selection(path, status);
+            expect(plan.mode, path).toBe('selected');
+            expect(plan.commands.flat(), path).toEqual(expect.arrayContaining(library));
+        }
+    for (const path of ['test/state/Item.lm', 'test/state/State.lm', 'test/state/random.lm']) {
+        const plan = selection(path);
+        expect(plan.mode, path).toBe('selected');
+        expect(plan.commands.flat(), path).toEqual(
+            expect.arrayContaining([
+                './test/state/random.test.ts',
+                './test/wasm/state-random.test.ts',
+            ]),
+        );
+    }
+    const example = selection('examples/state/main.lm');
+    expect(example.mode).toBe('selected');
+    expect(example.commands.flat()).toEqual(
+        expect.arrayContaining([
+            './test/state/example.test.ts',
+            './test/web-examples.test.ts',
+            './test/web-format.test.ts',
+        ]),
+    );
+    // A removed library module still has no reliable owner.
+    expect(selection('lib/state/Seq.lm', 'D').mode).toBe('full');
+});
+
 test('shared infrastructure, toolchains, unknown inputs, new modules and removals require full validation', () => {
     for (const path of [
         'test/backend/lm-corpus.ts',

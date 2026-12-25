@@ -16,7 +16,11 @@ import type { SemanticType } from './frontend/elaborated.ts';
 import { runtimeImports } from './runtime-imports.ts';
 import { hostServiceEffectSlots, isHostService } from './host-services.ts';
 import type { Scheme } from './frontend/types.ts';
-import { decodeDeclarationIdentity } from './frontend/identity.ts';
+import {
+    declaringPackage,
+    decodeDeclarationIdentity,
+    decodeDefinitionIdentity,
+} from './frontend/identity.ts';
 import { freezeTree } from './frontend/elaborated.ts';
 import {
     taskServiceSlots,
@@ -38,6 +42,7 @@ export type CompilerServiceBindings = ReadonlyMap<
 >;
 export type RuntimeServiceBinding = {
     operation: string;
+    /** The package that declares the operation. */
     ownerId: string;
     service: string;
     version: 1;
@@ -47,7 +52,10 @@ export type RuntimeServiceBinding = {
 };
 export type RuntimeAuthority = {
     schemaVersion: 1;
+    /** The selected platform. */
     ownerId: string;
+    /** The packages the selected platform is built from; absent when it uses no other. */
+    dependencies?: readonly string[];
     bindings: readonly RuntimeServiceBinding[];
     /** Complete selected inventory, independent of executable reachability. */
     operations: readonly { id: string; implementation: 'service' | 'foreign' }[];
@@ -111,21 +119,34 @@ function normalized(type: SemanticType): SemanticType {
         return { tag: 'variable', id: ids.get(id)!, rigid: false };
     });
 }
-export function validateServiceBinding(binding: RuntimeServiceBinding, checkEffects = true): void {
+/** Every package whose declarations a selection may bind. */
+const authorityOwners = ({
+    ownerId,
+    dependencies = [],
+}: Pick<RuntimeAuthority, 'ownerId' | 'dependencies'>): readonly string[] => [
+    ownerId,
+    ...dependencies,
+];
+/** `owners`: the packages of the build, whose effects the operation may name. */
+export function validateServiceBinding(
+    binding: RuntimeServiceBinding,
+    owners: readonly string[] = [binding.ownerId],
+): void {
     const name = services.get(binding.service);
     if (!name || binding.version !== RUNTIME_SERVICE_VERSION)
         throw Error(`Unsupported runtime service ${binding.service}@${binding.version}`);
-    const operationName = binding.operation.split('/definition/')[1];
-    const identity = operationName
-        ? decodeDeclarationIdentity(decodeURIComponent(operationName))
-        : undefined;
-    const prefix = `package/${encodeURIComponent(binding.ownerId)}/`;
     if (
-        !identity?.sourceId.startsWith(prefix) ||
+        !owners.includes(binding.ownerId) ||
+        declaringPackage(decodeDefinitionIdentity(binding.operation)?.sourceId) !==
+            binding.ownerId ||
         binding.signature.definition !== binding.operation
     )
         throw Error('Runtime service operation belongs to another platform');
-    if (binding.effects.some((id) => !decodeDeclarationIdentity(id)?.sourceId.startsWith(prefix)))
+    const foreign = (id: string) => {
+        const owner = declaringPackage(decodeDeclarationIdentity(id)?.sourceId);
+        return owner === undefined || !owners.includes(owner);
+    };
+    if (binding.effects.some(foreign))
         throw Error('Runtime service effect belongs to another platform');
     const expected = importScheme(
         binding.operation,
@@ -152,7 +173,6 @@ export function validateServiceBinding(binding: RuntimeServiceBinding, checkEffe
         canonicalJson({ ...semantics, scheduler: semantics.category === 'task' })
     )
         throw Error('Runtime service execution metadata disagrees with its descriptor');
-    if (!checkEffects) return;
     const own = type.effects?.names ?? [];
     if (own.length !== binding.effects.length || binding.effects.some((e) => !own.includes(e)))
         throw Error(`Runtime service ${binding.service} has extra or missing declared effects`);
@@ -177,6 +197,7 @@ export function createServiceBinding(
     operation: IRScheme,
     ownerId: string,
     input: ServiceBindingInput,
+    owners?: readonly string[],
 ): RuntimeServiceBinding {
     const name = services.get(input.service);
     if (!name || input.version !== 1)
@@ -191,7 +212,7 @@ export function createServiceBinding(
         signature: operation,
         behavior: { ...semantics, scheduler: semantics.category === 'task' },
     };
-    validateServiceBinding(binding);
+    validateServiceBinding(binding, owners);
     return binding;
 }
 export function verifyRuntimeAuthority(program: TypedProgram): void {
@@ -200,12 +221,13 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
     if (authority.schemaVersion !== 1) throw Error('Unsupported runtime authority version');
     if (new Set(authority.operations.map((o) => o.id)).size !== authority.operations.length)
         throw Error('Duplicate selected operation inventory');
+    const owners = authorityOwners(authority);
     const seen = new Set<string>();
     for (const binding of authority.bindings) {
-        if (binding.ownerId !== authority.ownerId || seen.has(binding.operation))
+        if (!owners.includes(binding.ownerId) || seen.has(binding.operation))
             throw Error('Invalid runtime operation authority');
         seen.add(binding.operation);
-        validateServiceBinding(binding);
+        validateServiceBinding(binding, owners);
         const entry = program.imports.find((i) => i.definition === binding.operation);
         if (
             entry &&
@@ -222,12 +244,8 @@ export function verifyRuntimeAuthority(program: TypedProgram): void {
         throw Error('Unbound runtime service operation');
     for (const entry of program.imports) {
         if (entry.serviceTemplate) throw Error('Provisional runtime template survived checking');
-        const identity = entry.definition.split('/definition/')[1];
         if (
-            identity &&
-            decodeDeclarationIdentity(decodeURIComponent(identity))?.sourceId.startsWith(
-                'package/',
-            ) &&
+            declaringPackage(decodeDefinitionIdentity(entry.definition)?.sourceId) !== undefined &&
             !inventory.has(entry.definition)
         )
             throw Error('Imported operation is absent from selected platform inventory');
@@ -253,6 +271,9 @@ export function freezePlatformSelection(
 ): ResolvedPlatformSelection {
     if (selection.ownerId !== selection.authority.ownerId)
         throw Error('Resolved selection belongs to another platform');
+    const owners = authorityOwners(selection.authority);
+    if (selection.authority.bindings.some((binding) => !owners.includes(binding.ownerId)))
+        throw Error('Resolved selection binds an operation of another platform');
     const entries = new Map(
         [...selection.bindings].map(([name, binding]) => [
             name,

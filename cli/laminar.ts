@@ -25,7 +25,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *                        [--optimize] [--sanitize]
  *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
- *   laminar run   <file> --hot-reload | --repl [--target reference]
+ *   laminar run   <file> --hot-reload [--target reference|native|go] | --repl
  *   printf 'xyz' | laminar run <file> --target ts   (piped stdin reaches the application)
  *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
@@ -115,7 +115,8 @@ const usage = `usage: laminar check <file> [--published]
        laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
-       laminar run <file> --hot-reload | --repl [--target reference]
+       laminar run <file> --hot-reload [--target reference|native|go] [--optimize]
+       laminar run <file> --repl [--target reference]
        laminar lsp [--stdio]          start the editor language server
        laminar dev <file> [--port <n>] [--adapter <id>] [--page <file.html>] [--no-cache]
                                       serve a ts-browser application on 127.0.0.1; each edit swaps or reloads the page
@@ -123,9 +124,11 @@ const usage = `usage: laminar check <file> [--published]
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
        --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)
        --hot-reload re-checks and swaps top-level definitions in the running program;
-       --repl also attaches a terminal REPL. Both are in-process reference runs, with the
-       laminar:default, local:demo-io and local:text-game platform hosts. Compiled C, Go and
-       Wasm targets, and direct Wasm, are not hot-reloadable in the CLI.
+       --repl also attaches a terminal REPL. Both are in-process reference runs by default, with
+       the laminar:default, local:demo-io and local:text-game platform hosts. With --target
+       native or go, --hot-reload runs the compiled program with any platform, on Linux and
+       macOS (go needs a C compiler too); --repl needs reference. Other targets are not
+       hot-reloadable in the CLI.
        applications: files without a header select laminar:default; an app header takes precedence.
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
@@ -154,6 +157,24 @@ const usage = `usage: laminar check <file> [--published]
              Syntax and import errors, usage errors, compiler bugs, unsupported backend
              features and exports without a valid signature still fail.
            strict: fail on any type error. \`check\` and \`rejects\` blocks are always strict.`;
+
+/** The target of a hot run. The default is `reference`, the only one with a prompt. */
+function hotReloadTarget(given = 'reference', repl: boolean): 'reference' | 'native' | 'go' {
+    const target = given === 'c' ? 'native' : given;
+    if (repl && target !== 'reference')
+        throw new CompileError(
+            'usage',
+            'usage',
+            `--repl runs the program in this process, so it needs --target reference, not ${target}; --hot-reload without it also takes native and go`,
+        );
+    if (target !== 'reference' && target !== 'native' && target !== 'go')
+        throw new CompileError(
+            'usage',
+            'usage',
+            `--hot-reload takes --target reference, native or go, not ${target}`,
+        );
+    return target;
+}
 
 function parseArgs(argv: string[]) {
     const [command, file, ...rest] = argv;
@@ -268,21 +289,25 @@ function parseArgs(argv: string[]) {
     }
     if (!command || !file || !['check', 'emit', 'build', 'run', 'test'].includes(command))
         throw new CompileError('usage', 'usage', usage);
-    // `--repl` is hot reload plus a prompt; both run the reference evaluator in this process.
+    // `--repl` is hot reload plus a prompt. It runs the reference evaluator in this process, as
+    // `--hot-reload` does unless a compiled target is given.
     if (flags.repl) flags.hotReload = true;
+    const hotTarget = flags.hotReload ? hotReloadTarget(flags.target, flags.repl) : undefined;
     if (flags.hotReload) {
         const hot = flags.repl ? '--repl' : '--hot-reload';
         if (command !== 'run')
             throw new CompileError('usage', 'usage', `${hot} needs run\n${usage}`);
+        const inProcess = hotTarget === 'reference';
         const rejected = [
-            flags.optimize && '--optimize',
+            inProcess && flags.optimize && '--optimize',
             flags.sanitize && '--sanitize',
             flags.time && '--time',
-            flags.adapter !== undefined && '--adapter',
+            inProcess && flags.adapter !== undefined && '--adapter',
             flags.platform !== undefined && '--platform',
             flags.output !== undefined && '-o',
-            flags.programArgs.length > 0 && 'program arguments after --',
-            flags.sourceRoot !== undefined && '--source-root',
+            inProcess && flags.programArgs.length > 0 && 'program arguments after --',
+            inProcess && flags.sourceRoot !== undefined && '--source-root',
+            !inProcess && flags.specializeLenses.length > 0 && '--specialize-lenses',
             flags.published && '--published',
             flags.dependencies && '--dependencies',
             flags.filter !== undefined && '--filter',
@@ -322,19 +347,13 @@ function parseArgs(argv: string[]) {
                       : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
-    let target = flags.target ?? (command === 'test' || flags.hotReload ? 'reference' : 'native');
+    let target = hotTarget ?? flags.target ?? (command === 'test' ? 'reference' : 'native');
     if (target === 'c') target = 'native';
     if (!targets.includes(target))
         throw new CompileError(
             'usage',
             'usage',
             `Unknown target ${target}; expected ${targets.join(', ')}`,
-        );
-    if (flags.hotReload && target !== 'reference')
-        throw new CompileError(
-            'usage',
-            'usage',
-            `hot reload runs in-process and supports only --target reference in this landing, not ${target}`,
         );
     if (flags.exports.length && (command !== 'emit' || !flags.header))
         throw new CompileError('usage', 'usage', `--export needs emit and --header\n${usage}`);
@@ -464,6 +483,11 @@ function report(error: CompileError, file: string, argv: string[]): string {
     return error.render(file, { color: !!process.stderr.isTTY && !process.env.NO_COLOR });
 }
 
+/** Any error that a command ends with, as it prints it. */
+function describe(error: unknown, file: string, argv: string[]): string {
+    return describeError(error, file, (e) => report(e, file, argv));
+}
+
 /**
  * The hot runner mounts the document's own directory, so a document whose imports reach outside
  * it (`../x`, an absolute path) keeps the filesystem-backed checked path.
@@ -576,9 +600,9 @@ async function main(argv: string[]): Promise<number> {
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
-        // Hot reload and the REPL run the reference evaluator in this process, with a terminal
-        // host; they never build a platform artifact.
-        if (args.repl || args.hotReload) {
+        // The REPL, and hot reload by default, run the reference evaluator in this process, with
+        // a terminal host; they never build a platform artifact.
+        if (args.hotReload && args.target === 'reference') {
             const { runHotCommand } = await import('../src/hot/cli-runner.ts');
             return runHotCommand({
                 file,
@@ -598,11 +622,9 @@ async function main(argv: string[]): Promise<number> {
                 ? localPlatformSelection(args.platform)
                 : undefined;
         const session = args.noCache ? undefined : sessionOf(itemCacheForCommand());
-        const bundled = usesDefaultPlatform(
-            source,
-            !standalone && args.platform === undefined,
-            session?.parse,
-        );
+        const isBundled = (text: string) =>
+            usesDefaultPlatform(text, !standalone && args.platform === undefined, session?.parse);
+        const bundled = isBundled(source);
         const platformApp = bundled || isPlatformApplication(source, session?.parse);
         if (args.adapter && !platformApp)
             throw new CompileError('usage', 'usage', '--adapter needs a platform application');
@@ -691,15 +713,13 @@ async function main(argv: string[]): Promise<number> {
                     pure: args.pure,
                 });
             }
-            const request: PlatformProjectRequest = {
+            const plainRequest = (text: string): PlatformProjectRequest => ({
                 file,
-                // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
-                // project check never type-checks or runs them.
-                text: args.command === 'test' ? blankExpressions(source) : source,
+                text,
                 sourceId: canonical,
                 target,
                 adapterId: args.adapter,
-                defaultPlatform: bundled,
+                defaultPlatform: isBundled(text),
                 // Plain source checking previously needed no installed target toolchain.
                 resolveTarget: args.command === 'check' ? contractCheckTarget : undefined,
                 sourceRoot: args.sourceRoot,
@@ -709,9 +729,27 @@ async function main(argv: string[]): Promise<number> {
                 optimize: args.optimize,
                 onTypeErrors,
                 session,
-            };
+            });
             const { prepareApplication } = await import('./distribution/prepare.ts');
-            const project = prepareApplication(request);
+            const prepare = (text: string, options: Partial<PlatformProjectRequest> = {}) =>
+                prepareApplication({ ...plainRequest(text), ...options });
+            if (args.hotReload) {
+                const { runCompiledHot } = await import('../src/hot/compiled/runner.ts');
+                const { compiledHotTarget } = await import('../src/hot/compiled/targets.ts');
+                return await runCompiledHot({
+                    file,
+                    source,
+                    target: compiledHotTarget(args.target as 'native' | 'go', args),
+                    optimize: args.optimize,
+                    args: args.programArgs,
+                    prepare: (text, options) =>
+                        prepare(text, { ...options, writeGeneratedSources: false }),
+                    describe: (error) => describe(error, file, argv),
+                });
+            }
+            // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
+            // project check never type-checks or runs them.
+            const project = prepare(args.command === 'test' ? blankExpressions(source) : source);
             if (args.command === 'test') {
                 const split = {
                     ...project.moduleOptions,
@@ -844,6 +882,12 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         if (platformApp) return await runPlatformCommand();
+        if (args.hotReload)
+            throw new CompileError(
+                'usage',
+                'usage',
+                `--hot-reload --target ${args.target} needs an application`,
+            );
         if (args.target === 'ts-browser' || args.target === 'wasm-direct-browser')
             throw new CompileError(
                 'usage',
@@ -1056,7 +1100,7 @@ async function main(argv: string[]): Promise<number> {
             });
         });
     } catch (error) {
-        console.error(describeError(error, file, (e) => report(e, file, argv)));
+        console.error(describe(error, file, argv));
         return 1;
     }
 }

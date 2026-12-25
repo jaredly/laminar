@@ -5,8 +5,9 @@ platform host state (files, a board, a score, a counter) and its retained values
 that later calls or iterates through a changed definition changes. The REPL uses the same runtime:
 a prompt cell is checked and run against the live program and its host, not against a fresh copy.
 
-The design and phase history are in the [hot-reload plan](done/hot-reload.md). A browser page is
-updated by a different mechanism, `laminar dev`, described [below](#browser-pages-laminar-dev).
+The design and phase history are in the [hot-reload plan](done/hot-reload.md). The C and Go design
+is in [hot reload for C and Go](done/hot-reload-compiled.md). A browser page is updated by a different
+mechanism, `laminar dev`, described [below](#browser-pages-laminar-dev).
 
 ## Enabling it
 
@@ -20,14 +21,19 @@ and only Run restarts the program (see the [support matrix](#backend-support) be
 ```sh
 bun cli/laminar.ts run game.lm --hot-reload   # watch the file and swap, no prompt
 bun cli/laminar.ts run server.lm --repl       # the same, plus a terminal REPL
+bun cli/laminar.ts run game.lm --hot-reload --target native   # compiled C, no REPL
+bun cli/laminar.ts run game.lm --hot-reload --target go       # compiled Go, no REPL
 ```
 
-`--repl` implies `--hot-reload`. Both are in-process **reference** runs and imply
-`--target reference`; an explicit compiled target is refused with the reason. Headerless programs
+`--hot-reload` runs in process with the reference evaluator by default. It also takes
+`--target native` (C) or `--target go`, which run a compiled program; see
+[compiled programs](#compiled-programs). `--repl` implies `--hot-reload` and needs the reference
+target; a compiled target is refused with the reason. Headerless programs
 and `app { pf: platform "laminar:default" }` use the bundled host; `local:demo-io` (the browser
 platform's file and console operations on Node) and `local:text-game` (a frame loop on the timed
-terminal reader) are also available. Other explicit platforms are refused because no Node host
-exists for them (for example `demo-net`). When a text game asks for a frame, the CLI waits on the
+terminal reader) are also available. For the reference target, other explicit platforms are refused
+because no Node host exists for them (for example `demo-net`). Compiled runs take any platform.
+When a text game asks for a frame, the CLI waits on the
 terminal for that frame's window (or for a key when `fps = 0`) and repaints one complete frame in
 place; editing `display` or `fps` applies on the next frame without restarting the game. A running
 game owns the terminal, so with `fps > 0` the REPL prompt is effectively unavailable; `fps = 0`
@@ -37,8 +43,9 @@ parameter is refused by hot mode. The REPL accepts
 multiline cells (a blank line submits an incomplete multi-line cell); `:help`, `:reload`, `:status`
 and `:quit` are available, and `:reload` re-reads the entry file immediately.
 
-Nothing runs in hot mode unless it is selected: the playground backend choice or the CLI flag. No
-listener, socket or binding is created.
+Nothing runs in hot mode unless it is selected: the playground backend choice or the CLI flag. A
+reference run creates no listener, socket or binding. A compiled run has only the inherited channel
+described in [compiled programs](#compiled-programs).
 
 ## What a hot swap does
 
@@ -163,17 +170,113 @@ generations are kept, for a page that is one build behind.
 | Backend | Playground | CLI |
 | --- | --- | --- |
 | Reference interpreter | hot swap and live REPL | `--hot-reload` / `--repl` (in process) |
-| Compiled TypeScript | hot swap and live REPL | `--hot-reload` runs the reference evaluator only |
+| Compiled TypeScript | hot swap and live REPL | not supported by `--hot-reload`; see the browser page below |
 | Compiled TypeScript in a browser page (`ts-browser`) | not applicable: the playground has its own worker | `laminar dev` swaps a build the page can keep, and reloads otherwise |
 | Direct Wasm | no hot reload: the edit shows the explicit note, Run restarts | not hot-reloadable |
 | Direct Wasm in a browser page (`wasm-direct-browser`) | not applicable | not served by `laminar dev`, which builds `ts-browser` only |
-| Native C, Go | not in-browser | not hot-reloadable |
+| Native C | not in-browser | `--hot-reload --target native`; no REPL |
+| Go | not in-browser | `--hot-reload --target go`; no REPL |
 
-Native and Go are **out of scope**, not merely unimplemented: a compiled process has no in-process
-evaluator or definition table to indirect through. Hot reload there would need a separate control
-channel plus binary patching (`dlopen`-style), which is a different project. Direct Wasm is
-explicitly unsupported in this landing; asking it to swap reports that it cannot, and never
-silently restarts the program.
+Native C and Go are supported from the CLI. Each edit is compiled as a new version and loaded into
+the running program; see [compiled programs](#compiled-programs). A compiled program has no
+in-process evaluator, so `--repl` needs the reference target. Direct Wasm is not supported in this
+landing; asking it to swap reports that it cannot, and never silently restarts the program.
+
+## Compiled programs
+
+`run --hot-reload --target native` (C) and `--target go` run the program as a process of its own. A
+harness in the CLI, in `src/hot/compiled/`, watches the sources, checks each edit as a whole
+program, compiles it, and has the running process load the result. Nothing is compiled per
+definition: each version is the whole program.
+
+### How an edit is loaded
+
+- The harness polls the modification times of every source file in the checked module graph, and
+  of the platform's files, every 250 ms.
+- The host, the running executable, is built first with the generated program, its bindings and
+  the platform host. Each new version is built beside it: as a shared object `hot/v<n>/module.so`
+  (C), or as a Go plugin from `laminar_generated/hot/v<n>/program.go` (Go).
+- The binary has a control thread (C) or goroutine (Go). It reads `load <version> <path>` on an
+  inherited descriptor, loads the module with `dlopen` or `plugin.Open`, and replies `loaded` or
+  `failed`.
+- Publication is one atomic store per table. In C, the thread publishes a complete table with one
+  store. In Go, it builds a table for each live instance and stores each one atomically, after all
+  the tables are ready. A new table keeps the entries that only older versions have, so code that
+  is still running can call them.
+- Calls go to the newest version. Every replaceable function first reads the table. If its slot holds
+  another function, it returns that function's result for the same arguments. So an in-flight
+  self-tail loop runs the new code from its next pass, and other calls run it from the next call.
+  Function values and host entries are forwarded the same way.
+- A program that blocks in `getInput` or while it waits for a frame needs no change. The control
+  thread publishes the swap while the program waits, and the new code runs at its next call. Platform
+  hosts need no change, and any platform works.
+- State is kept: heap values, host state, the terminal, and the globals of the platform host.
+  Old modules are never unloaded.
+- For a small program on `demo-io`, an edit is in use about 0.55 s later with C and 0.9 s with Go.
+  Both times include the poll interval.
+
+### Rejected edits and restarts
+
+- An edit with **type errors** is rejected. Unlike the reference engine, the compiled harness does
+  not defer them: a deferred error traps, and a trap would end the process and lose its state. The
+  first version defers errors as `run` does.
+- A syntax error, an import error, a failed build or a failed load is rejected too. The harness
+  prints `reload rejected:` with the diagnostic on stderr. The program keeps running with its
+  old code.
+- An edit is also refused when it disagrees with the running version. The harness names each
+  disagreement. A disagreement is one of these:
+  - a definition the running program has is gone, or has another type;
+  - a nominal type that both versions have changed its constructors or payloads;
+  - a slot of the same instance changed its ABI;
+  - the hosted operation schemes, generated bindings or host files of the platform changed.
+- With a terminal on stdin and stderr, the harness stops the program (`SIGSTOP`), prints the
+  disagreements, and asks `Restart and discard state? [y/N]` on the terminal. Only `y` or `yes`
+  restarts. A restart builds the new program first, then ends the old one, and the state is lost.
+  Any other answer keeps the running program and its old definitions. The terminal is reset after
+  the question.
+- Without a terminal, the harness prints the disagreements and keeps the running program. The
+  message asks you to run the command again to use the edit.
+
+### Options, output and exit status
+
+- Accepted with `--target native` or `go`: `--optimize`, `--adapter`, `--source-root`, and program arguments
+  after `--`.
+- Refused with a compiled target: `--repl`, `--sanitize`, `--time`, `--platform`, `-o`,
+  `--specialize-lenses`, `--ints`, `--runtime`, `--export`, `--concrete`, `--published`,
+  `--dependencies` and `--filter`.
+- The program's stdin, stdout and stderr are the harness's. Harness messages go to **stderr** and
+  start with `[hot]`. Stdout belongs to the program.
+- The harness exits with the program's exit status. A program that a signal ended exits with
+  128 plus the signal number. `SIGINT`, `SIGTERM` and `SIGHUP` sent to the harness are passed to
+  the program, and a signal that arrives during a restart decides the exit status.
+- If the first version cannot be built, the command reports the error and does not start a program.
+
+### Requirements
+
+- Linux or macOS. Windows is refused with a message. macOS is not tested.
+- `native`: the C toolchain that `--target native` uses.
+- `go`: Go 1.24 or later, cgo and a C compiler. Plugins are loaded with the C library, so a C
+  compiler is needed for both the host and the modules. The same Go toolchain must be used for the
+  whole session. A Go that is too old, or a missing C compiler, is reported before the program starts.
+
+### Limits of compiled programs
+
+- Old modules are never unloaded. Memory grows by one module for each swap.
+- C: a constant whose builder traps ends the program at load, as it does at startup. Go builds a
+  constant of a new version when it is first read, so it traps then.
+- C random state restarts on a swap, because it is a function-local static. Go's random state goes on.
+- An edit that imports a file which does not exist yet is rejected. It is tried again when a watched
+  file is saved, not when the missing file appears.
+- SIGINT sent to the harness alone, while a terminal with Ctrl-C enabled runs a program that handles
+  SIGINT itself, is taken for Ctrl-C and not passed on. SIGTERM always is.
+- Go needs version 1.24 or later, cgo and a C compiler in hot mode, and the same Go toolchain for the
+  whole session. Without a new enough Go or a C compiler the command says so and ends.
+- Go: while the harness is attached, a program whose tasks all wait for each other hangs. The Go
+  runtime does not report `all goroutines are asleep - deadlock!`, because the control goroutine
+  waits for input.
+- Go: a task that waits in `Channel.recv` when the type of the messages changes ends the program
+  with a panic if it is then sent one of the new type.
+- Compiled programs have no REPL.
 
 ## Safety
 
@@ -184,6 +287,13 @@ silently restarts the program.
   output and the prompt share that terminal.
 - A REPL attached to a running server is a remote-code-execution surface for anyone with access to
   that terminal. Do not expose an interactive `--repl` session to untrusted users.
+- A compiled run has one channel: an inherited descriptor (`LAMINAR_HOT_FD`) that only the harness
+  holds the other end of. There is no listener and no socket path. The program serves nothing
+  unless that variable is set and names a valid descriptor, and it closes the descriptor on exec.
+- Anyone who can write to that descriptor can make the program load any shared object or plugin
+  that they name. Treat it like the REPL.
+- A build without `--hot-reload` contains none of the control code. The C and Go runtime files are
+  written only for hot builds.
 
 ## Limits and known issues
 
@@ -202,12 +312,14 @@ silently restarts the program.
   does not trigger a reload.
 - A busy loop has no host request to pause on; hot mode inserts poll yields (every 1,000 evaluator
   steps by default), so a swap applies at the next yield.
-- `demo-net` and other compiled-only platforms have no Node host, so CLI hot runs and `--repl`
-  refuse them. The CLI hosts are `laminar:default`, `local:demo-io` and `local:text-game`.
-- Compiled C, Go and Wasm runs from the CLI are separate processes with no live evaluator; they
-  cannot be hot-reloaded or attached to.
+- `demo-net` and other compiled-only platforms have no Node host, so a reference CLI run and
+  `--repl` refuse them. A compiled hot run takes any platform. The reference CLI hosts are
+  `laminar:default`, `local:demo-io` and `local:text-game`.
+- Compiled Wasm runs from the CLI are separate processes with no live evaluator, and cannot be
+  hot-reloaded. Compiled C and Go runs can be hot-reloaded, but have no REPL; see
+  [compiled programs](#compiled-programs).
 
 ## Next steps
 
-[Hot reload next steps](tasks/hot-reload-next-steps.md) covers TypeScript hot reload in the CLI,
-the local control channel a compiled target needs, and the C/Go/Wasm options for compiled backends.
+[Hot reload next steps](tasks/hot-reload-next-steps.md) lists what remains: `--repl` on compiled
+targets, TypeScript hot reload in the CLI, and Wasm.

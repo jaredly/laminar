@@ -1,6 +1,6 @@
 import type { ConcreteCode, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { importNode } from '../reachable.ts';
-import type { GoFunction } from '../syntax.ts';
+import type { GoFunction, Statement } from '../syntax.ts';
 import type { GoLowering } from './module.ts';
 
 /** The code of each constant (`IRUnit.constant`), which gives one value. */
@@ -24,6 +24,8 @@ export function constantFunctions(
     low: GoLowering,
     c: ConcreteCode,
     built: GoFunction,
+    /** What the reader does first. */
+    first: readonly Statement[] = [],
 ): GoFunction[] {
     const { codes, type, use } = low.names;
     const { declare, hostImports, pkg } = low.registry;
@@ -43,7 +45,7 @@ export function constantFunctions(
         { ...built, signature: built.signature.replace(`func ${name}(`, `func ${build}(`) },
         {
             signature: built.signature,
-            body: [`${once}.Do(func() { ${kept} = ${build}() })`, `return ${kept}`],
+            body: [...first, `${once}.Do(func() { ${kept} = ${build}() })`, `return ${kept}`],
         },
     ];
 }

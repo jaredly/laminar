@@ -61,6 +61,8 @@
             "assembly": {
                 "sources": [
                     "host/c/main.c",
+                    "host/c/sqlite_open.c",
+                    "host/c/sqlite_part.c",
                     "host/c/sqlite_amalgamation.c"
                 ],
                 "includeRoots": [

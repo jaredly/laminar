@@ -8,6 +8,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import type { HotVersion } from './backend/hot.ts';
 import { detectTarget, detectTsBrowserTarget, detectTsTarget } from './backend/host.ts';
 import { wasmTarget, type TargetConfig } from './backend/target.ts';
 import {
@@ -50,6 +51,7 @@ import { generatedSourceFiles, writeGeneratedSources } from './platform-generate
 import { profileForTarget } from './platform-target.ts';
 import { loadPlatformConfig, selectPlatformAdapter } from './platform/manifest.ts';
 import { preparePlatformProject } from './platform/prepare.ts';
+import type { LoadPackage } from './platform/packages.ts';
 import { headerItems, linkApplication } from './platform/link.ts';
 import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
@@ -428,6 +430,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         contract,
         config,
         host: request.moduleHost ?? createFilesystemModuleHost(),
+        loadPackage: packageLoader(reads && observedFiles(reads)),
         profile,
         adapterId: adapter.id,
         target,
@@ -441,28 +444,44 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         linkStart,
     });
 
-    const moduleSources = (configured.modules ?? []).map((name) => {
-        const path = join(packageRoot, `${name}.lm`);
-        reads?.file(path);
-        return [name, readText(path, `module ${name}`)];
-    });
+    // Another package counts in full, including the modules nothing lists. Its link source and
+    // host files are never used, so they do not count.
+    const dependencies = prepared.packages.all
+        .filter((one) => one !== prepared.packages.selected)
+        .map((one) => packageContents(one.root, one.contract!, one.config!, one.modules, reads));
     return attachAssembly(
         prepared,
         root,
         packageRoot,
         {
-            contract: contract.text,
-            // Canonical parsed config, not raw text: reformatting platform.json must not
-            // invalidate the cache, but any recipe change must.
-            config: JSON.parse(config.text),
-            modules: moduleSources,
+            ...packageContents(packageRoot, contract, config, configured.modules ?? [], reads),
             link,
+            ...(dependencies.length ? { dependencies } : {}),
         },
         request.writeGeneratedSources === false ? undefined : packageRoot,
         reads && observedMaterializer(packageRoot, reads),
         linkStart,
     );
 }
+
+/** What a package contributes to the build key. */
+const packageContents = (
+    root: string,
+    contract: SourceUnit,
+    config: SourceUnit,
+    modules: readonly string[],
+    reads?: ReadObserver,
+) => ({
+    contract: contract.text,
+    // Canonical parsed config, not raw text: reformatting platform.json must not
+    // invalidate the cache, but any recipe change must.
+    config: JSON.parse(config.text) as unknown,
+    modules: modules.map((name) => {
+        const path = join(root, `${name}.lm`);
+        reads?.file(path);
+        return [name, readText(path, `module ${name}`, config)];
+    }),
+});
 
 /** Filesystem-facing inputs shared by the CLI and editor platform check. */
 export type PlatformFiles = {
@@ -478,7 +497,8 @@ const platformFiles: PlatformFiles = {
 
 const observedFiles = (reads: ReadObserver): PlatformFiles => ({
     exists: (path) => (reads.file(path), platformFiles.exists(path)),
-    realpath: platformFiles.realpath,
+    // A package's directory, which may be missing.
+    realpath: (path) => (reads.file(path), platformFiles.realpath(path)),
     read: (path) => (reads.file(path), platformFiles.read(path)),
 });
 
@@ -489,6 +509,22 @@ function observedMaterializer(root: string, reads: ReadObserver): InputMateriali
         ...disk,
         kind: (path) => (reads.file(resolve(root, path)), disk.kind(path)),
         tree: (directory) => (reads.tree(resolve(root, directory)), disk.tree(directory)),
+    };
+}
+
+/** Reads the packages a contract's `uses` names, under their real paths. */
+export function packageLoader(host: PlatformFiles = platformFiles): LoadPackage {
+    return (directory) => {
+        try {
+            const root = host.realpath(directory);
+            const read = (name: string): SourceUnit => {
+                const path = join(root, name);
+                return { id: path, path, text: host.read(path) };
+            };
+            return { contract: read('platform.lm'), config: read('platform.json') };
+        } catch {
+            return undefined;
+        }
     };
 }
 
@@ -565,7 +601,7 @@ function attachAssembly(
     prepared: ReturnType<typeof preparePlatformProject>,
     root: SourceUnit,
     packageRoot: string,
-    packageContents: object,
+    contents: object,
     generatedSourceRoot?: string,
     materializer?: ReturnType<typeof diskInputMaterializer>,
     linkStart: number = root.text.length,
@@ -608,7 +644,7 @@ function attachAssembly(
     const fingerprints = [
         {
             id: 'platform-package',
-            fingerprint: stableHash(canonicalJson(packageContents)),
+            fingerprint: stableHash(canonicalJson(contents)),
         },
         {
             id: 'platform-runtime-services',
@@ -649,13 +685,14 @@ export function validateProject(
 
 export function emitProject(
     project: PreparedPlatformProject,
-    options: { optimize?: boolean } = {},
+    options: { optimize?: boolean; hot?: HotVersion } = {},
 ): EmittedBoundary {
     return emitBoundary(validateProject(project), defaultBoundaryTargets, {
         optimization: { optimize: options.optimize ?? false },
         optimizationMemo: project.moduleOptions.optimization,
         additionalFingerprints: project.fingerprints,
         product: project.product,
+        ...(options.hot ? { hot: options.hot } : {}),
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
         hostInterpreterSource,
     });
@@ -698,6 +735,8 @@ const describe = (result: Extract<AssemblyResult, { ok: false }>): string =>
 export type PlatformArtifactOptions = {
     destination: string;
     optimize?: boolean;
+    /** One version of a program whose running host loads new ones. */
+    hot?: HotVersion;
     cache?: CachePolicy;
     resolver?: ToolchainResolver;
 };
@@ -706,6 +745,15 @@ export type PlatformArtifactOptions = {
 export function emitArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
     const emitted = emitProject(project, options);
     writeInPlaceGeneratedSources(project, emitted);
+    return stageEmission(project, emitted, options);
+}
+
+/** Write an emission of the project, and the host files that it needs, to a directory. */
+export function stageEmission(
+    project: PreparedPlatformProject,
+    emitted: EmittedBoundary,
+    options: Pick<PlatformArtifactOptions, 'destination' | 'cache'>,
+) {
     const target = project.spec.target;
     const result = writeEmittedArtifact(
         emitted,
@@ -756,6 +804,15 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
     return result.value;
 }
 
+/** Refuse a product that needs an embedding host, which nothing here can run. */
+export function requireExecutable(project: PreparedPlatformProject): void {
+    if (project.product === 'embedded')
+        throw failure(
+            'embedding-host',
+            `Platform ${project.platform.id} produces a library for an external embedding host; use build or emit`,
+        );
+}
+
 /**
  * `run`: products needing an embedding host are refused before anything is built. Builds into
  * `options.destination` when given, otherwise into a temporary directory removed on return.
@@ -779,11 +836,7 @@ export function runProject(
         timeout?: number;
     } = {},
 ): { status: number; stdout: string; stderr: string } {
-    if (project.product === 'embedded')
-        throw failure(
-            'embedding-host',
-            `Platform ${project.platform.id} produces a library for an external embedding host; use build or emit`,
-        );
+    requireExecutable(project);
     const { args, inheritStdio, stdin, environment, timeout, ...artifactOptions } = options;
     const temporary = options.destination ? undefined : mkdtempSync(join(tmpdir(), 'laminar-run-'));
     try {

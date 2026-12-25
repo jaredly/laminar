@@ -4,6 +4,7 @@
 import type { IRNominalType, IRScheme } from '../typed-ir/typed-ir.ts';
 import { nominalCase, typeKey } from '../typed-ir/typed-ir.ts';
 import type { SemanticEffects, SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
+import { declaringPackage, decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { compareCodePoints } from '../core/text.ts';
 import { stronglyConnected, uninhabitedNodes } from './wire-graph.ts';
 import type {
@@ -26,10 +27,8 @@ import { ERROR_CASE_DISCRIMINATOR_BASE, RESOURCE_ABI_VERSION, listContainerKey }
 export type TransferPolicy = {
     authorizedOpaqueTypes: ReadonlySet<string>;
     suspendingEffects: ReadonlySet<string>;
-    /** Resource identities the selected platform package owns and authorizes. */
+    /** Resource identities the selected platform authorizes: its own and its dependencies'. */
     authorizedResources: ReadonlySet<string>;
-    /** Owner identity stamped onto resource wire nodes (the selected platform). */
-    resourceOwnerId: string;
     /** ABI 2 is required before any resource may cross. */
     abiVersion: number;
     /** Internal gate: accept declared nominal sums (see `BoundarySpec.allowNominalSums`). */
@@ -532,7 +531,9 @@ function resolveValue(
                         'boundary/resource-placement',
                         `resource ${name} may appear only as a top-level parameter or result of a hosted operation`,
                     );
-                if (!policy.authorizedResources.has(name))
+                // The package that declares it, whichever platform is selected.
+                const ownerId = declaringPackage(decodeDeclarationIdentity(name)?.sourceId);
+                if (ownerId === undefined || !policy.authorizedResources.has(name))
                     return fail(
                         'boundary/resource-unauthorized',
                         `resource ${name} is not authorized by the selected platform package`,
@@ -542,7 +543,7 @@ function resolveValue(
                         'boundary/resource-abi',
                         `resource handles require boundary ABI ${RESOURCE_ABI_VERSION}`,
                     );
-                return builder.resource(policy.resourceOwnerId, name);
+                return builder.resource(ownerId, name);
             }
             if (nominal.linear)
                 return fail(
