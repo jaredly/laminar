@@ -55,7 +55,7 @@ and is reached through the optimization pipeline. See the
 
 ## Phases
 
-### 1. Establish the baseline (simple)
+### 1. Establish the baseline (simple, complete)
 
 - Run the [Lean backend tests](../../test/lean-backend.test.ts), the
   [checker proof script](../../examples/lean-checker/check.sh), and the
@@ -67,6 +67,30 @@ and is reached through the optimization pipeline. See the
 
 **Exit check.** The existing Lean route proves `infer_sound`. The baseline includes
 the failing shared read and the existing calling conventions for the lens fixtures.
+
+**Baseline at `76849ce3`.** Bun 1.4.2 passed all 35 tests in
+`lean-backend.test.ts` and `linear-lens-reads.test.ts`. The proof script passed
+both reference tests, regenerated the module, and reported with Lean 4.19.0 that
+`infer_sound` does not depend on any axioms. The run used the installed
+toolchain cache via `ELAN_HOME=/private/tmp/laminar-lean-elan`.
+
+With `LAMINAR_VERIFY_IR=1`, the normal CLI command
+`bun run laminar emit examples/lean-checker/checker.lm --target linear --type-errors strict`
+exited 1 with `unsupported-linear` and “The linear backend does not support
+shared reads yet” on `left` at `checker.lm:6:12`. The exact owned-input variant
+from the [research spike](../spikes/lean-verification.md#a-small-type-checker)
+passed both reference tests and emitted verified Linear IR with both recursive
+calls on the fields of `Add`. The unchanged checker also emitted successfully
+with `--pure`. Use normal CLI mode to reproduce the shared-read rejection.
+
+| Existing fixture | Observed Linear IR and evaluation |
+| --- | --- |
+| [A lens argument](../../test/linear-lowering.test.ts) | `inc(x)` returns `((), x1)` after computing `x1 = x + 1`. The caller binds `(r, m1) = inc(m)` and returns `(r, m1)`, giving `((), 6)` for input `5`. |
+| [A function that returns a lens](../../test/linear-lowering.test.ts) | `first(p)` splits the pair and returns `(x, \v -> (v, y))`. The caller binds `(t, !back) = first(m)`, calls `inc(t)`, then applies `back(t1)` to the updated focus, giving `(4, 5)` from `(3, 5)`. |
+| [A computed lens passed to a call that throws](../../test/backend/linear-throws-samples.ts) | `bump` prints `let r = try{+x1} check(n)` after the first increment and `Ok((), x2)` after the second. The caller matches `Ok(r, t1)` and `Raised(e, t1)`, calling `back(t1)` in each arm before continuing or handling the error. For `run(1)` and `run(9)` the restored pairs are `(3, 2)` and `(2, 2)`. Reference and JavaScript agree and print `caught` once. |
+
+The named fixture snapshot tests passed for both direct and returned lenses, for
+the throwing caller, and for its shared `bump` definition.
 
 ### 2. Lower ordinary shared reads (complex)
 
