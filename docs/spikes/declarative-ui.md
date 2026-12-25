@@ -403,6 +403,20 @@ Tasks: [read-only lens parameters](../tasks/readonly-lens-parameters.md),
 - **A handler that throws a checked error** (`boundary/function-throws`). This design doesn't need it, but another
   platform would have to wrap each handler to return its failure as data.
 
+## Decided: a new view each time, and a tree diff
+
+Decided 2026-12-25. After each event the library runs `view` again and the host compares the new tree with the
+previous one. The alternative was to keep one owned tree and update it in place. Those writes would be cheap, but
+something would have to know which nodes depend on the changed state: hand-written update code, or dependency
+tracking as in Solid and Svelte. The host would also need a list of changes, because the old tree would be gone.
+
+What follows for the platform:
+
+- The host keeps the previous tree until it has compared it, so a view must not be changed after it is returned.
+- Children match by key where they have one, and otherwise by position.
+- Handlers are new functions each time and cannot be compared. The host should keep one listener per element and
+  replace the handler it calls, without counting that as a change to the DOM.
+
 ## Choices to make
 
 **Do we want messages?** This is the real decision. Handlers as functions remove plumbing, but messages can
