@@ -1,6 +1,6 @@
 # Borrow shared parameters
 
-Status: phases 1 and 2 are complete (2026-12-25); phases 3–5 are proposed. It covers item 7, "Move at last use", of the
+Status: phases 1–3 are complete (2026-12-25); phases 4 and 5 are proposed. It covers item 7, "Move at last use", of the
 [performance review](../spikes/performance-architecture-review.md) and the rest of blocker 3 in the
 [self-hosting research](../spikes/self-hosting.md).
 
@@ -184,7 +184,7 @@ and 2.34 million. `lex.lm` did not change. `look(build(3))` has no retain and 3 
 of 400 elements with a shared accumulator took 2.67 MB, from 5.21 MB, and still grows with its square, because each
 step clones the accumulator to store it: that waits for phase 4.
 
-### Phase 3: move at last use (complex)
+### Phase 3: move at last use (complex) — complete
 
 - When a `copy-read` of a whole, owned, uncaptured local is its last use on every path, make it a `move` and
   remove the later drop. Start from the backward liveness in `src/optimized-ir/permissions.ts`.
@@ -193,6 +193,37 @@ step clones the accumulator to store it: that waits for phase 4.
 - Leave places with an open loan alone.
 
 Exit: in `hm.lm`, `Ty.Fn(tx, r)` takes `tx` without a retain. Disposal counts match the reference.
+
+What later phases need to know:
+
+- `moveLastUses` (`src/optimized-ir/last-use.ts`) runs after both borrowing passes. A match or a call that lends
+  a value costs nothing where the value is. Moving it first would give the call a temporary to drop, and
+  make the match add a reference to each part.
+- It moves a place that the function binds and drops, and otherwise only reads. It leaves out captures, borrowed
+  parameters, parts bound by a borrowed match, and any place that a lens is or was of, even if the lens has ended.
+  It also leaves out blocks and functions that give a lens, since their cleanup runs when the lens ends.
+- Only a read whose result is shared can become a move. An owned copy, from `dup`, may be written, and the place may
+  hold a value that others hold too.
+- A value stays where it is while a borrowed match looks into it, or a call borrows it. So `match xs {… -> xs}`
+  still adds a reference. Phase 4 has to choose between borrowing and taking apart before this pass runs.
+- When some arms of a `case` move a place, the others drop it at the end of their cleanup, newest place first. Those
+  drops now come before the code after the `case`. No program can see that: a value that can be read twice
+  holds no resource and no owned lens, so dropping it only frees memory.
+- A throw before the move still drops the place, and a later one does not. The instruction that takes the value is
+  after the move, so the value itself is then discarded or already given away, as for any other operand.
+- Nothing outside a `try` is moved in its body or handler, because whether it was still there would depend on what threw.
+  An arm that always throws still copies what is read after the `case`. Both could be improved.
+- The typed verifier rejects a use after a move, a move of a borrowed place, and a missing drop. It allows a drop after a
+  move, which does nothing: lowering leaves such drops after its own moves. This pass removes those of the places it
+  moves. The concrete verifier rejects one that the typed program does not have.
+- A known function that is moved out of its binding is still known, so calling it is a direct call now.
+
+Measured, against phase 2: `infer` in `hm.lm` adds four references fewer, but `tx` and the others are nearly always type
+variables, which have no box. So the 0.34 million retains and 0.95 million releases for input 5 did not change, and
+it ran 0.5% fewer instructions. For input 45, CPU time was 0.40 s, from 0.43 s (median of 25), which is within the
+noise, and peak memory was the same. `lex.lm` and `look(build(3))` did not change. A list of 400 built with
+`let rest = build(n - 1)` and then `[n, ...rest]` has no retain and 400 releases in C, from 399 and 799. In
+Wasm it allocated 0.12 MB in all, from 2.68 MB, and grows with the length now, because each step had cloned the rest.
 
 ### Phase 4: hand over parameters that are kept (complex)
 

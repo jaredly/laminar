@@ -36,7 +36,7 @@ function boundPlaces(p: IRPattern, into: Set<string>): boolean {
 }
 
 /** Places that hold a lens or stand for what one is of. Only bindings of a value are borrowed. */
-function lensPlaces(unit: IRUnit): Set<string> {
+export function lensPlaces(unit: IRUnit): Set<string> {
     const found = new Set<string>();
     for (const loan of unit.loans) if (loan.owners) found.add(loan.place);
     for (const f of unit.functions) {

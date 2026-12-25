@@ -60,7 +60,7 @@ const samples: [name: string, source: string, result: unknown, metrics: Resource
         },
     ],
     [
-        // Each half of the pair is one more reference, and `s` gives up its own.
+        // One half of the pair is one more reference, and the other takes the one that `s` had.
         'shares a value',
         `${text}{let s = text(12)\n (s, s)}`,
         ['n=12', 'n=12'],
@@ -71,8 +71,8 @@ const samples: [name: string, source: string, result: unknown, metrics: Resource
             payloadBytes: 12,
             headerBytes: 8,
             peakLiveBytes: 12,
-            retains: 2,
-            releases: 3,
+            retains: 1,
+            releases: 2,
             copiedBytes: 4,
         },
     ],
@@ -113,7 +113,7 @@ pairs(build(4))`,
         },
     ],
     [
-        // The error holds a copy of the string. Its handler's binding is one more reference.
+        // The error holds a copy of the string. Its handler gives it as the result.
         'throws',
         `${text}fn fail(n) {{let s = text(n)\n if n > 1 {throw Bad(s)} else {s}}}
 try {fail(12)} catch {Bad(s) -> s}`,
@@ -125,8 +125,7 @@ try {fail(12)} catch {Bad(s) -> s}`,
             payloadBytes: 24,
             headerBytes: 16,
             peakLiveBytes: 24,
-            retains: 1,
-            releases: 3,
+            releases: 2,
             copiedBytes: 8,
         },
     ],
@@ -165,8 +164,8 @@ try {fail(12)} catch {Bad(s) -> s}`,
         },
     ],
     [
-        // `dup` makes both cells again. The pair adds a reference to each list, which `a` and `b`
-        // give up, and then each of the four cells is released once more.
+        // `dup` makes both cells again. The pair takes `b`, but adds a reference to `a`, which a lens
+        // was of. `a` gives that up, and then each of the four cells is released once more.
         'copies a list',
         `${build}{let a = build(2)\n let b = dup(~a)\n (a, b)}`,
         [
@@ -180,8 +179,8 @@ try {fail(12)} catch {Bad(s) -> s}`,
             payloadBytes: 96,
             headerBytes: 32,
             peakLiveBytes: 96,
-            retains: 2,
-            releases: 6,
+            retains: 1,
+            releases: 5,
             copiedBytes: 48,
         },
     ],

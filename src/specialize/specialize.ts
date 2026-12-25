@@ -1,5 +1,6 @@
 import { verifyIR } from '../verification.ts';
 import { pruneDeadCode } from '../ir-unwind.ts';
+import { moveLastUses } from '../optimized-ir/last-use.ts';
 import { borrowProgramMatches, borrowSharedParameters } from '../optimized-ir/borrow.ts';
 import { canonicalizeCopyReads } from '../optimized-ir/copy-read.ts';
 import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
@@ -445,7 +446,10 @@ export function specializeOptimizedProgram(
     }
     // Not an optimization: this is how functions are called from here on.
     borrowSharedParameters(program);
-    if (optimized.passesEnabled) borrowProgramMatches(program);
+    if (optimized.passesEnabled) {
+        borrowProgramMatches(program);
+        moveLastUses(program);
+    }
     // Self recursion is visible before verification of a unit; dependencies precede consumers.
     if (verifyIR) verifyTypedProgram(program);
     const instances = eraseRecords(
