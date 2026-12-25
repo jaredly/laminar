@@ -83,7 +83,7 @@ describe('deferral keeps import errors before the thrown ones (fact 6)', () => {
             run(source, { '/app/Other.lm': other }, { typeErrors: 'defer' }),
         );
         expect(error.diagnostics.map((d) => d.code)).toEqual(['import-conflict', 'unknown-effect']);
-        expect(error.diagnostics.map((d) => d.primary?.span.start)).toEqual([0, 42]);
+        expect(error.diagnostics.map((d) => d.primary?.span.start)).toEqual([0, 41]);
     });
 
     it('strict: the same unit reports only the import conflict, since its body is never checked', () => {

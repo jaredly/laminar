@@ -545,7 +545,7 @@ it('hashes in proportion to the number of modules', () => {
         const files = Object.fromEntries(
             names.map((name) => [
                 `/app/${name}.lm`,
-                `type ${name} := [Leaf(Int), Node(${name}, ${name})]
+                `type ${name} = [Leaf(Int), Node(${name}, ${name})]
 impl ${name} {
     fn apply(f, x) { f(x) }
     fn sum(t) { match t {

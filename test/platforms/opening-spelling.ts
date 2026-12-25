@@ -4,6 +4,8 @@
  * owned), and reads `~A` as writable and `mut ~A` as owned. This writes a copy of dual-mode
  * sources the way it reads them, so that it still sees the programs these tests mean.
  *
+ * It also reads `type A := …` for a nominal type, `type A = …` for an alias, and `if c then …`.
+ *
  * It also reads version 1 of `platform.json`, which lists the adapters in an array and states the
  * symbol of every hosted operation and entry, so the copy's manifests are written that way. For a
  * later compiler that reads today's `.lm` files, `version1Manifests` writes only the manifests.
@@ -23,6 +25,55 @@ const apply = (text: string, edits: Edit[]): string => {
         out = out.slice(0, e.pos) + e.insert + out.slice(e.pos + e.delete);
     return out;
 };
+
+/** `type A = …` as `type A := …`, `alias A = …` as `type A = …`, and `if c {` as `if c then {`. */
+const openingSyntax = (text: string): string =>
+    text
+        .replace(/^(\s*type\b[^=\n]*?) =(?!=)/gm, '$1 :=')
+        .replace(/^(\s*)alias\b/gm, '$1type')
+        .replace(/\bif ((?:[^{}"\n]|"[^"\n]*")+?) \{/g, 'if $1 then {');
+
+/** The reverse of `openingSyntax`. A branch without braces gets them. */
+const currentSyntax = (text: string): string =>
+    braced(
+        text
+            .replace(/^(\s*)type\b([^=:\n]*) =(?!=)/gm, '$1alias$2 =')
+            .replace(/^(\s*type\b[^=:\n]*) :=/gm, '$1 ='),
+    );
+
+/** The end of the expression at `start`: where its line, or the bracket around it, ends. */
+function expressionEnd(text: string, start: number, stop?: string): number {
+    let depth = 0;
+    for (let i = start; i < text.length; i++) {
+        const char = text[i]!;
+        if (depth === 0 && stop !== undefined && text.startsWith(stop, i)) return i;
+        if ('([{'.includes(char)) depth++;
+        else if (')]}'.includes(char) && depth-- === 0) return i;
+        else if (depth === 0 && (char === '\n' || char === ',')) return i;
+    }
+    return text.length;
+}
+
+function braced(text: string): string {
+    const found = /\bif ([^\n{]*?) then /.exec(text);
+    if (!found) return text;
+    const start = found.index + found[0].length;
+    /** The branch at `at`, in braces, and where it ends. */
+    const branch = (at: number, stop?: string): [string, number] => {
+        const end =
+            text[at] === '{' ? expressionEnd(text, at + 1) + 1 : expressionEnd(text, at, stop);
+        const body = braced(text.slice(at, end));
+        return [text[at] === '{' ? body : `{ ${body} }`, end];
+    };
+    const [yes, yesEnd] = branch(start, ' else ');
+    const head = `${text.slice(0, found.index)}if ${found[1]} ${yes}`;
+    if (!text.startsWith(' else ', yesEnd)) return head + braced(text.slice(yesEnd));
+    const elseStart = yesEnd + ' else '.length;
+    // `else if` runs to the end of its own last branch, which may be lines below.
+    if (text.startsWith('if ', elseStart)) return `${head} else ${braced(text.slice(elseStart))}`;
+    const [no, noEnd] = branch(elseStart);
+    return `${head} else ${no}${braced(text.slice(noEnd))}`;
+}
 
 /** The old spelling of every lens in `text`: `mut ~A` loses its `mut`, and `own ~A` is `mut ~A`. */
 export function inOpeningSpelling(text: string): string {
@@ -50,14 +101,15 @@ export function inOpeningSpelling(text: string): string {
         Object.values(n).forEach(walk);
     };
     for (const item of parseSource(text).items) if (item.kind === 'valid') walk(item.value);
-    return apply(text, edits);
+    return openingSyntax(apply(text, edits));
 }
 
 /**
  * The other way: sources from before the dual-mode spellings, written the way today's compiler
  * reads them. Every `~A` was writable, so it is `mut ~A`, and `mut ~A` was owned, so it is `own ~A`.
  */
-export function fromOpeningSpelling(text: string): string {
+export function fromOpeningSpelling(old: string): string {
+    const text = currentSyntax(old);
     const edits: Edit[] = [];
     const change = (loc: number) => {
         // `A/B` is a lens without a `~`, and has the same spelling in both.
