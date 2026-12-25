@@ -41,6 +41,8 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Borrow shared parameters](plans/borrowed-shared-parameters-plan.md) — Proposed phases 1–5: immutable parameters stop costing a reference count in C and a deep copy in direct Wasm, then values move at their last use and kept parameters are handed over. Covers item 7 of the [performance review](spikes/performance-architecture-review.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its tests. Land its phase 4 before [owned box reuse](plans/owned-box-reuse.md).
 
+- [ ] [Lenses as pointers on TypeScript](plans/ts-pointer-lenses-plan.md) — Phases 1–7: a lens is an object and a slot, and writes go straight to the slot instead of rebuilding values. In-place list updates are about 30 times slower than they need to be. Also fixes `dup` overflowing the stack on long lists.
+
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 
 - [ ] [Compound platforms](spikes/compound-platforms.md) (2/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), and [step 2](done/platform-composition-plan.md), re-exporting modules from other platforms, have landed. [Step 3](plans/platform-parts-plan.md), reusing a dependency's host files on TypeScript, is planned in phases 1–5. Steps 4–5 need plans.
