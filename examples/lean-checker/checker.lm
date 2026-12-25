@@ -1,0 +1,26 @@
+type Expr = [Num, Truth, Add(Expr, Expr)]
+type Ty = [Number, Boolean]
+type Verdict = [Accepted(Ty), Rejected]
+
+fn addTypes(left: Verdict, right: Verdict): Verdict {
+    match (left, right) {
+        (Verdict.Accepted(Ty.Number), Verdict.Accepted(Ty.Number)) -> Verdict.Accepted(Ty.Number)
+        _ -> Verdict.Rejected
+    }
+}
+
+fn infer(expr: Expr): Verdict {
+    match expr {
+        Expr.Num -> Verdict.Accepted(Ty.Number)
+        Expr.Truth -> Verdict.Accepted(Ty.Boolean)
+        Expr.Add(left, right) -> addTypes(infer(left), infer(right))
+    }
+}
+
+test "nested addition is accepted" {
+    assert(infer(Expr.Add(Expr.Add(Expr.Num, Expr.Num), Expr.Num)) == Verdict.Accepted(Ty.Number))
+}
+
+test "ill-typed addition is rejected" {
+    assert(infer(Expr.Add(Expr.Num, Expr.Truth)) == Verdict.Rejected)
+}
