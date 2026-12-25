@@ -1,0 +1,6 @@
+app { pf: platform "../../../examples/platforms/demo-io" }
+import pf.Console
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, [n, ...acc]) } }
+fn sum(xs, a) { match xs { [] -> a
+ [h, ...t] -> sum(t, a + h) } }
+fn main() { Console.print("${sum(build(200000, []), 0)}") }

@@ -16,6 +16,7 @@ import {
     cUnionTypeName,
 } from '@/src/backend/boundary-wire.ts';
 import type { ValidatedBoundary } from '@/src/boundary/types.ts';
+import { poolFunctions, poolGrow, poolTypes } from './pool.ts';
 
 const wireCType = (plan: WireValuePlan): string => {
     switch (plan.kind) {
@@ -386,6 +387,7 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '    LM_STATE_DESTROYED = 4',
         '};',
         '',
+        ...poolTypes,
         'typedef struct lm_runtime_block lm_runtime_block;',
         'struct lm_instance {',
         '    lm_host host;',
@@ -394,14 +396,17 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '    lm_failure pending;',
         '    char *failure_message;',
         '    lm_runtime_block *allocations;',
+        '    lm_pool pool;',
         '};',
         '',
+        'extern _Thread_local lm_instance *lm_current_instance;',
         'lm_instance *lm_current(void);',
         'void lm_set_current(lm_instance *instance);',
         '_Noreturn void lm_boundary_fail(const char *code, const char *message);',
         '_Noreturn void lm_boundary_host_fail(const char *code, const char *message, lm_owner owner);',
         'void *lm_runtime_alloc(size_t size);',
         'void lm_runtime_free(void *pointer);',
+        ...poolFunctions,
         'int lm_enter(lm_instance *instance);',
         'void lm_complete(lm_instance *instance, int failed);',
         '',
@@ -417,7 +422,7 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '#include <string.h>',
         '',
         'struct lm_runtime_block { lm_runtime_block *previous, *next; lm_instance *owner; max_align_t alignment; };',
-        'static _Thread_local lm_instance *lm_current_instance = NULL;',
+        '_Thread_local lm_instance *lm_current_instance = NULL;',
         '',
         'lm_instance *lm_current(void) { return lm_current_instance; }',
         'void lm_set_current(lm_instance *instance) { lm_current_instance = instance; }',
@@ -451,6 +456,7 @@ export function generateC(boundary: ValidatedBoundary, plan: CBoundaryOptions): 
         '    if (block->next) block->next->previous = block->previous;',
         '    free(block);',
         '}',
+        ...poolGrow,
         '',
         'lm_status lm_create(const lm_host *host, lm_instance **out, lm_failure *failure) {',
         '    if (out) *out = NULL;',

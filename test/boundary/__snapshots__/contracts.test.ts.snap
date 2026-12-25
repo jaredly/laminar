@@ -69,13 +69,13 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "6e9aa585234e3145628de57cbe88b5081d9fd95f84c922aed923748c6330d888",
+        "sha256": "c60314bbb498a3f06e0e0e7df8bd74b18b3449d5bfa545b1dffd137e0ef52219",
       },
       {
         "executable": false,
         "path": "generated/bindings.c",
         "role": "binding",
-        "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
+        "sha256": "4f6b39d90535347ff586e9f22d6bc9f63e9bfbe1c2137d599621306d102c2e23",
       },
       {
         "executable": false,
@@ -93,13 +93,13 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/bindings_internal.h",
         "role": "binding",
-        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+        "sha256": "63948d0bdaec5e0ffeb1ff63ed8bedc6a6226fe55863e20a86cd16056103ded4",
       },
       {
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "b2b0d7e6f6cd3ffc074d5fd10af8ead036b16bc9cb6a9586da9167eca82addf9",
+        "sha256": "0d019e4f9731d7686ee053fc4d4f3679f5bb9bfd56b9cfa3571c45d5049ad898",
       },
       {
         "executable": false,
@@ -173,13 +173,13 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "6e9aa585234e3145628de57cbe88b5081d9fd95f84c922aed923748c6330d888",
+        "sha256": "c60314bbb498a3f06e0e0e7df8bd74b18b3449d5bfa545b1dffd137e0ef52219",
       },
       {
         "executable": false,
         "path": "generated/bindings.c",
         "role": "binding",
-        "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
+        "sha256": "4f6b39d90535347ff586e9f22d6bc9f63e9bfbe1c2137d599621306d102c2e23",
       },
       {
         "executable": false,
@@ -197,13 +197,13 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/bindings_internal.h",
         "role": "binding",
-        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+        "sha256": "63948d0bdaec5e0ffeb1ff63ed8bedc6a6226fe55863e20a86cd16056103ded4",
       },
       {
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "b2b0d7e6f6cd3ffc074d5fd10af8ead036b16bc9cb6a9586da9167eca82addf9",
+        "sha256": "0d019e4f9731d7686ee053fc4d4f3679f5bb9bfd56b9cfa3571c45d5049ad898",
       },
       {
         "executable": false,
@@ -447,17 +447,17 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
       {
         "path": "generated/bindings_internal.h",
         "role": "binding",
-        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+        "sha256": "63948d0bdaec5e0ffeb1ff63ed8bedc6a6226fe55863e20a86cd16056103ded4",
       },
       {
         "path": "generated/bindings.c",
         "role": "binding",
-        "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
+        "sha256": "4f6b39d90535347ff586e9f22d6bc9f63e9bfbe1c2137d599621306d102c2e23",
       },
       {
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "b2b0d7e6f6cd3ffc074d5fd10af8ead036b16bc9cb6a9586da9167eca82addf9",
+        "sha256": "0d019e4f9731d7686ee053fc4d4f3679f5bb9bfd56b9cfa3571c45d5049ad898",
       },
       {
         "path": "generated/bindings.json",
@@ -479,7 +479,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
         "host/main.c",
       ],
     },
-    "loweringFingerprint": "sha256:0cf1862d128a20097b750fdcae214be10f22ea84c45ed6135938da0418fcc7b5",
+    "loweringFingerprint": "sha256:aa0c65423c2664dad6b34e3ab94462036a18fb246f4908a210b15761b7426972",
     "output": "executable",
     "profile": "c-native",
     "schemaVersion": 1,

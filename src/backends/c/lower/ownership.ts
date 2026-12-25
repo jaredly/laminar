@@ -1,6 +1,7 @@
 import { boxPart } from '@/src/backend/storage.ts';
 import type { Statement } from '../syntax.ts';
-import type { Expr } from '@/src/backend/imperative/code.ts';
+import { isExpr, type Expr } from '@/src/backend/imperative/code.ts';
+import { callArguments } from '@/src/backend/imperative/tail-calls.ts';
 import type { Data } from '../storage.ts';
 import { cText } from './code.ts';
 import type { Layouts } from './layouts.ts';
@@ -174,6 +175,35 @@ export function shareValue(low: CLowering, expr: Expr, id: string): Expr {
     )}}`;
 }
 
+/**
+ * The statements that empty `box`, which only `value` holds, with the last drop of a value of
+ * the same type left to the next pass of a loop. That is the rest of a list, so a list of any
+ * length is dropped in one frame. The box is released first, since a jump skips what follows.
+ * Any other such value, like the left side of a tree, is still dropped by a call. Undefined if
+ * there is none to leave.
+ */
+function dropLastByLooping(
+    low: CLowering,
+    drops: Statement[],
+    self: string,
+    type: string,
+    box: string,
+): Statement[] | undefined {
+    const { use } = low.names;
+    const { cc } = low.code;
+    const dropped = (s: Statement): string | undefined =>
+        isExpr(s) ? callArguments(String(s).slice(0, -1), self)?.[0] : undefined;
+    const last = drops.findLastIndex((s) => dropped(s) !== undefined);
+    if (last < 0) return undefined;
+    return [
+        ...drops.filter((_, i) => i !== last),
+        cc`${type} rest = ${dropped(drops[last]!)!};`,
+        cc`${use('release_context')}(${box});`,
+        'value = rest;',
+        'continue;',
+    ];
+}
+
 /** Ends one holder of `data`: what it alone holds is released. */
 export function drop(low: CLowering, data: Data, body: Statement[]): void {
     const { element, layout, unit, variant } = low.layouts;
@@ -201,19 +231,28 @@ export function drop(low: CLowering, data: Data, body: Statement[]): void {
             'drop',
             id,
             () => type(unit.id),
-            (body) => {
+            (body, self) => {
+                let loops = false;
                 l.fields.forEach((_, n) => {
                     const v = variant(id, n);
                     const arm: Statement[] = [];
                     const inner: Statement[] = [];
                     drop(low, { expression: payload('value', id, n), layout: v.layout }, inner);
                     // A box that other holders still reference is only released, not emptied.
-                    if (v.boxed && inner.length)
+                    if (v.boxed && inner.length) {
+                        const looping = dropLastByLooping(
+                            low,
+                            inner,
+                            self,
+                            type(id),
+                            `value.as.v${n}`,
+                        );
+                        loops ||= looping !== undefined;
                         arm.push({
                             head: cc`if (${use('unique_context')}(value.as.v${n}))`,
-                            body: inner,
+                            body: looping ?? inner,
                         });
-                    else arm.push(...inner);
+                    } else arm.push(...inner);
                     if (v.boxed) arm.push(cc`${use('release_context')}(value.as.v${n});`);
                     if (arm.length)
                         body.push({
@@ -222,6 +261,7 @@ export function drop(low: CLowering, data: Data, body: Statement[]): void {
                         });
                 });
                 body.push(cc`return ${zero(unit.id)};`);
+                if (loops) body.splice(0, body.length, { head: 'for (;;)', body: [...body] });
             },
         );
         body.push(cc`${name}(${data.expression});`);
