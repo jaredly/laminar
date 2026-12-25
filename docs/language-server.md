@@ -42,7 +42,7 @@ The server has no build, execution, or code-generation side effects on edits.
 Settings are optional. They can be supplied as initialization options or as workspace configuration;
 workspace settings override initialization options. Clients that support `workspace/configuration`
 are queried once after initialization and again when `workspace/didChangeConfiguration` arrives
-with empty settings.
+with null settings.
 
 - `sourceRoot`: directory that slash-path imports resolve against, relative to the workspace root.
 - `application`: explicit application root file path, relative to the workspace root. Overrides
@@ -63,12 +63,9 @@ launches the language server. Its command resolution order is:
 3. `laminar` on `PATH` (launched with `lsp --stdio`).
 
 It does not download an unreleased binary. Without a configured or installed command, Zed reports
-the extension's setup error. To use a development checkout:
-
-```sh
-# Install zed-gleam as a dev extension from Zed's Extensions page.
-# Point lsp.laminar.binary.path at the checkout's launcher:
-```
+the extension's setup error. Install the sibling `zed-gleam` checkout as a dev extension from Zed's
+Extensions page. Reinstall the dev extension if you already have a build from before the language
+server changes. Point `binary.path` at the compiler checkout's launcher.
 
 ```json
 {
@@ -78,14 +75,14 @@ the extension's setup error. To use a development checkout:
       "binary": {
         "path": "/path/to/laminar-ts/cli/laminar",
         "arguments": ["lsp", "--stdio"]
-      },
-      "settings": { "sourceRoot": "a" }
+      }
     }
   }
 }
 ```
 
-Use `initialization_options` as well as or instead of `settings` for initialization-time values.
+Add `settings` under `lsp.laminar` to override workspace defaults. Use `initialization_options` for
+values supplied at startup.
 Restart the language server from Zed's command palette after changing these settings. The
 extension forwards `settings` for `workspace/configuration` and `initialization_options` on
 startup. The grammar and queries are the generated ones from the tree-sitter workflow; see
