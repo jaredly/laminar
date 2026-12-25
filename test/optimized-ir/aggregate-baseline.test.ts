@@ -46,12 +46,13 @@ const canonical = (v: unknown): unknown =>
           : v;
 
 /**
- * The top-level declarations of a C or Go file, sorted. Their order in the file follows ids that are
- * made from absolute paths, so it depends on where the repository is checked out.
+ * The top-level declarations of a C or Go file, sorted, without the hashes that end some names. The
+ * order in the file and the hashes come from ids that hold the version of the target's compiler and
+ * the absolute paths of the sources, so they differ between machines.
  */
 const declarations = (code: string): string[] => {
     const found: string[] = [];
-    for (const line of code.split('\n'))
+    for (const line of code.replace(/_[0-9a-f]{10}\b/g, '_hash').split('\n'))
         if (/^[^\s})]/.test(line) || !found.length) found.push(line);
         else if (line) found[found.length - 1] += `\n${line}`;
     return found.sort();
