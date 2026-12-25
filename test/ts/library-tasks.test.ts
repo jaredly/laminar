@@ -1,13 +1,11 @@
 // Library exports over tasks and channels: the wrapper drives the scheduler to completion,
 // so a host receives an ordinary value while task semantics still apply.
 import { describe, expect, test } from 'bun:test';
-import { checkSource, compileTs } from '../backend/checked-source.ts';
+import { checkSource, compileTs, type TsExport } from '../backend/checked-source.ts';
 import { buildTsPackage } from '@/src/backends/ts/build.ts';
 
-const library = (source: string) =>
-    compileTs(checkSource(source), {
-        exports: [{ name: 'run' }],
-    }).code;
+const library = (source: string, exports: readonly TsExport[] = [{ name: 'run' }]) =>
+    compileTs(checkSource(source), { exports }).code;
 
 function packageRun(source: string, consumer: string) {
     return buildTsPackage({
@@ -93,6 +91,30 @@ console.log(JSON.stringify(output));`,
         try {
             for (const result of build.consumerRuns)
                 expect(JSON.parse(result.stdout)).toBe('from the host\n');
+        } finally {
+            build.cleanup();
+        }
+    }, 120_000);
+
+    test('a returned closure is directly callable and Laminar calls a host function', () => {
+        const build = packageRun(
+            `run :: ((Int) ={![]}> Int) ={![Spawn, Channel]}> (Int) ={![]}> Int
+fn run(f) {
+    let ch = chanNew()
+    spawn(fn () { chanSend(ch, 10) })
+    let base = chanRecv(ch)
+    let doubled = f(base)
+    fn (m) { base + doubled + m }
+}`,
+            `import { run } from 'laminar-async-library';
+const js = ((n: number) => n * 2) as unknown as Parameters<typeof run>[0];
+const add = run(js) as unknown as (m: number) => number;
+const value: unknown = add(5);
+console.log(JSON.stringify({ kind: typeof value, value }));`,
+        );
+        try {
+            for (const result of build.consumerRuns)
+                expect(JSON.parse(result.stdout)).toEqual({ kind: 'number', value: 35 });
         } finally {
             build.cleanup();
         }

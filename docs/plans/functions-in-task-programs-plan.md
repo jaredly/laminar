@@ -117,7 +117,7 @@ to the union with `spec.suspendingEffects`. The updated tests admit empty-effect
 task programs and reject function types carrying `Clock.Pause` / `Task.Fork`, checking the
 readable effect name in diagnostics.
 
-### Phase 2: dual-path closures and directable globals in the TS runtime (complex)
+### Phase 2: dual-path closures and directable globals in the TS runtime (complex) — complete
 
 - In `src/backends/ts/runtime.ts`:
   - add `rawInvokes = new WeakMap<Function, (...args: never[]) => unknown>()` and
@@ -144,12 +144,27 @@ readable effect name in diagnostics.
     a direct closure runs to completion in suspending mode, `rt.call` yields a scheduler request
     from a suspending closure, and a direct host call that yields throws `LaminarTrap` with code
     `unexpected-suspend`;
-  - in `test/ts/retained-values-calls.test.ts`, extend the function fixture with a task-using
-    variant (a platform with a `Task.launch` runtime service and an unused spawn) and run the
-    function scenarios for `ts-node` and `ts-browser`, ordinary and optimized: host-callable
-    handlers, returned closures, host-supplied JS functions, and `once` closures.
+  - in `test/ts/library-tasks.test.ts`, add a case in the library-exports-over-tasks suite whose
+    exported function returns a closure with captures and whose host consumer calls it directly
+    (returns a number, not a generator), and whose exported function calls a JavaScript function
+    the consumer passes in. Before this phase the returned closure would hand back a `Run`
+    object, so the test exercises both dual-path closure entry points. (The production platform
+    conformance across `ts-node`/`ts-browser` and ordinary/optimized builds is phase 3.)
 
 Mark phase complete and add an "As built" note when done.
+
+As built: `settleDirect` advances a `Run` once, returning its value on completion and trapping
+with `unexpected-suspend` otherwise. `rt.closure` now returns the direct wrapper in suspending
+mode (the raw affine-checked invocation otherwise) and registers that raw invocation in
+`rawInvokes`, with `clone` producing the same dual-path closure. `rt.call` invokes
+`rawInvokes.get(fn) ?? fn` and yields a `Run`, leaving `rt.supply` out of `rawInvokes` so its
+context wrapper still runs. `rt.direct(fn)` caches a wrapper keyed by the raw callee, settles
+direct calls, and registers the raw callee in `rawInvokes`; it is exported on the runtime object.
+`lowerGlobal` wraps first-class global references with `rt.direct(...)` only when `m.suspending`,
+so non-task modules emit no `rt.direct`. Runtime tests in `test/ts/phase0.test.ts` cover direct
+settling, `rt.call` delegation, `unexpected-suspend`, copied and supplied closures, and
+`rt.direct`; `test/ts/library-tasks.test.ts` adds an exported task library that calls a
+consumer-supplied JS function and returns a captured closure the consumer calls directly.
 
 ### Phase 3: end-to-end task platform conformance, docs and task closeout (simple)
 
