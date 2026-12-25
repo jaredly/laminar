@@ -150,6 +150,9 @@ jobs:
 
   execution:
     runs-on: ubuntu-24.04
+    # A native run takes about 70 minutes. Twice, `bun test --parallel` never exited after its last
+    # file, and the job sat until GitHub's limit of six hours.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
