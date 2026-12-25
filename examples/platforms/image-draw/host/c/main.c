@@ -193,7 +193,7 @@ int main(int argc, char **argv) {
     };
     lm_instance *instance = NULL;
     lm_failure failure = {0};
-    if (lm_canvas_create(&host, &instance, &failure) != LM_STATUS_OK) {
+    if (lm_create(&host, &instance, &failure) != LM_STATUS_OK) {
         free(joined);
         return 70;
     }
