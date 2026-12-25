@@ -1294,9 +1294,13 @@ describe('adding Db.busyTimeout needs declaration and host edits only', () => {
                         destination: join(w.root, `out-${milliseconds}`),
                         cache: { mode: 'disabled' },
                     });
-                    const started = performance.now();
-                    const run = runBuilt(artifact, [join(dir, `db-${milliseconds}.db`)]);
-                    return { run, elapsed: performance.now() - started };
+                    // The fastest of a few runs, so that one slow start does not hide the wait.
+                    const runs = [1, 2, 3].map((n) => {
+                        const started = performance.now();
+                        const run = runBuilt(artifact, [join(dir, `db-${milliseconds}-${n}.db`)]);
+                        return { run, elapsed: performance.now() - started };
+                    });
+                    return runs.reduce((a, b) => (b.elapsed < a.elapsed ? b : a));
                 };
                 const impatient = timed(0);
                 const patient = timed(400);

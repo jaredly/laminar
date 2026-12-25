@@ -40,6 +40,9 @@ function runProcess(command: string, args: string[], env = process.env, input = 
                 });
             },
         );
+        // A program may exit without reading its input, which breaks the pipe. Its result says how
+        // it ended.
+        child.stdin?.on('error', () => {});
         child.stdin?.end(input);
     });
 }
