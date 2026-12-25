@@ -52,9 +52,11 @@ each value in a platform program: a 32-byte header and a linked list of everythi
 
 - **Allocation was the largest cost.** The C runtime now keeps small blocks in a pool on each instance
   (`src/backends/c/pool.ts`), with an 8-byte header. That took the type inferencer from 27 to 15 ms.
-- **Reference counting is the next one.** Immutable parameters are counted at every call, though the caller
-  keeps them alive anyway. In hand-edited C, borrowing them instead took a prototype with a pool from 14 to 10 ms.
-  See the [plan](../plans/borrowed-shared-parameters-plan.md).
+- **Reference counting was the next one.** Immutable parameters were counted at every call, though the caller
+  kept them alive anyway. The [plan](../done/borrowed-shared-parameters-plan.md) now borrows them, and hands over
+  the ones a function keeps. Measured here (4-core Intel Xeon at 2.30 GHz, Bun 1.4.5, clang 18.1.3, `--optimize`),
+  `hm.lm` for input 45 took 0.559 s of CPU time before the plan and 0.394 s after (medians of 25 alternating runs).
+  In `measure.py`, its native time went from 11.3 to 8.0 ms per iteration. The table above predates this work.
 - **Rewriting the program with `~` parameters does not help.** It was slightly slower.
 
 Two gains do not depend on generated code quality:
@@ -147,9 +149,11 @@ Three things used stack for every step at the usual 8 MB limit:
   itself from inside nested `if` branches. Both C and Go now compile that shape to a loop.
 - **Fixed: freeing a long list.** Each element was freed by a nested call, so a million-element list crashed. The last
   field of the same type is now freed by a loop. Other recursive fields, such as a tree's left side, still nest.
-- **Open: values dropped after the call.** `list.lm` builds a 200,000-element list with a shared accumulator and crashes,
-  because the old value is dropped after each call. Moving values at last use would fix it. Until then, an
-  accumulator declared `mut` is moved rather than shared, and its loop does not grow the stack.
+- **Fixed with `--optimize`: values dropped after the call.** `list.lm` builds a 200,000-element list with a shared
+  accumulator. It crashed, because the old value was dropped after each call. Moving values at their last use, and
+  handing over the parameters that a function keeps ([plan](../done/borrowed-shared-parameters-plan.md)), makes it a
+  loop, and it now runs in the default 8 MB stack. Unoptimized builds still crash, since they hand over nothing.
+  Deep recursion that is not a tail call still uses stack, as before.
 
 Go still uses stack for calls that are not loops, but its limit is 1 GB.
 
@@ -229,7 +233,7 @@ Each step is useful if the work stops there. Only the last one commits to replac
 | Step | Work | Difficulty | Continue when |
 | --- | --- | --- | --- |
 | 1 | **Done.** Fix the `graphKey` hashing and add a test that compile work grows linearly | simple | 1,380 lines emit in about 11 s, and doubling the program doubles the time |
-| 2 | **Partly done.** Finish C loops (done); [borrow shared parameters and move values at last use](../plans/borrowed-shared-parameters-plan.md) | complex | `list.lm` also runs in the default stack |
+| 2 | **Done.** Finish C loops (done), and [borrow shared parameters and move values at last use](../done/borrowed-shared-parameters-plan.md) | complex | `list.lm` also runs in the default stack (met with `--optimize`) |
 | 3 | Reuse lowering and C output for unchanged modules | complex | A one-module edit to 1,380 lines rebuilds in under 5 s |
 | 4 | Add string access and building, then write maps, sets, growable vectors and sort in Laminar | mixed | The probes use the library with no loss of speed |
 | 5 | Break the type-import cycle in the TypeScript | simple, long | `test/import-rules.test.ts` enforces it |

@@ -1,6 +1,6 @@
 # Borrow shared parameters
 
-Status: phases 1–4 are complete (2026-12-25); phase 5 is proposed. It covers item 7, "Move at last use", of the
+Status: complete (2026-12-25); phases 1–5 are done, and the results are in phase 5. It covers item 7, "Move at last use", of the
 [performance review](../spikes/performance-architecture-review.md) and the rest of blocker 3 in the
 [self-hosting research](../spikes/self-hosting.md).
 
@@ -86,7 +86,7 @@ about 12% longer. I did not find out why.
 
 ### Effect on owned box reuse
 
-[Owned box reuse](owned-box-reuse.md) rewrites a box in place when a consuming match holds its only
+[Owned box reuse](../plans/owned-box-reuse.md) rewrites a box in place when a consuming match holds its only
 reference. Its example, `fn incr(xs)`, takes a shared parameter, so phase 2 alone would mean it is never
 unique. Phase 4 therefore hands over parameters that a match takes apart to rebuild, if a call may pass the only
 reference. Its tests have the `incr` example.
@@ -269,7 +269,7 @@ What later phases need to know:
   body must not change it. So a program run with `--hot-reload` keeps the stack use and copies of phase 3.
 - Unoptimized builds hand over nothing either, so `list.lm` still overflows the stack without `--optimize`.
 - A call that is only found to be direct after this pass lends, and its `adapt-borrows` wrapper adds the reference.
-- For [owned box reuse](owned-box-reuse.md): a handed parameter still has mode `shared`, and others may hold the value. C has to
+- For [owned box reuse](../plans/owned-box-reuse.md): a handed parameter still has mode `shared`, and others may hold the value. C has to
   test for the only reference at run time, as `unique_context` does. Go cannot, so handing over does not make reuse
   safe there. A match that takes its value apart is a `case` on a `move`, not on a `borrow-read`.
 - `incr` itself is not a loop, since it builds the cell after its call. Long lists still use stack.
@@ -296,18 +296,66 @@ The C for `hm.lm`, `lex.lm`, `map.lm` and every program in `bench/algorithms` is
 them is handed over. So `hm.lm` still has 0.34 million retains and 0.95 million releases for input 5. The pass took 5 ms
 for `hm.lm`, and about 70 ms for a chain of 1,000 functions.
 
-### Phase 5: measure and document (simple)
+### Phase 5: measure and document (simple) — complete
 
 - Run `docs/spikes/self-hosting/measure.py` and the `avl-tree`, `hash-map` and `mergesort` benchmarks in C before
   and after. Measure peak memory too, because values may live longer.
 - Run the Wasm list-building sizes from the performance review (250 to 2,000 elements).
-- Update the self-tail-call section of [compiler.md](../done/compiler.md), the self-hosting research and the
+- Update the self-tail-call section of [compiler.md](compiler.md), the self-hosting research and the
   performance review.
+
+Measured on a 4-core Intel Xeon at 2.30 GHz with 15 GB of RAM, Linux, Bun 1.4.5, clang 18.1.3 and Go 1.27.5. "Before"
+is `b0785b6`, the commit before phase 1, and "after" is `632d112`. Every C program is built with `--optimize`. CPU
+time is the process's user plus system time. Each comparison alternates the two builds run by run, so host drift
+affects both, and the figures are medians of the runs given. Peak memory is the largest resident set of a run.
+
+| Program and measure | Input | Before | After | After / before |
+| --- | --- | ---: | ---: | ---: |
+| `hm.lm` in C, CPU seconds (25 runs) | 45 | 0.559 | 0.394 | 0.70 |
+| `hm.lm` in C, peak MB | 45 | 335.7 | 335.7 | same |
+| `hm.lm` in C, ms per iteration (`measure.py`) | 5 and 45 | 11.3 | 8.0 | 0.71 |
+| `lex.lm` in C, CPU seconds (25 runs) | 20, one shared file | 0.209 | 0.215 | 1.03 |
+| `lex.lm` in C, peak MB | 20, one shared file | 34.5 | 34.5 | same |
+| `lex.lm` in Go, CPU seconds (15 runs) | 20, one shared file | 3.35 | 3.25 | 0.97 |
+| `list.lm` in C, default 8 MB stack | 1 | segfault (139) | exits 0 | |
+| `list.lm` in C, CPU ms (11 runs) | 1 | not run | 5.4 | |
+| `list.lm` in C, peak MB | 1 | not run | 10.5 | |
+| `avl-tree` in C, CPU seconds (21 runs) | 2,000 ops, 100 batches | 0.0908 | 0.0905 | 1.00 |
+| `hash-map` in C, CPU seconds (21 runs) | 2,000 ops, 1,000 batches | 0.0586 | 0.0602 | 1.03 |
+| `mergesort` in C, CPU seconds (21 runs) | 2,000 values, 500 batches | 0.0777 | 0.0785 | 1.01 |
+| `avl-tree`, `hash-map`, `mergesort` in C, peak MB | as above | 10.4 | 10.4 | same |
+
+Each program prints the same output before and after: the benchmarks by digest, and `hm.lm` and `lex.lm` by the
+digests the timing runs compared.
+
+`measure.py` gives these figures, one run in each tree. Its inputs differ, since the set of `.lm` files differs
+between the trees, so its `lex` figures compare only within a run. Native `lex` went from 9.6 to 10.4 ms per
+iteration, and Go `lex` from 110.5 to 154.8 ms. With one input file, the Go figure did not repeat (the table's
+`lex.lm` Go row), so it is probably noise: `measure.py` takes the median of seven runs per point. Its C emission went from 1.1 to 1.2 s, 2.5 to 2.7 s and
+7.9 to 8.3 s for 90, 348 and 1,380 lines. That is 5 to 9% slower, from one run each, and I did not look into it.
+
+The Wasm list-building figures are the phase 4 table, reused and not measured again. Its "before" column is the
+phase 3 tree, not `b0785b6`.
+
+Against the three goals in "Outcome":
+
+- `hm.lm` takes 0.70 of its time before the plan in C (CPU, 25 runs), and 0.71 in `measure.py`. Met.
+- `list.lm` builds and sums 200,000 elements in an 8 MB stack and prints 20000100000, which is right, and exits 0.
+  Met with `--optimize`.
+- Building a list with an accumulator in direct Wasm uses memory in proportion to its length: 0.05, 0.09, 0.18 and
+  0.37 MiB at 250, 500, 1,000 and 2,000 elements, and 36.6 MiB at 200,000. Met.
+
+Two facts to keep in mind:
+
+- These gains need `--optimize`. Without it, `list.lm` still overflows the 8 MB stack (segfault, measured), because
+  no parameter is handed over.
+- Builds with `--hot-reload` never hand parameters over, so they keep the stack use and copies of phase 3. A
+  `run --hot-reload --target native --optimize` of `list.lm` exits with status 139.
 
 ## Tests
 
 - **Counts, not timings.** Assert retains, releases and live blocks for small programs. The
-  [allocation counters plan](allocation-counters-plan.md), phase 1, provides these and should land first.
+  [allocation counters plan](../plans/allocation-counters-plan.md), phase 1, provides these and should land first.
 - **Under the sanitizers,** in `test/`, for C, with the reference as the expected result:
   - a parameter returned, stored in two values, or captured by a closure that outlives the call;
   - a temporary argument, and an owned one, to a call that returns and to one that throws;

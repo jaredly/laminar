@@ -30,5 +30,6 @@ bun docs/spikes/self-hosting/hm.ts 45
 `measure.py` makes `input.txt` from every tracked `.lm` file, five times over (2.2 MB), so its size and digest
 change with the repository. Compare times within one run, not with the figures in the document.
 
-`lex.lm` and `list.lm` both crashed in C at the default 8 MB stack limit when they were written. `lex.lm` no
-longer does. The script reports whether each runs.
+`lex.lm` and `list.lm` both crashed in C at the default 8 MB stack limit when they were written. Neither does now,
+when built with `--optimize`, as the script builds them: `list.lm` needs the optimizer to hand over the parameters it
+keeps, and without `--optimize` it still crashes. The script reports whether each runs.

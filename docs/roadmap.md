@@ -39,8 +39,6 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) (1/3) — Compiled C can count allocations, copies, retains and releases, and `test/backend/resource-metrics.ts` returns the numbers. Phases 2–3 remain: use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 
-- [ ] [Borrow shared parameters](plans/borrowed-shared-parameters-plan.md) (4/5) — Matching a shared value, passing it on and storing it at its last use cost no reference in C and no copy in direct Wasm. A parameter that a function keeps is handed over by direct calls, so building a list with an accumulator is a loop. Phase 5 remains: the results are measured and documented. Covers item 7 of the [performance review](spikes/performance-architecture-review.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its tests. Its phase 4 was the part that [owned box reuse](plans/owned-box-reuse.md) waited for.
-
 ## Not started
 
 - [ ] [Lenses as pointers on TypeScript](plans/ts-pointer-lenses-plan.md) — Phases 1–7: a lens is an object and a slot, and writes go straight to the slot instead of rebuilding values. In-place list updates are about 30 times slower than they need to be. Also fixes `dup` overflowing the stack on long lists.
@@ -66,6 +64,8 @@ duplicate logs/handoffs are not separate tasks.
 - [ ] [Return borrow annotations](plans/return-borrow-annotations-plan.md) — Draft stages 0–3: syntax and inference for lens returns that state which inputs stay borrowed, checking reduced contracts and enforcing completion, then migrating SQLite. The syntax is not implemented. **Depends on:** read-only lenses for its spellings.
 
 - [x] [Direct Wasm boxing and allocation](done/wasm-boxing-and-allocation-plan.md) — Completed phases 1–7: scalars stay in Wasm locals, short-lived place/lens/tuple allocations are resolved directly, private vector storage is inline (Int pairs 16 B, AVL nodes 32 B), generated code shrank ~15%, and proven discard regions bound arena growth. Public ABI, bridge contract and loader lifecycle are unchanged; final measurements are in the [benchmark spike](spikes/ts-wasm-bench-results.md).
+
+- [x] [Borrow shared parameters](done/borrowed-shared-parameters-plan.md) — Completed phases 1–5: a shared value is borrowed where it is matched, passed on or stored, a parameter that a function keeps is handed over, and a value moves at its last use. Matching, passing and storing a shared value cost no reference in C and no copy in direct Wasm, and building a list with an accumulator is a loop. With `--optimize`, `list.lm` runs in the default stack and `hm.lm` takes 0.70× its earlier C time; the measurements are in the plan's phase 5. Covers item 7 of the [performance review](spikes/performance-architecture-review.md).
 
 ## Deferred
 
