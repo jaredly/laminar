@@ -1,6 +1,7 @@
 import { goBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
 import { handleTable } from './host-natives.ts';
+import { stateValue } from './hot.ts';
 import { checkError, finish, importIo, ioError } from './io-natives.ts';
 import { failure, recordPayload, type NativeFunction } from './native-failures.ts';
 
@@ -52,18 +53,19 @@ export function closeHandle(n: NativeFunction): void {
     const { low, abi, body } = n;
     const { go, returning, zero } = low.code;
     startSocket(n);
+    const objects = stateValue(low, 'hostObjects');
     low.names.use('hostMu');
     low.names.use('hostObjects');
     body.push(
         'hostMu.Lock()',
-        'object := hostObjects[arg0]',
+        `object := ${objects}[arg0]`,
         {
             head: 'if object == nil',
             body: ['hostMu.Unlock()', go`return ${returning(abi, zero(abi.result))}`],
         },
         'closer, valid := object.(interface { Close() error })',
         { head: 'if !valid', body: ['hostMu.Unlock()', ...invalidHandle(n)] },
-        'delete(hostObjects, arg0)',
+        `delete(${objects}, arg0)`,
         'hostMu.Unlock()',
         'err := closer.Close()',
         checkError(n, resource),

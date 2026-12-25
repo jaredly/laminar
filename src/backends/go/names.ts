@@ -91,5 +91,5 @@ export class GoNames extends NameAllocator {
     }
 }
 
-export const functionNames = (program: ConcreteProgram) =>
-    sharedFunctionNames(program, new GoNames());
+export const functionNames = (program: ConcreteProgram, reserved: Iterable<string> = []) =>
+    sharedFunctionNames(program, new GoNames(reserved));

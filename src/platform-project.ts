@@ -8,6 +8,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import type { HotVersion } from './backend/hot.ts';
 import { detectTarget, detectTsBrowserTarget, detectTsTarget } from './backend/host.ts';
 import { wasmTarget, type TargetConfig } from './backend/target.ts';
 import {
@@ -602,7 +603,7 @@ function attachAssembly(
 
 export function emitProject(
     project: PreparedPlatformProject,
-    options: { optimize?: boolean } = {},
+    options: { optimize?: boolean; hot?: HotVersion } = {},
 ): EmittedBoundary {
     const validated = project.validate();
     if (!validated.ok)
@@ -616,6 +617,7 @@ export function emitProject(
         optimizationMemo: project.moduleOptions.optimization,
         additionalFingerprints: project.fingerprints,
         product: project.product,
+        ...(options.hot ? { hot: options.hot } : {}),
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
         hostInterpreterSource,
     });
@@ -658,6 +660,8 @@ const describe = (result: Extract<AssemblyResult, { ok: false }>): string =>
 export type PlatformArtifactOptions = {
     destination: string;
     optimize?: boolean;
+    /** One version of a program whose running host loads new ones. */
+    hot?: HotVersion;
     cache?: CachePolicy;
     resolver?: ToolchainResolver;
 };
@@ -666,6 +670,15 @@ export type PlatformArtifactOptions = {
 export function emitArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
     const emitted = emitProject(project, options);
     writeInPlaceGeneratedSources(project, emitted);
+    return stageEmission(project, emitted, options);
+}
+
+/** Write an emission of the project, and the host files that it needs, to a directory. */
+export function stageEmission(
+    project: PreparedPlatformProject,
+    emitted: EmittedBoundary,
+    options: Pick<PlatformArtifactOptions, 'destination' | 'cache'>,
+) {
     const target = project.spec.target;
     const result = writeEmittedArtifact(
         emitted,
@@ -716,6 +729,15 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
     return result.value;
 }
 
+/** Refuse a product that needs an embedding host, which nothing here can run. */
+export function requireExecutable(project: PreparedPlatformProject): void {
+    if (project.product === 'embedded')
+        throw failure(
+            'embedding-host',
+            `Platform ${project.platform.id} produces a library for an external embedding host; use build or emit`,
+        );
+}
+
 /**
  * `run`: products needing an embedding host are refused before anything is built. Builds into
  * `options.destination` when given, otherwise into a temporary directory removed on return.
@@ -739,11 +761,7 @@ export function runProject(
         timeout?: number;
     } = {},
 ): { status: number; stdout: string; stderr: string } {
-    if (project.product === 'embedded')
-        throw failure(
-            'embedding-host',
-            `Platform ${project.platform.id} produces a library for an external embedding host; use build or emit`,
-        );
+    requireExecutable(project);
     const { args, inheritStdio, stdin, environment, timeout, ...artifactOptions } = options;
     const temporary = options.destination ? undefined : mkdtempSync(join(tmpdir(), 'laminar-run-'));
     try {

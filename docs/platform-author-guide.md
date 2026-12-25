@@ -1564,6 +1564,14 @@ runnable image-draw application is `examples/platforms/image-draw-panel/`, not
 support list (design decision 11 of
 [`docs/done/browser-platform-general.md`](done/browser-platform-general.md)).
 
+## Hot reload of compiled programs
+
+`run --hot-reload --target native` and `--target go` reload an edited program in the running
+process (see [hot reload](hot-reload.md#compiled-programs)). A host needs no change for this: the
+binary's control thread or goroutine publishes the new code, so a blocking host call keeps working.
+Changing the host's own files, or a hosted operation's scheme, is not a swap. The CLI asks for a
+restart, and without a terminal it keeps the running program.
+
 ## Adding the next operation (checklist)
 
 1. Declare the operation and, if it touches the outside, an effect.

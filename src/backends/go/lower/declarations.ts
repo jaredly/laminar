@@ -1,6 +1,7 @@
 import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
 import { importNode } from '../reachable.ts';
 import { goText } from './code.ts';
+import { failureType } from './hot.ts';
 import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 
@@ -70,7 +71,12 @@ export function declareDiagnostics(low: GoLowering): void {
     const { declare, helpers, hostImports } = low.registry;
     declare(
         'laminarDiagnostic',
-        'type laminarDiagnostic struct { code string; message string; file string; start int; end int }',
+        failureType(
+            low,
+            'type laminarDiagnostic struct { code string; message string; file string; start int; end int }',
+            'laminarDiagnostic',
+            ['"deferred-type-error"', 'f.message'],
+        ),
         [],
     );
     helpers.push({
