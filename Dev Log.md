@@ -1,4 +1,8 @@
 
+- TODO: the textmate grammar, so we can ... have it in vscode?
+
+
+---
 
 Please address docs/tasks/wasm-stale-error-in-handlers.md and docs/tasks/wasm-ts-random-differential-tests.md in a new worktree off main.
 

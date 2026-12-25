@@ -9,7 +9,7 @@ a `Vector(Row)`.
 
 | Directory | Contents |
 | --- | --- |
-| `platform/` | The package: `Sql`, `Db`, `Stmt`, `Value`, `Query`, `Console` (public), `Diag` (bound, not exposed), `Driver`, the C adapter with the vendored SQLite amalgamation, the ts-node adapter |
+| `platform/` | The package: `Sql`, `Db`, `Stmt`, `Value`, `Query`, `Console` (public), `Diag` (bound, not exposed), `Driver`, and both adapters, each split into a part and a shell (below) |
 | `apps/` | The proof applications and conformance corpus programs (`notes`, `bank`, ...) |
 | `leaky/` | Malformed programs the checker must reject, and two accepted controls |
 | `tools/` | `vendor-sqlite.ts`, which derives the vendored SQLite sources from the pinned original |
@@ -30,6 +30,21 @@ vendored, built or tested in the environment this stage ran in, so it is not adv
 `--target go` fails with `platform/unsupported-adapter` listing the two adapters above. Nothing
 else is advertised that CI does not run: no Windows, no browser, no URI database names
 (`file:...`), no loadable extensions, no read-only open mode.
+
+## Host layout: part and shell
+
+Each adapter is split in two. The part holds the SQLite operations and the lifecycle; the shell holds
+startup, the console, the leak report and the exit status.
+
+| Files | Role |
+| --- | --- |
+| `host/c/sqlite_part.c`, `sqlite_part.h`, `sqlite_part_internal.h`; `host/ts/sqlite_part.ts` | The part: the operations of `Db` and `Stmt` except `open` and `close`, lending, and the lifecycle (`entry_end`, `destroy`). Byte-identical with `sqlite-repl`. |
+| `host/c/sqlite_open.c`, `sqlite_open.h`; `host/ts/sqlite_open.ts` | `Db.open` and `Db.close`. Only this platform includes them. |
+| `host/c/main.c`; `host/ts/host.ts`, `driver.ts` | The shell: `Console`, `Diag`, the run, the `leaks:` line and the exit status. |
+
+The shell creates the part, binds it, runs the program once, calls `entry_end` (which reclaims what
+the run left open and returns the counts), prints `fatal:` and then `leaks:` on stderr, and destroys the
+part. The part is shared with `sqlite-repl` as a copy, and a test keeps the two byte-identical.
 
 ## Contract
 
@@ -64,7 +79,7 @@ fn main(mut ~db) {
 }
 ```
 
-Modules: `Db` declares the resource, `Db.Error`, `exec`, `changes`, `lastInsertId`, `inTransaction`,
+Modules: `Db` declares the resource, `Db.Error`, `Db.Failure`, `exec`, `changes`, `lastInsertId`, `inTransaction`,
 `liveStatements`, `withSecond` and `transaction`; `Stmt` declares the resource, the typed `bind*` and
 `column*` calls, `step`, `reset`, `finalize` and the ownership-taking lens producer `scoped`; `Query`
 (`query`, `execute`, `row`, `bindAll`) and `Value` (`Null`, `Integer`, `Real`, `Text`, `Blob`) are
@@ -95,17 +110,19 @@ anything that mentions both resources lives in `Stmt` or `Query`.
   finalized first and then reported as `Misuse("statements outstanding: n")`.
 - A handle used after release or after its owner closed is a host-detected misuse: a checked
   `Misuse("stale ... handle")` where the operation has an error channel, otherwise an unexpected
-  failure (70). Handles are `uint64`: a tag bit, a generation and a table index, so a reused slot
-  never answers to an old handle.
+  failure (70). Handles are `uint64`: a tag bit, a resource-kind bit, a 30-bit generation and a table
+  index, so a reused slot never answers to an old handle.
 - A deferred type error, a host failure and a host exception are not checked errors. They run no
-  Laminar cleanup; the host reports what it found open (`leaks: ...`), rolls an open transaction
-  back by closing the connection, and the run ends with 70.
-- Checked errors: `Syntax` (anything the engine rejects while preparing, including missing tables
-  and columns), `Constraint` (the engine's message), `Busy`, `Misuse`, `Io`, and `Range`
+  Laminar cleanup; the host reclaims what it found open (closing the program's connection rolls back
+  its open transaction), reports it (`leaks: ...`), and the run ends with 70.
+- Checked errors: `Db.Error` has one case, `Db(Failure)`, so an application catches
+  `Db(Busy)` or `Db(Constraint(m))` and the names cannot clash with another library's errors.
+  `Db.Failure` is `Syntax` (anything the engine rejects while preparing, including missing tables
+  and columns), `Constraint` (the engine's message), `Busy`, `Misuse`, `Io`, or `Range`
   (below). Tests compare the case and the stable start of the message.
 
 The statement state machine and the strict column reads are the same on both adapters (see
-`Stmt.lm` and the head of `host/c/main.c`).
+`Stmt.lm` and the head of `host/c/sqlite_part.c`).
 
 ## Transactions
 
@@ -152,14 +169,19 @@ differs by adapter, by design.
 ## A product with a host-owned database
 
 [`../sqlite-repl`](../sqlite-repl/Readme.md) (stage 4) is the same SQL layer with the database owned by
-the embedding host, lent to a repeatedly entered `handle` as a borrowed handle. It shares the SQL modules
-and the vendored sources with this platform byte for byte.
+the embedding host, lent to a repeatedly entered `handle` as a borrowed handle. It shares the SQL modules,
+the SQLite part (`host/c/sqlite_part.*`, `host/ts/sqlite_part.ts`) and the vendored sources with this
+platform byte for byte. Its shells differ: it has no `sqlite_open` files and its own `main.c` and driver.
 
 ## Extending it
 
 `Db.busyTimeout` is the proof that an operation can be added to this platform by declarations and
-adapter edits alone: one `hosted` line in `Db.lm`, a function in each adapter, and no change to the
-manifest, the contract, the driver, the entry wrapper or the compiler. The test
-applies exactly those edits to a copy of the platform, checks the diff shape, and builds and runs the
-result with the compiler from the commit that opened phase 6. See
+adapter edits alone: one `hosted` line in `Db.lm`, a function in each adapter's part
+(`host/c/sqlite_part.c`, `host/ts/sqlite_part.ts`), and no change to the manifest, the contract, the
+driver, the shell, the entry wrapper or the compiler. The test applies exactly those edits to a copy of
+the platform, checks the diff shape, and builds and runs the result with a compiler from a commit that
+predates the change (`934695bd`). Until `Db.Error` became `[Db(Failure)]`, that was the compiler of the
+commit that opened phase 6, which cannot carry a union in an error. See
 [Stage 3 findings](../../../docs/done/platforms-plan-phase6.md#stage-3-findings).
+Because the part is shared, `sqlite-repl` needs the same edited copy to stay byte-identical; it does not
+bind the new operation.

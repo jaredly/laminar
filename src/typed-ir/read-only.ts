@@ -7,6 +7,7 @@ import {
     type ValueId,
 } from './typed-ir.ts';
 import { vectorImports } from '../frontend/normalize-vectors.ts';
+import { nativeDefinition } from '../definition-names.ts';
 
 /**
  * What of a function's storage is only read: the places a read-only lens focuses, and the lens
@@ -26,7 +27,7 @@ export type ReadOnlyLenses = {
  * `v[i]`, whose signature takes a writable lens but whose result is as read-only as what it
  * indexes. It is the one callee a read-only lens may be passed to in writable position.
  */
-export const INDEX_DEFINITION = `native/${vectorImports.index}`;
+export const INDEX_DEFINITION = nativeDefinition(vectorImports.index);
 
 /** `body` is the body of `fn`, or the entry of `unit` where there is no function. */
 export function readOnlyLenses(

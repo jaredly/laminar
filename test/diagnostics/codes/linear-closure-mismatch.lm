@@ -1,4 +1,4 @@
-type linear Ticket := Int
+type linear Ticket = Int
 fn spend(mut t) { match t { mut Ticket.(n) -> n } }
 fn two() { 2 }
 fn w(c) { let mut f = chanRecv(c)

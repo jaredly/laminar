@@ -67,6 +67,16 @@ export const wireFingerprint = (shape: WireShape): string => {
         return stableHash(canonicalJson({ kind: 'tuple', items: shape.items }));
     if (shape.tag === 'opaque')
         return stableHash(canonicalJson({ kind: 'opaque', nominalId: shape.nominalId }));
+    if (shape.tag === 'fn')
+        return stableHash(
+            canonicalJson({
+                kind: 'fn',
+                call: shape.kind,
+                effects: shape.effects,
+                parameters: shape.parameters.map((entry) => [entry.ownership, entry.type]),
+                result: [shape.result.ownership, shape.result.type],
+            }),
+        );
     if (shape.tag !== 'record') return stableHash(canonicalJson({ kind: shape.tag }));
     return stableHash(
         canonicalJson({
@@ -130,12 +140,13 @@ export class WirePlans {
     private readonly pending: PendingDefinition[] = [];
     constructor(private readonly graph: ValidatedBoundary['wireTypes']) {
         // A copy plan cannot describe the reference interface's shapes (tuples, vectors, opaque
-        // nominals); `planReferenceBoundary` is the plan for an ABI 3 boundary.
+        // nominals, functions); `planReferenceBoundary` is the plan for an ABI 3 boundary.
         for (const node of graph.nodes.values())
             if (
                 node.shape.tag === 'tuple' ||
                 node.shape.tag === 'vector' ||
-                node.shape.tag === 'opaque'
+                node.shape.tag === 'opaque' ||
+                node.shape.tag === 'fn'
             )
                 throw Error(
                     `A ${node.shape.tag} has no wire plan; plan a reference-interface boundary with planReferenceBoundary`,
@@ -222,7 +233,8 @@ export class WirePlans {
         } else if (
             node.shape.tag === 'tuple' ||
             node.shape.tag === 'vector' ||
-            node.shape.tag === 'opaque'
+            node.shape.tag === 'opaque' ||
+            node.shape.tag === 'fn'
         ) {
             throw Error(`A ${node.shape.tag} has no wire plan`);
         } else if (node.shape.tag !== 'record') {

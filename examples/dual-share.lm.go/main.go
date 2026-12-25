@@ -37,6 +37,21 @@ type Backing_List_Int_d98167e7da struct {
 	read0 List_Int
 }
 
+func sum(xs List_Int) int64 {
+	var v1 int64
+	switch xs.tag {
+	case List_Int_nil:
+		v1 = int64(0)
+	case List_Int_cons:
+		v5 := *xs.v1
+		head := v5.item0
+		tail := v5.item1
+		v8 := sum(tail)
+		v1 = head + v8
+	}
+	return v1
+}
+
 func bump(xs Lens_List_Int) Unit {
 	for {
 		v4 := *xs.read
@@ -51,21 +66,6 @@ func bump(xs Lens_List_Int) Unit {
 		}
 		return Unit{}
 	}
-}
-
-func sum(xs List_Int) int64 {
-	var v1 int64
-	switch xs.tag {
-	case List_Int_nil:
-		v1 = int64(0)
-	case List_Int_cons:
-		v5 := *xs.v1
-		head := v5.item0
-		tail := v5.item1
-		v8 := sum(tail)
-		v1 = head + v8
-	}
-	return v1
 }
 
 func entry() Tuple_Int_Int_Int {

@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { testPlatformDirectory } from '../platforms/test-platform.ts';
 import { spawnSync } from 'node:child_process';
@@ -48,7 +49,7 @@ for (const witness of witnesses) {
         expect(graphNodes(output.body).every((node) => !originals.has(node))).toBe(true);
         expect(graphNodes(output).every(Object.isFrozen)).toBe(true);
         expect(() => output.body.units.pop()).toThrow();
-        expect(() => Array.prototype.pop.call(output.facts.instructions)).toThrow();
+        expect(() => Array.prototype.pop.call(factsOf(output).instructions)).toThrow();
         expect(() => {
             output.body.units[0]!.id = 'changed';
         }).toThrow();
@@ -64,43 +65,12 @@ for (const witness of witnesses) {
     });
 }
 
-test('reject foreign/stale facts, invalid versions, mutable envelopes and fabricated permissions', () => {
+test('reject invalid versions, mutable envelopes and malformed bodies', () => {
     const a = prepareProgram(checkSource('42'));
-    const b = prepareProgram(checkSource('42'));
-    expect(() => verifyOptimizedProgram(freeze({ ...a, facts: b.facts }))).toThrow(
-        'Foreign or stale',
-    );
-    expect(() => verifyOptimizedProgram(freeze({ ...a, body: structuredClone(a.body) }))).toThrow(
-        'Foreign or stale',
-    );
     expect(() => verifyOptimizedProgram({ ...a })).toThrow('immutable');
     expect(() =>
         verifyOptimizedProgram({ ...a, version: 2 } as unknown as OptimizedProgram),
     ).toThrow('format/version');
-    const wrongNode = freeze({ ...a, facts: { ...a.facts, nodes: b.facts.nodes } });
-    expect(() => verifyOptimizedProgram(wrongNode)).toThrow('Foreign or stale');
-    const sparseNodes = freeze({
-        ...a,
-        facts: { ...a.facts, nodes: new Array(a.facts.nodes.length) },
-    });
-    expect(() => verifyOptimizedProgram(sparseNodes)).toThrow('Foreign or stale');
-    const sparseInstructions = freeze({
-        ...a,
-        facts: { ...a.facts, instructions: new Array(a.facts.instructions.length) },
-    });
-    expect(() => verifyOptimizedProgram(sparseInstructions)).toThrow('instruction facts');
-    const missingInstruction = freeze({ ...a, facts: { ...a.facts, instructions: [] } });
-    expect(() => verifyOptimizedProgram(missingInstruction)).toThrow('instruction facts');
-    const invented = freeze({
-        ...a,
-        facts: {
-            ...a.facts,
-            instructions: a.facts.instructions.map((f) => ({ ...f, effects: 'pure' })),
-        },
-    });
-    expect(() => verifyOptimizedProgram(invented as unknown as OptimizedProgram)).toThrow(
-        'instruction facts',
-    );
     const malformed = structuredClone(a.body);
     const first = malformed.units[0]!.entry.instructions[0]!;
     if (first.op !== 'constant') throw new Error('Expected constant witness');
@@ -113,6 +83,26 @@ test('reject foreign/stale facts, invalid versions, mutable envelopes and fabric
     ).toThrow('plain DTO');
 });
 
+test('facts are computed once for a frozen body, and only ever from that body', () => {
+    const source = 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 2\ninc(~x)\nx}';
+    const a = prepareProgram(checkSource(source));
+    const b = prepareProgram(checkSource(source));
+    const names = ['instructions', 'checked', 'storage', 'completions', 'blocks', 'uses'] as const;
+    for (const name of names) {
+        const fact = factsOf(a)[name];
+        expect(factsOf({ ...a })[name]).toBe(fact as never);
+        expect(factsOf(b)[name]).not.toBe(fact as never);
+        expect(graphNodes(fact).every(Object.isFrozen)).toBe(true);
+        expect(() => Object.assign(factsOf(a), { [name]: [] })).toThrow();
+    }
+    // A body that can still change is read again each time, and is left mutable.
+    const mutable = structuredClone(a.body);
+    const before = factsOf({ body: mutable }).instructions.length;
+    expect(graphNodes(mutable).some(Object.isFrozen)).toBe(false);
+    mutable.units.pop();
+    expect(factsOf({ body: mutable }).instructions.length).toBeLessThan(before);
+});
+
 test('full index retains cleanup, captures, arm metadata and exceptional edges', () => {
     const body = checkSource(
         'fn first(mut ~x) ~{let (a,b) = ~x\na}\n{let mut x = (1,2)\ntry {first(~x) := 9\nthrow Boom(1)} catch {Boom(_) -> ()}\nx}',
@@ -120,11 +110,9 @@ test('full index retains cleanup, captures, arm metadata and exceptional edges',
     const optimized = prepareProgram(body);
     const walked: unknown[] = [];
     walkProgram(optimized.body, (instruction) => walked.push(instruction));
-    expect(walked).toEqual(optimized.facts.instructions.map((fact) => fact.instruction));
+    expect(walked).toEqual(factsOf(optimized).instructions.map((fact) => fact.instruction));
     expect(walked).toContainEqual(expect.objectContaining({ op: 'scope' }));
     expect(walked).toContainEqual(expect.objectContaining({ op: 'try' }));
-    const nodes = new Set(optimized.facts.nodes);
-    expect(graphNodes(optimized.body).every((node) => nodes.has(node))).toBe(true);
     const comparison = differential(body, (input) => prepareProgram(input).body);
     expect(comparison.after).toEqual(comparison.before);
 });
@@ -245,7 +233,7 @@ test('module identities, nominal registries, quantifiers, bindings and origins a
         {
             host: new MemoryModuleHost({
                 '/app/Api.lm':
-                    'type Api := Int\ntype Hidden := Int\nfn helper(mut x) { x + 1 }\nimpl Api { type Count = Int\n fn make(mut x: Count) { helper(x) } }',
+                    'type Api = Int\ntype Hidden = Int\nfn helper(mut x) { x + 1 }\nimpl Api { alias Count = Int\n fn make(mut x: Count) { helper(x) } }',
             }),
         },
     );
@@ -274,18 +262,11 @@ test('cleanup bodies, captures, arm setup/restoration and unwind references are 
     ]) {
         const original = checkSource(source);
         const output = prepareProgram(original);
-        const indexed = new Set(output.facts.nodes);
-        expect(graphNodes(output.body).every((node) => indexed.has(node))).toBe(true);
+        const walked: unknown[] = [];
+        walkProgram(output.body, (instruction) => walked.push(instruction));
+        expect(walked).toEqual(factsOf(output).instructions.map((fact) => fact.instruction));
         const comparison = differential(original, (input) => prepareProgram(input).body);
         expect(comparison.after).toEqual(comparison.before);
-        // Replacing only a deeply nested identity invalidates the entire graph-bound table.
-        const oldNodes = [...output.facts.nodes];
-        oldNodes[oldNodes.length - 1] = {};
-        expect(() =>
-            verifyOptimizedProgram(
-                freeze({ ...output, facts: { ...output.facts, nodes: oldNodes } }),
-            ),
-        ).toThrow('stale optimized nodes');
     }
 });
 

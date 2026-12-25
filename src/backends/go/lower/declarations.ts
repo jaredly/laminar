@@ -1,0 +1,97 @@
+import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
+import { importNode } from '../reachable.ts';
+import { goText } from './code.ts';
+import { failureType } from './hot.ts';
+import { unsupported } from './layouts.ts';
+import type { GoLowering } from './module.ts';
+
+/**
+ * Every type, then the type of each ABI. What they mention is their declarations' dependencies
+ * already.
+ */
+export function declareTypes(low: GoLowering): void {
+    const { program } = low.layouts;
+    low.names.refs.ignoring(() => {
+        for (const l of program.layouts) declareLayout(low, l);
+        declareFunctionTypes(low);
+    });
+}
+
+function declareLayout(low: GoLowering, l: ConcreteLayout): void {
+    const { element } = low.layouts;
+    const { abis, tagValue, type } = low.names;
+    const { go, joinCode, member } = low.code;
+    const { declare } = low.registry;
+    if (l.kind === 'unit') declare(type(l.id), goText`type ${type(l.id)} struct{}`);
+    else if (l.kind === 'record') {
+        const fields = l.fields.map((f) =>
+            f.kind === 'value'
+                ? go`\t${member(f.name)} ${type(f.layout)}`
+                : f.kind === 'pointer'
+                  ? go`\t${member(f.name)} ${f.layout ? '*' + type(f.layout) : 'any'}`
+                  : f.kind === 'tag'
+                    ? go`\t${member(f.name)} uint32`
+                    : go`\t${member(f.name)} ${abis.get(f.abi)}`,
+        );
+        declare(type(l.id), goText`type ${type(l.id)} struct {\n${joinCode(fields, '\n')}\n}`);
+    } else if (l.kind === 'vector')
+        declare(type(l.id), goText`type ${type(l.id)} []${type(element(l.id))}`);
+    else if (l.kind === 'union') {
+        l.fields.forEach((_, n) =>
+            declare(tagValue(l.id, n), goText`const ${tagValue(l.id, n)} uint32 = ${n}`, []),
+        );
+        // Tagged union; boxed variants share immutable payloads under Go's GC.
+        const variants = l.fields.map((f, n) =>
+            f.kind === 'value'
+                ? go`\tv${n} ${type(f.layout)}`
+                : f.kind === 'pointer' && f.layout
+                  ? go`\tv${n} *${type(f.layout)}`
+                  : unsupported('Union variant requires data storage'),
+        );
+        declare(
+            type(l.id),
+            goText`type ${type(l.id)} struct {\n\ttag uint32\n${joinCode(variants, '\n')}\n}`,
+        );
+    }
+}
+
+function declareFunctionTypes(low: GoLowering): void {
+    const { abis, returns, type } = low.names;
+    for (const a of low.layouts.program.abis) {
+        const args = a.arguments.map((id, i) => `, arg${i} ${type(id)}`).join('');
+        low.registry.declare(
+            abis.get(a.id)!,
+            goText`type ${abis.get(a.id)} func(environment any${args}) ${returns(a)}`,
+        );
+    }
+}
+
+/** What a deferred type error reports when the program reaches it, and the function that does. */
+export function declareDiagnostics(low: GoLowering): void {
+    const { declare, helpers, hostImports } = low.registry;
+    declare(
+        'laminarDiagnostic',
+        failureType(
+            low,
+            'type laminarDiagnostic struct { code string; message string; file string; start int; end int }',
+            'laminarDiagnostic',
+            ['"deferred-type-error"', 'f.message'],
+        ),
+        [],
+    );
+    helpers.push({
+        signature: 'func laminarFatal(diagnostic laminarDiagnostic)',
+        uses: ['laminarDiagnostic', importNode('fmt'), importNode('os')],
+        body: [
+            'fmt.Fprintf(os.Stderr, "laminar trap [%s]: %s\\n", diagnostic.code, diagnostic.message)',
+            {
+                head: 'if diagnostic.file != ""',
+                body: [
+                    'fmt.Fprintf(os.Stderr, "%s:%d-%d\\n", diagnostic.file, diagnostic.start, diagnostic.end)',
+                ],
+            },
+            'panic(diagnostic)',
+        ],
+    });
+    hostImports.add('os');
+}

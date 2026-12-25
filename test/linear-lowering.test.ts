@@ -23,8 +23,8 @@ import { checkedEntry } from './backend/checked-entry.ts';
 const inc = 'fn inc(~x) {x := x + 1}\n';
 const first = 'fn first(~(x, y)) ~x\n';
 
-const point = 'type Point := {x: Int, y: Int}\n';
-const line = `${point}type Line := {from: Point, to: Point}\n`;
+const point = 'type Point = {x: Int, y: Int}\n';
+const line = `${point}type Line = {from: Point, to: Point}\n`;
 
 const programs: Record<string, string> = {
     number: '1',
@@ -397,7 +397,7 @@ fn sum(p) {
 sum(Point.{x: 1, y: 2})`,
     'updating what a wrapper holds, and wrapping it again': `${point}fn make() { Point.{x: 1, y: 2} }
 Point.{...make(), y = 7}`,
-    'assigning over a wrapper that is partly moved out': `type Pair := {a: String, b: String}
+    'assigning over a wrapper that is partly moved out': `type Pair = {a: String, b: String}
 {
     let p = Pair.{a: "a", b: "b"}
     let a = p.a
@@ -474,7 +474,7 @@ const lensPrograms: Record<string, string> = {
     pick(false, ~m) := 30
     m
 }`,
-    'choosing by a constructor': `type Side := [Left, Right]
+    'choosing by a constructor': `type Side = [Left, Right]
 fn f(side, ~(a, b)) ~(match side {
     Left -> a
     Right -> b
@@ -664,7 +664,7 @@ fn f(side, ~(a, b)) ~(match side {
     get_x(~r) := 10
     r
 }`,
-    'a constructor lens': `type Count := Int
+    'a constructor lens': `type Count = Int
 fn reset(~c) {
     c := Count.(0)
 }
@@ -673,7 +673,7 @@ fn reset(~c) {
     reset(~Count.(a))
     a
 }`,
-    'a constructor pattern on a lens parameter': `type Count := Int
+    'a constructor pattern on a lens parameter': `type Count = Int
 bump :: (~Count) => ()
 fn bump(~Count.(n)) {
     n := n + 1
@@ -1141,8 +1141,8 @@ it('lowers owned reads the same way in dual and pure source', () => {
 // throw beyond the entry's empty row. The linear/JS backend does not report an uncaught error
 // yet, so it says so rather than failing as an internal lowering fault.
 describe('a top-level expression that throws', () => {
-    const callThrows = 'type E := [Gone]\nfn f() { throw Gone }\nf()';
-    const alwaysThrows = 'type E := [Gone]\nthrow Gone';
+    const callThrows = 'type E = [Gone]\nfn f() { throw Gone }\nf()';
+    const alwaysThrows = 'type E = [Gone]\nthrow Gone';
     const unsupported = (source: string, construct: string) => {
         let thrown: unknown;
         try {

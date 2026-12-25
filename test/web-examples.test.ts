@@ -79,13 +79,13 @@ it('classifies picker sources by parsed headers and entries, imports, and manife
             '../examples/sample/app.lm': 'app { pf: platform "./package" }\nimport ./lib/Wrapper',
             '../examples/sample/main.lm': 'import ./lib/Wrapper\nfn main() { () }',
             '../examples/sample/script.lm': 'import ./lib/Wrapper\n42',
-            '../examples/sample/lib/Wrapper.lm': 'import Data\ntype Wrapper := Data',
-            '../examples/sample/Data.lm': 'type Data := Int',
+            '../examples/sample/lib/Wrapper.lm': 'import Data\ntype Wrapper = Data',
+            '../examples/sample/Data.lm': 'type Data = Int',
             '../examples/sample/lib/Unused.lm': 'import Missing\nfn helper() { () }',
             '../examples/sample/package/platform.lm': 'platform "local:sample"',
             '../examples/sample/package/requires.lm': 'requires {}',
             '../examples/sample/package/exposes.lm': 'exposes [Inventory]',
-            '../examples/sample/package/Inventory.lm': 'type Inventory := Int',
+            '../examples/sample/package/Inventory.lm': 'type Inventory = Int',
             '../examples/sample/package/entry.lm': '()',
             '../examples/sample/package/demo/entry.lm': '42',
         },
@@ -179,3 +179,51 @@ it('runs the mergesort benchmark with line-based console input', () => {
     ]);
     expect(lines).toHaveLength(0);
 });
+
+/** The playground's error for `source` at `path`, or '' when it loads without module errors. */
+const loadError = (source: string, path: string) => {
+    let message = '';
+    try {
+        checkPlaygroundSource(source, {
+            path,
+            typeErrors: 'defer',
+            onTypeErrors: (errors) => {
+                message += errors.render();
+            },
+        });
+    } catch (error) {
+        message += String(error);
+    }
+    return message;
+};
+
+it('hides an example that reaches a local module outside the examples, directly or through another example', () => {
+    const result = createExampleCatalog(
+        {
+            '../examples/app/direct.lm': 'import ../../lib/Seq\nfn main() { () }',
+            '../examples/app/Wrapped.lm': 'import ../../lib/Seq\ntype Wrapped := Int',
+            '../examples/app/through.lm': 'import ./Wrapped\nfn main() { () }',
+            '../examples/app/Item.lm': 'type Item := Int',
+            '../examples/app/ok.lm': 'import ./Item\nfn main() { () }',
+        },
+        {},
+    );
+    expect(Object.keys(result).slice(Object.keys(starterExamples).length)).toEqual([
+        'examples/app/ok.lm',
+    ]);
+});
+
+it('does not offer the state example, whose library import the playground cannot load', () => {
+    expect(catalog['examples/state/main.lm']).toBeUndefined();
+    expect(loadError(examples['../examples/state/main.lm'], '/playground/state/main.lm')).toMatch(
+        /Cannot find module \/lib\/state\/Seq\.lm/,
+    );
+});
+
+it('every picker example loads in the playground without a missing module', () => {
+    const failures = Object.values(catalog)
+        .filter((sample) => sample.group === 'Examples')
+        .map((sample) => [sample.path, loadError(sample.source, sample.path)])
+        .filter(([, message]) => /Cannot find module/.test(message));
+    expect(failures).toEqual([]);
+}, 300_000);

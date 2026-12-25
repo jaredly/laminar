@@ -300,6 +300,23 @@ As built:
 - `docs/host-bindings-assembly.md`, `docs/host-bindings-api.md`, `docs/host-bindings-codegen.md`,
   `docs/wasm-backend.md` and the example Readmes: update symbols, manifests and `--adapter`.
 
+### After the plan: names in composites
+
+[Platform composition](platform-composition-plan.md) landed on main while this plan was in progress, with
+adapter tables that named a dependency's operation by its package id. The merge removed those tables too:
+
+- The selected platform's own operation is named from `Module.operation`, as above. A dependency's operation is
+  named from `<alias>.<listed module>.<operation>`, the spelling the composite's own modules use, through the same
+  `foreignName`. With `uses { sql: "../sqlite/platform" [Db] }`, `sql.Db.exec` is `sql_db_exec` in C,
+  `SqlDbExec` in Go and `sqlDbExec` in TypeScript and direct Wasm.
+- The alias is the one in the selected platform's contract. If several entries list one module, the first in
+  contract order names it.
+- A clash or a reserved name is still `platform/foreign-name`. For a dependency's operation it points at the
+  alias, which is what the composite's author can change.
+- The missing and unknown operation errors (`platform/operation-bindings`, `platform/entry-bindings`) are gone, since
+  there is no table to be wrong. `local:sqlite/Db.exec` stays the name in messages and the key in `runtimeServices`.
+- `laminar dev` and the language server have no adapter setting either: a profile selects the adapter.
+
 ## Verification
 
 Use named tests, not the full suite:

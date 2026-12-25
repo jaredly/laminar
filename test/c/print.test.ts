@@ -263,23 +263,24 @@ void laminar_out_of_memory(const char *operation) {
     exit(71);
 }
 void *allocate_context(size_t size) {
-    if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+    if (size > SIZE_MAX - sizeof(uint64_t)) {
         laminar_out_of_memory("a heap allocation");
     }
-    size_t *context = malloc(size + 2 * sizeof *context);
+    uint64_t *context = malloc(size + sizeof *context);
     if (!context) {
         laminar_out_of_memory("a heap allocation");
     }
     ++live_contexts;
-    *context = 1;
-    return context + 2;
+    *context = 256;
+    return context + 1;
 }
 void release_context(void *context) {
     if (!context || live_contexts == 0) {
         abort();
     }
-    size_t *refs = (size_t *)context - 2;
-    if (--*refs) {
+    uint64_t *refs = (uint64_t *)context - 1;
+    *refs -= 256;
+    if (*refs >= 256) {
         return;
     }
     --live_contexts;
@@ -384,23 +385,24 @@ void laminar_out_of_memory(const char *operation) {
     exit(71);
 }
 void *allocate_context(size_t size) {
-    if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+    if (size > SIZE_MAX - sizeof(uint64_t)) {
         laminar_out_of_memory("a heap allocation");
     }
-    size_t *context = malloc(size + 2 * sizeof *context);
+    uint64_t *context = malloc(size + sizeof *context);
     if (!context) {
         laminar_out_of_memory("a heap allocation");
     }
     ++live_contexts;
-    *context = 1;
-    return context + 2;
+    *context = 256;
+    return context + 1;
 }
 void release_context(void *context) {
     if (!context || live_contexts == 0) {
         abort();
     }
-    size_t *refs = (size_t *)context - 2;
-    if (--*refs) {
+    uint64_t *refs = (uint64_t *)context - 1;
+    *refs -= 256;
+    if (*refs >= 256) {
         return;
     }
     --live_contexts;

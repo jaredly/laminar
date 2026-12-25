@@ -46,16 +46,16 @@ import { cNativeTarget, goNativeTarget } from './helpers.ts';
 // vectors, bytes, tuples, and every supported argument mode.
 // ---------------------------------------------------------------------------------------------
 
-const MODULE = `type Err = [Bad(String)]
-type Probe := {}
+const MODULE = `alias Err = [Bad(String)]
+type Probe = {}
 impl Probe {
-    type Id := {n: Int}
-    type Tag := {n: Int}
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
-    type opaque Token := String
-    type Model := {items: Vector(Int), tags: List(String), note: Option(String), pair: (Int, String), raw: Vector(U8)}
-    type Step := {status: Int, model: Model, view: Node(Msg)}
+    type Id = {n: Int}
+    type Tag = {n: Int}
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
+    type opaque Token = String
+    type Model = {items: Vector(Int), tags: List(String), note: Option(String), pair: (Int, String), raw: Vector(U8)}
+    type Step = {status: Int, model: Model, view: Node(Msg)}
     step :: (Model, Msg) => Step
     fn step(m, g) { Step.{status: 0, model: m, view: Text("x")} }
     take :: (mut Model) => Int
@@ -107,10 +107,10 @@ appFail :: (Probe.Model) => [Ok(Probe.Step), Bad(String)]
 fn appFail(m) { try { Ok(Probe.fail(m)) } catch { Bad(e) -> Bad(e) } }
 `;
 /** One hosted operation and one wrapper over `Node(Msg)`. A hosted impl must be all hosted. */
-const SMALL_MODULE = `type Probe := {}
+const SMALL_MODULE = `type Probe = {}
 impl Probe {
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     view :: (Node(Msg)) => Node(Msg)
     fn view(n) { n }
 }
@@ -120,7 +120,7 @@ fn appView(n) { Probe.view(n) }
 const SMALL = { module: SMALL_MODULE, hosted: ['view'], exports: ['appView'] } as const;
 /** A module whose only hosted operation is `op` and whose only wrapper is `wrap`. */
 const single = (types: string, op: string, wrap: string, name: string) => ({
-    module: `type Probe := {}
+    module: `type Probe = {}
 impl Probe {
 ${types}
     ${op}
@@ -137,7 +137,7 @@ const PAIR = single(
     'pair',
 );
 const TOKEN = single(
-    '    type opaque Token := String',
+    '    type opaque Token = String',
     'token :: (Token) => Token\n    fn token(t) { t }',
     'appToken :: (Probe.Token) => Probe.Token\nfn appToken(t) { Probe.token(t) }',
     'token',
@@ -559,9 +559,9 @@ describe('reference interface conventions and fingerprints', () => {
     });
 
     it('advances the generator version and rejects every earlier one', () => {
-        expect(DEFAULT_GENERATOR_VERSION).toBe(5);
-        expect(validated(SMALL).generatorVersion).toBe(5);
-        for (const generatorVersion of [1, 2, 3, 4]) {
+        expect(DEFAULT_GENERATOR_VERSION).toBe(6);
+        expect(validated(SMALL).generatorVersion).toBe(6);
+        for (const generatorVersion of [1, 2, 3, 4, 5]) {
             const built = fixture(SMALL);
             const result = validateBoundary(built.program, { ...built.spec, generatorVersion });
             expect(result.ok).toBe(false);
@@ -626,11 +626,11 @@ describe('reference interface conventions and fingerprints', () => {
         const print = (module: string) =>
             validated({ module, hosted: ['f'], exports: ['g'] }).abiFingerprint;
         const base = (type: string, mode = '') =>
-            `type Probe := {}
+            `type Probe = {}
 impl Probe {
-    type A := {n: Int}
-    type B := {n: Int}
-    type Q := {items: ${type}}
+    type A = {n: Int}
+    type B = {n: Int}
+    type Q = {items: ${type}}
     f :: (${mode}${type === 'A' ? 'A' : 'Q'}) => Int
     fn f(${mode ? 'mut ' : ''}x) { 0 }
 }
@@ -639,10 +639,10 @@ fn g(${mode ? 'mut ' : ''}x) { Probe.f(x) }
 `;
         // Two nominal records with the same layout are different types.
         const sameLayout = (name: string) =>
-            `type Probe := {}
+            `type Probe = {}
 impl Probe {
-    type A := {n: Int}
-    type B := {n: Int}
+    type A = {n: Int}
+    type B = {n: Int}
     f :: (${name}) => Int
     fn f(x) { 0 }
 }
@@ -724,14 +724,14 @@ describe('reference interface is unavailable where it cannot exist', () => {
 });
 
 describe('reference interface keeps refusing signatures it cannot bridge', () => {
-    const PRELUDE = `type Pt := {x: Int, y: Int}
-type Bag := {name: String, nums: Vector(Int)}
+    const PRELUDE = `type Pt = {x: Int, y: Int}
+type Bag = {name: String, nums: Vector(Int)}
 `;
     /** Outcome of an exported wrapper `f` (or a hosted operation `f` behind a wrapper). */
     function outcome(source: string, hosted: boolean, abi: number): string[] {
         const inside = hosted ? `${PRELUDE}${source}`.replace(/^(?=.)/gm, '    ') + '\n' : '';
         const outside = hosted ? 'viaHost :: (Int) => Int\nfn viaHost(n) { n }\n' : source;
-        const module = `type Probe := {}\nimpl Probe {\n${inside}}\n${hosted ? '' : PRELUDE}${outside}`;
+        const module = `type Probe = {}\nimpl Probe {\n${inside}}\n${hosted ? '' : PRELUDE}${outside}`;
         return codes({
             module,
             abi,
@@ -746,16 +746,6 @@ type Bag := {name: String, nums: Vector(Int)}
             'an escaping lens result',
             'f :: (mut ~Bag) => mut ~String\nfn f(mut ~b) { ~b.name }',
             'boundary/lens',
-        ],
-        [
-            'a function-valued parameter',
-            'f :: ((Int) ={![]}> Int) => Int\nfn f(g) { g(1) }',
-            'boundary/function-field',
-        ],
-        [
-            'a closure result',
-            'f :: (Int) ={![]}> (Int) ={![]}> Int\nfn f(n) { fn (m) { m + n } }',
-            'boundary/function-field',
         ],
         ['an unresolved generic', 'f :: (a) => a\nfn f(x) { x }', 'boundary/unresolved-parameter'],
         ['a Char', 'f :: (Char) => Int\nfn f(c) { 1 }', 'boundary/unsupported-type'],
@@ -785,6 +775,18 @@ type Bag := {name: String, nums: Vector(Int)}
         }
     });
 
+    it('ABI 3 admits reusable functions (phase 2) and ABI 1/2 still refuse them', () => {
+        const wrappers_ = [
+            'f :: ((Int) ={![]}> Int) => Int\nfn f(g) { g(1) }',
+            'f :: (Int) ={![]}> (Int) ={![]}> Int\nfn f(n) { fn (m) { m + n } }',
+        ];
+        for (const source of wrappers_) {
+            expect(outcome(source, false, 3)).not.toContain('boundary/function-field');
+            for (const abi of [1, 2])
+                expect(outcome(source, false, abi)).toContain('boundary/function-field');
+        }
+    });
+
     it('ABI 3 hosted operation: owned lenses and lens results stay rejected', () => {
         expect(
             outcome('f :: (mut ~Bag) => mut ~String\nfn f(mut ~b) { ~b.name }', true, 3),
@@ -794,8 +796,8 @@ type Bag := {name: String, nums: Vector(Int)}
         );
     });
 
-    it('ABI 3 hosted operation: function-valued and Char signatures stay rejected', () => {
-        expect(outcome('f :: ((Int) ={![]}> Int) => Int\nfn f(g) { g(1) }', true, 3)).toContain(
+    it('ABI 3 hosted operation: admits a function and keeps rejecting Char', () => {
+        expect(outcome('f :: ((Int) ={![]}> Int) => Int\nfn f(g) { g(1) }', true, 3)).not.toContain(
             'boundary/function-field',
         );
         expect(outcome('f :: (Char) => Int\nfn f(c) { 1 }', true, 3)).toContain(
@@ -804,9 +806,9 @@ type Bag := {name: String, nums: Vector(Int)}
     });
 
     it('reports an unproductive recursive type as before', () => {
-        const module = `type Probe := {}
+        const module = `type Probe = {}
 impl Probe {
-    type Loop := [Only(Loop)]
+    type Loop = [Only(Loop)]
     f :: (Loop) => Int
     fn f(l) { 1 }
 }
@@ -866,7 +868,7 @@ describe('ABI 1 and 2 keep their structural wire boundary', () => {
                 hostInterpreterSource,
             });
             expect(emitted.abiVersion).toBe(abi);
-            expect(emitted.generatorVersion).toBe(5);
+            expect(emitted.generatorVersion).toBe(6);
         }
     });
 

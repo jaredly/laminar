@@ -57,34 +57,34 @@ it('prints generic variants with compact cross-references through lexer nodes', 
       wrappers {
           wrap0 : abi1 env L0 = dispose () drop-captures-and-free
           wrap1 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap2 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap3 : abi0 env L0 = invoke id1 transfer-captures-and-free
-          wrap4 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap5 : abi2 env L0 = invoke id0 transfer-captures-and-free
+          wrap2 : abi0 env L0 = invoke id0 transfer-captures-and-free
+          wrap3 : abi1 env L0 = dispose () drop-captures-and-free
+          wrap4 : abi2 env L0 = invoke id1 transfer-captures-and-free
+          wrap5 : abi1 env L0 = dispose () drop-captures-and-free
       }
       callables {
           callable0 : L5 env L0 {dispose wrap0}
           callable1 : L5 env L0 {dispose wrap1}
-          callable2 : L5 env L0 {dispose wrap4}
-          callable3 : L5 env L0 {dispose wrap2}
+          callable2 : L5 env L0 {dispose wrap5}
+          callable3 : L5 env L0 {dispose wrap3}
       }
-      fn id0($x: L1) : abi2 env L0 {
-          %0: L1 = move $x
-          return %0 : L1
-          cleanup {drop $x}
-      }
-      fn id1($x: L2) : abi0 env L0 {
+      fn id0($x: L2) : abi0 env L0 {
           %0: L2 = move $x
           return %0 : L2
+          cleanup {drop $x}
+      }
+      fn id1($x: L1) : abi2 env L0 {
+          %0: L1 = move $x
+          return %0 : L1
           cleanup {drop $x}
       }
       fn entry0() : abi3 env L4 {
           %0: L5 = make-callable callable0 {}
           %1: L1 = 1
-          %2: L1 = %0(%1) via wrap5 : abi2
+          %2: L1 = %0(%1) via wrap4 : abi2
           %3: L5 = make-callable callable1 {}
           %4: L2 = true
-          %5: L2 = %3(%4) via wrap3 : abi0
+          %5: L2 = %3(%4) via wrap2 : abi0
           %6: L3 = (%2, %5)
           return %6 : L3
       }"
@@ -160,12 +160,12 @@ it('prints nested lens topology, loans, and deferred restoration cleanup', () =>
       }
       wrappers {
           wrap0 : abi3 env L0 = dispose () drop-captures-and-free
-          wrap1 : abi4 env L0 = invoke first0 transfer-captures-and-free
-          wrap2 : abi3 env L0 = dispose () drop-captures-and-free
+          wrap1 : abi3 env L0 = dispose () drop-captures-and-free
+          wrap2 : abi4 env L0 = invoke first0 transfer-captures-and-free
       }
       callables {
           callable0 : L8 env L0 {dispose wrap0}
-          callable1 : L8 env L0 {dispose wrap2}
+          callable1 : L8 env L0 {dispose wrap1}
       }
       fn first0(lens $p0 ($p0.0, $p0.1): L7) : abi4 env L0 {
           %0: L4 = acquire $p0.0
@@ -182,7 +182,7 @@ it('prints nested lens topology, loans, and deferred restoration cleanup', () =>
               bind $pair = %4
               %6: L11 = acquire $pair
               %7: L8 = make-callable callable0 {}
-              %8: L4 = %7(%6) via wrap1 : abi4
+              %8: L4 = %7(%6) via wrap2 : abi4
               %9: L9 = true
               %10: L2 = swap(%8, %9)
               %11: L10 = scope {
@@ -338,12 +338,12 @@ it('prints all concrete instructions: scalar', () => {
       }
       wrappers {
           wrap0 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap1 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap2 : abi0 env L0 = native "native/+" no-environment
+          wrap1 : abi0 env L0 = native "native/+" no-environment
+          wrap2 : abi1 env L0 = dispose () drop-captures-and-free
       }
       callables {
           callable0 : L3 env L0 {dispose wrap0}
-          callable1 : L3 env L0 {dispose wrap1}
+          callable1 : L3 env L0 {dispose wrap2}
       }
       fn entry0() : abi2 env L1 {
           %0: L2 = 1
@@ -351,7 +351,7 @@ it('prints all concrete instructions: scalar', () => {
               bind $x = %0
               %2: L2 = move $x
               %3: L2 = 2
-              %4: L2 = native/+(%2, %3) via wrap2 : abi0
+              %4: L2 = native/+(%2, %3) via wrap1 : abi0
               return %4 : L2
               cleanup {drop $x}
           }
@@ -432,34 +432,34 @@ it('prints all concrete instructions: generic-calls', () => {
       wrappers {
           wrap0 : abi1 env L0 = dispose () drop-captures-and-free
           wrap1 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap2 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap3 : abi0 env L0 = invoke id1 transfer-captures-and-free
-          wrap4 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap5 : abi2 env L0 = invoke id0 transfer-captures-and-free
+          wrap2 : abi0 env L0 = invoke id0 transfer-captures-and-free
+          wrap3 : abi1 env L0 = dispose () drop-captures-and-free
+          wrap4 : abi2 env L0 = invoke id1 transfer-captures-and-free
+          wrap5 : abi1 env L0 = dispose () drop-captures-and-free
       }
       callables {
           callable0 : L5 env L0 {dispose wrap0}
           callable1 : L5 env L0 {dispose wrap1}
-          callable2 : L5 env L0 {dispose wrap4}
-          callable3 : L5 env L0 {dispose wrap2}
+          callable2 : L5 env L0 {dispose wrap5}
+          callable3 : L5 env L0 {dispose wrap3}
       }
-      fn id0($x: L1) : abi2 env L0 {
-          %0: L1 = move $x
-          return %0 : L1
-          cleanup {drop $x}
-      }
-      fn id1($x: L2) : abi0 env L0 {
+      fn id0($x: L2) : abi0 env L0 {
           %0: L2 = move $x
           return %0 : L2
+          cleanup {drop $x}
+      }
+      fn id1($x: L1) : abi2 env L0 {
+          %0: L1 = move $x
+          return %0 : L1
           cleanup {drop $x}
       }
       fn entry0() : abi3 env L4 {
           %0: L5 = make-callable callable0 {}
           %1: L1 = 1
-          %2: L1 = %0(%1) via wrap5 : abi2
+          %2: L1 = %0(%1) via wrap4 : abi2
           %3: L5 = make-callable callable1 {}
           %4: L2 = true
-          %5: L2 = %3(%4) via wrap3 : abi0
+          %5: L2 = %3(%4) via wrap2 : abi0
           %6: L3 = (%2, %5)
           return %6 : L3
       }"
@@ -495,12 +495,12 @@ it('prints all concrete instructions: annotated-generic', () => {
       }
       wrappers {
           wrap0 : abi0 env L0 = dispose () drop-captures-and-free
-          wrap1 : abi1 env L0 = invoke id0 transfer-captures-and-free
-          wrap2 : abi0 env L0 = dispose () drop-captures-and-free
+          wrap1 : abi0 env L0 = dispose () drop-captures-and-free
+          wrap2 : abi1 env L0 = invoke id0 transfer-captures-and-free
       }
       callables {
           callable0 : L3 env L0 {dispose wrap0}
-          callable1 : L3 env L0 {dispose wrap2}
+          callable1 : L3 env L0 {dispose wrap1}
       }
       fn id0($x: L2) : abi1 env L0 {
           %0: L2 = move $x
@@ -510,7 +510,7 @@ it('prints all concrete instructions: annotated-generic', () => {
       fn entry0() : abi2 env L1 {
           %0: L3 = make-callable callable0 {}
           %1: L2 = 2
-          %2: L2 = %0(%1) via wrap1 : abi1
+          %2: L2 = %0(%1) via wrap2 : abi1
           return %2 : L2
       }"
     `);
@@ -609,8 +609,8 @@ it('prints all concrete instructions: thin-update', () => {
       wrappers {
           wrap0 : abi2 env L0 = dispose () drop-captures-and-free
           wrap1 : abi2 env L0 = dispose () drop-captures-and-free
-          wrap2 : abi2 env L0 = dispose () drop-captures-and-free
-          wrap3 : abi4 env L0 = invoke inc0 transfer-captures-and-free
+          wrap2 : abi4 env L0 = invoke inc0 transfer-captures-and-free
+          wrap3 : abi2 env L0 = dispose () drop-captures-and-free
           wrap4 : abi1 env L0 = native "native/+" no-environment
           wrap5 : abi2 env L0 = dispose () drop-captures-and-free
       }
@@ -618,7 +618,7 @@ it('prints all concrete instructions: thin-update', () => {
           callable0 : L3 env L0 {dispose wrap5}
           callable1 : L3 env L0 {dispose wrap1}
           callable2 : L3 env L0 {dispose wrap0}
-          callable3 : L3 env L0 {dispose wrap2}
+          callable3 : L3 env L0 {dispose wrap3}
       }
       fn inc0(lens $p0 $p0: L5) : abi4 env L0 {
           %0: L4 = acquire $p0
@@ -635,7 +635,7 @@ it('prints all concrete instructions: thin-update', () => {
               bind $x = %0
               %2: L5 = acquire $x
               %3: L3 = make-callable callable2 {}
-              %4: L1 = %3(%2) via wrap3 : abi4
+              %4: L1 = %3(%2) via wrap2 : abi4
               %5: L2 = scope {
                   bind _ = %4
                   %6: L2 = move $x
@@ -704,14 +704,14 @@ it('prints all concrete instructions: scattered-update', () => {
       }
       wrappers {
           wrap0 : abi4 env L0 = dispose () drop-captures-and-free
-          wrap1 : abi2 env L0 = native "native/+" no-environment
-          wrap2 : abi4 env L0 = dispose () drop-captures-and-free
+          wrap1 : abi4 env L0 = dispose () drop-captures-and-free
+          wrap2 : abi1 env L0 = invoke inc0 transfer-captures-and-free
           wrap3 : abi4 env L0 = dispose () drop-captures-and-free
-          wrap4 : abi1 env L0 = invoke inc0 transfer-captures-and-free
+          wrap4 : abi2 env L0 = native "native/+" no-environment
           wrap5 : abi4 env L0 = dispose () drop-captures-and-free
       }
       callables {
-          callable0 : L6 env L0 {dispose wrap2}
+          callable0 : L6 env L0 {dispose wrap1}
           callable1 : L6 env L0 {dispose wrap3}
           callable2 : L6 env L0 {dispose wrap5}
           callable3 : L6 env L0 {dispose wrap0}
@@ -720,7 +720,7 @@ it('prints all concrete instructions: scattered-update', () => {
           %0: L7 = acquire $p0.0
           %1: L1 = move $p0.0
           %2: L1 = 1
-          %3: L1 = native/+(%1, %2) via wrap1 : abi2
+          %3: L1 = native/+(%1, %2) via wrap4 : abi2
           %4: L5 = swap(%0, %3)
           return %4 : L5
           cleanup {restored $p0 : (Int, Int)}
@@ -736,7 +736,7 @@ it('prints all concrete instructions: scattered-update', () => {
                   %5: L3 = acquire $b
                   %6: L4 = lens-tuple(%4, %5)
                   %7: L6 = make-callable callable1 {}
-                  %8: L5 = %7(%6) via wrap4 : abi1
+                  %8: L5 = %7(%6) via wrap2 : abi1
                   %9: L2 = scope {
                       bind _ = %8
                       %10: L1 = move $a
@@ -813,14 +813,14 @@ it('prints all concrete instructions: thin-pair-update', () => {
       }
       wrappers {
           wrap0 : abi4 env L0 = dispose () drop-captures-and-free
-          wrap1 : abi2 env L0 = native "native/+" no-environment
-          wrap2 : abi4 env L0 = dispose () drop-captures-and-free
+          wrap1 : abi4 env L0 = dispose () drop-captures-and-free
+          wrap2 : abi1 env L0 = invoke inc0 transfer-captures-and-free
           wrap3 : abi4 env L0 = dispose () drop-captures-and-free
-          wrap4 : abi1 env L0 = invoke inc0 transfer-captures-and-free
+          wrap4 : abi2 env L0 = native "native/+" no-environment
           wrap5 : abi4 env L0 = dispose () drop-captures-and-free
       }
       callables {
-          callable0 : L6 env L0 {dispose wrap2}
+          callable0 : L6 env L0 {dispose wrap1}
           callable1 : L6 env L0 {dispose wrap3}
           callable2 : L6 env L0 {dispose wrap5}
           callable3 : L6 env L0 {dispose wrap0}
@@ -829,7 +829,7 @@ it('prints all concrete instructions: thin-pair-update', () => {
           %0: L8 = acquire $p0.0
           %1: L1 = move $p0.0
           %2: L1 = 1
-          %3: L1 = native/+(%1, %2) via wrap1 : abi2
+          %3: L1 = native/+(%1, %2) via wrap4 : abi2
           %4: L5 = swap(%0, %3)
           return %4 : L5
           cleanup {restored $p0 : (Int, Int)}
@@ -842,7 +842,7 @@ it('prints all concrete instructions: thin-pair-update', () => {
               bind $x = %2
               %4: L7 = acquire $x
               %5: L6 = make-callable callable1 {}
-              %6: L5 = %5(%4) via wrap4 : abi1
+              %6: L5 = %5(%4) via wrap2 : abi1
               %7: L2 = scope {
                   bind _ = %6
                   %8: L2 = move $x
@@ -921,18 +921,18 @@ it('prints all concrete instructions: recursion', () => {
           abi3 = (env: ptr<void>) -> L2
       }
       wrappers {
-          wrap0 : abi1 env L0 = dispose () drop-captures-and-free
+          wrap0 : abi0 env L0 = native "native/-" no-environment
           wrap1 : abi1 env L0 = dispose () drop-captures-and-free
           wrap2 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap3 : abi0 env L0 = native "native/-" no-environment
+          wrap3 : abi1 env L0 = dispose () drop-captures-and-free
           wrap4 : abi2 env L0 = invoke count0 transfer-captures-and-free
           wrap5 : abi1 env L0 = dispose () drop-captures-and-free
       }
       callables {
           callable0 : L3 env L0 {dispose wrap5}
-          callable1 : L3 env L0 {dispose wrap0}
-          callable2 : L3 env L0 {dispose wrap2}
-          callable3 : L3 env L0 {dispose wrap1}
+          callable1 : L3 env L0 {dispose wrap1}
+          callable2 : L3 env L0 {dispose wrap3}
+          callable3 : L3 env L0 {dispose wrap2}
       }
       fn count0($n: L2) : abi2 env L0 {
           %0: L2 = scalar-read $n
@@ -946,7 +946,7 @@ it('prints all concrete instructions: recursion', () => {
                   %3: L3 = make-callable callable3 {}
                   %4: L2 = move $n
                   %5: L2 = 1
-                  %6: L2 = native/-(%4, %5) via wrap3 : abi0
+                  %6: L2 = native/-(%4, %5) via wrap0 : abi0
                   %7: L2 = %3(%6) via wrap4 : abi2
                   return %7 : L2
               }
@@ -1065,11 +1065,11 @@ it('prints all concrete instructions: returned-focus', () => {
       }
       wrappers {
           wrap0 : abi3 env L0 = dispose () drop-captures-and-free
-          wrap1 : abi0 env L0 = native "native/fst" no-environment
-          wrap2 : abi3 env L0 = dispose () drop-captures-and-free
+          wrap1 : abi3 env L0 = dispose () drop-captures-and-free
+          wrap2 : abi0 env L0 = native "native/fst" no-environment
       }
       callables {
-          callable0 : L4 env L0 {dispose wrap2}
+          callable0 : L4 env L0 {dispose wrap1}
           callable1 : L4 env L0 {dispose wrap0}
       }
       fn entry0() : abi2 env L3 {
@@ -1080,7 +1080,7 @@ it('prints all concrete instructions: returned-focus', () => {
               bind $x = %2
               %4: L8 = acquire $x
               %5: L4 = make-callable callable1 {}
-              %6: L5 = %5(%4) via wrap1 : abi0
+              %6: L5 = %5(%4) via wrap2 : abi0
               %7: L6 = true
               %8: L1 = swap(%6, %7)
               %9: L7 = scope {
@@ -1155,13 +1155,13 @@ it('prints all concrete instructions: nested-shape', () => {
           abi5 = (env: ptr<void>, L9) -> L4
       }
       wrappers {
-          wrap0 : abi2 env L0 = invoke set0 transfer-captures-and-free
-          wrap1 : abi4 env L0 = dispose () drop-captures-and-free
+          wrap0 : abi4 env L0 = dispose () drop-captures-and-free
+          wrap1 : abi2 env L0 = invoke set0 transfer-captures-and-free
           wrap2 : abi4 env L0 = dispose () drop-captures-and-free
       }
       callables {
           callable0 : L7 env L0 {dispose wrap2}
-          callable1 : L7 env L0 {dispose wrap1}
+          callable1 : L7 env L0 {dispose wrap0}
       }
       fn set0(lens $p0 ($p0.0, $p0.1): L6) : abi2 env L0 {
           %0: L3 = acquire $p0.0
@@ -1183,7 +1183,7 @@ it('prints all concrete instructions: nested-shape', () => {
                   %7: L5 = acquire $b
                   %8: L6 = lens-tuple(%6, %7)
                   %9: L7 = make-callable callable1 {}
-                  %10: L2 = %9(%8) via wrap0 : abi2
+                  %10: L2 = %9(%8) via wrap1 : abi2
                   %11: L9 = scope {
                       bind _ = %10
                       %12: L8 = move $a
@@ -1314,8 +1314,8 @@ it('prints all concrete instructions: capture-restore', () => {
           abi3 = (env: ptr<void>) -> L3
       }
       wrappers {
-          wrap0 : abi0 env L5 = invoke lambda0 transfer-captures-and-free
-          wrap1 : abi3 env L5 = dispose (L1) drop-captures-and-free
+          wrap0 : abi3 env L5 = dispose (L1) drop-captures-and-free
+          wrap1 : abi0 env L5 = invoke lambda0 transfer-captures-and-free
           wrap2 : abi3 env L0 = dispose () drop-captures-and-free
       }
       callables {
@@ -1324,8 +1324,8 @@ it('prints all concrete instructions: capture-restore', () => {
               invoke0 : abi0
           }
           callable1 : L7 env L5 {
-              dispose wrap1
-              invoke0 = wrap0 : abi0
+              dispose wrap0
+              invoke0 = wrap1 : abi0
           }
       }
       fn lambda0((): L3) : abi0 env L5 captures (capture0 $y: L1) {
@@ -1387,7 +1387,7 @@ it('can show original identities and source origins for debugging', () => {
       target "i686-unknown-linux-gnu" 32bit little c11 native
       toolchain clang "test" features ()
       entries (
-          entry_b5725ec976d5c635e0ec22ffae50464443bbb93ebaaadbb2fdced59f9362dfbc
+          entry_5bf7a2ea51a6b74b0ba577a69d3b40d3a4bc7991f4189ee6013842203377e6a8
       )
       forward {
           layouts (
@@ -1397,7 +1397,7 @@ it('can show original identities and source origins for debugging', () => {
               abi_7c760fc1f2271d8c4d152022bd395cc763de612bf259a215ab5535b4fbdda94e, abi_8d794c620220901c416615558cd30ae0cd5e1b4bab972b44aaccd41a52cc6b9d, abi_b1f15b3b86823fafb3cf9a2fa1346ac47e3a12d58557dee27897330771bfc4a8
           )
           code (
-              code_2254c14fcfa95c9966d5873c6c779ae2192c04627557f3927712dcfa0c09b226, entry_b5725ec976d5c635e0ec22ffae50464443bbb93ebaaadbb2fdced59f9362dfbc
+              code_bc043ba765e648253a1ce4ba0dd3d3195b56350ebb1f04ce51af120790ac993b, entry_5bf7a2ea51a6b74b0ba577a69d3b40d3a4bc7991f4189ee6013842203377e6a8
           )
       }
       layouts {
@@ -1420,8 +1420,8 @@ it('can show original identities and source origins for debugging', () => {
       }
       wrappers {
           wrapper_0273521584a9ce87a0a4ba79c5ca59328ee9fe78461a86818be9855203157898 : abi_7c760fc1f2271d8c4d152022bd395cc763de612bf259a215ab5535b4fbdda94e env layout_003c2464d9d5d6662bea5f2be01240276f9592227cf17c65bb3c0dd9e3b2bbbe = dispose () drop-captures-and-free
-          wrapper_310fff6cea85f6367746de0e315da52d595e875455f70299a7d9e0c34c316b2b : abi_8d794c620220901c416615558cd30ae0cd5e1b4bab972b44aaccd41a52cc6b9d env layout_003c2464d9d5d6662bea5f2be01240276f9592227cf17c65bb3c0dd9e3b2bbbe = invoke code_2254c14fcfa95c9966d5873c6c779ae2192c04627557f3927712dcfa0c09b226 transfer-captures-and-free
           wrapper_75931fb2176477a9320813d18e3c01b37df640e64bc0eb7ff4ba9c6ae63ccdf0 : abi_7c760fc1f2271d8c4d152022bd395cc763de612bf259a215ab5535b4fbdda94e env layout_003c2464d9d5d6662bea5f2be01240276f9592227cf17c65bb3c0dd9e3b2bbbe = dispose () drop-captures-and-free
+          wrapper_b6c7a4ace683eae8fb6212eaecefda6dcb4326c874c435263e21f5f9f039b980 : abi_8d794c620220901c416615558cd30ae0cd5e1b4bab972b44aaccd41a52cc6b9d env layout_003c2464d9d5d6662bea5f2be01240276f9592227cf17c65bb3c0dd9e3b2bbbe = invoke code_bc043ba765e648253a1ce4ba0dd3d3195b56350ebb1f04ce51af120790ac993b transfer-captures-and-free
       }
       callables {
           callable_0bbf4cdbc1e6667470e5afd312ec552d0e77a01787cd47922d4c36db573db3c3 : layout_475c0aaa32bb52336e69111197398a8246ed8e9442ff0c62e48a849a31da9fba env layout_003c2464d9d5d6662bea5f2be01240276f9592227cf17c65bb3c0dd9e3b2bbbe {
@@ -1431,17 +1431,17 @@ it('can show original identities and source origins for debugging', () => {
               dispose wrapper_75931fb2176477a9320813d18e3c01b37df640e64bc0eb7ff4ba9c6ae63ccdf0
           }
       }
-      fn code_2254c14fcfa95c9966d5873c6c779ae2192c04627557f3927712dcfa0c09b226(
+      fn code_bc043ba765e648253a1ce4ba0dd3d3195b56350ebb1f04ce51af120790ac993b(
           unit/definition/id/p1: layout_4552ac30e4cd6adafdb91f79d02f47d201a5f42a8a9eac48846852fb2b144b7c
       ) : abi_8d794c620220901c416615558cd30ae0cd5e1b4bab972b44aaccd41a52cc6b9d env layout_003c2464d9d5d6662bea5f2be01240276f9592227cf17c65bb3c0dd9e3b2bbbe source "spec_1db05b3c2ac7c9ebfe81c6721aa4460d8cbe3166bd22e1d6414ed862dd298821" "unit/definition/id/n0/function" {
           unit/definition/id/v0: layout_4552ac30e4cd6adafdb91f79d02f47d201a5f42a8a9eac48846852fb2b144b7c = move unit/definition/id/p1 @ "unit/definition/id/n2"
           return unit/definition/id/v0 : layout_4552ac30e4cd6adafdb91f79d02f47d201a5f42a8a9eac48846852fb2b144b7c
           cleanup {drop unit/definition/id/p1}
       }
-      fn entry_b5725ec976d5c635e0ec22ffae50464443bbb93ebaaadbb2fdced59f9362dfbc() : abi_b1f15b3b86823fafb3cf9a2fa1346ac47e3a12d58557dee27897330771bfc4a8 env layout_4103a7c6a53602db96be07ff31c05be3af17c391a09fccd35bd2230152d47ddf source "spec_34204aa451b2e98bb24260bf10b031fa3840158fbb26e9a5c17b11984168799c" {
+      fn entry_5bf7a2ea51a6b74b0ba577a69d3b40d3a4bc7991f4189ee6013842203377e6a8() : abi_b1f15b3b86823fafb3cf9a2fa1346ac47e3a12d58557dee27897330771bfc4a8 env layout_4103a7c6a53602db96be07ff31c05be3af17c391a09fccd35bd2230152d47ddf source "spec_34204aa451b2e98bb24260bf10b031fa3840158fbb26e9a5c17b11984168799c" {
           unit/expression/0/v0: layout_475c0aaa32bb52336e69111197398a8246ed8e9442ff0c62e48a849a31da9fba = make-callable callable_0bbf4cdbc1e6667470e5afd312ec552d0e77a01787cd47922d4c36db573db3c3 {} @ "unit/expression/0/n2"
           unit/expression/0/v1: layout_4552ac30e4cd6adafdb91f79d02f47d201a5f42a8a9eac48846852fb2b144b7c = 1 @ "unit/expression/0/n1"
-          unit/expression/0/v2: layout_4552ac30e4cd6adafdb91f79d02f47d201a5f42a8a9eac48846852fb2b144b7c = unit/expression/0/v0(unit/expression/0/v1) via wrapper_310fff6cea85f6367746de0e315da52d595e875455f70299a7d9e0c34c316b2b : abi_8d794c620220901c416615558cd30ae0cd5e1b4bab972b44aaccd41a52cc6b9d @ "unit/expression/0/n0"
+          unit/expression/0/v2: layout_4552ac30e4cd6adafdb91f79d02f47d201a5f42a8a9eac48846852fb2b144b7c = unit/expression/0/v0(unit/expression/0/v1) via wrapper_b6c7a4ace683eae8fb6212eaecefda6dcb4326c874c435263e21f5f9f039b980 : abi_8d794c620220901c416615558cd30ae0cd5e1b4bab972b44aaccd41a52cc6b9d @ "unit/expression/0/n0"
           return unit/expression/0/v2 : layout_4552ac30e4cd6adafdb91f79d02f47d201a5f42a8a9eac48846852fb2b144b7c
       }"
     `);
@@ -1516,18 +1516,18 @@ it('prints stable aliases after a JSON round trip', () => {
           abi3 = (env: ptr<void>) -> L2
       }
       wrappers {
-          wrap0 : abi1 env L0 = dispose () drop-captures-and-free
+          wrap0 : abi0 env L0 = native "native/-" no-environment
           wrap1 : abi1 env L0 = dispose () drop-captures-and-free
           wrap2 : abi1 env L0 = dispose () drop-captures-and-free
-          wrap3 : abi0 env L0 = native "native/-" no-environment
+          wrap3 : abi1 env L0 = dispose () drop-captures-and-free
           wrap4 : abi2 env L0 = invoke count0 transfer-captures-and-free
           wrap5 : abi1 env L0 = dispose () drop-captures-and-free
       }
       callables {
           callable0 : L3 env L0 {dispose wrap5}
-          callable1 : L3 env L0 {dispose wrap0}
-          callable2 : L3 env L0 {dispose wrap2}
-          callable3 : L3 env L0 {dispose wrap1}
+          callable1 : L3 env L0 {dispose wrap1}
+          callable2 : L3 env L0 {dispose wrap3}
+          callable3 : L3 env L0 {dispose wrap2}
       }
       fn count0($n: L2) : abi2 env L0 {
           %0: L2 = scalar-read $n
@@ -1541,7 +1541,7 @@ it('prints stable aliases after a JSON round trip', () => {
                   %3: L3 = make-callable callable3 {}
                   %4: L2 = move $n
                   %5: L2 = 1
-                  %6: L2 = native/-(%4, %5) via wrap3 : abi0
+                  %6: L2 = native/-(%4, %5) via wrap0 : abi0
                   %7: L2 = %3(%6) via wrap4 : abi2
                   return %7 : L2
               }

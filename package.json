@@ -38,6 +38,7 @@
         "bench:item-cache": "bun scripts/bench-item-cache.ts",
         "bench:edits": "bun scripts/bench-edit-checks.ts",
         "bench:check-scaling": "bun scripts/bench-check-scaling.ts",
+        "bench:dev-server": "bun scripts/measure-dev-server.ts",
         "web:check": "bun scripts/check-web-build.ts",
         "test:wasm": "bun test test/wasm",
         "test:random": "bun test --parallel=4 ./test/extended -t 'agrees with the reference'"
@@ -47,7 +48,9 @@
         "esthetic": "0.6.4-beta.1",
         "oxfmt": "^0.73.0",
         "prettier": "^2.8.8",
-        "prompt-sync": "^4.2.0"
+        "prompt-sync": "^4.2.0",
+        "vscode-languageserver": "9.0.1",
+        "vscode-languageserver-textdocument": "1.0.12"
     },
     "devDependencies": {
         "@types/bun": "^1.4.3",

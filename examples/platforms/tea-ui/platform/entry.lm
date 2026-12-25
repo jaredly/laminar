@@ -6,7 +6,9 @@
 //
 // `platformStart` and `platformStep` are the loop. `platformSave` and `platformLoad` are
 // persistence off the hot path: a model as the canonical snapshot bytes of its derived schema, and
-// back (bad bytes are untrusted file contents, so they come back as status data).
+// back (bad bytes are untrusted file contents, so they come back as status data). `platformView`
+// renders a model the host already holds, without `update`: a browser host calls it after a code swap
+// (docs/done/browser-dev-server.md) to repaint with the new `view`.
 fn platformStart(): Driver.Step(Model, Msg) { Driver.start(init, view) }
 
 fn platformStep(model: Model, msg: Msg): Driver.Step(Model, Msg) {
@@ -18,6 +20,8 @@ fn platformSave(model: Model): Driver.Saved { Driver.save(Model.schema(), model)
 fn platformLoad(mut bytes): Driver.Step(Model, Msg) {
     Driver.load(Model.schema(), init, view, ~bytes)
 }
+
+fn platformView(model: Model): Driver.Step(Model, Msg) { Driver.show(view, model) }
 
 // Foreign startup explicitly roots the wrappers; final-expression execution is unused.
 ()

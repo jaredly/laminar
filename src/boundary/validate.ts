@@ -1,4 +1,4 @@
-import { executionBehavior } from '../execution-behavior.ts';
+import { executionBehavior, usesTasks } from '../execution-behavior.ts';
 // The internal boundary API's validation entrypoint. It is synchronous, deterministic and has
 // no filesystem/network/subprocess access: unsupported shapes, incomplete maps, invalid foreign
 // symbols, ABI/profile mismatches and suspending conventions all fail before any foreign tool.
@@ -9,7 +9,11 @@ import { abiFingerprint, canonicalJson } from './fingerprint.ts';
 import { compareCodePoints } from '../core/text.ts';
 import { backendForProfile, resolveBindings } from './bindings.ts';
 import { validateAssemblyDeclaration } from './assemble/manifest.ts';
-import { decodeDeclarationIdentity } from '../frontend/identity.ts';
+import {
+    declaringPackage,
+    decodeDeclarationIdentity,
+    decodeDefinitionIdentity,
+} from '../frontend/identity.ts';
 import {
     checkSignature,
     mergeWireGraphs,
@@ -365,7 +369,6 @@ export function validateBoundary(
     const transferPolicy: TransferPolicy = {
         authorizedOpaqueTypes: new Set(spec.authorizedOpaqueTypes ?? []),
         authorizedResources: new Set(spec.authorizedResources ?? []),
-        resourceOwnerId: spec.ownerId ?? '',
         abiVersion: spec.abiVersion,
         // Every profile converts nominal sums and recursive types (TypeScript: stage 4, C and the
         // profiles that convert through C: stage 7, Go: stage 8). An explicit `false` restores the
@@ -376,6 +379,7 @@ export function validateBoundary(
         // wait for task 07.
         allowOption: spec.profile === 'ts-node' || spec.profile === 'ts-browser',
         reference: referenceInterface,
+        usesTasks: referenceInterface && usesTasks(program),
         // Suspension of selected-platform operations comes from validated service metadata,
         // never from effect spelling; these are only extra caller-declared names.
         suspendingEffects: new Set(spec.suspendingEffects ?? []),
@@ -452,6 +456,15 @@ export function validateBoundary(
                 diag(
                     'boundary/invalid-operation',
                     `Hosted operation ${JSON.stringify(operation.id)} needs a non-empty owner identity`,
+                    operation.loc,
+                ),
+            );
+        const declaredBy = declaringPackage(decodeDefinitionIdentity(operation.id)?.sourceId);
+        if (declaredBy !== undefined && operation.ownerId !== declaredBy)
+            diagnostics.push(
+                diag(
+                    'boundary/invalid-operation',
+                    `Hosted operation ${JSON.stringify(operation.id)} belongs to ${JSON.stringify(declaredBy)}, not ${JSON.stringify(operation.ownerId)}`,
                     operation.loc,
                 ),
             );

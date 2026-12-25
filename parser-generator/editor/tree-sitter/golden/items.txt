@@ -1,10 +1,10 @@
 ===
 type declarations
 ===
-type Pair(a, b) = (a, b)
+alias Pair(a, b) = (a, b)
 type Box<a> = {value: a}
-type Age := Int
-type linear opaque File := Int
+type Age = Int
+type linear opaque File = Int
 type resource Socket
 type Shape = [
     Dot
@@ -26,7 +26,7 @@ type Shape = [
     name: (upper_identifier "Box")
     args: (type_parameters
       args: (lower_identifier "a"))
-    alias: (record_type
+    backing: (record_type
       fields: (type_field
         name: (lower_identifier "value")
         type: (type_identifier
@@ -43,7 +43,7 @@ type Shape = [
     name: (upper_identifier "Socket"))
   (type_declaration
     name: (upper_identifier "Shape")
-    alias: (union_type
+    backing: (union_type
       items: (union_case
         name: (upper_identifier "Dot"))
       items: (union_case
@@ -106,7 +106,7 @@ impl Stack {
     name: (upper_identifier "Stack")
     items: (type_declaration
       name: (upper_identifier "Item")
-      alias: (type_identifier
+      backing: (type_identifier
         text: (upper_identifier "Int")))
     items: (const_declaration
       name: (lower_identifier "empty")
@@ -266,9 +266,45 @@ exposes [Console, File]
       name: (upper_identifier "Model")
       derives: (lower_identifier "schema")))
   (exposes_header
-    names: (exposed_names
-      names: (upper_identifier "Console")
-      names: (upper_identifier "File"))))
+    items: (exposed_module
+      name: (upper_identifier "Console"))
+    items: (exposed_module
+      name: (upper_identifier "File"))))
+
+===
+a header that uses other platforms
+===
+uses {
+    http: "../go-http/platform" [Http, Log]
+    sql: "../sqlite/platform" [Sql]
+}
+exposes [http.Http, sql.Log as SqlLog, Driver]
+---
+(source_file
+  (uses_header
+    entries: (uses_entry
+      alias: (lower_identifier "http")
+      path: (string_content "../go-http/platform")
+      modules: (exposed_names
+        names: (upper_identifier "Http")
+        names: (upper_identifier "Log")))
+    entries: (uses_entry
+      alias: (lower_identifier "sql")
+      path: (string_content "../sqlite/platform")
+      modules: (exposed_names
+        names: (upper_identifier "Sql"))))
+  (exposes_header
+    items: (exposed_module
+      module: (used_module
+        alias: (lower_identifier "http")
+        name: (upper_identifier "Http")))
+    items: (exposed_module
+      module: (used_module
+        alias: (lower_identifier "sql")
+        name: (upper_identifier "Log"))
+      target: (upper_identifier "SqlLog"))
+    items: (exposed_module
+      name: (upper_identifier "Driver"))))
 
 ===
 a top-level expression

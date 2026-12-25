@@ -1,0 +1,6 @@
+parse error [syntax]: `if` branches use braces, not `then`
+  --> syntax-if-then.lm:2:10
+    |
+  2 |     if x then 1 else 2
+    |          ^^^^
+  = help: write `if condition { ... } else { ... }`

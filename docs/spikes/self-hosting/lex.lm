@@ -1,0 +1,56 @@
+app { pf: platform "../../../examples/platforms/demo-io" }
+import pf.Console
+import pf.File
+
+fn at(i, ~src) { if i < Vector.size(~src) { Int.fromInteger(dup(~src[i])) } else { 0 } }
+fn isAlpha(c) { (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c == 39 }
+fn isDigit(c) { c >= 48 && c <= 57 }
+fn isSpace(c) { c == 32 || c == 10 || c == 9 || c == 13 }
+
+fn ident(i, h, ~src) {
+    let c = at(i, ~src)
+    if isAlpha(c) || isDigit(c) { ident(i + 1, (h * 31 + c) % 1000003, ~src) } else { (i, h) }
+}
+fn number(i, ~src) { if isDigit(at(i, ~src)) { number(i + 1, ~src) } else { i } }
+fn string(i, ~src) {
+    let c = at(i, ~src)
+    if c == 34 || i >= Vector.size(~src) { i + 1 } else if c == 92 { string(i + 2, ~src) } else { string(i + 1, ~src) }
+}
+fn comment(i, ~src) { if i >= Vector.size(~src) || at(i, ~src) == 10 { i } else { comment(i + 1, ~src) } }
+
+fn same(a, b, n, ~src) {
+    if n == 0 { true } else if at(a, ~src) == at(b, ~src) { same(a + 1, b + 1, n - 1, ~src) } else { false }
+}
+// table slots: (start, length, id), length 0 is empty
+fn intern(slot, start, len, ~src, mut ~table, mut ~count) {
+    let (s, l, id) = dup(~table[slot])
+    if l == 0 {
+        let next = dup(~count)
+        table[slot] := (dup(start), dup(len), dup(next))
+        count := next + 1
+        next
+    } else if l == len && same(s, start, len, ~src) { id } else { intern((slot + 1) % Vector.size(~table), start, len, ~src, ~table, ~count) }
+}
+fn lex(i, tokens, digest, ~src, mut ~table, mut ~count) {
+    if i >= Vector.size(~src) { (tokens, digest) } else {
+        let c = at(i, ~src)
+        if isSpace(c) { lex(i + 1, tokens, digest, ~src, ~table, ~count) } else if c == 47 && at(i + 1, ~src) == 47 { lex(comment(i, ~src), tokens, digest, ~src, ~table, ~count) } else if isAlpha(c) {
+            let (end, h) = ident(i, 7, ~src)
+            let id = intern(h % Vector.size(~table), i, end - i, ~src, ~table, ~count)
+            lex(end, tokens + 1, (digest * 131 + id) % 1000000007, ~src, ~table, ~count)
+        } else if isDigit(c) { lex(number(i, ~src), tokens + 1, (digest * 131 + 1) % 1000000007, ~src, ~table, ~count) } else if c == 34 { lex(string(i + 1, ~src), tokens + 1, (digest * 131 + 2) % 1000000007, ~src, ~table, ~count) } else { lex(i + 1, tokens + 1, (digest * 131 + c) % 1000000007, ~src, ~table, ~count) }
+    }
+}
+fn repeat(n, ~src) {
+    let mut table = Vector.array(65536, (0, 0, 0))
+    let mut count = 0
+    let (tokens, digest) = lex(0, 0, 0, ~src, ~table, ~count)
+    if n <= 1 { "${tokens} ${digest} ${dup(~count)}" } else { repeat(n - 1, ~src) }
+}
+fn digits(xs, acc) { match xs { [] -> acc
+ [c, ...t] -> digits(t, acc * 10 + Char.code(c) - 48) } }
+fn main() {
+    let n = digits(String.charList(Console.getInput("")), 0)
+    let src = File.readBytes("input.txt")
+    Console.print(try { repeat(n, ~src) } catch { _ -> "error" })
+}

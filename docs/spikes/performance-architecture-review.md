@@ -1,6 +1,6 @@
 # Performance architecture review
 
-Status: investigation and recommendations. No product code changed.
+Status: items 1–6 are implemented ([results](#items-16-as-implemented)). The rest are recommendations.
 Date: 2026-12-22. Base: `main` at `d051d0b1`. Apple M5 Pro, Bun 1.4.2, macOS arm64.
 
 This covers the compiler, the CLI, the edit loop, generated code on every target, the reference
@@ -49,6 +49,29 @@ last-use moves (item 7), which has the largest effect on generated code. **Longe
 | 10 | Share one builtin environment between definition groups | cold checks | complex | profile |
 | 11 | Intern semantic types | whole compiler | complex | counted |
 | 12 | Append to uniquely owned strings in place | C, Go | complex | scaling test |
+
+## Items 1–6 as implemented
+
+Medians in one process, before and after on the same machine and paths, with verification off.
+Checked programs, optimized bodies, and the TS, C, Go and Wasm output of the 13 programs compared
+were identical.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Re-check after an edit, tea-ui `form` | 206 ms | 62 ms |
+| Re-check after an edit, `flow.lm` | 56 ms | 34 ms |
+| Optimize, tea-ui `form` | 295 ms | 50 ms |
+| Optimize and emit for TS, tea-ui `form` | 336 ms | 129 ms |
+| CLI `check flow.lm` | 240 ms | 170 ms |
+| CLI `run unions.lm --target wasm` | 220 ms | 170 ms |
+
+- **1:** facts left `OptimizedProgram`. `factsOf(program)` computes each on first use, so
+  `verifyOptimizedProgram` no longer compares them. The `nodes` and `units` facts are gone.
+- **2:** validating and copying are one walk. Freezing is still a second, since the passes run
+  between them. `specializeOptimizedProgram` still clones the program twice.
+- **3:** `session.parse`. The checker's small generated texts are still parsed each time.
+- **4:** the second option. `session.verified` remembers a unit with the signatures its verification
+  read. The first check of a process, and one without a session, verify everything.
 
 ## Where compile time goes
 
@@ -180,7 +203,7 @@ which is why they miss the next problem.
 This program builds a list with an accumulator:
 
 ```text
-fn build(n, acc) { if n == 0 then acc else build(n - 1, [n, ...acc]) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, [n, ...acc]) } }
 ```
 
 The generated C for the recursive branch is, in outline:
@@ -215,7 +238,7 @@ place, and values that must be disposed exactly once.
 
 Start with straight-line code and `if`/`match` arms with no throwing instruction in between. Accept it
 when the list program runs at 200,000 elements in C, Wasm memory grows linearly, and disposal
-counts match the reference. The [resource regression plan](../plans/optimization-resource-regressions-plan.md)
+counts match the reference. The [resource regression plan](../done/optimization-resource-regressions-plan.md)
 describes suitable checks.
 
 This also applies to [owned box reuse](../plans/owned-box-reuse.md), which depends on seeing unique
@@ -223,7 +246,7 @@ values.
 
 ### 9. Wasm and TS representation (complex)
 
-The [Wasm boxing plan](../plans/wasm-boxing-and-allocation-plan.md) is still the right next step for
+The [Wasm boxing plan](../done/wasm-boxing-and-allocation-plan.md) is still the right next step for
 AVL-like code: every scalar place is an allocation and every field access goes through a lens
 descriptor. Do item 7 first, because it changes which values escape.
 

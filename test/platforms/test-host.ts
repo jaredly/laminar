@@ -25,12 +25,12 @@ import { construct } from '@/src/runtime-values.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
 import { checkedEntry } from '../backend/checked-entry.ts';
 
-const consoleModule = `type Console := {}
+const consoleModule = `type Console = {}
 impl Console {
     effect Stdout
     effect Stdin
 
-    type Error = [IoError({message: String, operation: String, resource: String})]
+    alias Error = [IoError({message: String, operation: String, resource: String})]
 
     hosted print :: (String) ={Error, !Stdout}> ()
     hosted write :: (String) ={Error, !Stdout}> ()
@@ -40,23 +40,23 @@ impl Console {
 
 const fileModule = `import Console
 
-type File := {}
+type File = {}
 impl File {
     effect Read
     effect Write
 
-    type Error = [InvalidByte({index: Int, value: Int})]
+    alias Error = [InvalidByte({index: Int, value: Int})]
 
     hosted readBytes :: (String) ={Console.Error, !Read}> Vector(U8)
     hosted writeFile :: (String, Vector(Int)) ={Console.Error, Error, !Write}> ()
     hosted writeBytes :: (String, Vector(U8)) ={Console.Error, !Write}> ()
 }`;
 
-const randomModule = `type Random := {}
+const randomModule = `type Random = {}
 impl Random {
     effect Draw
 
-    type Error = [InvalidRandomBound(Int)]
+    alias Error = [InvalidRandomBound(Int)]
 
     hosted below :: (Int) ={Error, !Draw}> Int
 }`;
@@ -64,14 +64,14 @@ impl Random {
 /**
  * Scheduler services mirror the ownership signatures used by the runtime templates.
  */
-const taskModule = `type Task := {}
+const taskModule = `type Task = {}
 impl Task {
     effect Spawn
 
     hosted spawn :: (mut () ={!e}> mut ()) ={![Spawn, ...e]}> mut ()
 }`;
 
-const channelModule = `type Channel := {}
+const channelModule = `type Channel = {}
 impl Channel {
     effect Channel
 
@@ -80,7 +80,7 @@ impl Channel {
     hosted recv :: (Chan(a)) ={!Channel}> mut a
 }`;
 
-const clockModule = `type Clock := {}
+const clockModule = `type Clock = {}
 impl Clock {
     effect Sleep
 
@@ -94,11 +94,11 @@ impl Clock {
  */
 const networkModule = `import Console
 
-type Network := {}
+type Network = {}
 impl Network {
     effect Network
 
-    type Error = [InvalidPort(Int), InvalidHandle({handle: Int, operation: String})]
+    alias Error = [InvalidPort(Int), InvalidHandle({handle: Int, operation: String})]
 
     hosted listen :: (Int) ={Console.Error, [InvalidPort(Int)], !Network}> mut Int
     hosted accept :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> mut Int

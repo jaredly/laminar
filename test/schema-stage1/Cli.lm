@@ -5,7 +5,7 @@
 import Schema
 import Text
 
-type Cli := []
+type Cli = []
 
 impl Cli {
     fn parse(
@@ -17,19 +17,19 @@ impl Cli {
         let decoded = Schema.decode(schema, Schema.Input.IRecord(entries))
         let errors = Schema.concat(parseErrors, Schema.errorsOf(decoded))
         match decoded {
-            Schema.Result.Ok(value) -> {
-                if Schema.isEmpty(errors) then { Schema.Result.Ok(value) } else {
+            Ok(value) -> {
+                if Schema.isEmpty(errors) { Schema.Result.Ok(value) } else {
                     Schema.Result.Err(errors)
                 }
             }
-            Schema.Result.Err(_) -> Schema.Result.Err(errors)
+            Err(_) -> Schema.Result.Err(errors)
         }
     }
 
     fn fieldsOf(descriptor: Schema.Descriptor): List(Schema.Field) {
         match descriptor {
-            Schema.Descriptor.RecordKind(fields) -> fields
-            Schema.Descriptor.NominalKind(_, _, inner) -> fieldsOf(inner)
+            RecordKind(fields) -> fields
+            NominalKind(_, _, inner) -> fieldsOf(inner)
             _ -> []
         }
     }
@@ -43,7 +43,7 @@ impl Cli {
         match args {
             [] -> ([], [])
             [argument, ...rest] -> {
-                if Text.startsWith(Text.chars(argument), Text.chars("--")) then {
+                if Text.startsWith(Text.chars(argument), Text.chars("--")) {
                     let key = Text.dropPrefix(argument, 2)
                     match rest {
                         [] -> missingValue(key, fields)
@@ -60,7 +60,7 @@ impl Cli {
                             )
                         }
                     }
-                } else collect(fields, rest)
+                } else { collect(fields, rest) }
             }
         }
     }
@@ -71,11 +71,11 @@ impl Cli {
         fields: List(Schema.Field),
     ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
         match Schema.findField(key, fields) {
-            Option.Some(field) -> (
+            Some(field) -> (
                 [(key, placeholder(field.schema))],
                 [Schema.error([key], "missing-value", "a value after the flag")],
             )
-            Option.None -> ([(key, Schema.Input.IString(""))], [])
+            None -> ([(key, Schema.Input.IString(""))], [])
         }
     }
 
@@ -85,12 +85,12 @@ impl Cli {
         field: Option(Schema.Field),
     ): ((String, Schema.Input), List(Schema.ValidationError)) {
         match field {
-            Option.None -> ((key, Schema.Input.IString("")), [])
-            Option.Some(found) -> {
+            None -> ((key, Schema.Input.IString("")), [])
+            Some(found) -> {
                 let parsed = parseLeaf(found.schema, [key], text)
                 match parsed {
-                    Schema.Result.Ok(input) -> ((key, input), [])
-                    Schema.Result.Err(errors) -> ((key, placeholder(found.schema)), errors)
+                    Ok(input) -> ((key, input), [])
+                    Err(errors) -> ((key, placeholder(found.schema)), errors)
                 }
             }
         }
@@ -104,14 +104,14 @@ impl Cli {
         text: String,
     ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
         match descriptor {
-            Schema.Descriptor.BoolKind(_) -> match text {
+            BoolKind(_) -> match text {
                 "true" -> Schema.Result.Ok(Schema.Input.IBool(true))
                 "false" -> Schema.Result.Ok(Schema.Input.IBool(false))
                 _ -> Schema.Result.Err([Schema.error(path, "bool-token", "true or false")])
             }
-            Schema.Descriptor.StringKind(_) -> Schema.Result.Ok(Schema.Input.IString(text))
-            Schema.Descriptor.IntegerKind(_) -> {
-                if Text.canonicalInteger(text) then {
+            StringKind(_) -> Schema.Result.Ok(Schema.Input.IString(text))
+            IntegerKind(_) -> {
+                if Text.canonicalInteger(text) {
                     Schema.Result.Ok(Schema.Input.IInteger(text))
                 } else {
                     Schema.Result.Err([
@@ -125,17 +125,17 @@ impl Cli {
 
     fn placeholder(descriptor: Schema.Descriptor): Schema.Input {
         match descriptor {
-            Schema.Descriptor.BoolKind(_) -> Schema.Input.IBool(false)
-            Schema.Descriptor.StringKind(_) -> Schema.Input.IString("")
-            Schema.Descriptor.IntegerKind(_) -> Schema.Input.IInteger("0")
-            Schema.Descriptor.FloatKind(_) -> Schema.Input.IFloat(0.0)
-            Schema.Descriptor.EnumKind(cases) -> match firstCase(cases) {
-                Option.Some(name) -> Schema.Input.IEnum(name)
-                Option.None -> Schema.Input.IEnum("")
+            BoolKind(_) -> Schema.Input.IBool(false)
+            StringKind(_) -> Schema.Input.IString("")
+            IntegerKind(_) -> Schema.Input.IInteger("0")
+            FloatKind(_) -> Schema.Input.IFloat(0.0)
+            EnumKind(cases) -> match firstCase(cases) {
+                Some(name) -> Schema.Input.IEnum(name)
+                None -> Schema.Input.IEnum("")
             }
-            Schema.Descriptor.OptionKind(_) -> Schema.Input.INone
-            Schema.Descriptor.NominalKind(_, _, inner) -> placeholder(inner)
-            Schema.Descriptor.RecordKind(_) -> Schema.Input.IRecord([])
+            OptionKind(_) -> Schema.Input.INone
+            NominalKind(_, _, inner) -> placeholder(inner)
+            RecordKind(_) -> Schema.Input.IRecord([])
         }
     }
 

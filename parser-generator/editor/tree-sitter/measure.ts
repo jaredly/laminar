@@ -32,9 +32,9 @@ import { tmpdir } from 'node:os';
 /** The eight-item file of the phase 0 spike, which is valid in the full grammar too. */
 export const recoveryBase = `x :: Int
 
-type Pair(a, b) = (a, b)
+alias Pair(a, b) = (a, b)
 
-type Box<a> = {value: Box<a>, count: Int}
+alias Box<a> = {value: Box<a>, count: Int}
 
 fn add(x: Int, y: Int) {
     let z = f(x)(y)

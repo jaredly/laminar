@@ -2,13 +2,7 @@ import type { CheckedAnalysis } from './errors.ts';
 import type { CompletionSummary, CompletionEdges, FocusFact, ViewOwnership } from './focus.ts';
 import type { StorageFacts } from './permissions.ts';
 import type { Completion, LensProvenance, Observation } from './provenance.ts';
-import type {
-    TypedProgram,
-    Instruction,
-    IRBlock,
-    IRUnit,
-    UnwindStep,
-} from '../typed-ir/typed-ir.ts';
+import type { TypedProgram, Instruction, IRBlock, UnwindStep } from '../typed-ir/typed-ir.ts';
 
 /** Pass selection is independent of backend/debug/integer realization. Disabled passes
  * still clone, index and verify the semantic body. v3 adds checked-edge cleanup
@@ -35,10 +29,9 @@ export type InstructionFacts = {
     };
     readonly escape: 'unknown' | 'none';
 };
+/** Whole-program facts, each computed when first read: see `factsOf`. */
 export type ProgramIndex = {
-    readonly body: TypedProgram;
-    readonly nodes: readonly object[];
-    readonly units: readonly IRUnit[];
+    /** Every block, nested ones and empty ones too. */
     readonly blocks: readonly IRBlock[];
     readonly uses: readonly {
         readonly root: IRBlock;
@@ -59,5 +52,4 @@ export type OptimizedProgram = {
     /** Runtime immutable, including metadata. TypedProgram retains its existing DTO API. */
     readonly body: TypedProgram;
     readonly passesEnabled: boolean;
-    readonly facts: ProgramIndex;
 };

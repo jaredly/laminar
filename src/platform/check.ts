@@ -6,7 +6,7 @@ import type { SplitOptions } from '../check-options.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { CompileError } from '../frontend.ts';
-import { parseSource } from '../parse.ts';
+import { parseSource, type Parse } from '../parse.ts';
 import { helpFor } from '../frontend/help.ts';
 import { isElaboration } from '../frontend/elaborated.ts';
 import type { TopItem } from '../frontend/ast.ts';
@@ -25,6 +25,7 @@ import {
     type TaskServiceSlot,
 } from '../runtime-services.ts';
 import { fail, type LocalPlatform, type PlatformAdapter } from './manifest.ts';
+import { qualifiedName, type LoadedModule } from './packages.ts';
 import { platformRequirementChecker } from './requirements.ts';
 
 /** Compiler-resolved bindings a checked program's runtime service slots name. */
@@ -182,15 +183,16 @@ export function checkPlatformApplication(
 
 /**
  * Resolve the platform's runtime service table against the complete canonical module inventory,
- * before any inference: operation and effect names are looked up in the contract's own modules,
- * never through application scope. Returns the service bindings, the task slots, and the
+ * before any inference: operation and effect names are looked up in the platform's own and listed
+ * modules, never through application scope. Returns the service bindings, the task slots, and the
  * compiler bindings the first check is given (scheme-less until `checkWithSlots`).
  */
 export function resolveRuntimeServices(
     config: SourceUnit,
+    platform: LocalPlatform,
     runtimeTable: PlatformAdapter['runtimeServices'],
-    modules: readonly string[],
-    extras: readonly SourceUnit[],
+    declared: readonly LoadedModule[],
+    parse: Parse = parseSource,
 ): {
     resolvedServices: Map<string, ServiceBindingInput>;
     slots: RuntimeAuthority['slots'];
@@ -198,8 +200,7 @@ export function resolveRuntimeServices(
 } {
     const declaredEffects = new Map<string, string>();
     const declaredOperations = new Map<string, string>();
-    for (const source of extras) {
-        const module = modules[extras.indexOf(source)]!;
+    for (const { owner, name: module, source } of declared) {
         const walk = (items: readonly TopItem[], prefix: string[] = []) => {
             for (const item of items) {
                 if (item.type === 'impl') walk(item.items, [...prefix, item.name.text]);
@@ -208,7 +209,11 @@ export function resolveRuntimeServices(
                     (item.type === 'decl' && item.hosted)
                 ) {
                     const path = [...prefix, item.name.text];
-                    const name = path[0] === module ? path.join('.') : [module, ...path].join('.');
+                    const name = qualifiedName(
+                        owner.id,
+                        (path[0] === module ? path : [module, ...path]).join('.'),
+                        platform.id,
+                    );
                     const identity = declarationIdentity(source.id, path);
                     (item.type === 'type-alias' ? declaredEffects : declaredOperations).set(
                         name,
@@ -219,7 +224,7 @@ export function resolveRuntimeServices(
                 }
             }
         };
-        walk(parseSource(source.text).items.flatMap((i) => (i.kind === 'valid' ? [i.value] : [])));
+        walk(parse(source.text).items.flatMap((i) => (i.kind === 'valid' ? [i.value] : [])));
     }
     const resolvedServices = new Map<string, ServiceBindingInput>();
     for (const [name, binding] of Object.entries(runtimeTable?.operations ?? {})) {

@@ -28,7 +28,7 @@ afterAll(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const HOST = `type Host := {}
+const HOST = `type Host = {}
 impl Host {
     echo :: (Int, String, List(String), {a: Int, ok: Bool}) => {n: Int, s: String, xs: List(String), r: {a: Int, ok: Bool}}
     fn echo(n, s, xs, r) { {n: n, s: s, xs: xs, r: r} }
@@ -37,7 +37,7 @@ impl Host {
 }
 `;
 const PROBE = `import Host
-type Probe := {}
+type Probe = {}
 go :: (Int) => {n: Int, s: String, xs: List(String), r: {a: Int, ok: Bool}}
 fn go(n) { Host.echo(n, "ab", ["x", "y"], {a: n, ok: true}) }
 other :: (Int) => Option(Int)

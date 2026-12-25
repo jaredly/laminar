@@ -92,7 +92,7 @@ function symbols(
             Object.fromEntries(
                 modules.map(({ name, body }) => [
                     `/pf/${name}.lm`,
-                    `type ${name} := {}\nimpl ${name} {\n${body}\n}\n`,
+                    `type ${name} = {}\nimpl ${name} {\n${body}\n}\n`,
                 ]),
             ),
         ),
@@ -130,7 +130,7 @@ describe('derived symbols', () => {
         { name: 'Console', body: 'hosted print :: (String) => ()' },
         {
             name: 'Db',
-            body: 'hosted close :: () => ()\ntype Stmt := {}\nimpl Stmt {\nhosted nextU32 :: () => Int\n}',
+            body: 'hosted close :: () => ()\ntype Stmt = {}\nimpl Stmt {\nhosted nextU32 :: () => Int\n}',
         },
     ];
 
@@ -240,7 +240,7 @@ describe('derived symbols', () => {
     });
 });
 
-const consoleModule = `type Console := {}
+const consoleModule = `type Console = {}
 impl Console {
     effect Stdout
     hosted print :: (String) ={!Stdout}> ()

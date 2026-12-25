@@ -54,7 +54,7 @@ export type WireRecordPlan = {
     /** True when the record lies on a type cycle: forward-declared, and a possible `ref` target. */
     readonly recursive?: true;
     /**
-     * The checked nominal name when the record is a declared nominal record (`type Model := {...}`).
+     * The checked nominal name when the record is a declared nominal record (`type Model = {...}`).
      * A backend that boxes a nominal record under a case named like the type (the TypeScript program
      * holds `{tag: <name>, items: [record]}`) converts through that box.
      */
@@ -410,6 +410,21 @@ export type ReferenceTypePlan =
           readonly declaration: 'record' | 'union' | 'opaque';
           /** The checked nominal identity (a type name, with arguments for an opaque). */
           readonly nominal: string;
+      }
+    | {
+          /**
+           * A function, which crosses as itself: a plain JavaScript function with the runtime
+           * types of its parameters and result. `once` is spelled `LmOnce<F>`, an alias of `F`
+           * that documents the rule; `linear` functions are refused by validation.
+           */
+          readonly kind: 'fn';
+          readonly fingerprint: string;
+          /** `reusable`, or `once` (at most one call; the holder may drop it). */
+          readonly call: 'reusable' | 'once';
+          /** A `borrowed` position is a call-scoped `mut ~T`, passed as `LmBorrow<T>`. */
+          readonly parameters: readonly ReferenceValuePlan[];
+          /** Never `borrowed`: a lens result is refused. */
+          readonly result: ReferenceValuePlan;
       };
 
 /**
@@ -420,7 +435,7 @@ export type ReferenceTypePlan =
 export type ReferenceDeclarationPlan =
     | {
           /**
-           * A declared nominal record (`type Model := {...}`). The program boxes it under a case
+           * A declared nominal record (`type Model = {...}`). The program boxes it under a case
            * named like the type: `{tag: <nominal>, items: [{...fields}]}`.
            */
           readonly kind: 'record';

@@ -472,7 +472,7 @@ import pf.Worker
                 diagnose(
                     app(
                         'hosted',
-                        'type Evil := []\nimpl Evil { hosted run :: (String) => () }\n' + all,
+                        'type Evil = []\nimpl Evil { hosted run :: (String) => () }\n' + all,
                     ),
                 ).code,
             ).toBe('platform/unauthorized-hosted');

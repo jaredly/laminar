@@ -30,6 +30,33 @@ that was compared by hand when the transport moved.
 | `platform/` | The package: `Node` (the view vocabulary), `Ui` (the one checked error), `Snapshot` (snapshot writer, for persistence), `Driver`, `entry.lm`, `host/ts-browser`, `host/ts` |
 | `apps/` | `counter` (smallest program), `form` (every scalar shape, and a sixteen-case payload-union `Msg`), `todo` (a `List` of records in the model, a payload-union `Msg`), `fatal` (a deliberate unexpected failure) |
 
+## Running the counter in a browser
+
+```sh
+bun cli/laminar.ts dev examples/platforms/tea-ui/apps/counter/main.lm
+#   open http://127.0.0.1:5180/ (the port is printed; the next free one is used if it is taken)
+```
+
+`laminar dev` builds the counter for `ts-browser`, serves it, and watches its sources. The page keeps its state
+across an edit of the application:
+
+- **Edit `view`** (or `update`, or a helper): the page repaints from the model it holds, so the count stays and
+  the new text shows without a click. A button whose message changed sends the new message when clicked.
+- **Edit `Model`** (for example add a field): the page reloads and keeps its model. The model is saved before the
+  reload and loaded with the new `Model`'s schema, so a new field with a default (`extra: Int = 5`) takes its default
+  and the count stays. If the saved model does not load (a field's type changed, or a new field has no default), the
+  page starts again from `init` with no error on the page.
+- **Edit the host** (`platform/host/ts-browser`, the page, `platform.json`): the page reloads and keeps its model, as
+  above.
+- A reload that you make yourself (F5, or `location.reload()`) starts from `init`: only a reload by `laminar dev`
+  keeps the model.
+- **A type error**: an overlay shows the diagnostics and the running page is untouched; fixing the error swaps the
+  code in and removes the overlay.
+
+Browser tests of this are in `test/dev/browser.test.ts` (Chromium; set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a
+Chromium, or `LAMINAR_REQUIRE_BROWSER=1` to fail when none is found). See
+[the browser dev server plan](../../../docs/done/browser-dev-server.md).
+
 Tests: `test/platforms/phase6-tea-ui.test.ts` with the shared corpus `test/platforms/tea-ui-corpus.ts` (CI job
 `platform-extensibility`; it needs Node and the pinned TypeScript compiler only). Hosts are trusted foreign code and
 the schema checks catch malformed input; none of this is a sandbox.
@@ -88,6 +115,7 @@ The host calls four entries (no wrapper throws for a program-level outcome):
 | `platformStep(model, msg)` | a `Model` and a `Msg` value | `Step` | `update`, then the new view; a rejection returns the model it was given |
 | `platformSave(model)` | a `Model` | `{status, bytes, message}` | the model as snapshot bytes (persistence, the dev trace) |
 | `platformLoad(bytes)` | snapshot bytes | `Step` | decodes with the derived `Model` schema and renders it; for a bad snapshot `status` is 1 and `model` is `init()` and not to be used |
+| `platformView(model)` | a `Model` | `Step` | renders a model the host already holds, without `update` (status 0, the same model); the browser host calls it after a code swap |
 
 `Step` is `{status, model: Model, view: Node(Msg), message}`, declared once as the alias `Driver.Step(m, n)`.
 
@@ -202,9 +230,10 @@ larger than a step. Reproduce: `bun bench/tea-ui-reference-compare.ts --out benc
 
 ## Not covered, not advertised
 
-- **No browser.** `dom.ts` is compiled with the DOM library (a type error there, including a handler that sends anything
-  but a generated `Msg`, fails the build, tested) and driven against a minimal stand-in document by a test. "Mounts in a
-  browser" is not claimed.
+- **Browser coverage is the counter under `laminar dev`.** `dom.ts` is compiled with the DOM library (a type error there,
+  including a handler that sends anything but a generated `Msg`, fails the build, tested) and driven against a minimal
+  stand-in document by `phase6-tea-ui.test.ts`. The Chromium tests in `test/dev/browser.test.ts` run it in a real page,
+  for the counter only; the other applications are not run in a browser.
 - **Entry re-entry guard.** The ts-browser/ts-node re-entry guard (stage 4) cannot be exercised here: the platform has
   no hosted operation, so a program has no way to call back into an entry.
 - **Negative zero** is saved as positive zero: the language cannot read the sign of zero (`1.0 / -0.0` is a checked

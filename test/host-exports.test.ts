@@ -195,7 +195,7 @@ it('emits a library and header from the command line', () => {
 });
 
 // Constants are for dual mode.
-const members = `type Point := {x: Int, y: Int}
+const members = `type Point = {x: Int, y: Int}
 const greeting = "hello"
 impl Point {
     const origin = Point.{x: 0, y: 0}
@@ -206,7 +206,7 @@ impl Point {
         let Point.{x, y} = p
         x + y
     }
-    type Names := List(String)
+    type Names = List(String)
     impl Names {
         const usual = Names.(["a", "b"])
         count :: (Point.Names) => Int
@@ -248,8 +248,8 @@ it('exports members and constants under symbols without dots', () => {
 
 it('refuses two exports that would take one default symbol', () => {
     // A member's dot is written `_`, which a name of the user's own may already have.
-    const source = `type A := Int
-type A_b := Int
+    const source = `type A = Int
+type A_b = Int
 impl A { fn b_c() { 1 } }
 impl A_b { fn c() { 2 } }`;
     const target = cTestTarget('test');
@@ -267,10 +267,10 @@ impl A_b { fn c() { 2 } }`;
 });
 
 it('refuses a nested type whose handle another type already names', () => {
-    const source = `type G := Int
-type G_R := {n: Int}
+    const source = `type G = Int
+type G_R = {n: Int}
 impl G {
-    type R := {s: Int}
+    type R = {s: Int}
     fn make() { R.{s: 1} }
 }
 fn other() { G_R.{n: 2} }`;

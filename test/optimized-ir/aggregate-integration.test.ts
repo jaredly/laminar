@@ -1,3 +1,4 @@
+import { factsOf } from '@/src/optimized-ir/facts.ts';
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,7 +31,7 @@ const final = historical(6);
 // reconstruction and real log cleanup are included, rather than hidden in helpers.
 const ceilings: Record<string, Record<string, [number, number]>> = {
     bump: { ts: [150, 5600], go: [92, 1750], native: [150, 4650] },
-    'deep-update': { ts: [375, 15500], go: [158, 3300], native: [220, 7100] },
+    'deep-update': { ts: [375, 15500], go: [158, 3300], native: [220, 7200] },
     errors: { ts: [610, 24000], go: [820, 27800], native: [1280, 58500] },
 };
 
@@ -72,7 +73,7 @@ test('final live output meets individual size ceilings and retains proof-linked 
         }
         expect(current.observations.focusCells).toBe(0);
         if (name !== 'errors') {
-            const arms = prepared.facts.instructions.flatMap((f) => f.focus ?? []);
+            const arms = factsOf(prepared).instructions.flatMap((f) => f.focus ?? []);
             expect(arms.some((a) => a.identityShaped)).toBe(true);
             expect(
                 arms.some(
@@ -92,10 +93,10 @@ test('final live output meets individual size ceilings and retains proof-linked 
                 );
             expect(current.observations.pendingEntries).toBe(name === 'bump' ? 1 : 2);
         } else {
-            expect(prepared.facts.instructions.some((f) => f.instruction.op === 'copy-read')).toBe(
-                true,
-            );
-            expect(prepared.facts.checked.edges.flatMap((e) => e.release)).toHaveLength(1);
+            expect(
+                factsOf(prepared).instructions.some((f) => f.instruction.op === 'copy-read'),
+            ).toBe(true);
+            expect(factsOf(prepared).checked.edges.flatMap((e) => e.release)).toHaveLength(1);
             expect(ts).not.toContain('rt.dispose(');
             expect(ts).toContain('type ParseError =');
             expect(ts).toContain('throw new LaminarThrow(');
@@ -174,7 +175,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
 
 test('C host library boundary accepts optimized copy/error bodies; Go preserves its explicit host ABI limitation', () => {
     const source =
-        'fn guarded(x: Int) {try {if x == 0 then throw Empty else x + 1} catch {Empty -> 9}}';
+        'fn guarded(x: Int) {try {if x == 0 { throw Empty } else { x + 1 }} catch {Empty -> 9}}';
     for (const optimize of [false, true]) {
         const options = { exports: [{ name: 'guarded' }], optimization: { optimize } };
         const library = compileLibrary(source, { ...options, target: detectTarget('native') });

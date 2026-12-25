@@ -1,17 +1,18 @@
 import { isScalarStorage, type ScalarStorage } from '../scalars.ts';
 import { stableHash } from '../stable-hash.ts';
 import type { ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
+import type { SemanticType } from '../frontend/elaborated.ts';
 import type { NameAllocator } from './names.ts';
 import { presentationName } from '../concrete-ir/layout-definitions.ts';
 
 export const fingerprint = (key: string) => stableHash(key).slice(0, 10);
-const semantic = (key: string): string => {
-    const t = JSON.parse(key);
-    if (t[0] === 'con') {
-        const name = presentationName(t[1]);
-        return [name[0]!.toUpperCase() + name.slice(1), ...t[2].map(semantic)].join('_');
+const semantic = (t: SemanticType): string => {
+    if (t.tag === 'con') {
+        const name = presentationName(t.name);
+        return [name[0]!.toUpperCase() + name.slice(1), ...t.args.map(semantic)].join('_');
     }
-    if (t[0] === 'tuple') return t[1].length ? `Tuple_${t[1].map(semantic).join('_')}` : 'Unit';
+    if (t.tag === 'tuple')
+        return t.items.length ? `Tuple_${t.items.map(semantic).join('_')}` : 'Unit';
     return 'Function';
 };
 
@@ -32,11 +33,10 @@ export function layoutNames(
         if (l.kind === 'unit') return 'Unit';
         if (seen.has(id)) return 'Recursive';
         const next = new Set([...seen, id]);
-        const key = JSON.parse(l.key);
-        if (key[2] === 'data') return semantic(key[3]);
-        if (key[2] === 'environment')
+        if (l.origin.kind === 'data') return semantic(l.origin.type);
+        if (l.origin.kind === 'environment')
             return `Environment_${l.fields.map((f) => (f.kind === 'value' ? label(f.layout, next) : 'pointer')).join('_') || 'Empty'}_${fingerprint(l.key)}`;
-        if (key[2] === 'callable') {
+        if (l.origin.kind === 'callable') {
             const entry = program.callables.find((c) => c.layout === id)?.entries[0];
             const abi = entry && program.abis.find((a) => a.id === entry.abi);
             return `Callable_${abi ? abi.arguments.map((a) => label(a, next)).join('_') + '_to_' + label(abi.result, next) : 'Value'}_${fingerprint(l.key)}`;

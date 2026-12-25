@@ -1,0 +1,12 @@
+{
+    "schemaVersion": 2,
+    "id": "local:web-sqlite",
+    "modules": ["Driver"],
+    "entries": ["platformHandle"],
+    "linkImports": ["Driver"],
+    "adapters": {
+        "c-native": {
+            "abiVersion": 2
+        }
+    }
+}

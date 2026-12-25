@@ -6,6 +6,9 @@ import {
 import { nestedBlocks, type IRBlock, type SlotRef } from '../typed-ir/typed-ir.ts';
 import { countUses } from './native.ts';
 import type { InstructionFacts } from './optimized-ir.ts';
+import { nativeDefinition } from '../definition-names.ts';
+
+const NATIVE_DUP = nativeDefinition('dup');
 
 /** Descriptive facts only: these never authorize deleting executable cleanup. */
 export type Completion = 'unknown' | 'empty' | readonly { kind: 'cleanup'; body: IRBlock }[];
@@ -34,7 +37,7 @@ export function analyzeBlock(
     );
     const copied = new Set(
         block.instructions.flatMap((i) =>
-            i.op === 'call' && !i.detached && globals.get(i.callee) === 'native/dup' ? i.args : [],
+            i.op === 'call' && !i.detached && globals.get(i.callee) === NATIVE_DUP ? i.args : [],
         ),
     );
     const values = new Map<string, InstructionFacts>();

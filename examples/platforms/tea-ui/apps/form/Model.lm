@@ -3,7 +3,7 @@ import ./Point
 
 // One of every shape the snapshot format carries: String, Bool, enum, U8, U32, U64, Float,
 // Option of a scalar and of a record, and a nested record.
-type Model := {
+type Model = {
     /// Display name.
     name: String,
     /// Whether the terms were accepted.

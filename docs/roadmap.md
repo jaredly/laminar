@@ -39,9 +39,15 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Not started
 
+- [ ] [Borrow shared parameters](plans/borrowed-shared-parameters-plan.md) — Proposed phases 1–5: immutable parameters stop costing a reference count in C and a deep copy in direct Wasm, then values move at their last use and kept parameters are handed over. Covers item 7 of the [performance review](spikes/performance-architecture-review.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its tests. Land its phase 4 before [owned box reuse](plans/owned-box-reuse.md).
+
+- [ ] [Lenses as pointers on TypeScript](plans/ts-pointer-lenses-plan.md) — Phases 1–7: a lens is an object and a slot, and writes go straight to the slot instead of rebuilding values. In-place list updates are about 30 times slower than they need to be. Also fixes `dup` overflowing the stack on long lists.
+
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 
-- [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary.
+- [ ] [Compound platforms](spikes/compound-platforms.md) (2/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), and [step 2](done/platform-composition-plan.md), re-exporting modules from other platforms, have landed. [Step 3](plans/platform-parts-plan.md), reusing a dependency's host files on TypeScript, is planned in phases 1–5. Steps 4–5 need plans.
+
+- [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Now applies to C and Go only. Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary. The TypeScript profiles have direct function values under ABI 3, covered by the completed [functions across the TypeScript boundary](done/ts-boundary-functions-plan.md) plan.
 
 - [ ] [C green threads](plans/c-green-threads-plan.md) — Revised 2026-12-22 for platforms: a `c-native` adapter with a scheduler, implementing the task, channel and clock runtime services. Network calls need a boundary contract that lets a hosted operation park its task.
 
@@ -49,7 +55,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [GLSL backend](plans/glsl-backend-proposal.md) — Revised 2026-12-22: a shader's interface is a platform contract and the target is a boundary profile. Stage 0 checks whether contracts can state shader inputs.
 
-- [ ] [Language server for Zed and the web editor](plans/language-server-plan.md) — Revised 2026-12-22 for graph-first checking, modules, platforms and the existing checker worker.
+- [ ] [Language server for Zed and Vim](plans/language-server-plan.md) — Shared stdio server for diagnostics, hover and navigation. [Playground editor integration](tasks/playground-language-server.md) follows separately.
 
 - [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its resource assertions.
 
@@ -59,7 +65,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Return borrow annotations](plans/return-borrow-annotations-plan.md) — Draft stages 0–3: syntax and inference for lens returns that state which inputs stay borrowed, checking reduced contracts and enforcing completion, then migrating SQLite. The syntax is not implemented. **Depends on:** read-only lenses for its spellings.
 
-- [ ] [Direct Wasm boxing and allocation](plans/wasm-boxing-and-allocation-plan.md) — Proposed phases 1–7: keep scalars in Wasm locals, avoid short-lived place/lens/tuple allocations, reduce generated code size and bound arena growth. Follow-up to the [benchmark spike](spikes/ts-wasm-bench-results.md); [reborrow flattening](done/wasm-reborrow-flattening-plan.md) has landed.
+- [x] [Direct Wasm boxing and allocation](done/wasm-boxing-and-allocation-plan.md) — Completed phases 1–7: scalars stay in Wasm locals, short-lived place/lens/tuple allocations are resolved directly, private vector storage is inline (Int pairs 16 B, AVL nodes 32 B), generated code shrank ~15%, and proven discard regions bound arena growth. Public ABI, bridge contract and loader lifecycle are unchanged; final measurements are in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
 ## Deferred
 

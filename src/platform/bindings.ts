@@ -1,5 +1,5 @@
 import type { CheckedProgram } from '../modules.ts';
-import type { FileItem } from '../frontend/ast.ts';
+import type { FileItem, Id } from '../frontend/ast.ts';
 import { SourceRegistry, type SourceUnit } from '../sources.ts';
 import { CompileError } from '../core/errors.ts';
 import type { Diagnostic } from '../diagnostics.ts';
@@ -14,25 +14,65 @@ import { isCProfile, isDirectWasmProfile } from '../boundary/types.ts';
 import type { BindingFileInput } from '../boundary/types.ts';
 import { backendForProfile, backendLabel, symbolProblem } from '../boundary/bindings.ts';
 import { foreignName } from './foreign-names.ts';
-import { fail, type LocalPlatform, type PlatformAdapter } from './manifest.ts';
+import { fail, type PlatformAdapter } from './manifest.ts';
+import {
+    idSpan,
+    type LoadedModule,
+    type PlatformPackage,
+    type PlatformPackages,
+} from './packages.ts';
+import { declaringPackage, decodeDefinitionIdentity } from '../frontend/identity.ts';
+import { nativeDefinition } from '../definition-names.ts';
 
-/** A hosted operation the platform package declares, with where it is written. */
+/** A hosted operation a platform package declares, with where it is written. */
 export type HostedOperation = {
     id: string;
+    /** The package that declares it, whichever platform is selected. */
     ownerId: string;
     signature: CheckedProgram['hostedDeclarations'][number]['type'];
     loc: { sourceId: string; span: { start: number; end: number } } | undefined;
 };
 
+/** How the selected platform's own files spell a hosted operation. */
+export type HostedName = {
+    name: string;
+    /** For another package's operation, the `uses` alias that starts `name`, and the package. */
+    alias?: Id;
+    ownerId?: string;
+};
+
 /**
- * The hosted operations of a checked program, and their `Module.name` spellings (the names
- * `foreignName` derives the host's symbols from).
+ * The first `uses` entry of the selected contract that lists a module of another package, and the
+ * module's name there: the exposed one, if the platform it is used from renames it.
+ */
+function usedAs(
+    selected: PlatformPackage,
+    owner: string,
+    module: string,
+): { alias: Id; module: string } {
+    for (const { entry, listed } of selected.uses.values())
+        for (const [name, ref] of listed)
+            if (ref.owner.id === owner && ref.name === module)
+                return { alias: entry.alias, module: `${entry.alias.text}.${name}` };
+    throw Error(`No \`uses\` entry lists ${owner}/${module}`);
+}
+
+function operationOwner(definition: string): string {
+    const owner = declaringPackage(decodeDefinitionIdentity(definition)?.sourceId);
+    if (owner === undefined) throw Error(`No platform package declares ${definition}`);
+    return owner;
+}
+
+/**
+ * The hosted operations of a checked program, and how the selected platform's own files spell
+ * them: `Module.name` for its own, and `alias.Module.name` for another package's. The names that a
+ * host uses derive from these (`foreignName`).
  */
 export function hostedOperations(
     checked: CheckedProgram,
-    platform: LocalPlatform,
-): { operations: HostedOperation[]; hostedNames: Map<string, string> } {
-    const hostedNames = new Map<string, string>();
+    { selected }: PlatformPackages,
+): { operations: HostedOperation[]; hostedNames: Map<string, HostedName> } {
+    const hostedNames = new Map<string, HostedName>();
     const hostedMarks = new Map<
         string,
         { sourceId: string; span: { start: number; end: number } }
@@ -45,12 +85,17 @@ export function hostedOperations(
                     const name = `${prefix}${item.name.text}`;
                     const id = bindings.values.get(name);
                     if (id) {
-                        hostedNames.set(
-                            id,
-                            name.startsWith(`${unit.typeName}.`)
-                                ? name
-                                : `${unit.typeName}.${name}`,
-                        );
+                        const module = unit.typeName!;
+                        const owner = operationOwner(id);
+                        const used =
+                            owner === selected.id ? undefined : usedAs(selected, owner, module);
+                        const operation = name.startsWith(`${module}.`)
+                            ? name.slice(module.length + 1)
+                            : name;
+                        hostedNames.set(id, {
+                            name: `${used?.module ?? module}.${operation}`,
+                            ...(used && { alias: used.alias, ownerId: owner }),
+                        });
                         hostedMarks.set(id, {
                             sourceId: unit.source.id,
                             span: { start: item.loc, end: item.loc + 1 },
@@ -63,7 +108,7 @@ export function hostedOperations(
     }
     const operations = checked.hostedDeclarations.map((entry) => ({
         id: entry.definition,
-        ownerId: platform.id,
+        ownerId: operationOwner(entry.definition),
         signature: entry.type,
         loc: hostedMarks.get(entry.definition),
     }));
@@ -76,7 +121,7 @@ export function hostedOperations(
  */
 export function runtimeAuthorityFor(input: {
     config: SourceUnit;
-    platform: LocalPlatform;
+    packages: PlatformPackages;
     adapter: PlatformAdapter;
     target: TargetConfig;
     checked: CheckedProgram;
@@ -84,10 +129,13 @@ export function runtimeAuthorityFor(input: {
     resolvedServices: ReadonlyMap<string, ServiceBindingInput>;
     slots: RuntimeAuthority['slots'];
 }): RuntimeAuthority {
-    const { config, platform, adapter, checked, operations, resolvedServices } = input;
+    const { config, adapter, checked, operations, resolvedServices } = input;
+    const { selected, all } = input.packages;
+    const dependencies = all.filter((one) => one !== selected).map((one) => one.id);
     return {
         schemaVersion: 1,
-        ownerId: platform.id,
+        ownerId: selected.id,
+        ...(dependencies.length ? { dependencies } : {}),
         slots: input.slots,
         operations: operations.map((op) => ({
             id: op.id,
@@ -100,9 +148,12 @@ export function runtimeAuthorityFor(input: {
             if (!declaration)
                 fail(config, 'runtime-services', `Missing checked runtime operation ${id}`);
             try {
-                const service = createServiceBinding(declaration, platform.id, binding);
+                const service = createServiceBinding(declaration, operationOwner(id), binding, [
+                    selected.id,
+                    ...dependencies,
+                ]);
                 requireImport(
-                    `native/${service.behavior.name}`,
+                    nativeDefinition(service.behavior.name),
                     isCProfile(adapter.profile)
                         ? 'c'
                         : adapter.profile === 'go-native'
@@ -121,12 +172,14 @@ export function runtimeAuthorityFor(input: {
 }
 
 /** A hosted operation or entry to bind, with where it is declared. */
-type NamedBinding = {
-    name: string;
+type NamedBinding = HostedName & {
     loc: { sourceId: string; span: { start: number; end: number } };
 };
 
-/** The foreign symbol of each binding, derived from its Laminar name by `foreignName`. */
+/**
+ * The foreign symbol of each binding, derived from its Laminar name by `foreignName`. A problem with
+ * another package's operation is reported at its alias, which the platform's author can rename.
+ */
 function foreignSymbols(
     config: SourceUnit,
     checked: CheckedProgram,
@@ -152,7 +205,7 @@ function foreignSymbols(
         if (symbol === undefined) {
             report(
                 binding,
-                `\`${name}\` has no ${language} name: each part must have a letter or digit and only letters, digits and \`_\`; rename it`,
+                `\`${name}\` has no ${language} name: each part must have a letter or digit and only letters, digits and \`_\`; ${binding.alias ? `\`${binding.ownerId}\` must rename it` : 'rename it'}`,
             );
             return '';
         }
@@ -160,16 +213,27 @@ function foreignSymbols(
         if (problem)
             report(
                 binding,
-                `The ${language} name of \`${name}\` is \`${symbol}\`, which is ${problem === 'reserved' ? 'reserved' : 'not a valid name there'}; rename \`${name}\``,
+                `The ${language} name of \`${name}\` is \`${symbol}\`, which is ${problem === 'reserved' ? 'reserved' : 'not a valid name there'}; rename ${binding.alias ? `the alias \`${binding.alias.text}\`` : `\`${name}\``}`,
             );
         const previous = used.get(symbol);
-        if (previous)
+        if (previous) {
+            // Report the one with an alias to rename. One alias cannot separate its own names.
+            const [at, other] = binding.alias ? [binding, previous] : [previous, binding];
+            const module = (one: NamedBinding) => one.name.split('.')[1];
+            const advice = !at.alias
+                ? 'rename one of them'
+                : at.alias !== other.alias
+                  ? `rename the alias \`${at.alias.text}\``
+                  : module(at) !== module(other)
+                    ? 'list one of the modules under another alias'
+                    : `\`${at.ownerId}\` must rename one of them`;
+            const [marked, related] = at.alias ? [at, other] : [binding, previous];
             report(
-                binding,
-                `\`${previous.name}\` and \`${name}\` have the same ${language} name \`${symbol}\`; rename one of them`,
-                [{ ...previous.loc, label: `\`${previous.name}\` is here` }],
+                marked,
+                `\`${previous.name}\` and \`${name}\` have the same ${language} name \`${symbol}\`; ${advice}`,
+                [{ ...related.loc, label: `\`${related.name}\` is here` }],
             );
-        else used.set(symbol, binding);
+        } else used.set(symbol, binding);
         return symbol;
     });
     if (diagnostics.length)
@@ -183,10 +247,12 @@ function foreignSymbols(
 /**
  * The foreign operation and entry bindings: the entry wrappers resolved in the application
  * root, and, unless the caller supplied a bindings file, a parsed bindings file with the symbol
- * of each hosted operation and entry, derived from its Laminar name (`foreignName`).
+ * of each entry and of each hosted operation of the platform's own and listed modules, derived
+ * from its Laminar name (`foreignName`).
  */
 export function deriveBindings(input: {
     root: SourceUnit;
+    contract: SourceUnit;
     config: SourceUnit;
     checked: CheckedProgram;
     adapter: PlatformAdapter;
@@ -194,7 +260,7 @@ export function deriveBindings(input: {
     /** The names foreign entry symbols derive from, parallel to `entryNames`. */
     publicEntryNames: readonly string[];
     foreignOperations: readonly HostedOperation[];
-    hostedNames: ReadonlyMap<string, string>;
+    hostedNames: ReadonlyMap<string, HostedName>;
     bindings: BindingFileInput | undefined;
 }): {
     exports: {
@@ -203,7 +269,8 @@ export function deriveBindings(input: {
     }[];
     bindings: BindingFileInput | undefined;
 } {
-    const { root, config, checked, adapter, entryNames, foreignOperations, hostedNames } = input;
+    const { root, contract, config, checked, adapter, entryNames } = input;
+    const { foreignOperations, hostedNames } = input;
     const exports = entryNames.map((name) => {
         const definition = checked.rootScope.values.get(name);
         if (!definition) fail(root, 'missing-entry', `No application root entry ${name}`);
@@ -212,10 +279,14 @@ export function deriveBindings(input: {
     let bindings = input.bindings;
     if (!bindings) {
         const symbols = foreignSymbols(config, checked, adapter, [
-            ...foreignOperations.map((op) => ({
-                name: hostedNames.get(op.id)!,
-                loc: op.loc!,
-            })),
+            ...foreignOperations.map((op) => {
+                const named = hostedNames.get(op.id)!;
+                const { alias } = named;
+                return {
+                    ...named,
+                    loc: alias ? { sourceId: contract.id, span: idSpan(alias) } : op.loc!,
+                };
+            }),
             ...input.publicEntryNames.map((name) => ({
                 name,
                 loc: { sourceId: config.id, span: { start: 0, end: 1 } },
@@ -242,16 +313,16 @@ export function deriveBindings(input: {
 }
 
 /**
- * Canonical identities of the resources the package authorizes for the foreign boundary. This
- * comes only from declarations owned by this platform package, never from a path convention or
+ * Canonical identities of the resources the platform authorizes for the foreign boundary. This
+ * comes only from declarations in its own and its listed modules, never from a path convention or
  * an adapter symbol. Private resources count: a hosted signature may name one even when
  * application source cannot.
  */
 export function authorizedResources(
     checked: CheckedProgram,
-    packageSources: readonly SourceUnit[],
+    declared: readonly LoadedModule[],
 ): string[] {
-    const platformSourceIds = new Set(packageSources.map((source) => source.id));
+    const platformSourceIds = new Set(declared.map(({ source }) => source.id));
     const authorized = new Set<string>();
     for (const [unit, analysis] of checked.analyses) {
         if (!platformSourceIds.has(unit.source.id)) continue;

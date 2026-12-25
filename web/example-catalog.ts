@@ -89,10 +89,35 @@ function pickerExamples(
     };
     for (const path of parsed.keys()) visit(path, moduleDirectory(path));
 
+    // The playground mounts an example together with the example files it reaches by imports (see
+    // scripts/bundle-playground-platforms.ts). Any other local module, such as lib/state/Seq.lm, is not
+    // mounted, so an example that reaches one cannot load and is not offered.
+    const localImports = (path: string, sourceRoot: string): [string, string][] =>
+        parseSource(examples[path]).items.flatMap((item) => {
+            if (item.kind !== 'valid' || item.value.type !== 'import') return [];
+            try {
+                return [[importFilename(item.value.path, path, sourceRoot), sourceRoot]];
+            } catch (error) {
+                // Qualified platform imports are covered by the package inventory above.
+                if (error instanceof ModuleHostError) return [];
+                throw error;
+            }
+        });
+    const mountable = (path: string, sourceRoot: string, seen: Set<string>): boolean => {
+        if (seen.has(path)) return true;
+        seen.add(path);
+        return localImports(path, sourceRoot).every(
+            ([dependency, root]) =>
+                Object.hasOwn(examples, dependency) && mountable(dependency, root, seen),
+        );
+    };
+
     return new Set(
         [...parsed]
             .filter(
-                ([path, { entry, imports }]) => entry || (!imports.length && !imported.has(path)),
+                ([path, { entry, imports }]) =>
+                    mountable(path, moduleDirectory(path), new Set()) &&
+                    (entry || (!imports.length && !imported.has(path))),
             )
             .map(([path]) => path),
     );

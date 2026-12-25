@@ -118,6 +118,11 @@ export type AssemblyTSSection = {
     readonly module: string;
     readonly entry: string;
     readonly operations?: string;
+    /**
+     * ts-browser only: an HTML page inside `module`. The build copies it to `dist/` beside the
+     * compiled entry, so the product can be opened from any static server.
+     */
+    readonly page?: string;
     /** Coordinator-assigned generated binding file, relative to the assembly root. */
     readonly bindings?: string;
     readonly assets: readonly AssemblyAsset[];
@@ -271,7 +276,7 @@ export type BoundarySpec = {
      */
     authorizedResources?: readonly string[];
     /**
-     * Gate (platform unions 04, stages 1 and 2): accept declared nominal sums (`type Msg :=
+     * Gate (platform unions 04, stages 1 and 2): accept declared nominal sums (`type Msg =
      * [Add(String), Done]`) as unions on the wire, and recursive nominal types (a cycle through a
      * union or a list). On by default: every profile converts them (TypeScript, stage 4; C and the
      * profiles that convert through C, stage 7; Go, stage 8). An explicit `false` forces the old
@@ -313,9 +318,10 @@ export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
  * (a recursive reference is a pointer in C and Go, a named recursive alias in TypeScript, and every
  * adapter carries the shared nesting cap); version 5 adds the TypeScript reference interface (ABI 3:
  * runtime values cross unchanged, so tuples, vectors, opaque nominals and the runtime layouts and
- * ownership modes become part of the convention). It is part of every ABI fingerprint and cache key.
+ * ownership modes become part of the convention); version 6 adds the `hot` export of an ABI 3 program
+ * and its declaration `LmHot`. It is part of every ABI fingerprint and cache key.
  */
-export const DEFAULT_GENERATOR_VERSION = 5;
+export const DEFAULT_GENERATOR_VERSION = 6;
 export const RESOURCE_ABI_VERSION = 2;
 export const SUPPORTED_ABI_VERSION = 1;
 export const BINDING_SCHEMA_VERSION = 1;
@@ -449,8 +455,8 @@ export type WireShape =
     | { tag: 'string' }
     | { tag: 'bytes' }
     /**
-     * A platform-owned opaque handle. The host sees only a `uint64`-shaped scalar; Laminar
-     * source never names the representation.
+     * A platform-owned opaque handle; its owner is the package that declares it. The host sees
+     * only a `uint64`-shaped scalar; Laminar source never names the representation.
      */
     | { tag: 'resource'; ownerId: string; identity: string }
     | {
@@ -468,7 +474,7 @@ export type WireShape =
     | {
           tag: 'union';
           /**
-           * Present for a declared nominal sum (`type Msg := [..]`): its canonical nominal
+           * Present for a declared nominal sum (`type Msg = [..]`): its canonical nominal
            * identity. Absent for a structural union. The two are different types even when their
            * cases coincide.
            */
@@ -499,7 +505,27 @@ export type WireShape =
      * the value but publishes no layout, exactly as a Laminar program cannot see inside it. The
      * identity is the nominal name with its concrete type arguments.
      */
-    | { tag: 'opaque'; nominalId: string };
+    | { tag: 'opaque'; nominalId: string }
+    /**
+     * A function, which crosses as itself (docs/done/ts-boundary-functions-plan.md). The shape is
+     * its whole calling convention: it throws nothing, needs nothing and is never `linear`, because
+     * validation refuses those before a node exists.
+     */
+    | WireFunctionShape;
+
+export type WireFunctionShape = {
+    tag: 'fn';
+    /** `once`: the holder may call it at most once, or drop it. */
+    kind: 'reusable' | 'once';
+    /** Every effect a call may perform, as canonical identities in code point order. */
+    effects: readonly string[];
+    /** A `borrowed` parameter is a call-scoped `mut ~T`, whose `type` is `T`. */
+    parameters: readonly WireFunctionPosition[];
+    /** Never `borrowed`: a lens result is refused. */
+    result: WireFunctionPosition;
+};
+
+export type WireFunctionPosition = { ownership: ParameterOwnership; type: WireTypeId };
 
 export type WireTypeNode = { id: WireTypeId; shape: WireShape };
 

@@ -8,8 +8,8 @@
 //   5. dishonest hosts         hosts that break the lifetime rules: forgot-release, double
 //                              release, close with live statements, a borrow used after return
 //   6. cache and artifacts     host code, vendored sources and platform modules key the build
-//   7. extensibility           `Db.busyTimeout` added by declaration and host edits only,
-//                              built with the pristine phase-6 compiler (no `src/` change)
+//   7. extensibility           `Db.busyTimeout` added by declarations and adapter edits only,
+//                              built with a compiler that predates the change (no `src/` change)
 //
 // There is no Go adapter: the plan's vendoring measurement rejected `modernc.org/sqlite` (see
 // "Stage 3 findings"), so the platform advertises C and ts-node and rejects `--target go`.
@@ -47,7 +47,7 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
-import { declaredOperations, openingSpelling } from './opening-spelling.ts';
+import { declaredOperations, version1Manifests } from './opening-spelling.ts';
 import {
     FULL_MODE_APPS,
     FULL_MODES,
@@ -210,6 +210,13 @@ function workspace(options: { vendor?: boolean } = {}): Workspace {
 }
 
 /** Replaces `from` with `to` in a file of the copy; the edit must apply exactly once. */
+function editManifest(w: Workspace, change: (json: any) => void): void {
+    const file = join(w.platform, 'platform.json');
+    const json = JSON.parse(readFileSync(file, 'utf8'));
+    change(json);
+    writeFileSync(file, `${JSON.stringify(json, null, 4)}\n`);
+}
+
 function edit(w: Workspace, path: string, from: string, to: string): void {
     const file = join(w.platform, path);
     const text = readFileSync(file, 'utf8');
@@ -234,13 +241,20 @@ main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.O
 const DESCRIBE = `
 fn describe(err) {
     match err {
+        Db(failure) -> describeFailure(failure)
+        _ -> "other error"
+    }
+}
+
+describeFailure :: (Db.Failure) => String
+fn describeFailure(failure) {
+    match failure {
         Syntax(m) -> "Syntax: \${m}"
         Constraint(m) -> "Constraint: \${m}"
         Busy -> "Busy"
         Misuse(m) -> "Misuse: \${m}"
         Io(m) -> "Io: \${m}"
         Range(m) -> "Range: \${m}"
-        _ -> "other error"
     }
 }
 `;
@@ -288,18 +302,30 @@ describe('contract and layout', () => {
         expect(operations).toHaveLength(26);
         expect(adapterManifest('c-native')).not.toHaveProperty('operations');
         expect(adapterManifest('ts-node')).not.toHaveProperty('operations');
-        const c = readFileSync(join(platformDir, 'host/c/main.c'), 'utf8');
-        const ts = readFileSync(join(platformDir, 'host/ts/host.ts'), 'utf8');
+        const sources: string[] = adapterManifest('c-native').assembly.sources;
+        const c = sources.map((path) => readFileSync(join(platformDir, path), 'utf8'));
+        // The ts-node operations are in three files. `host.ts` re-exports the other two, so a
+        // symbol must be defined in exactly one of the three.
+        const ts = ['host.ts', 'sqlite_part.ts', 'sqlite_open.ts'].map((name) =>
+            readFileSync(join(platformDir, 'host/ts', name), 'utf8'),
+        );
+        expect(ts[0]).toContain("export * from './sqlite_part.js';");
+        expect(ts[0]).toContain("export * from './sqlite_open.js';");
         for (const operation of operations) {
-            // C: the symbol is a function and a field of the host table (a missing one fails the
-            // C build); ts-node: a missing export is only `f is not a function` at the first call
-            // (stage-0 finding F5), so it is checked here.
+            // C: one source defines the symbol, and the same source puts it in the host table (as
+            // an initializer in the shell, by assignment in a part's bind function).
+            // ts-node: a missing export is reported only at the first entry call, so it is checked
+            // here.
             const symbol = foreignName(operation, 'c-native')!;
-            expect(c).toContain(`static lm_status ${symbol}(`);
-            expect(c).toContain(`.${symbol} = ${symbol}`);
-            expect(ts).toMatch(
-                new RegExp(`export (function|const) ${foreignName(operation, 'ts-node')}\\b`),
-            );
+            const defining = c.filter((text) => text.includes(`static lm_status ${symbol}(`));
+            expect([symbol, defining.length]).toEqual([symbol, 1]);
+            expect(defining[0]).toMatch(new RegExp(`(\\.|->)${symbol} = ${symbol}\\b`));
+            const tsSymbol = foreignName(operation, 'ts-node')!;
+            const definition = new RegExp(`export (function|const) ${tsSymbol}\\b`);
+            expect([tsSymbol, ts.filter((text) => definition.test(text)).length]).toEqual([
+                tsSymbol,
+                1,
+            ]);
         }
     });
 
@@ -317,7 +343,7 @@ describe('contract and layout', () => {
             [
                 'declares a hosted operation',
                 '',
-                'type Local := []\nimpl Local {\n    hosted write :: (String) => ()\n}\n',
+                'type Local = []\nimpl Local {\n    hosted write :: (String) => ()\n}\n',
                 'platform/unauthorized-hosted',
             ],
             [
@@ -517,6 +543,61 @@ describe('a transaction abandoned by an uncatchable failure', () => {
                 });
         });
 
+    // A host that lives on after a trap has to reclaim the connection the *program* opened: no
+    // Laminar cleanup ran, so it still holds the write lock and the next entry would get `Busy`.
+    it.skipIf(!available.native)(
+        'does not lock out the next entry of the same process (c adapter)',
+        () => {
+            const w = workspace();
+            editManifest(w, (json) => {
+                json.adapters['c-native'].entryPolicy = 'repeatable';
+            });
+            const enter = 'enter(part, &host, argc > 1 ? argv[1] : ":memory:")';
+            edit(
+                w,
+                'host/c/main.c',
+                `    int code = ${enter};\n`,
+                `    fprintf(stderr, "first entry: %d\\n", ${enter});\n    int code = ${enter};\n`,
+            );
+            // Both entries run this program; the committed `entries` row tells them apart.
+            const file = w.app(
+                'two-entries',
+                interpolated(`${HEADER}fn main(mut ~db) {
+    Db.exec(~db, "CREATE TABLE IF NOT EXISTS entries(n INTEGER PRIMARY KEY)")
+    Db.exec(~db, "CREATE TABLE IF NOT EXISTS work(entry INTEGER)")
+    Db.exec(~db, "INSERT INTO entries DEFAULT VALUES")
+    let entry = Db.lastInsertId(~db)
+    Db.transaction(~db, fn (mut ~d) {
+        Db.exec(~d, "INSERT INTO work VALUES (@{entry})")
+        Console.line("entry @{entry} wrote; in transaction @{Db.inTransaction(~d)}")
+        if entry == 1 { Db.exec(~d, 1 + "x") }
+    })
+    let rows = Query.query(~db, "SELECT entry FROM work", [])
+    let only = match rows {
+        [[Value.Integer(n)]] -> "only entry @{n}"
+        _ -> "something else"
+    }
+    Console.line("committed work: @{only}")
+}
+`),
+            );
+            const artifact = buildArtifact(
+                prepareProject(request(file, 'native', { typeErrors: 'defer' })),
+                { destination: join(w.root, 'out'), cache: { mode: 'disabled' } },
+            );
+            const run = runBuilt(artifact, [join(w.root, 'two-entries.db')]);
+            expect(run.stderr).toMatch(/^fatal: .*\nleaks: db=1 stmt=0\nfirst entry: 70\n$/);
+            expect([run.status, run.stdout]).toEqual([
+                0,
+                lines([
+                    'entry 1 wrote; in transaction true',
+                    'entry 2 wrote; in transaction true',
+                    'committed work: only entry 2',
+                ]),
+            ]);
+        },
+    );
+
     it('keeps a committed transaction across runs on a file database', () => {
         for (const target of targets) {
             if (!available[target]) continue;
@@ -560,19 +641,29 @@ function addUnsafeOperations(w: Workspace): void {
     );
     edit(
         w,
-        'host/c/main.c',
-        '/* ---- startup',
+        'host/c/sqlite_part.c',
+        '/* ---- lifecycle',
         `static lm_status stmt_release(void *ctx, uint64_t h, lm_stmt_release_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
-    if (!t) return FATAL(out, "stale-handle", "release: stale statement handle");
-    sqlite3_finalize(t->stmt);
-    t->stmt = NULL;
-    t->live = 0;
+    if (!t) return FATAL(ctx, out, "stale-handle", "release: stale statement handle");
+    release_stmt(t);
     return OK(out);
 }
 
-static lm_status db_shut(void *ctx, uint64_t h, lm_db_shut_outcome *out) {
+/* ---- lifecycle`,
+    );
+    edit(
+        w,
+        'host/c/sqlite_part.c',
+        '    host->stmt_finalize = stmt_finalize;\n',
+        '    host->stmt_finalize = stmt_finalize;\n    host->stmt_release = stmt_release;\n',
+    );
+    edit(
+        w,
+        'host/c/sqlite_open.c',
+        '/* ---- binding',
+        `static lm_status db_shut(void *ctx, uint64_t h, lm_db_shut_outcome *out) {
     lm_db_close_outcome closed;
     db_close(ctx, h, &closed);
     BEGIN(out);
@@ -582,17 +673,17 @@ static lm_status db_shut(void *ctx, uint64_t h, lm_db_shut_outcome *out) {
     return out->status;
 }
 
-/* ---- startup`,
+/* ---- binding`,
     );
     edit(
         w,
-        'host/c/main.c',
-        '        .stmt_finalize = stmt_finalize,\n',
-        '        .stmt_finalize = stmt_finalize,\n        .stmt_release = stmt_release,\n        .db_shut = db_shut,\n',
+        'host/c/sqlite_open.c',
+        '    host->db_close = db_close;\n',
+        '    host->db_close = db_close;\n    host->db_shut = db_shut;\n',
     );
     edit(
         w,
-        'host/ts/host.ts',
+        'host/ts/sqlite_part.ts',
         'export function stmtFinalize(',
         `export function stmtRelease(handle: bigint): null {
     const s = findStmt(handle);
@@ -601,9 +692,13 @@ static lm_status db_shut(void *ctx, uint64_t h, lm_db_shut_outcome *out) {
     return null;
 }
 
-export const dbShut = (handle: bigint): null => dbClose(handle);
-
 export function stmtFinalize(`,
+    );
+    edit(
+        w,
+        'host/ts/sqlite_open.ts',
+        'export function dbClose(',
+        'export const dbShut = (handle: bigint): null => dbClose(handle);\n\nexport function dbClose(',
     );
 }
 
@@ -611,13 +706,13 @@ export function stmtFinalize(`,
 function forgetStatementRelease(w: Workspace): void {
     edit(
         w,
-        'host/c/main.c',
-        '    sqlite3_finalize(t->stmt);\n    t->stmt = NULL;\n    t->live = 0;\n    return OK(out);\n}\n\n/* ---- startup',
-        '    (void)t;\n    return OK(out);\n}\n\n/* ---- startup',
+        'host/c/sqlite_part.c',
+        '    release_stmt(t);\n    return OK(out);\n}\n\n/* ---- lifecycle',
+        '    (void)t;\n    return OK(out);\n}\n\n/* ---- lifecycle',
     );
     edit(
         w,
-        'host/ts/host.ts',
+        'host/ts/sqlite_part.ts',
         "    if (!s) return fatal('finalize: stale statement handle');\n    release(s);",
         "    if (!s) return fatal('finalize: stale statement handle');",
     );
@@ -626,11 +721,16 @@ function forgetStatementRelease(w: Workspace): void {
 function forgetDatabaseClose(w: Workspace): void {
     edit(
         w,
-        'host/c/main.c',
-        '    sqlite3_close_v2(d->db);\n    d->db = NULL;\n    d->live = 0;\n    if (outstanding)',
-        '    if (outstanding)',
+        'host/c/sqlite_part.c',
+        '    release_db(d);\n    return outstanding;\n',
+        '    return outstanding;\n',
     );
-    edit(w, 'host/ts/host.ts', '    slot.live = false;\n    guarded(() => slot.db.close());\n', '');
+    edit(
+        w,
+        'host/ts/sqlite_part.ts',
+        '    slot.live = false;\n    try {\n        slot.db.close();\n    } catch {\n        // already unusable; the handle is released either way\n    }\n',
+        '',
+    );
 }
 
 type Dishonest = {
@@ -871,10 +971,46 @@ describe('what invalidates a build', () => {
 
     const hostCases: [string, Target, (w: Workspace) => void, string][] = [
         [
-            'the C host code',
+            'the C shell',
             'native',
-            (w) => edit(w, 'host/c/main.c', '#define TAG_BASE', '/* edited */\n#define TAG_BASE'),
+            (w) => edit(w, 'host/c/main.c', 'static int enter(', '/* edited */\nstatic int enter('),
             'host/host/c/main.c',
+        ],
+        [
+            'the C part',
+            'native',
+            (w) =>
+                edit(
+                    w,
+                    'host/c/sqlite_part.c',
+                    '#define TAG_BASE',
+                    '/* edited */\n#define TAG_BASE',
+                ),
+            'host/host/c/sqlite_part.c',
+        ],
+        [
+            'the C code for Db.open',
+            'native',
+            (w) =>
+                edit(
+                    w,
+                    'host/c/sqlite_open.c',
+                    'static lm_status db_open(',
+                    '/* edited */\nstatic lm_status db_open(',
+                ),
+            'host/host/c/sqlite_open.c',
+        ],
+        [
+            'a header of the C part',
+            'native',
+            (w) =>
+                edit(
+                    w,
+                    'host/c/sqlite_part_internal.h',
+                    '#define BEGIN',
+                    '/* edited */\n#define BEGIN',
+                ),
+            'host/host/c/sqlite_part_internal.h',
         ],
         [
             'the amalgamation wrapper (its compile-time options)',
@@ -913,10 +1049,34 @@ describe('what invalidates a build', () => {
                 edit(
                     w,
                     'host/ts/host.ts',
+                    'export function consoleLine(',
+                    '// edited\nexport function consoleLine(',
+                ),
+            'host/ts/host.ts',
+        ],
+        [
+            'the ts-node part',
+            'ts',
+            (w) =>
+                edit(
+                    w,
+                    'host/ts/sqlite_part.ts',
                     'const TAG = 1n << 63n;',
                     '// edited\nconst TAG = 1n << 63n;',
                 ),
-            'host/ts/host.ts',
+            'host/ts/sqlite_part.ts',
+        ],
+        [
+            'the ts-node code for Db.open',
+            'ts',
+            (w) =>
+                edit(
+                    w,
+                    'host/ts/sqlite_open.ts',
+                    'export function dbOpen(',
+                    '// edited\nexport function dbOpen(',
+                ),
+            'host/ts/sqlite_open.ts',
         ],
         [
             'the ts-node driver',
@@ -980,7 +1140,7 @@ describe('what invalidates a build', () => {
             );
         expect(emitWith().cacheStatus).toBe('miss');
         expect(emitWith().cacheStatus).toBe('hit');
-        edit(w, 'host/c/main.c', '#define TAG_BASE', '/* edited */\n#define TAG_BASE');
+        edit(w, 'host/c/sqlite_part.c', '#define TAG_BASE', '/* edited */\n#define TAG_BASE');
         expect(emitWith().cacheStatus).toBe('miss');
         expect(emitWith().cacheStatus).toBe('hit');
     });
@@ -991,16 +1151,19 @@ describe('what invalidates a build', () => {
 //
 // The platform exists; one operation is added afterwards by declaration and host edits only:
 //
-//     Db.lm            hosted busyTimeout :: (~Db, Int) ={Error, !Sql.Write}> ()
-//     host/c/main.c    db_busy_timeout (sqlite3_busy_timeout)
-//     host/ts/host.ts  dbBusyTimeout (PRAGMA busy_timeout)
+//     Db.lm                  hosted busyTimeout :: (~Db, Int) ={Error, !Sql.Write}> ()
+//     host/c/sqlite_part.c   db_busy_timeout (sqlite3_busy_timeout)
+//     host/ts/sqlite_part.ts dbBusyTimeout (PRAGMA busy_timeout)
 //
-// Nothing else changes: not the manifest, the contract, the driver, the entry wrapper or any compiler file.
-// The extended platform is then built and run with the compiler of the commit that opened phase
-// 6, extracted with `git archive` (the method of phase6-extensibility.test.ts).
+// Nothing else changes: not the manifest, the contract, the driver, the entry wrapper or any
+// compiler file. The extended platform is then built and run with an earlier compiler, extracted
+// with `git archive` (the method of phase6-extensibility.test.ts). That commit predates both the
+// extension and the platform's present form: its own `sqlite` has flat errors and no part files. The
+// compiler of the commit that opened phase 6 cannot serve here, because `Db.Error` carries a union
+// (`Db(Failure)`), which it rejects with `boundary/unsupported-type`.
 // ---------------------------------------------------------------------------------------------
 
-const PHASE6_BASE = '22c11aab063f937eadcc5cf871c7bc056f988435';
+const EARLIER_COMPILER = '934695bd392aa0a2302f84937a02f368a99aa110';
 
 function addBusyTimeout(w: Workspace): void {
     edit(
@@ -1011,7 +1174,7 @@ function addBusyTimeout(w: Workspace): void {
     );
     edit(
         w,
-        'host/c/main.c',
+        'host/c/sqlite_part.c',
         '/* ---- Stmt ---',
         `static lm_status db_busy_timeout(void *ctx, uint64_t h, int64_t ms, lm_db_busy_timeout_outcome *out) {
     BEGIN(out);
@@ -1019,7 +1182,7 @@ function addBusyTimeout(w: Workspace): void {
     if (!d) return MISUSE(out, "stale database handle");
     if (ms < 0 || ms > 2147483647) return MISUSE(out, "timeout out of range");
     int rc = sqlite3_busy_timeout(d->db, (int)ms);
-    if (rc != SQLITE_OK) return SQL_FAIL(out, d->db, rc);
+    if (rc != SQLITE_OK) return SQL_FAIL(ctx, out, d->db, rc);
     return OK(out);
 }
 
@@ -1027,13 +1190,13 @@ function addBusyTimeout(w: Workspace): void {
     );
     edit(
         w,
-        'host/c/main.c',
-        '        .db_live_statements = db_live_statements,\n',
-        '        .db_live_statements = db_live_statements,\n        .db_busy_timeout = db_busy_timeout,\n',
+        'host/c/sqlite_part.c',
+        '    host->db_live_statements = db_live_statements;\n',
+        '    host->db_live_statements = db_live_statements;\n    host->db_busy_timeout = db_busy_timeout;\n',
     );
     edit(
         w,
-        'host/ts/host.ts',
+        'host/ts/sqlite_part.ts',
         '// ---- Stmt ---',
         `export function dbBusyTimeout(handle: bigint, milliseconds: number): null {
     const found = findDb(handle);
@@ -1113,7 +1276,7 @@ describe('adding Db.busyTimeout needs declaration and host edits only', () => {
                 ),
         );
         // The contract, the driver, the entry wrapper and every other module are untouched.
-        expect(changed.sort()).toEqual(['Db.lm', 'host/c/main.c', 'host/ts/host.ts']);
+        expect(changed.sort()).toEqual(['Db.lm', 'host/c/sqlite_part.c', 'host/ts/sqlite_part.ts']);
     });
 
     it('checks and emits with the extension and is an unknown member without it', () => {
@@ -1163,10 +1326,10 @@ describe('adding Db.busyTimeout needs declaration and host edits only', () => {
 
 const git = (args: string[], input?: Buffer) =>
     spawnSync('git', args, { cwd: repoRoot, input, maxBuffer: 1 << 30 });
-const baseAvailable = git(['cat-file', '-e', `${PHASE6_BASE}^{commit}`]).status === 0;
-if (!baseAvailable && process.env.LAMINAR_REQUIRE_SQLITE)
+const earlierAvailable = git(['cat-file', '-e', `${EARLIER_COMPILER}^{commit}`]).status === 0;
+if (!earlierAvailable && process.env.LAMINAR_REQUIRE_SQLITE)
     throw Error(
-        `LAMINAR_REQUIRE_SQLITE is set but commit ${PHASE6_BASE} is not available; ` +
+        `LAMINAR_REQUIRE_SQLITE is set but commit ${EARLIER_COMPILER} is not available; ` +
             'fetch the full history (actions/checkout with fetch-depth: 0)',
     );
 
@@ -1181,12 +1344,12 @@ function dependencies(): string {
     return join(repoRoot, 'node_modules');
 }
 
-/** The compiler as it was at the commit that opened phase 6, with this checkout's dependencies. */
-let pristineRoot: string | undefined;
-function pristine(): string {
-    if (pristineRoot) return pristineRoot;
+/** The compiler as it was at `EARLIER_COMPILER`, with this checkout's dependencies. */
+let earlierRoot: string | undefined;
+function earlier(): string {
+    if (earlierRoot) return earlierRoot;
     const root = tmp('laminar-phase6-sqlite-base-');
-    const archive = git(['archive', '--format=tar', PHASE6_BASE]);
+    const archive = git(['archive', '--format=tar', EARLIER_COMPILER]);
     if (archive.status !== 0) throw Error(`git archive failed: ${archive.stderr}`);
     const extract = spawnSync('tar', ['-x', '-C', root], {
         input: archive.stdout,
@@ -1194,11 +1357,11 @@ function pristine(): string {
     });
     if (extract.status !== 0) throw Error(`tar failed: ${extract.stderr}`);
     symlinkSync(dependencies(), join(root, 'node_modules'));
-    return (pristineRoot = root);
+    return (earlierRoot = root);
 }
 
-describe.skipIf(!baseAvailable)(
-    `the phase-6 compiler (${PHASE6_BASE.slice(0, 7)}) builds the extended platform`,
+describe.skipIf(!earlierAvailable)(
+    `a compiler that predates the change (${EARLIER_COMPILER.slice(0, 7)}) builds the extended platform`,
     () => {
         const laminar = (
             command: 'run' | 'check',
@@ -1206,33 +1369,27 @@ describe.skipIf(!baseAvailable)(
             target: Target,
             args: string[] = [],
         ) => {
-            // The opening commit reads the lens spellings of that time.
-            openingSpelling(dirname(dirname(file)));
-            const argv = [
-                join(pristine(), 'cli/laminar.ts'),
-                command,
-                file,
-                '--mode',
-                'dual',
-                '--target',
-                target,
-            ];
+            // That compiler reads version 1 of the manifest.
+            version1Manifests(dirname(dirname(file)));
+            const argv = [join(earlier(), 'cli/laminar.ts'), command, file, '--target', target];
             if (args.length) argv.push('--', ...args);
             const result = spawnSync(process.execPath, argv, {
-                cwd: pristine(),
+                cwd: earlier(),
                 encoding: 'utf8',
                 env: { ...process.env, LAMINAR_BUILD_CACHE: '0' },
             });
             return { status: result.status, stdout: result.stdout, stderr: result.stderr };
         };
 
-        it('is the compiler of the opening commit, not this checkout', () => {
-            expect(existsSync(join(pristine(), 'src/platform-project.ts'))).toBe(true);
-            // Nothing of this stage exists in that tree: the platform comes from the workspace.
-            expect(existsSync(join(pristine(), 'examples/platforms/sqlite'))).toBe(false);
-            expect(existsSync(join(pristine(), 'test/platforms/phase6-sqlite.test.ts'))).toBe(
-                false,
-            );
+        it('is the earlier compiler, not this checkout', () => {
+            expect(existsSync(join(earlier(), 'src/platform-project.ts'))).toBe(true);
+            // That tree has the platform as it was, without the operation, the `Db` error case or
+            // the part files: what is built below comes from the workspace.
+            const old = join(earlier(), 'examples/platforms/sqlite/platform');
+            const db = readFileSync(join(old, 'Db.lm'), 'utf8');
+            expect(db).toContain('alias Error = [Syntax(String), ');
+            expect(db).not.toContain('busyTimeout');
+            expect(existsSync(join(old, 'host/c/sqlite_part.c'))).toBe(false);
         });
 
         it('checks the platform and an unextended application', () => {
@@ -1248,9 +1405,9 @@ describe.skipIf(!baseAvailable)(
                 () => {
                     const w = workspace({ vendor: target === 'native' });
                     addBusyTimeout(w);
-                    const dir = tmp('laminar-phase6-sqlite-pristine-');
+                    const dir = tmp('laminar-phase6-sqlite-earlier-');
                     const file = w.app('busy-timeout', BUSY_APP(250));
-                    const result = laminar('run', file, target, [join(dir, 'pristine.db')]);
+                    const result = laminar('run', file, target, [join(dir, 'earlier.db')]);
                     expect([result.status, result.stdout]).toEqual([0, lines(busyOutput(250))]);
                     expect(result.stderr).toBe('');
                 },

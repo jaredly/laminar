@@ -35,8 +35,8 @@ const temp = (prefix: string): string => {
 
 const ROW = '{id: Int, name: String}';
 const FOUND = '[Found(String), Missing]';
-const HOST_MODULE = `type HostError = [Broken(String), Listed(Vector(String))]
-type Lookup := {}
+const HOST_MODULE = `alias HostError = [Broken(String), Listed(Vector(String))]
+type Lookup = {}
 impl Lookup {
     rows :: (List(${ROW})) => List(${ROW})
     fn rows(value) { value }
@@ -134,7 +134,7 @@ const CORPUS: Corpus = { module: HOST_MODULE, hosted: HOSTED, exports: EXPORTS }
 
 /** A list-only corpus: no union anywhere, so no bindings module is generated. */
 const ROWS_ONLY: Corpus = {
-    module: `type Lookup := {}
+    module: `type Lookup = {}
 impl Lookup {
     rows :: (List(${ROW})) => List(${ROW})
     fn rows(value) { value }
@@ -788,8 +788,8 @@ describe('ts-node lists: generated program and staging', () => {
         });
         expect(other.abiFingerprint).not.toBe(emitted.abiFingerprint);
         expect(other.loweringFingerprint).not.toBe(emitted.loweringFingerprint);
-        expect(emitted.generatorVersion).toBe(5);
-        expect(emitted.recipe.generatorVersion).toBe(5);
+        expect(emitted.generatorVersion).toBe(6);
+        expect(emitted.recipe.generatorVersion).toBe(6);
     });
 
     it('generates no bindings module for a boundary with lists but no union', () => {

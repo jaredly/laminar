@@ -142,19 +142,16 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
             'layouts',
             braces(
                 program.layouts.map((v) => {
+                    const origin = v.origin;
                     let hint = '';
-                    try {
-                        const key = JSON.parse(v.key);
-                        if (key[2] === 'lens')
-                            hint =
-                                program.analysis.shapes.find((s) => s.id === key[3])?.kind ===
-                                'tuple'
-                                    ? 'scattered'
-                                    : 'thin';
-                        else if (key[2] === 'environment' || key[2] === 'callable') hint = key[2];
-                    } catch {
-                        /* An incomplete diagnostic artifact can still be inspected. */
-                    }
+                    if (origin.kind === 'lens') {
+                        const shape = origin.shape;
+                        hint =
+                            program.analysis.shapes.find((s) => s.id === shape)?.kind === 'tuple'
+                                ? 'scattered'
+                                : 'thin';
+                    } else if (origin.kind === 'environment' || origin.kind === 'callable')
+                        hint = origin.kind;
                     return words(
                         name(v.id),
                         '=',

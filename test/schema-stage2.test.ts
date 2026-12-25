@@ -23,13 +23,13 @@ const codes = (text: string, files: Record<string, string> = {}, pure = false) =
     }
 };
 
-const settingsModule = `type Mode := [Compact, Full]
+const settingsModule = `type Mode = [Compact, Full]
 impl Mode {
     derive schema
     fn compact(value: Mode): Bool { match value { Mode.Compact -> true
  Mode.Full -> false } }
 }
-type opaque Settings := {title: String, width: U32, mode: Mode, note: Option(String)}
+type opaque Settings = {title: String, width: U32, mode: Mode, note: Option(String)}
 
 impl Settings {
     derive schema
@@ -110,7 +110,7 @@ describe('derive schema stage 2: derivation and reference evaluation', () => {
 
     it('round trips encode and decode, including exact U64 text and nested options', () => {
         const files = {
-            '/app/Settings.lm': `type opaque Settings := {title: String, count: U64, maybe: Option(Option(U64))}
+            '/app/Settings.lm': `type opaque Settings = {title: String, count: U64, maybe: Option(Option(U64))}
 impl Settings {
     derive schema
     fn titleOf(value: Settings): String { let Settings.{title} = value
@@ -156,7 +156,7 @@ impl Settings {
 
     it('describes a transparent nominal wrapper without losing its identity', () => {
         const result = execute(
-            `type UserId := U32
+            `type UserId = U32
 impl UserId {
     derive schema
     fn valueOf(id: UserId): U32 { let UserId.(value) = id
@@ -183,7 +183,7 @@ impl UserId {
 
     it('supports an empty record', () => {
         const result = execute(
-            `type Empty := {}
+            `type Empty = {}
 impl Empty {
     derive schema
 }
@@ -198,9 +198,9 @@ impl Empty {
     });
 
     it('derives a nested type through the impl that declares it', () => {
-        const settings = `type opaque Settings := {mode: Settings.Mode}
+        const settings = `type opaque Settings = {mode: Settings.Mode}
 impl Settings {
-    type Mode := [Compact, Full]
+    type Mode = [Compact, Full]
     impl Mode { derive schema }
     derive schema
     fn compact(value: Settings): Bool {
@@ -217,7 +217,7 @@ impl Settings {
     match Schema.decode(Settings.schema(), Schema.Input.IRecord([
         ("mode", Schema.Input.IEnum("Full")),
     ])) {
-        Schema.Result.Ok(value) -> if Settings.compact(value) then "compact" else "full"
+        Schema.Result.Ok(value) -> if Settings.compact(value) { "compact" } else { "full" }
         Schema.Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
@@ -228,7 +228,7 @@ impl Settings {
 
     it('supports structural records nested directly in a field', () => {
         const result = execute(
-            `type Settings := {inner: {n: {deep: U8}}}
+            `type Settings = {inner: {n: {deep: U8}}}
 impl Settings {
     derive schema
     fn nOf(value: Settings): U8 {
@@ -256,7 +256,7 @@ impl Settings {
 
 describe('derive schema stage 2: module boundaries', () => {
     it('composes an imported schema without exposing its representation', () => {
-        const inner = `type Inner := {n: U8}
+        const inner = `type Inner = {n: U8}
 impl Inner {
     derive schema
     fn nOf(value: Inner): U8 { let Inner.{n} = value
@@ -264,7 +264,7 @@ impl Inner {
 }
 `;
         const settings = `import Inner
-type opaque Settings := {inner: Inner}
+type opaque Settings = {inner: Inner}
 impl Settings {
     derive schema
     fn nOf(value: Settings): U8 { let Settings.{inner} = value
@@ -292,7 +292,7 @@ impl Settings {
     });
 
     it('preserves capability identity through a module alias', () => {
-        const settings = `type opaque Settings := {title: String}
+        const settings = `type opaque Settings = {title: String}
 impl Settings {
     derive schema
     fn titleOf(value: Settings): String { let Settings.{title} = value
@@ -316,14 +316,14 @@ impl Settings {
     });
 
     it('follows a same-file type alias to its target capability', () => {
-        const settings = `type Inner := {n: U8}
+        const settings = `type Inner = {n: U8}
 impl Inner {
     derive schema
     fn nOf(value: Inner): U8 { let Inner.{n} = value
  n }
 }
-type Alias = Inner
-type opaque Settings := {inner: Alias}
+alias Alias = Inner
+type opaque Settings = {inner: Alias}
 impl Settings {
     derive schema
     fn nOf(value: Settings): U8 { let Settings.{inner} = value
@@ -347,7 +347,7 @@ impl Settings {
     });
 
     it('publishes schema capability summaries keyed by canonical identity', () => {
-        const settings = `type opaque Settings := {title: String}
+        const settings = `type opaque Settings = {title: String}
 impl Settings {
     derive schema
 }
@@ -366,12 +366,12 @@ impl Settings {
     });
 
     it('keeps a missing nested permission a source-linked failure', () => {
-        const other = `type opaque Other := Int
+        const other = `type opaque Other = Int
 impl Other { fn valueOf(value: Other): Int { let Other.(x) = value
  x } }
 `;
         const settings = `import Other
-type opaque Settings := {other: Other}
+type opaque Settings = {other: Other}
 impl Settings { derive schema }
 `;
         expect(
@@ -381,7 +381,7 @@ impl Settings { derive schema }
 
     it('lets eq and schema coexist on one opaque type', () => {
         const result = execute(
-            `type opaque Token := Int
+            `type opaque Token = Int
 impl Token {
     derive eq
     derive schema
@@ -403,19 +403,19 @@ impl Token {
 
     it('implements an opaque wire conversion instead of exposing the backing', () => {
         const result = execute(
-            `type PublicWire := {n: U8}
+            `type PublicWire = {n: U8}
 impl PublicWire {
     derive schema
     fn make(n: U8): PublicWire { PublicWire.{n: n} }
     fn nOf(wire: PublicWire): U8 { let PublicWire.{n} = wire
  n }
 }
-type opaque Token := Int
+type opaque Token = Int
 impl Token {
     derive schema { wire PublicWire }
     fn decodeWire(wire: PublicWire): Schema.Result(Token, List(Schema.ValidationError)) {
         let PublicWire.{n} = wire
-        if n > 0 then { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
+        if n > 0 { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
             Schema.Result.Err([Schema.error([], "zero-token", "a positive token")])
         }
     }
@@ -458,19 +458,19 @@ describe('derive schema stage 2: rejected shapes and modes', () => {
     it('rejects recursive, functional and linear shapes with source diagnostics', () => {
         expect(
             codes(
-                'type A := {b: B}\ntype B := {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
+                'type A = {b: B}\ntype B = {a: A}\nimpl A { derive schema }\nimpl B { derive schema }\n1',
             ),
         ).toContain('schema-cycle');
-        expect(
-            codes('type S := {callback: () ={![]}> Int}\nimpl S { derive schema }\n1'),
-        ).toContain('schema-unsupported');
-        expect(codes('type linear S := Int\nimpl S { derive schema }\n1')).toContain(
+        expect(codes('type S = {callback: () ={![]}> Int}\nimpl S { derive schema }\n1')).toContain(
+            'schema-unsupported',
+        );
+        expect(codes('type linear S = Int\nimpl S { derive schema }\n1')).toContain(
             'invalid-derive',
         );
     });
 
     it('rejects derive in pure syntax', () => {
-        expect(codes('type S := Int\nimpl S { derive schema }\n1', {}, true)).toContain(
+        expect(codes('type S = Int\nimpl S { derive schema }\n1', {}, true)).toContain(
             'pure-syntax',
         );
     });
@@ -479,7 +479,7 @@ describe('derive schema stage 2: rejected shapes and modes', () => {
         let error: CompileError | undefined;
         try {
             program(
-                'type opaque T := Int\nimpl T {\n derive eq\n derive eq\n derive schema\n derive schema\n}\n1',
+                'type opaque T = Int\nimpl T {\n derive eq\n derive eq\n derive schema\n derive schema\n}\n1',
             );
         } catch (thrown) {
             error = thrown as CompileError;
@@ -492,7 +492,7 @@ describe('derive schema stage 2: rejected shapes and modes', () => {
 });
 
 describe('derive schema stage 4: enum case descriptions', () => {
-    const enumModule = `type Mode := [
+    const enumModule = `type Mode = [
     /// The compact mode.
     Compact
     /// The full mode.

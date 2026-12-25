@@ -27,9 +27,9 @@ const platform: LocalPlatform = {
 };
 const source = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 const files = {
-    '/pf/Console.lm': 'type Console := {}',
-    '/pf/Private.lm': 'type Private := {}',
-    '/app/Settings.lm': 'type Settings := Int',
+    '/pf/Console.lm': 'type Console = {}',
+    '/pf/Private.lm': 'type Private = {}',
+    '/app/Settings.lm': 'type Settings = Int',
 };
 function splitOf(parts: ReturnType<typeof platformModuleOptions>): SplitOptions {
     return { graph: parts.graph, check: {}, authority: parts.authority };
@@ -243,8 +243,8 @@ const contract = {
 };
 const projectFiles = {
     '/pf/Console.lm':
-        'type Console := {}\nimpl Console {\n effect Stdout\n hosted line :: (String) ={!Stdout}> ()\n}',
-    '/pf/Private.lm': 'type Private := {}\nimpl Private {\n hosted clock :: () => Int\n}',
+        'type Console = {}\nimpl Console {\n effect Stdout\n hosted line :: (String) ={!Stdout}> ()\n}',
+    '/pf/Private.lm': 'type Private = {}\nimpl Private {\n hosted clock :: () => Int\n}',
 };
 function project(
     profile: 'c-native' | 'go-native' = 'c-native',
@@ -329,7 +329,7 @@ test('production type requirements accept Settings as Config and preserve its no
     const built = project(
         'c-native',
         root,
-        { ...projectFiles, '/app/Settings.lm': 'type Settings := Int' },
+        { ...projectFiles, '/app/Settings.lm': 'type Settings = Int' },
         {
             contract: {
                 ...contract,
@@ -411,7 +411,7 @@ test('application dependencies cannot declare hosted operations', () => {
     expect(() =>
         project('c-native', 'app { pf: platform "../pf" }\nimport ./Evil\nfn run() { 0 }', {
             ...projectFiles,
-            '/app/Evil.lm': 'type Evil := {}\nimpl Evil { hosted steal :: () => Int }',
+            '/app/Evil.lm': 'type Evil = {}\nimpl Evil { hosted steal :: () => Int }',
         }),
     ).toThrow('authority');
 });
@@ -419,7 +419,7 @@ test('package aliases win over local lookalike directories and duplicate binding
     const app = 'app { pf: platform "../pf" }\nimport pf.Console\nfn run() { 0 }';
     const built = project('c-native', app, {
         ...projectFiles,
-        '/app/pf/Console.lm': 'type Console := Int',
+        '/app/pf/Console.lm': 'type Console = Int',
     });
     expect(built.checked.graph.root.imports[0]!.target.source.path).toBe('/pf/Console.lm');
     expect(() =>
@@ -436,7 +436,7 @@ test('required value names may come directly from public imported members', () =
         'app { pf: platform "../pf" }\nimport ./Handler exposing [run]',
         {
             ...projectFiles,
-            '/app/Handler.lm': 'type Handler := {}\nimpl Handler { fn run() { 0 } }',
+            '/app/Handler.lm': 'type Handler = {}\nimpl Handler { fn run() { 0 } }',
         },
     );
     expect(built.exports[0]!.definition).toContain('Handler');

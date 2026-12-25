@@ -1,0 +1,23 @@
+// A todo item. Its `Edit` type is written by hand: an application that keeps its state in a
+// History writes one of these for each type that changes, and the library calls `apply`.
+type Item = {title: String, done: Bool}
+
+impl Item {
+    // One constructor for each kind of change, carrying the new value of one field.
+    type Edit = [Title(String), Done(Bool)]
+
+    impl Edit {
+        // Applies `edit` to `item` and returns the edit that undoes it, or `None` when the change is
+        // refused. A refused change must leave `item` as it was.
+        //
+        // `field := value` stores the new value and returns the old one. So the inverse of "set the
+        // title to x" is "set the title to the old title", and one expression gives both.
+        fn apply(edit: Edit, mut ~item: mut ~Item): Option(Edit) {
+            match edit {
+                // An empty title is refused, so the item keeps its title.
+                Edit.Title(v) -> if v == "" { None } else { Some(Edit.Title(item.title := dup(v))) }
+                Edit.Done(v) -> Some(Edit.Done(item.done := dup(v)))
+            }
+        }
+    }
+}

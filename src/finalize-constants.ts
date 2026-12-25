@@ -46,6 +46,9 @@ import {
 import type { ConstantValue } from './constants.ts';
 import { verifyIR } from './verification.ts';
 import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
+import { nativeDefinition, constructorDefinition } from './definition-names.ts';
+
+const VECTOR_BUILDERS = new Set([nativeDefinition('[::]'), nativeDefinition('[:push:]')]);
 
 export type FinalizeOptions = ConstantPoolOptions & {
     /** Told which units were made from which, so their keys say so (`UnitIRCache`). */
@@ -165,10 +168,7 @@ export function verifyFinalizedConstants(program: TypedProgram): void {
                 if (!builderOperations.has(i.op))
                     fail(`The constant \`${name}\` still runs \`${i.op}\``, i.origin);
                 if (i.op === 'global') natives.set(i.out.id, i.instance.definition);
-                else if (
-                    i.op === 'call' &&
-                    !/^native\/\[(::|:push:)\]$/.test(natives.get(i.callee) ?? '')
-                )
+                else if (i.op === 'call' && !VECTOR_BUILDERS.has(natives.get(i.callee) ?? ''))
                     fail(`The constant \`${name}\` still calls code`, i.origin);
             }
     }
@@ -339,7 +339,7 @@ function build(unit: IRUnit, entry: ConstantEntry, imports: Schemes): IRUnit {
             }
             case 'construct': {
                 const named = conType(unit, type);
-                const made = instance(`constructor/${named.name}/${value.name}`, named.args);
+                const made = instance(constructorDefinition(named.name, value.name), named.args);
                 const parts =
                     made.type.tag === 'fn'
                         ? made.type.args.map((a) => (a.tag === 'plain' ? a.value : a.read))
@@ -356,7 +356,8 @@ function build(unit: IRUnit, entry: ConstantEntry, imports: Schemes): IRUnit {
             }
             case 'list': {
                 const element = conType(unit, type).args[0]!;
-                const cons = (tag: string) => instance(`constructor/List/${tag}`, [element]);
+                const cons = (tag: string) =>
+                    instance(constructorDefinition('List', tag), [element]);
                 let list = emit(
                     { op: 'construct', name: 'nil', items: [], instance: cons('nil') },
                     type,
@@ -376,7 +377,7 @@ function build(unit: IRUnit, entry: ConstantEntry, imports: Schemes): IRUnit {
             case 'vector': {
                 const element = conType(unit, type).args[0]!;
                 const call = (native: '[::]' | '[:push:]', args: ValueId[]): ValueId => {
-                    const made = instance(`native/${native}`, [element]);
+                    const made = instance(nativeDefinition(native), [element]);
                     const callee = emit({ op: 'global', instance: made }, made.type);
                     return emit({ op: 'call', callee, args }, type);
                 };

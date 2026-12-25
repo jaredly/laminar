@@ -116,12 +116,12 @@ wire encoding of a `Vector(t)` (a `u32` count, then the elements) and the public
 depth. Resources are rejected at boundary validation by name (`boundary/wasm-wire-resource`, with
 `boundary/wasm-wire-unsupported` for anything else), including declarations the program never
 calls, rather than failing later during lowering; they belong to ABI 2.
-A nominal record (`type T := {...}`) is a one-case union box in the guest but crosses exactly like
+A nominal record (`type T = {...}`) is a one-case union box in the guest but crosses exactly like
 a structural record (a plain object keyed by field name, no discriminator); a nominal sum
-(`type T := [A, B(Int)]`) crosses as the ordinary `{ tag, items }` union. The declaration, not
+(`type T = [A, B(Int)]`) crosses as the ordinary `{ tag, items }` union. The declaration, not
 the layout, decides the shape: a one-case *sum* stays `{ tag, items }`.
 
-Recursive nominals (bridge version 3). A recursive nominal record or sum (`type Tree := [Leaf(Int),
+Recursive nominals (bridge version 3). A recursive nominal record or sum (`type Tree = [Leaf(Int),
 Branch(List(Tree))]`, mutual recursion, the generic `Node(m)` view) is a named definition in the
 private bridge: every position of it is a back-reference to the definition, so wire types stay
 finite and the guest and loader codecs recurse by name. The wire bytes are those of the
@@ -183,9 +183,10 @@ the loader reports `invalid-value` for a larger payload, and a vector's claimed 
 checked against the remaining frame bytes. Separately, the execution arena is bounded by
 `maxMemoryPages` (64 KiB pages, `[1, 32767]`, default 256 = 16 MiB, `DEFAULT_MAX_MEMORY_PAGES`).
 Exhausting it is a guest trap (Laminar trap 1, `fatal`), distinct from `invalid-value`, and
-linear memory grows on demand up to that bound. A `Vector(U8)` costs about 22 arena bytes per byte
-through an entry and about 44 through a hosted call (measured), so the default holds roughly
-0.7 MiB or 0.35 MiB respectively; raise the bound for larger payloads. A `List(Int)` element costs about 520 arena bytes with the
+linear memory grows on demand up to that bound. A `Vector(U8)` is stored as packed bytes: about 3
+arena bytes per payload byte through an entry and about 5 through a hosted call (measured), plus
+fixed framing, so the default 16 MiB arena holds several MiB of byte payload; raise the bound for
+larger payloads. A `List(Int)` element costs about 520 arena bytes with the
 optimizer off and about 265 with it on (measured on a 200 000-element list). The bound applies to each
 entry, as described under embedded products. The option is set per
 adapter in the manifest and is part of the artifact's lowering identity:
@@ -304,7 +305,7 @@ addresses and a small, auditable implementation over allocation efficiency:
 | record or tuple | one wasm32 value reference per field |
 | union, including recursive variants | global constructor tag and payload reference |
 | string | UTF-8 byte address and byte length |
-| vector | element-reference buffer address and element count |
+| vector | element buffer address and element count; planned element layouts store elements inline (see below) |
 | closure | environment reference, disposer table index, and entry table indices |
 | lens | six-word descriptor: kind, target, index/count, restoration entry, context, done flag |
 
@@ -316,11 +317,91 @@ layout recursion and the model does not depend on the build host. This is an int
 not the clang wasm32 C ABI; a C `sizeof` oracle would measure a different
 representation.
 
+### Private inline vector storage
+
+`src/backends/wasm/lower/storage.ts` selects one storage plan per element layout for the whole
+program, keyed by the layout's origin rather than its byte size: an `Int` pair and two `U64`
+fields are distinct 16-byte plans. A planned vector keeps its header `[data, count]` and standard
+boxed ABI, but its element buffer stores plain values inline instead of four-byte element
+references:
+
+| Element layout | Stride | Fields (alignment / typed access) |
+| --- | ---: | --- |
+| `Int`, `U64`, `Float` | 8 | one 8-byte field |
+| `Bool`, `U32`, `Char` | 4 | one 4-byte field |
+| `U8` | 1 | byte load/store (`i32.load8_u` / `i32.store8`), distinct from generic `i32` arithmetic |
+| record of fixed scalars (for example an `Int` pair, or four `Int` fields) | natural aligned sum (16 and 32 above) | each field at its aligned offset |
+
+Eligibility requires a fixed scalar or a record whose fields are all fixed scalars; recursive
+data, closures, strings, vectors, unions and records containing owning handles keep the generic
+layout. A plan is chosen only when every index into a vector of that element layout lowers
+directly: element-lens reads, scalar field reads and writes, tuple writes, `dup`, swaps, and small
+field readers such as AVL's `key`, `left`, `right` and guarded `height` are inlined at their call
+sites. Any mixed or unknown use — an element lens passed to an arbitrary function, returned,
+captured or used in a deferred restoration callback — declines the plan for that element layout
+and leaves the program on the generic boxed layout.
+
+All producers and consumers agree on the plan: `Vector.array`, `[:...:]` pushes, fixed-length
+initialization, indexing, `Vector.swapElements`, `Vector.slice`, cloning, equality, printing,
+disposal and the private wire codecs read and write the planned stride and fields. Capacity is
+checked against the collection byte budget before multiplying by stride, so `wasm32` address
+overflow cannot wrap; arena exhaustion remains a separate trap. Cloning a planned vector
+allocates independent destination storage and copies its plain-value bytes with `memory.copy`;
+slices share the inline buffer, preserving alias writes. Values are materialized as standard
+boxed records or scalar boxes at an escaping edge (for example a boxed call argument or an
+entry result) and standalone records keep the boxed representation. The wire byte format, host
+loader and bridge version are unchanged: the public ABI does not see internal element storage.
+
+Inside a function body, scalar computation stays in typed Wasm locals until an operation needs
+an address. A known scalar native with owned scalar operands runs as a raw Wasm operation
+(shared with its boxed wrapper), reading boxed operands without allocating; checked failures
+raise the same error and take the same unwind and handler branch as the wrapper. A bound place
+that is only scalar-read and dropped without disposal, with no address taken, move, write,
+escape or deferred restoration, becomes a typed local instead of a cell and lens. Case and try
+joins use a typed local only when every incoming path has the same scalar layout and no path
+needs an address. A self tail call unboxes eligible scalar parameters once before its loop and
+updates separate typed loop locals from staged next operands, boxing the result at the function
+boundary. Deferred restoration environments snapshot only the raw scalars their cleanup names.
+The boxed ABI, table and indirect-call signatures are unchanged.
+
+Short-lived accesses are resolved directly when the Wasm-local analysis proves their complete
+lifetime. A checked `[]` followed by an immediate scalar read or static tuple projection loads
+the reference from the existing vector buffer without constructing an element or projection
+descriptor; it keeps the original i64 unsigned bounds comparison (including negative indices)
+and the same `IndexOutOfBounds` payload. A scalar element assignment replaces the slot
+reference rather than mutating a possibly shared scalar box, and `Vector.swapElements` checks
+both indices before exchanging two scalar references; equal indices leave the vector unchanged.
+`Vector.size` reads the length directly and boxes only when the result reaches a boxed edge.
+Small readers that project one scalar from a known lens are inlined at direct call sites with
+their argument layout and completion order preserved; with a planned vector, readers that index
+at a scalar argument and return one scalar field also inline, keeping their bounds check,
+`IndexOutOfBounds` payload and adapter cleanup. Temporary transparent borrows whose
+finish is a no-op are elided, while computed lenses, deferred restoration, changing layouts,
+aggregate reconstruction, opaque owners, indirect calls and escaping uses retain the generic
+lens path. Explicit cleanup and restoration still run exactly once.
+
 Every concrete function takes an environment reference followed by boxed arguments and
 returns one boxed reference. Indirect calls use a `funcref` table; slot zero is null. Core
 Wasm signatures distinguish arity, while verified concrete IR retains the full layout
 contract. Functions and runtime helpers have a binary name section. V8 validation errors
 include function names; other engines may report indices.
+
+After lowering, unreachable functions are pruned: the roots are exported functions (including
+`main`, the boundary `entry_<n>` thunks, `reset` and `allocate`), the start function and table
+slots named by reachable tagged constants (closures, disposer headers, restoration callbacks and
+`drop_value` slots). Table entries are compacted in their original relative order while the
+encoder still reserves null slot zero, and tagged slot constants are rewritten. Emission stays
+deterministic, and loader-facing exports and the versioned bridge are preserved. Printers, clone
+helpers, equality, display and disposers are keyed by required physical shape and operation, so
+equivalent layouts share one helper and no-op disposers share one tiny function.
+
+Cold failure cleanup sequences are shared only when their handler kind, ordered live pointers
+and cleanup operations agree. The shared helper saves, clears and restores the pending `error`
+payload; it never branches or traps, so the caller keeps its checked handler branch or uncaught
+trap distinct. A helper is emitted only when its body, function overhead and all call sites
+(including argument pushes) are estimated smaller than the inline spans. Failure edges with no
+cleanup reduce to `br_if` or a trap. Traps, diagnostics and function names stay in the binary;
+custom-section bytes are measured separately from code bytes.
 
 Slots and projections are runtime lens descriptors. Type-changing writes replace value
 references. Tuple lenses compose component lenses; projection and constructor lenses
@@ -339,8 +420,37 @@ The execution owns one bounded arena. Values, mutable slots, environments, lens 
 and restoration contexts all live there. Native Wasm locals hold references and temporary
 numeric operands. Stable arena addresses remove the need for a separate shadow stack.
 There is no individual free list or reference counter in this profile. Ownership cleanup
-still runs for restoration semantics; physical storage is reclaimed together after printing
-and disposing the entry result.
+still runs for restoration semantics; unless a proven discard region applies (below), physical
+storage is reclaimed together after printing and disposing the entry result.
+
+### Arena checkpoints for proven discard calls
+
+One provable region form is reused during a run. When a direct call's result is immediately
+destructured by a `scope` that returns only a scalar or unit, and the call is preceded only by
+read-only `acquire`/`make-callable` setup, lowering can reclaim the storage allocated for that
+call once its extraction cleanup has run. The analysis in `src/backends/wasm/lower/arena.ts`
+computes fixed-point call-effect summaries and admits the region only when all of these hold:
+
+- the callee is a direct concrete code with no captures, no unknown effects, no writes through
+  its parameters or captured state, and no parameter/external alias in its return value;
+- parameters and the return value are plain scalars, or records/planned inline vectors of
+  plain scalars, and the scope only reads fresh values or pre-existing scalars;
+- every place bound inside the scope is new, logical cleanup (field drops, disposers, lens
+  finishes) completes inside the region in the existing order, and the only values that survive
+  outside are raw scalars (or eligible scalar places), extracted into Wasm locals before rewind;
+- no pointer allocated in the region can be reached from an older heap object, mutable input,
+  lens, closure, captured environment, global error or pending cleanup, and the region does not
+  cross `try`, `aslens`, deferred restoration or an unproven branch.
+
+Lowering saves the arena cursor before setup, emits the normal call and extraction cleanup, reads
+each surviving scalar into a raw local, and rewinds the cursor only on the normal path while the
+`error` global is clear. An error edge branches around the rewind, so a caught error payload
+allocated inside the call survives. Tail jumps and unproven branches never rewind. Peak cursor is
+reduced even though linear-memory capacity does not shrink; `main`'s reset, the loader's
+per-entry rewind, permanent constant storage (`base`) and `maxMemoryPages` are unaffected.
+`WasmOptions.poisonReclaimed` is a test-only build option that fills the reclaimed range with
+`0xA5` before rewinding, exposing stale reads and checking that reused slots receive fresh
+headers and completion state.
 
 `main` resets the arena before and after a successful run, so the same instance can be
 invoked repeatedly. Linear memory retains its high-water size. By default the arena is
@@ -360,14 +470,20 @@ once, and not at all again.
 
 A function that ends by calling itself is lowered to a loop, as it is on C and Go: the body
 runs inside a loop, and each self call in tail position reassigns the parameters and jumps
-back, so the frame is reused rather than grown. The call must be the last thing the function
-does, with nothing dropped or ended after it, and it must not be a closure that captured
-something or a call through a function value; those stay calls, using stack on each step.
-Other recursion still uses the engine's call stack. A looped pass reuses the frame but does
-not reclaim the storage an earlier pass allocated, so a very deep loop can still exhaust the
-arena; raising `maxMemoryPages` lifts that ceiling. Long-running allocation-heavy programs can
-exhaust the arena even when an individually freeing backend would fit in memory. Flattening,
-reusable allocation, proper public exports, and a Wasm GC profile remain future work.
+back, so the frame is reused rather than grown. A jump never comes back, so a
+self call stays a call, using stack on each step, when something observable is due after it: a
+lens to end that has a restoration to run, including one passed as an argument, or an enclosing
+`try` that may have to catch the call's error. A pending drop does not prevent the loop, since
+dropping a value is not observable and frees no storage. Calls from a closure that captured
+something and calls through a function value also stay calls. The analysis is in
+`src/backends/wasm/lower/tail-calls.ts`.
+Other recursion still uses the engine's call stack. A looped pass reuses the frame and can
+reclaim storage at a proven discard region, but passes whose allocations escape the region,
+carry unproven effects or return aggregates still accumulate, so a very deep loop can exhaust
+the arena; raising `maxMemoryPages` lifts that ceiling. Long-running allocation-heavy programs
+whose surviving work is not a proven discard call can still exhaust the arena even when an
+individually freeing backend would fit in memory. Flattening, broader reusable allocation,
+proper public exports, and a Wasm GC profile remain future work.
 
 ## Key limitations and future work
 
@@ -392,10 +508,11 @@ fixtures check rejection rather than execution.
 
 ### Execution and interoperability limits
 
-- **Memory use grows during an entry.** Physical storage is reclaimed only at entry
-  completion, even when logical ownership cleanup has already run. Boxed scalars,
-  aggregate references, lens descriptors, and restoration environments add allocation
-  and indirection overhead. A long computation can reach the default 16 MiB arena limit
+- **Memory use grows during an entry, except at proven discard regions.** Physical storage is
+  normally reclaimed only at entry completion, even when logical ownership cleanup has already
+  run; the discard-call checkpoint above is the one exception. Boxed scalars, aggregate
+  references, lens descriptors, and restoration environments add allocation and indirection
+  overhead. A long computation without a proven region can reach the default 16 MiB arena limit
   with little live source data. Increasing `maxMemoryPages` raises the budget, not the
   reclamation rate. A fatal trap does not provide checked-error recovery or unwinding.
 - **Recursion is partly stack-bounded.** A self tail call becomes a loop, but other source
@@ -423,13 +540,15 @@ fixtures check rejection rather than execution.
    and execution time against the other backends.
 2. **Reduce allocation and reclaim storage during execution.** Unbox values that need no
    address, consider flattened aggregate ABIs, reduce temporary lens objects, and capture
-   only the state restoration continuations actually need. Add reusable allocation with
-   leak/double-free checks, or design a separate Wasm GC profile. Preserve ownership and
-   restoration ordering independently of the physical reclamation strategy.
-3. **Make deep recursion practical.** Self tail calls are already lowered to loops; what
-   remains is reclaiming the storage a looped pass allocates during execution (item 2), so a
-   very deep loop does not exhaust the arena, and engine compatibility tests for the loop
-   shape.
+   only the state restoration continuations actually need. The discard-call checkpoint is the
+   first region form; broader escape/region analysis (aggregate results, deferred cleanup,
+   unknown effects) and reusable allocation with leak/double-free checks, or a separate Wasm GC
+   profile, remain. Preserve ownership and restoration ordering independently of the physical
+   reclamation strategy.
+3. **Make deep recursion practical.** Self tail calls are already lowered to loops and proven
+   discard regions bound their temporary storage; what remains is reclaiming loop passes outside
+   the proven region (item 2), so a very deep arbitrary loop does not exhaust the arena, and
+   engine compatibility tests for the loop shape.
 4. **Broaden the public host boundary.** Stage 2 adds byte vectors, records, unions and error
    payloads (then non-byte vectors and checked errors from public entries), followed by owned
    handles and callbacks. Stage 3 added lists, nominal and recursive shapes and the direct browser

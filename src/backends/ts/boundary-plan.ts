@@ -202,6 +202,21 @@ class ReferencePlans {
                           }
                         : { kind: 'union', fingerprint, cases: this.cases(shape.cases) };
                 break;
+            case 'fn':
+                plan = {
+                    kind: 'fn',
+                    fingerprint,
+                    call: shape.kind,
+                    parameters: shape.parameters.map((parameter) => ({
+                        mode: parameter.ownership,
+                        plan: this.plan(parameter.type),
+                    })),
+                    result: {
+                        mode: shape.result.ownership,
+                        plan: this.plan(shape.result.type),
+                    },
+                };
+                break;
             default:
                 plan = { kind: shape.tag, fingerprint };
         }

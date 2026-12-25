@@ -1,3 +1,3 @@
-type Job := () ={![]}> mut Int
+type Job = () ={![]}> mut Int
 fn a() { #a + 0 }
 fn go() { Job.(a) }

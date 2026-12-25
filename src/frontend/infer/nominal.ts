@@ -15,6 +15,7 @@ import {
     TypeDiagnostic,
     NOWHERE,
     con,
+    endingAt,
     printType,
     fn,
     plain,
@@ -101,10 +102,10 @@ export class NominalResolver implements TypeScope {
      */
     readonly recordNominal = new WeakMap<object, string>();
     /**
-     * The type whose cases each bare pattern means, going by the other arms of its match:
+     * The type a match prefix names, or the type a bare pattern means based on sibling arms:
      * the one a qualified arm names, or the prelude's for a `Some` or `None`.
      */
-    readonly patternHints = new WeakMap<object, { type: string; tag?: string }>();
+    readonly patternHints = new WeakMap<object, { type: string; tag?: string; prefix?: Id }>();
     constructor(
         private readonly context: InferContext,
         private readonly host: NominalHost,
@@ -251,7 +252,7 @@ export class NominalResolver implements TypeScope {
                           }
                         : node.backing;
                 const backing = this.annotations.valueAnnotation(backingType, params, true);
-                this.requireClosed(backing, loc, 'A `:=` type');
+                this.requireClosed(backing, loc, 'A nominal type');
                 nominals.push({ node, params, backing, loc, defaults });
                 this.annotations.inferOmitted = true;
             }
@@ -388,7 +389,7 @@ export class NominalResolver implements TypeScope {
             this.context.error(
                 'type-name-case',
                 node.name.loc,
-                `The name of a \`:=\` type starts with a capital letter, since \`${name}.\` would be read as a field of \`${name}\``,
+                `The name of a nominal type starts with a capital letter, since \`${name}.\` would be read as a field of \`${name}\``,
             );
         return { node, params };
     }
@@ -420,7 +421,7 @@ export class NominalResolver implements TypeScope {
             this.context.error(
                 'recursive-alias',
                 aliases[first!]!.name.loc,
-                `A type alias cannot expand to itself: ${shown}. Declare one of them with \`:=\``,
+                `A type alias cannot expand to itself: ${shown}. Declare one of them as a nominal type with \`type Name = ...\``,
                 ...cycle.slice(1, -1).map((i) => ({
                     at: aliases[i]!.name as Spot,
                     label: 'which goes through this',
@@ -582,7 +583,7 @@ export class NominalResolver implements TypeScope {
         }
     }
 
-    /** \`type Name := Backing\`, once every type in its backing type is known. */
+    /** \`type Name = Backing\`, once every type in its backing type is known. */
     private nominalDefinition(
         node: TypeDecl & { type: 'nominal' },
         params: Map<string, Ty>,
@@ -740,21 +741,26 @@ export class NominalResolver implements TypeScope {
      * Without one it is a case of a structural union.
      */
     constructorFor(
-        node: { of?: Id; loc?: number },
+        node: { of?: Id; loc?: number; tagAt?: Spot; wrapper?: true },
         name: string,
         /** What is already known of the type the node builds or matches. */
         expected?: Hint,
     ): string | undefined {
         // The first to ask knows what is expected there, so what it decides stands.
         if (this.resolved.has(node)) return this.resolved.get(node);
-        const key = node.of
-            ? this.qualified(node.of, name, !!(node as { wrapper?: true }).wrapper)
-            : this.bare(node, name, expected);
+        const prefix = this.patternHints.get(node)?.prefix;
+        // List syntax always means List, even at the root of a prefixed match.
+        const key =
+            prefix && !node.wrapper && (node.of || (name !== 'nil' && name !== 'cons'))
+                ? this.prefixedCase(prefix, node, name)
+                : node.of
+                  ? this.qualified(node.of, name, !!node.wrapper)
+                  : this.bare(node, name, expected);
         this.resolved.set(node, key);
         return key;
     }
     /**
-     * A tag written without a type. It belongs to the `:=` type that is already expected, or
+     * A tag written without a type. It belongs to the nominal type that is already expected, or
      * that another arm of the same match names. Otherwise it is structural, apart from the
      * prelude's `Some` and `None`.
      */
@@ -810,7 +816,7 @@ export class NominalResolver implements TypeScope {
             : undefined;
     }
     /**
-     * The \`:=\` type over a record that a record written at \`node\` belongs to, if it is
+     * The nominal type over a record that a record written at \`node\` belongs to, if it is
      * already expected there or another arm of the match names it.
      */
     recordType(node: { loc?: number }, expected: Hint): string | undefined {
@@ -857,24 +863,65 @@ export class NominalResolver implements TypeScope {
         const definition = this.typeDefinitions.get(name);
         return definition?.kind === 'nominal' && !definition.wraps ? definition : undefined;
     }
-    /** The cases of the `:=` type `type` in the order they were declared, if it is one. */
+    /** The visible nominal union named by a match prefix, with fresh arguments for this match. */
+    matchType(prefix: Id): Ty {
+        try {
+            this.requireRepresentation(prefix.text, prefix.loc);
+            const definition = this.nominalUnion(prefix.text);
+            if (definition)
+                return con(prefix.text, ...definition.params.map(() => this.solver.fresh()));
+            if (this.typeDefinitions.has(prefix.text) || isBuiltinTypeName(prefix.text))
+                return this.context.error(
+                    'not-nominal',
+                    prefix.loc,
+                    `A match prefix must name a type declared over a union with \`=\`, found ${prefix.text}`,
+                );
+            return this.context.error(
+                'unknown-type',
+                prefix.loc,
+                `Unknown type ${prefix.text}${this.context.meant(prefix.text, this.typeDefinitions.keys())}`,
+            );
+        } catch (e) {
+            throw endingAt(e, prefix);
+        }
+    }
+    /** The cases of the nominal type `type` in the order they were declared, if it is one. */
     casesOf(type: string): string[] {
         const definition = this.typeDefinitions.get(type);
         return definition?.kind === 'nominal'
             ? definition.cases.filter((tag) => this.constructors.has(constructorKey(type, tag)))
             : [];
     }
+    /** A root case constrained by the explicit prefix, which was already resolved and checked. */
+    private prefixedCase(prefix: Id, node: { loc?: number; tagAt?: Spot }, name: string): string {
+        const key = constructorKey(prefix.text, name);
+        if (this.constructors.has(key)) return key;
+        const loc = node.loc ?? NOWHERE;
+        const at = node.tagAt ?? { loc, end: loc + name.length };
+        try {
+            return this.missingCase(prefix.text, name, at.loc, undefined, prefix);
+        } catch (e) {
+            throw endingAt(e, at);
+        }
+    }
     /** `byDefault` is the tag whose prelude default is why `type` was expected. */
-    private missingCase(type: string, name: string, loc: number, byDefault?: string): never {
+    private missingCase(
+        type: string,
+        name: string,
+        loc: number,
+        byDefault?: string,
+        prefix?: Id,
+    ): never {
         const tags = this.casesOf(type);
         return this.context.error(
             'unknown-constructor',
             loc,
-            `${type} has no case ${name}; it has ${tags.join(', ')}${this.context.meant(name, tags)}${
+            `${type} has no case ${name}; it has ${tags.length ? tags.join(', ') : 'no cases'}${this.context.meant(name, tags)}${
                 byDefault
                     ? `. The bare \`${byDefault}\` of another arm makes this a match on an \`${type}\`; a signature can say it is something else`
                     : ''
             }`,
+            this.context.labelled(prefix, 'the match type is named here'),
         );
     }
     /**
@@ -882,33 +929,47 @@ export class NominalResolver implements TypeScope {
      * the bare patterns at the same position mean its cases. Each position is judged apart
      * from the others.
      */
-    hintPatterns(patterns: (Pat | undefined)[]): void {
+    hintPatterns(patterns: (Pat | undefined)[], prefix?: Id): void {
         let at = patterns.map((p) => (p?.type === 'lens' || p?.type === 'others' ? p.inner : p));
         const constructors = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
-        let named: (Pat & { type: 'constructor' }) | undefined;
-        for (const p of constructors) {
-            if (!p.of) continue;
-            if (named && named.of!.text !== p.of.text)
-                this.context.error(
-                    'conflicting-qualified',
-                    p.of.loc,
-                    `This pattern names ${p.of.text}, but another arm of the match names ${
-                        named.of!.text
-                    } for the same value`,
-                    { at: named.of!, label: `${named.of!.text} is named here` },
-                );
-            named = p;
+        let named = prefix;
+        for (const { of } of constructors) {
+            if (!of) continue;
+            if (named && named.text !== of.text) {
+                const other = prefix
+                    ? `the match prefix names ${prefix.text}`
+                    : `another arm of the match names ${named.text} for the same value`;
+                try {
+                    this.context.error(
+                        'conflicting-qualified',
+                        of.loc,
+                        `This pattern names ${of.text}, but ${other}`,
+                        {
+                            at: named,
+                            label: prefix
+                                ? 'the match type is named here'
+                                : `${named.text} is named here`,
+                        },
+                    );
+                } catch (e) {
+                    throw prefix ? endingAt(e, of) : e;
+                }
+            }
+            named = prefix ?? of;
         }
         // A match whose only hint is a `None` arm is a match on an `Option`.
         const byDefault = constructors.find((p) => preludeDefaults[p.name] !== undefined)?.name;
         const hint = named
-            ? { type: named.of!.text }
+            ? { type: named.text, prefix }
             : byDefault !== undefined && this.casesOf(preludeDefaults[byDefault]!).length
               ? { type: preludeDefaults[byDefault]!, tag: byDefault }
               : undefined;
         if (hint)
             for (const p of at)
-                if ((p?.type === 'constructor' && !p.of) || p?.type === 'record')
+                if (
+                    (p?.type === 'constructor' && (prefix || !p.of)) ||
+                    (p?.type === 'record' && !prefix)
+                )
                     this.patternHints.set(p, hint);
         at = at.map((p) => this.wrappedPattern(p));
         const cases = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
@@ -951,7 +1012,7 @@ export class NominalResolver implements TypeScope {
             this.context.error(
                 'not-nominal',
                 of.loc,
-                `${of.text} is an alias, so its cases are written without it; declare it with \`:=\` to make it a type of its own`,
+                `${of.text} is an alias, so its cases are written without it; declare it with \`type ${of.text} = ...\` to make it a type of its own`,
             );
         const key = constructorKey(of.text, name);
         if (this.constructors.has(key)) return key;
@@ -1141,7 +1202,7 @@ export class NominalResolver implements TypeScope {
     private wrappedPattern(p: Pat | undefined): Pat | undefined {
         return p?.type === 'constructor' && p.wrapper ? this.wrappedPattern(p.args[0]) : p;
     }
-    /** A match on a `:=` type over a union handles every case it declares. */
+    /** A match on a nominal type over a union handles every case it declares. */
     private closeNominal(type: Ty & { tag: 'con' }, handled: Set<string>, loc: number): void {
         const definition = this.typeDefinitions.get(type.name);
         if (definition?.kind !== 'nominal') return;

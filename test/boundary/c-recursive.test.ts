@@ -43,17 +43,17 @@ if (unavailable) {
 }
 
 // Types declared in an impl are public. The checked-error alias names `Lookup.Tree`.
-const HOST_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
-type Lookup := {}
+const HOST_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
+type Lookup = {}
 impl Lookup {
-    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
-    type Named := [Done, Then(String, Named)]
-    type Dir := {name: String, kids: List(Dir)}
-    type A := [X(Int), Y(B)]
-    type B := [Z, W(A)]
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type Named = [Done, Then(String, Named)]
+    type Dir = {name: String, kids: List(Dir)}
+    type A = [X(Int), Y(B)]
+    type B = [Z, W(A)]
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     tree :: (Tree) => Tree
     fn tree(t) { t }
     chain :: (Chain) => Chain
@@ -633,7 +633,8 @@ static lm_instance *start(void) {
    is made where only the input conversion ran: an export whose argument was refused. The counting
    allocator (see alloc_hook.h) also covers what the instance does not track, the output arenas. */
 static void settle_at(lm_instance *instance, lm_status status, int checked, int line) {
-    if (checked && status == LM_STATUS_FATAL && instance->allocations) {
+    /* A pool keeps freed blocks until its instance goes, which the last check covers. */
+    if (!LM_POOLED && checked && status == LM_STATUS_FATAL && instance->allocations) {
         fprintf(stderr, "leak: a refused argument left runtime allocations (line %d)\n", line);
         abort();
     }
@@ -1144,7 +1145,7 @@ describe('C recursive types: generated declarations', () => {
             root: '/main.lm',
             modules: {
                 '/main.lm': 'import Lookup\n()',
-                '/Lookup.lm': `type Lookup := {}
+                '/Lookup.lm': `type Lookup = {}
 impl Lookup {
     step :: (Int) => Int
     fn step(n) { n }
@@ -1184,8 +1185,13 @@ fn run(n) { Lookup.step(n) }
 });
 
 describe('C recursive types: conformance under sanitizers', () => {
-    for (const optimize of [false, true])
-        it(`converts recursive values in both directions (optimized=${optimize})`, () => {
+    // The sanitizers turn the instance's block pool off, so one build turns it on.
+    for (const [optimize, pooled] of [
+        [false, false],
+        [true, false],
+        [true, true],
+    ])
+        it(`converts recursive values in both directions (optimized=${optimize}, pooled=${pooled})`, () => {
             if (unavailable) {
                 console.warn(`[c-recursive] UNAVAILABLE optimized=${optimize}: ${unavailable}`);
                 return;
@@ -1199,7 +1205,18 @@ describe('C recursive types: conformance under sanitizers', () => {
             const compile = (sources: string[], out: string, extra: string[] = []) =>
                 run(
                     'clang',
-                    [...cFlags, level, '-Igenerated', '-I.', ...extra, '-c', ...sources, '-o', out],
+                    [
+                        ...cFlags,
+                        level,
+                        `-DLM_POOLED=${Number(pooled)}`,
+                        '-Igenerated',
+                        '-I.',
+                        ...extra,
+                        '-c',
+                        ...sources,
+                        '-o',
+                        out,
+                    ],
                     root,
                 );
             // Only the generated sources see the counting allocator.

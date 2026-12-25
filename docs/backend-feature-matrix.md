@@ -18,7 +18,7 @@ for comparing the backends at a glance. The detailed and authoritative sources r
 | --- | --- | --- | --- |
 | **Reference** | `reference` (`run`, `test`) | Typed IR, interpreted by `src/eval-typed.ts`; behavioral oracle | Playground reference interpreter; `foreign` hooks for platform operations |
 | **Linear / JS** | `linear` (`emit`), `js` (`emit`, `run`) | Typed IR → verified linear IR → printed IR or JavaScript runtime; no concrete layouts or target config | Value-passing only |
-| **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser` |
+| **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build`, `dev` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser` |
 | **C** | `native` (alias `c`) | Concrete IR → C11, compiled by `clang` | `c-native` |
 | **Go** | `go` | Concrete IR → Go | `go-native` |
 | **Direct Wasm** | `wasm` (`check`, `emit`, `build`, `run`), `wasm-direct-browser` (`emit`, `build` for platforms) | Concrete IR → Wasm binary emitted in TypeScript; no external assembler | `wasm-node` (standalone/runner), `wasm-direct-node`, `wasm-direct-browser` |
@@ -36,8 +36,8 @@ explain the non-obvious cells.
 | Scalars & operators (`Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String`; arithmetic, bit ops, conversions) | Yes | Yes | Yes¹ | Yes | Yes | Yes² |
 | String interpolation & builtin members (`String.*`, `Vector.*`, scalar type members) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Tuples, records, structural unions | Yes | Yes | Yes | Yes | Yes | Yes |
-| Nominal records & sums (`type T := ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
-| Opaque types (`type opaque T := ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
+| Nominal records & sums (`type T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Opaque types (`type opaque T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
 | Generics & specialization | Yes | Yes | Yes | Yes | Yes | Yes |
 | Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -69,7 +69,7 @@ explain the non-obvious cells.
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Explicit platforms & hosted operations (`app { pf: platform ... }`) | Partial¹⁶ | No¹⁷ | Yes | Yes | Yes | Yes¹⁸ |
-| Hot reload & live REPL | Yes | No | Partial¹⁹ | No | No | No |
+| Hot reload & live REPL | Yes | No | Partial¹⁹ | Partial²⁴ | Partial²⁴ | No |
 | Compiled test execution (`laminar test --target ...`) | Yes | No | No²⁰ | Yes | Yes | No²⁰ |
 | Public library/host exports | No | No | Yes²¹ | Yes²¹ | No²² | No²³ |
 
@@ -123,9 +123,11 @@ explain the non-obvious cells.
 18. Through the direct profiles `wasm-direct-node` (authored Node host) and
     `wasm-direct-browser` (embedded page product). Standalone `wasm` has no platform adapter
     unless the application's manifest selects one.
-19. In the playground only (`Compiled TypeScript` swaps definitions and runs REPL cells); the
-    CLI `--hot-reload`/`--repl` flags run the reference evaluator only. Direct Wasm, C and Go
-    are not hot-reloadable.
+19. In the playground, `Compiled TypeScript` swaps definitions and runs REPL cells; the CLI
+    `--hot-reload` and `--repl` flags do not run it. `laminar dev` swaps a `ts-browser` program in a
+    page when the page can keep its values, and reloads otherwise (see
+    [browser pages](hot-reload.md#browser-pages-laminar-dev)). Direct Wasm is not
+    hot-reloadable.
 20. CLI `laminar test --target` accepts `reference`, `native` and `go` only. TypeScript and
     Wasm have Bun test suites (`test/ts/`, `test/wasm/`) and compiled-test helpers, but the CLI
     test command is not routed to them.
@@ -136,6 +138,8 @@ explain the non-obvious cells.
     adapter entries are a separate mechanism and do work on Go.
 23. Standalone Wasm has no public library exports. Explicit platforms expose entry wrappers
     through the generated loader (`wasm-direct-node`/`wasm-direct-browser`).
+24. CLI `run --hot-reload --target native` or `--target go` swaps whole-program versions into the
+    running process, with no REPL. See [hot reload](hot-reload.md#compiled-programs).
 
 ## Host boundary and platform profiles
 

@@ -114,9 +114,12 @@ jobs:
         with:
           name: backend-direct-wasm-failures
           path: ${{ runner.temp }}/laminar-wasm-*
-  # Stage 3 phase 4: the wasm-direct-browser product in a real Chromium (driven by
-  # playwright-core). The loader is imported by a page from an in-process HTTP server. The browser
-  # is installed here and LAMINAR_REQUIRE_BROWSER=1 makes a missing Chromium a failure, never a skip.
+  # Browser gates in a real Chromium (driven by playwright-core), in this job because it is the one
+  # that installs a browser: the wasm-direct-browser product (Stage 3 phase 4), whose loader is
+  # imported by a page from an in-process HTTP server, and `laminar dev` (test/dev/browser.test.ts,
+  # docs/done/browser-dev-server.md). The browser is installed here and LAMINAR_REQUIRE_BROWSER=1
+  # makes a missing Chromium a failure, never a skip. The regression job leaves browser.test.ts out
+  # (test/run-tier.ts), so it runs once.
   direct-wasm-browser:
     runs-on: ubuntu-24.04
     steps:
@@ -132,6 +135,11 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_BROWSER: '1'
         run: bun test test/platforms/wasm-direct-browser.test.ts
+      - name: laminar dev browser gate, swaps and reloads in a page (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_BROWSER: '1'
+        run: bun test test/dev/browser.test.ts
 
   execution:
     runs-on: ubuntu-24.04
@@ -252,7 +260,7 @@ jobs:
       # Stage 3: the sqlite platform. The C adapter compiles the vendored SQLite amalgamation (no
       # system libsqlite3) and the ts-node adapter runs on node:sqlite (Node 24, set up above);
       # the corpus, the dishonest-host cases and the Db.busyTimeout extensibility proof (built with
-      # the compiler read from the opening commit, hence the full fetch) must not skip.
+      # a compiler read from an earlier commit, hence the full fetch) must not skip.
       - name: sqlite platform corpus, dishonest hosts and extensibility proof (never skipped)
         env:
           TMPDIR: ${{ runner.temp }}
@@ -276,8 +284,9 @@ jobs:
         run: bun test test/platforms/phase6-go-http.test.ts
       # Stage 6: tea-ui, a model/update/view platform with serialized snapshots. Both hosts run on
       # Node and the pinned TypeScript compiler: the terminal host as a child process and the
-      # browser host imported in process with its DOM-free renderer. The DOM mounting code is only
-      # type-checked; no browser is involved. No foreign toolchain is needed.
+      # browser host imported in process with its DOM-free renderer. `mount` (dom.ts) is type-checked
+      # and driven against a stand-in document here; the real page runs in Chromium in the
+      # direct-wasm-browser job (test/dev/browser.test.ts). No foreign toolchain is needed.
       - name: tea-ui model/update/view traces, save and restore, codec invalidation
         env:
           TMPDIR: ${{ runner.temp }}

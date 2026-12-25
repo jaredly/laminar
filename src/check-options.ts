@@ -2,8 +2,10 @@
 // `splitOptions` divides it once, at the entry, into the three groups the checker reads. Nothing
 // past the entry sees the bag. Imports here stay foundational so this module is free of checker
 // code.
+import type { Parse } from './parse.ts';
 import { CompileError } from './core/errors.ts';
-import type { SourceUnit } from './sources.ts';
+import type { SourceRegistry, SourceUnit } from './sources.ts';
+import type { Diagnostic } from './diagnostics.ts';
 import type { HeaderItem } from './frontend/ast.ts';
 import type { TypeErrorMode } from './frontend/policy.ts';
 import type { SynthesizeEntryOptions } from './document-cells.ts';
@@ -23,8 +25,16 @@ export type GraphOptions = {
     host?: ModuleHost;
     /** Directory that slash-path imports resolve against. */
     sourceRoot?: string;
-    /** Package-aware resolver; called before ordinary slash-path resolution. */
-    resolveImport?: (request: ImportRequest) => SourceUnit | undefined;
+    /**
+     * Package-aware resolver; called before ordinary slash-path resolution. `name` is what the
+     * import binds when it has no `as`, if that is not the module's own name.
+     */
+    resolveImport?: (request: ImportRequest) => { source: SourceUnit; name?: string } | undefined;
+    /**
+     * Problems that only the complete graph shows. Sources they point at that are not modules
+     * must be added to the registry.
+     */
+    validateGraph?: (sources: SourceRegistry) => readonly Diagnostic[];
     additionalSources?: readonly SourceUnit[];
     /** Compiler-injected imports: private contract names or shadowable platform defaults. */
     rootImports?: readonly {
@@ -108,6 +118,8 @@ export type SplitOptions = {
     graph: GraphOptions;
     check: CheckOptions;
     authority: PlatformAuthority;
+    /** The host's memo of `parseSource`; absent when there is none. */
+    parse?: Parse;
     /** What the check layer may use of the host's cache; absent when there is none. */
     groupMemo?: GroupMemo;
     /** What lowering may use of the host's cache; absent when there is none. */
@@ -136,6 +148,7 @@ export function splitOptions(options: SourceOptions, requiredFor?: string): Spli
             host: options.host,
             sourceRoot: options.sourceRoot,
             resolveImport: options.resolveImport,
+            validateGraph: options.validateGraph,
             additionalSources: options.additionalSources,
             rootImports: options.rootImports,
             validateHeaders: options.validateHeaders,

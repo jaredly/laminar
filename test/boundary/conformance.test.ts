@@ -93,7 +93,7 @@ const cFlags = [
 describe('stage 4 lifecycle and deferred-error conformance', () => {
     it('isolates C threaded and nested distinct instances and rejects concurrent same-instance entry', () => {
         if (!backendAvailable('native') || process.platform === 'win32') return;
-        const source = `type Host := {}
+        const source = `type Host = {}
 impl Host {
     begin :: () ={!Stdout}> ()
     fn begin() { () }
@@ -170,7 +170,7 @@ int main(void){
 
     it('keeps Go dispatch instance scoped across concurrent and nested distinct instances, including first-class hosts', () => {
         if (!backendAvailable('go')) return;
-        const source = `type Host := {}
+        const source = `type Host = {}
 impl Host {
     begin :: () ={!Stdout}> ()
     fn begin() { () }

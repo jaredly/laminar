@@ -2,11 +2,12 @@
     "schemaVersion": 2,
     "id": "local:tea-ui",
     "modules": ["Node", "Ui", "Snapshot", "Driver"],
-    "entries": ["platformStart", "platformStep", "platformSave", "platformLoad"],
+    "entries": ["platformStart", "platformStep", "platformSave", "platformLoad", "platformView"],
     "linkImports": ["Driver"],
     "adapters": {
         "ts-browser": {
-            "abiVersion": 3
+            "abiVersion": 3,
+            "assembly": { "page": "index.html" }
         },
         "ts-node": {
             "abiVersion": 3,

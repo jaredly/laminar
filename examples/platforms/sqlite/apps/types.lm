@@ -10,12 +10,12 @@ import pf.Stmt
 
 fn describe(err) {
     match err {
-        Syntax(m) -> "Syntax: ${m}"
-        Constraint(m) -> "Constraint: ${m}"
-        Busy -> "Busy"
-        Misuse(m) -> "Misuse: ${m}"
-        Io(m) -> "Io: ${m}"
-        Range(m) -> "Range: ${m}"
+        Db(Syntax(m)) -> "Syntax: ${m}"
+        Db(Constraint(m)) -> "Constraint: ${m}"
+        Db(Busy) -> "Busy"
+        Db(Misuse(m)) -> "Misuse: ${m}"
+        Db(Io(m)) -> "Io: ${m}"
+        Db(Range(m)) -> "Range: ${m}"
     }
 }
 
@@ -49,7 +49,7 @@ fn readBlobSize(mut ~s, i) {
 }
 
 fn columns(mut ~s, i, count) {
-    if i >= count then { () } else {
+    if i >= count { () } else {
         Console.line("  ${i} ${Stmt.columnName(~s, i)}: ${kind(Stmt.columnType(~s, i))}")
         columns(~s, i + 1, count)
     }

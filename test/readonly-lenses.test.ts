@@ -95,7 +95,7 @@ fn f(mut ~r: mut ~{a: Int}) { draw(~r.a) + dup(~r.a) }`,
         ],
         [
             'a qualified method that only reads',
-            `type T := {a: Int}
+            `type T = {a: Int}
 impl T { fn get(~c: ~T) { dup(~c.a) } }
 fn f(~r: ~T) { T.get(~r) }`,
         ],
@@ -237,7 +237,7 @@ fn f(~s: ~Int) { g(s) }`,
         ['spreading it into an update', 'fn f(~r: ~{a: Int, b: Int}) { {...r, a: 1} }'],
         [
             'calling a method that takes the receiver by value',
-            `type T := {a: Int}
+            `type T = {a: Int}
 impl T { fn get(self) { self.a } }
 fn f(~r: ~T) { r.get() }`,
         ],
@@ -316,7 +316,7 @@ ${step}fn f() { let mut p = (1, 2)
         ],
         [
             'as the receiver of a qualified method',
-            `type T := {a: Int}
+            `type T = {a: Int}
 impl T { fn bump(mut ~c: mut ~T) { c.a := 1 } }
 fn f(~r: ~T) { T.bump(~r) }`,
         ],

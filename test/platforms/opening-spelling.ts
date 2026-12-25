@@ -5,7 +5,8 @@
  * sources the way it reads them, so that it still sees the programs these tests mean.
  *
  * It also reads version 1 of `platform.json`, which lists the adapters in an array and states the
- * symbol of every hosted operation and entry, so the copy's manifests are written that way.
+ * symbol of every hosted operation and entry, so the copy's manifests are written that way. For a
+ * later compiler that reads today's `.lm` files, `version1Manifests` writes only the manifests.
  */
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -88,11 +89,16 @@ export function openingSpelling(root: string): void {
     if (done.has(root)) return;
     done.add(root);
     respell(root, inOpeningSpelling);
+    version1Manifests(root);
+}
+
+/** Rewrites every manifest under `root` as version 1, for a compiler that reads today's `.lm`. */
+export function version1Manifests(root: string): void {
     for (const path of readdirSync(root, { recursive: true, encoding: 'utf8' }))
         if (basename(path) === 'platform.json') writeVersion1(join(root, path));
 }
 
-/** Rewrites the manifest at `path` as version 1, with symbols from the declarations beside it. */
+/** Writes the manifest at `path` as version 1, with symbols from the declarations beside it. */
 function writeVersion1(path: string): void {
     const { id, modules, entries, linkImports, adapters } = loadPlatformConfig({
         id: path,

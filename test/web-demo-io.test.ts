@@ -148,7 +148,7 @@ registerBundledPlatform('repl-origin-test', {
     }),
     'platform.lm':
         'platform "local:repl-origin-test"\nrequires { main :: () => () }\nexposes [Thing]\n',
-    'Thing.lm': 'type Thing := {}\nfn oops(): Int { 1 + "x" }\n',
+    'Thing.lm': 'type Thing = {}\nfn oops(): Int { 1 + "x" }\n',
 });
 
 /** A demo-io document with an observable entry and a non-exported helper. */

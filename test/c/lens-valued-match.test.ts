@@ -49,7 +49,8 @@ it('returns a pointer into the matched box, with no restoration', () => {
     expect(find).toMatch(/\.read=&\(\*v\d+\)\.item0/);
     // The tail is passed by address and the callee's lens is returned as is.
     expect(find).toMatch(/\.read=&\(\*v\d+\)\.item1/);
-    expect(find).toMatch(/= find_\(NULL, needle, v\d+\);/);
+    // The next cell is the next pass of a loop, still a pointer into the list.
+    expect(find).toMatch(/lst = v\d+;\s*continue;/);
     // Only the empty-list arm needs a callback; the cons arm allocates nothing.
     const cons = find.slice(
         find.indexOf('case List_Float_cons'),
@@ -66,6 +67,32 @@ execute('writes through the empty-list lens when nothing is found', async () => 
     await expectRun('native', update('[1, 2, 3]', 9, 20), { expected: [1, 2, 3] });
 });
 
+const updateEnum = `type Slot = [Full(Int), Empty]
+fn choose(mut ~slot) ~{
+    match ~slot Slot.{
+        Full(value) -> value
+        Empty -> {
+            lens unused <- 0
+            unused
+        }
+    }
+}
+{
+    let mut slot = Slot.Full(10)
+    choose(~slot) := 20
+    match slot {
+        Full(value) -> value
+        Empty -> 0
+    }
+}`;
+
+it('writes an enum payload through a prefixed match in the reference evaluator', async () => {
+    await expectRun('reference', updateEnum, { expected: 20 });
+});
+execute('writes an enum payload through a prefixed match natively', async () => {
+    await expectRun('native', updateEnum, { expected: 20 });
+});
+
 const goBody = (code: string, name: string) => {
     const start = code.indexOf(`func ${name}(`);
     return code.slice(start, code.indexOf('\n}\n', start));
@@ -74,7 +101,7 @@ it('returns a pointer into the matched box in Go too', () => {
     const { code } = compileSource(update('[1, 2, 3]', 2, 20), { target: goTarget('test') });
     const find = goBody(code, 'find_');
     expect(find).toMatch(/Lens_int64\{read: &\(\*v\d+\)\.item0\}/);
-    expect(find).toMatch(/= find_\(needle, Lens_List_Int\{read: &\(\*v\d+\)\.item1\}\)/);
+    expect(find).toMatch(/lst = Lens_List_Int\{read: &\(\*v\d+\)\.item1\}\s*continue/);
     const cons = find.slice(
         find.indexOf('case List_Float_cons'),
         find.indexOf('case List_Float_nil'),

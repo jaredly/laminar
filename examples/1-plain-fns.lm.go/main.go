@@ -11,6 +11,10 @@ func width() int64 {
 	return int64(20)
 }
 
+func add5(x int64) int64 {
+	return x + int64(2) + int64(3)
+}
+
 func fib(n int64) int64 {
 	var v5 int64
 	if n < int64(2) {
@@ -20,10 +24,6 @@ func fib(n int64) int64 {
 		v5 = v14 + n
 	}
 	return v5
-}
-
-func add5(x int64) int64 {
-	return x + int64(2) + int64(3)
 }
 
 func entry() Tuple_Int_Int {

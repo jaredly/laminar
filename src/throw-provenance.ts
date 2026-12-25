@@ -14,6 +14,7 @@ import type { EffectSightings } from './effect-sightings.ts';
 import { effectPrinter, displayEffect } from './effects.ts';
 import { effectPositions, withMethods, type Scheme } from './frontend/types.ts';
 import type { LensOrigin, PassedValue, ThrowSighting } from './throws.ts';
+import { nativeDefinition, isNative, isConstructor } from './definition-names.ts';
 
 export type { DefinitionId } from './frontend/elaborated.ts';
 
@@ -409,7 +410,7 @@ function classify(
         return { kind: 'unknown', ...(callee?.name ? { name: callee.name } : {}) };
     const name = decodeDeclarationIdentity(callee.name)?.path.join('.') ?? callee.name;
     const definition = callee.definition;
-    if (definition.startsWith('native/') || definition.startsWith('constructor/'))
+    if (isNative(definition) || isConstructor(definition))
         return { kind: 'builtin', id: definition, name };
     if (local.has(definition)) return { kind: 'definition', id: definition, name };
     return { kind: 'imported', id: definition, name };
@@ -479,7 +480,7 @@ export function throwProvenancePaths(
                 stop({ kind: site.kind, definition: id });
             else if (site.kind === 'merge') stop({ kind: 'merge', definition: id });
             else if (site.kind === 'spawn')
-                stop({ kind: 'builtin', id: 'native/spawn', name: 'spawn' });
+                stop({ kind: 'builtin', id: nativeDefinition('spawn'), name: 'spawn' });
             else if (site.kind === 'call') into(site.callee);
             else if (site.kind === 'pass') into(site.value);
             else if (site.from.kind === 'parameter')

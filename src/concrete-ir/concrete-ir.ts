@@ -1,5 +1,6 @@
 import { type ScalarStorage } from '../scalars.ts';
 import type { TargetConfig } from '../backend/target.ts';
+import type { SemanticType } from '../frontend/elaborated.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
 import type {
     CallableMember,
@@ -21,9 +22,26 @@ export type ConcreteField = { name: string } & (
     /** The constructor tag of a union layout, as that union's own tag type. */
     | { kind: 'tag'; layout: string }
 );
+/**
+ * What a physical layout is. The verifier rebuilds each layout's key from this, so the origin is
+ * the fact and the key follows from it.
+ */
+export type LayoutOrigin =
+    | { kind: 'data'; type: SemanticType }
+    | { kind: 'aggregate'; items: string[] }
+    | { kind: 'lens'; shape: string }
+    | { kind: 'environment'; captures: string[] }
+    | { kind: 'callable'; abis: string[] }
+    /** Made up by a backend while lowering. Never in a `ConcreteProgram`. */
+    | { kind: 'synthetic' };
 export type ConcreteLayout = {
     id: string;
+    /**
+     * Opaque. Its text names layouts and is hashed into names, so it is compared or hashed, never
+     * parsed. Use `origin` to learn what a layout is.
+     */
     key: string;
+    origin: LayoutOrigin;
     kind: ScalarStorage | 'unit' | 'record' | 'union' | 'vector';
     fields: ConcreteField[];
 };
@@ -213,6 +231,7 @@ export type ConcreteCode = {
 export type ConcreteProgram = {
     schemaVersion: 1;
     target: TargetConfig;
+    /** Hash of the definitions, variants and callable contracts of the program. */
     graphKey: string;
     /** Diagnostic/reference inputs; these are not emitted generic code. */
     semantic: SpecializedProgram;

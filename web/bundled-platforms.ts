@@ -5,7 +5,7 @@ import { assemblePromptRoot, type PromptSource } from '../src/default-platform.t
 import { moduleDirectory, normalizeModulePath } from '../src/module-path.ts';
 import type { BoundaryProfile } from '../src/boundary/types.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
-import { parseSource } from '../src/parse.ts';
+import { parseSource, type Parse } from '../src/parse.ts';
 import { headerItems } from '../src/platform/link.ts';
 import {
     loadPlatformConfig,
@@ -13,6 +13,7 @@ import {
     selectPlatformAdapter,
 } from '../src/platform/manifest.ts';
 import { preparePlatformProject } from '../src/platform/prepare.ts';
+import type { LoadPackage } from '../src/platform/packages.ts';
 import { contractCheckTarget } from '../src/platform-target.ts';
 import type { CheckOptions } from '../src/check-options.ts';
 import type { SourceUnit } from '../src/sources.ts';
@@ -93,6 +94,21 @@ export function playgroundModuleHost(): MemoryModuleHost {
     ));
 }
 
+/**
+ * The package at a directory of the bundle, for the `uses` entries of a composite. It reads the same
+ * registered files as `bundledPlatformProject`, so a composite needs no copy of what it uses.
+ */
+const bundledLoadPackage: LoadPackage = (directory) => {
+    const unit = (name: string) => {
+        const path = `${directory}/${name}`;
+        const text = files.get(path);
+        return text === undefined ? undefined : { id: path, path, text };
+    };
+    const contract = unit('platform.lm');
+    const config = unit('platform.json');
+    return contract && config ? { contract, config } : undefined;
+};
+
 /** The bundled package a local header path names, relative to the authored document. */
 export function bundledPlatformName(
     path: string,
@@ -108,8 +124,9 @@ export function bundledPlatformName(
 export function selectedBundledPlatform(
     text: string,
     applicationPath = playgroundMainPath,
+    parse: Parse = parseSource,
 ): string | undefined {
-    const report = parseSource(text);
+    const report = parse(text);
     for (const item of report.items) {
         if (item.kind !== 'valid' || item.value.type !== 'app-header') continue;
         return bundledPlatformName(item.value.path, applicationPath);
@@ -151,14 +168,19 @@ export function bundledPlatformId(name: string): string {
  * this to know where the document, the prompt imports and the prompt body land even when
  * checking throws.
  */
-export function assembleBundledPrompt(application: SourceUnit, name: string, prompt: PromptSource) {
+export function assembleBundledPrompt(
+    application: SourceUnit,
+    name: string,
+    prompt: PromptSource,
+    parse?: Parse,
+) {
     const { config } = bundledPlatformProject(name);
     const configured = loadPlatformConfig(config);
-    const header = headerItems(application).find((h) => h.type === 'app-header')!;
+    const header = headerItems(application, parse).find((h) => h.type === 'app-header')!;
     const linkImports = configured.linkImports
         .map((m) => `import ${header.alias.text}.${m}\n`)
         .join('');
-    return { ...assemblePromptRoot(application, prompt, linkImports), linkImports };
+    return { ...assemblePromptRoot(application, prompt, linkImports, parse), linkImports };
 }
 
 export function prepareBundledPlatform(
@@ -205,7 +227,12 @@ export function prepareBundledPlatform(
     // `linkImports`, the prompt's imports and `entry.lm` are injected into the root, as the
     // CLI does. The prompt body follows the authored document so every document name stays
     // visible, and the link comes last.
-    const assembled = assembleBundledPrompt(application, name, options.prompt ?? {});
+    const assembled = assembleBundledPrompt(
+        application,
+        name,
+        options.prompt ?? {},
+        options.session?.parse,
+    );
     const text = assembled.text;
     const link = configured.entries?.length ? source(platformEntryFile).text : '';
     // The in-process runners execute the root's final expression, so call the entry there; native
@@ -236,6 +263,7 @@ export function prepareBundledPlatform(
             onTypeErrors: options.onTypeErrors,
             session: options.session,
             linkedModules: configured.linkImports,
+            loadPackage: bundledLoadPackage,
             // An implicit `main` folds only the authored document's expressions.
             linkStart: assembled.layout.bodyStart,
         }),

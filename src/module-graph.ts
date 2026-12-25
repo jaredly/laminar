@@ -3,7 +3,7 @@
 // can share it without a cycle.
 import { declarationIdentity } from './frontend/identity.ts';
 import { CompileError } from './core/errors.ts';
-import { parseSource } from './parse.ts';
+import { parseSource, type Parse } from './parse.ts';
 import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { locate, type Diagnostic } from './diagnostics.ts';
@@ -33,7 +33,13 @@ import {
 } from './module-path.ts';
 export { ModuleHostError } from './module-path.ts';
 
-export type ImportRequest = { path: string; importer: SourceUnit; sourceRoot: string };
+export type ImportRequest = {
+    path: string;
+    importer: SourceUnit;
+    sourceRoot: string;
+    /** Where the importer writes the import, if it does. */
+    loc?: number;
+};
 /** Implementations enforce exact requested spelling before canonicalizing aliases/symlinks. */
 export interface ModuleHost {
     load(request: ImportRequest): SourceUnit;
@@ -126,6 +132,7 @@ export class MemoryModuleHost implements ModuleHost {
 export function loadModuleGraph(
     rootSource: SourceUnit,
     options: GraphOptions & Pick<CheckOptions, 'ints'> = {},
+    parse: Parse = parseSource,
 ) {
     const sources = new SourceRegistry([rootSource]);
     const diagnostics: Diagnostic[] = [];
@@ -206,7 +213,7 @@ export function loadModuleGraph(
                 incoming.item.loc,
             );
         // The schema library is one large `impl` item; give its parse more work than user code.
-        const parsed = parseSource(
+        const parsed = parse(
             source.text,
             source.id === schemaModuleId ? { grammarLimits: { maxSteps: 1_000_000 } } : {},
         );
@@ -406,11 +413,13 @@ export function loadModuleGraph(
                     item.loc,
                 );
             try {
-                const packageSource = options.resolveImport?.({
+                const found = options.resolveImport?.({
                     path: item.path,
                     importer: source,
                     sourceRoot,
+                    loc: item.loc,
                 });
+                const packageSource = found?.source;
                 // With nothing to load from, the missing host is the error; the path is not.
                 if (!options.host && !packageSource) {
                     fail(
@@ -439,7 +448,16 @@ export function loadModuleGraph(
                 }
                 stack.push({ source, item });
                 try {
-                    unit.imports.push({ item, target: visit(target, { source, item }) });
+                    const imported = visit(target, { source, item });
+                    // A package may expose a module under another name, which the import binds.
+                    const renamed =
+                        !item.alias && found?.name !== undefined && found.name !== imported.typeName
+                            ? { type: 'id' as const, text: found.name, loc: item.loc }
+                            : undefined;
+                    unit.imports.push({
+                        item: renamed ? { ...item, alias: renamed } : item,
+                        target: imported,
+                    });
                 } finally {
                     stack.pop();
                 }
@@ -491,6 +509,7 @@ export function loadModuleGraph(
         for (const unit of units.values())
             if (unit !== schemaUnit) unit.imports.push({ item, target: schemaUnit });
     }
+    diagnostics.push(...(options.validateGraph?.(sources) ?? []));
     if (diagnostics.length) throw CompileError.inSources(sources, diagnostics);
     return {
         root,

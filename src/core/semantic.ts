@@ -210,11 +210,11 @@ export type SemanticFlow =
  */
 export type Step = number | string;
 /**
- * The step from a `:=` type over a record to the record it holds. No field has this name.
+ * The step from a nominal type over a record to the record it holds. No field has this name.
  */
 export const UNWRAP = '*';
 /**
- * The type of a `:=` type over a record while something under it is moved out: a name no
+ * The type of a nominal type over a record while something under it is moved out: a name no
  * declaration can have, applied to the type itself and to the record as it is now. Once every
  * part is refilled the place has its own type again. No value of it is ever stored.
  */

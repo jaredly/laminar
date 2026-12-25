@@ -4,6 +4,7 @@ import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printExpression, type Expression } from './syntax.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
 import { nativeNamesInCategory } from '@/src/native-semantics.ts';
+import { withoutNativePrefix } from '@/src/definition-names.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
@@ -42,7 +43,7 @@ export function scalarLowering(
             args,
         });
         requireImport(instance.definition, 'ts');
-        const n = instance.definition.slice(7),
+        const n = withoutNativePrefix(instance.definition),
             t = instance.type;
         if (t.tag !== 'fn') return fail('Native is not callable');
         // The runtime's task/host natives already yield; they have no direct expression.
@@ -166,7 +167,7 @@ export function scalarLowering(
         );
     const native = (instance: Instance): string => {
         requireImport(instance.definition, 'ts');
-        const n = instance.definition.slice(7),
+        const n = withoutNativePrefix(instance.definition),
             t = instance.type;
         if (t.tag !== 'fn') return fail('Native is not callable');
         // The runtime's task/host natives already yield; their callable type says so.

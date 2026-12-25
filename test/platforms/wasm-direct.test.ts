@@ -416,7 +416,7 @@ describe('wasm-direct-node: reproducibility and validation', () => {
         const w = workspace();
         addHostedOperation(
             w,
-            '    type Tree := {value: Int, kids: List(Tree)}\n    hosted putTree :: (Tree) ={!Stdout}> ()\n',
+            '    type Tree = {value: Int, kids: List(Tree)}\n    hosted putTree :: (Tree) ={!Stdout}> ()\n',
         );
         const validated = prepare(w).validate();
         expect(validated.ok).toBe(true);

@@ -237,7 +237,7 @@ describe('editing one item of a large file', () => {
 describe('a unit and what it reads of the imports', () => {
     // `...rest` asks which constructors a type has, and the arms' specialization of each.
     const text =
-        'type N := [Num(Int), Nothing]\nfn used(n) {\n    match n {\n        N.Num(0) -> Nothing\n        ...rest -> rest\n    }\n}\nfn unrelated(x: Int) { x }\nused(N.Nothing)\n';
+        'type N = [Num(Int), Nothing]\nfn used(n) {\n    match n {\n        N.Num(0) -> Nothing\n        ...rest -> rest\n    }\n}\nfn unrelated(x: Int) { x }\nused(N.Nothing)\n';
     const checked = () => cachedRun(text, cache).checked;
 
     it('is lowered again only if what it read of them changed', () => {
@@ -286,8 +286,6 @@ describe('the optimizer', () => {
             units: program.units.map((u) => structuredClone(u)),
         });
         expect(difference(fresh.body, optimized.body)).toBeUndefined();
-        // Whole-program facts are rebuilt for the program, from the units it has.
-        expect(optimized.facts.units.length).toBe(program.units.length);
         expect(
             prepareProgram(program, { optimize: false }, checked.optimization).passesEnabled,
         ).toBe(false);
@@ -343,13 +341,13 @@ describe('over every example', () => {
 });
 
 describe('where clauses', () => {
-    const access = (body = 'c.get()') => `type Access := []
+    const access = (body = 'c.get()') => `type Access = []
 impl Access {
     read :: (c) => item where [c.get : (c) => item]
     fn read(c) { ${body} }
 }
 `;
-    const box = (body = 'x') => `type Box(a) := a
+    const box = (body = 'x') => `type Box(a) = a
 impl Box {
     fn get(Box.(x)) { ${body} }
 }
@@ -376,16 +374,16 @@ twice(other(2))
 
     it('remake an instance when only what the member throws changes', () => {
         const visit = (body: string) => ({
-            '/app/Access.lm': `type Access := []
+            '/app/Access.lm': `type Access = []
 impl Access {
     read :: (c) ={e}> Int where [c.get : (c) ={e}> Int]
     fn read(c) { c.get() }
 }
 `,
-            '/app/Box.lm': `type Box := Int\nimpl Box {\n    fn get(Box.(x)) { ${body} }\n}\n`,
+            '/app/Box.lm': `type Box = Int\nimpl Box {\n    fn get(Box.(x)) { ${body} }\n}\n`,
         });
         const text = 'import Access\nimport Box\ntry Access.read(Box.(3)) catch { _ -> 0 }\n';
-        const throwing = 'if !x == 3 then { throw Bad(x) } else x';
+        const throwing = 'if !x == 3 { throw Bad(x) } else { x }';
         const quiet = 'import Access\nimport Box\nAccess.read(Box.(3))\n';
         expect(outcome(change(cache, quiet, visit('x')).run.program)).toBe('3');
         expect(outcome(change(cache, text, visit(throwing)).run.program)).toBe('0');

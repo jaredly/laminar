@@ -16,6 +16,7 @@ import {
     type ImportConvention,
 } from '../runtime-imports.ts';
 import { nativeSemantics } from '../native-semantics.ts';
+import { nativeDefinition } from '../definition-names.ts';
 
 export type ScalarLayout = 'Int' | 'Float' | 'Bool' | 'Char' | 'String' | 'Unit' | 'U8';
 
@@ -86,7 +87,7 @@ export function helperContract(spec: HelperSpec): HelperContract | undefined {
         result: entry.result,
         errors: runtimeImportErrors(name),
         semantics: entry.semantics,
-        mayThrow: nativeSemantics(`native/${name}`)?.mayThrow,
+        mayThrow: nativeSemantics(nativeDefinition(name))?.mayThrow,
     };
 }
 

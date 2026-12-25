@@ -5,7 +5,7 @@ import { tsTarget } from './backend/target.ts';
 import type { BoundaryProfile } from './boundary/types.ts';
 import type { CheckOptions, GraphOptions } from './check-options.ts';
 import { MemoryModuleHost } from './modules.ts';
-import { parseSource } from './parse.ts';
+import { parseSource, type Parse } from './parse.ts';
 import { isHeader } from './frontend/ast.ts';
 import {
     defaultPlatformId,
@@ -14,7 +14,11 @@ import {
     selectPlatformAdapter,
 } from './platform/manifest.ts';
 import { importInsertionPoint } from './platform/link.ts';
-import { preparePlatformProject } from './platform/prepare.ts';
+import {
+    analyzePlatformProject,
+    preparePlatformProject,
+    type PlatformCheckInput,
+} from './platform/prepare.ts';
 import type { SourceUnit } from './sources.ts';
 import type { CompileSession } from './cache-types.ts';
 import type { ResolvedPlatformSelection } from './runtime-services.ts';
@@ -47,6 +51,7 @@ export function assemblePromptRoot(
     application: SourceUnit,
     prompt: PromptSource,
     linkImports = '',
+    parse?: Parse,
 ): { text: string; layout: PromptLayout } {
     const document = application.text;
     const imports = prompt.imports ?? '';
@@ -57,7 +62,7 @@ export function assemblePromptRoot(
     let insertionLength = 0;
     let importOffset = 0;
     if (importsText || linkImports) {
-        const where = importInsertionPoint(application);
+        const where = importInsertionPoint(application, parse);
         const separator = where.needsNewline ? '\n' : '';
         const inserted = `${separator}${linkImports}${importsText}`;
         insertionAt = where.at;
@@ -82,8 +87,12 @@ export function assemblePromptRoot(
 }
 
 /** An authored platform always takes precedence over the caller's fallback policy. */
-export function usesDefaultPlatform(text: string, fallback = false): boolean {
-    const headers = parseSource(text).items.flatMap((item) =>
+export function usesDefaultPlatform(
+    text: string,
+    fallback = false,
+    parse: Parse = parseSource,
+): boolean {
+    const headers = parse(text).items.flatMap((item) =>
         item.kind === 'valid' && isHeader(item.value) ? [item.value] : [],
     );
     const app = headers.find((header) => header.type === 'app-header');
@@ -94,10 +103,10 @@ const contract = `platform "${defaultPlatformId}"
 requires { main :: () ={Console.Error, !Console.Stdout}> () }
 exposes [Console]
 `;
-const consoleModule = `type Console := {}
+const consoleModule = `type Console = {}
 impl Console {
     effect Stdout
-    type Error = [IoError({message: String, operation: String, resource: String})]
+    alias Error = [IoError({message: String, operation: String, resource: String})]
     hosted print :: (String) ={Error, !Stdout}> ()
     hosted write :: (String) ={Error, !Stdout}> ()
 }
@@ -105,7 +114,7 @@ impl Console {
 
 const driverModule = `import Console
 
-type Driver := {}
+type Driver = {}
 impl Driver {
     run :: (mut () ={Console.Error, !Console.Stdout}> ()) ={!Console.Stdout}> Int
     fn run(mut entry) {
@@ -131,7 +140,10 @@ const adapters = {
     'c-native': { runtimeServices, assembly: { sources: ['host/c/main.c'] } },
     'go-native': { runtimeServices, assembly: { module: 'host/go' } },
     'ts-node': { runtimeServices, assembly: { module: 'host/ts-node', entry: 'index.ts' } },
-    'ts-browser': { runtimeServices, assembly: { module: 'host/ts-browser', entry: 'index.ts' } },
+    'ts-browser': {
+        runtimeServices,
+        assembly: { module: 'host/ts-browser', entry: 'index.ts', page: 'index.html' },
+    },
     // The console is a hosted operation here, implemented by the host's own `operations.mjs`.
     'wasm-direct-node': {
         assembly: {
@@ -149,21 +161,23 @@ const source = (name: string, text: string): SourceUnit => {
     return { id: path, path, text };
 };
 
-export function prepareDefaultPlatform(
-    application: SourceUnit,
-    options: Pick<GraphOptions, 'host' | 'sourceRoot' | 'pure'> &
-        Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
-            profile?: BoundaryProfile;
-            target?: TargetConfig;
-            resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
-            /** Prompt source checked on top of the document, but not part of its runnable program. */
-            prompt?: PromptSource;
-            /** A long-lived host's cache for this project; see `CompileSession`. */
-            session?: CompileSession;
-        } = {},
-) {
+type DefaultPlatformCheckOptions = Pick<GraphOptions, 'host' | 'sourceRoot' | 'pure'> &
+    Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
+        profile?: BoundaryProfile;
+        /** Prompt source checked on top of the document, but not part of its runnable program. */
+        prompt?: PromptSource;
+        /** A long-lived host's cache for this project; see `CompileSession`. */
+        session?: CompileSession;
+    };
+
+function defaultPlatformInput(application: SourceUnit, options: DefaultPlatformCheckOptions) {
     // Append instead of prepending a synthetic header or imports; authored spans stay intact.
-    const assembled = assemblePromptRoot(application, options.prompt ?? {});
+    const assembled = assemblePromptRoot(
+        application,
+        options.prompt ?? {},
+        '',
+        options.session?.parse,
+    );
     let entry = 'laminarDefaultRun';
     while (assembled.text.includes(entry)) entry += 'Internal';
     const driver = `DefaultDriver${entry}`;
@@ -184,11 +198,7 @@ ${entry}()
     });
     const config = source('platform.json', JSON.stringify(platformConfig));
     const profile = options.profile ?? 'ts-node';
-    if (options.resolveTarget)
-        // Match the local-package path: refuse an unsupported adapter before probing tools.
-        selectPlatformAdapter(loadPlatformConfig(config), config, profile);
-
-    const prepared = preparePlatformProject({
+    const input = {
         root,
         bundledDefault: {
             linkImports: new Map([['Driver', driver]]),
@@ -197,12 +207,6 @@ ${entry}()
         contract: source('platform.lm', contract),
         config,
         profile,
-        target:
-            options.target ??
-            options.resolveTarget?.(profile) ??
-            (profile === 'ts-browser'
-                ? tsTarget('default-platform', { features: ['browser'] })
-                : tsTarget('default-platform')),
         sourceRoot: options.sourceRoot,
         ints: options.ints,
         pure: options.pure,
@@ -220,15 +224,43 @@ ${entry}()
         // starts at the boundary and must remain its own executable root.
         linkStart: assembled.layout.bodyStart,
         generatedStart: assembled.text.length,
-    });
+    } satisfies PlatformCheckInput;
     return {
-        ...prepared,
+        input,
         root,
         linkStart: assembled.layout.bodyStart,
         promptLayout: assembled.layout,
         packageRoot: defaultPlatformRoot,
         packageContents: { contract, consoleModule, driverModule, platformConfig, link },
     };
+}
+
+export function prepareDefaultPlatform(
+    application: SourceUnit,
+    options: DefaultPlatformCheckOptions & {
+        target?: TargetConfig;
+        resolveTarget?: (profile: BoundaryProfile) => TargetConfig;
+    } = {},
+) {
+    const { input, ...project } = defaultPlatformInput(application, options);
+    const { config, profile } = input;
+    if (options.resolveTarget)
+        // Match the local-package path: refuse an unsupported adapter before probing tools.
+        selectPlatformAdapter(loadPlatformConfig(config), config, profile);
+    const target =
+        options.target ??
+        options.resolveTarget?.(profile) ??
+        (profile === 'ts-browser'
+            ? tsTarget('default-platform', { features: ['browser'] })
+            : tsTarget('default-platform'));
+    return { ...preparePlatformProject({ ...input, target }), ...project };
+}
+
+export function analyzeDefaultPlatform(
+    application: SourceUnit,
+    options: DefaultPlatformCheckOptions = {},
+) {
+    return analyzePlatformProject(defaultPlatformInput(application, options).input);
 }
 
 let selection: ResolvedPlatformSelection | undefined;

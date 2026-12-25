@@ -117,6 +117,10 @@ field that the declaration omits takes the default of its profile (see
 | C       | `sources` (non-empty; defaults to `["host/c/main.c"]`) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`) |
 | Go      | `module` (defaults to `host/go`) | `assets` (default `[]`)                                                                                                           |
 
+A `ts-browser` declaration may also state `page`, an `.html` file inside `module` that the build copies beside the
+compiled entry. It has no default, and every other profile rejects it. See
+[the author guide](platform-author-guide.md#browser-playground-support).
+
 The platform coordinator derives the set of host bytes from the declaration: the listed C
 sources, the complete trees under `sourceRoots`/`includeRoots`, the complete Go module tree, and
 asset sources. Those files are read once as immutable snapshots through the shared path policy, so

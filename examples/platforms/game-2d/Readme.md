@@ -37,7 +37,7 @@ annotated example; a minimal app looks like this:
 ```lm
 app { pf: platform "../platform" }
 
-type State := {x: Float}
+type State = {x: Float}
 
 width :: U32
 const width = 800

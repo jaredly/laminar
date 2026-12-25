@@ -282,11 +282,11 @@ describe('the wire subset at hosted signatures', () => {
         // Nominal sums and recursive types were rejected here until platform unions 04 made them transferable.
         [
             'a recursive union through a list',
-            'type Tree := [Leaf(Int), Branch(List(Tree))]\n    hosted f :: (mut ~Probe, Tree) => Tree',
+            'type Tree = [Leaf(Int), Branch(List(Tree))]\n    hosted f :: (mut ~Probe, Tree) => Tree',
         ],
         [
             'a nominal sum',
-            'type Msg := [Add(String), Done]\n    hosted f :: (mut ~Probe, Msg) => Msg',
+            'type Msg = [Add(String), Done]\n    hosted f :: (mut ~Probe, Msg) => Msg',
         ],
         ['Float, Bool, U8, U32', 'hosted f :: (mut ~Probe, Float, Bool, U8, U32) => U32'],
         ['two owned resources in', 'hosted f :: (mut Probe, mut Probe) => mut Probe'],

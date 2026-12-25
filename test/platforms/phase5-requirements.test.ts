@@ -16,7 +16,7 @@ const PACKAGE = '/app/pf';
 const CONTRACT = `${PACKAGE}/platform.lm`;
 const CONFIG = `${PACKAGE}/platform.json`;
 
-const settings = `type opaque Settings := {
+const settings = `type opaque Settings = {
     title: String,
     width: U8,
 }
@@ -26,7 +26,7 @@ impl Settings {
 `;
 
 const wireSettings = `import Wire
-type opaque Settings := U8
+type opaque Settings = U8
 impl Settings {
     derive schema { wire Wire }
     fn decodeWire(wire: Wire): Schema.Result(Settings, List(Schema.ValidationError)) {
@@ -40,7 +40,7 @@ impl Settings {
 }
 `;
 
-const wireModule = `type Wire := {n: U8}
+const wireModule = `type Wire = {n: U8}
 impl Wire {
     derive schema
     fn make(n: U8): Wire { Wire.{n: n} }
@@ -118,14 +118,14 @@ describe('phase 5 stage 1: requirement grammar and schema capability', () => {
         const prepared = prepare({
             contract: `platform "local:stage-one"\nrequires {\n    type Config\n    main :: (Config) => ()\n}\nexposes []\n`,
             app: app(),
-            files: files(`type opaque Settings := {title: String}\n`),
+            files: files(`type opaque Settings = {title: String}\n`),
         });
         expect(prepared.resolvedSchemas).toEqual([]);
     });
 
     it('resolves a type declared in the application root', () => {
         const prepared = prepare({
-            app: `type Config := {title: String}\nimpl Config { derive schema }\n\nfn main(config) { () }\nfn platformRun() { 0 }\n`,
+            app: `type Config = {title: String}\nimpl Config { derive schema }\n\nfn main(config) { () }\nfn platformRun() { 0 }\n`,
         });
         expect(prepared.resolvedSchemas).toHaveLength(1);
         const schema = prepared.resolvedSchemas[0]!;
@@ -187,7 +187,7 @@ describe('phase 5 stage 1: requirement diagnostics', () => {
         const error = failure(() =>
             prepare({
                 app: app(),
-                files: files(`type opaque Settings := {title: String}\n`),
+                files: files(`type opaque Settings = {title: String}\n`),
             }),
         );
         expect(error.diagnostics[0]!.code).toBe('platform/missing-schema');
@@ -200,7 +200,7 @@ describe('phase 5 stage 1: requirement diagnostics', () => {
             prepare({
                 app: app(),
                 files: files(
-                    `type Settings := {callback: () ={![]}> Int}\nimpl Settings { derive schema }\n`,
+                    `type Settings = {callback: () ={![]}> Int}\nimpl Settings { derive schema }\n`,
                 ),
                 typeErrors: 'defer',
             }),
@@ -213,8 +213,8 @@ describe('phase 5 stage 1: requirement diagnostics', () => {
 
     it('reports recursive and linear requested schemas as platform/schema-invalid', () => {
         for (const text of [
-            `type Settings := {next: Settings}\nimpl Settings { derive schema }\n`,
-            `type linear Handle := Int\ntype Settings := {handle: Handle}\nimpl Settings { derive schema }\n`,
+            `type Settings = {next: Settings}\nimpl Settings { derive schema }\n`,
+            `type linear Handle = Int\ntype Settings = {handle: Handle}\nimpl Settings { derive schema }\n`,
         ]) {
             const error = failure(() =>
                 prepare({ app: app(), files: files(text), typeErrors: 'defer' }),
@@ -224,9 +224,7 @@ describe('phase 5 stage 1: requirement diagnostics', () => {
         const recursive = failure(() =>
             prepare({
                 app: app(),
-                files: files(
-                    `type Settings := {next: Settings}\nimpl Settings { derive schema }\n`,
-                ),
+                files: files(`type Settings = {next: Settings}\nimpl Settings { derive schema }\n`),
                 typeErrors: 'defer',
             }),
         );
@@ -255,7 +253,7 @@ describe('phase 5 stage 1: requirement diagnostics', () => {
             const error = failure(() =>
                 prepare({
                     app: app(),
-                    files: files(`type opaque Settings := {title: String}\n`),
+                    files: files(`type opaque Settings = {title: String}\n`),
                     profile,
                     target,
                 }),
@@ -267,7 +265,7 @@ describe('phase 5 stage 1: requirement diagnostics', () => {
 });
 
 describe('phase 5 stage 1: value requirements remain linked', () => {
-    const canvas = `type Canvas := {width: U8}\n`;
+    const canvas = `type Canvas = {width: U8}\n`;
     const lensContract = `platform "local:stage-one"\nrequires {\n    type Config derives schema\n    main :: (Config, mut ~Canvas) => ()\n}\nexposes [Canvas]\n`;
 
     it('reports entry-needs-main at the first expression when the contract takes arguments', () => {

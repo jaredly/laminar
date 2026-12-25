@@ -46,6 +46,20 @@ const examples = [
     './test/diagnostics-mutations.test.ts',
     './test/go/spawn.test.ts',
 ];
+// The undo library in lib/state/, its randomized walk and todo example (phases 1 to 5).
+const stateLibrary = [
+    './test/state/modules.test.ts',
+    './test/state/random.test.ts',
+    './test/state/example.test.ts',
+    './test/wasm/state-random.test.ts',
+    './test/web-format.test.ts',
+];
+const stateFixtures = ['./test/state/random.test.ts', './test/wasm/state-random.test.ts'];
+const stateExample = [
+    './test/state/example.test.ts',
+    './test/web-examples.test.ts',
+    './test/web-format.test.ts',
+];
 const benchmarkInputs = new Set([
     ...['io', ...manifest.workloads].map((name) => `bench/algorithms/laminar/${name}.lm`),
     'bench/algorithms/probes/integers.lm',
@@ -132,6 +146,15 @@ export function selectChanges(root: string, base: string, changes: Change[]): Se
             diagnostics.forEach((p) => paths.add(p));
         } else if (/^examples\/[^/]+\.lm$/.test(path)) {
             examples.forEach((p) => paths.add(p));
+        } else if (/^lib\/.+\.lm$/.test(path)) {
+            // The library modules: their own tests, and every state test that imports them.
+            stateLibrary.forEach((p) => paths.add(p));
+        } else if (/^test\/state\/[^/]+\.lm$/.test(path)) {
+            // Fixtures of the randomized walk, read by its reference, TypeScript and Wasm tests.
+            stateFixtures.forEach((p) => paths.add(p));
+        } else if (/^examples\/state\/[^/]+\.lm$/.test(path)) {
+            // The todo example: its output, the playground picker, and the formatter.
+            stateExample.forEach((p) => paths.add(p));
         } else if (path === 'parser-generator/self.cst') {
             paths.add('./parser-generator/self.test.ts');
         } else if (path === 'src/frontend/laminar.cst') {

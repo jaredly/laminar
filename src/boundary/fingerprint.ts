@@ -13,6 +13,7 @@ import type {
     ResolvedBindings,
     ValidatedOperation,
     ValidatedWrapper,
+    WireFunctionPosition,
     WireShape,
     WireTypeGraph,
     WireTypeId,
@@ -147,6 +148,19 @@ function canonicalWireShape(shape: WireShape, label: WireLabel = (id) => id): un
             return { tag: 'tuple', items: shape.items.map(label) };
         case 'opaque':
             return { tag: 'opaque', nominalId: shape.nominalId };
+        case 'fn': {
+            const position = (at: WireFunctionPosition) => ({
+                ownership: at.ownership,
+                type: label(at.type),
+            });
+            return {
+                tag: 'fn',
+                kind: shape.kind,
+                effects: [...shape.effects],
+                parameters: shape.parameters.map(position),
+                result: position(shape.result),
+            };
+        }
         default:
             return { tag: shape.tag };
     }

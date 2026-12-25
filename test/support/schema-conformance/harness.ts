@@ -223,10 +223,10 @@ fn showEntries(entries: List((String, Schema.Input))): String {
 }
 // Keeps the sign of zero visible: interpolation prints both zeros alike on the reference evaluator.
 fn zeroSign(f: Float): String {
-    try { if 1.0 / f < 0.0 then { "-0" } else { "0" } } catch { _ -> "0" }
+    try { if 1.0 / f < 0.0 { "-0" } else { "0" } } catch { _ -> "0" }
 }
 fn showFloat(f: Float): String {
-    if f == 0.0 then { zeroSign(f) } else { "\${f}" }
+    if f == 0.0 { zeroSign(f) } else { "\${f}" }
 }
 fn showInput(input: Schema.Input): String {
     match input {

@@ -109,7 +109,7 @@ const sibling = [1, 2]
 fn other() { ${unrelated} }
 joined`;
             const options = moduleOptions({
-                '/app/Limits.lm': `type Limits := []
+                '/app/Limits.lm': `type Limits = []
 impl Limits { const scale = ${scale} }`,
             });
             const warm = settling(expected, () => checkSource(source, { ...options, session }));
@@ -127,7 +127,7 @@ impl Limits { const scale = ${scale} }`,
     it('replays forward reads after eviction without following an untaken cycle', () => {
         const source = `fn viaFirst() { first }
 const first = second + 1
-const second = if true then 4 else viaFirst()`;
+const second = if true { 4 } else { viaFirst() }`;
         for (const maxUnits of [1, 10]) {
             const session = sessionOf(new ItemCache({ maxUnits }));
             const compile = () => checkSource(source, { session }).constants;
@@ -219,8 +219,8 @@ const nothing = ()`);
     });
 
     it('keeps nested aggregates with their labels, constructors and tags', () => {
-        const v = values(`type Point := {x: Int, y: Int}
-type Shape := [Dot(Point), Empty]
+        const v = values(`type Point = {x: Int, y: Int}
+type Shape = [Dot(Point), Empty]
 const point = Point.{y: 2, x: 1}
 const shape = Shape.Dot(point)
 const record = {name: "n", items: [: 1, 2 :], more: [(1, 'c')]}
@@ -401,7 +401,7 @@ const forever = spin(0)`;
     it('charges steps to the constant that takes them', () => {
         // Each `count` takes about 1800 steps, so reading both would not fit in 1850.
         const source = `const both = heavy + other
-fn count(n: Int) { if n == 0 then 0 else count(n - 1) + 1 }
+fn count(n: Int) { if n == 0 { 0 } else { count(n - 1) + 1 } }
 const heavy = count(100)
 const other = count(100) + 1`;
         expect(named(values(source, {}, { maxSteps: 1850 }), 'both')).toEqual(int(201));
@@ -471,9 +471,9 @@ const a = 1`;
     });
 
     it('stops at a value nested too deeply to keep', () => {
-        const source = `type Chain := [End, Link(Chain)]
+        const source = `type Chain = [End, Link(Chain)]
 fn chain(n: Int) {
-    if n == 0 then Chain.End else Chain.Link(chain(n - 1))
+    if n == 0 { Chain.End } else { Chain.Link(chain(n - 1)) }
 }
 const deep = chain(15000)`;
         const error = failure(source, {}, { maxSteps: 100_000_000 });
@@ -612,7 +612,7 @@ describe('finalizing constants', () => {
     };
     const unitOf = (typed: TypedProgram, name: string) =>
         typed.units.find((u) => u.definition?.endsWith(`%40source%40${name}`))!;
-    const source = `fn fib(n: Int) { if n < 2 then n else fib(n - 1) + fib(n - 2) }
+    const source = `fn fib(n: Int) { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
 const size = fib(10)
 const word = "w\${size}"
 const table = [fib(3), fib(4)]
@@ -704,7 +704,7 @@ use()`;
 
     it('gives a test program the type aliases and hosted declarations of its program', () => {
         const text =
-            'type Failure = [Empty, Bad(Int)]\nconst size = 21 * 2\ntest "a" { assertEqual(size, 42) }';
+            'alias Failure = [Empty, Bad(Int)]\nconst size = 21 * 2\ntest "a" { assertEqual(size, 42) }';
         const production = lowerCheckedUnits(analyzeProgram(programSource(text, {}), {}));
         const [test] = checkProgramTests(programSource(text, {}), {});
         expect(test && 'program' in test).toBe(true);
@@ -775,7 +775,7 @@ fn size(v) {
     Vector.size(~c)
 }
 fn spin(n, total) {
-    if n == 0 then total else {
+    if n == 0 { total } else {
         let t = table
         let s = shape
         spin(n - 1, total + size(t) + size(table))
@@ -796,7 +796,7 @@ fn size(v) {
     Vector.size(~c)
 }
 fn spin(n, total) {
-    if n == 0 then total else {
+    if n == 0 { total } else {
         let t = table
         let s = shape
         spin(n - 1, total + size(t) + size(table))
@@ -911,8 +911,8 @@ spin(${turns}, 0)`;
             expect(code).toMatch(
                 /return \w*share\w*\(table_pool\);|return vector_share_\w+\(table_pool\);/,
             );
-            expect(code).toContain('*kept = SIZE_MAX / 2;');
-            expect(code).toContain('if (*refs < SIZE_MAX / 4)');
+            expect(code).toContain('*kept = UINT64_MAX / 2;');
+            expect(code).toContain('if (*refs < UINT64_MAX / 4)');
         });
 
         it('builds each constant once, in a sync.Once, in Go', () => {
@@ -1025,7 +1025,7 @@ fn pair() { (table, table) }`,
         const big = `const table = [${Array.from({ length: 1000 }, (_, n) => n).join(', ')}]
 fn touch(xs) { 1 }
 fn spin(n, total) {
-    if n == 0 then total else spin(n - 1, total + touch(table) + touch(table))
+    if n == 0 { total } else { spin(n - 1, total + touch(table) + touch(table)) }
 }
 spin(300, 0)`;
 
@@ -1054,7 +1054,7 @@ fn size(v) {
     Vector.size(~c)
 }
 fn spin(n) {
-    if n == 0 then () else {
+    if n == 0 { () } else {
         let kept = names
         let word = greeting
         spin(n - 1)
@@ -1167,7 +1167,7 @@ describe('reading constants from other places', () => {
     it('reads a constant of an imported module, which may refer forward', () => {
         // A module's constants are its type's, so the module declares that type.
         const files = {
-            '/app/Limits.lm': `type Limits := []
+            '/app/Limits.lm': `type Limits = []
 impl Limits {
     const top = scale * 2
     const scale = 5
@@ -1183,7 +1183,7 @@ test "imported" {
 
     it('stops a compilation at a failing constant of an imported module, unread', () => {
         const files = {
-            '/app/Bad.lm': 'type Bad := []\nimpl Bad { const broken = 1 / 0 }\n',
+            '/app/Bad.lm': 'type Bad = []\nimpl Bad { const broken = 1 / 0 }\n',
         };
         const found = refusals('import Bad\nfn f() 1', {
             ...moduleOptions(files),
@@ -1203,7 +1203,7 @@ test "imported" {
 });
 
 describe('mutating constants through aliases and projections', () => {
-    const r = `type R := {items: Vector(Int)}
+    const r = `type R = {items: Vector(Int)}
 const r = R.{items: [: 1 :]}`;
     const cases: [string, string, string[]][] = [
         [
@@ -1253,7 +1253,7 @@ const r = R.{items: [: 1 :]}`;
         });
 
     it('keeps the value for later reads after a scope has copied and changed it', () => {
-        const source = `type R := {items: Vector(Int)}
+        const source = `type R = {items: Vector(Int)}
 const r = R.{items: [: 1, 2 :]}
 fn scoped() {
     let total = {

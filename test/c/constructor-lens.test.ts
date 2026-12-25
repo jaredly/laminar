@@ -82,7 +82,8 @@ it('compiles the recursive search to pointers into the list', () => {
     const code = compile(update('[1, 2, 3]', 2, 20));
     const find = body(code, 'find');
     expect(find).toMatch(/\.tag=Option_Int_Some, \.v0=&\(\*v\d+\)\.item0/);
-    expect(find).toMatch(/= find\(NULL, needle, v\d+\);/);
+    // The next cell is the next pass of a loop, still a pointer into the list.
+    expect(find).toMatch(/lst = v\d+;\s*continue;/);
     const cons = find.slice(
         find.indexOf('case List_Float_cons'),
         find.indexOf('case List_Float_nil'),
@@ -129,7 +130,7 @@ executeGo('runs a constructor lens in Go', async () => {
     );
 });
 
-const choice = `type Choice(a, b) := [Both(a, b), Neither]
+const choice = `type Choice(a, b) = [Both(a, b), Neither]
 fn both(mut ~(a, b)) ~{Choice.Both(a, b)}
 {
     let mut p = (1, 2)
@@ -144,7 +145,7 @@ fn both(mut ~(a, b)) ~{Choice.Both(a, b)}
     p
 }`;
 // A union with a boxed variant cannot be scattered; the temporary form does not support it either.
-const tree = `type Tree(a) := [Leaf, Node(a, Tree(a))]
+const tree = `type Tree(a) = [Leaf, Node(a, Tree(a))]
 fn node(mut ~(v, t)) ~{Tree.Node(v, t)}
 {
     let mut p = (1, Tree.Leaf)

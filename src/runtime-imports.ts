@@ -16,6 +16,7 @@ import {
     type FlowTy,
     type Ty,
 } from './frontend/types.ts';
+import { nativeName } from './definition-names.ts';
 
 /** How a call boundary treats an argument or result: transferred data, or a lens capability. */
 export type ImportConvention = 'owned' | 'lens';
@@ -651,7 +652,7 @@ export const runtimeCapabilities: Record<TargetConfig['runtime'], readonly HostC
 
 /** Strip the `native/` definition prefix used in typed IR. */
 export function importName(definition: string): string {
-    return definition.startsWith('native/') ? definition.slice(7) : definition;
+    return nativeName(definition) ?? definition;
 }
 
 /**
