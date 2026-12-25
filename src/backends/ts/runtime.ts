@@ -153,9 +153,70 @@ const full = (initial: unknown): boolean => {
             if (!value.complete) return false;
             continue;
         }
-        if (value !== null && typeof value === 'object') pending.push(...Object.values(value));
+        if (value !== null && typeof value === 'object')
+            for (const item of Object.values(value)) pending.push(item);
     }
     return true;
+};
+
+/**
+ * A tagged value whose last item is the rest of a list: `{tag, items: [head, tail]}`, or any
+ * other value with a non-empty `items` array. Its tail is walked as a loop, not as recursion.
+ */
+type Spine = { items: unknown[] } & object;
+const isSpine = (value: unknown): value is Spine =>
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    !(value instanceof Vector) &&
+    !(value instanceof Channel) &&
+    !(value instanceof Char) &&
+    Object.hasOwn(value, 'items') &&
+    Array.isArray((value as Spine).items) &&
+    (value as Spine).items.length > 0;
+
+/**
+ * Rebuild a chain of spines (a long list) without recursing once per link. The result is what
+ * `Object.fromEntries` over the entries would give, with `leaf` applied to every other value, in
+ * the order a recursive walk would visit them: the entries before `items` of each link, the
+ * tail's subtree, then the entries after `items` of each link, innermost first.
+ */
+const rebuildSpine = (first: Spine, leaf: (value: unknown) => unknown): object => {
+    type Link = {
+        source: Record<string, unknown>;
+        target: Record<string, unknown>;
+        items: unknown[];
+        after: string[];
+    };
+    const links: Link[] = [];
+    let current: unknown = first;
+    while (isSpine(current)) {
+        const source = current as Record<string, unknown>;
+        const sourceItems = source.items as unknown[];
+        const target: Record<string, unknown> = {};
+        const items: unknown[] = [];
+        const after: string[] = [];
+        let seenItems = false;
+        for (const key of Object.keys(source)) {
+            if (seenItems) after.push(key);
+            else if (key === 'items') {
+                seenItems = true;
+                // Every item but the last is a leaf; the last is the tail, filled in below.
+                for (let k = 0; k < sourceItems.length - 1; k++) items.push(leaf(sourceItems[k]));
+                target[key] = items;
+            } else target[key] = leaf(source[key]);
+        }
+        links.push({ source, target, items, after });
+        current = sourceItems[sourceItems.length - 1];
+    }
+    let result: unknown = leaf(current);
+    for (let k = links.length - 1; k >= 0; k--) {
+        const link = links[k]!;
+        link.items.push(result);
+        for (const key of link.after) link.target[key] = leaf(link.source[key]);
+        result = link.target;
+    }
+    return result as object;
 };
 
 /** Static lowering resolves wrappers to ordinary `items`/index paths before calling this. */
@@ -223,6 +284,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         // A channel handle is shared, like a host resource, never duplicated.
         if (value instanceof Channel) return value as T;
         if (value instanceof Char) return value;
+        if (isSpine(value)) return rebuildSpine(value, copy) as T;
         if (Array.isArray(value)) return value.map(copy) as T;
         if (value && typeof value === 'object')
             return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)])) as T;
@@ -230,20 +292,32 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
     const dispose = (value: unknown): void => {
         if (!debug) return;
-        if (typeof value === 'function') {
-            const state = closures.get(value);
-            if (!state) return;
-            // A shared closure has no affinity: dropping one holder observes nothing.
-            if (!state.shared) {
-                if (debug && state.used) trap('affine-twice');
-                if (debug && state.linear) trap('owned-lens-leak');
-                state.used = true;
-            }
-            state.captures.forEach(dispose);
-            disposed++;
-            if (debug) options.onDisposeClosure?.();
-        } else if (value && typeof value === 'object' && !(value instanceof Char))
-            Object.values(value).forEach(dispose);
+        // Pending steps, last in first out. Children are pushed in reverse so they run in order,
+        // and a closure's count is pushed before its captures so it runs after them.
+        const work: (() => void)[] = [];
+        const children = (items: readonly unknown[]): void => {
+            for (let k = items.length - 1; k >= 0; k--) work.push(() => visit(items[k]));
+        };
+        const visit = (value: unknown): void => {
+            if (typeof value === 'function') {
+                const state = closures.get(value);
+                if (!state) return;
+                // A shared closure has no affinity: dropping one holder observes nothing.
+                if (!state.shared) {
+                    if (debug && state.used) trap('affine-twice');
+                    if (debug && state.linear) trap('owned-lens-leak');
+                    state.used = true;
+                }
+                work.push(() => {
+                    disposed++;
+                    if (debug) options.onDisposeClosure?.();
+                });
+                children(state.captures);
+            } else if (value && typeof value === 'object' && !(value instanceof Char))
+                children(Object.values(value));
+        };
+        work.push(() => visit(value));
+        while (work.length) work.pop()!();
     };
     // Factory parameters snapshot moved capture values. Copies rebuild fresh affine state.
     const closure = <C extends readonly unknown[], A extends unknown[], R>(
@@ -474,6 +548,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         if (value === EMPTY) return null;
         if (value instanceof Vector) return value;
         if (value instanceof Char) return value;
+        if (isSpine(value)) return rebuildSpine(value, logical);
         if (Array.isArray(value)) return value.map(logical);
         if (value !== null && typeof value === 'object')
             return Object.fromEntries(
@@ -1009,8 +1084,45 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
 }
 
+/** A cons cell that is not a reported marker: its tail is walked in a loop by `resultProtocol`. */
+const isListCell = (value: unknown): value is { items: [unknown, unknown] } =>
+    value !== null &&
+    typeof value === 'object' &&
+    'tag' in value &&
+    value.tag === 'cons' &&
+    'items' in value &&
+    Array.isArray(value.items) &&
+    value.items.length === 2 &&
+    !reportedMarker(value);
+
 /** Test interface, not the public ABI. Records report fields in name order. */
 export function resultProtocol(value: unknown): unknown {
+    // A list is walked along its tail, so a long list does not recurse once per cell.
+    const cells: { items: [unknown, unknown] }[] = [];
+    let rest = value;
+    while (isListCell(rest)) {
+        cells.push(rest);
+        rest = rest.items[1];
+    }
+    const base = resultOf(rest);
+    if (Array.isArray(base)) {
+        // Each cell with a list tail is [head, ...tail].
+        const out: unknown[] = cells.map((cell) => resultProtocol(cell.items[0]));
+        for (const item of base) out.push(item);
+        return out;
+    }
+    // A tail that is not a list keeps each cell in its tagged form.
+    let result = base;
+    for (let k = cells.length - 1; k >= 0; k--)
+        result = {
+            tag: reportingName('cons'),
+            items: [resultProtocol(cells[k]!.items[0]), result],
+        };
+    return result;
+}
+
+/** `resultProtocol` for a value that is not a list cell. */
+function resultOf(value: unknown): unknown {
     const marker = reportedMarker(value);
     if (marker) return marker;
     if (value instanceof Vector) return value.items.map(resultProtocol);
@@ -1027,10 +1139,6 @@ export function resultProtocol(value: unknown): unknown {
     if (value && typeof value === 'object') {
         if ('tag' in value && 'items' in value && Array.isArray(value.items)) {
             if (value.tag === 'nil') return [];
-            if (value.tag === 'cons' && value.items.length === 2) {
-                const tail = resultProtocol(value.items[1]);
-                if (Array.isArray(tail)) return [resultProtocol(value.items[0]), ...tail];
-            }
             return {
                 tag: reportingName(String(value.tag)),
                 items: value.items.map(resultProtocol),

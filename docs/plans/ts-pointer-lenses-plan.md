@@ -250,12 +250,24 @@ list from shared values. The counting loop creates lenses but has no cleanup sta
 
 ### Phase 5: copy long lists without recursion (simple)
 
+Status: partly complete. The runtime no longer recurses, but the 100,000-item criterion is only met for copies.
+
 This does not depend on the other phases and can be done first. `dup` of a 4,000-item list fails with
 "Maximum call stack size exceeded", because `copy` recurses once per cell.
 
 - Make `copy` loop along a list's tail. Do the same for `logical`, `dispose` and the constant freezer.
 
 **Done when** a 100,000-item list can be copied, and can be a constant, in ordinary and debug builds.
+
+**Result.** `copy`, `logical`, `dispose`, `resultProtocol` and the constant freezer all loop along a list. A compiled
+ordinary build copies and swaps a 100,000-item list, and the runtime functions handle that length in debug mode too
+(`test/ts/long-lists.test.ts`). Two parts of the criterion are not met, for reasons outside those functions:
+
+- **Constants.** Evaluating a 100,000-item constant at compile time runs out of memory, and 20,000 items take about 12
+  seconds to check. Separately, Bun's loader overflows on the emitted constant from about 5,000 cells, because each cell
+  is a `const` that refers to the one before. The test covers 2,000 items.
+- **Debug builds.** Fullness and disposal checks walk the whole value each time it is used, so building a list one item
+  at a time takes quadratic time: about 7.5 seconds for 4,000 items. The compiled debug test covers 2,000 items.
 
 ### Phase 6: remove what is no longer needed (simple)
 

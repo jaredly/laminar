@@ -10,6 +10,11 @@ const reserved =
 export class TsNames {
     readonly taken: Set<string>;
     readonly names = new Map<string, string>();
+    /**
+     * The last suffix given to each base. Names are never released, so every suffix below it is
+     * still taken and the search can resume there; without this, n temporaries cost O(n^2).
+     */
+    private readonly suffixes = new Map<string, number>();
     constructor(reservations: Iterable<string> = reserved) {
         this.taken = new Set(reservations);
     }
@@ -18,7 +23,12 @@ export class TsNames {
         if (old) return old;
         const base = identifier(hint);
         let spelling = base;
-        for (let n = 2; this.taken.has(spelling); n++) spelling = `${base}_${n}`;
+        if (this.taken.has(base)) {
+            let n = this.suffixes.get(base) ?? 2;
+            while (this.taken.has(`${base}_${n}`)) n++;
+            spelling = `${base}_${n}`;
+            this.suffixes.set(base, n + 1);
+        }
         this.taken.add(spelling);
         this.names.set(id, spelling);
         return spelling;
