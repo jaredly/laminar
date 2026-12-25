@@ -515,6 +515,32 @@ export function main() {
             source: forwardingSources.permutedLoans,
             expected: 60,
         },
+        {
+            name: 'tail calls that swap two scalar lenses write each to its own local',
+            source: `fn go(n, mut ~a, mut ~b) {
+  if n == 0 { () } else { a := a + 1
+   b := b * 2
+   go(n - 1, ~b, ~a) }
+}
+{ let mut x = 1
+  let mut y = 5
+  go(3, ~x, ~y)
+  x * 100 + y }`,
+            expected: 522,
+        },
+        {
+            name: 'tail calls that rotate three vector lenses write each to its own local',
+            source: `fn go(n, mut ~a, mut ~b, mut ~c) {
+  if n == 0 { () } else { a[0] := n + 0
+   go(n - 1, ~b, ~c, ~a) }
+}
+{ let mut x = Vector.array(1, 7)
+  let mut y = Vector.array(1, 8)
+  let mut z = Vector.array(1, 9)
+  go(4, ~x, ~y, ~z)
+  dup(~x[0]) * 100 + dup(~y[0]) * 10 + dup(~z[0]) }`,
+            expected: 132,
+        },
     ];
 
     it('preserves checked-error identity and permuted forwarding', () => {
