@@ -33,10 +33,13 @@ function concrete(source = callableFocusSamples[0]!.source) {
 }
 it('rejects a forged callable lens physical pointer', () => {
     const c = concrete();
-    const l = c.layouts.find((l: any) => JSON.parse(l.key)[2] === 'lens');
+    const l = c.layouts.find((l: any) => l.origin.kind === 'lens');
     l.fields[0].kind = 'value';
-    expect(() => verifyConcreteProgram(c)).toThrow('Incorrect concrete storage fields');
-    expect(() => emitC(c)).toThrow('Incorrect concrete storage fields');
+    // Layout key order is not stable, so either the field-shape check or the by-value dependency
+    // order check may reject the forged pointer first.
+    const rejected = /Incorrect concrete storage fields|By-value layout dependency order/;
+    expect(() => verifyConcreteProgram(c)).toThrow(rejected);
+    expect(() => emitC(c)).toThrow(rejected);
 });
 for (const source of [
     callableFocusSamples[0]!.source,
@@ -94,8 +97,7 @@ it('rejects forged scattered callable physical fields', () => {
         callableFocusSamples.find((s) => s.name === 'scattered callable flat swap')!.source,
     );
     const layout = c.layouts.find(
-        (v: any) =>
-            JSON.parse(v.key)[2] === 'lens' && v.fields.some((f: any) => f.name === 'item0'),
+        (v: any) => v.origin.kind === 'lens' && v.fields.some((f: any) => f.name === 'item0'),
     );
     layout.fields[0].kind = 'pointer';
     expect(() => verifyConcreteProgram(c)).toThrow('Incorrect concrete storage fields');

@@ -34,7 +34,7 @@ for (const mutation of ['field-layout', 'field-kind', 'field-order'] as const)
         ]);
         const concrete = JSON.parse(JSON.stringify(lowerConcreteProgram(source)));
         const aggregate = concrete.layouts.find(
-            (l: { key: string }) => JSON.parse(l.key)[2] === 'aggregate',
+            (l: { origin: { kind: string } }) => l.origin.kind === 'aggregate',
         );
         if (mutation === 'field-layout') aggregate.fields[0].layout = aggregate.fields[1].layout;
         if (mutation === 'field-kind') aggregate.fields[0].kind = 'pointer';
