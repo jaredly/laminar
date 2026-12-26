@@ -1,5 +1,7 @@
 import {
+    CompletionItemKind,
     DiagnosticSeverity,
+    DocumentHighlightKind,
     ErrorCodes,
     DidChangeWorkspaceFoldersNotification,
     LSPErrorCodes,
@@ -9,6 +11,11 @@ import {
     SymbolKind,
     TextDocumentSyncKind,
     type CancellationToken,
+    type CompletionItem,
+    type DocumentHighlight,
+    type PrepareRenameResult,
+    type SignatureHelp,
+    type WorkspaceEdit,
     type Connection,
     type Diagnostic,
     type DocumentSymbol,
@@ -21,7 +28,15 @@ import type { BoundaryProfile } from '../abi-profiles.ts';
 import type { AnalysisUnit, DocumentAnalysis } from '../language-service/analyze.ts';
 import { documentSnapshot, type DocumentSnapshot } from '../language-service/documents.ts';
 import type { WorkspaceConfiguration } from '../language-service/filesystem.ts';
-import { symbolAt } from '../language-service/queries.ts';
+import {
+    completionAt,
+    prepareRename,
+    referencesAt,
+    renameAt,
+    RenameError,
+    signatureAt,
+    symbolAt,
+} from '../language-service/queries.ts';
 import type { Declaration } from '../language-service/source-index.ts';
 import { documentStart, presentDiagnostics } from './diagnostics.ts';
 
@@ -46,6 +61,7 @@ const symbolKinds = {
     type: SymbolKind.Struct,
     constant: SymbolKind.Constant,
     test: SymbolKind.Function,
+    constructor: SymbolKind.Constructor,
 } satisfies Record<Exclude<Declaration['kind'], 'binding'>, SymbolKind>;
 
 const profiles: readonly BoundaryProfile[] = [
@@ -252,6 +268,8 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         return analysis ? answer(analysis) : null;
     }
 
+    let versionedEdits = false;
+
     connection.onInitialize((params) => {
         if (lifecycle !== 'starting')
             throw new ResponseError(ErrorCodes.InvalidRequest, 'Server has already initialized');
@@ -261,6 +279,7 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
             params.workspaceFolders?.map(({ uri }) => uri) ??
             (params.rootUri ? [params.rootUri] : []);
         const client = params.capabilities;
+        versionedEdits = client.workspace?.workspaceEdit?.documentChanges ?? false;
         const supportsFolders = client.workspace?.workspaceFolders ?? false;
         pullConfiguration = client.workspace?.configuration ?? false;
         markdown =
@@ -280,6 +299,15 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
                 documentSymbolProvider: true,
                 hoverProvider: true,
                 definitionProvider: true,
+                completionProvider: { triggerCharacters: ['.'] },
+                signatureHelpProvider: { triggerCharacters: ['(', ','] },
+                referencesProvider: true,
+                documentHighlightProvider: true,
+                ...(versionedEdits && {
+                    renameProvider: client.textDocument?.rename?.prepareSupport
+                        ? { prepareProvider: true }
+                        : true,
+                }),
                 workspace: supportsFolders
                     ? { workspaceFolders: { supported: true, changeNotifications: true } }
                     : undefined,
@@ -447,7 +475,8 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
                 );
             const rendered =
                 signature && markdown ? `${fence}laminar\n${signature}\n${fence}` : signature;
-            const span = symbol.occurrence?.span ?? symbol.declaration?.selection;
+            const span =
+                symbol.occurrence?.span ?? symbol.selection ?? symbol.declaration?.selection;
             return {
                 contents: {
                     kind: markdown ? MarkupKind.Markdown : MarkupKind.PlainText,
@@ -468,6 +497,97 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
                 ? { uri: uriFor(source), range: source.lines.range(target.selection) }
                 : null;
         }),
+    );
+
+    connection.onCompletion(({ textDocument, position }, token) =>
+        query<CompletionItem[]>(textDocument.uri, token, ({ result, unit }) =>
+            completionAt(result, unit, unit.lines.offsetAt(position)).map((item) => ({
+                label: item.name,
+                kind: item.semanticType?.tag === 'fn' ? CompletionItemKind.Function : undefined,
+                detail: item.type,
+                documentation: item.documentation,
+                textEdit: { range: unit.lines.range(item.span), newText: item.name },
+            })),
+        ),
+    );
+
+    connection.onSignatureHelp(({ textDocument, position }, token) =>
+        query<SignatureHelp>(textDocument.uri, token, ({ result, unit }) => {
+            const signature = signatureAt(result, unit, unit.lines.offsetAt(position));
+            return signature
+                ? {
+                      signatures: [
+                          {
+                              label: signature.label,
+                              parameters: signature.parameters.map((label) => ({ label })),
+                              documentation: signature.documentation,
+                          },
+                      ],
+                      activeSignature: 0,
+                      activeParameter: signature.activeParameter,
+                  }
+                : null;
+        }),
+    );
+
+    connection.onReferences(({ textDocument, position, context }, token) =>
+        query<Location[]>(textDocument.uri, token, ({ result, unit }) =>
+            referencesAt(
+                result,
+                unit,
+                unit.lines.offsetAt(position),
+                context.includeDeclaration,
+            ).map((span) => ({ uri: uriFor(unit), range: unit.lines.range(span) })),
+        ),
+    );
+
+    connection.onDocumentHighlight(({ textDocument, position }, token) =>
+        query<DocumentHighlight[]>(textDocument.uri, token, ({ result, unit }) =>
+            referencesAt(result, unit, unit.lines.offsetAt(position), true).map((span) => ({
+                range: unit.lines.range(span),
+                kind: DocumentHighlightKind.Text,
+            })),
+        ),
+    );
+
+    function renameRequest<T>(operation: () => T): T {
+        try {
+            return operation();
+        } catch (error) {
+            if (error instanceof RenameError)
+                throw new ResponseError(ErrorCodes.InvalidParams, error.message);
+            throw error;
+        }
+    }
+
+    connection.onPrepareRename(({ textDocument, position }, token) =>
+        query<PrepareRenameResult>(textDocument.uri, token, ({ result, unit }) =>
+            renameRequest(() => {
+                if (!versionedEdits || !unit.document) return null;
+                const rename = prepareRename(result, unit, unit.lines.offsetAt(position));
+                return {
+                    range: unit.lines.range(rename.span),
+                    placeholder: rename.declaration.name,
+                };
+            }),
+        ),
+    );
+
+    connection.onRenameRequest(({ textDocument, position, newName }, token) =>
+        query<WorkspaceEdit>(textDocument.uri, token, ({ result, unit }) =>
+            renameRequest(() => {
+                if (!versionedEdits || !unit.document) return null;
+                const { uri, version } = unit.document;
+                const edits = renameAt(
+                    result,
+                    unit,
+                    unit.lines.offsetAt(position),
+                    newName,
+                    version,
+                ).map(({ span, newText }) => ({ range: unit.lines.range(span), newText }));
+                return { documentChanges: [{ textDocument: { uri, version }, edits }] };
+            }),
+        ),
     );
 
     connection.onShutdown(stop);

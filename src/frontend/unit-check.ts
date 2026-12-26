@@ -420,6 +420,9 @@ function checkUnit(
 export type UnitCheckOptions = CheckOptions &
     PlatformAuthority & {
         unitId?: string;
+        /** Retain successful groups and recovered signatures even when compilation fails. */
+        editor?: true;
+        interruptedSignatures?: () => readonly Decl[];
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
         scope?: Scope;
@@ -747,7 +750,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
      */
     const ambiguous = new Map<number, Diagnostic>(),
         repeated = new Set<number>();
-    if (defer) {
+    if (defer || options.editor) {
         const first = new Map<string, { index: number; loc: number }>();
         for (const node of [...prepared.functions.values()].sort((a, b) => a.index - b.index)) {
             const loc = (node.item as { loc: number }).loc;
@@ -850,7 +853,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
         cached?.begin(position);
         if (unit.kind === 'functions' && !typesDone) {
             typesDone = true;
-            if (defer) poisonHolders();
+            if (defer || options.editor) poisonHolders();
         }
         if (unit.indices.some((index) => repeated.has(index))) continue;
         const members: { item: FlatTopItem; signature?: Decl }[] =
@@ -957,7 +960,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
             } else abandonAll(reportProblem(error, (members[0]!.item as { loc: number }).loc));
         }
     }
-    if (!typesDone && defer) poisonHolders();
+    if (!typesDone && (defer || options.editor)) poisonHolders();
     const inOrder = () =>
         [...checked].sort(([a], [b]) => a - b).map(([, elaboration]) => elaboration);
     const definitions = inOrder();
@@ -1137,7 +1140,8 @@ export function analyze(source: string, options: UnitCheckOptions) {
     const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
     const diagnostics = problems.sort((a, b) => at(a) - at(b));
     if (diagnostics.some((d) => isUnrecoverable(d.code))) blocking = true;
-    if (diagnostics.length && (!defer || blocking)) throw CompileError.of(source, diagnostics);
+    if (!options.editor && diagnostics.length && (!defer || blocking))
+        throw CompileError.of(source, diagnostics);
     // A test that was left out before checking was trapped first, out of order.
     if (dropped.length) {
         const line = (test: (typeof tests)[number]) =>
@@ -1219,9 +1223,21 @@ export function analyze(source: string, options: UnitCheckOptions) {
             throw error;
         }
     };
+    const interruptedSignatures = (options.interruptedSignatures?.() ?? []).flatMap(
+        (declaration) => {
+            if (failed.typeUsedBy(declaration)) return [];
+            try {
+                return [{ declaration, scheme: checker.signatureScheme(declaration) }];
+            } catch (error) {
+                if (!(error instanceof TypeDiagnostic)) throw error;
+                return [];
+            }
+        },
+    );
     return {
         executable,
         elaborateSignature,
+        interruptedSignatures,
         runtimeAuthority: checker.platformSelection?.authority,
         elaborations: executable.filter(isElaboration),
         recoveries: executable.filter(

@@ -1,30 +1,46 @@
+import type { SourceToken } from '../../parser-generator/lexer.ts';
+import type { SemanticFlow, SemanticType } from '../core/semantic.ts';
+import { constructorDefinition, constructorKeyOf } from '../definition-names.ts';
 import type { Diagnostic, Span } from '../diagnostics.ts';
-import type { TopItem, WrittenName } from '../frontend/ast.ts';
+import { isTypeDecl, type TopItem, type WrittenName } from '../frontend/ast.ts';
 import { indexDocComments } from '../frontend/doc-comments.ts';
 import { isElaboration } from '../frontend/elaborated.ts';
 import {
     declarationIdentity,
     decodeDeclarationIdentity,
+    typeOf,
+    tagOf,
     definitionIdentity,
     unitIdentity,
 } from '../frontend/identity.ts';
 import { printType } from '../frontend/types.ts';
-import type { CheckedProgram } from '../module-check.ts';
+import type { EditorProgram } from '../module-check.ts';
 import type { ParseReport } from '../parse.ts';
 import type { SourceUnit } from '../sources.ts';
-import { printSemanticFlow } from '../typed-ir/print-typed.ts';
+import { printSemanticFlow, printSemanticType } from '../typed-ir/print-typed.ts';
+import { codeTokens, lexicalBindings, walkSyntax, type LexicalBinding } from './lexical.ts';
 import { authoredSpan, tokenSpan, type Insertion } from './provenance.ts';
 
 export type Declaration = Readonly<{
     id: string;
     sourceId: string;
     name: string;
-    kind: 'function' | 'signature' | 'constant' | 'type' | 'test' | 'binding';
+    kind: 'function' | 'signature' | 'constant' | 'type' | 'test' | 'binding' | 'constructor';
     span: Readonly<Span>;
     selection: Readonly<Span>;
     /** Checked type, when one is available. */
     type?: string;
     documentation?: string;
+    trust?: 'checked' | 'signature-only' | 'syntax';
+    /** An associated authored signature names the same symbol as its implementation. */
+    target?: string;
+    semanticType?: SemanticType;
+    fields?: readonly string[];
+    scope?: Readonly<Span>;
+    shorthand?: true;
+    external?: true;
+    opaque?: true;
+    owner?: string;
 }>;
 
 export type Occurrence = Readonly<{
@@ -33,17 +49,31 @@ export type Occurrence = Readonly<{
     /** Compiler identity, including builtins without authored declarations. */
     target: string;
     type?: string;
+    semanticType?: SemanticType;
 }>;
 
-type Source = { source: SourceUnit; parse: ParseReport; insertion?: Insertion };
+export type VisibleName = Readonly<{
+    sourceId: string;
+    name: string;
+    target: string;
+    namespace: 'value' | 'type';
+}>;
+
+type Source = { source: SourceUnit; parse: ParseReport; insertion?: Insertion; generated?: true };
 
 const displayName = (name: string): string =>
     decodeDeclarationIdentity(name)?.path.join('.') ?? name;
 
-export function sourceIndex(sources: readonly Source[], checked?: CheckedProgram) {
+export function sourceIndex(sources: readonly Source[], checked?: EditorProgram) {
     const declarations: Declaration[] = [];
     const occurrences: Occurrence[] = [];
+    const visible: VisibleName[] = [];
+    const bindingsInSyntax = new Map<string, LexicalBinding>();
     const bySource = new Map(sources.map((unit) => [unit.source.id, unit]));
+    const authoredTokens = new Map<
+        string,
+        { tokens: SourceToken[]; indexes: Map<number, number> }
+    >();
     const schemes = new Map(
         [...(checked?.analyses.values() ?? [])].flatMap((unit) =>
             [...unit.interface.values.values()].map(
@@ -51,10 +81,75 @@ export function sourceIndex(sources: readonly Source[], checked?: CheckedProgram
             ),
         ),
     );
-    for (const { source, parse } of sources) {
+    const definitions = new Map(
+        [...(checked?.analyses.values() ?? [])].flatMap((unit) =>
+            unit.executable.map((definition) => [definition.id, definition] as const),
+        ),
+    );
+    const checkedTypes = new Set(
+        [...(checked?.analyses.values() ?? [])].flatMap((unit) =>
+            [...unit.interface.types.keys()].filter((name) => !unit.poisoned.has(name)),
+        ),
+    );
+    for (const { source, parse, insertion, generated } of sources) {
+        const module = checked?.graph.units.get(source.id);
+        const scope = module && checked?.scopes.get(module);
+        const analysis = module && checked?.analyses.get(module);
+        for (const [name, target] of scope?.types ?? [])
+            if (checkedTypes.has(target))
+                visible.push({ sourceId: source.id, name, target, namespace: 'type' });
+        for (const [name, target] of scope?.values ?? [])
+            visible.push({
+                sourceId: source.id,
+                name,
+                target: decodeDeclarationIdentity(target)
+                    ? definitionIdentity(unitIdentity(source.id), target)
+                    : target,
+                namespace: 'value',
+            });
+        const tokens = codeTokens(source.text);
+        const tokenAt = new Map(tokens.map((token, index) => [token.start, index]));
+        authoredTokens.set(source.id, { tokens, indexes: tokenAt });
+        const linkedNames = new Set<string>();
+        if (generated && module)
+            for (const token of codeTokens(module.source.text)) {
+                if (
+                    token.kind === 'identifier' &&
+                    !authoredSpan(token, source.text.length, insertion)
+                )
+                    linkedNames.add(module.source.text.slice(token.start, token.end));
+            }
+        const typeOccurrence = (
+            name: string,
+            loc: number,
+            prefix: readonly string[] = [],
+        ): void => {
+            const at = tokenAt.get(loc);
+            if (at === undefined) return;
+            const parts = name.split('.');
+            for (let n = 0; n < parts.length; n++) {
+                const token = tokens[at + n * 2];
+                if (!token || source.text.slice(token.start, token.end) !== parts[n]) break;
+                const written = parts.slice(0, n + 1);
+                const target =
+                    scope?.types.get([...prefix, ...written].join('.')) ??
+                    scope?.types.get(written.join('.'));
+                if (target && checkedTypes.has(target))
+                    occurrences.push({
+                        sourceId: source.id,
+                        span: { start: token.start, end: token.end },
+                        target,
+                    });
+            }
+        };
+        for (const item of parse.items)
+            if (item.kind === 'valid')
+                for (const binding of lexicalBindings(item.value, item.span))
+                    bindingsInSyntax.set(`${source.id}/${binding.selection.start}`, binding);
         const docs = indexDocComments(source.text, parse);
         const visit = (item: TopItem, span: Span, prefix: readonly string[]): void => {
             const identity = (name: string) => declarationIdentity(source.id, [...prefix, name]);
+            let isChecked = false;
             const add = (name: string, written: WrittenName, kind: Declaration['kind']): void => {
                 const selection = tokenSpan(written);
                 const value = definitionIdentity(unitIdentity(source.id), identity(name));
@@ -64,9 +159,54 @@ export function sourceIndex(sources: readonly Source[], checked?: CheckedProgram
                         : kind === 'type'
                           ? identity(name)
                           : value;
-                const scheme = kind === 'test' || kind === 'type' ? undefined : schemes.get(value);
+                const definition = definitions.get(value);
+                // Check the compiler's actual declaration association, including source rebasing
+                // and any intervening types that the language lets a signature skip.
+                const signature =
+                    definition && 'declaration' in definition ? definition.declaration : undefined;
+                const declaredAt =
+                    signature &&
+                    authoredSpan(
+                        { start: signature.name.loc, end: signature.name.loc },
+                        source.text.length,
+                        insertion,
+                    );
+                const interrupted =
+                    kind === 'signature' &&
+                    analysis?.interruptedSignatures.find(
+                        ({ declaration }) =>
+                            authoredSpan(
+                                { start: declaration.name.loc, end: declaration.name.loc },
+                                source.text.length,
+                                insertion,
+                            )?.start === selection.start,
+                    );
+                const paired = kind === 'signature' && declaredAt?.start === selection.start;
+                const scheme = interrupted
+                    ? interrupted.scheme
+                    : kind === 'test' ||
+                        kind === 'type' ||
+                        (kind === 'signature' && !paired) ||
+                        (definition?.kind === 'recovery' && kind !== 'signature')
+                      ? undefined
+                      : schemes.get(value);
+                isChecked = kind === 'type' ? checkedTypes.has(id) : !!scheme;
                 const type =
                     scheme && printType(scheme.body, scheme, undefined, undefined, displayName);
+                const semanticType =
+                    definition && isElaboration(definition) ? definition.signature.type : undefined;
+                const backing =
+                    item.type === 'nominal'
+                        ? item.backing
+                        : item.type === 'type-alias'
+                          ? item.alias
+                          : undefined;
+                const trust =
+                    interrupted || (definition?.kind === 'recovery' && paired)
+                        ? 'signature-only'
+                        : isChecked
+                          ? 'checked'
+                          : 'syntax';
                 declarations.push({
                     id,
                     sourceId: source.id,
@@ -75,6 +215,19 @@ export function sourceIndex(sources: readonly Source[], checked?: CheckedProgram
                     span,
                     selection,
                     type,
+                    trust,
+                    ...(paired && { target: value }),
+                    ...(semanticType && isChecked && { semanticType }),
+                    ...(isTypeDecl(item) && item.opaque && { opaque: true }),
+                    ...(backing?.type === 'record' && {
+                        fields: backing.fields.map((field) => field.name),
+                    }),
+                    ...((module?.typeName ||
+                        (item.type === 'decl' && item.hosted) ||
+                        (generated && (name === 'main' || linkedNames.has(name))) ||
+                        (name === 'main' && module?.headers.length)) && {
+                        external: true,
+                    }),
                     documentation: docs.byStart.get(item.loc)?.text,
                 });
             };
@@ -106,9 +259,55 @@ export function sourceIndex(sources: readonly Source[], checked?: CheckedProgram
                                   : 'signature'
                               : 'type';
                     add(name.text, { loc: name.loc, end: name.loc + name.text.length }, kind);
+                    if (item.type === 'nominal' && item.backing.type === 'union')
+                        for (const variant of item.backing.cases) {
+                            const selection = {
+                                start: variant.loc,
+                                end: variant.loc + variant.name.length,
+                            };
+                            const target = constructorDefinition(identity(name.text), variant.name);
+                            if (source.text.slice(selection.start, selection.end) !== variant.name)
+                                continue;
+                            declarations.push({
+                                id: target,
+                                sourceId: source.id,
+                                name: variant.name,
+                                kind: 'constructor',
+                                span: selection,
+                                selection,
+                                trust: isChecked ? 'checked' : 'syntax',
+                                owner: identity(name.text),
+                                ...(module?.typeName && { external: true }),
+                            });
+                        }
                     break;
                 }
             }
+            if (item.type === 'impl') typeOccurrence(item.name.text, item.name.loc, prefix);
+            if (!isChecked || item.type === 'impl') return;
+            const annotation = (node: unknown) =>
+                walkSyntax(node, (part, _parent, key) => {
+                    if (
+                        part.type === 'id' &&
+                        !part.invented &&
+                        typeof part.text === 'string' &&
+                        part.loc !== undefined &&
+                        key !== 'member'
+                    )
+                        typeOccurrence(part.text, part.loc, prefix);
+                });
+            if (isTypeDecl(item)) annotation(item.type === 'nominal' ? item.backing : item.alias);
+            walkSyntax(item, (node, _parent, key) => {
+                if (key === 'ann' || key === 'typ' || key === 'receiver' || key === 'matchType')
+                    annotation(node);
+                if (
+                    key === 'of' &&
+                    typeof node.text === 'string' &&
+                    node.loc !== undefined &&
+                    !node.invented
+                )
+                    typeOccurrence(node.text, node.loc, prefix);
+            });
         };
         for (const item of parse.items) if (item.kind === 'valid') visit(item.value, item.span, []);
     }
@@ -131,6 +330,7 @@ export function sourceIndex(sources: readonly Source[], checked?: CheckedProgram
             const spanOf = (written: WrittenName | undefined) =>
                 written &&
                 authoredSpan(tokenSpan(written), unit.source.text.length, unit.insertion);
+            const authoredBindings = new Map<string, Declaration>();
             for (const binding of bindings.values()) {
                 if (binding.kind !== 'local' && binding.kind !== 'alias') continue;
                 const declaration = binding.declaration && nodes.get(binding.declaration);
@@ -138,22 +338,63 @@ export function sourceIndex(sources: readonly Source[], checked?: CheckedProgram
                 if (!selection) continue;
                 const name = unit.source.text.slice(selection.start, selection.end);
                 if (name !== binding.name) continue;
-                declarations.push({
+                const written = bindingsInSyntax.get(`${sourceId}/${selection.start}`);
+                const indexed: Declaration = {
+                    ...written,
                     id: binding.id,
                     sourceId,
                     name,
                     kind: 'binding',
                     span: selection,
+                    trust: 'checked',
+                    semanticType: binding.initialType,
                     selection,
                     type: printSemanticFlow(
                         { tag: 'plain', value: binding.initialType },
                         displayName,
                     ),
-                });
+                };
+                declarations.push(indexed);
+                authoredBindings.set(binding.id, indexed);
             }
             const instances = new Map(
                 elaboration.instantiations.map((instance) => [instance.node, instance]),
             );
+            for (const instance of instances.values()) {
+                const key = constructorKeyOf(instance.definition);
+                const node = nodes.get(instance.node);
+                if (!key || node?.kind !== 'constructor' || node.loc === undefined) continue;
+                const mapped = authoredSpan(
+                    { start: node.loc, end: node.loc },
+                    unit.source.text.length,
+                    unit.insertion,
+                );
+                if (!mapped) continue;
+                const tag = tagOf(key);
+                const sourceTokens = authoredTokens.get(sourceId)!;
+                const first = sourceTokens.indexes.get(mapped.start);
+                if (first === undefined) continue;
+                let member: Span | undefined;
+                let terminal: Span | undefined;
+                for (let index = first; index < sourceTokens.tokens.length; index += 2) {
+                    const token = sourceTokens.tokens[index]!;
+                    if (token.kind !== 'identifier') break;
+                    terminal = { start: token.start, end: token.end };
+                    if (unit.source.text.slice(token.start, token.end) === tag) member = terminal;
+                    const dot = sourceTokens.tokens[index + 1];
+                    if (!dot || unit.source.text.slice(dot.start, dot.end) !== '.') break;
+                }
+                const wrapper = tag === typeOf(key);
+                const span = wrapper ? terminal : member;
+                if (span)
+                    occurrences.push({
+                        sourceId,
+                        span,
+                        target: wrapper ? typeOf(key) : instance.definition,
+                        type: printSemanticType(instance.type, [], displayName),
+                        semanticType: instance.type,
+                    });
+            }
             for (const use of elaboration.uses) {
                 const node = nodes.get(use.node);
                 // A field projection carries the enclosing binding's identity. Only actual
@@ -173,16 +414,81 @@ export function sourceIndex(sources: readonly Source[], checked?: CheckedProgram
                 const instance = instances.get(node.id);
                 const flow =
                     node.type ?? (instance && { tag: 'plain' as const, value: instance.type });
+                // Capture conversion can rebind a copied local from an invented temporary.
+                // A checked local use with no authored checker declaration keeps the lexical
+                // identity of the written binding in scope at its exact token.
+                const lexical =
+                    binding.kind !== 'global' && !authoredBindings.has(binding.id)
+                        ? [...authoredBindings.values()]
+                              .filter(
+                                  (one) =>
+                                      one.name === binding.name &&
+                                      one.scope &&
+                                      one.scope.start <= span.start &&
+                                      span.end <= one.scope.end,
+                              )
+                              .sort(
+                                  (left, right) => right.selection.start - left.selection.start,
+                              )[0]
+                        : undefined;
                 occurrences.push({
                     sourceId,
                     span,
-                    target: binding.definition ?? binding.id,
+                    target: binding.definition ?? lexical?.id ?? binding.id,
                     type: flow && printSemanticFlow(flow, displayName),
+                    semanticType: flow && valueType(flow),
                 });
             }
         }
     }
-    return { declarations, occurrences };
+    const declared = new Set(
+        declarations
+            .filter((one) => one.kind === 'binding')
+            .map((one) => `${one.sourceId}/${one.selection.start}`),
+    );
+    for (const [key, binding] of bindingsInSyntax) {
+        if (declared.has(key)) continue;
+        declarations.push({
+            ...binding,
+            id: key,
+            sourceId: key.slice(0, key.lastIndexOf('/')),
+            kind: 'binding',
+            span: binding.selection,
+            trust: 'syntax',
+        });
+    }
+    const constructors = new Map<string, Declaration[]>();
+    for (const declaration of declarations) {
+        if (!declaration.owner || declaration.trust !== 'checked') continue;
+        const owned = constructors.get(declaration.owner) ?? [];
+        owned.push(declaration);
+        constructors.set(declaration.owner, owned);
+    }
+    const types = new Map(
+        declarations.filter((one) => one.kind === 'type').map((one) => [one.id, one]),
+    );
+    for (const qualifier of [...visible]) {
+        if (qualifier.namespace !== 'type') continue;
+        const type = types.get(qualifier.target);
+        if (type?.opaque && type.sourceId !== qualifier.sourceId) continue;
+        for (const variant of constructors.get(qualifier.target) ?? [])
+            visible.push({
+                sourceId: qualifier.sourceId,
+                name: `${qualifier.name}.${variant.name}`,
+                target: variant.id,
+                namespace: 'value',
+            });
+    }
+    const deduped = new Map<string, Occurrence>();
+    for (const occurrence of occurrences) {
+        const key = `${occurrence.sourceId}/${occurrence.span.start}/${occurrence.span.end}`;
+        if (!deduped.has(key) || occurrence.type) deduped.set(key, occurrence);
+    }
+    return { declarations, occurrences: [...deduped.values()], visible };
+}
+
+function valueType(flow: SemanticFlow): SemanticType {
+    return flow.tag === 'plain' ? flow.value : flow.read;
 }
 
 export function remapDiagnostic(

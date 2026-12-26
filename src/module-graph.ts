@@ -1,6 +1,8 @@
 // Platform-neutral synchronous source graph: the loader and in-memory host. It imports neither
 // the front end nor the module checker, so `modules.ts`, `module-check.ts` and `frontend.ts`
 // can share it without a cycle.
+import { readSourceLayoutTolerant } from '../parser-generator/lexer.ts';
+import { Failed } from './frontend/recovery.ts';
 import { declarationIdentity } from './frontend/identity.ts';
 import { CompileError } from './core/errors.ts';
 import { parseSource, type Parse } from './parse.ts';
@@ -12,6 +14,7 @@ import { synthesizeEntry } from './document-cells.ts';
 import {
     isHeader,
     isTypeDecl,
+    type Decl,
     type HeaderItem,
     type ImportItem,
     type TopItem,
@@ -55,6 +58,8 @@ export type ModuleUnit = {
     typeName?: string;
     /** The file's documentation index, cached with this immutable source snapshot. */
     docs: DocIndex;
+    damaged?: { values: Map<string, Diagnostic>; types: Map<string, Diagnostic> };
+    interruptedSignatures?: Decl[];
 };
 
 /** Where the first `derive schema` is written, if the file has one anywhere. */
@@ -133,9 +138,11 @@ export function loadModuleGraph(
     rootSource: SourceUnit,
     options: GraphOptions & Pick<CheckOptions, 'ints'> = {},
     parse: Parse = parseSource,
+    editor = false,
 ) {
     const sources = new SourceRegistry([rootSource]);
     const diagnostics: Diagnostic[] = [];
+    const unavailable = new Set<string>();
     const mark = (source: SourceUnit, loc: number) => ({
         sourceId: source.id,
         span: { start: loc, end: loc + 1 },
@@ -148,6 +155,7 @@ export function loadModuleGraph(
         related: Diagnostic['related'] = [],
         length = 1,
     ) => {
+        unavailable.add(source.id);
         diagnostics.push({
             stage: 'usage',
             code,
@@ -227,13 +235,12 @@ export function loadModuleGraph(
         };
         units.set(source.id, unit);
         states.set(source.id, 'visiting');
-        diagnostics.push(
-            ...parsed.diagnostics.map((d) => ({
-                ...d,
-                primary: d.primary && { ...d.primary, sourceId: source.id },
-                related: d.related.map((r) => ({ ...r, sourceId: source.id })),
-            })),
-        );
+        const syntax = parsed.diagnostics.map((d) => ({
+            ...d,
+            primary: d.primary && { ...d.primary, sourceId: source.id },
+            related: d.related.map((r) => ({ ...r, sourceId: source.id })),
+        }));
+        diagnostics.push(...syntax);
         const expandHosted = (items: TopItem[], prefix: string[] = []): TopItem[] =>
             items.flatMap((item): TopItem[] => {
                 if (item.type === 'impl')
@@ -309,7 +316,39 @@ export function loadModuleGraph(
                     },
                 ];
             });
-        const valid = parsed.items.flatMap((p) => (p.kind === 'valid' ? [p.value] : []));
+        const valid: TopItem[] = [];
+        // A broken item interrupts a signature even though that item has no checkable AST.
+        // Keep the signature in the editor's parse report but out of the implementation graph.
+        let pending: number | undefined;
+        for (const item of parsed.items) {
+            if (item.kind === 'invalid') {
+                if (editor) {
+                    const reason = syntax[item.diagnosticIds[0]!];
+                    if (reason) {
+                        const damaged = (unit.damaged ??= { values: new Map(), types: new Map() });
+                        const failed = new Failed();
+                        failed.addUnparsed(
+                            readSourceLayoutTolerant(
+                                source.text.slice(item.span.start, item.span.end),
+                            ).root,
+                            true,
+                        );
+                        for (const name of failed.values.keys()) damaged.values.set(name, reason);
+                        for (const name of failed.types.keys()) damaged.types.set(name, reason);
+                    }
+                    if (pending !== undefined) {
+                        const [signature] = valid.splice(pending, 1);
+                        if (signature?.type === 'decl')
+                            (unit.interruptedSignatures ??= []).push(signature);
+                    }
+                }
+                pending = undefined;
+                continue;
+            }
+            if (item.value.type === 'decl' && !item.value.hosted) pending = valid.length;
+            else if (!isTypeDecl(item.value) && item.value.type !== 'rejects') pending = undefined;
+            valid.push(item.value);
+        }
         const rewritten =
             options.pure && source.id === rootSource.id ? rewritePure(valid) : undefined;
         for (const d of rewritten?.diagnostics ?? []) fail(d.code, d.message, source, d.loc);
@@ -509,8 +548,11 @@ export function loadModuleGraph(
         for (const unit of units.values())
             if (unit !== schemaUnit) unit.imports.push({ item, target: schemaUnit });
     }
-    diagnostics.push(...(options.validateGraph?.(sources) ?? []));
-    if (diagnostics.length) throw CompileError.inSources(sources, diagnostics);
+    for (const diagnostic of options.validateGraph?.(sources) ?? []) {
+        unavailable.add(diagnostic.primary?.sourceId ?? rootSource.id);
+        diagnostics.push(diagnostic);
+    }
+    if (!editor && diagnostics.length) throw CompileError.inSources(sources, diagnostics);
     return {
         root,
         order,
@@ -519,5 +561,7 @@ export function loadModuleGraph(
         ints,
         declaredInts: declaredIntegers,
         sourceRoot,
+        diagnostics,
+        unavailable,
     };
 }

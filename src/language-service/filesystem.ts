@@ -1,3 +1,5 @@
+import { analyzeDefaultPlatformForEditor } from '../default-platform.ts';
+import { analyzePlatformProjectForEditor } from '../platform/prepare.ts';
 import { existsSync, readdirSync, realpathSync, readFileSync } from 'node:fs';
 import { dirname, basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -137,15 +139,11 @@ export function analyzeFileDocument(
                         config.defaultPlatform &&
                         !parse.items.some((item) => item.kind === 'valid' && isHeader(item.value)))
                 ) {
+                    const options = { host, sourceRoot, session, profile: config.profile };
                     return {
                         generated: true,
-                        check: () =>
-                            analyzeDefaultPlatform(root, {
-                                host,
-                                sourceRoot,
-                                session,
-                                profile: config.profile,
-                            }).checked,
+                        check: () => analyzeDefaultPlatform(root, options).checked,
+                        checkPartial: () => analyzeDefaultPlatformForEditor(root, options),
                     };
                 }
                 if (!header) return undefined;
@@ -164,22 +162,23 @@ export function analyzeFileDocument(
                         : 'c-native');
                 const adapter = selectPlatformAdapter(configured, manifest, profile);
                 const linked = linkSource();
+                const options = {
+                    root: linked.root,
+                    contract,
+                    config: manifest,
+                    host,
+                    loadPackage: packageLoader(platformFiles),
+                    sourceRoot,
+                    session,
+                    profile: adapter.profile,
+                    linkedModules: configured.linkImports,
+                    linkStart: linked.linkStart,
+                };
                 return {
                     insertion: linked.insertion,
                     generated: true,
-                    check: () =>
-                        analyzePlatformProject({
-                            root: linked.root,
-                            contract,
-                            config: manifest,
-                            host,
-                            loadPackage: packageLoader(platformFiles),
-                            sourceRoot,
-                            session,
-                            profile: adapter.profile,
-                            linkedModules: configured.linkImports,
-                            linkStart: linked.linkStart,
-                        }).checked,
+                    check: () => analyzePlatformProject(options).checked,
+                    checkPartial: () => analyzePlatformProjectForEditor(options),
                 };
             },
         });

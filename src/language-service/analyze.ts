@@ -3,13 +3,19 @@ import { splitOptions } from '../check-options.ts';
 import { CompileError } from '../core/errors.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { freezeTree } from '../frontend/elaborated.ts';
-import { analyzeProgram, type CheckedProgram } from '../module-check.ts';
+import { analyzeEditorProgram, type CheckedProgram, type EditorProgram } from '../module-check.ts';
 import type { ModuleHost } from '../module-graph.ts';
 import { parseSource, type ParseReport } from '../parse.ts';
 import type { SourceUnit } from '../sources.ts';
 import { type DocumentSnapshot, LineIndex } from './documents.ts';
 import type { Insertion } from './provenance.ts';
-import { remapDiagnostic, sourceIndex, type Declaration, type Occurrence } from './source-index.ts';
+import {
+    remapDiagnostic,
+    sourceIndex,
+    type Declaration,
+    type Occurrence,
+    type VisibleName,
+} from './source-index.ts';
 
 type Immutable<T> = T extends object ? { readonly [K in keyof T]: Immutable<T[K]> } : T;
 
@@ -35,6 +41,7 @@ export type DocumentAnalysis = Readonly<{
     omittedDiagnostics: number;
     declarations: readonly Declaration[];
     occurrences: readonly Occurrence[];
+    visible: readonly VisibleName[];
 }>;
 
 export type ProjectCheck = {
@@ -43,6 +50,7 @@ export type ProjectCheck = {
     /** Whether checking also appends generated source. */
     generated?: true;
     check(): CheckedProgram;
+    checkPartial(): EditorProgram;
 };
 
 export type AnalysisInput = {
@@ -58,31 +66,63 @@ export type AnalysisInput = {
     prepareProject?: (root: SourceUnit, parse: ParseReport) => ProjectCheck | undefined;
 };
 
+const diagnosticKey = (diagnostic: Diagnostic) =>
+    JSON.stringify([diagnostic.stage, diagnostic.code, diagnostic.primary, diagnostic.message]);
+
 /** Inspect compiler results without making an executable program or exposing checker state. */
 export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
     const source = { ...input.source, text: input.document.text };
     const root =
         input.application && input.application.id !== source.id ? input.application : source;
     const rootParse = parseSource(root.text);
-    let checked: CheckedProgram | undefined;
+    let checked: EditorProgram | undefined;
     let project: ProjectCheck | undefined;
     let units: SourceUnit[] = [root];
     let diagnostics: readonly Diagnostic[] = [];
     let omittedDiagnostics = 0;
     try {
         project = input.prepareProject?.(root, rootParse);
-        checked = project
-            ? project.check()
-            : analyzeProgram(
-                  root,
-                  splitOptions({
-                      host: input.host,
-                      sourceRoot: input.sourceRoot,
-                      session: input.session,
-                  }),
-              );
-        units = checked.graph.sources.list();
-        diagnostics = checked.diagnostics;
+        if (project) {
+            try {
+                const valid = project.check();
+                checked = { ...valid, omittedDiagnostics: 0 };
+                diagnostics = valid.diagnostics;
+            } catch (error) {
+                if (!(error instanceof CompileError)) throw error;
+                diagnostics = error.diagnostics;
+                units = error.sources?.list() ?? units;
+                omittedDiagnostics = error.omitted;
+                checked = project.checkPartial();
+                if (error.diagnostics.some(({ stage }) => stage === 'parse')) {
+                    const seen = new Set(error.diagnostics.map(diagnosticKey));
+                    diagnostics = [
+                        ...error.diagnostics,
+                        ...checked.diagnostics.filter(
+                            (diagnostic) => !seen.has(diagnosticKey(diagnostic)),
+                        ),
+                    ];
+                    omittedDiagnostics += checked.omittedDiagnostics;
+                }
+            }
+        } else {
+            checked = analyzeEditorProgram(
+                root,
+                splitOptions({
+                    host: input.host,
+                    sourceRoot: input.sourceRoot,
+                    session: input.session,
+                }),
+            );
+        }
+        const existing = new Set(checked.graph.sources.list().map((unit) => unit.id));
+        units = [
+            ...checked.graph.sources.list(),
+            ...units.filter((unit) => !existing.has(unit.id)),
+        ];
+        if (!project) {
+            diagnostics = checked.diagnostics;
+            omittedDiagnostics = checked.omittedDiagnostics;
+        }
     } catch (error) {
         if (!(error instanceof CompileError)) throw error;
         units = error.sources?.list() ?? units;
@@ -118,14 +158,13 @@ export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
             const parse = unit.id === root.id ? rootParse : parseSource(authored.text);
             const status: AnalysisUnit['status'] = parse.diagnostics.length
                 ? 'syntax-error'
-                : checked?.analyses.has(checked.graph.units.get(unit.id)!)
-                  ? 'checked'
-                  : diagnostics.some(
-                          (diagnostic) =>
-                              diagnostic.stage === 'type' &&
-                              diagnostic.primary?.sourceId === unit.id,
-                      )
-                    ? 'type-error'
+                : diagnostics.some(
+                        (diagnostic) =>
+                            diagnostic.stage === 'type' && diagnostic.primary?.sourceId === unit.id,
+                    )
+                  ? 'type-error'
+                  : checked?.analyses.has(checked.graph.units.get(unit.id)!)
+                    ? 'checked'
                     : 'unchecked';
             return {
                 analyzed: {
@@ -141,9 +180,10 @@ export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
                 source: authored,
                 parse,
                 insertion: unit.id === root.id ? project?.insertion : undefined,
+                generated: unit.id === root.id ? project?.generated : undefined,
             };
         });
-    const { declarations, occurrences } = sourceIndex(analyzed, checked);
+    const { declarations, occurrences, visible } = sourceIndex(analyzed, checked);
     return freezeTree({
         document: input.document,
         configurationRevision: input.configurationRevision ?? 0,
@@ -153,5 +193,6 @@ export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
         omittedDiagnostics,
         declarations,
         occurrences,
+        visible,
     });
 }

@@ -2,7 +2,7 @@
 
 This package adds `.lm` filetype detection (`laminar`) and Tree-sitter highlighting through Vim
 text properties. With the shared Laminar language server it also provides live diagnostics,
-document symbols, hover, and go to definition.
+document symbols, hover, go to definition, completion, signature help, and references.
 
 ## Requirements
 
@@ -84,7 +84,9 @@ root directory; `.git` and `laminar.lock.json` match the server's discovery.
 - Document symbols through `:LspDocumentSymbol` and `:LspOutline`.
 - Hover with checked types and doc comments through `:LspHover`.
 - Go to definition through `:LspGotoDefinition`, including cross-module jumps.
+- Scope-aware completion, signature help, references, and document highlights.
 - Tree-sitter highlighting stays active while the server is starting or restarting.
 
-Completion, rename, references, semantic tokens, formatting, and code actions are not implemented
-by the language server yet.
+The tested `yegappan/lsp` version omits the `workspace.workspaceEdit.documentChanges` capability.
+The server requires that capability for rename so the client can apply document-versioned edits.
+Semantic tokens, formatting, and code actions remain follow-up work.

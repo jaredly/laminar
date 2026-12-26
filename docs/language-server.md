@@ -2,7 +2,8 @@
 
 Laminar has a shared stdio language server used by the Zed extension and Vim. It is backed by the
 TypeScript compiler frontend and reports syntax and type diagnostics, document symbols, hover types
-with documentation, and go to definition against the analyzed application.
+with documentation, go to definition, completion, signature help, references, document highlights,
+and document-local rename against the analyzed application.
 
 ## Launch contract
 
@@ -35,7 +36,16 @@ The server has no build, execution, or code-generation side effects on edits.
   from valid syntax, including syntax-damaged files.
 - Hover shows the occurrence's checked type or declaration scheme and doc comments when available.
 - Definition resolves written names to their declaration's identifier range, including forward
-  references and cross-module members.
+  references, cross-module members, type annotations, and nominal constructor uses.
+- Independent definitions retain checked types and navigation during syntax and type errors.
+  Recovered signatures are identified separately from their implementation.
+- Completion offers scope-aware names and qualified members. An unfinished expression can offer
+  local names and fields from a checked receiver, an immutable written record, or its annotation.
+- Signature help tracks the active argument through nested calls, tuples, strings, and comments.
+- References and document highlights use resolved identities within the current document.
+- Rename updates a checked local value or private top-level function or constant, including its
+  paired signature. The server checks for conflicting declarations and captured references and
+  supplies edits for the open document version when the client supports versioned edits.
 
 ## Settings
 
@@ -98,7 +108,11 @@ and passes `workspaceConfig` to the server.
 
 ## Current limits
 
-Completion, signature help, references, document highlights, rename, semantic tokens, inlay hints,
-code actions, and formatting are not implemented yet. Builtins have no virtual documents for
-definition or hover. Cross-file navigation is limited to files loaded into the analyzed
-application.
+Cross-file definition is available for files loaded into the analyzed application. References,
+highlights, and rename stay within the current document. Rename requires a client that advertises
+versioned document edits. Exported and platform entry symbols, types, constructors, record fields,
+structural tags, and shorthand pattern bindings are outside the rename scope. Incomplete bodies
+offer conservative lexical completion without inferred types.
+
+Semantic tokens, inlay hints, code actions, formatting, and virtual builtin documents remain
+follow-up work.
