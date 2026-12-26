@@ -38,10 +38,14 @@ construction on each outcome, not a new exception representation.
 
 ## Design decisions
 
-- **Syntax:** `try e` is a prefix expression with the low, expression-consuming precedence of
-  `throw`. `try f() + g()` wraps the whole sum; a braced body `try { ... }` is allowed. The
-  existing `try e catch { ... }` form is parsed first whenever `catch` follows, so the two forms
-  are unambiguous.
+- **Syntax:** `try` takes a tight operand: a unary/postfix/primary expression, including calls,
+  field and index chains, a parenthesized expression, or a braced block. It binds tighter than
+  every infix operator, so `try f() + g()` means `(try f()) + g()` and `try f().x` wraps the whole
+  postfix chain. Use `try (f() + g())` to wrap a larger expression. Infix operators, assignments
+  and statement forms stay outside the operand. This leaves infix operators such as a future
+  `??` (`Result.or_else`) at a lower precedence: `try f() ?? fallback` will mean
+  `(try f()) ?? fallback`. The existing `try e catch { ... }` form is parsed first whenever
+  `catch` follows, so the two forms are unambiguous.
 - **Result shape:** the type is the structural union `[Ok(T), Err(E)]`, where `T` is the body
   result and `E` is the union of checked errors that escape the body. `E` may be an empty union,
   an open row from a generic callback, or several cases; it is wrapped once under `Err`.
@@ -70,6 +74,10 @@ construction on each outcome, not a new exception representation.
 - Add a short-`try` alternative to `src/frontend/laminar.cst` alongside the existing long
   `try ... catch` alternative, with a distinct editor label (for example `short_try_expression`)
   so the tree-sitter fields do not disagree with the long form's `cases` field.
+- Give the short form a tight operand rule rather than `body:Linear`: unary/postfix/primary
+  expressions and braced blocks, excluding infix, logical, assignment and statement forms.
+  Factor a shared unary/postfix/primary production if that keeps the grammar smaller than
+  duplicating the atom and suffix rules; do not use `Term` if it still admits infix.
 - Add a parser helper that builds the existing `try` AST node for
   `try { Ok(e) } catch { error -> Err(error) }`. Give synthetic nodes the short `try`'s location,
   and use a fresh arm-local binding name for the error so it cannot capture user names.
@@ -77,8 +85,11 @@ construction on each outcome, not a new exception representation.
   and that `try f()` and `try { ... }` parse as short form.
 - Regenerate `src/frontend/laminar-parser.ts` and `src/frontend/laminar-syntax.ts` with
   `bun run laminar-parser`.
-- Add syntax/check tests for both forms, precedence, braced bodies, nested short `try`, and
-  `catch` not being consumed as an operand.
+- Add syntax/check tests for both forms, braced bodies, nested short `try`, `catch` not being
+  consumed as an operand, and precedence. In particular, assert the AST/tree shape for
+  `try f() + g()` is an infix expression whose left side is the short `try`, not a short `try`
+  whose body is the sum; likewise verify `try f().x` wraps the whole postfix chain. Include a
+  parse-shape case showing an infix future operator would sit outside `try`.
 
 Done when short `try` checks and lowers through the existing compiler path and the old
 `try/catch` parse tests are unchanged.
@@ -124,7 +135,7 @@ checked-error samples, and no existing throw/ownership tests change behavior.
 - Update the checked-errors section of `docs/language-guide.md` with short `try`, the Result
   shape, nested `Err` matching, the empty-error case, the borrowed/lens restriction, and the fact
   that effects/traps are not caught. Show both a local `alias Result(a, e) = [Ok(a), Err(e)]` and
-  the explicit desugaring.
+  the explicit desugaring, and state the precedence rule with `try f() + g()` as the example.
 - Add the form to `docs/language-cheatsheet.md`.
 - If a new diagnostic or help string is added in Phase 2, add it to the error-code documentation
   and `src/frontend/help.ts`.
@@ -141,4 +152,5 @@ checked-error samples, and no existing throw/ownership tests change behavior.
 
 - Adding a prelude `Result` or renaming `Schema.Result`.
 - A postfix `?` operator that re-enters automatic error propagation from a Result.
+- Implementing an infix `??` (`Result.or_else`); the precedence rule only leaves room for it.
 - Changing the default checked-error semantics or backend exception ABIs.
