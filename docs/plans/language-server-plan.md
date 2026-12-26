@@ -248,7 +248,10 @@ buffers, cross-module checking, source identity, capture rejection, and versione
 ### 4. Add polish and distribute (complex)
 
 - Add semantic tokens, configurable hints, documentation, and selected structured code actions.
-- Track the comment-preserving formatter separately from desktop distribution.
+- Reuse the playground's [comment-preserving formatter](../../web/format-source.ts) and expose
+  it through LSP `textDocument/formatting`. Verify that editor formatting preserves comments
+  and source meaning and is idempotent. Ship this integration independently of desktop
+  packaging and distribution.
 - Measure scheduling and memory, package the server, finish portable Zed grammar/server installation, and document supported Zed and Vim versions and features.
 
 **Exit criteria.** A fresh machine can install and use the server in Zed and Vim from the documented
