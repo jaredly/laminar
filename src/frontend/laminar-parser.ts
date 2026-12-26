@@ -47,6 +47,7 @@ import {
     Lens,
     LensOp,
     Linear,
+    TightOperand,
     IfPart,
     LinearOps,
     FnArg,
@@ -2705,6 +2706,37 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
 
 import { partition, ifExpr, infixOf, negate, decodeChar, fault, endOf } from './laminar-helpers.ts';
 
+function shortTry(body: Linear, loc: number): Linear {
+    const error = '$tryError';
+    return {
+        type: 'try',
+        body: { type: 'constructor', name: 'Ok', args: [body], loc },
+        cases: [
+            {
+                pat: { type: 'id', text: error, loc },
+                body: {
+                    type: 'constructor',
+                    name: 'Err',
+                    args: [{ type: 'id', text: error, loc }],
+                    loc,
+                },
+            },
+        ],
+        loc,
+    };
+}
+
+function tightOperandId(text: Id, node: Node): Linear {
+    if (text.text === 'try' || text.text === 'catch' || text.text === 'throw')
+        fault('`' + text.text + '` is a keyword, so it cannot be the operand of `try`', text);
+    return {
+        type: 'id',
+        text: text.text,
+        loc: node.loc,
+        sourceName: sourceName(text),
+    };
+}
+
 grammar.add('Linear', [
     // Linear:1
     option(
@@ -2923,6 +2955,22 @@ grammar.add('Linear', [
     ),
     // Linear:24
     option(
+        list(' ', lit('try'), b('body', 'TightOperand'), rest('parts', 'IfPart', true)),
+        ({ body, parts, node }: { body: TightOperand; parts: IfPart[]; node: Node }): Linear =>
+            infixOf(
+                [
+                    {
+                        kind: 'value',
+                        value: shortTry(body, node.loc),
+                        loc: node.loc,
+                    },
+                    ...parts,
+                ],
+                node.loc,
+            ),
+    ),
+    // Linear:25
+    option(
         list(' ', lit('throw'), rest('value', 'Linear', false)),
         ({ value, node }: { value: Linear; node: Node }): Linear => ({
             type: 'throw',
@@ -2930,14 +2978,14 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:25
+    // Linear:26
     option(wrapper('[', null), ({ node }: { node: Node }): Linear => ({
         type: 'constructor',
         name: 'nil',
         args: [],
         loc: node.loc,
     })),
-    // Linear:26
+    // Linear:27
     option(
         wrapper('[', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear =>
@@ -2954,7 +3002,7 @@ grammar.add('Linear', [
                 node.loc,
             ),
     ),
-    // Linear:27
+    // Linear:28
     option(
         wrapper(
             '[',
@@ -2963,7 +3011,7 @@ grammar.add('Linear', [
         ({ items, tail, node }: { items: Linear[]; tail: Linear; node: Node }): Linear =>
             spread(econs([...items, tail], node.loc)),
     ),
-    // Linear:28
+    // Linear:29
     option(
         wrapper('[:', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear => ({
@@ -2972,7 +3020,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:29
+    // Linear:30
     option(
         list(
             ' ',
@@ -3006,7 +3054,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:30
+    // Linear:31
     option(
         list(
             ' ',
@@ -3033,7 +3081,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:31
+    // Linear:32
     option(
         list(
             ' ',
@@ -3053,7 +3101,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'fn', args, ann, body, loc: node.loc }),
     ),
-    // Linear:32
+    // Linear:33
     option(
         list(' ', lit('fn'), wrapper('(', list(',', many('args', 'FnArg'))), b('body', 'Term')),
         ({ args, body, node }: { args: FnArg[]; body: Term; node: Node }): Linear => ({
@@ -3063,7 +3111,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:33
+    // Linear:34
     option(
         list(' ', b('lens', 'Lens'), lit(':='), rest('value', 'Linear', false)),
         ({ lens, value, node }: { lens: Lens; value: Linear; node: Node }): Linear => ({
@@ -3073,34 +3121,34 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:34
+    // Linear:35
     option(
         list(' ', b('left', 'Linear'), manyItems('right', [b('op', 'op'), b('right', 'Linear')])),
         ({ left, right }: { left: Linear; right: { op: Op; right: Linear }[] }): Linear =>
             partition(left, right),
     ),
-    // Linear:35
+    // Linear:36
     option(
         list(' ', lit('not'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'not', loc: node.loc }, ...parts], node.loc),
     ),
-    // Linear:36
+    // Linear:37
     option(
         list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
         ({ left, parts, node }: { left: Linear; parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'value', value: left, loc: left.loc }, ...parts], node.loc),
     ),
-    // Linear:37
+    // Linear:38
     option(
         list(' ', lit('if'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
-    // Linear:38
-    option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
     // Linear:39
-    option(list('\n', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
+    option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
     // Linear:40
+    option(list('\n', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
+    // Linear:41
     option(
         list(
             '\n',
@@ -3125,7 +3173,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:41
+    // Linear:42
     option(
         list(
             '\n',
@@ -3144,7 +3192,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
     ),
-    // Linear:42
+    // Linear:43
     option(
         list(
             '\n',
@@ -3177,7 +3225,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:43
+    // Linear:44
     option(
         list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
         ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
@@ -3313,6 +3361,213 @@ grammar.add('BraceBlock', [
             pat: { type: 'drop', loc: node.loc },
             value,
             body,
+            loc: node.loc,
+        }),
+    ),
+]);
+
+grammar.add('TightOperand', [
+    // TightOperand:1
+    option(
+        list('', b('one', /^[0-9]+$/), lit('.'), b('two', /^[0-9]+$/)),
+        ({ one, two, node }: { one: Id; two: Id; node: Node }): TightOperand => ({
+            type: 'number',
+            value: +(one.text + '.' + two.text),
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:2
+    option(re(/^[0-9]+$/), ({ node }: { node: Node }): TightOperand => ({
+        type: 'number',
+        value: +(node as Id).text,
+        int: (node as Id).text,
+        loc: node.loc,
+    })),
+    // TightOperand:3
+    option(re(/^0x[0-9a-fA-F]+$/), ({ node }: { node: Node }): TightOperand => ({
+        type: 'number',
+        value: Number((node as Id).text),
+        int: String(BigInt((node as Id).text)),
+        loc: node.loc,
+    })),
+    // TightOperand:4
+    option(re(/^true$|^false$/), ({ node }: { node: Node }): TightOperand => ({
+        type: 'bool',
+        value: (node as Id).text === 'true',
+        loc: node.loc,
+    })),
+    // TightOperand:5
+    option(re(/^'/), ({ node }: { node: Node }): TightOperand => ({
+        type: 'char',
+        value: decodeChar((node as Id).text),
+        loc: node.loc,
+    })),
+    // TightOperand:6
+    option(b('text', /^[A-Z]/), ({ text }: { text: Id }): TightOperand => ({
+        type: 'constructor',
+        name: text.text,
+        args: [],
+        loc: text.loc,
+    })),
+    // TightOperand:7
+    option(b('text', 'id'), ({ text, node }: { text: Id; node: Node }): TightOperand =>
+        tightOperandId(text, node),
+    ),
+    // TightOperand:8
+    option(
+        list('', lit('!'), b('value', 'id')),
+        ({ value, node }: { value: Id; node: Node }): TightOperand => ({
+            type: 'apply',
+            fn: {
+                type: 'id',
+                text: 'dup',
+                invented: true,
+                loc: node.loc,
+            } as Id,
+            args: [
+                {
+                    type: 'lens',
+                    lens: { ...value, sourceName: sourceName(value) },
+                },
+            ],
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:9
+    option(
+        list('', lit('!'), b('target', 'id'), rest('ops', 'LensOp', true)),
+        ({ target, ops, node }: { target: Id; ops: LensOp[]; node: Node }): TightOperand => ({
+            type: 'apply',
+            fn: {
+                type: 'id',
+                text: 'dup',
+                invented: true,
+                loc: node.loc,
+            } as Id,
+            args: [
+                {
+                    type: 'lens',
+                    lens: handleLensOps(
+                        { ...target, sourceName: sourceName(target) },
+                        ops,
+                        node.loc,
+                    ),
+                },
+            ],
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:10
+    option(
+        list('"', b('text', 'chars')),
+        ({ text, node }: { text: Id; node: Node }): TightOperand => ({
+            type: 'string',
+            head: text.text,
+            interp: [],
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:11
+    option(
+        list('', lit('#'), b('name', 'id'), rest('suffixes', 'LinearOps', true)),
+        ({ name, suffixes, node }: { name: Id; suffixes: LinearOps[]; node: Node }): TightOperand =>
+            handleSuffixes({ type: 'need', name: name.text, loc: node.loc }, suffixes),
+    ),
+    // TightOperand:12
+    option(
+        list('', b('fn', /^[A-Z]/), wrapper('(', list(',', many('args', 'Linear')))),
+        ({ fn, args }: { fn: Id; args: Linear[] }): TightOperand => ({
+            type: 'constructor',
+            name: fn.text,
+            args,
+            loc: fn.loc,
+        }),
+    ),
+    // TightOperand:13
+    option(
+        list('', lit('-'), rest('arg', 'TightOperand', false)),
+        ({ arg, node }: { arg: TightOperand; node: Node }): TightOperand => negate(arg, node.loc),
+    ),
+    // TightOperand:14
+    option(
+        list('', b('target', 'TightOperand'), rest('suffixes', 'LinearOps', true)),
+        ({ target, suffixes }: { target: TightOperand; suffixes: LinearOps[] }): TightOperand =>
+            handleSuffixes(target, suffixes),
+    ),
+    // TightOperand:15
+    option(b('block', 'BraceBlock'), ({ block }: { block: Linear }): TightOperand => block),
+    // TightOperand:16
+    option(
+        wrapper('(', list(',', many('items', 'Linear'))),
+        ({ items, node }: { items: Linear[]; node: Node }): TightOperand => ({
+            type: 'tuple',
+            items,
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:17
+    option(wrapper('(', null), ({ node }: { node: Node }): TightOperand => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
+    // TightOperand:18
+    option(
+        list('"', b('head', 'chars'), rest('interp', 'LinearInterp', true)),
+        ({
+            head,
+            interp,
+            node,
+        }: {
+            head: Id;
+            interp: LinearInterp[];
+            node: Node;
+        }): TightOperand => ({
+            type: 'string',
+            head: head.text,
+            interp,
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:19
+    option(wrapper('[', null), ({ node }: { node: Node }): TightOperand => ({
+        type: 'constructor',
+        name: 'nil',
+        args: [],
+        loc: node.loc,
+    })),
+    // TightOperand:20
+    option(
+        wrapper('[', list(',', many('items', 'Linear'))),
+        ({ items, node }: { items: Linear[]; node: Node }): TightOperand =>
+            econs(
+                [
+                    ...items,
+                    {
+                        type: 'constructor',
+                        name: 'nil',
+                        args: [],
+                        loc: node.loc,
+                    },
+                ],
+                node.loc,
+            ),
+    ),
+    // TightOperand:21
+    option(
+        wrapper(
+            '[',
+            list(',', many('items', 'Linear'), list('', lit('...'), rest('tail', 'Linear', false))),
+        ),
+        ({ items, tail, node }: { items: Linear[]; tail: Linear; node: Node }): TightOperand =>
+            spread(econs([...items, tail], node.loc)),
+    ),
+    // TightOperand:22
+    option(
+        wrapper('[:', list(',', many('items', 'Linear'))),
+        ({ items, node }: { items: Linear[]; node: Node }): TightOperand => ({
+            type: 'vector',
+            items,
             loc: node.loc,
         }),
     ),

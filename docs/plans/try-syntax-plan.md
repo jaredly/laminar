@@ -67,6 +67,8 @@ construction on each outcome, not a new exception representation.
 
 ### Phase 1 — Parse and desugar short `try` (complex)
 
+Status: complete.
+
 - Add a short-`try` alternative to `src/frontend/laminar.cst` alongside the existing long
   `try ... catch` alternative, with a distinct editor label (for example `short_try_expression`)
   so the tree-sitter fields do not disagree with the long form's `cases` field.

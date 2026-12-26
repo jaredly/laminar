@@ -306,6 +306,8 @@ export type Focus = { written: Pat };
 export type LinearCase = { pat: Pat; body: Linear; mut?: boolean; focus?: Focus };
 /** The arms of a `catch`. */
 export type CatchArms = LinearCase[];
+/** The operand of a short `try`: a primary or unary expression with its suffixes, or a block. */
+export type TightOperand = Linear;
 export type LensCase = { pat: Pat; body: Lens; mut?: boolean; focus?: Focus };
 
 export type LinearOps = { loc: Loc; end?: Loc } & (
