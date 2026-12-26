@@ -41,9 +41,11 @@ import {
     type OnceParameters,
     type PathState,
     type ReadOnly,
+    type Revision,
     type Root,
     type RootEnds,
 } from './context.ts';
+import { pathKey } from '../../keys.ts';
 import type { ImportTable } from './imports.ts';
 
 /** What the places need of the body that is being checked. */
@@ -97,8 +99,8 @@ export class PlaceEnvironment implements RootEnds {
     /** Where what `path` held was moved from `root`, if that is known. */
     movedAt(root: Root, path: Step[]) {
         let at: Spot | undefined;
-        for (const [moved, spot] of root.vacatedAt ?? [])
-            if (this.overlaps(JSON.parse(moved), path)) at = spot;
+        for (const { path: moved, spot } of root.vacatedAt?.values() ?? [])
+            if (this.overlaps(moved, path)) at = spot;
         return this.context.labelled(at, 'it is moved here');
     }
     overlaps(a: Step[], b: Step[]): boolean {
@@ -107,18 +109,21 @@ export class PlaceEnvironment implements RootEnds {
     // A computed focus depends on its logical path, including ancestor and
     // descendant writes, rather than the identity of its containing tuple type.
     revision(b: Binding): number {
-        return [...b.root.revisions].reduce(
-            (n, [path, count]) => n + (this.overlaps(JSON.parse(path), b.path) ? count : 0),
-            0,
-        );
+        let n = 0;
+        for (const { path, count } of b.root.revisions.values())
+            if (this.overlaps(path, b.path)) n += count;
+        return n;
     }
-    joinRevisions(states: Map<string, number>[]): Map<string, number> {
-        return new Map(
-            [...new Set(states.flatMap((s) => [...s.keys()]))].map((path) => [
-                path,
-                Math.max(...states.map((s) => s.get(path) ?? 0)),
-            ]),
-        );
+    joinRevisions(states: Map<string, Revision>[]): Map<string, Revision> {
+        const joined = new Map<string, Revision>();
+        for (const state of states)
+            for (const [key, revision] of state) {
+                const held = joined.get(key);
+                if (!held) joined.set(key, revision);
+                else if (revision.count > held.count)
+                    joined.set(key, { path: held.path, count: revision.count });
+            }
+        return joined;
     }
     isOwnedLens(b: Binding): boolean {
         return !!b.root.ownedLens && !b.path.length && b.permit === b.root.ownedLens.permit;
@@ -426,8 +431,12 @@ export class PlaceEnvironment implements RootEnds {
         this.assertLocal(b.root);
         b.root.callsOnce = undefined;
         b.root.type = this.replaceAt(b.root.type, b.path, value, loc);
-        const revisionPath = JSON.stringify(b.path);
-        b.root.revisions.set(revisionPath, (b.root.revisions.get(revisionPath) ?? 0) + 1);
+        const revisionPath = pathKey(b.path);
+        const prior = b.root.revisions.get(revisionPath);
+        b.root.revisions.set(revisionPath, {
+            path: prior?.path ?? [...b.path],
+            count: (prior?.count ?? 0) + 1,
+        });
         b.root.empty = b.root.empty.filter((path) => !this.overlaps(path, b.path));
         // While moving out, `vacate` has yet to say what is empty.
         if (!vacating && b.path.includes(UNWRAP))
@@ -532,9 +541,11 @@ export class PlaceEnvironment implements RootEnds {
         const before = this.state(b.root);
         this.put(b, tuple(), loc, false, true);
         b.root.empty.push(b.path);
-        (b.root.vacated ??= new Map()).set(JSON.stringify(b.path), type);
+        const vacatedKey = pathKey(b.path);
+        const path = [...b.path];
+        (b.root.vacated ??= new Map()).set(vacatedKey, { path, type });
         if (this.solver.at)
-            (b.root.vacatedAt ??= new Map()).set(JSON.stringify(b.path), this.solver.at);
+            (b.root.vacatedAt ??= new Map()).set(vacatedKey, { path, spot: this.solver.at });
         this.transition('move', b, before);
     }
     restored(b: Binding, loc: number): void {

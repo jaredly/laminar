@@ -1,6 +1,7 @@
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import { structuralEqual } from '../structural-equal.ts';
+import { child, key, pathKey, structureKey } from '../keys.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
 import {
     borrowedArguments,
@@ -76,7 +77,8 @@ import {
 const NATIVE_SLICE = nativeDefinition('slice');
 const NATIVE_DUP = nativeDefinition('dup');
 
-type Revisions = Map<string, number>;
+type Revision = { readonly path: Step[]; readonly count: number };
+type Revisions = Map<string, Revision>;
 type Slot = {
     type: SemanticType;
     empty: Step[][];
@@ -605,26 +607,38 @@ export function verifyTypedProgram(
     // descendants, and ancestors, but not disjoint siblings of the same root.
     const revision = (versions: Revisions | undefined, path: Step[]): number =>
         versions
-            ? [...versions].reduce(
-                  (n, [key, count]) => n + (overlap(JSON.parse(key), path) ? count : 0),
+            ? [...versions.values()].reduce(
+                  (n, entry) => n + (overlap(entry.path, path) ? entry.count : 0),
                   0,
               )
             : -1;
-    const joinVersions = (versions: Revisions[]): Revisions =>
-        new Map(
-            [...new Set(versions.flatMap((v) => [...v.keys()]))].map((key) => [
-                key,
-                Math.max(...versions.map((v) => v.get(key) ?? 0)),
-            ]),
-        );
+    const joinVersions = (versions: Revisions[]): Revisions => {
+        const joined = new Map<string, Revision>();
+        for (const version of versions)
+            for (const [key, entry] of version) {
+                const held = joined.get(key);
+                if (!held) joined.set(key, entry);
+                else if (entry.count > held.count)
+                    joined.set(key, { path: held.path, count: entry.count });
+            }
+        return joined;
+    };
     // Transfer writes since a branch join while retaining that arm's own history.
-    const advance = (original: Revisions, current: Revisions, base: Revisions): Revisions =>
-        new Map(
-            [...new Set([...original.keys(), ...current.keys(), ...base.keys()])].map((key) => [
-                key,
-                (original.get(key) ?? 0) + (current.get(key) ?? 0) - (base.get(key) ?? 0),
-            ]),
-        );
+    const advance = (original: Revisions, current: Revisions, base: Revisions): Revisions => {
+        const advanced = new Map<string, Revision>();
+        for (const key of new Set([...original.keys(), ...current.keys(), ...base.keys()])) {
+            const before = original.get(key),
+                now = current.get(key),
+                from = base.get(key);
+            advanced.set(key, {
+                path: (before ?? now ?? from)!.path,
+                count: (before?.count ?? 0) + (now?.count ?? 0) - (from?.count ?? 0),
+            });
+        }
+        return advanced;
+    };
+    /** The paths of a set, in canonical order, as keys for comparison. */
+    const pathSet = (paths: Step[][]): string[] => [...new Set(paths.map(pathKey))].sort();
     if (program.schemaVersion !== 1) fail('Unknown IR version');
     const closedScheme = (scheme: IRUnit['signature'], definition: string): void => {
         validType(scheme.type);
@@ -803,7 +817,7 @@ export function verifyTypedProgram(
     if (!verified) program.units.forEach(verifyUnit);
     else {
         // What `verifyUnit` reads of the program, but for the definitions `instantiate` looks up.
-        const context = JSON.stringify([
+        const context = structureKey([
             program.phase,
             program.effectsErased ?? false,
             program.imports,
@@ -814,11 +828,16 @@ export function verifyTypedProgram(
         const read = (u: IRUnit, definition: string): string => {
             let signature = signatures.get(definition);
             if (signature === undefined) {
-                signature = JSON.stringify(definitions.get(definition)) ?? '';
+                const scheme = definitions.get(definition);
+                signature = scheme === undefined ? '' : structureKey(scheme);
                 signatures.set(definition, signature);
             }
             const type = groupType(u, definition);
-            return type ? `${signature}\n${JSON.stringify(type)}` : signature;
+            return key(
+                'definition-read',
+                signature === '' ? null : child(signature),
+                type ? child(structureKey(type)) : null,
+            );
         };
         for (const u of program.units) {
             if (verified.holds(u, context, (definition) => read(u, definition))) continue;
@@ -1035,8 +1054,12 @@ export function verifyTypedProgram(
             observe?.(u.id, r.place, r.path, positions);
             slot.empty = slot.empty.filter((p) => !overlap(p, r.path));
             if (empty) slot.empty.push(r.path);
-            const key = JSON.stringify(r.path);
-            slot.version.set(key, (slot.version.get(key) ?? 0) + 1);
+            const path = pathKey(r.path);
+            const prior = slot.version.get(path);
+            slot.version.set(path, {
+                path: prior?.path ?? [...r.path],
+                count: (prior?.count ?? 0) + 1,
+            });
         };
         const normalized = (refs: SlotRef[]): SlotRef[] =>
             refs.filter(
@@ -1119,9 +1142,7 @@ export function verifyTypedProgram(
                 for (const other of branches.slice(1)) {
                     const slot = other.slots.get(place) ?? fail('Branch retired outer storage');
                     eq(first.type, slot.type);
-                    const paths = (ps: Step[][]) =>
-                        [...new Set(ps.map((p) => JSON.stringify(p)))].sort().join(';');
-                    if (paths(first.empty) !== paths(slot.empty))
+                    if (!structuralEqual(pathSet(first.empty), pathSet(slot.empty)))
                         fail('Branch availability was not normalized with edge drops');
                 }
                 into.slots.set(place, {
@@ -1437,9 +1458,7 @@ export function verifyTypedProgram(
                         b = other.slots.get(id) ?? fail('A path retired outer storage');
                     eq(a.type, b.type);
                     a.version = joinVersions([a.version, b.version]);
-                    const paths = (ps: Step[][]) =>
-                        [...new Set(ps.map((p) => JSON.stringify(p)))].sort().join(';');
-                    if (paths(a.empty) !== paths(b.empty))
+                    if (!structuralEqual(pathSet(a.empty), pathSet(b.empty)))
                         fail('Joined paths were not normalized with edge drops');
                 }
             }
@@ -2703,9 +2722,7 @@ export function verifyTypedProgram(
                                     b = other.state.slots.get(id)!;
                                 eq(a.type, b.type);
                                 a.version = joinVersions([a.version, b.version]);
-                                const paths = (ps: Step[][]) =>
-                                    [...new Set(ps.map((p) => JSON.stringify(p)))].sort().join(';');
-                                if (paths(a.empty) !== paths(b.empty))
+                                if (!structuralEqual(pathSet(a.empty), pathSet(b.empty)))
                                     fail('Branch availability was not normalized with edge drops');
                             }
                             if (

@@ -278,6 +278,20 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         borrowed: number[];
     };
     const contracts = new Map<string, Map<string, EntryContract>>();
+    const contractOrder = new Map<string, EntryContract[]>();
+    /** The contracts of a callable type in canonical key order, sorted once per type. */
+    const orderedContracts = (type: string): EntryContract[] => {
+        let ordered = contractOrder.get(type);
+        if (!ordered) {
+            ordered = [...(contracts.get(type)?.values() ?? [])].sort((a, b) => {
+                const left = contractKey(a),
+                    right = contractKey(b);
+                return left < right ? -1 : left > right ? 1 : 0;
+            });
+            contractOrder.set(type, ordered);
+        }
+        return ordered;
+    };
     /** What the code for `target` borrows of its arguments. A native owns them all. */
     const ownBorrows = (target: string): number[] => {
         const v = p.analysis.variants.find((v) => v.id === target);
@@ -584,9 +598,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         if (c.descriptor.kind === 'callable') {
             // A callable type's record declares one ABI per indirect-call contract.
             if (c.type !== c.descriptor.type) fail('Callable record type mismatch');
-            const expectedContracts = [...(contracts.get(c.type)?.values() ?? [])].sort((a, b) =>
-                contractKey(a) < contractKey(b) ? -1 : 1,
-            );
+            const expectedContracts = orderedContracts(c.type);
             if (c.entries.length !== expectedContracts.length)
                 fail('Callable entry coverage mismatch');
             eq(
@@ -624,9 +636,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 listed < 0
                     ? []
                     : owner.entries.map((entry, index) => {
-                          const contract = [...(contracts.get(c.type)?.values() ?? [])].sort(
-                              (a, b) => (contractKey(a) < contractKey(b) ? -1 : 1),
-                          )[index]!;
+                          const contract = orderedContracts(c.type)[index]!;
                           const memberContract = {
                               target: contract.targets![listed]!,
                               arguments: contract.arguments,

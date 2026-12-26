@@ -23,6 +23,7 @@ import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';
 import type { LoweringMemo } from '../cache-types.ts';
+import { key } from '../keys.ts';
 
 // `importScheme` lives in core; re-exported here so existing import sites keep working.
 export { importScheme } from '../core/ir-scheme.ts';
@@ -371,7 +372,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     let given = new Map<string, Given>();
     /** Every lens given away, in the order lowered, whatever path gave it. */
     const gives: Given[] = [];
-    const holderKey = (h: { loan: string } | { place: string }) => JSON.stringify(h);
+    const holderKey = (h: { loan: string } | { place: string }): string =>
+        'loan' in h ? key('holder-loan', h.loan) : key('holder-place', h.place);
     /** The cleanup that ends a lens its holder still has. */
     const endHolder = (h: { loan: string } | { place: string }): Cleanup =>
         'loan' in h

@@ -1,5 +1,6 @@
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
 import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
+import { child, key } from '@/src/keys.ts';
 import { maxCollectionBytes } from '@/src/resource-limits.ts';
 import {
     HEADER_BYTES,
@@ -80,10 +81,53 @@ const requireWireDepth = (low: WasmLowering, b: Builder, wire: WasmWireValue, de
     if (wire.tag === 'ref')
         b.emit(iff(op('i32.gt_u', depth, i32(maxDepth(low))), trap(TRAP_WIRE_DEPTH)));
 };
+const wireKey = (wire: WasmWireValue): string => {
+    switch (wire.tag) {
+        case 'scalar':
+            return key('scalar', wire.scalar, wire.layout);
+        case 'string':
+            return key('string', wire.layout);
+        case 'bytes':
+            return key('bytes', wire.layout);
+        case 'record':
+            return key(
+                'record',
+                wire.nominal ?? null,
+                wire.layout,
+                ...wire.fields.map((field) =>
+                    child(key('field', field.name, child(wireKey(field.type)))),
+                ),
+            );
+        case 'union':
+            return key(
+                'union',
+                wire.layout,
+                ...wire.cases.map((entry) =>
+                    child(
+                        key(
+                            'case',
+                            entry.name,
+                            entry.discriminator,
+                            child(
+                                key(
+                                    'payload',
+                                    ...entry.payload.map((payload) => child(wireKey(payload))),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            );
+        case 'vector':
+            return key('vector', wire.container, wire.layout, child(wireKey(wire.element)));
+        case 'ref':
+            return key('ref', wire.id);
+    }
+};
 const bridgeHelpers = (low: WasmLowering, wire: WasmWireValue): BridgeHelpers => {
-    const key = wire.tag === 'ref' ? `ref:${wire.id}` : JSON.stringify(wire);
-    let entry = low.bridges.get(key);
-    if (!entry) low.bridges.set(key, (entry = { id: low.bridges.size }));
+    const bridgeKey = wireKey(wire);
+    let entry = low.bridges.get(bridgeKey);
+    if (!entry) low.bridges.set(bridgeKey, (entry = { id: low.bridges.size }));
     return entry;
 };
 

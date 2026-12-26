@@ -19,6 +19,7 @@ import {
     targetKey,
     type TargetConfig,
 } from '../backend/target.ts';
+import { child, key as encodeKey } from '../keys.ts';
 import {
     type IRBlock,
     nestedBlocks,
@@ -344,13 +345,13 @@ export function specializeOptimizedProgram(
                 );
         }
         const identity = unit?.definition ?? unit?.id ?? source;
-        const key = JSON.stringify([
+        const specializationKey = encodeKey(
             'semantic-specialization',
             targetIdentity,
             identity,
-            args.map(typeKey),
-        ]);
-        const existing = cache.get(key);
+            child(encodeKey('arguments', ...args.map((arg) => child(typeKey(arg))))),
+        );
+        const existing = cache.get(specializationKey);
         if (existing) return existing;
         if (!imported && chain.includes(identity))
             throw new BackendDiagnostic(
@@ -366,8 +367,8 @@ export function specializeOptimizedProgram(
         const substitute = (t: SemanticType) =>
             defaulted(mapSemantic(t, (id) => substitutions.get(id)));
         const record: SemanticSpecialization = {
-            id: `spec_${stableHash(key)}`,
-            key,
+            id: `spec_${stableHash(specializationKey)}`,
+            key: specializationKey,
             source: identity,
             arguments: args,
             type: substitute(scheme.type),
@@ -375,7 +376,7 @@ export function specializeOptimizedProgram(
             dependencies: [],
         };
         // Reserve before walking the body: recursive requests reuse this instance.
-        cache.set(key, record);
+        cache.set(specializationKey, record);
         if (imported) {
             usedImports.add(source);
             return record;

@@ -1,6 +1,7 @@
 // The shared semantic vocabulary: the type, scheme and effect definitions every phase speaks,
 // with no dependencies of its own. The checker (`frontend/`), typed IR, boundary and backends
 // all import these names from here; their former homes re-export them unchanged.
+import { child, key } from '../keys.ts';
 
 /** An upper bound: at most these names, and whatever these variables hold. */
 export type EffectLimit = {
@@ -135,7 +136,16 @@ export function effectSealer() {
                 if (!entry) continue;
                 const limits = entry.limits
                     .map((l) => ({ names: [...l.names].sort(), vars: l.vars.map(name).sort() }))
-                    .sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+                    .map((limit) => ({
+                        limit,
+                        key: key(
+                            'effect-limit',
+                            child(key('names', ...limit.names)),
+                            child(key('vars', ...limit.vars)),
+                        ),
+                    }))
+                    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+                    .map(({ limit }) => limit);
                 owner.effects = {
                     id: name(entry.id),
                     names: [...entry.names].sort(),

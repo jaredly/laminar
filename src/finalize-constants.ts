@@ -23,6 +23,7 @@ import {
     type ConstantPoolOptions,
 } from './constants.ts';
 import { constantKeys } from './constant-keys.ts';
+import { child, key, structureKey } from './keys.ts';
 import type { LoweringMemo } from './cache-types.ts';
 import { evaluateConstants } from './eval-constants.ts';
 import { freezeTree, type SemanticType } from './frontend/elaborated.ts';
@@ -67,10 +68,11 @@ export function finalizeConstants<P extends TypedProgram>(
     const pool = evaluatedPool(program, options);
     const units = program.units.map((unit) => {
         const entry = unit.constant && unit.definition ? pool.get(unit.definition) : undefined;
-        const [made, key] = entry
+        const [made, extra] = entry
             ? [build(unit, entry, program.imports), entry.value]
             : folded(unit, pool);
-        if (made !== unit) options.lowering?.refine(unit, made, JSON.stringify(key));
+        if (made !== unit)
+            options.lowering?.refine(unit, made, key('constant', child(structureKey(extra))));
         return made;
     });
     const finished = freezeTree({ ...program, units, constants: pool.entries });
@@ -293,12 +295,16 @@ function build(unit: IRUnit, entry: ConstantEntry, imports: Schemes): IRUnit {
     };
     const instances = new Map<string, Instance>();
     const instance = (definition: string, args: SemanticType[]): Instance => {
-        const key = `${definition}\0${args.map(typeKey).join('\0')}`;
-        let found = instances.get(key);
+        const instanceKey = key(
+            'constant-instance',
+            definition,
+            child(key('arguments', ...args.map((arg) => child(typeKey(arg))))),
+        );
+        let found = instances.get(instanceKey);
         if (!found) {
             found = specializeScheme(imports, definition, args);
             if (!found) throw malformed(unit, `needs \`${definition}\`, which is not imported`);
-            instances.set(key, found);
+            instances.set(instanceKey, found);
         }
         return found;
     };

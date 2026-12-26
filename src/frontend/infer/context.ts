@@ -21,6 +21,12 @@ export type Borrow = {
     focus?: boolean;
 };
 export type OnceParameters = readonly number[] | undefined;
+/** A write path and how many times it was written; the path is kept beside its key. */
+export type Revision = { readonly path: Step[]; readonly count: number };
+/** A moved-out path and what it held. */
+export type Vacated = { readonly path: Step[]; readonly type: Ty };
+/** A moved-out path and where it was moved from. */
+export type VacatedAt = { readonly path: Step[]; readonly spot: Spot };
 /**
  * What makes a lens read-only: that it is of a shared value, or that it comes from a lens
  * parameter written `~A`. The parameter takes mutable or shared storage alike, so its body
@@ -62,9 +68,9 @@ export type Root = {
      * The type each emptied path held when it was last moved out; a move leaves unit behind.
      * Only read for a path that is empty now.
      */
-    vacated?: Map<string, Ty>;
+    vacated?: Map<string, Vacated>;
     borrows: Set<Borrow>;
-    revisions: Map<string, number>;
+    revisions: Map<string, Revision>;
     /**
      * Set when this place is an owned lens. `permit` is the one its own binding holds: a
      * reborrow has a different one, so only the whole, original binding can move.
@@ -73,14 +79,14 @@ export type Root = {
     /** The owned lens left for another holder, which also ends it. */
     moved?: boolean;
     /** Where each emptied path was last moved from, and the lens as a whole. */
-    vacatedAt?: Map<string, Spot>;
+    vacatedAt?: Map<string, VacatedAt>;
     movedAt?: Spot;
 };
 /** What a path may change about a place that outlives it. */
 export type PathState = {
     type: Ty;
     empty: Step[][];
-    revisions: Map<string, number>;
+    revisions: Map<string, Revision>;
     moved?: boolean;
     callsOnce?: OnceParameters;
 };

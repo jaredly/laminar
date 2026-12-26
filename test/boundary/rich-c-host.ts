@@ -9,7 +9,7 @@ export const C_HOST = String.raw`
 #include <string.h>
 #include <stdlib.h>
 
-typedef lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 Payload;
+typedef lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef Payload;
 typedef lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c Inner;
 typedef lm_t_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 EmptyWire;
 typedef lm_t_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 BadRecordWire;

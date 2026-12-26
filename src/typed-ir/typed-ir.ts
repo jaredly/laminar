@@ -20,7 +20,7 @@ import type { RecordOp } from '../frontend/ast.ts';
 import type { Span } from '../diagnostics.ts';
 import type { ConstantEntry } from '../constants.ts';
 import { constructorDefinition, constructorPrefix } from '../definition-names.ts';
-import { child, key } from '../keys.ts';
+import { child, key, structureKey } from '../keys.ts';
 
 export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
@@ -674,7 +674,7 @@ export function eraseEffects(value: unknown): boolean {
 }
 /** A type as text, with everything it says except effects. */
 export const withoutEffects = (type: unknown): string | undefined =>
-    JSON.stringify(type, (key, value) => (key === 'effects' ? undefined : value));
+    type === undefined ? undefined : structureKey(type, (name) => name === 'effects');
 /**
  * Types are structural; property insertion order, solver-local identities and effects do not
  * participate. So no specialization or layout depends on what a function performs.

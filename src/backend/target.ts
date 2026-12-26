@@ -1,5 +1,6 @@
 import { freezeTree } from '../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
+import { child, key } from '../keys.ts';
 
 /** Defined in core so every layer can raise one; re-exported here for existing import sites. */
 export { BackendDiagnostic };
@@ -83,7 +84,8 @@ export function targetConfig(config: TargetConfig): TargetConfig {
 /** Canonical key for physical layouts and concrete specializations, not semantic inference. */
 export function targetKey(config: TargetConfig): string {
     const c = targetConfig(config);
-    return JSON.stringify([
+    return key(
+        'target',
         c.schemaVersion,
         c.triple,
         c.pointerBits,
@@ -92,8 +94,8 @@ export function targetKey(config: TargetConfig): string {
         c.toolchain.compiler,
         c.toolchain.version,
         c.runtime,
-        c.features,
-    ]);
+        child(key('features', ...c.features)),
+    );
 }
 
 export function tsTarget(

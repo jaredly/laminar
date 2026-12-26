@@ -19,7 +19,7 @@ describe('Phase 0: Go Target Configuration', () => {
         expect(config.byteOrder).toBe('little');
 
         const key = targetKey(config);
-        expect(key).toContain('"go"');
+        expect(key).toContain('s2:go');
     });
 
     it('rejects mismatched Go ABI and compiler', () => {

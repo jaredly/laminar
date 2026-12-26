@@ -1,5 +1,6 @@
 import type { Id, Linear, RecordItem } from '../../ast.ts';
 import { UNWRAP, type Step } from '../../elaborated.ts';
+import { pathKey } from '../../../keys.ts';
 import { OWNED, plain, printType, tuple, type RecordTy, type Ty } from '../../types.ts';
 import type { Env, SpreadValue } from '../context.ts';
 import type { InferVisitContext } from './context.ts';
@@ -39,7 +40,7 @@ function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
         original = ctx.ownership.replaceAt(
             original,
             path.slice(b.path.length),
-            b.root.vacated?.get(JSON.stringify(path)) ?? tuple(),
+            b.root.vacated?.get(pathKey(path))?.type ?? tuple(),
             n.loc,
         );
     ctx.use(n, b, 'value');

@@ -1,6 +1,7 @@
 import { handleStorage, isScalarType, scalarTypes, type ScalarStorage } from '../scalars.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { typeKey, mapSemantic } from '../typed-ir/typed-ir.ts';
+import { child, key } from '../keys.ts';
 import {
     BackendDiagnostic,
     targetConfig,
@@ -20,6 +21,9 @@ export type Layout = {
     dependencies: LayoutId[];
     indirect?: boolean[];
 };
+/** The identity of a semantic layout on a target, with the schema of the definitions it reaches. */
+export const layoutIdKey = (target: string, type: SemanticType, schema: string): string =>
+    key('layout', target, child(typeKey(type)), schema || null);
 /** Semantic storage descriptions. Pointer-recursive definitions are declared before being expanded. */
 export class LayoutTable {
     readonly target: TargetConfig;
@@ -53,12 +57,11 @@ export class LayoutTable {
         }
     }
     private internType(type: SemanticType): LayoutId {
-        const id = JSON.stringify([
-            'layout',
+        const id = layoutIdKey(
             this.targetKey,
-            typeKey(type),
-            ...(this.schemaKey ? [layoutSchemaKey(this.definitions, type)].filter(Boolean) : []),
-        ]);
+            type,
+            this.schemaKey ? layoutSchemaKey(this.definitions, type) : '',
+        );
         if (this.records.has(id)) return id;
         if (this.records.size >= this.maxLayouts)
             throw new BackendDiagnostic(

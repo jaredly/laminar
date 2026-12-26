@@ -1,6 +1,7 @@
 import { isScalarType } from '../scalars.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
+import { child, key } from '../keys.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import type { ConcreteLayout } from './concrete-ir.ts';
@@ -108,24 +109,45 @@ export function layoutDefinitionsKey(definitions: readonly NominalLayoutDefiniti
                 `Invalid or duplicate layout definition ${d.name}`,
             );
         names.add(d.name);
-        const fields = d.fields.map((f) => [
-            f.name,
-            !!f.indirect,
-            typeKey(
-                mapSemantic(f.type, (id) => {
-                    const i = d.parameters.indexOf(id);
-                    if (i < 0)
-                        throw new BackendDiagnostic(
-                            'invalid-layout-definition',
-                            `Unbound layout parameter ${id}`,
-                        );
-                    return { tag: 'variable', id: `parameter${i}`, rigid: false };
-                }),
+        const fields = d.fields.map((f) =>
+            child(
+                key(
+                    'field',
+                    f.name,
+                    !!f.indirect,
+                    child(
+                        typeKey(
+                            mapSemantic(f.type, (id) => {
+                                const i = d.parameters.indexOf(id);
+                                if (i < 0)
+                                    throw new BackendDiagnostic(
+                                        'invalid-layout-definition',
+                                        `Unbound layout parameter ${id}`,
+                                    );
+                                return { tag: 'variable', id: `parameter${i}`, rigid: false };
+                            }),
+                        ),
+                    ),
+                ),
             ),
-        ]);
-        return [d.name, d.parameters.length, d.kind, fields];
+        );
+        return {
+            name: d.name,
+            key: key(
+                'layout-definition',
+                d.name,
+                d.parameters.length,
+                d.kind,
+                child(key('fields', ...fields)),
+            ),
+        };
     });
-    return JSON.stringify(entries.sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)));
+    return key(
+        'layout-definitions',
+        ...entries
+            .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+            .map((entry) => child(entry.key)),
+    );
 }
 
 /**

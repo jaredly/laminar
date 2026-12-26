@@ -136,7 +136,7 @@ found while testing Phase 4.
   `verify-elaboration.ts`, `elaborated.ts`, `effects.ts`, `dev/swap-key.ts` and
   `module-check/metadata.ts`.
 
-### Phase 6: remaining analysis keys (simple)
+### Phase 6: remaining analysis keys (simple) [done]
 
 - Sweep `rg -n 'JSON\.stringify' src` for keys used in maps, sets and sorting: path keys,
   dedup keys and composite ids.

@@ -11,6 +11,7 @@ import {
 } from '@/src/boundary/index.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
+import { child, key } from '@/src/keys.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
 
 const unitType = (): SemanticType => ({ tag: 'tuple', items: [] });
@@ -388,7 +389,17 @@ describe('structural unions: wire identity and fingerprints', () => {
         expect([...boundary.wireTypes.nodes.keys()]).toEqual([
             'string',
             'u32',
-            '["record",null,[["a","string"],["b","u32"]]]',
+            key(
+                'record',
+                null,
+                child(
+                    key(
+                        'fields',
+                        child(key('field', 'a', 'string')),
+                        child(key('field', 'b', 'u32')),
+                    ),
+                ),
+            ),
             'bytes',
             'int',
         ]);
@@ -428,8 +439,8 @@ fn main() { () }
 // for the reference interface, which also records the representation and owned-argument rule, to 6
 // for its `hot` export) moves this value deliberately: it was 152d4681... at generator version 1,
 // 71b8cbef... at version 2, def7528e... at version 3, 789a94d4... at version 4 and 733acf9f... at
-// version 5. The wire node identities asserted above are unchanged since before platform unions,
-// and this constant must not move again unless the generator version, the conventions or those
-// shapes do.
+// version 5. It also moved when wire node identities and the target key moved onto the key
+// encoder (was 1fc5ebde...). The wire node identities asserted above are stable again, and this
+// constant must not move again unless the generator version, the conventions or those shapes do.
 const EXISTING_SHAPES_FINGERPRINT =
-    'sha256:1fc5ebdee573ecfb68218155f954ecbb8c679deefc4d6172e73fc9101fa3308d';
+    'sha256:a5b8363a1a8343ff516fd73df50d55097b003525373587a25fa43657261d2368';

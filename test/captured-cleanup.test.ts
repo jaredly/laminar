@@ -70,34 +70,34 @@ it('prints the complete captured callable environment lifecycle', () => {
       #include <stdbool.h>
       #include <errno.h>
       typedef struct Unit Unit;
-      typedef struct Callable_Value_475c0aaa32 Callable_Value_475c0aaa32;
-      typedef struct Environment_int64_t_b9cd51b7a2 Environment_int64_t_b9cd51b7a2;
-      typedef Unit (*Func_to_Unit_7c760fc1f2)(void *);
+      typedef struct Environment_int64_t_720732b75b Environment_int64_t_720732b75b;
+      typedef struct Callable_Value_a856410f93 Callable_Value_a856410f93;
+      typedef Unit (*Func_to_Unit_0692a4f275)(void *);
       struct Unit { unsigned char inhabitant; };
-      struct Callable_Value_475c0aaa32 { void *environment; Func_to_Unit_7c760fc1f2 dispose; };
-      struct Environment_int64_t_b9cd51b7a2 { int64_t capture0; };
+      struct Environment_int64_t_720732b75b { int64_t capture0; };
+      struct Callable_Value_a856410f93 { void *environment; Func_to_Unit_0692a4f275 dispose; };
       static size_t live_contexts = 0;
       void laminar_out_of_memory(const char *operation);
       void *allocate_context(size_t size);
       void release_context(void *context);
       int64_t cleanup(void *environment);
       int64_t entry(void *environment);
-      Unit dispose0(void *environment);
+      Unit dispose1(void *environment);
       void print_int(int64_t value);
       int64_t cleanup(void *environment) {
-          int64_t resource = ((Environment_int64_t_b9cd51b7a2 *)environment)->capture0;
+          int64_t resource = ((Environment_int64_t_720732b75b *)environment)->capture0;
           release_context(environment);
           return resource;
       }
       int64_t entry(void *environment) {
           (void)environment;
-          Environment_int64_t_b9cd51b7a2 *v2 = allocate_context(sizeof *v2);
+          Environment_int64_t_720732b75b *v2 = allocate_context(sizeof *v2);
           v2->capture0 = 2;
-          Callable_Value_475c0aaa32 cleanup_2 = (Callable_Value_475c0aaa32){.environment=v2, .dispose=dispose0};
+          Callable_Value_a856410f93 cleanup_2 = (Callable_Value_a856410f93){.environment=v2, .dispose=dispose1};
           return cleanup(cleanup_2.environment);
       }
-      Unit dispose0(void *environment) {
-          Environment_int64_t_b9cd51b7a2 *captured = environment;
+      Unit dispose1(void *environment) {
+          Environment_int64_t_720732b75b *captured = environment;
           release_context(captured);
           return (Unit){0};
       }

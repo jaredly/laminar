@@ -17,10 +17,12 @@ import {
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import {
     backingKey,
+    dispatchKey,
     lensSumKey,
     lensTupleKey,
     memberKey,
     representationKey,
+    representationVariantKey,
     thinShapeKey,
 } from './representation-key.ts';
 import { escapingValues } from '../specialize/callable-escape.ts';
@@ -31,7 +33,7 @@ import type {
     RepresentationVariant,
     ValueRepresentation,
 } from './infer-representations.ts';
-import type { Layout } from '../concrete-ir/layouts.ts';
+import { layoutIdKey, type Layout } from '../concrete-ir/layouts.ts';
 import type { LensRep } from './representations.ts';
 import {
     canonicalLensTopology,
@@ -149,12 +151,7 @@ export function verifyRepresentations(
             ? resultKind(f)
             : 'thin';
     const layoutId = (t: SemanticType): string =>
-        JSON.stringify([
-            'layout',
-            target,
-            typeKey(t),
-            ...[layoutSchemaKey(schemas, t)].filter(Boolean),
-        ]);
+        layoutIdKey(target, t, layoutSchemaKey(schemas, t));
     const typeEqual = (a: SemanticType, b: SemanticType) => {
         if (typeKey(a) !== typeKey(b)) fail('Representation semantic type mismatch');
     };
@@ -702,7 +699,7 @@ export function verifyRepresentations(
                         } else
                             requireEqual(
                                 call.target,
-                                JSON.stringify(['dispatch', targets]),
+                                dispatchKey(targets),
                                 'Dynamic call identity mismatch',
                             );
                         const results = options.map((option, n): ValueRepresentation => {
@@ -822,13 +819,15 @@ export function verifyRepresentations(
             fail('Missing variant arguments or captures');
         const unit = units.get(v.unit) ?? fail('Unknown variant unit'),
             fn = fnFor(v.unit, v.function);
-        const expectedKey = JSON.stringify([
-            'representation-variant',
+        v.captures.forEach(repKey);
+        v.arguments.forEach(repKey);
+        const expectedKey = representationVariantKey(
             target,
-            JSON.stringify([unit.id, fn.id]),
-            v.captures.map(repKey),
-            v.arguments.map(repKey),
-        ]);
+            unit.id,
+            fn.id,
+            v.captures,
+            v.arguments,
+        );
         if (v.key !== expectedKey || v.id !== `rep_${stableHash(v.key)}`)
             fail('Noncanonical variant key or name');
         if (v.arguments.length !== fn.type.args.length || v.captures.length !== fn.captures.length)

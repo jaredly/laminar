@@ -28,7 +28,7 @@ import { child, key } from '../../keys.ts';
  * Metas that are still unknown compare by identity, so attempting a comparison commits nothing.
  * Effects are not part of type identity, as in `typeKey`.
  */
-const tyKey = (t: Ty): string => {
+export const tyKey = (t: Ty): string => {
     switch (t.tag) {
         case 'meta':
             return key('meta', t.id);

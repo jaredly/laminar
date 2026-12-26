@@ -3,8 +3,8 @@ import type {
     ConcreteCode,
     ConcreteInstruction,
     ConcreteWrapper,
-    LayoutOrigin,
 } from '@/src/concrete-ir/concrete-ir.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 import {
     positions,
     type Cleanup,
@@ -355,10 +355,8 @@ export function sameLayout(low: WasmLowering, a: string, b: string): boolean {
     const la = layout(low, a),
         lb = layout(low, b);
     if (la.kind !== lb.kind) return false;
-    return originText(la.origin) === originText(lb.origin);
+    return structuralEqual(la.origin, lb.origin);
 }
-
-const originText = (origin: LayoutOrigin): string => JSON.stringify(origin);
 
 /** Whether a layout is a plain data aggregate (not a lens, callable or opaque environment). */
 function dataShape(low: WasmLowering, id: string): boolean {

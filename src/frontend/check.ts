@@ -47,6 +47,7 @@ import type { ThrowSighting } from '../throws.ts';
 import type { EffectSightings } from '../effect-sightings.ts';
 import type { Spot } from './mismatch.ts';
 import type { EffectEntry } from '../effects.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import { importScheme } from '../core/ir-scheme.ts';
 import { lowerTypedUnit } from '../typed-ir/lower-typed.ts';
 import {
@@ -1351,16 +1352,14 @@ export class Checker {
             this.signatureForRecovery(ast, declaration),
         );
         const contract = ({ body, quantified, bounds, rows, callsOnce, constraints }: Scheme) =>
-            JSON.stringify(
-                importScheme('contract', {
-                    body,
-                    quantified,
-                    bounds,
-                    rows,
-                    callsOnce,
-                    constraints,
-                }),
-            );
+            importScheme('contract', {
+                body,
+                quantified,
+                bounds,
+                rows,
+                callsOnce,
+                constraints,
+            });
         type Result =
             | { checked: CheckedExpression }
             | { recovered: RecoveredSignature; error: TypeDiagnostic };
@@ -1373,7 +1372,7 @@ export class Checker {
             });
             try {
                 const checked = worker.checkGroup([named[i]!])[0]!;
-                return contract(checked.scheme) === contract(recovered.scheme)
+                return structuralEqual(contract(checked.scheme), contract(recovered.scheme))
                     ? { checked }
                     : { recovered, error: cause };
             } catch (error) {

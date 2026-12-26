@@ -24,7 +24,13 @@ import {
 import { errorTypes } from '../lowering/error-types.ts';
 import { typeKey } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
-import { memberKey, representationKey } from './representation-key.ts';
+import {
+    dispatchKey,
+    functionIdentityKey,
+    memberKey,
+    representationKey,
+    representationVariantKey,
+} from './representation-key.ts';
 import { escapingValues } from '../specialize/callable-escape.ts';
 import { verifyRepresentations } from './verify-representations.ts';
 import {
@@ -412,19 +418,19 @@ export function inferRepresentations(
                 result = { kind: 'lens', shape: joinedShape(resultType, results) };
             else result = join(results, true);
             const targets = calls.map((call) => call.target);
-            return { target: JSON.stringify(['dispatch', targets]), targets, result };
+            return { target: dispatchKey(targets), targets, result };
         }
         const unit = units.get(callee.unit) ?? fail('Unknown callable unit');
         const fn =
             unit.functions.find((f) => f.id === callee.function) ?? fail('Unknown callable body');
-        const identity = JSON.stringify([unit.id, fn.id]);
-        const variantKey = JSON.stringify([
-            'representation-variant',
+        const identity = functionIdentityKey(unit.id, fn.id);
+        const variantKey = representationVariantKey(
             targetKey(source.target),
-            identity,
-            callee.captures.map(key),
-            args.map(key),
-        ]);
+            unit.id,
+            fn.id,
+            callee.captures,
+            args,
+        );
         depend(variantKey);
         const cached = variants.get(variantKey);
         if (cached) {

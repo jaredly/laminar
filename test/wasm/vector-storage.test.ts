@@ -109,7 +109,7 @@ describe('phase 5 inline vector storage plans', () => {
 }`);
         expect(plans).toHaveLength(2);
         expect(plans.map((plan) => plan.stride)).toEqual([16, 16]);
-        expect(plans.map((plan) => plan.fields.map((field) => field.kind))).toEqual([
+        expect(plans.map((plan) => plan.fields.map((field) => field.kind)).sort()).toEqual([
             ['i64', 'i64'],
             ['u64', 'u64'],
         ]);

@@ -10,6 +10,7 @@ import type { SemanticEffects, SemanticType } from '../frontend/elaborated.ts';
 import type { IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 
 import { isBrowserProfile, isReferenceAbi, type BoundaryProfile } from '../abi-profiles.ts';
+import { pathKey } from '../keys.ts';
 
 /**
  * A checked and lowered program plus its complete hosted declaration table. `TypedProgram`
@@ -546,8 +547,8 @@ export type WireTypeGraph = {
     /**
      * The nodes on a cycle: members of a component of two or more nodes, and nodes that contain
      * themselves. Every cycle passes through a nominal record or sum (Laminar has no structural
-     * recursive types), and a cyclic nominal's id is `["nominal", typeKey]` (its name and concrete
-     * type arguments), so it never depends on which signature reached it first.
+     * recursive types), and a cyclic nominal's id is `key('nominal', typeKey)` (its name and
+     * concrete type arguments), so it never depends on which signature reached it first.
      */
     readonly cyclic: ReadonlySet<WireTypeId>;
 };
@@ -583,8 +584,8 @@ export type OwnershipModel = {
  */
 export type ListContainers = ReadonlyMap<string, 'list' | 'vector'>;
 
-/** Key of a signature position in `ListContainers` (a JSON array of validation path segments). */
-export const listContainerKey = (path: readonly string[]): string => JSON.stringify(path);
+/** Key of a signature position in `ListContainers`: its validation path segments. */
+export const listContainerKey = (path: readonly string[]): string => pathKey(path);
 
 export type WireSignature = {
     parameters: readonly WireTypeId[];

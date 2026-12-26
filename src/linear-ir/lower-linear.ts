@@ -12,6 +12,7 @@ import {
  * verified. The contract is in docs/linear-ir.md.
  */
 import { BackendDiagnostic } from '../backend/target.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import {
     semanticRecord,
     UNWRAP,
@@ -2902,13 +2903,16 @@ const lensActs = (lens: Lens): boolean =>
 /** The steps that every list ends with. */
 function commonSuffix(lists: UnwindStep[][]): UnwindStep[] {
     const [first = [], ...others] = lists;
-    const from = (list: UnwindStep[], n: number) => JSON.stringify(list.slice(list.length - n));
-    let length = first.length;
+    let length = 0;
     while (
-        !others.every((list) => list.length >= length && from(list, length) === from(first, length))
+        length < first.length &&
+        others.every(
+            (list) =>
+                list.length > length &&
+                structuralEqual(list[list.length - 1 - length]!, first[first.length - 1 - length]!),
+        )
     )
-        // prettier-ignore
-        length--;
+        length++;
     return first.slice(first.length - length);
 }
 

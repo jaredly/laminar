@@ -36,3 +36,25 @@ export function memberKey(m: CallableMember): string {
               ...m.captures.map((capture) => child(representationKey(capture))),
           );
 }
+
+/** The target identity of a dynamic call, which dispatches over `targets` in order. */
+export const dispatchKey = (targets: readonly string[]): string => key('dispatch', ...targets);
+
+/** The identity of one function reachable in a callable representation. */
+export const functionIdentityKey = (unit: string, fn: string): string => key('function', unit, fn);
+
+/** The identity of a representation variant of one function at its capture and argument types. */
+export const representationVariantKey = (
+    target: string,
+    unit: string,
+    fn: string,
+    captures: readonly ValueRepresentation[],
+    args: readonly ValueRepresentation[],
+): string =>
+    key(
+        'representation-variant',
+        target,
+        child(functionIdentityKey(unit, fn)),
+        child(key('captures', ...captures.map((capture) => child(representationKey(capture))))),
+        child(key('arguments', ...args.map((arg) => child(representationKey(arg))))),
+    );

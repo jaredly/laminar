@@ -25,6 +25,7 @@ import {
 } from 'vscode-languageserver';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import type { BoundaryProfile } from '../abi-profiles.ts';
+import { structureKey } from '../keys.ts';
 import type { AnalysisUnit, DocumentAnalysis } from '../language-service/analyze.ts';
 import { documentSnapshot, type DocumentSnapshot } from '../language-service/documents.ts';
 import type { WorkspaceConfiguration } from '../language-service/filesystem.ts';
@@ -161,7 +162,7 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         const versions = new Map<string, number>();
         const add = (uri: string, diagnostic: Diagnostic): void => {
             const report = reports.get(uri) ?? new Map<string, Diagnostic>();
-            report.set(JSON.stringify(diagnostic), diagnostic);
+            report.set(structureKey(diagnostic), diagnostic);
             reports.set(uri, report);
         };
 

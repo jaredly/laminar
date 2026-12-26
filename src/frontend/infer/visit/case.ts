@@ -20,6 +20,7 @@ import {
     type Binding,
     type Borrow,
     type OnceParameters,
+    type Revision,
     type Root,
     type View,
 } from '../context.ts';
@@ -252,7 +253,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
         type: Ty;
         empty: Step[][];
         borrows: Set<Borrow>;
-        revisions: Map<string, number>;
+        revisions: Map<string, Revision>;
         moved?: boolean;
         callsOnce?: OnceParameters;
     }[];

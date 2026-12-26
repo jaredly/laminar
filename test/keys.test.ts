@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { child, key } from '../src/keys.ts';
+import { child, key, pathKey, structureKey } from '../src/keys.ts';
 import type { SemanticType } from '../src/frontend/elaborated.ts';
 import { typeKey } from '../src/typed-ir/typed-ir.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
@@ -67,6 +67,57 @@ describe('key encoder', () => {
         for (const depth of [1, 2, 4, 8, 16, 24, 48])
             expect(nested(depth).length).toBeLessThan(24 * depth + 40);
         expect(nested(24).length).toBeLessThan(nested(12).length * 2.2);
+    });
+
+    it('encodes paths without delimiter collisions', () => {
+        const paths = [
+            pathKey([]),
+            pathKey(['']),
+            pathKey(['a', 'b']),
+            pathKey(['ab']),
+            pathKey(['a', 1]),
+            pathKey(['a', '1']),
+            pathKey([1]),
+            pathKey(['1']),
+        ];
+        expect(new Set(paths).size).toBe(paths.length);
+        expect(pathKey(['a:b'])).not.toBe(pathKey(['a', 'b']));
+        expect(pathKey(['\u0000'])).not.toBe(pathKey(['']));
+        expect(pathKey(['s1:a'])).not.toBe(pathKey(['a']));
+    });
+
+    it('encodes structures canonically and linearly', () => {
+        expect(structureKey({ a: 1, b: [true, null] })).toBe(
+            structureKey({ b: [true, null], a: 1 }),
+        );
+        expect(structureKey({ a: undefined, b: 1 })).toBe(structureKey({ b: 1 }));
+        const values = [
+            null,
+            'null',
+            0,
+            1,
+            true,
+            false,
+            [],
+            {},
+            [1, 2],
+            [12],
+            { a: 1 },
+            { a: '1' },
+            { a: [1] },
+            { 'a:b': 1 },
+            ['a:b'],
+        ];
+        expect(new Set(values.map((value) => structureKey(value))).size).toBe(values.length);
+        let nested: unknown = { leaf: 'x'.repeat(100) };
+        for (let depth = 1; depth <= 24; depth++) nested = { a: [nested] };
+        const deep = structureKey(nested);
+        expect(deep.length).toBeLessThan(24 * 120 + 400);
+        const without = (value: unknown, name: string) =>
+            structureKey(value, (key) => key === name);
+        expect(without({ a: 1, effects: 2, b: 3 }, 'effects')).toBe(
+            without({ b: 3, a: 1 }, 'effects'),
+        );
     });
 });
 
