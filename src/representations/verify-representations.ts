@@ -2,6 +2,7 @@ import { handleStorage, isScalarType, scalarTypes } from '../scalars.ts';
 import { layoutSchemaKey, scatterVariants } from '../concrete-ir/layout-definitions.ts';
 import { mapSemantic, type Instance, type IRFunction, positions } from '../typed-ir/typed-ir.ts';
 import { stableHash } from '../stable-hash.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import {
@@ -54,17 +55,7 @@ export function verifyRepresentations(
     const fail = (message: string): never => {
         throw new BackendDiagnostic('invalid-representation-analysis', message);
     };
-    const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
-    function canonical(value: unknown): string {
-        if (Array.isArray(value)) return JSON.stringify(value.map(canonical));
-        if (value && typeof value === 'object')
-            return JSON.stringify(
-                Object.entries(value)
-                    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-                    .map(([k, v]) => [k, canonical(v)]),
-            );
-        return JSON.stringify(value);
-    }
+    const same = (a: unknown, b: unknown): boolean => structuralEqual(a, b);
     const requireEqual = (a: unknown, b: unknown, message: string) => {
         if (!same(a, b)) fail(message);
     };

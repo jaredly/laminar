@@ -1,4 +1,5 @@
 import { verifyIR } from '../verification.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import type { TypedProgram } from './typed-ir.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 
@@ -21,7 +22,7 @@ export function mergeTestPrograms(programs: readonly TypedProgram[]): {
         for (const unit of program.units) if (!units.has(unit.id)) units.set(unit.id, unit);
         for (const entry of program.imports) {
             const previous = imports.get(entry.definition);
-            if (previous && JSON.stringify(previous) !== JSON.stringify(entry))
+            if (previous && !structuralEqual(previous, entry))
                 throw Error(`Inconsistent test IR import ${entry.definition}`);
             imports.set(entry.definition, entry);
         }

@@ -1,4 +1,5 @@
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
 import { handleStorage, isScalarStorage, isScalarType, scalarTypes } from '../scalars.ts';
@@ -57,16 +58,8 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const fail = (message: string): never => {
         throw new BackendDiagnostic('invalid-concrete-ir', message);
     };
-    const canonical = (v: unknown): string =>
-        JSON.stringify(v, (_k, x) =>
-            x && typeof x === 'object' && !Array.isArray(x)
-                ? Object.fromEntries(
-                      Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-                  )
-                : x,
-        );
     const eq = (a: unknown, b: unknown, message: string) => {
-        if (canonical(a) !== canonical(b)) fail(message);
+        if (!structuralEqual(a, b)) fail(message);
     };
     const unique = <T>(xs: readonly T[], id: (x: T) => string, label: string): Map<string, T> => {
         if (!Array.isArray(xs)) return fail(`Missing ${label} table`);
@@ -461,7 +454,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             fail('Invalid concrete wrapper contract');
         if (c.descriptor.kind === 'callable') return fail('Type entries cannot name code wrappers');
         const own = ownBorrows(contract.target);
-        if (JSON.stringify(own) !== JSON.stringify(contract.borrowed)) {
+        if (!structuralEqual(own, contract.borrowed)) {
             if (w.kind !== 'adapt-borrows')
                 return fail('A caller and what it calls disagree about a borrowed argument');
             const sourceContract = { ...contract, borrowed: own };

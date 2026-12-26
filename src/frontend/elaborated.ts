@@ -25,6 +25,7 @@ import { normalizeVectors } from './normalize-vectors.ts';
 import type { Decl, Linear, WrittenName } from './ast.ts';
 import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import { type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
 
 /** Compile-time member selection, or a forwarded clause of the enclosing definition. */
@@ -638,9 +639,7 @@ export class ElaborationBuilder {
                 const own = made && type(made);
                 const used = this.records.get(f.node)?.type;
                 const differs =
-                    own &&
-                    used?.tag === 'plain' &&
-                    JSON.stringify(own) !== JSON.stringify(type(used.value));
+                    own && used?.tag === 'plain' && !structuralEqual(own, type(used.value));
                 return {
                     ...f,
                     entry: f.entry.map(state),

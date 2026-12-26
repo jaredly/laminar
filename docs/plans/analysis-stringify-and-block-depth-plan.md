@@ -129,7 +129,7 @@ found while testing Phase 4.
 - Make any remaining depth limit a diagnostic, never an uncaught `Error`, and say
   "nesting" rather than "work" when depth is what ran out.
 
-### Phase 5: comparisons (simple)
+### Phase 5: comparisons (simple) [done]
 
 - Replace `JSON.stringify(a) === JSON.stringify(b)` and `!==` with the helper. Most are in
   `verify-ir.ts`; also `lens-joins.ts`, `optimized-ir/errors.ts`, `optimized-ir/focus.ts`,

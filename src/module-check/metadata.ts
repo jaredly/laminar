@@ -2,6 +2,7 @@
 // it holds: a dependency's private implementation never enters an importer scope. It is built with
 // mutable maps, and handed on as read-only ones.
 import type { IRScheme } from '../core/ir-scheme.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import type { CheckedInterface } from '../frontend/check.ts';
 import type { TypeDefinition } from '../frontend/infer.ts';
 import type { Scheme } from '../frontend/types.ts';
@@ -50,7 +51,7 @@ export function mergeImports(
             previous &&
             !previous.serviceTemplate &&
             !entry.serviceTemplate &&
-            JSON.stringify(previous) !== JSON.stringify(entry)
+            !structuralEqual(previous, entry)
         )
             throw Error(`Inconsistent ${context} import ${entry.definition}`);
         into.set(entry.definition, entry);

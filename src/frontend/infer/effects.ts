@@ -17,6 +17,7 @@ import type { Linear, Pat, Type } from '../ast.ts';
 import { Throws, type Later, type Sink, type ThrowSighting, type Variable } from '../../throws.ts';
 import { EffectTrace, type FunctionValue } from '../../effect-sightings.ts';
 import { freshEffect } from '../../effects.ts';
+import { structuralEqual } from '../../structural-equal.ts';
 import { unwind, type Handler, type Hazard, type Pending } from '../../unwind.ts';
 import type { DiagnosticExplainer } from './explain.ts';
 import type { InferContext, InferOptions, Root, RootEnds } from './context.ts';
@@ -170,9 +171,7 @@ export class EffectAndThrowChecker {
         run();
         end.restores = before.flatMap(([root, empty]) =>
             empty
-                .filter(
-                    (path) => !root.empty.some((p) => JSON.stringify(p) === JSON.stringify(path)),
-                )
+                .filter((path) => !root.empty.some((p) => structuralEqual(p, path)))
                 .map((path) => ({
                     root,
                     path,
@@ -265,8 +264,7 @@ export class EffectAndThrowChecker {
                 ]);
             } else if (hazard.kind === 'retyped') {
                 const same = (a: Ty, b: Ty) =>
-                    JSON.stringify(this.solver.resolve(a)) ===
-                    JSON.stringify(this.solver.resolve(b));
+                    structuralEqual(this.solver.resolve(a), this.solver.resolve(b));
                 if (same(hazard.found, hazard.expected)) continue;
                 // A row not yet known gives way before the types do: a lens that may change
                 // type stays able to, and what it is given has to throw nothing.

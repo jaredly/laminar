@@ -1,4 +1,5 @@
 import { verifyIR } from '../verification.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
@@ -344,7 +345,7 @@ export function lowerConcreteProgram(
         if (prior) return prior;
         if (g.descriptor.kind === 'callable') return fail('Type entries have no code wrapper');
         const borrows = ownBorrows(c.target);
-        if (JSON.stringify(borrows) !== JSON.stringify(c.borrowed)) {
+        if (!structuralEqual(borrows, c.borrowed)) {
             const source = wrapper(g, { ...c, borrowed: borrows }, environment);
             const w: ConcreteWrapper = {
                 id,
