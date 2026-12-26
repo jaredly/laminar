@@ -355,10 +355,14 @@ function lowerRecord(f: FunctionState, i: Of<'record'>): Outcome {
 
 function lowerGlobal(f: FunctionState, i: Of<'global'>): Outcome {
     const { directGlobals, firstClass } = f.plan;
-    if (!directGlobals.has(i.out.id)) return opaque(globalReference(f.m, i.instance));
+    const reference = (): string => {
+        const source = globalReference(f.m, i.instance);
+        return f.m.suspending ? `rt.direct(${source})` : source;
+    };
+    if (!directGlobals.has(i.out.id)) return opaque(reference());
     // Its calls print the reference themselves.
     if (!firstClass.has(i.out.id)) return done;
-    const source = globalReference(f.m, i.instance);
+    const source = reference();
     return { kind: 'value', value: { kind: 'verbatim-literal', source }, inline: true };
 }
 

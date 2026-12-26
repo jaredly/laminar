@@ -155,6 +155,16 @@ type Writes<L extends readonly unknown[]> = {
 const trap = (code: string, message?: string): never => {
     throw new LaminarTrap(code, message);
 };
+/** Finish a run when a host calls a function directly: it must not suspend. */
+const settleDirect = (value: unknown): unknown => {
+    if (!isRun(value)) return value;
+    const step = value.next();
+    if (step.done) return step.value;
+    return trap(
+        'unexpected-suspend',
+        'A function without suspending effects yielded to the scheduler',
+    );
+};
 const full = (initial: unknown): boolean => {
     const pending = [initial];
     while (pending.length) {
@@ -363,6 +373,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
     // Keep ordinary callable signatures; ownership metadata never appears in the ABI.
     const closures = new WeakMap<Function, ClosureState>();
     const suppliedCopies = new WeakMap<Function, () => unknown>();
+    /** How Laminar's call bridge reaches the raw generator behind a direct wrapper. */
+    const rawInvokes = new WeakMap<Function, (...args: never[]) => unknown>();
+    /** Plain wrappers for first-class globals, cached by raw callee. */
+    const directWrappers = new WeakMap<Function, Function>();
     const copy = <T>(value: T): T => {
         if (typeof value === 'function') {
             const state = closures.get(value);
@@ -426,11 +440,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
             clone: () => closure(factory, copy(captures), linear, shared),
         };
         const fn = factory(...captures);
-        const result = (...args: A): R => {
+        const invokeRaw = (...args: A): R => {
             if (debug && !shared && state.used) trap('affine-twice');
             if (!shared) state.used = true;
             return fn(...args);
         };
+        const result: (...args: A) => R = suspending
+            ? (...args: A): R => settleDirect(invokeRaw(...args)) as R
+            : invokeRaw;
+        rawInvokes.set(result, invokeRaw as (...args: never[]) => unknown);
         closures.set(result, state);
         return result;
     };
@@ -450,10 +468,24 @@ export function createRuntime(options: RuntimeOptions = {}) {
         fn: (...args: never[]) => unknown,
         args: readonly unknown[],
     ): Run<R> {
-        const result = (fn as (...values: unknown[]) => unknown)(...args);
+        const invoke = rawInvokes.get(fn) ?? fn;
+        const result = (invoke as (...values: unknown[]) => unknown)(...args);
         if (isRun(result)) return (yield* result) as R;
         return result as R;
     } as <R>(fn: (...args: never[]) => unknown, args: readonly unknown[]) => Run<R>;
+    /**
+     * A host-callable view of a first-class global: settles a generator to completion and traps
+     * if it suspends. The raw callee stays registered, so Laminar's `call` still yields it.
+     */
+    const direct = <A extends unknown[], R>(fn: (...args: A) => R): ((...args: A) => R) => {
+        const raw = (rawInvokes.get(fn) ?? fn) as (...args: A) => R;
+        const cached = directWrappers.get(raw);
+        if (cached) return cached as (...args: A) => R;
+        const wrapper = (...args: A): R => settleDirect(raw(...args)) as R;
+        directWrappers.set(raw, wrapper);
+        rawInvokes.set(wrapper, raw as (...args: never[]) => unknown);
+        return wrapper;
+    };
     const underRun = function* <R>(context: ReadonlyMap<string, unknown>, run: Run<R>): Run<R> {
         const before = needs;
         needs = context;
@@ -1127,6 +1159,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         copy,
         dispose,
         closure,
+        direct,
         setHost: (next: TsHost) => {
             host = next;
             rng = 0;

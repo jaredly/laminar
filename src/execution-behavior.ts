@@ -100,3 +100,64 @@ export function usesTasks(program: TypedProgram): boolean {
         (unit) => block(unit.entry) || unit.functions.some((f) => block(f.body)),
     );
 }
+
+/** The suspending effects a program's runtime services can perform, and whether attribution is complete. */
+export type SuspendingEffects = {
+    /** Declared effects of runtime service bindings that suspend or need the scheduler. */
+    names: readonly string[];
+    /**
+     * False when some suspending operation is not attributed to a bound runtime service: a
+     * suspending binding declares no effect, a detached call names no suspending bound operation,
+     * or an unbound task/suspending native is reached. A closed effect row then cannot prove a
+     * function synchronous, so the blanket function rejection stays.
+     */
+    complete: boolean;
+};
+
+/**
+ * Suspending effects come from runtime metadata, never from effect spelling. Walk every unit,
+ * reachable or not, as `usesTasks` does: collect the declared effects of suspending or
+ * scheduler-requiring runtime service bindings, and report whether every suspending operation
+ * (detached spawn calls, bound suspending services and unbound task/suspending natives) is
+ * attributed to a bound service.
+ */
+export function programSuspendingEffects(program: TypedProgram): SuspendingEffects {
+    const names = new Set<string>();
+    let complete = true;
+    const bindings = program.runtimeAuthority?.bindings ?? [];
+    const boundOperations = new Set(bindings.map((binding) => binding.operation));
+    const suspendingOperations = new Set<string>();
+    for (const binding of bindings) {
+        if (!(binding.behavior.suspends || binding.behavior.scheduler)) continue;
+        suspendingOperations.add(binding.operation);
+        if (!binding.effects.length) complete = false;
+        else for (const effect of binding.effects) names.add(effect);
+    }
+    const block = (body: IRBlock): void => {
+        for (const instruction of body.instructions) {
+            if (instruction.op === 'call' && instruction.detached) {
+                // A detached call is attributed only through its checked spawn operation.
+                if (
+                    !instruction.taskOperation ||
+                    !suspendingOperations.has(instruction.taskOperation)
+                )
+                    complete = false;
+            }
+            if (instruction.op === 'global' || instruction.op === 'native') {
+                const definition = instruction.instance.definition;
+                // A bound runtime service (including a spawn wrapper) is attributed to its binding.
+                if (!boundOperations.has(definition)) {
+                    const semantics = nativeSemantics(runtimeDefinition(program, definition));
+                    if (semantics && (semantics.suspends || semantics.category === 'task'))
+                        complete = false;
+                }
+            }
+            nestedBlocks(instruction).forEach(block);
+        }
+    };
+    for (const unit of program.units) {
+        block(unit.entry);
+        for (const fn of unit.functions) block(fn.body);
+    }
+    return { names: [...names], complete };
+}

@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { buildTs, runtimeSource } from '@/src/backends/ts/build.ts';
 import { emitTs } from '@/src/backends/ts/emit.ts';
 import { identifier, Names, printModule } from '@/src/backends/ts/syntax.ts';
-import { createRuntime, EMPTY, LaminarTrap, resultProtocol } from '@/src/backends/ts/runtime.ts';
+import {
+    createRuntime,
+    EMPTY,
+    LaminarTrap,
+    resultProtocol,
+    type Run,
+} from '@/src/backends/ts/runtime.ts';
 import { fixtureModule, debugModule } from './fixture.ts';
 
 const checks = [
@@ -194,6 +200,99 @@ test('result protocol handles special numbers, records, tagged values and lists'
     ]);
     expect(resultProtocol({ z: 2, a: 1 })).toEqual([1, 2]);
     expect(resultProtocol({ tag: 'cons', items: [1, { tag: 'nil', items: [] }] })).toEqual([1]);
+});
+
+test('suspending closures settle direct calls and yield through the call bridge', () => {
+    const rt = createRuntime({ suspending: true });
+    const make = rt.closure(
+        (base: number) =>
+            function* (offset: number): Run<number> {
+                return base + offset;
+            },
+        [10],
+    );
+    const direct = make as unknown as (offset: number) => number;
+    expect(direct(5)).toBe(15);
+    const copied = rt.copy(make) as unknown as (offset: number) => number;
+    expect(copied(7)).toBe(17);
+
+    const yielding = rt.closure(
+        () =>
+            function* (): Run<number> {
+                const received = yield { op: 'sleep', milliseconds: 5 };
+                return typeof received === 'number' ? received : -1;
+            },
+        [],
+    );
+    const run = rt.call<number>(yielding, []);
+    expect(run.next()).toEqual({ value: { op: 'sleep', milliseconds: 5 }, done: false });
+    expect(run.next(9)).toEqual({ value: 9, done: true });
+});
+
+test('a direct host call that yields traps unexpected-suspend', () => {
+    const rt = createRuntime({ suspending: true });
+    const make = rt.closure(
+        () =>
+            function* (): Run<number> {
+                yield { op: 'sleep', milliseconds: 5 };
+                return 1;
+            },
+        [],
+    );
+    const direct = make as unknown as () => number;
+    let error: unknown;
+    try {
+        direct();
+    } catch (caught) {
+        error = caught;
+    }
+    expect(error).toBeInstanceOf(LaminarTrap);
+    expect((error as LaminarTrap).code).toBe('unexpected-suspend');
+});
+
+test('rt.direct caches a settling wrapper while rt.call still yields the raw generator', () => {
+    const rt = createRuntime({ suspending: true });
+    let settledCalls = 0;
+    const plain = function* (value: number): Run<number> {
+        settledCalls++;
+        return value * 2;
+    };
+    const settled = rt.direct(plain);
+    expect(rt.direct(plain)).toBe(settled);
+    expect((settled as unknown as (value: number) => number)(21)).toBe(42);
+    expect(settledCalls).toBe(1);
+
+    const suspending = function* (value: number): Run<number> {
+        const received = yield { op: 'sleep', milliseconds: 1 };
+        return value + (typeof received === 'number' ? received : 0);
+    };
+    const wrapped = rt.direct(suspending);
+    let error: unknown;
+    try {
+        (wrapped as unknown as (value: number) => number)(1);
+    } catch (caught) {
+        error = caught;
+    }
+    expect(error).toBeInstanceOf(LaminarTrap);
+    expect((error as LaminarTrap).code).toBe('unexpected-suspend');
+    const run = rt.call<number>(wrapped, [2]);
+    expect(run.next()).toEqual({ value: { op: 'sleep', milliseconds: 1 }, done: false });
+    expect(run.next(3)).toEqual({ value: 5, done: true });
+});
+
+test('supplied suspending closures keep context and copy through the call bridge', () => {
+    const rt = createRuntime({ suspending: true });
+    const make = rt.closure(
+        (base: number) =>
+            function* (offset: number): Run<number> {
+                return base + offset;
+            },
+        [7],
+    );
+    const supplied = rt.supply(make) as unknown as (offset: number) => Run<number>;
+    const copied = rt.copy(supplied) as unknown as (offset: number) => Run<number>;
+    expect(rt.call<number>(supplied, [3]).next()).toEqual({ value: 10, done: true });
+    expect(rt.call<number>(copied, [4]).next()).toEqual({ value: 11, done: true });
 });
 
 test('a pointer into a scope does not restore it; empty tuple is unit', () => {

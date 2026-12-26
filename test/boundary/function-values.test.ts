@@ -576,7 +576,7 @@ runMain()`,
             }),
         ),
         host: new MemoryModuleHost({
-            '/pf/Host.lm': `type Host = {}\nimpl Host {\n effect Draw\n hosted use :: ${host}\n}`,
+            '/pf/Host.lm': `import Clock\ntype Host = {}\nimpl Host {\n effect Draw\n hosted use :: ${host}\n}`,
             '/pf/Task.lm': `type Task = {}
 impl Task {
  effect Fork
@@ -639,13 +639,24 @@ describe('programs that use tasks or channels', () => {
                 });
                 expect(code.includes('suspending:true')).toBe(tasks);
             }
-            expect(platformProblems(main, FN)).toEqual(
-                tasks ? ['boundary/suspending @ parameter 0', 'boundary/suspending @ result'] : [],
-            );
+            expect(platformProblems(main, FN)).toEqual([]);
         });
 
     it('cross as before when no function does', () => {
         expect(platformProblems('Task.launch(fn () { () })', '(Int) ={!Draw}> Int')).toEqual([]);
+    });
+
+    it('reject a function whose effects include a suspending runtime service effect', () => {
+        const { program, spec } = platform(
+            'Task.launch(fn () { () })',
+            '(() ={!Draw}> ()) ={!Draw}> (Int) ={!Clock.Pause}> Int',
+        );
+        const result = validateBoundary(program, spec);
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.diagnostics.map(problem)).toEqual(['boundary/suspending @ result']);
+        expect(result.diagnostics[0]!.message).toContain('Clock.Pause');
+        expect(result.diagnostics[0]!.help.join(' ')).toContain('Clock.Pause');
     });
 });
 
