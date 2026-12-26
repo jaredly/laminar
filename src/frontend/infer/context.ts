@@ -108,10 +108,21 @@ export type Binding = {
      * Set on a user-written alias of a non-replaceable lens (`let r = ~find(...)`): the whole
      * value has no storage, so it cannot be assigned, moved out or passed as a stored lens.
      * Absent means replaceable. Only the whole binding (empty path) is affected; aliases copy
-     * it, except the owner alias that `normalizeBorrowed` generates for a match.
+     * it, except the owner alias that `normalizeBorrowed` generates for a match, which has it
+     * as `spine`.
      */
     replaceable?: Ty;
+    /** How long `path` is where `replaceable` applies: a name for a recursive field has a path. */
+    replaceableAt?: number;
+    /** The flag of a match's owner, which its parts in recursive fields share. */
+    spine?: Ty;
 };
+/**
+ * The flag on the whole of what `b` names. A lens built from constructors has a fixed spine:
+ * neither it nor a part in a field declared as the same type can be replaced.
+ */
+export const wholeFlag = (b: Binding): Ty | undefined =>
+    b.path.length === (b.replaceableAt ?? 0) ? b.replaceable : undefined;
 /**
  * The published definitions a body can see. Each is imported and bound the first time `get` is
  * asked for it, and is one binding from then on; `has` and `names` import nothing.
@@ -203,6 +214,8 @@ export type View = {
     readOnly?: ReadOnly | null;
     /** The binding that loses the lens if it moves; absent for a temporary. */
     holder?: Binding;
+    /** The lenses a tuple or constructor of lenses is built from, which move together. */
+    parts?: { source: Lens; view: View }[];
 };
 /** One lens argument of a call, from its setup until the call returns it or takes it. */
 export type LensArgument = {

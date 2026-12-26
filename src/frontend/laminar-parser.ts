@@ -915,6 +915,18 @@ function pcons(items: Pat[], loc: number) {
     return last;
 }
 
+function lensCons(items: Lens[], tail: Lens | undefined, loc: number): Lens {
+    return items.reduceRight<Lens>(
+        (rest, item) => ({
+            type: 'constructor',
+            name: 'cons',
+            args: [item, rest],
+            loc,
+        }),
+        tail ?? { type: 'constructor', name: 'nil', args: [], loc },
+    );
+}
+
 function spread(list: Linear): Linear {
     return { ...list, spread: true } as Linear;
 }
@@ -2479,26 +2491,45 @@ grammar.add('Lens', [
             dottedLens(first, second, parts),
     ),
     // Lens:14
+    option(wrapper('[', null), ({ node }: { node: Node }): Lens =>
+        lensCons([], undefined, node.loc),
+    ),
+    // Lens:15
+    option(
+        wrapper('[', list(',', many('items', 'Lens'))),
+        ({ items, node }: { items: Lens[]; node: Node }): Lens =>
+            lensCons(items, undefined, node.loc),
+    ),
+    // Lens:16
+    option(
+        wrapper(
+            '[',
+            list(',', many('items', 'Lens'), list('', lit('...'), rest('tail', 'Lens', false))),
+        ),
+        ({ items, tail, node }: { items: Lens[]; tail: Lens; node: Node }): Lens =>
+            lensCons(items, tail, node.loc),
+    ),
+    // Lens:17
     option(
         wrapper('(', list(',', many('items', 'Lens'))),
         ({ items, node }: { items: Lens[]; node: Node }): Lens =>
             items.length === 1 ? items[0] : { type: 'tuple', items, loc: node.loc },
     ),
-    // Lens:15
-    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
-    // Lens:16
-    option(wrapper('{', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
-    // Lens:17
-    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
     // Lens:18
+    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
+    // Lens:19
+    option(wrapper('{', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
+    // Lens:20
+    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
+    // Lens:21
     option(
         wrapper(
             '{',
@@ -2516,7 +2547,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:19
+    // Lens:22
     option(
         wrapper(
             '{',
@@ -2542,7 +2573,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:20
+    // Lens:23
     option(
         wrapper(
             '{',
@@ -2564,11 +2595,11 @@ grammar.add('Lens', [
             node: Node;
         }): Lens => ({ type: 'aslens', pat, value, body, loc: node.loc }),
     ),
-    // Lens:21
+    // Lens:24
     option(wrapper('{', list('\n', b('one', 'Lens'))), ({ one }: { one: Lens }): Lens => one),
-    // Lens:22
+    // Lens:25
     option(list('\n', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
-    // Lens:23
+    // Lens:26
     option(
         wrapper('{', list('\n', b('value', 'Term'), rest('body', 'Lens', false))),
         ({ value, body, node }: { value: Term; body: Lens; node: Node }): Lens => ({
@@ -2579,7 +2610,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:24
+    // Lens:27
     option(
         list(
             ' ',
@@ -2594,7 +2625,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:25
+    // Lens:28
     option(
         list(
             ' ',
@@ -2609,7 +2640,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:26
+    // Lens:29
     option(
         list(' ', lit('match'), b('value', 'Term'), b('prefix', 'LensPrefixedMatch')),
         ({

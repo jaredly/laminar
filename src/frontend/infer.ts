@@ -15,7 +15,7 @@ import type {
     View,
 } from './infer/context.ts';
 import { SchemeImports, type Published } from './infer/imports.ts';
-import { dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
+import { wholeFlag, dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
@@ -2955,6 +2955,7 @@ export class Inferencer implements InferVisitContext {
             lensMode: readOnly ? READ_LENS : v.lensMode,
             readOnly,
             holder: v.holder,
+            parts: v.parts,
             get empty() {
                 return v.empty;
             },
@@ -2999,7 +3000,7 @@ export class Inferencer implements InferVisitContext {
                     },
                     put: (t) => this.ownership.put(b, t, n.loc),
                     targets: [b],
-                    replaceable: b.path.length ? undefined : b.replaceable,
+                    replaceable: wholeFlag(b),
                     ...(this.ownership.isOwnedLens(b) ? { lensMode: OWN_LENS, holder: b } : {}),
                 };
             }
@@ -3020,6 +3021,7 @@ export class Inferencer implements InferVisitContext {
                     targets,
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     readOnly: readOnlyPart(views),
+                    parts: views.map((view, i) => ({ source: n.items[i]!, view })),
                     put: (t) =>
                         this.annotations
                             .components(t, views.length, n.loc)
@@ -3037,9 +3039,12 @@ export class Inferencer implements InferVisitContext {
             case 'constructor': {
                 this.nominal.constructorFor(n, n.name);
                 const views = this.lensParts(n.args, env);
-                views.forEach((v, i) =>
-                    this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor'),
-                );
+                // A recursive field holds more of the same spine, which is as fixed as this is.
+                const spine = this.nominal.recursiveFields(this.nominal.constructorFor(n, n.name));
+                views.forEach((v, i) => {
+                    if (!spine[i])
+                        this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor');
+                });
                 // The read side is the constructor applied to the fields' read types. The
                 // write side applies it to their write types.
                 const writeFields = views.map(() => this.solver.fresh());
@@ -3060,6 +3065,7 @@ export class Inferencer implements InferVisitContext {
                     // The cases of a structural union are not all known here, so it is
                     // treated as having more than one.
                     replaceable: this.constructorCount(key) === 1 ? REPLACEABLE : FIXED,
+                    parts: views.map((view, i) => ({ source: n.args[i]!, view })),
                     put: (t) => {
                         this.solver.unify(t, write, n.loc);
                         views.forEach((v, i) => v.end(writeFields[i]!));

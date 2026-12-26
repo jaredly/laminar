@@ -402,7 +402,8 @@ describe('unions: borrowed matches', () => {
     }
 }`;
     it('keeps the type of what it borrows, the unknown cases included', () => {
-        expect(typeOf(bump)).toBe('(mut ~[Count(Int), ...a]) ={![]}> mut () where Droppable(a)');
+        // `_` passes over the other cases without dropping them, so they may be linear.
+        expect(typeOf(bump)).toBe('(mut ~[Count(Int), ...a]) ={![]}> mut ()');
         expect(
             typeOf(`${bump}
 {

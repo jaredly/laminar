@@ -146,6 +146,14 @@ function pcons(items:Pat[], loc:number) {
     return last
 }
 
+/** A list of lenses: `cons` cells ending in `tail`, or in `nil`. */
+function lensCons(items: Lens[], tail: Lens | undefined, loc: number): Lens {
+    return items.reduceRight<Lens>(
+        (rest, item) => ({type: "constructor", name: "cons", args: [item, rest], loc}),
+        tail ?? {type: "constructor", name: "nil", args: [], loc},
+    )
+}
+
 // A list that ends in a spread, which a literal one does not.
 function spread(list: Linear): Linear {
     return {...list, spread: true} as Linear
@@ -492,6 +500,9 @@ Lens {
     @postfix_expression ["" target:Lens ...ops:**LensOp] -> handleLensOps(target, ops, node.loc)
     // `G.R.A(a)`, `G.R.(a)` and `G.R.first(~c)`. Without parentheses, the rule above reads these.
     @dotted_expression ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**LensPart] -> dottedLens(first, second, parts)
+    @list_expression ["["] -> lensCons([], undefined, node.loc)
+    @list_expression ["[," ...items:Lens] -> lensCons(items, undefined, node.loc)
+    @list_expression ["[," ...items:Lens ["" "..." ...tail:*Lens]] -> lensCons(items, tail, node.loc)
     @tuple_expression ["(," ...items:Lens] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc})
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
     @block ["{" one:Lens] -> one

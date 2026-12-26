@@ -4,6 +4,7 @@ import type { Pending } from '../../../unwind.ts';
 import type { Hint } from '../../hints.ts';
 import { flow, type Ty } from '../../types.ts';
 import type { Binding, Borrow, Env, Root, View } from '../context.ts';
+import { wholeFlag } from '../context.ts';
 import type { InferVisitContext } from './context.ts';
 
 export function alias(ctx: InferVisitContext, n: Lens, env: Env): Binding {
@@ -110,6 +111,7 @@ export function letBody(
             ...b,
             permit: borrow,
             replaceable: n.borrowedOwner ? undefined : b.replaceable,
+            spine: n.borrowedOwner ? wholeFlag(b) : undefined,
         };
         const scope = ctx.ownership.inScope();
         ctx.pattern(p, type, sub, aliased);
@@ -212,7 +214,8 @@ function computedAlias(
     // A match over a constructor lens names its scrutinee through a generated alias,
     // which is only matched and restored with the same constructor. A user-written
     // alias keeps the flag, so every whole-value use of it is checked.
-    if (!n.borrowedOwner && view.replaceable) focus.replaceable = view.replaceable;
+    if (n.borrowedOwner) focus.spine = view.replaceable;
+    else if (view.replaceable) focus.replaceable = view.replaceable;
     // What reads through the focus reads through the places it stands on.
     ctx.ownership.viewOf(focus.root, view.readOnly, view.targets);
     focus.root.owners = view.provenance ?? view.targets;
