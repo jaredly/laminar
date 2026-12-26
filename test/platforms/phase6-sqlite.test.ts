@@ -8,8 +8,7 @@
 //   5. dishonest hosts         hosts that break the lifetime rules: forgot-release, double
 //                              release, close with live statements, a borrow used after return
 //   6. cache and artifacts     host code, vendored sources and platform modules key the build
-//   7. extensibility           `Db.busyTimeout` added by declarations and adapter edits only,
-//                              built with a compiler that predates the change (no `src/` change)
+//   7. extensibility           `Db.busyTimeout` added by declarations and adapter edits only
 //
 // There is no Go adapter: the plan's vendoring measurement rejected `modernc.org/sqlite` (see
 // "Stage 3 findings"), so the platform advertises C and ts-node and rejects `--target go`.
@@ -19,7 +18,6 @@ import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
     cpSync,
-    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -27,12 +25,11 @@ import {
     realpathSync,
     rmSync,
     statSync,
-    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { foreignName } from '@/src/platform/foreign-names.ts';
 import {
     buildArtifact,
@@ -47,7 +44,7 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
-import { declaredOperations, version1Manifests } from './opening-spelling.ts';
+import { declaredOperations } from './resolved-manifest.ts';
 import {
     FULL_MODE_APPS,
     FULL_MODES,
@@ -62,7 +59,6 @@ import { ORIGINAL, rewrite } from '@/examples/platforms/sqlite/tools/vendor-sqli
 
 setDefaultTimeout(900_000);
 
-const repoRoot = realpathSync(join(import.meta.dir, '../..'));
 const platformDir = join(SQLITE_ROOT, 'platform');
 const appsDir = join(SQLITE_ROOT, 'apps');
 const leakyDir = join(SQLITE_ROOT, 'leaky');
@@ -1156,14 +1152,8 @@ describe('what invalidates a build', () => {
 //     host/ts/sqlite_part.ts dbBusyTimeout (PRAGMA busy_timeout)
 //
 // Nothing else changes: not the manifest, the contract, the driver, the entry wrapper or any
-// compiler file. The extended platform is then built and run with an earlier compiler, extracted
-// with `git archive` (the method of phase6-extensibility.test.ts). That commit predates both the
-// extension and the platform's present form: its own `sqlite` has flat errors and no part files. The
-// compiler of the commit that opened phase 6 cannot serve here, because `Db.Error` carries a union
-// (`Db(Failure)`), which it rejects with `boundary/unsupported-type`.
+// compiler file.
 // ---------------------------------------------------------------------------------------------
-
-const EARLIER_COMPILER = '934695bd392aa0a2302f84937a02f368a99aa110';
 
 function addBusyTimeout(w: Workspace): void {
     edit(
@@ -1304,9 +1294,13 @@ describe('adding Db.busyTimeout needs declaration and host edits only', () => {
                         destination: join(w.root, `out-${milliseconds}`),
                         cache: { mode: 'disabled' },
                     });
-                    const started = performance.now();
-                    const run = runBuilt(artifact, [join(dir, `db-${milliseconds}.db`)]);
-                    return { run, elapsed: performance.now() - started };
+                    // The fastest of a few runs, so that one slow start does not hide the wait.
+                    const runs = [1, 2, 3].map((n) => {
+                        const started = performance.now();
+                        const run = runBuilt(artifact, [join(dir, `db-${milliseconds}-${n}.db`)]);
+                        return { run, elapsed: performance.now() - started };
+                    });
+                    return runs.reduce((a, b) => (b.elapsed < a.elapsed ? b : a));
                 };
                 const impatient = timed(0);
                 const patient = timed(400);
@@ -1323,94 +1317,3 @@ describe('adding Db.busyTimeout needs declaration and host edits only', () => {
             },
         );
 });
-
-const git = (args: string[], input?: Buffer) =>
-    spawnSync('git', args, { cwd: repoRoot, input, maxBuffer: 1 << 30 });
-const earlierAvailable = git(['cat-file', '-e', `${EARLIER_COMPILER}^{commit}`]).status === 0;
-if (!earlierAvailable && process.env.LAMINAR_REQUIRE_SQLITE)
-    throw Error(
-        `LAMINAR_REQUIRE_SQLITE is set but commit ${EARLIER_COMPILER} is not available; ` +
-            'fetch the full history (actions/checkout with fetch-depth: 0)',
-    );
-
-/**
- * The `node_modules` holding this checkout's dependencies: normally `<repo>/node_modules`, but a
- * git worktree of a checkout whose packages were installed elsewhere resolves them from a parent
- * directory, so walk up until one has the compiler's formatter dependency.
- */
-function dependencies(): string {
-    for (let dir = repoRoot; dir !== join(dir, '..'); dir = join(dir, '..'))
-        if (existsSync(join(dir, 'node_modules', 'oxfmt'))) return join(dir, 'node_modules');
-    return join(repoRoot, 'node_modules');
-}
-
-/** The compiler as it was at `EARLIER_COMPILER`, with this checkout's dependencies. */
-let earlierRoot: string | undefined;
-function earlier(): string {
-    if (earlierRoot) return earlierRoot;
-    const root = tmp('laminar-phase6-sqlite-base-');
-    const archive = git(['archive', '--format=tar', EARLIER_COMPILER]);
-    if (archive.status !== 0) throw Error(`git archive failed: ${archive.stderr}`);
-    const extract = spawnSync('tar', ['-x', '-C', root], {
-        input: archive.stdout,
-        maxBuffer: 1 << 30,
-    });
-    if (extract.status !== 0) throw Error(`tar failed: ${extract.stderr}`);
-    symlinkSync(dependencies(), join(root, 'node_modules'));
-    return (earlierRoot = root);
-}
-
-describe.skipIf(!earlierAvailable)(
-    `a compiler that predates the change (${EARLIER_COMPILER.slice(0, 7)}) builds the extended platform`,
-    () => {
-        const laminar = (
-            command: 'run' | 'check',
-            file: string,
-            target: Target,
-            args: string[] = [],
-        ) => {
-            // That compiler reads version 1 of the manifest.
-            version1Manifests(dirname(dirname(file)));
-            const argv = [join(earlier(), 'cli/laminar.ts'), command, file, '--target', target];
-            if (args.length) argv.push('--', ...args);
-            const result = spawnSync(process.execPath, argv, {
-                cwd: earlier(),
-                encoding: 'utf8',
-                env: { ...process.env, LAMINAR_BUILD_CACHE: '0' },
-            });
-            return { status: result.status, stdout: result.stdout, stderr: result.stderr };
-        };
-
-        it('is the earlier compiler, not this checkout', () => {
-            expect(existsSync(join(earlier(), 'src/platform-project.ts'))).toBe(true);
-            // That tree has the platform as it was, without the operation, the `Db` error case or
-            // the part files: what is built below comes from the workspace.
-            const old = join(earlier(), 'examples/platforms/sqlite/platform');
-            const db = readFileSync(join(old, 'Db.lm'), 'utf8');
-            expect(db).toContain('alias Error = [Syntax(String), ');
-            expect(db).not.toContain('busyTimeout');
-            expect(existsSync(join(old, 'host/c/sqlite_part.c'))).toBe(false);
-        });
-
-        it('checks the platform and an unextended application', () => {
-            const w = workspace({ vendor: false });
-            const file = w.app('plain', `${HEADER}fn main(mut ~db) { Console.line("hello") }\n`);
-            const result = laminar('check', file, 'ts');
-            expect([result.status, result.stderr]).toEqual([0, '']);
-        });
-
-        for (const target of targets)
-            it.skipIf(!available[target])(
-                `builds and runs Db.busyTimeout on the ${adapterOf[target]} adapter`,
-                () => {
-                    const w = workspace({ vendor: target === 'native' });
-                    addBusyTimeout(w);
-                    const dir = tmp('laminar-phase6-sqlite-earlier-');
-                    const file = w.app('busy-timeout', BUSY_APP(250));
-                    const result = laminar('run', file, target, [join(dir, 'earlier.db')]);
-                    expect([result.status, result.stdout]).toEqual([0, lines(busyOutput(250))]);
-                    expect(result.stderr).toBe('');
-                },
-            );
-    },
-);

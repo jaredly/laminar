@@ -12,6 +12,9 @@ notes below:
   test now requires equal tokens and error status for every edit, allows 2 different shapes in 1,500, and
   keeps the reduced edit as a fixed case. To close the gap, stop the type rules of `laminar.cst` from overlapping
   (`effectful_type` with `dotted_type`, and `tuple_type` with `type_arguments`).
+  Later, the priorities of the two `type_identifier`s were lowered so that the wrong reading is not ahead early. The
+  reduced edit now agrees, 2 of the 45,000 edits still differ, and the test allows 1 in 1,500. The rest is
+  [a task of its own](non-overlapping-type-grammar.md).
 - **8.** Evaluation was quadratic in the depth of a value: each step walked the whole value again, and keeping it copied
   the path to each part. Both are now linear, and the chain of 15,000 takes about 0.1 s instead of 4 s.
 
@@ -99,7 +102,8 @@ today's compiler. There `bytes: ~A` was writable and is now read-only, so `Schem
 
 Respell the extracted copy: `~A` to `mut ~A`, and `mut ~A` to `own ~A`. That is the inverse of
 `inOpeningSpelling` in `test/platforms/opening-spelling.ts`. If the ABI 1 comparison is no longer useful,
-delete the harness and its test instead.
+delete the harness and its test instead. (Later, every test that needed an earlier commit was removed. The
+harness stays, with its respelling in `bench/opening-spelling.ts`.)
 
 ## 6. The Go race test does not compile
 

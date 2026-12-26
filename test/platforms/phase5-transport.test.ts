@@ -340,18 +340,34 @@ fn show(mut ~bytes: mut ~Vector(U8)): String {
         ],
     ];
 
-    it('parses lists and cases, checks arity, and bounds counts and depth on every backend', async () => {
-        const bindings = cases
-            .map(([, bytes], index) => `    let mut c${index} = ${literal(bytes)}`)
-            .join('\n');
-        const calls = cases.map((_, index) => `show(~c${index})`).join(', ');
-        const program = check(`${probe}{\n${bindings}\n    (${calls})\n}`);
-        await compareModuleBackends(
-            moduleBackends,
-            program,
-            cases.map(([, , expected]) => expected),
-        );
-    });
+    // Compile time grows much faster than the bytes in a program, so large cases are on their own.
+    const groups: (typeof cases)[] = [];
+    let size = Infinity;
+    for (const one of cases) {
+        size += one[1].length;
+        if (size > 200) {
+            groups.push([]);
+            size = one[1].length;
+        }
+        groups.at(-1)!.push(one);
+    }
+    for (const group of groups) {
+        const first = cases.indexOf(group[0]!);
+        it(`parses lists and cases, checks arity, and bounds counts and depth on every backend (${first + 1} to ${first + group.length} of ${cases.length})`, async () => {
+            const bindings = group
+                .map(([, bytes], index) => `    let mut c${index} = ${literal(bytes)}`)
+                .join('\n');
+            const calls = group.map((_, index) => `show(~c${index})`).join(', ');
+            const program = check(`${probe}{\n${bindings}\n    (${calls})\n}`);
+            const expected = group.map(([, , result]) => result);
+            // One value in parentheses is that value, not a tuple.
+            await compareModuleBackends(
+                moduleBackends,
+                program,
+                expected.length === 1 ? expected[0] : expected,
+            );
+        });
+    }
 });
 
 describe('phase 5 stage 2: fingerprinting', () => {

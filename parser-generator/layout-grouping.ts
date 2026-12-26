@@ -1,6 +1,5 @@
-// Test support for the stage 2+ differential tests: the logical grouping an archived projection
-// (the oracle, 5589c38, loaded from git by archived-baseline.ts) produced, and the same grouping
-// derived only from the direct cursor operations. Test-only: no production path builds either.
+// Test support: the logical grouping of a source as a neutral shape, derived only from the direct
+// cursor operations. No production path builds it.
 import type { CompiledLayout } from './layout.ts';
 import {
     LayoutSession,
@@ -12,18 +11,7 @@ import {
 
 export type Shape = string | { list: string; items: Shape[] } | { wrapper: string; child?: Shape };
 
-/** The logical grouping an oracle projection produced, as a neutral shape. */
-export function oracleShape(node: any): Shape | undefined {
-    if (!node) return undefined;
-    if (node.type === 'id' || node.type === 'op') return node.text;
-    if (node.type === 'wrapper') return { wrapper: node.kind, child: oracleShape(node.child) };
-    return {
-        list: node.kind,
-        items: node.children.map((child: any) => oracleShape(child) as Shape),
-    };
-}
-
-/** The same logical grouping, derived only from the direct cursor operations. */
+/** The logical grouping, derived only from the direct cursor operations. */
 export function directShape(
     session: LayoutSession,
     layout: CompiledLayout,

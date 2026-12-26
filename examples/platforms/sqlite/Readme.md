@@ -179,9 +179,7 @@ platform byte for byte. Its shells differ: it has no `sqlite_open` files and its
 adapter edits alone: one `hosted` line in `Db.lm`, a function in each adapter's part
 (`host/c/sqlite_part.c`, `host/ts/sqlite_part.ts`), and no change to the manifest, the contract, the
 driver, the shell, the entry wrapper or the compiler. The test applies exactly those edits to a copy of
-the platform, checks the diff shape, and builds and runs the result with a compiler from a commit that
-predates the change (`934695bd`). Until `Db.Error` became `[Db(Failure)]`, that was the compiler of the
-commit that opened phase 6, which cannot carry a union in an error. See
+the platform, checks the diff shape, and builds and runs the result. See
 [Stage 3 findings](../../../docs/done/platforms-plan-phase6.md#stage-3-findings).
 Because the part is shared, `sqlite-repl` needs the same edited copy to stay byte-identical; it does not
 bind the new operation.

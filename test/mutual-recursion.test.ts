@@ -1340,7 +1340,7 @@ describe('errors through closures and `try` in a group', () => {
     const test = (n: string) => `if n == 0`.replace('n', n);
     /** `a` throws `first` at zero and otherwise does `rest`. */
     const a = (first: string, rest: string) =>
-        `fn a(n) { ${test('n')} then ${first} else { ${rest} } }`;
+        `fn a(n) { ${test('n')} { ${first} } else { ${rest} } }`;
     /** `b` throws each of `errors` at some count, and otherwise calls `a`. */
     const b = (...errors: string[]) =>
         `fn b(n) { ${errors.reduceRight(
@@ -1420,13 +1420,13 @@ describe('errors through closures and `try` in a group', () => {
         [
             'a closure that a member returns',
             'fn a(n) { fn (x) { b(x) } }',
-            `fn b(n) { ${test('n')} then throw Mine else {\n let f = a(0)\n f(n - 1) } }`,
+            `fn b(n) { ${test('n')} { throw Mine } else {\n let f = a(0)\n f(n - 1) } }`,
             { a: '(Int) ={![]}> mut (Int) ={[Mine], ![]}> mut a', b: throwing('Mine', 'a') },
         ],
         [
             'a closure over a callback',
-            `fn a(h, n) { ${test('n')} then h() else {\n let f = fn (x) { b(h, x) }\n f(n - 1) } }`,
-            `fn b(g, n) { ${test('n')} then throw Mine else a(g, n - 1) }`,
+            `fn a(h, n) { ${test('n')} { h() } else {\n let f = fn (x) { b(h, x) }\n f(n - 1) } }`,
+            `fn b(g, n) { ${test('n')} { throw Mine } else { a(g, n - 1) } }`,
             {
                 a: '(() ={a, [...b], !e}> mut c, Int) ={a, [Mine, ...b], !e}> mut c',
                 b: '(() ={a, [...b], !e}> mut c, Int) ={a, [Mine, ...b], !e}> mut c',
@@ -1509,7 +1509,7 @@ describe('errors through closures and `try` in a group', () => {
         // Nothing waits for a spawned task, and a cleanup cannot throw.
         for (const source of orders(
             a('()', 'spawn(fn () { b(0) })\n ()'),
-            `fn b(n) { ${test('n')} then throw Bad else a(n - 1) }`,
+            `fn b(n) { ${test('n')} { throw Bad } else { a(n - 1) } }`,
         ))
             expect(['undeclared-throw', 'throws-mismatch', 'throw-in-task']).toContain(
                 groupFailure(source).code,

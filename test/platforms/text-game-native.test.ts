@@ -494,10 +494,20 @@ for (const adapter of adapters) {
         });
 
         it('joins an escape sequence split across pipe writes within the grace window', async () => {
-            const file = keyProbeApp();
-            const child = spawnBuilt(build(file, target));
-            await writeStdin(child, [{ data: '\x1b', delayMs: 5 }, { data: '[A' }]);
-            const result = await collect(child);
+            const built = build(keyProbeApp(), target);
+            // The window is 25 ms. On a busy machine the pause between the writes can be longer, and
+            // then the host is right not to join them, so only an attempt that was in time counts.
+            let result: RunResult;
+            let pause: number;
+            let attempts = 0;
+            do {
+                const child = spawnBuilt(built);
+                const started = performance.now();
+                await writeStdin(child, [{ data: '\x1b', delayMs: 5 }, { data: '[A' }]);
+                pause = performance.now() - started;
+                result = await collect(child);
+            } while (pause >= 20 && ++attempts < 20);
+            expect(pause).toBeLessThan(20);
             expect(result.status).toBe(0);
             expect(result.stderr).toBe('');
             const frames = framesOf(result.stdout);

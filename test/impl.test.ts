@@ -1719,7 +1719,11 @@ test "t" { assertEqual(T.R.one(), 1) }`,
 
 describe('the dotted grammar', () => {
     const strip = (v: unknown) =>
-        JSON.parse(JSON.stringify(v, (k, x) => (k === 'loc' || k === 'end' ? undefined : x)));
+        JSON.parse(
+            JSON.stringify(v, (k, x) =>
+                ['loc', 'end', 'sourceName', 'tagAt'].includes(k) ? undefined : x,
+            ),
+        );
     const first = (source: string) => strip(items(source)[0]);
     const annotation = (type: string) => first(`x :: ${type}`).ann;
     const id = (text: string) => ({ type: 'id', text });

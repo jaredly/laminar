@@ -178,12 +178,13 @@ it('builds the existing type AST for all application paths', () => {
 
 it('accepts angle parameters on aliases and nominal declarations', () => {
     for (const modifiers of ['', 'linear ', 'opaque ', 'linear opaque ']) {
-        for (const operator of ['=', ':=']) {
-            expect(parse('File', 'type ' + modifiers + 'Box<a> ' + operator + ' List<a>')).toEqual(
-                parse('File', 'type ' + modifiers + 'Box(a) ' + operator + ' List(a)'),
-            );
-        }
+        expect(parse('File', 'type ' + modifiers + 'Box<a> = List<a>')).toEqual(
+            parse('File', 'type ' + modifiers + 'Box(a) = List(a)'),
+        );
     }
+    expect(parse('File', 'alias Box<a> = List<a>')).toEqual(
+        parse('File', 'alias Box(a) = List(a)'),
+    );
     expect(parse('File', 'f :: (Map<k, v>) => List<v>')).toEqual(
         parse('File', 'f :: (Map(k, v)) => List(v)'),
     );

@@ -21,11 +21,11 @@ type Tuple_Int_List_Int struct {
 
 type Lens_List_Int struct {
 	read *List_Int
-	restore Func_List_Int_to_Unit_56dc7d61c2
+	restore Func_List_Int_to_Unit_19d917a3e3
 	context any
 }
 
-type Func_List_Int_to_Unit_56dc7d61c2 func(environment any, arg0 List_Int) Unit
+type Func_List_Int_to_Unit_19d917a3e3 func(environment any, arg0 List_Int) Unit
 
 type Backing_List_Int_d98167e7da struct {
 	read0 List_Int

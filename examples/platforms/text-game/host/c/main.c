@@ -267,6 +267,9 @@ static int open_timed_input(timed_input *in) {
         path = "/dev/stdin";
         fd = open(path, O_RDONLY | O_NONBLOCK);
     }
+    /* Linux cannot open a socket by path, and a parent such as Node or Bun may pass one as stdin.
+     * Read the inherited descriptor itself then. */
+    if (fd < 0 && errno == ENXIO) fd = dup(STDIN_FILENO);
     if (fd < 0) return -1;
     in->fd = fd;
     /* Opening /dev/stdin on macOS can clear O_NONBLOCK on the new descriptor; set it again. */

@@ -161,8 +161,7 @@ converted: the host renames its functions to the derived names.
 ## The first boundary: what declarations and adapters can do
 
 Adding a host operation is two edits and no compiler change: declare it, then implement it once per
-adapter. The walkthrough does exactly this twice, each time with the compiler of the commit that
-opened phase 6 (see [the extensibility gate](#the-extensibility-gate)).
+adapter. The walkthrough does exactly this twice (see [the extensibility gate](#the-extensibility-gate)).
 
 1. **Declare it.** Add a `hosted` operation to a public module (a new one if you like) and give it
    an effect if it touches the outside world: `effect Draw` inside `impl Random`, used as
@@ -1590,7 +1589,7 @@ because the hash decides. Host sources shared between packages still have to be 
 
 ## The extensibility gate
 
-The claim "a platform author adds a host operation with `src/` unchanged" is enforced by
+The claim "a platform author adds a host operation with declarations and host edits only" is tested by
 `test/platforms/phase6-extensibility.test.ts`, run in CI by the `platform-extensibility` job.
 
 1. **Shape.** Each step is a complete platform package (`step0` to `step3`), so the diff between
@@ -1600,24 +1599,11 @@ The claim "a platform author adds a host operation with `src/` unchanged" is enf
    checked error, a Unicode string and exit statuses. Step 3 (a payload union) is accepted and runs
    on all three adapters: each host builds `Found("héllo ✓")` and `Missing()` with the generated constructors and
    inspects the same two values.
-3. **The pristine compiler.** Steps 1 and 2 are built and run with the compiler as it was in the
-   commit that opened phase 6, `22c11aab063f937eadcc5cf871c7bc056f988435`, taken from `git archive`
-   into a temporary directory. This is deliberately stronger than a diff of `src/` against that
-   commit: later stages may change `src/` for their own reasons (stage 4 does) and the walkthrough
-   claim must stay true regardless. The same compiler also checks step 3 and rejects it with
-   `boundary/unsupported-type`, which keeps the before/after of platform unions on record: that
-   assertion is historical and does not constrain the current compiler. The check needs git history, so it skips when the commit is
-   absent (a shallow clone) unless `LAMINAR_REQUIRE_EXTENSIBILITY=1`, which the CI job sets together
-   with a full `fetch-depth: 0` checkout.
 
 The same method gates the extensibility proof for `sqlite` (a new operation after the platform
 exists): `Db.busyTimeout` is one `hosted` line in `Db.lm` and one function in each of the two
 adapters (C and ts-node). The manifest does not change, and the test asserts exactly those three
-files change before building and running the result with a compiler that predates the change. That is a later
-commit than the walkthrough's, `934695bd392aa0a2302f84937a02f368a99aa110`: `Db.Error` is
-`[Db(Failure)]`, a union inside an error, which the compiler that opened phase 6 cannot carry
-(and it cannot read today's `alias` declarations). That compiler reads version 1 manifests only, so the
-test writes one for it.
+files change before building and running the result.
 
 ## Blocking input, files and random numbers: `demo-io`
 

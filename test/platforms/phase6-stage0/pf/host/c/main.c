@@ -1,5 +1,6 @@
 /* Spike host: a fake "database" with generation-tagged handles, two resource tables, string
  * payload errors and a leak report at exit. Not SQLite; it only models lifetimes. */
+#define _POSIX_C_SOURCE 200809L /* strdup, under -std=c11 on Linux */
 #include "bindings.h"
 #include <stdio.h>
 #include <stdlib.h>

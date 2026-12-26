@@ -13,7 +13,11 @@ const parse = (source: string): FileItem[] =>
         return parsed.value;
     });
 const strip = (v: unknown): unknown =>
-    JSON.parse(JSON.stringify(v, (k, x) => (k === 'loc' || k === 'end' ? undefined : x)));
+    JSON.parse(
+        JSON.stringify(v, (k, x) =>
+            k === 'loc' || k === 'end' || k === 'sourceName' ? undefined : x,
+        ),
+    );
 const lensBody = (source: string): Lens => {
     const [item] = parse(source);
     const body = (item as Linear & { type: 'fn' }).body;

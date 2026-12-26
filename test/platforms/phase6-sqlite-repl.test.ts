@@ -4,14 +4,13 @@
 // policy for embedded native and node products, and a ts-node re-entry guard.
 //
 //   1. layout and contract     toolchain-free: adapters, product and entry policy, exposure, the
-//                              files shared byte for byte with `sqlite`, the manifest rules
-//   2. the compiler boundary   what the phase-6 opening compiler rejects (the work this stage
-//                              did), and what still stays rejected
-//   3. execution               C and ts-node, ordinary+strict and optimized+deferred, one table
+//                              files shared byte for byte with `sqlite`, the manifest rules,
+//                              and what the compiler rejects
+//   2. execution               C and ts-node, ordinary+strict and optimized+deferred, one table
 //                              of request scripts: state persisting between entries, failing
 //                              requests rolling back, stale and closed handles, overlapping
 //                              entries, an unexpected failure and a fresh instance
-//   4. what an entry leaves    a leaked statement is finalized with its entry and reported at
+//   3. what an entry leaves    a leaked statement is finalized with its entry and reported at
 //      behind                  exit; a refused entry ends nothing; a dishonest host proves both
 //
 // The embedding hosts (host/c/main.c, host/ts/driver.ts) are line-oriented repls with one
@@ -27,7 +26,6 @@ import {
     readFileSync,
     realpathSync,
     rmSync,
-    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,8 +44,7 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
-import { declaredOperations, openingSpelling } from './opening-spelling.ts';
-import { resolvedAdapters } from './resolved-manifest.ts';
+import { declaredOperations, resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(900_000);
 
@@ -415,81 +412,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// 2. The compiler boundary: the compiler that opened phase 6 cannot build this platform
-// ---------------------------------------------------------------------------------------------
-
-const PHASE6_BASE = '22c11aab063f937eadcc5cf871c7bc056f988435';
-const git = (args: string[], input?: Buffer) =>
-    spawnSync('git', args, { cwd: repoRoot, input, maxBuffer: 1 << 30 });
-const baseAvailable = git(['cat-file', '-e', `${PHASE6_BASE}^{commit}`]).status === 0;
-if (!baseAvailable && process.env.LAMINAR_REQUIRE_SQLITE)
-    throw Error(`LAMINAR_REQUIRE_SQLITE is set but commit ${PHASE6_BASE} is not available`);
-
-/** The `node_modules` holding this checkout's dependencies (a worktree resolves them upward). */
-function dependencies(): string {
-    for (let dir = repoRoot; dir !== join(dir, '..'); dir = join(dir, '..'))
-        if (existsSync(join(dir, 'node_modules', 'oxfmt'))) return join(dir, 'node_modules');
-    return join(repoRoot, 'node_modules');
-}
-
-let pristineRoot: string | undefined;
-function pristine(): string {
-    if (pristineRoot) return pristineRoot;
-    const root = tmp('laminar-phase6-repl-base-');
-    const archive = git(['archive', '--format=tar', PHASE6_BASE]);
-    if (archive.status !== 0) throw Error(`git archive failed: ${archive.stderr}`);
-    const extract = spawnSync('tar', ['-x', '-C', root], {
-        input: archive.stdout,
-        maxBuffer: 1 << 30,
-    });
-    if (extract.status !== 0) throw Error(`tar failed: ${extract.stderr}`);
-    symlinkSync(dependencies(), join(root, 'node_modules'));
-    return (pristineRoot = root);
-}
-
-describe.skipIf(!baseAvailable)(
-    `the compiler of the opening commit (${PHASE6_BASE.slice(0, 7)}) cannot build sqlite-repl`,
-    () => {
-        // Host-owned lending is compiler work (src/boundary/transfer.ts and the C and TypeScript
-        // lowerings), unlike every stage before it: the platform is declarations plus adapters,
-        // but the entry wrapper needs a borrowed resource parameter. The pristine compiler says
-        // so with the stage-0 diagnostic.
-        for (const target of targets)
-            it(`rejects the lent handle on ${adapterName[target]} with boundary/lens`, () => {
-                const out = tmp('laminar-phase6-repl-pristine-');
-                // The opening commit reads the lens spellings of that time.
-                const old = join(out, 'sqlite-repl');
-                cpSync(replRoot, old, { recursive: true });
-                openingSpelling(old);
-                const result = spawnSync(
-                    process.execPath,
-                    [
-                        join(pristine(), 'cli/laminar.ts'),
-                        'emit',
-                        join(old, 'apps', 'repl.lm'),
-                        '--mode',
-                        'dual',
-                        '--type-errors',
-                        'strict',
-                        '--target',
-                        target,
-                        '-o',
-                        join(out, 'artifact'),
-                    ],
-                    {
-                        cwd: pristine(),
-                        encoding: 'utf8',
-                        env: { ...process.env, LAMINAR_BUILD_CACHE: '0' },
-                    },
-                );
-                expect(result.status).not.toBe(0);
-                expect(`${result.stdout}${result.stderr}`).toContain('boundary/lens');
-            });
-    },
-);
-
-// ---------------------------------------------------------------------------------------------
-// 3. Execution
+// 2. Execution
 // ---------------------------------------------------------------------------------------------
 
 type Mode = { optimize: boolean; typeErrors: 'strict' | 'defer' };

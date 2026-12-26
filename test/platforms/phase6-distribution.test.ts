@@ -1018,7 +1018,10 @@ describe('diamond dependencies', () => {
                 importer: app,
                 sourceRoot: project.directory,
             }),
-        ).toThrow(/deps\/<alias>/);
+        ).toThrow(
+            // A hash that starts with a digit is refused by its spelling first.
+            /deps\/<alias>|Invalid import path/,
+        );
     });
 });
 
@@ -1032,6 +1035,8 @@ describe('commands', () => {
         new Promise<{ status: number | null; stdout: string; stderr: string }>((done) => {
             const child = spawn(bun, [join(repoRoot, script), ...args], {
                 env: { ...process.env, ...env },
+                // `laminar run` reads piped stdin to its end, so an open pipe would hang it.
+                stdio: ['ignore', 'pipe', 'pipe'],
             });
             let stdout = '';
             let stderr = '';

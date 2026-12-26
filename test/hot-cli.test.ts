@@ -157,6 +157,8 @@ function textGameLoader(watched: Watched) {
                 textGameOperations(
                     (text) => frames.push(text),
                     (kind, payload) => ({ op: 'platform', kind, payload }),
+                    // The food's place decides the score, so it cannot come from the clock.
+                    { seed: 1234 },
                 ),
                 { hosted, program: checked.program },
             );

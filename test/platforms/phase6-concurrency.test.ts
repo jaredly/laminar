@@ -1102,8 +1102,13 @@ execution('worker-queue on Go: concurrent entries', () => {
             has('done m2 message echo ack'),
             'an entry on another instance while one is suspended',
         );
-        session.send('!poke');
-        await session.waitFor(has('poked 1'), 'the poke');
+        // The entry logs just before it is recorded as suspended, so an early poke can find none.
+        const pokes = () => session.out().filter((line) => /^poked \d+$/.test(line));
+        for (let sent = 1; !pokes().includes('poked 1') && sent <= 100; sent++) {
+            session.send('!poke');
+            await session.waitFor(() => pokes().length === sent, 'the poke');
+        }
+        expect(pokes().at(-1)).toBe('poked 1');
         expect(session.out()).toContain('poked entry=lifecycle destroy=lifecycle');
         session.send('!release h');
         await session.waitFor(has('done m1 message wait ack'), 'the suspended entry completing');

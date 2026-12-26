@@ -17,8 +17,10 @@ import { backendAvailable } from '../backend/backends.ts';
 const root = mkdtempSync(join(tmpdir(), 'laminar-default-platform-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const command = join(import.meta.dir, '../../cli/laminar.ts');
+// CI reports the build cache on stderr, which these tests compare.
+const { LAMINAR_BUILD_CACHE_STATS: _, ...env } = process.env;
 const cli = (...args: string[]) =>
-    spawnSync(process.execPath, [command, ...args], { encoding: 'utf8', cwd: root });
+    spawnSync(process.execPath, [command, ...args], { encoding: 'utf8', cwd: root, env });
 const app = (name: string, source: string) => {
     const file = join(root, `${name}.lm`);
     writeFileSync(file, source);
