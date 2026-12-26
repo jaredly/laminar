@@ -1,23 +1,16 @@
 app { pf: platform "../platform" }
+import ./Command
+import ./Event
+import ./Wire
 import pf.Db
+import pf.Json
 import pf.Log
 import pf.Password
 import pf.Rooms
 import pf.Socket
 
-// A chat server with accounts and rooms. The protocol is one command per WebSocket text message:
-//
-//   /register <name> <password>    create an account and log in
-//   /login <name> <password>
-//   /rooms                         list the rooms
-//   /create <room>                 create a room and join it
-//   /join <room>                   join a room and replay its last 50 messages
-//   /leave                         leave the room
-//   /who                           who is in the room
-//   /quit
-//   anything else                  say it in the current room
-//
-// Replies start with `ok`, `error`, `rooms`, `who`, `msg` or `joined`/`left`.
+// A chat server with accounts and rooms. One WebSocket message is one JSON `Command` from the
+// client or one `Event` from the server (see Command.lm and Event.lm).
 
 // What this connection has proven so far. It is only ever held by this connection's own loop.
 alias State = [
@@ -26,41 +19,6 @@ alias State = [
     InRoom(String, String), // user name, room
     Done,
 ]
-
-// ---- text helpers -----------------------------------------------------------------------------
-
-// The first word of `text` and everything after the spaces that follow it.
-fn splitWord(text: String): (String, String) { word(String.charList(text), "") }
-
-fn word(chars: List(Char), acc: String): (String, String) {
-    match chars {
-        [] -> (acc, "")
-        [char, ...rest] -> if char == ' ' { (acc, join(skipSpaces(rest), "")) } else {
-            word(rest, "${acc}${char}")
-        }
-    }
-}
-
-fn skipSpaces(chars: List(Char)): List(Char) {
-    match chars {
-        [] -> []
-        [char, ...rest] -> if char == ' ' { skipSpaces(rest) } else { [char, ...rest] }
-    }
-}
-
-fn join(chars: List(Char), acc: String): String {
-    match chars {
-        [] -> acc
-        [char, ...rest] -> join(rest, "${acc}${char}")
-    }
-}
-
-fn joinWith(items: List(String), acc: String): String {
-    match items {
-        [] -> acc
-        [item, ...rest] -> joinWith(rest, if acc == "" { item } else { "${acc} ${item}" })
-    }
-}
 
 // Names of users and rooms: 1 to 32 of a-z, A-Z, 0-9, `-` and `_`.
 fn validName(name: String): Bool { nameChars(String.charList(name), 0) }
@@ -74,6 +32,20 @@ fn nameChars(chars: List(Char), count: Int): Bool {
         }
     }
 }
+
+// ---- the wire ---------------------------------------------------------------------------------
+
+// An `Event` holds only text and integers, which always encode.
+fn encode(event: Event): Json {
+    match Schema.encode(Event.schema(), event) {
+        Schema.Result.Ok(input) -> Wire.json(input)
+        Schema.Result.Err(_) -> Json.Null
+    }
+}
+
+fn send(event: Event): () { Socket.send(encode(event)) }
+
+fn broadcast(room: String, event: Event): () { Rooms.broadcast(room, encode(event)) }
 
 // ---- storage ----------------------------------------------------------------------------------
 
@@ -110,16 +82,12 @@ fn roomNames(rows: List(List(Db.Value))): List(String) {
     }
 }
 
-fn messageLine(id: Int, room: String, author: String, body: String): String {
-    "msg ${id} ${room} ${author}: ${body}"
-}
-
 fn replay(room: String, rows: List(List(Db.Value))): () {
     match rows {
         [] -> ()
         [row, ...rest] -> {
             match row {
-                [Integer(id), Text(author), Text(body)] -> Socket.send(messageLine(id, room, author, body))
+                [Integer(id), Text(author), Text(body)] -> send(Event.Message(id, room, author, body))
                 _ -> ()
             }
             replay(room, rest)
@@ -129,23 +97,23 @@ fn replay(room: String, rows: List(List(Db.Value))): () {
 
 // ---- commands ---------------------------------------------------------------------------------
 
-fn reply(state: State, text: String): State {
-    Socket.send(text)
+fn reply(state: State, event: Event): State {
+    send(event)
     state
 }
 
 fn register(name: String, password: String): State {
     if not validName(name) {
-        reply(Guest, "error invalid name")
+        reply(Guest, Event.Failed("invalid name"))
     } else if password == "" {
-        reply(Guest, "error empty password")
+        reply(Guest, Event.Failed("empty password"))
     } else {
         let hash = Password.hash(password)
         try {
             Db.exec("INSERT INTO users (name, hash) VALUES (?, ?)", [Text(name), Text(hash)])
-            reply(Member(name), "ok logged in as ${name}")
+            reply(Member(name), Event.LoggedIn(name))
         } catch {
-            Constraint(_) -> reply(Guest, "error name is taken")
+            Constraint(_) -> reply(Guest, Event.Failed("name is taken"))
             ...rest -> throw rest
         }
     }
@@ -153,19 +121,18 @@ fn register(name: String, password: String): State {
 
 fn login(name: String, password: String): State {
     if Password.verify(password, storedHash(name)) {
-        reply(Member(name), "ok logged in as ${name}")
+        reply(Member(name), Event.LoggedIn(name))
     } else {
-        reply(Guest, "error wrong name or password")
+        reply(Guest, Event.Failed("wrong name or password"))
     }
 }
 
-fn guest(command: String, args: String): State {
-    let (name, password) = splitWord(args)
+fn guest(command: Command): State {
     match command {
-        "/register" -> register(name, password)
-        "/login" -> login(name, password)
-        "/quit" -> Done
-        _ -> reply(Guest, "error log in first: /login <name> <password> or /register <name> <password>")
+        Command.Register(name, password) -> register(name, password)
+        Command.Login(name, password) -> login(name, password)
+        Command.Quit -> Done
+        _ -> reply(Guest, Event.Failed("log in first"))
     }
 }
 
@@ -173,7 +140,7 @@ fn leaveRoom(state: State): State {
     match state {
         InRoom(user, room) -> {
             Rooms.leave()
-            Rooms.broadcast(room, "left ${room} ${user}")
+            broadcast(room, Event.Left(room, user))
             Member(user)
         }
         other -> other
@@ -185,17 +152,17 @@ fn leaveRoom(state: State): State {
 fn enter(state: State, user: String, room: String): State {
     leaveRoom(state)
     Rooms.join(room, user)
-    Rooms.broadcast(room, "joined ${room} ${user}")
+    broadcast(room, Event.Joined(room, user))
     replay(room, Db.query("SELECT id, author, body FROM (SELECT id, author, body FROM messages WHERE room = ? ORDER BY id DESC LIMIT 50) ORDER BY id", [Text(room)]))
     InRoom(user, room)
 }
 
 fn create(state: State, user: String, room: String): State {
     if not validName(room) {
-        reply(state, "error invalid room name")
+        reply(state, Event.Failed("invalid room name"))
     } else {
         let added = Db.exec("INSERT OR IGNORE INTO rooms (name) VALUES (?)", [Text(room)])
-        if added == 0 { reply(state, "error room exists") } else { enter(state, user, room) }
+        if added == 0 { reply(state, Event.Failed("room exists")) } else { enter(state, user, room) }
     }
 }
 
@@ -203,55 +170,53 @@ fn say(state: State, user: String, room: String, body: String): State {
     let rows = Db.query("INSERT INTO messages (room, author, body) VALUES (?, ?, ?) RETURNING id", [Text(room), Text(user), Text(body)])
     match rows {
         [[Integer(id)]] -> {
-            Rooms.broadcast(room, messageLine(id, room, user, body))
+            broadcast(room, Event.Message(id, room, user, body))
             state
         }
-        _ -> reply(state, "error message was not stored")
+        _ -> reply(state, Event.Failed("message was not stored"))
     }
 }
 
 // Commands that any logged in user may give, in a room or not.
-fn member(state: State, user: String, command: String, args: String): State {
+fn member(state: State, user: String, command: Command): State {
     match command {
-        "/rooms" -> {
+        Command.ListRooms -> {
             let names = roomNames(Db.query("SELECT name FROM rooms ORDER BY name", []))
-            reply(state, "rooms ${joinWith(names, "")}")
+            reply(state, Event.Rooms(names))
         }
-        "/create" -> create(state, user, args)
-        "/join" -> if roomExists(args) { enter(state, user, args) } else {
-            reply(state, "error no such room")
+        Command.Create(room) -> create(state, user, room)
+        Command.Join(room) -> if roomExists(room) { enter(state, user, room) } else {
+            reply(state, Event.Failed("no such room"))
         }
-        "/leave" -> reply(leaveRoom(state), "ok left")
-        "/quit" -> {
+        Command.Leave -> reply(leaveRoom(state), Event.Ok)
+        Command.Quit -> {
             leaveRoom(state)
             Done
         }
-        _ -> reply(state, "error unknown command")
+        Command.Who -> reply(state, Event.Failed("join a room first"))
+        Command.Say(_) -> reply(state, Event.Failed("join a room first"))
+        Command.Register(_, _) -> reply(state, Event.Failed("already logged in"))
+        Command.Login(_, _) -> reply(state, Event.Failed("already logged in"))
     }
 }
 
-fn step(state: State, line: String): State {
-    let isCommand = match String.charList(line) {
-        ['/', ..._] -> true
-        _ -> false
-    }
-    // Splitting builds strings a character at a time, so leave chat messages whole.
-    let (command, args) = if isCommand { splitWord(line) } else { ("", "") }
+fn step(state: State, command: Command): State {
     match state {
-        Guest -> guest(command, args)
-        Member(user) -> if isCommand { member(state, user, command, args) } else {
-            reply(state, "error join a room first")
-        }
-        InRoom(user, room) -> if command == "/who" {
-            reply(state, "who ${joinWith(Rooms.members(room), "")}")
-        } else if isCommand {
-            member(state, user, command, args)
-        } else if line == "" {
-            state
-        } else {
-            say(state, user, room, line)
+        Guest -> guest(command)
+        Member(user) -> member(state, user, command)
+        InRoom(user, room) -> match command {
+            Command.Who -> reply(state, Event.Present(Rooms.members(room)))
+            Command.Say(body) -> if body == "" { state } else { say(state, user, room, body) }
+            other -> member(state, user, other)
         }
         Done -> Done
+    }
+}
+
+fn handle(state: State, json: Json): State {
+    match Schema.decode(Command.schema(), Wire.input(json)) {
+        Schema.Result.Ok(command) -> step(state, command)
+        Schema.Result.Err(_) -> reply(state, Event.Failed("not a command"))
     }
 }
 
@@ -263,11 +228,14 @@ fn chat(state: State): () {
             leaveRoom(state)
             ()
         }
-        Text(line) -> {
-            let next = step(state, line)
+        other -> {
+            let next = match other {
+                Message(json) -> handle(state, json)
+                _ -> reply(state, Event.Failed("not JSON"))
+            }
             match next {
                 Done -> ()
-                other -> chat(other)
+                state -> chat(state)
             }
         }
     }

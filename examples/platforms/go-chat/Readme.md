@@ -5,9 +5,11 @@ SQLite, clients over WebSockets. The platform `local:go-chat` has one adapter, `
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| Application | `apps/chat.lm` | The protocol, the schema and SQL, authorization, session state |
-| Contract | `platform/*.lm` | `Socket`, `Rooms`, `Db`, `Password`, `Log` |
-| Host | `platform/host/go` | HTTP and WebSocket, room fan-out, bcrypt, SQLite (`modernc.org/sqlite`, no cgo) |
+| Application | `apps/chat.lm` | The schema and SQL, authorization, session state |
+| Protocol | `apps/{Command,Event}.lm` | What a client may send and receive, as types with `derive schema` |
+| Wire shape | `apps/Wire.lm` | Between `Json` and `Schema.Input`: a union case is `{"tag": ..., "items": [...]}` |
+| Contract | `platform/*.lm` | `Json`, `Socket`, `Rooms`, `Db`, `Password`, `Log` |
+| Host | `platform/host/go` | HTTP and WebSocket, JSON parsing and printing, room fan-out, bcrypt, SQLite (`modernc.org/sqlite`, no cgo) |
 
 ## Running it
 
@@ -20,7 +22,8 @@ bun run laminar build examples/platforms/go-chat/apps/chat.lm --target go --type
 ```
 
 Open `http://127.0.0.1:8080` in two tabs and type `/register ada secret`, then `/join lobby`. The
-command list is at the top of [`apps/chat.lm`](apps/chat.lm).
+page turns what is typed into a [`Command`](apps/Command.lm). Over the socket that is, for example,
+`{"tag": "Join", "items": ["lobby"]}`.
 
 `bun test ./test/platforms/go-chat.test.ts` builds the server and drives it with real clients.
 
@@ -43,51 +46,68 @@ This is a basic server, not a hardened one.
 - A message sent while someone joins can reach them twice (live and in the replay), and two messages
   sent at the same moment can arrive out of id order. Clients can sort and de-duplicate by id.
 - Rooms are public to every account. Passwords are per account, not per room.
-- A password over 72 bytes ends the connection with `error internal error`.
+- A password over 72 bytes ends the connection with no reply.
 - SQLite runs on one connection, so database work is serialized.
 
 ## What was awkward or missing in Laminar
 
-Roughly in order of how much it would help a program like this.
+### Compiler bugs found on the way
 
-### Libraries
+1. **A shared value in a `Json` fails IR verification** on C and Go (`invalid-concrete-ir: An
+   aggregate holding a shared value must be shared`). TypeScript and the reference evaluator are fine.
+   It shows only with `LAMINAR_VERIFY_IR=1`, which `bun test` sets. `dup` works around it, see
+   [`apps/Wire.lm`](apps/Wire.lm). A small reproduction:
 
-1. **String operations.** `String` has only `charList`: no length, split, join, prefix test, trim or
-   slice. `chat.lm` writes `splitWord`, `join`, `joinWith` and `skipSpaces` by hand, building strings
-   one interpolation at a time, which is quadratic. `go-http` writes its own versions of the same.
-2. **JSON** (or any serialization). The protocol is ad hoc text lines because of this, and message
-   bodies cannot be framed safely for a richer client.
-3. **List functions.** No `List.map` or `filterMap`, so every query result gets its own recursive
-   decoder (`roomNames`, `replay`).
-4. **Typed row decoding.** Rows are `List(List(Db.Value))`, matched by shape with a `_` fallback that
-   silently skips a row the program did not expect. Deriving a decoder for a record type would fix
-   both.
-5. **Character classes.** `validName` is a chain of range comparisons.
+   ```text
+   type J = [T(String), O(List(J.Member))]
+   impl J { type Member = {key: String, value: J} }
+   fn object(tag: String): J { J.O([{key: "tag", value: J.T(tag)}]) }
+   ```
 
-### Language
+2. **Interpolating a `Float` does not build on Go** (`undefined: formatNumber`):
+   `fn text(x: Float): String { "${x}" }`.
 
-6. **No line breaks around binary operators.** An expression cannot continue after a trailing `||`,
+### Serialization
+
+`derive schema` does the typed half well: `Command` and `Event` are plain types, and decoding rejects
+anything else with no parsing code here. The gap is between `Schema.Input` and a host:
+
+3. **No text or JSON codec.** `Schema.decodeBytes` reads the binary form, but there is no
+   `encodeBytes` (`tea-ui` carries its own writer) and nothing for JSON. This platform passes its own
+   `Json` type across the boundary and converts it in `Wire.lm`, which any other platform would have
+   to repeat.
+4. **`Schema.Input` cannot cross a host boundary**, because its record case holds tuples
+   (`boundary/unsupported-tuple`). If it could, the host could convert it directly.
+5. **Database rows** are still matched by shape (`roomNames`, `replay`), with a `_` arm that silently
+   skips a surprise. Decoding rows through a derived schema looks possible if `Db.query` also returned
+   column names; not tried.
+
+### Language and libraries
+
+6. **No `List.map` or `filterMap`**, so each list conversion is its own recursive function (four in
+   `Wire.lm` alone).
+7. **Few string operations.** `String` has only `charList`: no length, split or join. The typed
+   protocol removed most of the need here; `go-http` still writes its own.
+8. **Character classes.** `validName` is a chain of range comparisons.
+9. **No line breaks around binary operators.** An expression cannot continue after a trailing `||`,
    nor start a line with one.
-7. **Effect rows are repeated.** `setup` and `session` list their effects in `platform.lm`, and the
-   driver lists them again on the callback parameter and on itself. An `alias` for a row would leave
-   one place to edit.
-8. **Checked errors are caught case by case.** The driver spells out `Constraint` and `Failed` even
-   though it treats them alike.
-9. **Only self tail calls are loops** (on Go). Writing the session as `guestLoop` and `roomLoop` that
-   call each other would be clearer and would grow the stack for as long as the connection lasts.
-   Nothing says whether a given call was compiled to a jump, so checking meant reading the Go.
+10. **Effect rows are repeated.** `setup` and `session` list their effects in `platform.lm`, and the
+    driver lists them again on the callback parameter and on itself.
+11. **Checked errors are caught case by case.** The driver spells out `Constraint` and `Failed` even
+    though it treats them alike.
+12. **Only self tail calls are loops** (on Go). Writing the session as `guestLoop` and `roomLoop` that
+    call each other would grow the stack for as long as the connection lasts.
 
 ### Platforms and tooling
 
-10. **`laminar test` cannot test this application.** It picks `c-native` even with `--target go`, and
-    stops because the platform has no C adapter, so not even `splitWord` can have a `test` block.
-    Testing handlers would also need a way to supply fake hosted operations.
-11. **`check` needs `--target go`** for the same reason: a platform with one adapter could default
-    to it.
-12. **Nested unions have no Go name.** Readable aliases exist only when a union is a whole parameter
-    or result. `Db.Value` appears only inside lists, so [`names.go`](platform/host/go/names.go) spells
-    its content hash, which changes whenever the type does.
-13. **No shared state between instances.** Fan-out had to be written in Go. A Laminar version would
+13. **`laminar test` cannot test this application.** It picks `c-native` even with `--target go`, and
+    stops because the platform has no C adapter, so not even a `Command` round trip can have a `test`
+    block. Testing handlers would also need a way to supply fake hosted operations.
+14. **`check` needs `--target go`** for the same reason.
+15. **Nested types have no Go name.** Readable aliases exist only when a union is a whole parameter or
+    result, so [`names.go`](platform/host/go/names.go) spells content hashes for `Db.Value` and
+    `Json.Member`.
+16. **No shared state between instances.** Fan-out had to be written in Go. A Laminar version would
     need one long-running entry that owns the rooms and talks to per-connection tasks over channels
     (`demo-net` has channel services); that was not tried here.
-14. **Third-party Go modules** must be vendored by hand before the first build.
+17. **Third-party Go modules** must be vendored by hand before the first build.

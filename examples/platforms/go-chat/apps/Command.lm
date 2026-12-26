@@ -1,0 +1,16 @@
+// What a client may ask for. On the wire: `{"tag": "Join", "items": ["lobby"]}`.
+type Command = [
+    Register(String, String) // name, password
+    Login(String, String)
+    ListRooms
+    Create(String)
+    Join(String)
+    Leave
+    Who
+    Say(String)
+    Quit
+]
+
+impl Command {
+    derive schema
+}

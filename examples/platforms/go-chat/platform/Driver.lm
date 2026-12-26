@@ -36,8 +36,8 @@ impl Driver {
         }
     }
 
+    // Nothing is sent: what a message looks like is the application's business.
     fn abort(message: String): () {
         Log.line("session ended: ${message}")
-        Socket.send("error internal error")
     }
 }

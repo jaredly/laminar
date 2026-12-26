@@ -1,0 +1,71 @@
+// Between the host's `Json` and `Schema.Input`, the portable form a derived schema reads and
+// writes. A union case is `{"tag": name, "items": [payload...]}`.
+import pf.Json
+
+type Wire = []
+
+impl Wire {
+    fn input(json: Json): Schema.Input {
+        match json {
+            Json.Null -> Schema.Input.INone
+            Json.Bool(flag) -> Schema.Input.IBool(flag)
+            Json.Number(digits) -> Schema.Input.IInteger(digits)
+            Json.Text(text) -> Schema.Input.IString(text)
+            Json.Array(items) -> Schema.Input.IList(inputs(items))
+            Json.Object(members) -> match members {
+                [{key: "tag", value: Json.Text(tag)}] -> Schema.Input.ICase(tag, [])
+                [{key: "tag", value: Json.Text(tag)}, {key: "items", value: Json.Array(items)}] -> Schema.Input.ICase(tag, inputs(items))
+                _ -> Schema.Input.IRecord(entries(members))
+            }
+        }
+    }
+
+    fn inputs(items: List(Json)): List(Schema.Input) {
+        match items {
+            [] -> []
+            [item, ...rest] -> [input(item), ...inputs(rest)]
+        }
+    }
+
+    fn entries(members: List(Json.Member)): List((String, Schema.Input)) {
+        match members {
+            [] -> []
+            [member, ...rest] -> [(member.key, input(member.value)), ...entries(rest)]
+        }
+    }
+
+    // Each `dup` here works around a compiler bug: on C and Go, a shared value placed in this `Json`
+    // fails IR verification (`invalid-concrete-ir`, seen with LAMINAR_VERIFY_IR=1).
+    fn json(input: Schema.Input): Json {
+        match input {
+            Schema.Input.INone -> Json.Null
+            Schema.Input.ISome(inner) -> json(inner)
+            Schema.Input.IBool(flag) -> Json.Bool(dup(flag))
+            Schema.Input.IInteger(digits) -> Json.Number(dup(digits))
+            // No event holds a Float, and interpolating one does not build on Go.
+            Schema.Input.IFloat(_) -> Json.Null
+            Schema.Input.IString(text) -> Json.Text(dup(text))
+            Schema.Input.IEnum(name) -> Json.Text(dup(name))
+            Schema.Input.IList(items) -> Json.Array(jsons(items))
+            Schema.Input.IRecord(entries) -> Json.Object(members(entries))
+            Schema.Input.ICase(tag, items) -> Json.Object([
+                {key: "tag", value: Json.Text(dup(tag))},
+                {key: "items", value: Json.Array(jsons(items))},
+            ])
+        }
+    }
+
+    fn jsons(items: List(Schema.Input)): List(Json) {
+        match items {
+            [] -> []
+            [item, ...rest] -> [json(item), ...jsons(rest)]
+        }
+    }
+
+    fn members(entries: List((String, Schema.Input))): List(Json.Member) {
+        match entries {
+            [] -> []
+            [(key, value), ...rest] -> [{key: dup(key), value: json(value)}, ...members(rest)]
+        }
+    }
+}

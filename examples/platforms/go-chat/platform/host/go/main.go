@@ -70,7 +70,10 @@ func (c *client) LogLine(text string) bindings.LmLogLineOutcome {
 }
 
 func (c *client) SocketReceive() bindings.LmSocketReceiveOutcome {
-	closed := bindings.LmSocketReceiveOutcome{Status: bindings.StatusOk, Value: bindings.LmSocketReceiveResult_Closed()}
+	incoming := func(value bindings.LmSocketReceiveResult) bindings.LmSocketReceiveOutcome {
+		return bindings.LmSocketReceiveOutcome{Status: bindings.StatusOk, Value: value}
+	}
+	closed := incoming(bindings.LmSocketReceiveResult_Closed())
 	if c.conn == nil {
 		return closed
 	}
@@ -82,11 +85,15 @@ func (c *client) SocketReceive() bindings.LmSocketReceiveOutcome {
 		c.conn.Close(websocket.StatusUnsupportedData, "text messages only")
 		return closed
 	}
-	return bindings.LmSocketReceiveOutcome{Status: bindings.StatusOk, Value: bindings.LmSocketReceiveResult_Text(string(data))}
+	document, err := parseJSON(data)
+	if err != nil {
+		return incoming(bindings.LmSocketReceiveResult_Invalid())
+	}
+	return incoming(bindings.LmSocketReceiveResult_Message(document))
 }
 
-func (c *client) SocketSend(text string) bindings.LmSocketSendOutcome {
-	c.deliver(text)
+func (c *client) SocketSend(document bindings.LmSocketSendArg0) bindings.LmSocketSendOutcome {
+	c.deliver(printJSON(document))
 	return unit
 }
 
@@ -100,8 +107,8 @@ func (c *client) RoomsLeave() bindings.LmRoomsLeaveOutcome {
 	return unit
 }
 
-func (c *client) RoomsBroadcast(room, text string) bindings.LmRoomsBroadcastOutcome {
-	c.server.hub.broadcast(room, text)
+func (c *client) RoomsBroadcast(room string, document bindings.LmRoomsBroadcastArg1) bindings.LmRoomsBroadcastOutcome {
+	c.server.hub.broadcast(room, printJSON(document))
 	return unit
 }
 

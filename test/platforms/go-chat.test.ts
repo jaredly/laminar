@@ -19,6 +19,13 @@ const ready =
         // `go mod vendor` needs the generated package to know the imports, but not to compile it.
         spawnSync('go', ['mod', 'vendor'], { cwd: hostDir }).status === 0);
 
+/** A `Command` or an `Event` as it is on the wire. */
+const wire = (tag: string, ...items: unknown[]) => JSON.stringify({ items, tag });
+const say = (text: string) => wire('Say', text);
+const message = (id: number, room: string, author: string, body: string) =>
+    wire('Message', id, room, author, body);
+const failed = (why: string) => wire('Failed', why);
+
 /** A connection that hands out incoming messages one at a time, in order. */
 async function connect(url: string) {
     const socket = new WebSocket(url);
@@ -105,40 +112,48 @@ async function connect(url: string) {
 
     it('authenticates, keeps rooms apart and replays history after a restart', async () => {
         const ada = await connect(url);
-        expect(await ada.ask('hello')).toStartWith('error log in first');
-        expect(await ada.ask('/register ada secret phrase')).toBe('ok logged in as ada');
+        expect(await ada.ask(say('hello'))).toBe(failed('log in first'));
+        expect(await ada.ask('hello')).toBe(failed('not JSON'));
+        expect(await ada.ask('{"tag": "Register", "items": [1, 2]}')).toBe(failed('not a command'));
+        expect(await ada.ask(wire('Register', 'ada', 'secret phrase'))).toBe(
+            wire('LoggedIn', 'ada'),
+        );
         const bob = await connect(url);
-        expect(await bob.ask('/register ada other')).toBe('error name is taken');
-        expect(await bob.ask('/register bob hunter2')).toBe('ok logged in as bob');
-        expect(await bob.ask('hi')).toBe('error join a room first');
+        expect(await bob.ask(wire('Register', 'ada', 'other'))).toBe(failed('name is taken'));
+        expect(await bob.ask(wire('Register', 'bob', 'hunter2'))).toBe(wire('LoggedIn', 'bob'));
+        expect(await bob.ask(say('hi'))).toBe(failed('join a room first'));
         const eve = await connect(url);
-        expect(await eve.ask('/login ada wrong')).toBe('error wrong name or password');
-        expect(await eve.ask('/login nobody wrong')).toBe('error wrong name or password');
-        expect(await eve.ask(`/register eve ${'x'.repeat(73)}`)).toBe('error internal error');
-        expect(await eve.next()).toBe('<closed>');
+        expect(await eve.ask(wire('Login', 'ada', 'wrong'))).toBe(failed('wrong name or password'));
+        expect(await eve.ask(wire('Login', 'nobody', 'wrong'))).toBe(
+            failed('wrong name or password'),
+        );
+        expect(await eve.ask(wire('Register', 'eve', 'x'.repeat(73)))).toBe('<closed>');
 
-        expect(await ada.ask('/join nowhere')).toBe('error no such room');
-        expect(await ada.ask('/join lobby')).toBe('joined lobby ada');
-        expect(await bob.ask('/create side')).toBe('joined side bob');
-        expect(await bob.ask('over here')).toBe('msg 1 side bob: over here');
-        expect(await bob.ask('/join lobby')).toBe('joined lobby bob');
-        expect(await ada.next()).toBe('joined lobby bob');
-        expect(await ada.ask('/who')).toBe('who ada bob');
-        expect(await ada.ask("Zoë says 'hi'; -- 😀")).toBe("msg 2 lobby ada: Zoë says 'hi'; -- 😀");
-        expect(await bob.next()).toBe("msg 2 lobby ada: Zoë says 'hi'; -- 😀");
-        expect(await ada.ask('/rooms')).toBe('rooms lobby side');
+        expect(await ada.ask(wire('Join', 'nowhere'))).toBe(failed('no such room'));
+        expect(await ada.ask(wire('Join', 'lobby'))).toBe(wire('Joined', 'lobby', 'ada'));
+        expect(await bob.ask(wire('Create', 'side'))).toBe(wire('Joined', 'side', 'bob'));
+        expect(await bob.ask(say('over here'))).toBe(message(1, 'side', 'bob', 'over here'));
+        expect(await bob.ask(wire('Join', 'lobby'))).toBe(wire('Joined', 'lobby', 'bob'));
+        expect(await ada.next()).toBe(wire('Joined', 'lobby', 'bob'));
+        expect(await ada.ask(wire('Who'))).toBe(wire('Present', ['ada', 'bob']));
+        const unicode = message(2, 'lobby', 'ada', "Zoë says 'hi'; -- 😀");
+        expect(await ada.ask(say("Zoë says 'hi'; -- 😀"))).toBe(unicode);
+        expect(await bob.next()).toBe(unicode);
+        expect(await ada.ask(wire('ListRooms'))).toBe(wire('Rooms', ['lobby', 'side']));
+        // A case without values may leave out `items`, and key order does not matter.
+        expect(await ada.ask('{"tag":"ListRooms"}')).toBe(wire('Rooms', ['lobby', 'side']));
 
         bob.close();
-        expect(await ada.next()).toBe('left lobby bob');
+        expect(await ada.next()).toBe(wire('Left', 'lobby', 'bob'));
 
         // Shutdown ends open connections; the accounts and messages are still there afterwards.
         await stop();
         expect(await ada.next()).toBe('<closed>');
         await start();
         const again = await connect(url);
-        expect(await again.ask('/login bob hunter2')).toBe('ok logged in as bob');
-        expect(await again.ask('/join lobby')).toBe('joined lobby bob');
-        expect(await again.next()).toBe("msg 2 lobby ada: Zoë says 'hi'; -- 😀");
+        expect(await again.ask(wire('Login', 'bob', 'hunter2'))).toBe(wire('LoggedIn', 'bob'));
+        expect(await again.ask(wire('Join', 'lobby'))).toBe(wire('Joined', 'lobby', 'bob'));
+        expect(await again.next()).toBe(unicode);
         again.close();
     });
 
@@ -146,14 +161,17 @@ async function connect(url: string) {
         const users = await Promise.all(
             Array.from({ length: 8 }, async (_, i) => {
                 const user = await connect(url);
-                expect(await user.ask(`/register u${i} pw`)).toBe(`ok logged in as u${i}`);
+                expect(await user.ask(wire('Register', `u${i}`, 'pw'))).toBe(
+                    wire('LoggedIn', `u${i}`),
+                );
                 return user;
             }),
         );
-        for (const user of users) expect(await user.ask('/rooms')).toStartWith('rooms');
+        for (const user of users) expect(await user.ask(wire('ListRooms'))).toContain('lobby');
         const [first] = users;
-        expect(await first!.ask('/create busy')).toBe('joined busy u0');
-        for (let i = 0; i < 2000; i++) expect(await first!.ask('/who')).toBe('who u0');
+        expect(await first!.ask(wire('Create', 'busy'))).toBe(wire('Joined', 'busy', 'u0'));
+        for (let i = 0; i < 2000; i++)
+            expect(await first!.ask(wire('Who'))).toBe(wire('Present', ['u0']));
         for (const user of users) user.close();
     });
 
