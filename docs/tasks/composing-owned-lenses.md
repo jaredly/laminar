@@ -41,9 +41,18 @@ C; the others only on the reference evaluator.
    fixed spine and replaceable elements would remove that, and allow `~[start(n), ...startAll(rest)]`.
 4. **Borrowed match on linear payloads.** `match ~jobs { Jobs.More(job, rest) -> ... }` is
    `linear-unconsumed`, so a list of linear handles cannot be walked in place. Check whether this is a bug.
-5. **Captured lenses and throws.** A closure that captured an owned lens and borrows it for a call that
-   can throw is `linear-live-at-throw`. A local owned lens in the same position just ends. This one
-   matters most for tasks, whose bodies are closures.
+5. **Captured lenses and throws.** Probably a checker bug. When an owned lens focuses a `type linear`
+   value, a closure cannot capture it and lend it to a call that throws:
+
+   ```laminar
+   // open(n) returns an owned lens on a `type linear Conn`; read(mut ~conn) can throw Failed
+   let conn = ~open(1)
+   let mut job = fn () { read(~conn) }     // linear-live-at-throw: `conn` is still live
+   ```
+
+   The same call outside a closure is accepted, and so are a closure over a non-linear focus, catching
+   inside the closure, and moving the lens to a function first (`fn readAll(own ~conn) { read(~conn) }`).
+   In all of those the lens ends itself on the throw. This matters for tasks, whose bodies are closures.
 6. **Ending order.** `~(start(p), start(q))` ends in the order written, but `both` ends in reverse. Pick
    one; reverse matches nested scopes.
 
