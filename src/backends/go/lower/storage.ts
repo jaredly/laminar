@@ -11,6 +11,12 @@ import type { GoLowering } from './module.ts';
 /** The storage of one function. */
 export const newStorage = (low: GoLowering): Storage => new Storage((s) => split(low, s));
 
+/** The address of `place`, and `place` itself for writes through that address. */
+export const addressed = (low: GoLowering, place: Expr): Pick<Leaf, 'address' | 'place'> => ({
+    address: low.code.go`&${place}`,
+    place,
+});
+
 /** What a value holds, each part as storage of its own. */
 function split(low: GoLowering, s: Leaf): Data[] {
     const { layout, onlyCase } = low.layouts;
@@ -26,7 +32,7 @@ function split(low: GoLowering, s: Leaf): Data[] {
             layout: f.layout,
             ...(s.address
                 ? {
-                      address: go`&(*${s.address}).${member(f.name)}`,
+                      ...addressed(low, go`(*${s.address}).${member(f.name)}`),
                       ...(s.heap ? { heap: true } : {}),
                   }
                 : {}),
@@ -76,7 +82,7 @@ function splitWrapper(low: GoLowering, s: Leaf, held: Variant): Data[] {
             layout: held.layout,
             ...(s.address
                 ? {
-                      address: go`&(*${s.address}).${member('v0')}`,
+                      ...addressed(low, go`(*${s.address}).${member('v0')}`),
                       ...(s.heap ? { heap: true } : {}),
                   }
                 : {}),

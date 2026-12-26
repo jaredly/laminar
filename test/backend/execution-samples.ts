@@ -94,6 +94,71 @@ export const samples: ExecutionSample[] = [
         source: 'fn flags(mut ~xs) {\n    match ~xs {\n        [] -> ()\n        [h, ...t] -> {\n            h := true\n            flags(~t)\n        }\n    }\n}\n{\n    let mut x = [(1, 2, 3), (0, 5, 6)]\n    flags(~x)\n    x\n}\n',
         expected: [true, true],
     },
+    {
+        name: 'focus: write a boxed payload tail',
+        source: `type Nums = [End, Num(Int, Nums)]
+fn cut(mut ~ns) {
+    match ~ns {
+        Nums.End -> ()
+        Nums.Num(_, rest) -> {
+            rest := Nums.End
+            ()
+        }
+    }
+}
+{
+    let mut v = Nums.Num(1, Nums.End)
+    cut(~v)
+    v
+}`,
+        expected: {
+            kind: 'variant',
+            name: 'Num',
+            items: [1, { kind: 'variant', name: 'End', items: [] }],
+        },
+    },
+    {
+        name: 'focus: write a boxed list tail',
+        source: `fn cut(mut ~xs) {
+    match ~xs {
+        [] -> ()
+        [_, ...rest] -> {
+            rest := []
+            ()
+        }
+    }
+}
+{
+    let mut xs = [1, 2]
+    cut(~xs)
+    xs
+}`,
+        expected: [1],
+    },
+    {
+        name: 'focus: write both fields of a boxed payload',
+        source: `type Nums = [End, Num(Int, Nums)]
+fn cut(mut ~ns) {
+    match ~ns {
+        Nums.End -> ()
+        Nums.Num(head, rest) -> {
+            head := 2
+            rest := Nums.End
+            ()
+        }
+    }
+}
+{
+    let mut v = Nums.Num(1, Nums.End)
+    cut(~v)
+    v
+}`,
+        expected: {
+            kind: 'variant',
+            name: 'Num',
+            items: [2, { kind: 'variant', name: 'End', items: [] }],
+        },
+    },
     ...enabledMigrationSamples,
     ...demandSamples,
     ...deferredStorageSamples,
