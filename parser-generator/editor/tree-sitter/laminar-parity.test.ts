@@ -176,11 +176,10 @@ describe('incomplete input', () => {
     const tokens = (tree: Tree) => ({ error: tree.rootNode.hasError, leaves: leaves(tree) });
 
     test('a parse after an edit takes the same reading of an ambiguous type', () => {
-        // `H.R/` is the start of a `dotted_type`, which the strict parser takes, and of an
-        // `effectful_type`. Precedence chooses when the two readings meet. After an edit, the
-        // reading that tree-sitter works on first can reuse all that follows in one step, while the
-        // other parses it again, so the wrong one must not be ahead before they meet (see
-        // `TypePart#type_identifier` in `laminarPriorities`).
+        // `H.R/` starts a `dotted_type`, which the strict parser takes, and the parts of an
+        // `effectful_type`, which needs a `!` later. After an edit, the reading that tree-sitter
+        // works on first can reuse all that follows in one step, while the other parses it again,
+        // so the reading that ends as a `dotted_type` must not be dropped before they meet.
         const source = 'd :: t)H.Re\nfn () {{} {)}}';
         const { text, tree } = parseIncrementally(parser, source, 10, 1, '/');
         const fresh = parser.parse(text)!;
@@ -225,8 +224,7 @@ describe('incomplete input', () => {
             tree.delete();
             fresh.delete();
         }
-        // Known gap: an edit can still change the reading of an ambiguous text, with the same tokens.
-        // Over 45,000 edits (30 seeds) it was 2, and never more than one a seed.
-        expect(differing.length, differing.join('\n')).toBeLessThanOrEqual(1);
+        // Over 45,000 edits (30 seeds), no edit changed the reading.
+        expect(differing.length, differing.join('\n')).toBe(0);
     }, 60_000);
 });

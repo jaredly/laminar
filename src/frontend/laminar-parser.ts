@@ -34,12 +34,14 @@ import {
     TypePart,
     TypeSegment,
     EffectfulRun,
+    EffectfulName,
+    EffectfulSegmentName,
     EffectfulAfterName,
     EffectfulAfterDotted,
     EffectfulContinuation,
-    EffectfulTuple,
-    EffectfulUnion,
-    EffectfulRecord,
+    TypeTuple,
+    TypeUnion,
+    TypeRecord,
     LensPart,
     TypeField,
     Needs,
@@ -1234,38 +1236,26 @@ grammar.add('TypePart', [
     ),
     // TypePart:4
     option(
-        list('', lit('~')),
-        ({ node }: { node: Node }): TypePart =>
-            ({ kind: 'borrow', fixed: false, loc: node.loc }) as TypePart,
-    ),
-    // TypePart:5
-    option(
-        list('', lit('=')),
-        ({ node }: { node: Node }): TypePart =>
-            ({ kind: 'borrow', fixed: true, loc: node.loc }) as TypePart,
-    ),
-    // TypePart:6
-    option(
         list('', b('args', 'TypeArgs')),
         ({ args, node }: { args: Type[]; node: Node }): TypePart =>
             ({ kind: 'args', args, loc: node.loc }) as TypePart,
     ),
-    // TypePart:7
+    // TypePart:5
     option(
         list('', b('name', 'id')),
         ({ name, node }: { name: Id; node: Node }): TypePart =>
             ({ kind: 'word', name, loc: node.loc }) as TypePart,
     ),
-    // TypePart:8
+    // TypePart:6
     option(
-        list('', b('union', 'EffectfulUnion')),
-        ({ union, node }: { union: EffectfulUnion; node: Node }): TypePart =>
+        list('', b('union', 'TypeUnion')),
+        ({ union, node }: { union: TypeUnion; node: Node }): TypePart =>
             ({ kind: 'type', type: union, loc: node.loc }) as TypePart,
     ),
-    // TypePart:9
+    // TypePart:7
     option(
-        list('', b('record', 'EffectfulRecord')),
-        ({ record, node }: { record: EffectfulRecord; node: Node }): TypePart =>
+        list('', b('record', 'TypeRecord')),
+        ({ record, node }: { record: TypeRecord; node: Node }): TypePart =>
             ({ kind: 'type', type: record, loc: node.loc }) as TypePart,
     ),
 ]);
@@ -1296,70 +1286,88 @@ grammar.add('EffectfulRun', [
     option(
         list(
             '',
-            b('name', 'id'),
+            b('head', 'id'),
             lit('.'),
             b('second', /^[A-Z]/),
             rest('rest', 'EffectfulAfterDotted', false),
         ),
         ({
-            name,
+            head,
             second,
             rest,
         }: {
-            name: Id;
+            head: Id;
             second: Id;
             rest: EffectfulAfterDotted;
         }): EffectfulRun =>
             [
-                { kind: 'word', name, loc: name.loc },
+                { kind: 'word', name: head, loc: head.loc },
                 { kind: 'segment', name: second, loc: second.loc },
                 ...rest,
             ] as TypePart[],
     ),
     // EffectfulRun:4
     option(
-        list('', b('name', 'id'), rest('rest', 'EffectfulAfterName', false)),
-        ({ name, rest }: { name: Id; rest: EffectfulAfterName }): EffectfulRun =>
-            [{ kind: 'word', name, loc: name.loc }, ...rest] as TypePart[],
+        list('', b('word', 'EffectfulName'), rest('rest', 'EffectfulAfterName', false)),
+        ({ word, rest }: { word: EffectfulName; rest: EffectfulAfterName }): EffectfulRun =>
+            [word, ...rest] as TypePart[],
     ),
     // EffectfulRun:5
     option(
-        list('', b('tuple', 'EffectfulTuple'), rest('rest', 'EffectfulContinuation', false)),
+        list('', b('tuple', 'TypeTuple'), rest('rest', 'EffectfulContinuation', false)),
         ({
             tuple,
             rest,
             node,
         }: {
-            tuple: EffectfulTuple;
+            tuple: TypeTuple;
             rest: EffectfulContinuation;
             node: Node;
         }): EffectfulRun => [{ kind: 'type', type: tuple, loc: node.loc }, ...rest] as TypePart[],
     ),
     // EffectfulRun:6
     option(
-        list('', b('union', 'EffectfulUnion'), rest('rest', 'EffectfulContinuation', false)),
+        list('', b('union', 'TypeUnion'), rest('rest', 'EffectfulContinuation', false)),
         ({
             union,
             rest,
             node,
         }: {
-            union: EffectfulUnion;
+            union: TypeUnion;
             rest: EffectfulContinuation;
             node: Node;
         }): EffectfulRun => [{ kind: 'type', type: union, loc: node.loc }, ...rest] as TypePart[],
     ),
     // EffectfulRun:7
     option(
-        list('', b('record', 'EffectfulRecord'), rest('rest', 'EffectfulContinuation', false)),
+        list('', b('record', 'TypeRecord'), rest('rest', 'EffectfulContinuation', false)),
         ({
             record,
             rest,
             node,
         }: {
-            record: EffectfulRecord;
+            record: TypeRecord;
             rest: EffectfulContinuation;
             node: Node;
         }): EffectfulRun => [{ kind: 'type', type: record, loc: node.loc }, ...rest] as TypePart[],
+    ),
+]);
+
+grammar.add('EffectfulName', [
+    // EffectfulName:1
+    option(
+        b('name', 'id'),
+        ({ name, node }: { name: Id; node: Node }): EffectfulName =>
+            ({ kind: 'word', name, loc: node.loc }) as TypePart,
+    ),
+]);
+
+grammar.add('EffectfulSegmentName', [
+    // EffectfulSegmentName:1
+    option(
+        b('name', /^[A-Z]/),
+        ({ name, node }: { name: Id; node: Node }): EffectfulSegmentName =>
+            ({ kind: 'segment', name, loc: node.loc }) as TypePart,
     ),
 ]);
 
@@ -1387,17 +1395,19 @@ grammar.add('EffectfulAfterName', [
 grammar.add('EffectfulAfterDotted', [
     // EffectfulAfterDotted:1
     option(
-        list('', lit('.'), b('name', /^[A-Z]/), rest('rest', 'EffectfulAfterDotted', false)),
+        list(
+            '',
+            lit('.'),
+            b('seg', 'EffectfulSegmentName'),
+            rest('rest', 'EffectfulAfterDotted', false),
+        ),
         ({
-            name,
+            seg,
             rest,
-            node,
         }: {
-            name: Id;
+            seg: EffectfulSegmentName;
             rest: EffectfulAfterDotted;
-            node: Node;
-        }): EffectfulAfterDotted =>
-            [{ kind: 'segment', name, loc: node.loc }, ...rest] as TypePart[],
+        }): EffectfulAfterDotted => [seg, ...rest] as TypePart[],
     ),
     // EffectfulAfterDotted:2
     option(
@@ -1507,55 +1517,52 @@ grammar.add('EffectfulContinuation', [
     ),
 ]);
 
-grammar.add('EffectfulTuple', [
-    // EffectfulTuple:1
+grammar.add('TypeTuple', [
+    // TypeTuple:1
     option(
         wrapper('(', list(',', many('items', 'Type'))),
-        ({ items, node }: { items: Type[]; node: Node }): EffectfulTuple =>
+        ({ items, node }: { items: Type[]; node: Node }): TypeTuple =>
             items.length === 1 ? items[0] : ({ type: 'tuple', items, loc: node.loc } as Type),
     ),
-    // EffectfulTuple:2
-    option(wrapper('(', null), ({ node }: { node: Node }): EffectfulTuple => ({
+    // TypeTuple:2
+    option(wrapper('(', null), ({ node }: { node: Node }): TypeTuple => ({
         type: 'tuple',
         items: [],
         loc: node.loc,
     })),
 ]);
 
-grammar.add('EffectfulUnion', [
-    // EffectfulUnion:1
-    option(wrapper('[', null), ({ node }: { node: Node }): EffectfulUnion => tunion([], node.loc)),
-    // EffectfulUnion:2
+grammar.add('TypeUnion', [
+    // TypeUnion:1
+    option(wrapper('[', null), ({ node }: { node: Node }): TypeUnion => tunion([], node.loc)),
+    // TypeUnion:2
     option(
         wrapper('[', list(',', many('items', 'UnionPart'))),
-        ({ items, node }: { items: UnionPart[]; node: Node }): EffectfulUnion =>
-            tunion(items, node.loc),
+        ({ items, node }: { items: UnionPart[]; node: Node }): TypeUnion => tunion(items, node.loc),
     ),
-    // EffectfulUnion:3
+    // TypeUnion:3
     option(
         wrapper('[', list('\n', many('items', 'UnionPart'))),
-        ({ items, node }: { items: UnionPart[]; node: Node }): EffectfulUnion =>
-            tunion(items, node.loc),
+        ({ items, node }: { items: UnionPart[]; node: Node }): TypeUnion => tunion(items, node.loc),
     ),
-    // EffectfulUnion:4
+    // TypeUnion:4
     option(
         wrapper('[', b('one', 'UnionPart')),
-        ({ one, node }: { one: UnionPart; node: Node }): EffectfulUnion => tunion([one], node.loc),
+        ({ one, node }: { one: UnionPart; node: Node }): TypeUnion => tunion([one], node.loc),
     ),
 ]);
 
-grammar.add('EffectfulRecord', [
-    // EffectfulRecord:1
+grammar.add('TypeRecord', [
+    // TypeRecord:1
     option(
         wrapper('{', list(',', many('fields', 'TypeField'))),
-        ({ fields, node }: { fields: TypeField[]; node: Node }): EffectfulRecord =>
+        ({ fields, node }: { fields: TypeField[]; node: Node }): TypeRecord =>
             trecord(fields, node.loc),
     ),
-    // EffectfulRecord:2
+    // TypeRecord:2
     option(
         wrapper('{', b('one', 'TypeField')),
-        ({ one, node }: { one: TypeField; node: Node }): EffectfulRecord =>
-            trecord([one], node.loc),
+        ({ one, node }: { one: TypeField; node: Node }): TypeRecord => trecord([one], node.loc),
     ),
 ]);
 
@@ -2268,65 +2275,32 @@ grammar.add('Type', [
         effected(run, node.loc),
     ),
     // Type:18
-    option(
-        wrapper('(', list(',', many('items', 'Type'))),
-        ({ items, node }: { items: Type[]; node: Node }): Type =>
-            items.length === 1 ? items[0] : ({ type: 'tuple', items, loc: node.loc } as Type),
-    ),
+    option(b('t', 'TypeTuple'), ({ t }: { t: TypeTuple }): Type => t),
     // Type:19
-    option(wrapper('[', null), ({ node }: { node: Node }): Type => tunion([], node.loc)),
+    option(b('u', 'TypeUnion'), ({ u }: { u: TypeUnion }): Type => u),
     // Type:20
-    option(
-        wrapper('[', list(',', many('items', 'UnionPart'))),
-        ({ items, node }: { items: UnionPart[]; node: Node }): Type => tunion(items, node.loc),
-    ),
+    option(b('r', 'TypeRecord'), ({ r }: { r: TypeRecord }): Type => r),
     // Type:21
-    option(
-        wrapper('[', list('\n', many('items', 'UnionPart'))),
-        ({ items, node }: { items: UnionPart[]; node: Node }): Type => tunion(items, node.loc),
-    ),
-    // Type:22
-    option(
-        wrapper('[', b('one', 'UnionPart')),
-        ({ one, node }: { one: UnionPart; node: Node }): Type => tunion([one], node.loc),
-    ),
-    // Type:23
-    option(
-        wrapper('{', list(',', many('fields', 'TypeField'))),
-        ({ fields, node }: { fields: TypeField[]; node: Node }): Type => trecord(fields, node.loc),
-    ),
-    // Type:24
-    option(
-        wrapper('{', b('one', 'TypeField')),
-        ({ one, node }: { one: TypeField; node: Node }): Type => trecord([one], node.loc),
-    ),
-    // Type:25
-    option(wrapper('(', null), ({ node }: { node: Node }): Type => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
-    // Type:26
     option(
         list(' ', lit('mut'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => mutType(value, node.loc),
     ),
-    // Type:27
+    // Type:22
     option(
         list(' ', lit('own'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => ownType(value, node.loc),
     ),
-    // Type:28
+    // Type:23
     option(
         list(' ', lit('once'), rest('value', 'Type', false)),
         ({ value }: { value: Type }): Type => kinded(value, 'once'),
     ),
-    // Type:29
+    // Type:24
     option(
         list(' ', lit('linear'), rest('value', 'Type', false)),
         ({ value }: { value: Type }): Type => kinded(value, 'linear'),
     ),
-    // Type:30
+    // Type:25
     option(
         list(
             ' ',
@@ -2341,7 +2315,7 @@ grammar.add('Type', [
             loc: node.loc,
         }),
     ),
-    // Type:31
+    // Type:26
     option(
         list(
             ' ',
@@ -2361,7 +2335,7 @@ grammar.add('Type', [
             node: Node;
         }): Type => ({ type: 'fn', args, needs, body, loc: node.loc }),
     ),
-    // Type:32
+    // Type:27
     option(list(' ', b('one', 'Type')), ({ one }: { one: Type }): Type => one),
 ]);
 

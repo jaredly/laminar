@@ -75,38 +75,30 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     ['Pat__none', 'Pat__space_colon_tight'],
     // Types: an effectful flat type and a plain one start alike and only part ways at the `!`.
     [
+        'EffectfulName_type_identifier',
         'EffectfulRun__all',
-        'EffectfulRun_type_identifier',
         'Type_dotted_type',
         'Type_generic_type',
         'Type_lens_type',
         'Type_type_identifier',
     ],
     [
+        'EffectfulName_type_identifier',
         'EffectfulRun__all',
-        'EffectfulRun_type_identifier',
         'Type_generic_type',
         'Type_lens_type',
         'Type_type_identifier',
     ],
-    ['EffectfulRecord_record_type', 'Type_record_type'],
-    ['EffectfulTuple_tuple_type', 'Type_tuple_type'],
-    ['EffectfulUnion_union_type', 'Type_union_type'],
-    ['EffectfulAfterName_statement', 'Type_lens_type'],
+    ['EffectfulName_type_identifier', 'EffectfulRun__all', 'Type_lens_type'],
+    ['EffectfulName_type_identifier', 'EffectfulRun__all'],
+    ['EffectfulRun_statement_2', 'Type__with_type_identifier'],
     ['EffectfulContinuation__tight', 'TypePart_one__none'],
     ['EffectfulAfterDotted_statement', 'TypePart_one__none'],
-    ['EffectfulAfterDotted_type_segment', 'TypePart_type_segment'],
+    ['EffectfulSegmentName_type_segment', 'TypePart_type_segment'],
     ['Type__colon_tight', 'Type__none'],
     // `(a, b)` is a tuple type or the parameters of a function type.
-    ['Type_function_type', 'Type_tuple_type'],
-    // The type of a signature is read as `Type` and as one with a `where` clause, until its end.
-    ['ConstrainedType_function_type', 'Type_function_type', 'Type_tuple_type'],
-    [
-        'ConstrainedType_function_type',
-        'EffectfulTuple_tuple_type',
-        'Type_function_type',
-        'Type_tuple_type',
-    ],
+    ['TypeTuple_tuple_type', 'Type_function_type'],
+    ['ConstrainedType_function_type', 'TypeTuple_tuple_type', 'Type_function_type'],
 ];
 
 /**
@@ -125,15 +117,6 @@ export const laminarConflicts: readonly (readonly string[])[] = [
  *   The bonus is small because it counts once per infix expression, and nested ones add up.
  * - `Lens#postfix_expression` is a lens and its suffixes. `dotted_expression`, for a longer dotted
  *   name, reads `A.B` too.
- * - `Type#effectful_type` is a run of parts that has to end in `!`, and it comes after every form
- *   of a lens type. Its parts can be read as tuples or arguments, and without this `(a, b)/(c, d)`
- *   would be one.
- * - `TypePart#type_identifier` is a name among the parts of a longer type, which could be a whole
- *   type too. The two make the same node with another field name (`name` or `text`). It has to
- *   score above `Type#type_identifier`, and both score below zero: tree-sitter keeps only a few
- *   readings, and a name that scores at once puts the reading of `List(B(e))` as parts ahead until
- *   the type ends, so that the right reading can be dropped. These numbers work around rules that
- *   overlap; see docs/tasks/non-overlapping-type-grammar.md.
  */
 export const laminarPriorities: Readonly<Record<string, number>> = {
     'FileItem#signature_declaration': 1000,
