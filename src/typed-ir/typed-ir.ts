@@ -20,6 +20,7 @@ import type { RecordOp } from '../frontend/ast.ts';
 import type { Span } from '../diagnostics.ts';
 import type { ConstantEntry } from '../constants.ts';
 import { constructorDefinition, constructorPrefix } from '../definition-names.ts';
+import { child, key } from '../keys.ts';
 
 export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
@@ -681,46 +682,56 @@ export const withoutEffects = (type: unknown): string | undefined =>
 export function typeKey(type: SemanticType): string {
     switch (type.tag) {
         case 'variable':
-            return JSON.stringify(['variable', type.id, type.rigid]);
+            return key('variable', type.id, type.rigid);
         case 'con':
-            return JSON.stringify(['con', type.name, type.args.map(typeKey)]);
+            return key('con', type.name, ...type.args.map((arg) => child(typeKey(arg))));
         case 'tuple':
-            return JSON.stringify(['tuple', type.items.map(typeKey)]);
+            return key('tuple', ...type.items.map((item) => child(typeKey(item))));
         case 'record':
-            return JSON.stringify([
+            return key(
                 'record',
-                type.fields.map((f) => [f.name, typeKey(f.type)]),
-                type.rest ? typeKey(type.rest) : null,
-            ]);
+                ...type.fields.flatMap((field) => [field.name, child(typeKey(field.type))]),
+                type.rest ? child(typeKey(type.rest)) : null,
+            );
         case 'union':
-            return JSON.stringify(['union', typeKey(type.row)]);
+            return key('union', child(typeKey(type.row)));
         case 'fn':
-            return JSON.stringify([
+            return key(
                 'fn',
-                type.args.map(positionKey),
-                positionKey(type.result),
-                ...(type.needs ? [typeKey(type.needs)] : []),
-                ...(type.throws ? ['throws', typeKey(type.throws)] : []),
-            ]);
+                ...type.args.map((arg) => child(positionKey(arg))),
+                child(positionKey(type.result)),
+                type.needs ? child(typeKey(type.needs)) : null,
+                type.throws ? child(typeKey(type.throws)) : null,
+            );
         case 'needs':
-            return JSON.stringify([
+            return key(
                 'needs',
-                type.entries.map((e) => [e.name, typeKey(e.type)]),
-                type.rest ? typeKey(type.rest) : null,
-            ]);
+                ...type.entries.flatMap((entry) => [entry.name, child(typeKey(entry.type))]),
+                type.rest ? child(typeKey(type.rest)) : null,
+            );
     }
 }
 /** Whether the whole value of a lens can be replaced, as far as that is known. */
 const permissionKey = (type: SemanticFlow & { tag: 'flow' }): string =>
-    `${type.replaceable === false ? '!' : ''}${type.replaceability ? '?' + typeKey(type.replaceability) : ''}`;
+    key(
+        'permission',
+        type.replaceable === false,
+        type.replaceability ? child(typeKey(type.replaceability)) : null,
+    );
 /**
  * A lens that is only read is passed on just as one that is written, so `~A` and `mut ~A` are
  * one here: see `ownershipKey`. An owned one is not, being its holder's to end.
  */
 export const flowKey = (type: SemanticFlow): string =>
     type.tag === 'plain'
-        ? `value:${typeKey(type.value)}`
-        : `lens${permissionKey(type)}${type.lensMode === 'own' ? 'own' : ''}:${typeKey(type.read)}:${typeKey(type.write)}`;
+        ? key('value', child(typeKey(type.value)))
+        : key(
+              'lens',
+              child(permissionKey(type)),
+              type.lensMode === 'own',
+              child(typeKey(type.read)),
+              child(typeKey(type.write)),
+          );
 /**
  * A position of a function type. Whether the whole value of its lens can be replaced is, like
  * what may be done through it, for the checker alone: a function that gives a constructor of

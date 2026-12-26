@@ -8,6 +8,7 @@ import {
 } from '../src/representations/infer-representations.ts';
 import { verifyRepresentations } from '../src/representations/verify-representations.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
+import { backingKey, thinShapeKey } from '../src/representations/representation-key.ts';
 import { cTestTarget } from './backend/test-target.ts';
 const target = cTestTarget('test');
 function fixture(text = 'fn id(mut x) x\n(id(1), id(true))') {
@@ -112,7 +113,7 @@ reject(
 reject(
     'incorrect backing access',
     (a) => {
-        a.backings[0]!.access = 'separate-slots';
+        a.backings.find((b) => b.access === 'same-layout')!.access = 'separate-slots';
     },
     lensText,
 );
@@ -242,13 +243,13 @@ it('rejects a coherent thin substitute for an explicit scattered lens tuple', ()
     const read = analysis.layouts.find((l) => l.id === tuple.read)!.type;
     const write = analysis.layouts.find((l) => l.id === tuple.replacement)!.type;
     const backing = {
-        id: JSON.stringify(['backing', tuple.read, tuple.replacement]),
+        id: backingKey(tuple.read, tuple.replacement),
         read: tuple.read,
         replacement: tuple.replacement,
         access: 'same-layout' as const,
     };
     const thin = {
-        id: JSON.stringify(['thin', backing.id]),
+        id: thinShapeKey(backing.id),
         kind: 'thin' as const,
         backing: backing.id,
         read: tuple.read,

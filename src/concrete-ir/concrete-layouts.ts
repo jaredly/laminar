@@ -3,6 +3,12 @@ import { stableHash } from '../stable-hash.ts';
 import { BackendDiagnostic, targetKey, type TargetConfig } from '../backend/target.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
+import { child, key } from '../keys.ts';
+import { memberKey, representationKey } from '../representations/representation-key.ts';
+import type {
+    CallableMember,
+    ValueRepresentation,
+} from '../representations/infer-representations.ts';
 import type { ConcreteLayout, ConcreteField, ConcreteABI, LayoutOrigin } from './concrete-ir.ts';
 
 export const concreteName = (prefix: string, key: string): string => `${prefix}_${stableHash(key)}`;
@@ -16,26 +22,26 @@ import {
 } from './layout-definitions.ts';
 
 /**
- * The parts of a physical layout's key that its origin implies. Keys are opaque to consumers, but
- * this is the one place that spells them, and the verifier uses it too.
+ * The key of a physical layout's origin. Keys are opaque to consumers, but this is the one place
+ * that spells them, and the verifier uses it too.
  */
-function layoutKeyParts(
+function layoutOriginKey(
     origin: LayoutOrigin,
     definitions: readonly NominalLayoutDefinition[],
-): unknown[] {
+): string {
     switch (origin.kind) {
         case 'data': {
             const schema = layoutSchemaKey(definitions, origin.type);
-            return ['data', typeKey(origin.type), ...(schema ? [schema] : [])];
+            return key('data', child(typeKey(origin.type)), schema || null);
         }
         case 'aggregate':
-            return ['aggregate', origin.items];
+            return key('aggregate', ...origin.items);
         case 'lens':
-            return ['lens', origin.shape];
+            return key('lens', origin.shape);
         case 'environment':
-            return ['environment', origin.captures];
+            return key('environment', ...origin.captures);
         case 'callable':
-            return ['callable', origin.abis];
+            return key('callable', ...origin.abis);
         case 'synthetic':
             throw new BackendDiagnostic('invalid-layout', 'A synthetic layout has no physical key');
     }
@@ -46,8 +52,7 @@ export const physicalLayoutKey = (
     targetIdentity: string,
     origin: LayoutOrigin,
     definitions: readonly NominalLayoutDefinition[],
-): string =>
-    JSON.stringify(['physical-layout', targetIdentity, ...layoutKeyParts(origin, definitions)]);
+): string => key('physical-layout', targetIdentity, child(layoutOriginKey(origin, definitions)));
 
 /**
  * The fields of a scattered constructor lens over `readType` (a union stored by value): the
@@ -75,7 +80,7 @@ export function sumLensFields(
     ];
 }
 
-/** What a call ABI is, as text: two calls agree exactly when theirs is the same. */
+/** What a call ABI is, as a key: two calls agree exactly when theirs is the same. */
 export const abiKey = (
     target: string,
     args: readonly string[],
@@ -83,15 +88,84 @@ export const abiKey = (
     error?: string,
     borrowed: readonly number[] = [],
 ): string =>
-    JSON.stringify([
+    key(
         'call-abi',
         target,
         'opaque-pointer',
-        args,
+        key('arguments', ...args),
         result,
-        ...(error ? ['throws', error] : []),
-        ...(borrowed.length ? ['borrows', borrowed] : []),
-    ]);
+        error || null,
+        key('borrowed', ...borrowed),
+    );
+
+/** A callable type's concrete record group. */
+export const typeGroupKey = (type: string): string => key('type', child(type));
+/** One callable member's concrete record group within its type. */
+export const memberGroupKey = (type: string, member: CallableMember): string =>
+    key('member', child(type), child(memberKey(member)));
+/** What one contract of a callable group calls and returns. */
+export const contractKey = (contract: {
+    target: string;
+    arguments: readonly ValueRepresentation[];
+    result: ValueRepresentation;
+    borrowed: readonly number[];
+}): string =>
+    key(
+        'contract',
+        contract.target,
+        key('arguments', ...contract.arguments.map((arg) => child(representationKey(arg)))),
+        child(representationKey(contract.result)),
+        key('borrowed', ...contract.borrowed),
+    );
+/** One wrapper of a callable group's contract in an environment. */
+export const wrapperKey = (
+    target: string,
+    graphKey: string,
+    group: string,
+    contract: string,
+    abi: string,
+    environment: string,
+): string => key('wrapper', target, graphKey, child(group), child(contract), abi, environment);
+/** The disposer of a callable member's environment. */
+export const disposeKey = (
+    target: string,
+    group: string,
+    environment: string,
+    captures: readonly string[],
+): string => key('dispose', target, child(group), environment, key('captures', ...captures));
+/** The concrete identity of a callable group's record. */
+export const callableKey = (group: string): string => key('callable', child(group));
+/** The concrete identity of a representation-specialized function. */
+export const codeKey = (target: string, graphKey: string, variant: string): string =>
+    key('code', target, graphKey, variant);
+/** The concrete identity of a program entry. */
+export const entryKey = (target: string, graphKey: string, unit: string, index: number): string =>
+    key('entry', target, graphKey, unit, index);
+/** Stable identity of a concrete program's whole graph. */
+export const graphKeyOf = (
+    definitions: string,
+    variants: readonly string[],
+    groups: readonly (readonly [string, readonly string[]])[],
+): string =>
+    stableHash(
+        key(
+            'graph',
+            definitions,
+            key('variants', ...variants),
+            key(
+                'groups',
+                ...groups.map(([group, contracts]) =>
+                    child(
+                        key(
+                            'group',
+                            child(group),
+                            key('contracts', ...contracts.map((contract) => child(contract))),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    );
 
 /** C storage descriptions. Pointer/code edges are distinct from by-value dependencies. */
 export class ConcreteLayoutTable {

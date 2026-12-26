@@ -90,7 +90,7 @@ passes, which may have recursion limits of their own.
 
 Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
 
-### Phase 1: key encoder and type keys (complex)
+### Phase 1: key encoder and type keys (complex) [done]
 
 - Add the encoder, with tests that distinct inputs give distinct keys.
 - Move `typeKey`, `flowKey`, `positionKey`, `tyKey`, `representationKey`, `memberKey`, the

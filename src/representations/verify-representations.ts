@@ -13,7 +13,14 @@ import {
     type IRPattern,
 } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
-import { memberKey } from './representation-key.ts';
+import {
+    backingKey,
+    lensSumKey,
+    lensTupleKey,
+    memberKey,
+    representationKey,
+    thinShapeKey,
+} from './representation-key.ts';
 import { escapes } from '../specialize/callable-escape.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
 import type {
@@ -91,21 +98,19 @@ export function verifyRepresentations(
         if (!v || typeof v !== 'object') return fail('Missing value representation');
         switch (v.kind) {
             case 'data':
-                return JSON.stringify({ kind: 'data', layout: v.layout });
+            case 'lens':
+                break;
             case 'aggregate':
                 if (!Array.isArray(v.items)) return fail('Missing aggregate members');
-                return JSON.stringify({
-                    kind: v.kind,
-                    items: v.items.map((c) => JSON.parse(repKey(c))),
-                });
-            case 'lens':
-                return JSON.stringify({ kind: 'lens', shape: v.shape });
+                v.items.forEach(repKey);
+                break;
             case 'callable':
                 if (typeof v.type !== 'string') return fail('Missing callable type');
-                return JSON.stringify({ kind: 'callable', type: v.type });
+                break;
             default:
                 return fail('Unknown value representation');
         }
+        return representationKey(v);
     };
     const target = targetKey(source.target);
     const schemas = analysis.layoutDefinitions ?? [];
@@ -227,8 +232,7 @@ export function verifyRepresentations(
     for (const b of backings.values()) {
         layout(b.read);
         layout(b.replacement);
-        if (b.id !== JSON.stringify(['backing', b.read, b.replacement]))
-            fail('Noncanonical backing ID');
+        if (b.id !== backingKey(b.read, b.replacement)) fail('Noncanonical backing ID');
         if (b.access !== (b.read === b.replacement ? 'same-layout' : 'separate-slots'))
             fail('Incorrect backing access convention');
     }
@@ -244,22 +248,21 @@ export function verifyRepresentations(
         if (s.kind === 'thin') {
             const b = backings.get(s.backing) ?? fail('Missing lens backing');
             if (
-                s.id !== JSON.stringify(['thin', s.backing]) ||
+                s.id !== thinShapeKey(s.backing) ||
                 b.read !== s.read ||
                 b.replacement !== s.replacement
             )
                 fail('Thin lens backing mismatch');
         } else if (s.kind === 'sum') {
             if (
-                s.id !== JSON.stringify(['lens-sum', s.read]) ||
+                s.id !== lensSumKey(s.read) ||
                 s.read !== s.replacement ||
                 !scatterVariants(analysis.layoutDefinitions, read)
             )
                 fail('Noncanonical or unscatterable sum lens shape');
         } else if (s.kind === 'tuple') {
             if (!Array.isArray(s.items)) fail('Missing tuple shape items');
-            if (s.id !== JSON.stringify(['lens-tuple', s.items]))
-                fail('Noncanonical tuple shape ID');
+            if (s.id !== lensTupleKey(s.items)) fail('Noncanonical tuple shape ID');
             s.items.forEach(checkShape);
             typeEqual(read, {
                 tag: 'tuple',
@@ -300,9 +303,8 @@ export function verifyRepresentations(
             w: SemanticType,
         ): string =>
             t.kind === 'thin'
-                ? JSON.stringify(['thin', JSON.stringify(['backing', layoutId(r), layoutId(w)])])
-                : JSON.stringify([
-                      'lens-tuple',
+                ? thinShapeKey(backingKey(layoutId(r), layoutId(w)))
+                : lensTupleKey(
                       t.items.map((child, n) =>
                           build(
                               child,
@@ -310,7 +312,7 @@ export function verifyRepresentations(
                               (w as Extract<SemanticType, { tag: 'tuple' }>).items[n]!,
                           ),
                       ),
-                  ]);
+                  );
         const result: ValueRepresentation = {
             kind: 'lens',
             shape: build(
@@ -391,9 +393,8 @@ export function verifyRepresentations(
         v.kind === 'lens' ? shape(v.shape) : fail('Expected lens annotation');
     /** The shape of one lens from `read` to `write`, which inference must have published. */
     const thinShape = (read: SemanticType, write: SemanticType): LensRep =>
-        shapes.get(
-            JSON.stringify(['thin', JSON.stringify(['backing', layoutId(read), layoutId(write)])]),
-        ) ?? fail('Missing focus view shape');
+        shapes.get(thinShapeKey(backingKey(layoutId(read), layoutId(write)))) ??
+        fail('Missing focus view shape');
     function projectedShape(s: LensRep, path: number[]): LensRep {
         // A projected thin location remains thin, even though its endpoints change.
         for (const index of path)
@@ -718,14 +719,12 @@ export function verifyRepresentations(
                                         return fail('Native lens result type mismatch');
                                     return {
                                         kind: 'lens',
-                                        shape: JSON.stringify([
-                                            'thin',
-                                            JSON.stringify([
-                                                'backing',
+                                        shape: thinShapeKey(
+                                            backingKey(
                                                 layoutId(i.out.type.read),
                                                 layoutId(i.out.type.write),
-                                            ]),
-                                        ]),
+                                            ),
+                                        ),
                                     };
                                 }
                                 if (v.kind === 'lens') {
@@ -739,24 +738,18 @@ export function verifyRepresentations(
                                         write: SemanticType,
                                     ): string => {
                                         if (r.kind === 'thin')
-                                            return JSON.stringify([
-                                                'thin',
-                                                JSON.stringify([
-                                                    'backing',
-                                                    layoutId(read),
-                                                    layoutId(write),
-                                                ]),
-                                            ]);
+                                            return thinShapeKey(
+                                                backingKey(layoutId(read), layoutId(write)),
+                                            );
                                         if (r.kind === 'sum')
                                             return fail('A constructor lens has no projection');
                                         if (read.tag !== 'tuple' || write.tag !== 'tuple')
                                             return fail('Invalid native fst topology');
-                                        return JSON.stringify([
-                                            'lens-tuple',
+                                        return lensTupleKey(
                                             r.items.map((id, j) =>
                                                 retype(shape(id), read.items[j]!, write.items[j]!),
                                             ),
-                                        ]);
+                                        );
                                     };
                                     if (i.out.type.tag !== 'flow')
                                         return fail('Native lens result type mismatch');

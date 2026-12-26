@@ -20,6 +20,7 @@ import { freshEffect } from '../../effects.ts';
 import { unwind, type Handler, type Hazard, type Pending } from '../../unwind.ts';
 import type { DiagnosticExplainer } from './explain.ts';
 import type { InferContext, InferOptions, Root, RootEnds } from './context.ts';
+import { child, key } from '../../keys.ts';
 
 /**
  * A structural key for solver types, for comparing two resolved types without unifying them.
@@ -29,38 +30,47 @@ import type { InferContext, InferOptions, Root, RootEnds } from './context.ts';
 const tyKey = (t: Ty): string => {
     switch (t.tag) {
         case 'meta':
-            return `m${t.id}`;
+            return key('meta', t.id);
         case 'rigid':
-            return `r${t.id}`;
+            return key('rigid', t.id);
         case 'con':
-            return `c${JSON.stringify([t.name, t.args.map(tyKey)])}`;
+            return key('con', t.name, ...t.args.map((arg) => child(tyKey(arg))));
         case 'tuple':
-            return `t${JSON.stringify(t.items.map(tyKey))}`;
+            return key('tuple', ...t.items.map((item) => child(tyKey(item))));
         case 'record':
-            return `o${JSON.stringify([
-                t.fields.map((f) => [f.name, tyKey(f.type)]),
-                t.rest ? tyKey(t.rest) : null,
-            ])}`;
+            return key(
+                'record',
+                ...t.fields.flatMap((field) => [field.name, child(tyKey(field.type))]),
+                t.rest ? child(tyKey(t.rest)) : null,
+            );
         case 'union':
-            return `u${tyKey(t.row)}`;
+            return key('union', child(tyKey(t.row)));
         case 'needs':
-            return `n${JSON.stringify([
-                t.entries.map((e) => [e.name, tyKey(e.type)]),
-                t.rest ? tyKey(t.rest) : null,
-            ])}`;
+            return key(
+                'needs',
+                ...t.entries.flatMap((entry) => [entry.name, child(tyKey(entry.type))]),
+                t.rest ? child(tyKey(t.rest)) : null,
+            );
         case 'fn':
-            return `f${JSON.stringify([
-                t.args.map(flowTyKey),
-                flowTyKey(t.result),
-                t.needs ? tyKey(t.needs) : null,
-                t.throws ? tyKey(t.throws) : null,
-            ])}`;
+            return key(
+                'fn',
+                ...t.args.map((arg) => child(flowTyKey(arg))),
+                child(flowTyKey(t.result)),
+                t.needs ? child(tyKey(t.needs)) : null,
+                t.throws ? child(tyKey(t.throws)) : null,
+            );
     }
 };
 const flowTyKey = (f: FlowTy): string =>
     f.tag === 'plain'
-        ? `p:${tyKey(f.value)}:${tyKey(f.mode)}`
-        : `l:${tyKey(f.read)}:${tyKey(f.write)}:${tyKey(f.replaceable)}:${tyKey(f.lensMode)}`;
+        ? key('plain', child(tyKey(f.value)), child(tyKey(f.mode)))
+        : key(
+              'lens',
+              child(tyKey(f.read)),
+              child(tyKey(f.write)),
+              child(tyKey(f.replaceable)),
+              child(tyKey(f.lensMode)),
+          );
 /** What the checker asks of the body being checked, which is the inferencer's to know. */
 export interface EffectsHost {
     /** Whether the named type is declared linear. */
