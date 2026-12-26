@@ -127,6 +127,8 @@ Status: complete.
 
 ### Phase 4 — Documentation (simple)
 
+Status: complete.
+
 - Update the checked-errors section of `docs/language-guide.md` with short `try`, the Result
   shape, nested `Err` matching, the empty-error case, the borrowed/lens restriction, and the fact
   that effects/traps are not caught. Show both a local `alias Result(a, e) = [Ok(a), Err(e)]` and
