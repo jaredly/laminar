@@ -245,7 +245,7 @@ type and constructor rename, field and structural label edits, and rename of sho
 remain outside this milestone. The real launcher has service and protocol tests for malformed
 buffers, cross-module checking, source identity, capture rejection, and versioned edits.
 
-### 4. Add polish and distribute (complex)
+### 4. Add polish and distribute (complex, complete)
 
 - Add semantic tokens, configurable hints, documentation, and selected structured code actions.
 - Reuse the playground's [comment-preserving formatter](../../web/format-source.ts) and expose
@@ -256,6 +256,32 @@ buffers, cross-module checking, source identity, capture rejection, and versione
 
 **Exit criteria.** A fresh machine can install and use the server in Zed and Vim from the documented
 setup. Verify the features supported by each client and confirm unsupported requests fail cleanly.
+
+The server serves semantic tokens, configurable inlay hints (binding and parameter groups), shared
+builtin signatures/descriptions with unresolved builtin definition, structured quick fixes for
+unique misspellings and moved builtin names, and comment-preserving document formatting; builtin
+virtual documents remain deliberate non-goals. `bun run lsp:bundle` builds a Node ESM bundle of
+`src/lsp/node.ts` and an executable `laminar-lsp` launcher in `dist/lsp`, verified under Node
+v24.13.1 by a spawned protocol smoke test; `cli/laminar` remains the Bun development launcher.
+`bun run bench:lsp` measures cold start, full and edit analysis, warm hover/definition p95,
+blocking, cancellation and retained memory on representative inputs; measured results (2026-12-26:
+warm queries ~5 ms median, small/edit diagnostics under 100 ms post-debounce, large cold full
+analysis 272 ms and 400-definition generated 514 ms, worst blocked interval 466 ms, retained heap
++9.6 MB over 30 edits) are recorded in `docs/language-server.md` with methodology, goal
+comparison, and the observed application-discovery scan cost. A spawned-server test confirms
+unsupported requests return JSON-RPC `MethodNotFound` (`-32601`) while the session stays healthy.
+`docs/language-server.md` and `editors/vim/README.md` document launch, features, settings, tested
+Vim 9.1 (patches 1–1752) + `yegappan/lsp` commit `f3651df`, client feature matrix, unsupported
+features, and limits; the Vim smoke test exercised formatting, `:LspCodeAction` quick fixes,
+inlay hints, and semantic highlighting over existing Tree-sitter text properties. The sibling
+`zed-gleam` README now lists current features/settings (including `inlayHints`), launch precedence,
+and the bundled launcher, and `extension.toml` pins the publishable grammar URL
+`https://github.com/laminar-lang/tree-sitter-laminar` at commit `8d989257…`; local grammar
+development uses a temporary `file://` override. `cargo test` and the wasm32-wasip2 build pass.
+Fresh-machine Zed distribution still requires a manual owner step: the sibling `tree-sitter-laminar`
+and `zed-gleam` repositories retain upstream Gleam `origin` remotes, so their local commits have
+not been published to Laminar-owned repositories, and interactive verification in the locally
+installed Zed 1.33.0 remains manual.
 
 ## Validation and performance
 

@@ -93,6 +93,7 @@ export {
 } from '../core/semantic.ts';
 import { similarName } from './similar-name.ts';
 import { EffectGraph, effectPrinter, displayEffect, writeEffects } from '../effects.ts';
+import type { DiagnosticFix } from '../diagnostics.ts';
 
 const kinds = [undefined, 'state', 'linear'] as const;
 
@@ -122,6 +123,8 @@ export class TypeDiagnostic extends Error {
     }[] = [];
     /** What to do about it. */
     help: string[] = [];
+    /** Structured, locally applicable corrections. */
+    fixes?: DiagnosticFix[];
     /** Recovery only: the node of the checked tree that was being checked. */
     site?: object;
     /** The same, where only the node's identity is at hand. */

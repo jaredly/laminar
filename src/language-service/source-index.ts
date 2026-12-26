@@ -1,8 +1,8 @@
 import type { SourceToken } from '../../parser-generator/lexer.ts';
 import type { SemanticFlow, SemanticType } from '../core/semantic.ts';
 import { constructorDefinition, constructorKeyOf } from '../definition-names.ts';
-import type { Diagnostic, Span } from '../diagnostics.ts';
-import { isTypeDecl, type TopItem, type WrittenName } from '../frontend/ast.ts';
+import type { Diagnostic, DiagnosticFixEdit, Span } from '../diagnostics.ts';
+import { isTypeDecl, type FnArg, type TopItem, type WrittenName } from '../frontend/ast.ts';
 import { indexDocComments } from '../frontend/doc-comments.ts';
 import { isElaboration } from '../frontend/elaborated.ts';
 import {
@@ -36,8 +36,11 @@ export type Declaration = Readonly<{
     target?: string;
     semanticType?: SemanticType;
     fields?: readonly string[];
+    /** Simple written parameter names, in order, when every parameter is a plain name. */
+    parameters?: readonly string[];
     scope?: Readonly<Span>;
     shorthand?: true;
+    parameter?: true;
     external?: true;
     opaque?: true;
     owner?: string;
@@ -63,6 +66,17 @@ type Source = { source: SourceUnit; parse: ParseReport; insertion?: Insertion; g
 
 const displayName = (name: string): string =>
     decodeDeclarationIdentity(name)?.path.join('.') ?? name;
+
+/** Parameter names for callsite hints, when every parameter is written as a plain identifier. */
+function simpleParameters(args: readonly FnArg[] | undefined): readonly string[] | undefined {
+    if (!args?.length) return undefined;
+    const names: string[] = [];
+    for (const { pat } of args) {
+        if (pat.type !== 'id' || !pat.sourceName || pat.invented) return undefined;
+        names.push(pat.text);
+    }
+    return names;
+}
 
 export function sourceIndex(sources: readonly Source[], checked?: EditorProgram) {
     const declarations: Declaration[] = [];
@@ -150,7 +164,12 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
         const visit = (item: TopItem, span: Span, prefix: readonly string[]): void => {
             const identity = (name: string) => declarationIdentity(source.id, [...prefix, name]);
             let isChecked = false;
-            const add = (name: string, written: WrittenName, kind: Declaration['kind']): void => {
+            const add = (
+                name: string,
+                written: WrittenName,
+                kind: Declaration['kind'],
+                parameters?: readonly string[],
+            ): void => {
                 const selection = tokenSpan(written);
                 const value = definitionIdentity(unitIdentity(source.id), identity(name));
                 const id =
@@ -222,6 +241,7 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                     ...(backing?.type === 'record' && {
                         fields: backing.fields.map((field) => field.name),
                     }),
+                    ...(parameters && { parameters }),
                     ...((module?.typeName ||
                         (item.type === 'decl' && item.hosted) ||
                         (generated && (name === 'main' || linkedNames.has(name))) ||
@@ -240,7 +260,8 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                     }
                     break;
                 case 'fn':
-                    if (item.name && item.sourceName) add(item.name, item.sourceName, 'function');
+                    if (item.name && item.sourceName)
+                        add(item.name, item.sourceName, 'function', simpleParameters(item.args));
                     break;
                 case 'test':
                     if (item.sourceName) add(item.name, item.sourceName, 'test');
@@ -258,7 +279,14 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                                   ? 'function'
                                   : 'signature'
                               : 'type';
-                    add(name.text, { loc: name.loc, end: name.loc + name.text.length }, kind);
+                    add(
+                        name.text,
+                        { loc: name.loc, end: name.loc + name.text.length },
+                        kind,
+                        item.type === 'const' && item.value.type === 'fn'
+                            ? simpleParameters(item.value.args)
+                            : undefined,
+                    );
                     if (item.type === 'nominal' && item.backing.type === 'union')
                         for (const variant of item.backing.cases) {
                             const selection = {
@@ -501,12 +529,27 @@ export function remapDiagnostic(
         const span = authoredSpan(mark.span, source.text.length, insertion);
         return span && { ...mark, span };
     };
+    const edit = (change: DiagnosticFixEdit): DiagnosticFixEdit | undefined => {
+        const sourceId = change.sourceId ?? diagnostic.primary?.sourceId ?? source.id;
+        if (sourceId !== source.id) return change;
+        const span = authoredSpan(change.span, source.text.length, insertion);
+        return span && { ...change, span };
+    };
     return {
         ...diagnostic,
         primary: diagnostic.primary && map(diagnostic.primary),
         related: diagnostic.related.flatMap((mark) => {
             const mapped = map(mark);
             return mapped ? [mapped] : [];
+        }),
+        ...(diagnostic.fixes && {
+            fixes: diagnostic.fixes.flatMap((fix) => {
+                const edits = fix.edits.flatMap((change) => {
+                    const mapped = edit(change);
+                    return mapped ? [mapped] : [];
+                });
+                return edits.length ? [{ ...fix, edits }] : [];
+            }),
         }),
     };
 }

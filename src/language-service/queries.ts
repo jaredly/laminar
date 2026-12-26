@@ -1,5 +1,10 @@
 import type { Span } from '../diagnostics.ts';
 import type { SemanticType } from '../core/semantic.ts';
+import {
+    builtinInfoByName,
+    builtinInfoByTarget,
+    type BuiltinInfo,
+} from '../frontend/builtin-docs.ts';
 import { builtinSourceNames } from '../frontend/builtin-modules.ts';
 import { decodeDeclarationIdentity, decodeDefinitionIdentity } from '../frontend/identity.ts';
 import { printSemanticFlow } from '../typed-ir/print-typed.ts';
@@ -50,7 +55,19 @@ type Candidate = {
     semanticType?: SemanticType;
     fields?: readonly string[];
     documentation?: string;
+    symbolKind?: 'function' | 'type';
 };
+
+function builtinCandidate(name: string, shown = name): Candidate | undefined {
+    const info = builtinInfoByName(name);
+    if (!info) return undefined;
+    return {
+        name: shown,
+        symbolKind: info.kind,
+        ...(info.signature && { type: info.signature }),
+        ...(info.description && { documentation: info.description }),
+    };
+}
 
 function visibleAt(analysis: DocumentAnalysis, unit: AnalysisUnit, offset: number) {
     const candidates = new Map<string, Candidate>();
@@ -87,6 +104,42 @@ const contextTokens = (unit: AnalysisUnit): ContextToken[] =>
         ...token,
         text: unit.text.slice(token.start, token.end),
     }));
+
+export type BuiltinReference = { info: BuiltinInfo; span: Span };
+
+/** A source-visible builtin named at `offset`, including either part of a qualified name. */
+export function builtinAt(unit: AnalysisUnit, offset: number): BuiltinReference | undefined {
+    const tokens = contextTokens(unit);
+    const index = tokens.findIndex(
+        (token) => token.kind === 'identifier' && token.start <= offset && offset < token.end,
+    );
+    if (index < 0) return undefined;
+    let first = index;
+    while (
+        first >= 2 &&
+        tokens[first - 1]!.text === '.' &&
+        tokens[first - 2]!.kind === 'identifier'
+    )
+        first -= 2;
+    let last = index;
+    while (
+        last + 2 < tokens.length &&
+        tokens[last + 1]!.text === '.' &&
+        tokens[last + 2]!.kind === 'identifier'
+    )
+        last += 2;
+    const names: string[] = [];
+    for (let at = first; at <= last; at += 2) names.push(tokens[at]!.text);
+    const qualified = names.join('.');
+    const position = (index - first) / 2;
+    const span = { start: tokens[index]!.start, end: tokens[index]!.end };
+    const full = builtinInfoByName(qualified);
+    if (full && (full.kind === 'type' || position === names.length - 1))
+        return { info: full, span };
+    const own = builtinInfoByName(tokens[index]!.text);
+    if (own && (names.length === 1 || own.kind === 'type')) return { info: own, span };
+    return undefined;
+}
 
 function qualifiedBefore(tokens: readonly ContextToken[], index: number): string | undefined {
     if (tokens[index]?.kind !== 'identifier') return undefined;
@@ -164,16 +217,34 @@ export function completionAt(analysis: DocumentAnalysis, unit: AnalysisUnit, off
                     choices.push({ ...candidate, name: member.path.at(-1)! });
             }
         }
-        if (qualified)
+        if (qualified) {
             for (const candidate of visible.values())
                 if (candidate.name.startsWith(qualified + '.')) {
                     const name = candidate.name.slice(qualified.length + 1);
                     if (!name.includes('.')) choices.push({ ...candidate, name });
                 }
+            if (
+                builtinInfoByName(qualified)?.kind === 'type' &&
+                !visible.has(qualified) &&
+                !resolved?.occurrence &&
+                !resolved?.declaration
+            )
+                for (const name of builtinSourceNames())
+                    if (name.startsWith(qualified + '.')) {
+                        const member = name.slice(qualified.length + 1);
+                        if (!member.includes('.')) {
+                            const candidate = builtinCandidate(name, member);
+                            if (candidate) choices.push(candidate);
+                        }
+                    }
+        }
     } else {
         choices = [...visible.values()].filter(({ name }) => !name.includes('.'));
         for (const name of builtinSourceNames())
-            if (!visible.has(name) && isIdentifier(name)) choices.push({ name });
+            if (!visible.has(name) && isIdentifier(name)) {
+                const candidate = builtinCandidate(name);
+                if (candidate) choices.push(candidate);
+            }
     }
     return [
         ...new Map(
@@ -254,13 +325,19 @@ export function signatureAt(analysis: DocumentAnalysis, unit: AnalysisUnit, offs
             labels.length > 0 || !semanticType
                 ? labels
                 : semanticType.args.map((arg) => printSemanticFlow(arg, displayName));
+        const builtin = resolved?.occurrence
+            ? builtinInfoByTarget(resolved.occurrence.target)
+            : undefined;
         return {
             label: `${written} :: ${type}`,
             parameters,
             activeParameter: parameters.length
                 ? Math.min(parameters.length - 1, frame.argument)
                 : undefined,
-            documentation: resolved?.declaration?.documentation ?? fallback?.documentation,
+            documentation:
+                resolved?.declaration?.documentation ??
+                fallback?.documentation ??
+                builtin?.description,
         };
     }
     return undefined;
