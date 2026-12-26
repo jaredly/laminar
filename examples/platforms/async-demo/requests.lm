@@ -1,4 +1,4 @@
-// Two requests at once, so that both take as long as the slower one. Start the server first:
+// Requests at once, so that all take as long as the slowest one. Start the server first:
 //
 //     bun examples/platforms/async-demo/slow-server.ts
 //     bun run laminar run examples/platforms/async-demo/requests.lm --target ts
@@ -12,6 +12,24 @@ fn loadBoth(a, b) {
     (Task.await(~left), Task.await(~right))
 }
 
+// One lens on any number of requests.
+fn startAll(paths) ~{
+    match paths {
+        [] -> []
+        [path, ...rest] -> [async Http.fetch(at(path)), ...startAll(rest)]
+    }
+}
+
+fn timeout(milliseconds) {
+    sleep(milliseconds)
+    throw Timeout
+}
+
+// The sleep that loses is cancelled, and so is a request that does.
+fn within(milliseconds, path) {
+    Task.race(~[async Http.fetch(at(path)), async timeout(milliseconds)])
+}
+
 fn main() {
     let (a, b) = loadBoth("/slow/one", "/slow/two")
     Console.line("${a} and ${b}")
@@ -22,4 +40,10 @@ fn main() {
     } catch {
         FetchFailed(why) -> Console.line("failed: ${why}")
     }
+    match Task.all(~startAll(["/slow/red", "/slow/green", "/slow/blue"])) {
+        [red, green, blue] -> Console.line("${red}, ${green} and ${blue}")
+        _ -> ()
+    }
+    // This one takes a second.
+    try { Console.line(within(200, "/slow/four")) } catch { Timeout -> Console.line("too slow") }
 }

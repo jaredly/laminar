@@ -34,7 +34,7 @@ export function desugarAsync(
     const work: Linear = {
         type: 'fn',
         args: [],
-        body: shortTry(owned({ ...call, fn, args }, fresh()), call.loc),
+        body: { ...shortTry(owned({ ...call, fn, args }, fresh()), call.loc), task: true },
         task: true,
         loc,
     };

@@ -12,7 +12,8 @@ import { importNode } from '../reachable.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { handleTable, returnUnit, type HostCall } from './host-calls.ts';
-import { hotName, messageLayout } from './hot.ts';
+import { declareState, hotName, messageLayout, stateValue } from './hot.ts';
+import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 import { cancelled, type NativeFunction } from './native-failures.ts';
 
@@ -153,15 +154,39 @@ function receive(n: NativeFunction, wait: Expr): void {
 
 /**
  * What the handle of a task names. `Finished` is closed once `Result` holds what the task gave,
- * or once it has unwound. It is an alias, so that it is one type in every version of a program
- * that is replaced while it runs.
+ * or once it has unwound. `Order` is then how many tasks had finished, and not 0. `Tell` is where
+ * who waits for the task, of whom there is one at most, wants to hear of that. `hostMu` guards those
+ * two. It is an alias, so that it is one type in every version of a program that is replaced while
+ * it runs.
  */
 function declareTask(low: GoLowering): string {
     handleTable(low);
+    declareState(low, { name: 'hostFinished', type: 'int64' });
     return low.registry.declareOnce(
         'hostTask',
-        'type hostTask = struct {\n\tCancel   func()\n\tFinished chan struct{}\n\tResult   any\n}',
+        'type hostTask = struct {\n\tCancel   func()\n\tFinished chan struct{}\n\tResult   any\n\tOrder    int64\n\tTell     chan struct{}\n}',
     );
+}
+
+/** Says that a task has finished, whose `Result` is there if it has one. */
+function finishing(low: GoLowering): void {
+    const finished = stateValue(low, 'hostFinished');
+    low.registry.hostFunction('hostTaskFinish', () => ({
+        signature: 'func hostTaskFinish(task *hostTask)',
+        uses: ['hostTask', 'hostMu', 'hostFinished'],
+        body: [
+            'hostMu.Lock()',
+            'defer hostMu.Unlock()',
+            `${finished}++`,
+            `task.Order = ${finished}`,
+            'close(task.Finished)',
+            {
+                // One is enough: who waits looks for itself which task was first.
+                head: 'if task.Tell != nil',
+                body: ['select {', 'case task.Tell <- struct{}{}:', 'default:', '}'],
+            },
+        ],
+    }));
 }
 
 /** Starts a goroutine that calls the function it is given, which has one entry, for this call. */
@@ -169,13 +194,14 @@ export function taskStart({ low, args, parameters }: HostCall): Expr {
     const { member } = low.code;
     const work = parameters[0]!;
     declareTask(low);
+    finishing(low);
     const helper = low.registry.unionHelper('hostTaskStart', work, (name) => {
         const entry = low.layouts.program.callables
             .find((c) => c.descriptor.kind === 'callable' && c.layout === work)
             ?.entries.find((e) => !low.layouts.abi(e.abi).arguments.length);
         return {
             signature: goText`func ${name}(work ${low.names.type(work)}) int64`,
-            uses: ['hostTask', 'hostRegister', importNode('context')],
+            uses: ['hostTask', 'hostRegister', 'hostTaskFinish', importNode('context')],
             body: !entry
                 ? // No code makes a function of this type.
                   ['panic("unreachable")']
@@ -187,7 +213,7 @@ export function taskStart({ low, args, parameters }: HostCall): Expr {
                       '\tif !failed {',
                       goText`\t\tstarted.Result = ${message(low, low.layouts.abi(entry.abi).result, 'result')}`,
                       '\t}',
-                      '\tclose(started.Finished)',
+                      '\thostTaskFinish(started)',
                       '}()',
                       'return hostRegister(started)',
                   ],
@@ -196,23 +222,65 @@ export function taskStart({ low, args, parameters }: HostCall): Expr {
     return low.code.go`${helper}(${args[0]})`;
 }
 
+/** Waits until one task of a list has finished, and gives the position and result of the first. */
 export function taskWait(n: NativeFunction): void {
-    declareTask(n.low);
-    const helper = n.low.registry.hostFunction('hostTaskWait', () => ({
-        signature: 'func hostTaskWait(task context.Context, handle int64) (any, bool)',
-        uses: ['hostTask', 'hostLookup', importNode('context')],
+    const { low, abi, body } = n;
+    const { layout, tagOf, variant } = low.layouts;
+    const { tagValue, type } = low.names;
+    const { go, member, returning } = low.code;
+    declareTask(low);
+    const objects = stateValue(low, 'hostObjects');
+    const helper = low.registry.hostFunction('hostTaskWait', () => ({
+        signature: 'func hostTaskWait(task context.Context, handles []int64) (int, any, bool)',
+        uses: ['hostTask', 'hostMu', 'hostObjects', importNode('context')],
         body: [
-            leaveFirst('nil, false'),
-            'awaited := hostLookup(handle).(*hostTask)',
-            'select {',
-            'case <-awaited.Finished:',
-            '\treturn awaited.Result, true',
-            'case <-task.Done():',
-            '\treturn nil, false',
-            '}',
+            leaveFirst('0, nil, false'),
+            'finished := make(chan struct{}, 1)',
+            {
+                head: 'for',
+                body: [
+                    'var first *hostTask',
+                    'at := 0',
+                    'hostMu.Lock()',
+                    {
+                        head: 'for i, handle := range handles',
+                        body: [
+                            `awaited := ${objects}[handle].(*hostTask)`,
+                            'awaited.Tell = finished',
+                            {
+                                head: 'if awaited.Order != 0 && (first == nil || awaited.Order < first.Order)',
+                                body: ['first, at = awaited, i'],
+                            },
+                        ],
+                    },
+                    'hostMu.Unlock()',
+                    { head: 'if first != nil', body: ['return at, first.Result, true'] },
+                    'select {',
+                    'case <-finished:',
+                    'case <-task.Done():',
+                    '\treturn 0, nil, false',
+                    '}',
+                ],
+            },
         ],
     }));
-    receive(n, `${helper}(task, arg0)`);
+    const list = abi.arguments[0]!;
+    const cons = tagOf(list, 'cons');
+    if (!variant(list, cons).boxed) return unsupported('List cells must be boxed');
+    const [at, result] = layout(abi.result).fields as { name: string; layout: string }[];
+    body.push(
+        'var handles []int64',
+        {
+            head: goText`for rest := arg0; rest.tag == ${tagValue(list, cons)}; rest = rest.v${cons}.item1`,
+            body: [goText`handles = append(handles, rest.v${cons}.item0)`],
+        },
+        goText`at, received, ok := ${helper}(task, handles)`,
+        { head: 'if !ok', body: cancelled(n) },
+        go`return ${returning(
+            abi,
+            go`${type(abi.result)}{${member(at!.name)}: int64(at), ${member(result!.name)}: ${contents(low, result!.layout, 'received')}}`,
+        )}`,
+    );
 }
 
 /** Ends a task that has not been detached. What it gave, if nothing took it, goes with the handle. */

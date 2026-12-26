@@ -110,6 +110,9 @@ const races =
     'a cleanup that is under way is not cancelled, and what waits after it is',
     'a send of a linear value is not interrupted, and what waits after it is',
     'a detached task goes on after the scope that started it',
+    '`Task.all` of any number of tasks, started by a recursive function',
+    '`Task.race` of any number of tasks, started by a recursive function',
+    'groups in groups, which a cancel ends from the inside',
 ])(
     'has no data race: %s',
     async (name) => {

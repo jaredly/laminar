@@ -194,7 +194,7 @@ Notes from doing it:
 | Native | What it does |
 | --- | --- |
 | `taskStart(work)` | Makes a task that calls `work` once, and gives its handle before the task runs. The task gets a copy of the dependencies, and starts neither cancelled nor masked. `work` always says it may throw the reserved case, and throws nothing else |
-| `taskWait(task)` | Waits for the task to finish and takes its result. May be cancelled, which leaves the task alone |
+| `taskWait(tasks)` | Waits for one task of a list to finish (phase 7; one task before that), and gives its position and its result, which it takes. Of several that have finished it takes the first to do so. Of no tasks it waits for ever. May be cancelled, which leaves the tasks alone |
 | `taskEnd(task)` | Cancels the task, waits until it has finished, and drops what it gave. Only releases one that has finished or is detached. Performs `!Async`, but is never cancelled, so it has no error result |
 | `taskDetach(task)` | Makes the `taskEnd` that follows do nothing to the task |
 
@@ -335,7 +335,7 @@ Notes from doing it:
 - **Tests** are in `test/platforms/async-host.test.ts`. Its server answers only when told, so no test depends on timing.
 - Go's `random` native, which was said to race, cannot be named by any program. It has a lock now, but nothing can test it.
 
-### 7. Groups: `Task.all` and `Task.race` (complex)
+### 7. Groups: `Task.all` and `Task.race` (complex) ✅ Done
 
 - `Task.all :: (own ~List(Task(t, [...e]))) ={[...e], !Async}> List(t)` keeps order, and throws the first error to *happen*,
   cancelling the rest. `Task.race` gives the first to finish. With a sleep, that is a timeout.
@@ -344,6 +344,34 @@ Notes from doing it:
   the same change.
 
 Done when a recursive `startAll(urls) ~{ ... }` works with both on all three targets.
+
+Notes from doing it:
+- **What they do.** Both take the lens on the list, and so end every task, the last in the list first, before they return or throw.
+  - `Task.all` of no tasks is `[]`. It throws the error of the task that finished first with one, even if several had finished
+    before it was called.
+  - `Task.race` gives or throws what the first task to finish does, also if that was before the call. What the others gave is
+    dropped, whether they finished before they were cancelled or not. `Droppable` already holds for it, as for any task's.
+  - `Task.race` of no tasks **waits for ever**, or until it is cancelled. None is ever first, no error has to be handled in the
+    usual case, and a race may be part of another. Where nothing else can happen it is reported as a deadlock.
+- **The primitive** is `taskWait`, which now takes a list, so there is no fifth one. `Task.await` waits for a list of one. The rest is
+  Laminar in `src/frontend/task-library.ts`. `Task.all` takes time in the square of the number of tasks, which is nothing for
+  1,000 on TypeScript and Go, but there the evaluator passes its limit of steps.
+- **Which was first** is known by a number that a task gets when it finishes (`finished`, and `Order` on Go), and not by who was
+  woken. On Go it is given under the lock of the handles, and the one that waits is told by a channel of its own.
+- **The signature** is `(own =List(Task(t, [...e])))`. With `own ~List` they would refuse `~[async f(), async g()]`, whose whole
+  value cannot be replaced (`replaceable-mismatch`). A user's function that is given a group and has a signature needs the `=` too.
+- **Errors of tasks merge in a list.** `~[async a(), async b()]` did not check if the two throw different errors, so no timeout did.
+  What a task throws is now left open, as a constructor's union is: `fn start() ~{ async a() }` has the type
+  `own ~Task(Int, [A, ...b])!Async`. It is closed where the task is waited for, so what functions throw, `catch` and `Err` are as before.
+- **A limit** that is older: `let ts = ~[async f(), async g()]` is a borrowed lens, so `Task.all(~ts)` is `borrowed-lens-move`.
+  Write the list in the call, or have a function make it (`let ts = ~startAll(urls)`).
+- **Lenses on lists** now build on Go and on C, with one change: the temporary value of a constructor lens has a temporary box. On Go,
+  a field that is only written through a lens used to lose the declaration of its box, and did not build.
+- **`sleep(0)` twice on TypeScript** in simulated time hung since phase 6, because the clock went to infinity. Fixed; the sample
+  "a loop that waits" covers it.
+- **Tests.** The samples are in `test/backend/async-samples.ts`. Each new one ran 150 times on Go, and 150 under the race detector (8 each
+  for the one that sleeps long), with one output. Timeouts with real requests are in `test/platforms/async-host.test.ts`, and in
+  `examples/platforms/async-demo/requests.lm`.
 
 ### 8. Documentation and editor support (simple)
 

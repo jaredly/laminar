@@ -223,7 +223,7 @@ const blockValue = ({ value }: Block, loc: Linear['loc']): Linear =>
  * the user wrote. `short` marks the synthetic node so binding modes move its catch arm. The
  * synthetic nodes take the short `try`'s location.
  */
-export const shortTry = (body: Linear, loc: Linear['loc']): Linear => {
+export const shortTry = (body: Linear, loc: Linear['loc']): Linear & { type: 'try' } => {
     const error = '$tryError';
     return {
         type: 'try',

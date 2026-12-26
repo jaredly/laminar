@@ -15,7 +15,8 @@
  * - So does one whose wait is over: the other side of a channel arrived, its sleep is due, the
  *   task it waited for finished, or it was cancelled. Being woken for one reason settles the
  *   wait, so a value that has been handed over is not lost to a cancel that comes after.
- * - Waiting for a task that has finished does not wait, and neither does ending one.
+ * - Waiting for a task that has finished does not wait, and neither does ending one. Of several
+ *   that have, the one that finished first is taken, wherever it is in the list.
  *
  * Cancelling only marks a task. It is told, by `INTERRUPTED`, in the wait it is in or else at its
  * next one, even if that would not have had to wait, and at every one after. So one that is
@@ -46,8 +47,11 @@ export type Request =
     | { op: 'enter'; run: Run<unknown> }
     /** Make a task of `run`. Resumed at once with its `Task`. */
     | { op: 'start'; run: Run<unknown> }
-    /** Wait for `task` to finish, and take what it gave. Only its one holder asks, once. */
-    | { op: 'wait'; task: Task }
+    /**
+     * Wait for one of `tasks` to finish, and take what it gave: resumed with a `Taken`. Only their
+     * one holder asks, and not again for a task that it took the result of.
+     */
+    | { op: 'wait'; tasks: readonly Task[] }
     /**
      * Cancel `task` and wait for it to finish, unless it is detached. The one asking cannot be
      * interrupted here. Resumed with what the task gave, if nothing took it, to be dropped.
@@ -65,6 +69,9 @@ export type Request =
 
 /** What a wait gives a task that is cancelled there: it is to unwind. */
 export const INTERRUPTED = Symbol('interrupted');
+
+/** Which of the tasks that were waited for had finished, by its position, and what it gave. */
+export type Taken = { at: number; result: unknown };
 
 /**
  * Code that may block. It is resumed with what its request produced: an entered call's result,
@@ -84,11 +91,12 @@ export type Task = {
     masks: number;
     /** Set while it is in a wait that can be interrupted: take it out of there. */
     leave?: () => void;
-    finished: boolean;
+    /** Once it has finished, how many had by then, which says which of two was first. */
+    finished?: number;
     /** What it gave, once it has finished and until something takes it. */
     result?: unknown;
-    /** The task that waits for this one to finish. */
-    waiter?: Task;
+    /** Wakes the task that waits for this one to finish. */
+    tell?: () => void;
     /** Ending its lens leaves it alone. */
     detached: boolean;
 };
@@ -96,7 +104,6 @@ const newTask = (run: Run<unknown>): Task => ({
     stack: [run],
     cancelled: false,
     masks: 0,
-    finished: false,
     detached: false,
 });
 /** Unbuffered: whichever side arrives first waits here for the other. */
@@ -109,6 +116,16 @@ export const channel = (): Channel => ({ senders: [], receivers: [] });
 const remove = <T>(from: T[], item: T): void => {
     from.splice(from.indexOf(item), 1);
 };
+
+/** The position of the task that finished first, or -1 if none has. */
+const firstFinished = (tasks: readonly Task[]): number =>
+    tasks.reduce(
+        (first, { finished }, at) =>
+            finished !== undefined && (first < 0 || finished < tasks[first]!.finished!)
+                ? at
+                : first,
+        -1,
+    );
 
 /**
  * Run `main`, and the tasks it starts, until `main` returns. Each host request is yielded, and
@@ -124,6 +141,7 @@ export function* schedule<T>(
     const ready: { task: Task; received: unknown }[] = [{ task: first, received: undefined }];
     let sleeping: { task: Task; until: number }[] = [];
     let now = 0;
+    let finished = 0;
     const wake = (task: Task, received?: unknown) => {
         task.leave = undefined;
         ready.push({ task, received });
@@ -161,9 +179,9 @@ export function* schedule<T>(
                 resume = step.value;
                 if (task.stack.length) continue;
                 if (task === first) return step.value as T;
-                task.finished = true;
+                task.finished = ++finished;
                 task.result = step.value;
-                if (task.waiter) wake(task.waiter, take(task));
+                task.tell?.();
                 break;
             }
             const request = step.value;
@@ -185,12 +203,19 @@ export function* schedule<T>(
                     if (interrupted) resume = INTERRUPTED;
                     break;
                 case 'wait': {
-                    const awaited = request.task;
+                    const { tasks } = request;
+                    const at = interrupted ? -1 : firstFinished(tasks);
                     if (interrupted) resume = INTERRUPTED;
-                    else if (awaited.finished) resume = take(awaited);
+                    else if (at >= 0) resume = { at, result: take(tasks[at]!) } satisfies Taken;
                     else {
-                        awaited.waiter = task;
-                        task.leave = () => (awaited.waiter = undefined);
+                        const leave = () => tasks.forEach((t) => (t.tell = undefined));
+                        tasks.forEach((awaited, at) => {
+                            awaited.tell = () => {
+                                leave();
+                                wake(task, { at, result: take(awaited) } satisfies Taken);
+                            };
+                        });
+                        task.leave = leave;
                         break running;
                     }
                     break;
@@ -202,7 +227,7 @@ export function* schedule<T>(
                         resume = take(ended);
                         break;
                     }
-                    ended.waiter = task;
+                    ended.tell = () => wake(task, take(ended));
                     cancel(ended);
                     break running;
                 }

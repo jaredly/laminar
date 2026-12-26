@@ -22,6 +22,49 @@ export const taskLibrarySource = `// A call that runs beside the code that start
 // It is linear, and only ever behind an owned lens, so there is one holder, who ends it once.
 type linear opaque Task(t, e) = Chan([Ok(t), Err(e)])
 
+// What a task that has finished returned or threw.
+fn outcome(mut result) {
+    match result {
+        mut Ok(value) -> value
+        mut Err(error) -> throw error
+    }
+}
+
+fn channels(~tasks) {
+    match ~tasks {
+        [] -> []
+        [Task.(running), ...rest] -> [!running, ...channels(~rest)]
+    }
+}
+
+fn without(running, at) {
+    match running {
+        [] -> []
+        [task, ...rest] -> if at == 0 { rest } else { [task, ...without(rest, at - 1)] }
+    }
+}
+
+fn insert(mut value, at, mut values) {
+    match values {
+        mut [] -> [value]
+        mut [first, ...rest] -> {
+            if at == 0 { [value, first, ...rest] } else { [first, ...insert(value, at - 1, rest)] }
+        }
+    }
+}
+
+// What all of these return, in their order. Takes them in the order they finish.
+fn gather(running) {
+    match running {
+        [] -> []
+        _ -> {
+            let mut (at, result) = taskWait(running)
+            let mut value = outcome(result)
+            insert(value, !at, gather(without(running, at)))
+        }
+    }
+}
+
 impl Task {
     // \`~async f(x)\` is \`~Task.start(fn () { try f(x) })\`, with \`f\` and \`x\` evaluated first. To end
     // the lens is to cancel the task and wait until it has unwound. A cleanup is never cancelled.
@@ -33,10 +76,22 @@ impl Task {
     // Waits for the task to finish, and gives what it returned or throws what it threw.
     await :: (own ~Task(t, [...e])) ={[...e], !Async}> mut t
     fn await(own ~Task.(running)) {
-        match taskWait(!running) {
-            mut Ok(value) -> value
-            mut Err(error) -> throw error
-        }
+        let mut (_, result) = taskWait([!running])
+        outcome(result)
+    }
+
+    // Waits for every task, and gives what they returned, in the order of the list. Throws the first
+    // error to happen, wherever in the list it does, and the other tasks are cancelled.
+    all :: (own =List(Task(t, [...e]))) ={[...e], !Async}> mut List(t)
+    fn all(own ~tasks) { gather(channels(~tasks)) }
+
+    // Waits for the first task to finish, and gives what it returned or throws what it threw. The
+    // others are cancelled, and what those that also finished gave is dropped. If there are no tasks,
+    // none ever finishes, so this waits until it is cancelled itself.
+    race :: (own =List(Task(t, [...e]))) ={[...e], !Async}> mut t
+    fn race(own ~tasks) {
+        let mut (_, result) = taskWait(channels(~tasks))
+        outcome(result)
     }
 
     // Cancels the task, and returns once it has unwound. Leaving the scope of a task does the same.

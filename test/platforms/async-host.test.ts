@@ -201,6 +201,105 @@ fn main() {
     }
 });
 
+describe('a group of requests', () => {
+    const group = (url: string) => `
+fn startAll(paths) ~{
+    match paths {
+        [] -> []
+        [path, ...rest] -> [async Http.fetch("${url}\${path}"), ...startAll(rest)]
+    }
+}
+fn timeout(milliseconds) {
+    sleep(milliseconds)
+    throw Timeout
+}
+`;
+    for (const target of targets) {
+        when(target)(`gives every page, in order: ${target}`, async () => {
+            const { url, asked, answer } = await server();
+            const file = asyncCli(`${group(url)}
+fn main() {
+    match Task.all(~startAll(["/a", "/b", "/c"])) {
+        [a, b, c] -> Console.line("\${a} \${b} \${c}")
+        _ -> Console.line("not reached")
+    }
+}`);
+            const ran = await run(file, target, async () => {
+                await Promise.all([asked('/a'), asked('/b'), asked('/c')]);
+                for (const path of ['/c', '/a', '/b']) answer(path, 200, `page${path}`);
+            });
+            expect(ran).toEqual({ status: 0, stdout: 'page/a page/b page/c\n', stderr: '' });
+        });
+
+        when(target)(`ends if one fails, wherever it is in the list: ${target}`, async () => {
+            const { url, asked, answer, over } = await server();
+            const file = asyncCli(`${group(url)}
+fn main() {
+    try {
+        Task.all(~startAll(["/a", "/b", "/c"]))
+        Console.line("not reached")
+    } catch { FetchFailed(why) -> Console.line("failed: \${why}") }
+    Console.line(Http.fetch("${url}/after"))
+}`);
+            const ran = await run(file, target, async () => {
+                await Promise.all([asked('/a'), asked('/b'), asked('/c')]);
+                answer('/b', 503, 'busy');
+                expect([await over('/a'), await over('/c')]).toEqual(['aborted', 'aborted']);
+                await asked('/after');
+                answer('/after', 200, 'after');
+            });
+            expect(ran).toEqual({
+                status: 0,
+                stdout: `failed: ${url}/b: 503\nafter\n`,
+                stderr: '',
+            });
+        });
+
+        when(target)(`gives the first page, and gives up the others: ${target}`, async () => {
+            const { url, asked, answer, over } = await server();
+            const file = asyncCli(`${group(url)}
+fn main() {
+    Console.line(Task.race(~startAll(["/a", "/b", "/c"])))
+    Console.line(Http.fetch("${url}/after"))
+}`);
+            const ran = await run(file, target, async () => {
+                await Promise.all([asked('/a'), asked('/b'), asked('/c')]);
+                answer('/b', 200, 'second');
+                expect([await over('/a'), await over('/c')]).toEqual(['aborted', 'aborted']);
+                await asked('/after');
+                answer('/after', 200, 'after');
+            });
+            expect(ran).toEqual({ status: 0, stdout: 'second\nafter\n', stderr: '' });
+        });
+
+        // The server never answers `/slow`, and the time for `/quick` is longer than a test may take.
+        when(target)(`times out by racing a sleep: ${target}`, async () => {
+            const { url, asked, answer, over } = await server();
+            const file = asyncCli(`${group(url)}
+fn within(milliseconds, path) {
+    Task.race(~[async timeout(milliseconds), ...startAll([path])])
+}
+fn load(milliseconds, path) {
+    try { Console.line(within(milliseconds, path)) } catch {
+        Timeout -> Console.line("too slow")
+        FetchFailed(why) -> Console.line("failed: \${why}")
+    }
+}
+fn main() {
+    load(300, "/slow")
+    load(1000000, "/quick")
+}`);
+            const ran = await run(file, target, async () => {
+                await asked('/slow');
+                expect(await over('/slow')).toBe('aborted');
+                await asked('/quick');
+                answer('/quick', 200, 'quick');
+            });
+            expect(ran).toEqual({ status: 0, stdout: 'too slow\nquick\n', stderr: '' });
+        });
+    }
+});
+
 describe('a host that is given the values of the program (ABI 3)', () => {
     const line = "(text: string) => { process.stdout.write(text + '\\n'); return null; }";
     // `signal` has the type that the bindings give it.

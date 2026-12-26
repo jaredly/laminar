@@ -426,7 +426,7 @@ describe('`async`', () => {
         ])
             expect([use, code(f + use)]).toEqual([use, 'ok']);
         expect(type(`${f}fn g() ~{ async f("a") }`, 'g')).toBe(
-            '() ={[2 Effects]}> own ~Task(String, [])!Async',
+            '() ={[2 Effects]}> own ~Task(String, [...a])!Async where Droppable(a)',
         );
     });
 
@@ -562,6 +562,85 @@ describe('`Task`', () => {
             code(`${own}fn f() { 1 }\nfn end(own ~t) { () }\n{ let t = ~async f()\n end(~t) }`),
         ).toBe('ok');
     });
+});
+
+describe('a group of tasks', () => {
+    const fails =
+        'fn a() { sleep(1)\n throw A }\nfn b(n) { sleep(n)\n throw B(n) }\nfn n() { sleep(1)\n 1 }\n';
+    const thrown = (source: string, name = 'f') =>
+        checkSourceWithItems(`${fails}${source}\n0`)
+            .items.find((i) => i.name === name)!
+            .throws?.map((t) => t.type);
+
+    it('is one lens, built where it is used or by a function', () => {
+        for (const group of ['all', 'race']) {
+            const start =
+                'fn start(k) ~{ match k { 0 -> []\n _ -> [async n(), ...start(k - 1)] } }\n';
+            for (const use of [
+                `Task.${group}(~[async n(), async n()])`,
+                `Task.${group}(~start(3))`,
+                `Task.${group}(~[async n(), ...start(3)])`,
+                `{ let ts = ~start(3)\n Task.${group}(~ts) }`,
+                `fn wait(own ~ts) { Task.${group}(~ts) }\nwait(~start(3))`,
+            ])
+                expect([use, code(fails + start + use)]).toEqual([use, 'ok']);
+            // It ends the tasks, so none is left to wait for again.
+            expect(
+                code(`${fails}${start}{ let ts = ~start(3)\n Task.${group}(~ts)\n Task.all(~ts) }`),
+            ).toBe('use-after-move');
+        }
+    });
+    it('throws what any of its tasks may, and nothing else', () => {
+        for (const group of ['all', 'race']) {
+            const f = (tasks: string) => thrown(`fn f() { Task.${group}(~[${tasks}]) }`);
+            expect(f('async a(), async b(1), async n()')).toEqual(['A', 'B(Int)']);
+            expect(f('async n(), async a()')).toEqual(['A']);
+            expect(f('async n()') ?? []).toEqual([]);
+        }
+        // So does one that a function starts, or that is given to it.
+        const more = 'fn start() ~{ [async a()] }\nfn f() { Task.all(~[async b(1), ...start()]) }';
+        expect(thrown(more)).toEqual(['A', 'B(Int)']);
+        const within =
+            'fn f(work) { Task.race(~[async work(), async a()]) }\nfn g() { f(fn () { b(1) }) }\nfn h() { f(n) }';
+        expect(thrown(within, 'g')).toEqual(['A', 'B(Int)']);
+        expect(thrown(within, 'h')).toEqual(['A']);
+    });
+    it('does not open what one task throws where it is caught', () => {
+        const wait = `${fails}fn f() { let t = ~async a()\n try { Task.await(~t) } catch `;
+        expect(code(`${wait}{ A -> 1 } }\nf()`)).toBe('ok');
+        expect(refusal(`${wait}{ B -> 1 } }\nf()`).message).toBe('Nothing in this `try` throws B');
+        expect(
+            code(
+                `${fails}fn f() { let t = ~async a()\n try Task.await(~t) }\nmatch f() { Ok(n) -> n\n Err(A) -> 1 }`,
+            ),
+        ).toBe('ok');
+    });
+    it('gives one type of result, which can be dropped', () => {
+        expect(code(`${fails}fn s() { "a" }\nTask.race(~[async n(), async s()])`)).not.toBe('ok');
+        expect(
+            code(
+                `${linear}fn open(n) { sleep(n)\n Conn.(n + 0) }\nTask.race(~[async open(1), async open(2)])`,
+            ),
+        ).toBe('linear-unconsumed');
+        // An error that is dropped, because another came first, neither.
+        expect(
+            code(
+                `${linear}fn lose() { sleep(1)\n throw Lost(Conn.(1)) }\nTask.all(~[async lose(), async lose()])`,
+            ),
+        ).toBe('linear-unconsumed');
+    });
+    it('may be cancelled as it waits, and performs `!Async`', () => {
+        expect(waits(`${fails}fn f() { Task.all(~[async n()]) }`)).toBe('yes');
+        expect(waits(`${fails}fn f() { Task.race(~[async n()]) }`)).toBe('yes');
+        expect(code(`${fails}f :: () ={!Sleep}> Int\nfn f() { Task.race(~[async n()]) }\n0`)).toBe(
+            'undeclared-effect',
+        );
+    });
+});
+
+it('`Task.race` of no tasks waits for ever', () => {
+    const race = '{ let n = Task.race(~[])\n n + 1 }';
+    expect(() => executeTypedProgram(checkSource(race))).toThrow('Every task is blocked');
 });
 
 describe('a task that nothing uses', () => {

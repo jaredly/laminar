@@ -170,12 +170,15 @@ export function scalarLowering(
             t = instance.type;
         if (t.tag !== 'fn') return fail('Native is not callable');
         // The runtime's task/host natives already yield; their callable type says so.
-        if (taskNatives.has(n) || (suspending && (n === 'getInput' || n === 'waitKey')))
+        if (taskNatives.has(n) || (suspending && (n === 'getInput' || n === 'waitKey'))) {
+            // It gives an Int.
+            const made = n === 'taskWait' ? `rt.${n}(${exact})` : `rt.${n}`;
             return suspending
                 ? javascript
-                    ? `rt.${n}`
-                    : cast(`(rt.${n} as unknown)`, flow({ tag: 'plain', value: t }))
+                    ? made
+                    : cast(`(${made} as unknown)`, flow({ tag: 'plain', value: t }))
                 : fail('Tasks require suspending mode');
+        }
         const args = t.args.map((a, i) => `a${i}${javascript ? '' : `: ${flow(a)}`}`);
         const e = nativeCall(
             instance,

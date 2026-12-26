@@ -459,9 +459,11 @@ export type Linear =
     | { type: 'throw'; value: Linear; loc: Loc }
     /**
      * `try body catch {...}`: the arms match what `body` throws. The rest is thrown on.
-     * `short` marks the synthetic node that short `try e` builds.
+     * `short` marks the synthetic node that short `try e` builds, and `task` that of an `async`
+     * call. The errors of a task are left open, so that it can be in a list with tasks that throw
+     * others.
      */
-    | { type: 'try'; body: Linear; cases: LinearCase[]; loc: Loc; short?: true };
+    | { type: 'try'; body: Linear; cases: LinearCase[]; loc: Loc; short?: true; task?: true };
 
 export type RecordOp = 'extend' | 'update' | 'remove' | 'replace';
 export type RecordItem =

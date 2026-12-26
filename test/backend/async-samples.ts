@@ -396,6 +396,116 @@ fn stop(own ~ts) { () }
             ['close 1', 'close 2', 'close 3', 'after'],
         ],
     ]),
+    // Groups. Where which task is first matters, the others wait for something that never comes.
+    ...samples([
+        [
+            '`Task.all` gives the results in the order of the list, whichever is first',
+            `fn after(before, done, n) { let mut m = chanRecv(before)\n chanSend(done, m)\n n }
+fn give(c) { chanSend(c, 1)\n let mut n = chanRecv(c)\n n + 10 }
+{ let a = chanNew()\n let b = chanNew()\n Task.all(~[async after(b, a, 1), async after(a, b, 2), async give(a)]) }`,
+            [1, 2, 11],
+        ],
+        [
+            '`Task.all` of any number of tasks, started by a recursive function',
+            `fn fetch(url) { sleep(if url == "b" { 0 } else { 5 })\n "got \${url}" }
+fn startAll(urls) ~{ match urls { [] -> []\n [url, ...rest] -> [async fetch(url), ...startAll(rest)] } }
+Task.all(~startAll(["ccc", "a", "bb"]))`,
+            ['got ccc', 'got a', 'got bb'],
+        ],
+        [
+            '`Task.race` of any number of tasks, started by a recursive function',
+            `fn fetch(url) { let x = ~open("task")\n if url == "b" { "got \${url}" } else { let _ = forever()\n "never" } }
+fn startAll(urls) ~{ match urls { [] -> []\n [url, ...rest] -> [async fetch(url), ...startAll(rest)] } }
+fn first(urls) { Task.race(~startAll(urls)) }
+{ let got = first(["b"])\n (got, first(["b", "b"])) }`,
+            ['got b', 'got b'],
+            ['close task', 'close task', 'close task'],
+        ],
+        [
+            '`Task.all` throws the first error to happen, and cancels the rest before that goes on',
+            `fn hold(mut name) { let x = ~open(name)\n forever() }
+fn fail() { sleep(1)\n throw Boom }
+fn both() { Task.all(~[async hold("a"), async fail(), async hold("b")]) }
+{ let r = (try both())\n match r { Ok(_) -> 0\n Err(Boom) -> { say("caught")\n 1 } } }`,
+            1,
+            ['close b', 'close a', 'caught'],
+        ],
+        [
+            '`Task.race` gives what the first task gives, and cancels the rest before it returns',
+            `fn hold(mut name) { let x = ~open(name)\n forever() }
+fn quick(n) { sleep(1)\n n }
+{ let n = Task.race(~[async hold("a"), async quick(5), async hold("b")])\n say("after")\n n }`,
+            5,
+            ['close b', 'close a', 'after'],
+        ],
+        [
+            '`Task.race` throws the error of a task that is first',
+            `fn hold(mut name) { let x = ~open(name)\n forever() }
+fn fail() { sleep(1)\n throw Boom }
+try { Task.race(~[async hold("a"), async fail()]) } catch { Boom -> { say("caught")\n 1 } }`,
+            1,
+            ['close a', 'caught'],
+        ],
+        [
+            'of several that have finished, the first to do so counts, and the others are dropped',
+            `fn work(ms, n) { sleep(ms)\n if n < 0 { throw Bad(n) } else { [:n + 0:] } }
+fn race() { let ts = ~all()\n sleep(400)\n let mut v = Task.race(~ts)\n !v[0] }
+fn all() ~{ [async work(200, 0 - 1), async work(0, 7), async work(300, 0 - 2)] }
+fn every() { let ts = ~all()\n sleep(400)\n let _ = Task.all(~ts)\n 0 }
+(try { race() } catch { Bad(n) -> n }, try { every() } catch { Bad(n) -> n })`,
+            [7, -1],
+        ],
+        [
+            'no tasks: `Task.all` gives none, and `Task.race` waits until it is cancelled',
+            `fn none(ready) { let x = ~open("x")\n chanSend(ready, 1)\n Task.race(~[]) + 1 }
+fn quick() { 3 }
+{ let ready = chanNew()\n let t = ~async none(ready)\n let _ = chanRecv(ready) + 1\n Task.cancel(~t)\n say("after")
+ (Task.all(~[]), Task.race(~[async (fn () { Task.race(~[]) })(), async quick()])) }`,
+            [[], 3],
+            ['close x', 'after'],
+        ],
+        [
+            'a request that takes too long, by racing a sleep',
+            `fn timeout(ms) { sleep(ms)\n throw Timeout }
+fn within(ms, work) { Task.race(~[async work(), async timeout(ms)]) }
+fn quick() { 1 }
+fn slow() { let x = ~open("slow")\n forever() }
+fn broken() { throw Broken }
+fn code(work) { try { within(200, work) } catch { Timeout -> 100\n Broken -> 200 } }
+(within(100000, quick), code(quick), code(slow), code(broken))`,
+            [1, 1, 100, 200],
+            ['close slow'],
+        ],
+        [
+            'groups in groups, which a cancel ends from the inside',
+            `fn hold(ready, mut name) { let x = ~open(name)\n chanSend(ready, 1)\n forever() }
+fn pair(ready, mut a, mut b, mut outer) { let x = ~open(outer)\n Task.race(~[async hold(ready, a), async hold(ready, b)]) }
+fn four(ready) { let ns = Task.all(~[async pair(ready, "a", "b", "ab"), async pair(ready, "c", "d", "cd")])\n say("not reached") }
+{ let ready = chanNew()\n let t = ~async four(ready)\n let n = chanRecv(ready) + chanRecv(ready) + chanRecv(ready) + chanRecv(ready)
+ Task.cancel(~t)\n say("after")\n n }`,
+            4,
+            ['close d', 'close c', 'close cd', 'close b', 'close a', 'close ab', 'after'],
+        ],
+        [
+            'results that move out of the tasks',
+            `fn make(n) { sleep(1)\n fn (x) { x + n } }
+fn vec(n) { sleep(1)\n [:n + 0:] }
+{ let n = match Task.all(~[async make(1), async make(2)]) { mut [f, g] -> f(1) * 10 + g(1)\n _ -> 0 }
+ let mut vs = Task.all(~[async vec(1), async vec(2)])
+ match ~vs { [_, v] -> { v[0] := 7\n () }\n _ -> () }
+ (n, vs) }`,
+            [23, [[1], [7]]],
+        ],
+        [
+            'a cleanup may wait for a group, which is not cancelled with it',
+            `fn f(n) { sleep(1)\n n + 1 }
+fn slow() ~{\n lens held <- 1\n let ns = Task.all(~[async f(held), async f(2)])\n match ns { [a, b] -> say("cleaned \${a} \${b}")\n _ -> () }\n }
+fn hold() { let x = ~slow()\n forever() }
+{ let t = ~async hold()\n Task.cancel(~t)\n 1 }`,
+            1,
+            ['cleaned 2 3'],
+        ],
+    ]),
 ];
 
 /** Only for a scheduler that runs one task at a time, in the order `src/eval-tasks.ts` states. */
@@ -434,5 +544,22 @@ fn take(c) { say("computing")\n let mut n = chanRecv(c)\n say("not reached \${n}
 { let c = chanNew()\n let g = ~async give(c)\n let t = ~async take(c)\n Task.cancel(~t)\n say("after \${chanRecv(c)}")\n Task.await(~g)\n 1 }`,
         1,
         ['computing', 'after 1'],
+    ],
+    [
+        'a group takes its tasks in the order they finish, and the one that waits for it goes on last',
+        `fn f(ms, n) { let x = ~open("\${n}")\n sleep(ms)\n say("run \${n}")\n n }
+{ let a = Task.all(~[async f(2, 1), async f(1, 2), async f(2, 3)])\n say("all")\n (a, Task.race(~[async f(1, 4), async f(1, 5)])) }`,
+        [[1, 2, 3], 4],
+        [
+            ...['run 2', 'close 2', 'run 1', 'close 1', 'run 3', 'close 3', 'all'],
+            ...['run 4', 'close 4', 'run 5', 'close 5'],
+        ],
+    ],
+    [
+        'a race that is won is not lost to another that finishes before the winner is taken',
+        `fn f(n) { say("run \${n}")\n n }
+{ let n = Task.race(~[async f(1), async f(2)])\n say("got \${n}")\n n }`,
+        1,
+        ['run 1', 'run 2', 'got 1'],
     ],
 ]);

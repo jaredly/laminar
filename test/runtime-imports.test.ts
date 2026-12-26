@@ -92,7 +92,7 @@ const probes: Record<string, string> = {
     chanRecv: '{let ch = chanNew()\n Task.detach(~async chanSend(ch, 1))\n chanRecv(ch)}',
     // only the compiler's `Task` library names these
     taskStart: 'Task.detach(~async (fn () { () })())',
-    taskWait: 'Task.await(~async (fn () { () })())',
+    taskWait: 'Task.race(~[async (fn () { () })(), async (fn () { () })()])',
     taskEnd: 'Task.cancel(~async (fn () { () })())',
     taskDetach: 'Task.detach(~async (fn () { () })())',
 };

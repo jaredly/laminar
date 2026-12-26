@@ -52,6 +52,7 @@ import {
     type HostRequest,
     type HostReply,
     type Run,
+    type Taken,
     type Task,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
@@ -1104,8 +1105,13 @@ function* runTypedProgram(
                 tasks.set(handle, (yield { op: 'start', run }) as Task);
                 return handle;
             }
-            case 'taskWait':
-                return waited(yield { op: 'wait', task: taskAt(number(0)) });
+            case 'taskWait': {
+                const tasks = (data(args[0]!) as Data[]).map(taskAt);
+                const taken = yield { op: 'wait', tasks };
+                if (taken === INTERRUPTED) return waited(taken);
+                const { at, result } = taken as Taken;
+                return [BigInt(at), result as Data];
+            }
             case 'taskEnd': {
                 const left = (yield { op: 'end', task: taskAt(number(0)) }) as Data | undefined;
                 tasks.delete(number(0));

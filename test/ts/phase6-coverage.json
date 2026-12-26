@@ -1511,7 +1511,10 @@
         "deferred": {}
     },
     "nominal-union-samples.ts:linearWrapperSamples": {
-        "claimed": ["an owned lens over a linear wrapper", "a channel of jobs held in a wrapper"],
+        "claimed": [
+            "an owned lens over a linear wrapper",
+            "a channel of jobs held in a wrapper"
+        ],
         "deferred": {}
     },
     "nominal-union-samples.ts:nominalRestSamples": {
@@ -1799,7 +1802,11 @@
         "deferred": {}
     },
     "vector-samples.ts:vectorFailures": {
-        "claimed": ["index past the end", "negative index", "negative array length"],
+        "claimed": [
+            "index past the end",
+            "negative index",
+            "negative array length"
+        ],
         "deferred": {}
     },
     "vector-samples.ts:vectorSamples": {
@@ -1889,7 +1896,9 @@
         "deferred": {}
     },
     "mutual-recursion-samples.ts:entryFirstSample": {
-        "claimed": ["mutual recursion: an expression before the definitions it uses"],
+        "claimed": [
+            "mutual recursion: an expression before the definitions it uses"
+        ],
         "deferred": {}
     },
     "impl-samples.ts:implSamples": {
@@ -1975,7 +1984,19 @@
             "leaving scope after the task has finished",
             "leaving scope leaves a channel it waited on as it was",
             "a list of tasks",
-            "any number of tasks, cancelled newest first"
+            "any number of tasks, cancelled newest first",
+            "`Task.all` gives the results in the order of the list, whichever is first",
+            "`Task.all` of any number of tasks, started by a recursive function",
+            "`Task.race` of any number of tasks, started by a recursive function",
+            "`Task.all` throws the first error to happen, and cancels the rest before that goes on",
+            "`Task.race` gives what the first task gives, and cancels the rest before it returns",
+            "`Task.race` throws the error of a task that is first",
+            "of several that have finished, the first to do so counts, and the others are dropped",
+            "no tasks: `Task.all` gives none, and `Task.race` waits until it is cancelled",
+            "a request that takes too long, by racing a sleep",
+            "groups in groups, which a cancel ends from the inside",
+            "results that move out of the tasks",
+            "a cleanup may wait for a group, which is not cancelled with it"
         ],
         "deferred": {}
     },
@@ -1985,7 +2006,9 @@
             "awaiting a task that has finished does not wait",
             "a cancelled task goes to the end of the queue, and so does who waited for it",
             "a value handed over before the cancel is received",
-            "a cancelled task is told at a wait that would not have had to wait"
+            "a cancelled task is told at a wait that would not have had to wait",
+            "a group takes its tasks in the order they finish, and the one that waits for it goes on last",
+            "a race that is won is not lost to another that finishes before the winner is taken"
         ],
         "deferred": {}
     }

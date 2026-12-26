@@ -519,7 +519,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         name: 'taskWait',
         signature: (s) => {
             const result = s.fresh();
-            return fn([reads(con(CHANNEL, result))], plain(result));
+            return fn([reads(con('List', con(CHANNEL, result)))], plain(tuple(int, result)));
         },
         arguments: ['owned'],
         result: 'owned',
@@ -527,7 +527,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         waits: true,
         backends: ['reference', 'go', 'ts'],
         semantics:
-            'Waits until a task has finished and takes its result, at most once. If it has finished already, does not wait. Being cancelled here leaves the task as it was',
+            'Waits until one of the tasks in a list has finished, and gives its position and its result, which is taken from it and may not be asked for again. If some have finished already, does not wait, and takes the one that finished first. Waits for ever for one of no tasks. Being cancelled here leaves the tasks as they were',
     },
     {
         name: 'taskEnd',
@@ -848,8 +848,10 @@ export function checkReads(entry: RuntimeImport, type: Ty): void {
     variables(type.result, kept);
     type.args.forEach((a) => a.tag === 'plain' && a.mode !== SHARED && variables(a, kept));
     type.args.forEach((a) => {
-        // A channel is only a handle: reading one reads nothing of what it carries.
-        if (a.tag === 'plain' && a.value.tag === 'con' && a.value.name === CHANNEL) return;
+        // A channel is only a handle: reading one, or a list of them, reads nothing of what it carries.
+        const read = a.tag === 'plain' && a.value.tag === 'con' ? a.value : undefined;
+        const item = read?.name === 'List' ? read.args[0]! : read;
+        if (item?.tag === 'con' && item.name === CHANNEL) return;
         if (a.tag === 'plain' && a.mode === SHARED && [...variables(a)].some((v) => kept.has(v)))
             throw new BackendDiagnostic(
                 'invalid-import',

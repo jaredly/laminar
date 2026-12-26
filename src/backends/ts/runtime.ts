@@ -113,8 +113,11 @@ export type HostReply = string | { kind: 'host-error'; message: string };
 export type Request =
     /** Make a task of `run`, with the dependencies `context`. Resumed at once with it. */
     | { op: 'start'; run: Run<unknown>; context: ReadonlyMap<string, unknown> }
-    /** Wait for `task` to finish, and take what it gave. Only its one holder asks, once. */
-    | { op: 'wait'; task: SchedulerTask }
+    /**
+     * Wait for one of `tasks` to finish, and take what it gave: resumed with a `Taken`. Only their
+     * one holder asks, and not again for a task that it took the result of.
+     */
+    | { op: 'wait'; tasks: readonly SchedulerTask[] }
     /**
      * Cancel `task` and wait for it to finish, unless it is detached. Resumed with what the task
      * gave, if nothing took it.
@@ -136,6 +139,8 @@ export type Request =
     | HostRequest;
 /** Nothing is ready to run until `woken`, when a sleep is over or the host has done something. */
 type Idle = { op: 'idle'; woken: Promise<void> };
+/** Which of the tasks that were waited for had finished, by its position, and what it gave. */
+type Taken = { at: number; result: unknown };
 /** Generated functions in suspending mode are generators of requests. */
 export type Run<T> = Generator<Request, T, unknown>;
 /** A task, which is also its handle. Like a channel, it is one object however often it is copied. */
@@ -150,11 +155,12 @@ export class SchedulerTask {
     leave: (() => void) | undefined = undefined;
     /** Set while the host does something for it that can be interrupted: say so to the host. */
     abort: (() => void) | undefined = undefined;
-    finished = false;
+    /** Once it has finished, how many had by then, which says which of two was first. */
+    finished: number | undefined = undefined;
     /** What it gave, once it has finished and until something takes it. */
     result: unknown = undefined;
-    /** The task that waits for this one to finish. */
-    waiter: SchedulerTask | undefined = undefined;
+    /** Wakes the task that waits for this one to finish. */
+    tell: (() => void) | undefined = undefined;
     /** Ending its lens leaves it alone. */
     detached = false;
     constructor(run: Run<unknown>, context: ReadonlyMap<string, unknown>) {
@@ -935,9 +941,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
         for (const [name, value] of needs) context.set(name, copy(value));
         return yield { op: 'start', run: call(work, []), context };
     } as (work: () => Run<unknown>) => Run<unknown>;
-    const taskWait = function* taskWaitImpl(task: SchedulerTask): Run<unknown> {
-        return yield { op: 'wait', task };
-    } as (task: SchedulerTask) => Run<unknown>;
+    /** Wait for the first of `list` to finish, and give its position and its result. */
+    const taskWait = (exact: boolean) =>
+        function* taskWaitImpl(list: RuntimeList<SchedulerTask>): Run<unknown> {
+            const tasks: SchedulerTask[] = [];
+            for (let rest = list; rest.tag === 'cons'; rest = rest.items[1])
+                tasks.push(rest.items[0]);
+            const { at, result } = (yield { op: 'wait', tasks }) as Taken;
+            return [int(at, exact), result];
+        } as (list: RuntimeList<SchedulerTask>) => Run<unknown>;
     const taskEnd = function* taskEndImpl(task: SchedulerTask): Run<null> {
         const left = yield { op: 'end', task };
         if (left !== undefined) dispose(left);
@@ -1032,6 +1044,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         /** Ends the idling, if the program is idle. */
         let rouse: (() => void) | undefined;
         let now = 0;
+        /** How many tasks have. */
+        let finished = 0;
         /** When the host last had a turn. */
         let rested = real ? performance.now() : 0;
         const wake = (
@@ -1085,6 +1099,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
             task.result = undefined;
             return result;
         };
+        /** The position of the task that finished first, or -1 if none has. */
+        const firstFinished = (tasks: readonly SchedulerTask[]): number =>
+            tasks.reduce(
+                (first, { finished }, at) =>
+                    finished !== undefined && (first < 0 || finished < tasks[first]!.finished!)
+                        ? at
+                        : first,
+                -1,
+            );
         /** One step of `task`, which finishes, cancelled and with nothing to give, if it unwinds. */
         const step = (
             task: SchedulerTask,
@@ -1120,7 +1143,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
                         return trap('deadlock', 'Every task is blocked, so none can ever continue');
                     if (real) yield* idle(wakeSleepers());
                     else {
-                        now += wakeSleepers();
+                        // One that sleeps for no time is due already, and time stands still for it.
+                        const milliseconds = wakeSleepers();
+                        if (ready.length) continue;
+                        now += milliseconds;
                         wakeSleepers();
                     }
                     continue;
@@ -1137,9 +1163,9 @@ export function createRuntime(options: RuntimeOptions = {}) {
                         // Go-style lifecycle: the program ends with its main task. Other tasks,
                         // including sleeping or channel-blocked ones, are intentionally dropped.
                         if (task === first) return value;
-                        task.finished = true;
+                        task.finished = ++finished;
                         task.result = value;
-                        if (task.waiter) wake(task.waiter, take(task));
+                        task.tell?.();
                         break;
                     }
                     const request = value;
@@ -1188,15 +1214,25 @@ export function createRuntime(options: RuntimeOptions = {}) {
                             break running;
                         }
                         case 'wait': {
-                            const awaited = request.task;
-                            if (told) thrown = told;
-                            else if (awaited.finished) received = take(awaited);
-                            else {
-                                awaited.waiter = task;
-                                task.leave = () => (awaited.waiter = undefined);
-                                break running;
+                            const { tasks } = request;
+                            if (told) {
+                                thrown = told;
+                                break;
                             }
-                            break;
+                            const at = firstFinished(tasks);
+                            if (at >= 0) {
+                                received = { at, result: take(tasks[at]!) } satisfies Taken;
+                                break;
+                            }
+                            const leave = () => tasks.forEach((t) => (t.tell = undefined));
+                            tasks.forEach((awaited, at) => {
+                                awaited.tell = () => {
+                                    leave();
+                                    wake(task, { at, result: take(awaited) } satisfies Taken);
+                                };
+                            });
+                            task.leave = leave;
+                            break running;
                         }
                         case 'end': {
                             const ended = request.task;
@@ -1205,7 +1241,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
                                 received = take(ended);
                                 break;
                             }
-                            ended.waiter = task;
+                            ended.tell = () => wake(task, take(ended));
                             cancel(ended);
                             break running;
                         }

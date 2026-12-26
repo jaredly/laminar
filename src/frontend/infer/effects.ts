@@ -442,10 +442,14 @@ export class EffectAndThrowChecker {
             });
         }
     }
-    /** The `try` body is done: close the part of what it throws that nothing can add to. */
-    settleTry(thrown: Sink): void {
+    /**
+     * The `try` body is done: close the part of what it throws that nothing can add to, unless it is
+     * to stay `open`.
+     */
+    settleTry(thrown: Sink, open = false): void {
         const external = this.host.externalVariables();
         this.throws.settle(thrown, external, this.host.later());
+        if (open) return;
         const tail = this.throws.tail(thrown.row);
         // Still open if what the group's other bodies throw is yet to arrive.
         if (tail?.tag === 'meta' && !this.host.externalVariables().has(tail.id))
