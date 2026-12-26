@@ -1,4 +1,17 @@
 
+Ok let's talk about "async".
+Also let's talk about failable functions.
+
+Rust has `return Result` as the default, and `?` to do 'exception propagation'.
+I want the reverse.
+I want "exception propagation" as the default, and `try expr` to produce a `Result<T>` 
+
+I think I want a similar thing for async stuff.
+Instead of js's `await x` to be the way to do inline async, the default would be inline, and `async a` gives you a `Task<T>`.
+
+
+----
+
 - TODO: the textmate grammar, so we can ... have it in vscode?
 
 
