@@ -49,17 +49,21 @@ function leaveByThrowing(
         const { states } = ctx.effects.unwound(point, handler);
         for (const { captured: lens, final } of captured) {
             const state = states.get(lens.root);
-            // An empty one is a hole, which the unwinding has found already.
-            if (state && !state.moved && !state.empty.length)
+            if (!state || state.moved) continue;
+            const base = { row: point.row, loc: point.loc, what: point.what };
+            const name = ctx.ownership.places.get(lens.root)?.name ?? 'a captured lens';
+            if (!state.empty.length)
                 ctx.effects.hazards.push({
-                    row: point.row,
-                    loc: point.loc,
-                    what: point.what,
+                    ...base,
                     kind: 'retyped',
-                    name: ctx.ownership.places.get(lens.root)?.name ?? 'a captured lens',
+                    name,
                     found: state.type,
                     expected: final,
                 });
+            // The unwinding finds one that is empty in part, but takes one that is empty as a
+            // whole to have been used up. This one still has to end.
+            else if (state.empty.some((path) => !path.length))
+                ctx.effects.hazards.push({ ...base, kind: 'hole', name });
         }
         for (const exit of exits) {
             const state = states.get(exit.root.root);

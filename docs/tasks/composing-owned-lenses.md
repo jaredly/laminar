@@ -61,3 +61,5 @@ C; the others only on the reference evaluator.
 Start with 5, 1 and 4, which look like missing cases of existing rules. Then decide 2 and 6. Treat 3 as
 the actual spike: work out the type of a list lens with a fixed spine, on the checker and reference
 evaluator only, and stop if it needs more than one new kind of lens.
+
+Spike results: [composing owned lenses](../spikes/composing-owned-lenses.md).
