@@ -64,6 +64,7 @@ const runtime = new Set([
     'hostClose',
     'net',
     'hostWriteFile',
+    'hostRandomMu',
     'hostRandomState',
     'hostKey',
     'hostKeys',

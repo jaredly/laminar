@@ -198,16 +198,30 @@ function writeFile(call: HostCall): Expr {
 function random({ low, args }: HostCall): Expr {
     const { hostFunction, hostImports } = low.registry;
     const state = stateValue(low, 'hostRandomState');
-    hostImports.add('os').add('time');
+    hostImports.add('os').add('sync').add('time');
     declareState(low, { name: 'hostRandomState', type: 'uint32' });
+    // Tasks draw numbers in parallel.
+    declareState(low, {
+        name: 'hostRandomMu',
+        type: 'sync.Mutex',
+        uses: [importNode('sync')],
+    });
     const helper = hostFunction('hostRandom', () => ({
         signature: 'func hostRandom(bound int64) int64',
-        uses: ['hostRandomState', importNode('os'), importNode('strconv'), importNode('time')],
+        uses: [
+            'hostRandomMu',
+            'hostRandomState',
+            importNode('os'),
+            importNode('strconv'),
+            importNode('time'),
+        ],
         body: [
             {
                 head: 'if bound < 1 || bound >= 4294967296',
                 body: ['panic("random bound must be an integer in [1, 2^32)")'],
             },
+            'hostRandomMu.Lock()',
+            'defer hostRandomMu.Unlock()',
             {
                 head: `if ${state} == 0`,
                 body: [
