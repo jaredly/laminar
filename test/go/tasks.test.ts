@@ -1,5 +1,8 @@
+import { spawnSync } from 'node:child_process';
+import { asyncSamples } from '../backend/async-samples.ts';
 import { executionEnabled, whereAsync } from '../backend/backends.ts';
-import { checkedEntry } from '../backend/checked-entry.ts';
+import { internalOutputBindings } from '../backend/internal-output.ts';
+import { checkedEntry, returned } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { readFileSync, realpathSync } from 'node:fs';
 import { CompileError, checkSource, compileSource } from '../backend/checked-source.ts';
@@ -37,8 +40,9 @@ it('runs a task on a goroutine', () =>
 it('gives a sleep a way to throw', () => {
     const code = emit('sleep(10)');
     // Sleeping may be cancelled, so it goes through a callable that can return the error.
-    expect(code).toMatch(/native\d+\(nil, int64\(10\)\)/);
-    expect(code).toContain('return hostSleep(arg0)');
+    // The main task is never cancelled, so it gives a context that is never done.
+    expect(code).toMatch(/native\d+\(nil, context\.Background\(\), int64\(10\)\)/);
+    expect(code).toContain('if !hostSleep(task, arg0)');
 });
 
 // Go refuses an unused local, which only building shows.
@@ -73,6 +77,51 @@ execute.each([
         await whereAsync('go', () => buildAndRunGo(emit(source), { output, expected: [null] }));
     },
     60_000,
+);
+
+it('stops a task only where it waits, and never in a cleanup', () => {
+    const waiting = emit('fn f(c) { sleep(1)\n chanRecv(c) + 1 }\n{ let c = chanNew()\n f(c) }');
+    expect(waiting).toContain('func f(task context.Context, c int64)');
+    expect(waiting).toMatch(/native\d+\(nil, task, int64\(1\)\)/);
+    // What does not wait takes no task.
+    expect(emit('fn f(n) { n + 1 }\nf(1)')).not.toContain('context');
+    const cleanup = emit(
+        'fn l(c) ~{\n lens v <- 1\n chanSend(c, dup(~v))\n }\nfn f(c) { let v = ~l(c)\n sleep(1)\n dup(~v) }\nf(chanNew())',
+    );
+    expect(cleanup).toMatch(/native\d+\(nil, context\.Background\(\), c, /);
+    expect(cleanup).toMatch(/native\d+\(nil, task, int64\(1\)\)/);
+    // One send is a wait that a cancel ends. The other would lose what it sends.
+    const sends = emit(
+        'type linear Job = Int\nfn f(c, d) { chanSend(c, 1)\n chanSend(d, Job.(1)) }\nf(chanNew(), chanNew())',
+    );
+    expect(sends).toContain('if !hostChanSend(task, arg0, arg1)');
+    expect(sends).toMatch(/\n\thostChanSend\(context\.Background\(\), arg0, arg1\)/);
+});
+
+/** Without a C compiler Go has no race detector. */
+const races =
+    executionEnabled('go') &&
+    spawnSync('go', ['env', 'CGO_ENABLED'], { encoding: 'utf8' }).stdout.trim() === '1';
+(races ? it : it.skip).each([
+    'results',
+    'a result the holder may change, made of what the task only read',
+    'an owned lens moves in, and ends with the task',
+    'nested tasks end from the inside, the one that is awaited first',
+    'a cleanup that is under way is not cancelled, and what waits after it is',
+    'a send of a linear value is not interrupted, and what waits after it is',
+    'a detached task goes on after the scope that started it',
+])(
+    'has no data race: %s',
+    async (name) => {
+        const { source, expected, output } = asyncSamples.find((s) => s.name === name)!;
+        const { code } = compileSource(checkedEntry(source), {
+            target: goTarget('test'),
+            serviceBindings: internalOutputBindings(),
+        });
+        const env = { GOFLAGS: `${process.env.GOFLAGS ?? ''} -race`.trim() };
+        await buildAndRunGo(code, { output, expected: [returned(expected)], env });
+    },
+    120_000,
 );
 
 it('lets tasks share plain values but never borrow', () => {

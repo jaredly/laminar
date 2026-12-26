@@ -511,7 +511,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         bound: 'Droppable',
         callsOnce: [0],
         capability: 'threads',
-        backends: ['reference', 'ts'],
+        backends: ['reference', 'go', 'ts'],
         semantics:
             'Makes a task that calls the consumed function, and returns its handle at once, before the task runs. The task owns everything the function captured: a closure may move or share values but never borrow, so no two tasks reach the same mutable data. It has a copy of the dependencies here, and is neither cancelled nor masked',
     },
@@ -525,7 +525,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         result: 'owned',
         capability: 'threads',
         waits: true,
-        backends: ['reference', 'ts'],
+        backends: ['reference', 'go', 'ts'],
         semantics:
             'Waits until a task has finished and takes its result, at most once. If it has finished already, does not wait. Being cancelled here leaves the task as it was',
     },
@@ -536,7 +536,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         result: 'owned',
         capability: 'threads',
         waits: 'uninterrupted',
-        backends: ['reference', 'ts'],
+        backends: ['reference', 'go', 'ts'],
         semantics:
             'Cancels a task, waits until it has unwound, and drops its result if nothing took it. If it has finished already, or is detached, only releases it. A task that is cancelled while it waits here is told later',
     },
@@ -546,7 +546,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['owned'],
         result: 'owned',
         capability: 'threads',
-        backends: ['reference', 'ts'],
+        backends: ['reference', 'go', 'ts'],
         semantics: 'Lets a task outlive its handle, whose `taskEnd` then does nothing to it',
     },
 ];

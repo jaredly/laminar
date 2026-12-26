@@ -181,10 +181,10 @@ export function linearRejection(source: string): string | undefined {
 }
 
 /**
- * The backends that run `async`. Phase 5 of docs/plans/async-plan.md adds `go`, and then every sample
- * that starts a task runs there too, with nothing else to change.
+ * The backends that run `async` (docs/plans/async-plan.md). Every sample that starts a task runs there,
+ * and the others have to refuse it.
  */
-const asyncBackends: ReadonlySet<BackendName> = new Set(['reference', 'ts']);
+const asyncBackends: ReadonlySet<BackendName> = new Set(['reference', 'ts', 'go']);
 export const runsAsync = (name: BackendName): boolean => asyncBackends.has(name);
 /** Do `run`, which compiles a program that starts a task; it has to be refused for now if so. */
 export async function whereAsync(name: BackendName, run: () => unknown): Promise<void> {

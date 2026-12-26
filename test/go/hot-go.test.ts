@@ -189,7 +189,7 @@ fn main() { Console.print(all(grow(2, []))) }
     });
 
     withTasks(
-        'tells messages apart by their Go type, so an Int and a Chan can share a receiver',
+        'tells messages apart by their Go type, which is the same for an Int and a Chan',
         () => {
             const program = text(
                 emit(
@@ -208,7 +208,7 @@ fn main() {
                 'program.go',
             )!;
             expect(program.match(/HotBox\[int64\]\("int64", /g)).toHaveLength(2);
-            expect(program.match(/HotUnbox\("int64", /g)).toHaveLength(1);
+            expect(program.match(/HotUnbox\("int64", /g)).toHaveLength(2);
         },
     );
 

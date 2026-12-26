@@ -49,6 +49,7 @@ export function forwardToCurrent(
     const type = signature.replace(`func ${name}(`, 'func(');
     const given = [
         ...(layouts.usesEnvironment(codeId) ? ['environment'] : []),
+        ...(layouts.takesTask(layouts.abi(layouts.code(codeId).abi)) ? ['task'] : []),
         ...names.bodies.get(codeId)!.parameterNames,
     ].join(', ');
     return [
@@ -60,10 +61,9 @@ export function forwardToCurrent(
 }
 
 /**
- * What tells the values of a channel apart, as a Go literal. It must differ exactly when the Go
- * types do, because one receiving function serves all layouts of a type: an `Int` and a `Chan`
- * have layouts of their own, and are both `int64`. Structs have a type for each layout, but their
- * names can differ between versions.
+ * What tells apart the values that channels and tasks carry, as a Go literal. It differs exactly
+ * when the Go types do: an `Int` and a `Chan` have layouts of their own, and are both `int64`.
+ * Structs have a type for each layout, but their names can differ between versions.
  */
 export function messageLayout({ names }: GoLowering, layout: string): string {
     const type = names.spelling(layout);

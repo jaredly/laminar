@@ -69,8 +69,19 @@ export class Code {
     /** The values a function with this ABI returns when it does not throw. */
     readonly returning = (abi: { error?: string }, value: Expr): Expr =>
         abi.error ? this.go`${value}, ${this.zero(abi.error)}, false` : value;
-    /** A call of a code's function, which is given the environment if it takes one. */
-    readonly callCode = (id: string, environment: () => Expr, args: readonly Expr[]): Expr =>
-        this
-            .go`${this.names.use(this.names.codes.get(id)!)}(${this.joinCode([...(this.layouts.usesEnvironment(id) ? [environment()] : []), ...args], ', ')})`;
+    /** A call of a code's function, which is given the environment and the task if it takes them. */
+    readonly callCode = (
+        id: string,
+        environment: () => Expr,
+        task: () => Expr,
+        args: readonly Expr[],
+    ): Expr => {
+        const { abi, code, takesTask, usesEnvironment } = this.layouts;
+        const given = [
+            ...(usesEnvironment(id) ? [environment()] : []),
+            ...(takesTask(abi(code(id).abi)) ? [task()] : []),
+            ...args,
+        ];
+        return this.go`${this.names.use(this.names.codes.get(id)!)}(${this.joinCode(given, ', ')})`;
+    };
 }

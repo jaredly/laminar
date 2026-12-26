@@ -56,12 +56,19 @@ function declareLayout(low: GoLowering, l: ConcreteLayout): void {
 }
 
 function declareFunctionTypes(low: GoLowering): void {
-    const { abis, returns, type } = low.names;
+    const { abis, dependencies, returns, taskParameters, type } = low.names;
     for (const a of low.layouts.program.abis) {
-        const args = a.arguments.map((id, i) => `, arg${i} ${type(id)}`).join('');
+        const name = abis.get(a.id)!;
+        const task = taskParameters(a);
+        const parameters = [
+            'environment any',
+            ...task,
+            ...a.arguments.map((id, i) => `arg${i} ${type(id)}`),
+        ];
         low.registry.declare(
-            abis.get(a.id)!,
-            goText`type ${abis.get(a.id)} func(environment any${args}) ${returns(a)}`,
+            name,
+            goText`type ${name} func(${parameters.join(', ')}) ${returns(a)}`,
+            [...(dependencies.get(name) ?? []), ...(task.length ? [importNode('context')] : [])],
         );
     }
 }

@@ -1,0 +1,246 @@
+/**
+ * Tasks and channels in generated Go (docs/plans/async-plan.md, phase 5). A task is a goroutine with
+ * a context of its own, which is done once the task is cancelled. Whatever may be cancelled is
+ * given it as a hidden parameter (`Names.taskParameters`), and what waits selects on it. A context
+ * that is never done stands for a mask, so neither knows of one.
+ *
+ * Tasks run in parallel. What one does before it hands over a value, or finishes, happens before
+ * what the other side does with that.
+ */
+import type { Expr } from '@/src/backend/imperative/code.ts';
+import { importNode } from '../reachable.ts';
+import type { Statement } from '../syntax.ts';
+import { goText } from './code.ts';
+import { handleTable, returnUnit, type HostCall } from './host-calls.ts';
+import { hotName, messageLayout } from './hot.ts';
+import type { GoLowering } from './module.ts';
+import { cancelled, type NativeFunction } from './native-failures.ts';
+
+/**
+ * A cancelled task is told before it does anything, even if it would not have to wait. A `select`
+ * cannot see to that, as it takes any case that is ready.
+ */
+const leaveFirst = (result: string): Statement => ({
+    head: 'if task.Err() != nil',
+    body: [`return ${result}`],
+});
+
+/** The channel that `handle` names, in the local `channel`. */
+const findChannel: Statement[] = [
+    'channel, ok := hostLookup(handle).(chan any)',
+    { head: 'if !ok', body: ['panic("not a channel handle")'] },
+];
+
+/** `value` as what a channel or a finished task carries, which is the same for every type. */
+const message = (low: GoLowering, layout: string, value: Expr): Expr =>
+    low.hot
+        ? low.code
+              .go`${hotName(low.hot, 'HotBox')}[${low.names.type(layout)}](${messageLayout(low, layout)}, ${value})`
+        : value;
+
+/** The value of layout `layout` that a message carries. */
+const contents = (low: GoLowering, layout: string, carried: string): Expr => {
+    const type = low.names.type(layout);
+    return low.hot
+        ? `*(*${type})(${hotName(low.hot, 'HotUnbox')}(${messageLayout(low, layout)}, ${carried}))`
+        : `${carried}.(${type})`;
+};
+
+/** `sleep`, which gives whether it slept to the end. */
+export function sleep(n: NativeFunction): void {
+    const { hostFunction, hostImports } = n.low.registry;
+    hostImports.add('time');
+    const helper = hostFunction('hostSleep', () => ({
+        signature: 'func hostSleep(task context.Context, milliseconds int64) bool',
+        uses: [importNode('context'), importNode('time')],
+        body: [
+            leaveFirst('false'),
+            'timer := time.NewTimer(time.Duration(milliseconds) * time.Millisecond)',
+            'defer timer.Stop()',
+            'select {',
+            'case <-timer.C:',
+            '\treturn true',
+            'case <-task.Done():',
+            '\treturn false',
+            '}',
+        ],
+    }));
+    finishUnlessCancelled(n, `${helper}(task, arg0)`);
+}
+
+/** One Go channel type carries every `Chan(a)`: the checker keeps each to one type. */
+export function chanNew({ low }: HostCall): Expr {
+    handleTable(low);
+    const helper = low.registry.hostFunction('hostChanNew', () => ({
+        signature: 'func hostChanNew() int64',
+        uses: ['hostRegister'],
+        body: ['return hostRegister(make(chan any))'],
+    }));
+    return low.code.go`${helper}()`;
+}
+
+const sending = (n: NativeFunction, task: string): Expr => {
+    const { low, abi } = n;
+    handleTable(low);
+    const helper = low.registry.hostFunction('hostChanSend', () => ({
+        signature: 'func hostChanSend(task context.Context, handle int64, value any) bool',
+        uses: ['hostLookup', importNode('context')],
+        body: [
+            ...findChannel,
+            leaveFirst('false'),
+            'select {',
+            'case channel <- value:',
+            '\treturn true',
+            'case <-task.Done():',
+            '\treturn false',
+            '}',
+        ],
+    }));
+    return low.code.go`${helper}(${task}, arg0, ${message(low, abi.arguments[1]!, 'arg1')})`;
+};
+
+export const chanSend = (n: NativeFunction): void => finishUnlessCancelled(n, sending(n, 'task'));
+
+/**
+ * The send of a value that is not `Droppable`, which being cancelled would lose. It says that it
+ * may be cancelled and never is: the task is told at its next wait.
+ */
+export function chanSendLinear(n: NativeFunction): void {
+    const { code, names } = n.low;
+    n.body.push(
+        sending(n, names.noTask()),
+        code.go`return ${code.returning(n.abi, code.zero(n.abi.result))}`,
+    );
+}
+
+export function chanRecv(n: NativeFunction): void {
+    handleTable(n.low);
+    const helper = n.low.registry.hostFunction('hostChanRecv', () => ({
+        signature: 'func hostChanRecv(task context.Context, handle int64) (any, bool)',
+        uses: ['hostLookup', importNode('context')],
+        body: [
+            ...findChannel,
+            leaveFirst('nil, false'),
+            'select {',
+            'case value := <-channel:',
+            '\treturn value, true',
+            'case <-task.Done():',
+            '\treturn nil, false',
+            '}',
+        ],
+    }));
+    receive(n, `${helper}(task, arg0)`);
+}
+
+/** Returns nothing, or throws if `wait` is false, which says that the task was cancelled. */
+function finishUnlessCancelled(n: NativeFunction, wait: Expr): void {
+    const { go, returning, zero } = n.low.code;
+    n.body.push(
+        { head: goText`if !${wait}`, body: cancelled(n) },
+        go`return ${returning(n.abi, zero(n.abi.result))}`,
+    );
+}
+
+/** Returns what `wait` gives, or throws if it says that the task was cancelled. */
+function receive(n: NativeFunction, wait: Expr): void {
+    const { go, returning } = n.low.code;
+    n.body.push(
+        go`received, ok := ${wait}`,
+        { head: 'if !ok', body: cancelled(n) },
+        go`return ${returning(n.abi, contents(n.low, n.abi.result, 'received'))}`,
+    );
+}
+
+/**
+ * What the handle of a task names. `Finished` is closed once `Result` holds what the task gave,
+ * or once it has unwound. It is an alias, so that it is one type in every version of a program
+ * that is replaced while it runs.
+ */
+function declareTask(low: GoLowering): string {
+    handleTable(low);
+    return low.registry.declareOnce(
+        'hostTask',
+        'type hostTask = struct {\n\tCancel   func()\n\tFinished chan struct{}\n\tResult   any\n}',
+    );
+}
+
+/** Starts a goroutine that calls the function it is given, which has one entry, for this call. */
+export function taskStart({ low, args, parameters }: HostCall): Expr {
+    const { member } = low.code;
+    const work = parameters[0]!;
+    declareTask(low);
+    const helper = low.registry.unionHelper('hostTaskStart', work, (name) => {
+        const entry = low.layouts.program.callables
+            .find((c) => c.descriptor.kind === 'callable' && c.layout === work)
+            ?.entries.find((e) => !low.layouts.abi(e.abi).arguments.length);
+        return {
+            signature: goText`func ${name}(work ${low.names.type(work)}) int64`,
+            uses: ['hostTask', 'hostRegister', importNode('context')],
+            body: !entry
+                ? // No code makes a function of this type.
+                  ['panic("unreachable")']
+                : [
+                      'task, cancel := context.WithCancel(context.Background())',
+                      'started := &hostTask{Cancel: cancel, Finished: make(chan struct{})}',
+                      'go func() {',
+                      goText`\tresult, _, failed := work.${member(entry.field)}(work.environment, task)`,
+                      '\tif !failed {',
+                      goText`\t\tstarted.Result = ${message(low, low.layouts.abi(entry.abi).result, 'result')}`,
+                      '\t}',
+                      '\tclose(started.Finished)',
+                      '}()',
+                      'return hostRegister(started)',
+                  ],
+        };
+    });
+    return low.code.go`${helper}(${args[0]})`;
+}
+
+export function taskWait(n: NativeFunction): void {
+    declareTask(n.low);
+    const helper = n.low.registry.hostFunction('hostTaskWait', () => ({
+        signature: 'func hostTaskWait(task context.Context, handle int64) (any, bool)',
+        uses: ['hostTask', 'hostLookup', importNode('context')],
+        body: [
+            leaveFirst('nil, false'),
+            'awaited := hostLookup(handle).(*hostTask)',
+            'select {',
+            'case <-awaited.Finished:',
+            '\treturn awaited.Result, true',
+            'case <-task.Done():',
+            '\treturn nil, false',
+            '}',
+        ],
+    }));
+    receive(n, `${helper}(task, arg0)`);
+}
+
+/** Ends a task that has not been detached. What it gave, if nothing took it, goes with the handle. */
+export function taskEnd(call: HostCall): Expr {
+    const { low, args, result } = call;
+    declareTask(low);
+    const helper = low.registry.hostFunction('hostTaskEnd', () => ({
+        signature: goText`func hostTaskEnd(handle int64) ${low.names.type(result)}`,
+        uses: ['hostTask', 'hostLookup', 'hostRelease'],
+        body: [
+            {
+                head: 'if ended, ok := hostLookup(handle).(*hostTask); ok',
+                body: ['ended.Cancel()', '<-ended.Finished', 'hostRelease(handle)'],
+            },
+            returnUnit(call),
+        ],
+    }));
+    return low.code.go`${helper}(${args[0]})`;
+}
+
+/** Gives up the handle, so the `taskEnd` that follows finds no task to end. */
+export function taskDetach(call: HostCall): Expr {
+    const { low, args, result } = call;
+    handleTable(low);
+    const helper = low.registry.hostFunction('hostTaskDetach', () => ({
+        signature: goText`func hostTaskDetach(handle int64) ${low.names.type(result)}`,
+        uses: ['hostRelease'],
+        body: ['hostRelease(handle)', returnUnit(call)],
+    }));
+    return low.code.go`${helper}(${args[0]})`;
+}

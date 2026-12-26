@@ -18,6 +18,7 @@ import { type IRUnit, type IRBlock, positions, focusViewType } from '../typed-ir
 import { errorTypes } from '../lowering/error-types.ts';
 import { typeKey } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { nativeCallbacks } from './native-callbacks.ts';
 import { memberKey, representationKey } from './representation-key.ts';
 import { escapes } from '../specialize/callable-escape.ts';
 import { verifyRepresentations } from './verify-representations.ts';
@@ -69,6 +70,8 @@ export type RepresentationVariant = {
         /** The statically known callee of a direct call; absent for indirect calls,
          * which dispatch over every member of the callee's type. */
         callee?: CallableMember;
+        /** The function type called, where a native makes the call (see `nativeCallbacks`). */
+        callback?: string;
     }[];
 };
 export type LensTopology = { kind: 'thin' } | { kind: 'tuple'; items: LensTopology[] };
@@ -460,6 +463,29 @@ export function inferRepresentations(
         queue.add(variantKey);
         return { target: variant.id, result: variant.result! };
     };
+    /** Records the calls that `callee` makes of the functions among `args`. */
+    const callBack = (
+        out: string,
+        callee: CallableMember | undefined,
+        args: readonly ValueRepresentation[],
+        calls: RepresentationVariant['calls'],
+        chain: string[],
+    ): void => {
+        for (const { id, type } of nativeCallbacks(out, callee, args)) {
+            depend(`members:${type}`);
+            // Until some code makes a function of the type, there is none to call.
+            const signature = callableTypes.get(type)?.signature;
+            if (signature?.tag !== 'fn') continue;
+            if (signature.args.length) fail('A native calls a function that takes arguments');
+            const called = invoke(
+                { kind: 'dispatch', type, options: membersOf(type) },
+                [],
+                chain,
+                signature.result,
+            );
+            calls.push({ value: id, ...called, arguments: [], callback: type });
+        }
+    };
     function block(
         unit: IRUnit,
         body: IRBlock,
@@ -631,6 +657,7 @@ export function inferRepresentations(
                         arguments: args,
                         result: out,
                     });
+                    callBack(i.out.id, callee, args, record.calls, chain);
                     break;
                 }
                 case 'call': {
@@ -671,6 +698,7 @@ export function inferRepresentations(
                         arguments: args,
                         result: out,
                     });
+                    callBack(i.out.id, direct, args, record.calls, chain);
                     break;
                 }
                 case 'scope': {

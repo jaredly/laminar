@@ -96,7 +96,10 @@ export function lowerTry(
         return { nested, data, state: storage.snapshot(), lenses: lensMaps.snapshot() };
     };
     handlers.push(handler);
+    const outer = f.masked;
+    f.masked ||= !!i.masked;
     const succeeded = side(i.body);
+    f.masked = outer;
     handlers.pop();
     if (!handler.edges.length) {
         // No checked edge reaches this handler. Keep the successful

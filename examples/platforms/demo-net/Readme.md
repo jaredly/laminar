@@ -84,9 +84,9 @@ operation, so no C, TypeScript, reference or Wasm adapter can exist without inve
 implementation for it. This is exactly the gap the pre-migration compatibility path had: sockets
 were Go-only there too. The Go host in `host/go/main.go` is the only adapter.
 
-Spawn, sleep and the channel operations are compiler runtime services rather than host calls (see
-`runtimeServices` in `platform.json`); the Go code generator implements them with goroutines,
-Go channels and `time.Sleep`. Because those services need a scheduler at the exported entry, the
+Sleep and the channel operations are compiler runtime services rather than host calls (see
+`runtimeServices` in `platform.json`); the Go code generator implements them with timers and Go
+channels, and runs each task that `async` starts as a goroutine. Because those services need a scheduler at the exported entry, the
 adapter sets `"scheduler": true`; the host still calls the entry synchronously. The C and Wasm
 profiles keep the synchronous version-1 boundary contract and have no task implementation.
 

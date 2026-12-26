@@ -54,14 +54,17 @@ const waits: [string, string][] = [
         'let _ = { let t = ~async forever()\n Task.await(~t) }',
     ],
 ];
-/** A task that `give`s something linear while it is cancelled. */
+/**
+ * A task that `give`s something linear while it is cancelled. Nothing can say when it has been, as who
+ * cancels it waits, so `take` only gives it time. The output is the same if that was not enough.
+ */
 const linearSend = (give: string) => `type linear Job = Int
 fn send(c, mut v) { chanSend(c, v) }
 fn give(ready, jobs) { let x = ~open("x")
     chanSend(ready, 1)
     ${give}
     say("sent")
-    sleep(1)
+    let _ = forever()
     say("not reached") }
 fn take(jobs, go) { let _ = chanRecv(go) + 1
     sleep(5)
@@ -218,7 +221,7 @@ fn hold() { let x = ~slow("x")\n forever() }
         [
             'a cleanup that is under way is not cancelled, and what waits after it is',
             `fn slow(inside, go) ~{\n lens held <- 1\n chanSend(inside, dup(~held))\n let mut n = chanRecv(go)\n say("closed \${n}")\n }
-fn hold(inside, go) { { let x = ~slow(inside, go)\n () }\n say("between")\n sleep(1)\n say("not reached") }
+fn hold(inside, go) { { let x = ~slow(inside, go)\n () }\n say("between")\n let _ = forever()\n say("not reached") }
 fn later(go) { sleep(5)\n chanSend(go, 7) }
 { let inside = chanNew()\n let go = chanNew()
  let t = ~async hold(inside, go)\n let _ = chanRecv(inside) + 1
@@ -259,7 +262,7 @@ fn work() { say("sum \${count(1000, 0)}") }
         ],
         [
             'an owned lens given to a task that is cancelled before it waits',
-            'fn use(own ~x) { sleep(1)\n say("not reached") }\n{ let x = ~open("x")\n let t = ~async use(~x)\n Task.cancel(~t)\n say("after")\n 1 }',
+            'fn use(own ~x) { let _ = forever()\n say("not reached") }\n{ let x = ~open("x")\n let t = ~async use(~x)\n Task.cancel(~t)\n say("after")\n 1 }',
             1,
             ['close x', 'after'],
         ],
@@ -297,7 +300,7 @@ fn take(jobs, go) { let _ = chanRecv(go) + 1\n sleep(5)\n let mut job = chanRecv
         [
             'nor one started already cancelled, by a function that is a value',
             `type linear Job = Int
-fn give(c, by) { by(c, Job.(5))\n sleep(1)\n say("not reached") }
+fn give(c, by) { by(c, Job.(5))\n let _ = forever()\n say("not reached") }
 fn take(c) { let mut job = chanRecv(c)\n match job { mut Job.(n) -> n } }
 { let c = chanNew()\n let t = ~async give(c, chanSend)\n let taker = ~async take(c)\n Task.cancel(~t)\n Task.await(~taker) }`,
             5,

@@ -56,9 +56,10 @@ function lowerCode(low: GoLowering, c: ConcreteCode): LoweredCode {
 
 /** The signature of the function that a concrete code becomes. */
 function signature({ code, low, sourceNames, abi }: FunctionState): string {
-    const { codes, returns, type } = low.names;
+    const { codes, returns, taskParameters, type } = low.names;
     const parameters = [
         ...(low.layouts.usesEnvironment(code.id) ? ['environment any'] : []),
+        ...taskParameters(abi),
         ...code.parameters.map((p, i) => `${sourceNames.parameterNames[i]} ${type(p.layout)}`),
     ];
     return `func ${codes.get(code.id)}(${parameters.join(', ')}) ${returns(abi)}`;

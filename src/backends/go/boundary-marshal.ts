@@ -15,6 +15,7 @@ import { goText } from './lower/code.ts';
 import { failureType, hotImports, hotName, hotTable } from './lower/hot.ts';
 import { unsupported } from './lower/layouts.ts';
 import type { GoLowering } from './lower/module.ts';
+import { cancelled } from './lower/native-failures.ts';
 import type { GoFile, GoFunction, Statement } from './syntax.ts';
 
 /** The conversions made so far between the wire types of one platform boundary and Go values. */
@@ -728,7 +729,7 @@ export function addHostWrapper(
     marshal: BoundaryMarshal,
     w: Extract<ConcreteWrapper, { kind: 'host' }>,
 ): void {
-    const { natives, returns, type, use } = low.names;
+    const { natives, returns, taskParameters, type, use } = low.names;
     const plan =
         marshal.boundary.hosts.find((entry) => entry.definition === w.definition) ??
         unsupported(`Missing host plan for ${w.definition}`);
@@ -739,8 +740,12 @@ export function addHostWrapper(
         name,
         () => {
             use('lmBoundaryFailure');
-            const parameters = abi.arguments.map((id, i) => goText`arg${i} ${type(id)}`).join(', ');
-            const signature = goText`func ${name}(_ any${parameters ? goText`, ${parameters}` : ''}) ${returns(abi)}`;
+            const parameters = [
+                '_ any',
+                ...taskParameters(abi),
+                ...abi.arguments.map((id, i) => goText`arg${i} ${type(id)}`),
+            ];
+            const signature = goText`func ${name}(${parameters.join(', ')}) ${returns(abi)}`;
             const body: Statement[] = [
                 '// Host dispatch captures the instance in the program closure.',
                 {
@@ -749,6 +754,10 @@ export function addHostWrapper(
                         'panic(lmBoundaryFailure{code: "host-fault", message: "no current instance"})',
                     ],
                 },
+                // The host knows nothing of tasks, so one that is cancelled does not get there.
+                ...(low.layouts.takesTask(abi)
+                    ? [{ head: 'if task.Err() != nil', body: cancelled({ low, abi }) }]
+                    : []),
             ];
             const wireArgs: string[] = [];
             plan.signature.parameters.forEach((parameter, index) => {
@@ -897,7 +906,7 @@ export function addBoundaryExport(
                 });
                 callArgs.push(value);
             });
-            const call = String(low.code.callCode(codeId, () => 'nil', callArgs));
+            const call = String(low.code.callCode(codeId, () => 'nil', low.names.noTask, callArgs));
             const { result: plan } = entry.signature;
             const helper = wireHelper(low, marshal, plan, abi.result, 'out');
             const result = wireVar(marshal, 'result');
@@ -1017,7 +1026,7 @@ export function boundaryProgram(
     const live = low.registry.finish(
         {
             packageName: boundary.packageName,
-            imports: ['fmt', 'math', 'strconv', 'strings', 'unicode/utf8'],
+            imports: ['context', 'fmt', 'math', 'strconv', 'strings', 'unicode/utf8'],
             functions: [
                 ...functions,
                 ...low.registry.helpers,

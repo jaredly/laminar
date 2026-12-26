@@ -17,7 +17,14 @@ import { closureLens, runtimeLens } from './lenses.ts';
 import type { GoLowering } from './module.ts';
 import { simpleNative } from './natives.ts';
 import type { Operands } from './operands.ts';
-import { declare, defer, onDemand, type CallInstruction, type FunctionState } from './state.ts';
+import {
+    currentTask,
+    declare,
+    defer,
+    onDemand,
+    type CallInstruction,
+    type FunctionState,
+} from './state.ts';
 import { calledWrapper, takesEnvironment } from './wrappers.ts';
 
 export function lowerCall(
@@ -176,12 +183,13 @@ function callWith(
     const { natives, resultAdapters, use } = low.names;
     const { callCode, dot, go, joinCode } = low.code;
     const environment = () => dot(operands.value(callee(i)), 'environment');
+    const task = () => currentTask(f);
     const calling = (fn: Expr, environment: Expr): Expr =>
-        go`${fn}(${joinCode([environment, ...args], ', ')})`;
+        go`${fn}(${joinCode([environment, ...(low.layouts.takesTask(abi) ? [task()] : []), ...args], ', ')})`;
     if (i.field !== undefined)
         return calling(dot(operands.value(callee(i)), i.field), environment());
     // A direct call invokes its known member's wrapper itself.
-    if (w?.kind === 'invoke') return callCode(w.code, environment, args);
+    if (w?.kind === 'invoke') return callCode(w.code, environment, task, args);
     if (w?.kind === 'adapt-lens-result')
         return calling(
             use(resultAdapters.get(w.id)!),

@@ -5,6 +5,7 @@ import {
 } from '@/src/backend/lens-storage.ts';
 import { boxedUnion } from '@/src/backend/storage.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { CANCELLED } from '@/src/core/semantic.ts';
 import type {
     ConcreteABI,
     ConcreteCode,
@@ -43,6 +44,9 @@ export class Layouts {
             : this.byId.get(id)!;
     readonly abi = (id: string): ConcreteABI => this.program.abis.find((a) => a.id === id)!;
     readonly code = (id: string): ConcreteCode => this.codes.get(id)!;
+    /** Whether a call with this ABI may be cancelled where it waits, so that it is given a task. */
+    readonly takesTask = ({ error }: { error?: string }): boolean =>
+        error !== undefined && this.layout(error).fields.some((f) => f.name === CANCELLED);
     /** Whether a code's function takes an environment: only one that captures does. */
     readonly usesEnvironment = (code: string): boolean => !!this.code(code).captures.length;
     readonly variant = (id: string, n: number): Variant => {

@@ -510,8 +510,7 @@ process.exit(await runCompiledHot({
     },
 );
 
-// Only Go has an adapter for demo-net, and it does not run tasks yet (docs/plans/async-plan.md,
-// phase 5).
+// Only Go has an adapter for demo-net.
 describe.skipIf(!executionEnabled('go') || !runsAsync('go') || process.platform === 'win32')(
     'hot reload of a Go server',
     () => {

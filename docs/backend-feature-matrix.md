@@ -63,7 +63,7 @@ explain the non-obvious cells.
 | Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Fatal traps (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Channels, sleep (`chanNew`, `chanSend`, `chanRecv`, `sleep`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
-| Tasks (`async`, `Task`) | Yes | No¹¹ | Yes¹² | No¹³ | No¹⁴ | No¹⁵ |
+| Tasks (`async`, `Task`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
 
 ### Platforms, tooling, and interfaces
 
@@ -111,8 +111,8 @@ explain the non-obvious cells.
     (`{ suspending: false }`) rejects them. Available on both `ts-node` and `ts-browser`.
 13. C has no task or channel runtime: `async` reports `unsupported-async`, and channel natives have
     no C implementation (`unsupported-import`).
-14. Go refuses `async` (`unsupported-async`) until phase 5 of the
-    [async plan](plans/async-plan.md). It supports channels and `sleep`. `demo-net`'s Go adapter
+14. A task is a goroutine, so tasks run in parallel. A list of tasks is refused, as any lens on a
+    recursive type is, until phase 7 of the [async plan](plans/async-plan.md). `demo-net`'s Go adapter
     opts into the boundary scheduler capability.
 15. Direct Wasm has no scheduler/task implementation: `async` reports `unsupported-async`, and
     channel natives are unsupported imports.

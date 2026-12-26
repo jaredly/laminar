@@ -12,7 +12,7 @@
 // Go is the only adapter: src/runtime-imports.ts declares every network operation as `go` only, and
 // an adapter must implement every hosted operation (see the platform Readme).
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -297,4 +297,82 @@ execution('demo-net execution: one connection, tasks and a clean shutdown', () =
             expect(server.stderr()).toBe('');
             expect(await server.exited).toEqual({ code: 0, signal: null });
         }));
+
+    it('serves the connections of `server.lm` beside each other', async () => {
+        const port = await freePort();
+        const root = tmp('laminar-server-ws-');
+        cpSync(platformDir, join(root, 'platforms/demo-net'), { recursive: true });
+        const file = join(root, 'server.lm');
+        const text = readFileSync(join(examplesDir, 'server.lm'), 'utf8');
+        writeFileSync(file, text.replaceAll('8080', String(port)));
+        const server = await start(build(file), port);
+        const get = (path: string) => raw(port, `GET ${path} HTTP/1.1\r\nHost: test\r\n\r\n`);
+        // The task of this connection waits for a request until the others have been answered.
+        const silent = connect(port, '127.0.0.1');
+        await new Promise((done) => silent.once('connect', done));
+        const counts = await Promise.all(Array.from({ length: 20 }, () => get('/count')));
+        expect(counts.map(({ body }) => body).sort()).toEqual(
+            Array.from({ length: 20 }, (_, n) => `request number ${n + 1}\n`).sort(),
+        );
+        const [mandelbrot, missing] = await Promise.all([get('/mandelbrot'), get('/nothing')]);
+        expect(mandelbrot.body.split('\n')).toHaveLength(25);
+        expect(missing).toEqual({ status: 404, body: 'no page at /nothing\n' });
+        const late = new Promise<string>((done) =>
+            silent.once('data', (chunk) => done(String(chunk))),
+        );
+        silent.write('GET / HTTP/1.1\r\n\r\n');
+        expect(await late).toStartWith('HTTP/1.1 200 OK');
+        silent.destroy();
+        expect(server.stderr()).toBe('');
+        running.at(-1)!.kill();
+        await server.exited;
+    });
+
+    it('does not perform an operation declared `!Async` for a cancelled task, except in a cleanup', async () => {
+        const file = conformanceApp(await freePort());
+        const network = join(file, '../../Network.lm');
+        const operation = /(hosted closeHandle .*)!Network}>/;
+        const before = readFileSync(network, 'utf8');
+        expect(before).toMatch(operation);
+        writeFileSync(network, before.replace(operation, '$1!Network, !Async}>'));
+        // The task has no other wait, so only that operation can stop it.
+        writeFileSync(
+            file,
+            `app { pf: platform "../" }
+import pf.Console
+import pf.Channel
+import pf.Network
+
+fn say(text) { try { Console.print(text) } catch { IoError(_) -> () } }
+fn close(handle) { try { Network.closeHandle(handle) } catch { _ -> say("failed") } }
+fn open(mut name: String) ~{
+    lens held <- name
+    close(0 - 2)
+    say("close \${held}")
+}
+fn spin() { close(0 - 1)
+    spin() }
+fn work(ready) {
+    let x = ~open("x")
+    Channel.send(ready, 1)
+    spin()
+}
+fn main() {
+    let ready = Channel.new()
+    let t = ~async work(ready)
+    say("ready \${Channel.recv(ready)}")
+    Task.cancel(~t)
+    say("after")
+}
+`,
+        );
+        const built = build(file);
+        const command = join(built.root, built.description.execution!.command);
+        const child = spawnSync(command, [], { encoding: 'utf8', timeout: 20_000 });
+        expect({ code: child.status, out: child.stdout, err: child.stderr }).toEqual({
+            code: 0,
+            out: 'ready 1\nclose x\nafter\n',
+            err: '',
+        });
+    });
 });

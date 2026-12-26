@@ -17,7 +17,7 @@ import { compileConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { asyncSamples, orderedSamples } from './backend/async-samples.ts';
-import { backendAvailable, expectRun, runsAsync, selectedBackends } from './backend/backends.ts';
+import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import {
     checkSource,
     checkSourceWithItems,
@@ -646,7 +646,6 @@ for (const backend of backends)
             60_000,
         );
 
-// Phase 5 of the plan runs these on Go too: see `runsAsync` in `backends.ts`.
 describe('tasks', () => {
     for (const backend of backends)
         for (const { name, source, expected, output, not } of [
@@ -699,13 +698,8 @@ it('waits for ever to send what cannot be dropped, if nothing receives it', () =
 
 it('says which targets do not run tasks', () => {
     const source = 'fn f() { 1 }\n{ let t = ~async f()\n Task.await(~t) }';
-    for (const [target, name] of [
-        [cTestTarget('test'), 'C'],
-        [goTarget('test'), 'Go'],
-    ] as const)
-        if (name === 'C' || !runsAsync('go'))
-            expect(() => compileSource(source, { target })).toThrow(
-                `\`async\` starts a task, which the ${name} target does not support yet`,
-            );
+    expect(() => compileSource(source, { target: cTestTarget('test') })).toThrow(
+        'which the C target does not support yet',
+    );
     expect(() => compileWasmSource(source)).toThrow('which the Wasm target does not support yet');
 });

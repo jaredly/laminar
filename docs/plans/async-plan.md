@@ -258,7 +258,7 @@ Notes from doing it:
 - **The servers** only have a Go adapter, and cannot serve on TypeScript before phase 6: `accept` does not wait, so nothing else runs.
   They were tried with a scripted network and a `sleep` before each `accept`, and served.
 
-### 5. Go (complex)
+### 5. Go (complex) ✅ Done
 
 - Functions with `Cancelled` in their row get a hidden `task` parameter. It holds a done channel and the mask.
 - Waiting operations `select` on done and return the reserved error through the existing error result.
@@ -266,6 +266,30 @@ Notes from doing it:
 
 Tasks run in parallel here, so tests must order events with channels, not timing. Done when phase 3's samples
 pass, also under `go build -race`, and `server.lm` serves concurrent requests.
+
+Notes from doing it:
+- **The hidden parameter** is `task context.Context`, which is done once the task is cancelled. A function has it if the
+  layout of its errors has the reserved case (`Layouts.takesTask`), so callable records, adapters and hot reload agree without
+  more. The natives and the wrappers of hosted operations take it too.
+- **There is no mask at run time.** In the body of a masked `try`, calls are given `context.Background()`, which is never done, and
+  so is everything they call. The main task and the entries that a host calls have the same. A new task has a context of its own, so
+  it is not masked where a cleanup starts it.
+- **Waits** are in `src/backends/go/lower/task-natives.ts`. Each asks `task.Err()` first, since a `select` takes any case that is
+  ready, and then selects on `task.Done()`. `chanSendLinear` is a send with the background context.
+- **A handle** names a `hostTask` in the table of handles: how to cancel it, a channel that is closed once it has finished, and
+  its result. `taskEnd` takes the handle out of the table. `taskDetach` only does that, so the `taskEnd` after it finds nothing to end.
+- **A native that calls a function it is given** needed something new in the shared phases. A callable record only has entries
+  for the indirect calls in the program, and nothing in it calls what `taskStart` is given. Representation inference now lists
+  such a call for each argument in `callsOnce` (`src/representations/native-callbacks.ts`). C will need the same.
+- **Hosted operations** declared `!Async` are not performed by a cancelled task: the wrapper asks `task.Err()` first.
+- **Deadlocks** are still found by Go's runtime, also where a holder waits for a cancelled task that never finishes, but not
+  under hot reload or while something waits in the host, as before. A trap in a task ends the process.
+- **Samples.** Who cancels a task waits for it, so nothing can say when a mark was made. The samples about a task that is marked in
+  a send or a cleanup now give the same output if the mark came late. Each was run 150 times under the race detector and
+  400 times without. Seven of them stay in `test/go/tasks.test.ts` with `-race`.
+- **Servers.** All four serve concurrent requests, and `server.lm` does under the race detector. A test in
+  `test/platforms/demo-net.test.ts` keeps one connection silent while others are answered.
+- Showing the concrete IR of a program that moves an owned lens (`give`) used to fail; every program with a task does that.
 
 ### 6. Host operations that really wait (complex)
 

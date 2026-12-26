@@ -9,4 +9,4 @@ export const LOWERING_VERSION = 3;
  */
 export const OPTIMIZER_VERSION = 3;
 /** Bump when any backend's output for the same optimized program and options changes. */
-export const EMIT_VERSION = 9;
+export const EMIT_VERSION = 10;

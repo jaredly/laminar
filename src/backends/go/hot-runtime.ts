@@ -158,8 +158,8 @@ func HotShared[T any](name string, initial func() T) *T {
 	return shared
 }
 
-// A hotMessage is a value on its way through a channel. Versions have types of their own for
-// the same layout, so the value is told by its layout and not by its type.
+// A hotMessage is a value that a channel or a finished task carries. Versions have types of their
+// own for the same layout, so the value is told by its layout and not by its type.
 type hotMessage struct {
 	layout string
 	value  unsafe.Pointer
@@ -172,7 +172,7 @@ func HotBox[T any](layout string, value T) any {
 func HotUnbox(layout string, message any) unsafe.Pointer {
 	boxed := message.(hotMessage)
 	if boxed.layout != layout {
-		panic("a channel has a message of an older version, whose layout has changed")
+		panic("a channel or a task has a value of an older version, whose layout has changed")
 	}
 	return boxed.value
 }

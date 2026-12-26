@@ -380,6 +380,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             calls = new Map(r.calls.map((c) => [c.value, c])),
             lent = lentArguments(b);
         r.values.forEach((v) => discover(v.representation));
+        for (const c of r.calls) if (c.callback) addContract(c.callback, { ...c, borrowed: [] });
         const walk = (body: IRBlock): void => {
             for (const i of body.instructions) {
                 if (i.op === 'native') {

@@ -1,6 +1,6 @@
 import { goBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
-import { handleTable } from './host-natives.ts';
+import { handleTable } from './host-calls.ts';
 import { stateValue } from './hot.ts';
 import { checkError, finish, importIo, ioError } from './io-natives.ts';
 import { failure, recordPayload, type NativeFunction } from './native-failures.ts';

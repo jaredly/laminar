@@ -29,7 +29,7 @@ export function lowerGo(program: ConcreteProgram, options: GoOptions = {}): GoFi
         helpers.push(...goStringRuntime());
     return low.registry.finish({
         packageName: 'main',
-        imports: ['fmt', 'math', 'strconv', 'strings'],
+        imports: ['context', 'fmt', 'math', 'strconv', 'strings'],
         functions: [...functions, ...tests, ...helpers, main],
     });
 }

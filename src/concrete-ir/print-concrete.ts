@@ -478,9 +478,13 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     );
                     break;
                 case 'give':
-                    throw new Error('Moved lenses have no concrete form yet');
-                case 'lens-construct':
-                    throw new Error('Constructor lenses have no concrete form yet');
+                    expression = words(
+                        'give',
+                        'loan' in i.from
+                            ? ref(i.from.loan, 'loan')
+                            : slot({ place: i.from.place, path: [] }),
+                    );
+                    break;
                 case 'record':
                     throw new Error('Specialization erases record updates');
                 case 'lens-variant':
@@ -510,6 +514,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                 case 'try':
                     expression = words(
                         'try',
+                        ...(i.masked ? ['masked'] : []),
                         block(i.body),
                         'catch',
                         typed(value(i.caught.id), name(i.caught.layout)),

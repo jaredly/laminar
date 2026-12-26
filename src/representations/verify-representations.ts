@@ -13,6 +13,7 @@ import {
     type IRPattern,
 } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { nativeCallbacks } from './native-callbacks.ts';
 import { memberKey } from './representation-key.ts';
 import { escapes } from '../specialize/callable-escape.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
@@ -467,6 +468,34 @@ export function verifyRepresentations(
         const usedValues = new Set<string>(),
             usedCalls = new Set<string>();
         edges.set(owner, new Set());
+        /** A native calls what it is given as an indirect call without arguments does. */
+        const verifyCallback = (call: RepresentationVariant['calls'][number], type: string) => {
+            const targets = membersOf(type).map((member, n) => {
+                if (member.kind === 'native') return member.definition;
+                const target =
+                    variants.get(call.targets?.[n] ?? '') ??
+                    fail('Native callback references an absent variant');
+                if (target.unit !== member.unit || target.function !== member.function)
+                    fail('Native callback selects the wrong callable body');
+                requireEqual(target.captures, member.captures, 'Native callback captures changed');
+                requireEqual(target.arguments, [], 'Native callback takes arguments');
+                requireEqual(target.result, call.result, 'Native callback result changed');
+                edges.get(owner)!.add(target.id);
+                return target.id;
+            });
+            requireEqual(
+                call,
+                {
+                    value: call.value,
+                    target: JSON.stringify(['dispatch', targets]),
+                    targets,
+                    result: call.result,
+                    arguments: [],
+                    callback: type,
+                },
+                'Native callback contract changed',
+            );
+        };
         function block(b: IRBlock, s: State): ValueRepresentation | undefined {
             for (const i of b.instructions) {
                 if (i.op === 'bind') {
@@ -692,6 +721,12 @@ export function verifyRepresentations(
                                       ),
                                   );
                         requireEqual(call.arguments, args, 'Call argument representations changed');
+                        for (const { id, type } of nativeCallbacks(i.out.id, known, args)) {
+                            const called = calls.get(id);
+                            if (!called && !callableTypes.has(type)) continue;
+                            verifyCallback(called ?? fail('Missing native callback'), type);
+                            usedCalls.add(id);
+                        }
                         requireEqual(call.result, v, 'Call result annotation mismatch');
                         const options = known ? [known] : members,
                             targets = known ? [call.target] : call.targets;

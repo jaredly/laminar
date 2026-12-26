@@ -1260,8 +1260,8 @@ for an ordinary application to invent host functions.
 
 `~async f(x)` starts a call as a task, and is an owned lens on it. `Task.await(~t)` gives what the call
 gives or throws, `Task.cancel(~t)` and leaving the scope of `t` stop it, and `Task.detach(~t)` lets it go
-on. Its arguments move or are shared, and none can be a borrowed lens. Only the reference evaluator runs
-tasks so far. Channels (`Channel.new`, `send`, `recv`) and
+on. Its arguments move or are shared, and none can be a borrowed lens. The reference
+evaluator, TypeScript and Go run tasks. Channels (`Channel.new`, `send`, `recv`) and
 `Clock.sleep` exist only where the selected platform declares them and the host supports them. See the
 [runnable platforms](../examples/platforms), [platform author guide](platform-author-guide.md),
 and [host bindings API](host-bindings-api.md) for contracts and examples. Schema/wire derivation

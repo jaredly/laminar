@@ -203,6 +203,9 @@ export function lowerConcreteProgram(
         const calls = new Map(record.calls.map((c) => [c.value, c]));
         const lent = lentArguments(body);
         record.values.forEach((v) => discover(v.representation));
+        // What a native calls itself goes through the record's entries too.
+        for (const c of record.calls)
+            if (c.callback) addContract(typeGroup(c.callback), { ...c, borrowed: [] });
         const walk = (b: IRBlock) => {
             for (const i of b.instructions) {
                 if (i.op === 'native') {
