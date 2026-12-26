@@ -31,7 +31,10 @@ type Arm = Match['cases'][number];
 
 export function lowerScope(b: BlockState, i: Of<'scope'>, lowerBlock: LowerBlock): Outcome {
     const exit = assigned(b, i.out);
-    b.push({ kind: 'block', body: lowerBlock(b.f, i.body, exit) });
+    // Every binding has its own name, so a block scope is not needed to keep shadowed
+    // bindings apart. Emit the body flat: a long block expression would otherwise nest one
+    // lexical scope per statement. Like `returnScope`, the text is one opaque statement.
+    b.emit(blockText(lowerBlock(b.f, i.body, exit)));
     return done;
 }
 

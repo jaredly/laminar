@@ -148,7 +148,7 @@ found while testing Phase 4.
 - Add a test that fails when `JSON.stringify` appears in compiler analysis code outside an
   explicit allowlist of serialization files.
 
-### Phase 8: long block expressions in generated TypeScript (complex)
+### Phase 8: long block expressions in generated TypeScript (complex) [done]
 
 A block of 2,000 `let` statements works through parsing, checking, the reference evaluator and every
 backend when the block is a function body, but fails on the TypeScript backend when the block is an

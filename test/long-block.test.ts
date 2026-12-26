@@ -13,6 +13,12 @@ for (let i = 1; i < statements; i++) lines.push(`let x${i} = x${i - 1} + 1`);
 lines.push(`x${statements - 1}`, '}', 'run()');
 const source = lines.join('\n');
 
+/** The same chain as a block expression in a call argument, where each binding needs no scope. */
+const argumentLines = ['fn run() {', 'hold({', 'let x0 = 1'];
+for (let i = 1; i < statements; i++) argumentLines.push(`let x${i} = x${i - 1} + 1`);
+argumentLines.push(`x${statements - 1}`, '})', '}', 'fn hold(value) {', 'value', '}', 'run()');
+const argumentSource = argumentLines.join('\n');
+
 it('parses a block of 2,000 statements into the nested AST', () => {
     const report = parseSource(source);
     expect(report.complete).toBe(true);
@@ -53,6 +59,11 @@ for (const backend of ['reference', 'linear', 'ts', 'wasm', 'native', 'go'] as c
     (available ? it : it.skip)(
         `checks and runs a block of 2,000 statements on ${backend}`,
         () => expectRun(backend, source, { expected: statements }),
+        180_000,
+    );
+    (available ? it : it.skip)(
+        `checks and runs a block expression of 2,000 statements on ${backend}`,
+        () => expectRun(backend, argumentSource, { expected: statements }),
         180_000,
     );
 }
