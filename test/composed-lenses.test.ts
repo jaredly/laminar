@@ -35,12 +35,12 @@ const samples: Sample[] = [
     [
         'two locals move together',
         '{let a = ~start(1)\n let b = ~start(2)\n takeBoth(~(a, b))\n say("after")}',
-        ['use 1', 'use 2', 'cancel 1', 'cancel 2', 'after'],
+        ['use 1', 'use 2', 'cancel 2', 'cancel 1', 'after'],
     ],
     [
         'a local moves with a temporary',
         '{let a = ~start(1)\n takeBoth(~(a, start(2)))\n say("after")}',
-        ['use 1', 'use 2', 'cancel 1', 'cancel 2', 'after'],
+        ['use 1', 'use 2', 'cancel 2', 'cancel 1', 'after'],
     ],
     [
         'nested parts move, through a constructor',
@@ -49,7 +49,7 @@ const samples: Sample[] = [
  use(~z)}
  None -> say("none")}}
 {let a = ~start(1)\n let b = ~start(2)\n all(~Some((a, (b, start(3)))))\n say("after")}`,
-        ['use 1', 'use 2', 'use 3', 'cancel 1', 'cancel 2', 'cancel 3', 'after'],
+        ['use 1', 'use 2', 'use 3', 'cancel 3', 'cancel 2', 'cancel 1', 'after'],
     ],
     [
         'parts that one branch moves end on every path',
@@ -59,7 +59,7 @@ const samples: Sample[] = [
  say("joined")}
 {go(true)\n go(false)}`,
         [
-            ...['use 1', 'use 2', 'cancel 1', 'cancel 2', 'joined'],
+            ...['use 1', 'use 2', 'cancel 2', 'cancel 1', 'joined'],
             ...['use 1', 'cancel 2', 'cancel 1', 'joined'],
         ],
     ],
@@ -80,7 +80,17 @@ const samples: Sample[] = [
         '`_` in a pattern over a lens drops nothing',
         `fn snd(mut ~(_, b)) {use(~b)}
 {let q = ~(start(1), start(2))\n snd(~q)\n let (_, b) = ~q\n use(~b)}`,
-        ['use 2', 'use 2', 'cancel 1', 'cancel 2'],
+        ['use 2', 'use 2', 'cancel 2', 'cancel 1'],
+    ],
+    [
+        'a pair ends as two nested lets do',
+        '{let a = ~start(1)\n let b = ~start(2)\n say("body")}',
+        ['body', 'cancel 2', 'cancel 1'],
+    ],
+    [
+        'a pair returned by a function ends as two nested lets do',
+        'fn pair() ~{(start(1), start(2))}\n{let p = ~pair()\n say("body")}',
+        ['body', 'cancel 2', 'cancel 1'],
     ],
 ];
 /** Go and C have no constructor lens over a recursive type yet. */
@@ -88,7 +98,7 @@ const recursive: Sample[] = [
     [
         'one lens over any number of started jobs',
         `${list}{let js = ~startAll(3)\n walk(~js)\n say("body")}`,
-        ['use 3', 'use 2', 'use 1', 'nil', 'body', 'cancel 3', 'cancel 2', 'cancel 1'],
+        ['use 3', 'use 2', 'use 1', 'nil', 'body', 'cancel 1', 'cancel 2', 'cancel 3'],
     ],
     [
         'a throw while walking ends every element',
@@ -96,7 +106,7 @@ const recursive: Sample[] = [
  Jobs.More(job, rest) -> {risky(~job)
  bad(~rest)}}}
 try {let js = ~startAll(2)\n bad(~js)} catch {Boom(_) -> say("caught")}`,
-        ['use 2', 'cancel 2', 'cancel 1', 'caught'],
+        ['use 2', 'cancel 1', 'cancel 2', 'caught'],
     ],
     [
         'a throw while starting ends what has started',
@@ -118,7 +128,7 @@ fn take(own ~js) {each(~js)
 {let js = ~all(2)\n let a = ~start(7)\n take(~[a, ...js])\n say("after")}`,
         [
             ...['use 7', 'use 2', 'use 1', 'nil', 'owner done'],
-            ...['cancel 7', 'cancel 2', 'cancel 1', 'after'],
+            ...['cancel 1', 'cancel 2', 'cancel 7', 'after'],
         ],
     ],
     [

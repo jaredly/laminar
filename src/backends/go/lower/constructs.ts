@@ -171,7 +171,7 @@ export function lowerLensTuple(f: FunctionState, i: Of<'lens-tuple'>): void {
         readOnly: f.reading.lenses.has(i.out.id),
         finish: i.items.every((v) => lenses.get(v)!.finish === noFinish)
             ? noFinish
-            : (body) => i.items.forEach((v) => lenses.get(v)!.finish(body)),
+            : (body) => [...i.items].reverse().forEach((v) => lenses.get(v)!.finish(body)),
     });
 }
 
@@ -208,7 +208,7 @@ export function lowerLensConstruct(
         readOnly,
         finish: (output) => {
             // Nothing was put in the temporary, so the fields hold what they did.
-            if (readOnly) return fields.forEach((field) => field.finish(output));
+            if (readOnly) return [...fields].reverse().forEach((field) => field.finish(output));
             const replacement = storage.get(view);
             if (Array.isArray(replacement))
                 return unsupported('Constructor lens replacement shape');
@@ -225,7 +225,7 @@ export function lowerLensConstruct(
             const inner: Data = { expression: payload(target, union, n), layout: v.layout };
             const parts = fields.length === 1 ? [inner] : storage.parts(inner);
             fields.forEach((field, k) => storage.put(field.view, parts[k]!));
-            fields.forEach((field) => field.finish(output));
+            [...fields].reverse().forEach((field) => field.finish(output));
         },
     });
 }

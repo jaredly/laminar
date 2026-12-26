@@ -5508,10 +5508,10 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 30187,
-          "codeSectionBytes": 28185,
+          "binaryBytes": 30194,
+          "codeSectionBytes": 28192,
           "customSectionBytes": 1186,
-          "totalBodyBytes": 28057,
+          "totalBodyBytes": 28064,
           "bodies": {
             "generated": {
               "functions": 20,
@@ -5559,7 +5559,7 @@
             },
             "runtime": {
               "functions": 7,
-              "bytes": 855
+              "bytes": 862
             },
             "entry": {
               "functions": 1,
@@ -5609,8 +5609,8 @@
             }
           ]
         },
-        "binaryHash": "61ffb936c6c5b811e912d3a91cdd9138edbb632836c6c32c25453586c725d26a",
-        "binaryBytes": 30187,
+        "binaryHash": "401cb0c0dc2a30b141902d318d3012ece1d9b5f2c9dfff2092d6999db677f3d8",
+        "binaryBytes": 30194,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -7650,10 +7650,10 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 30187,
-          "codeSectionBytes": 28185,
+          "binaryBytes": 30194,
+          "codeSectionBytes": 28192,
           "customSectionBytes": 1186,
-          "totalBodyBytes": 28057,
+          "totalBodyBytes": 28064,
           "bodies": {
             "generated": {
               "functions": 20,
@@ -7701,7 +7701,7 @@
             },
             "runtime": {
               "functions": 7,
-              "bytes": 855
+              "bytes": 862
             },
             "entry": {
               "functions": 1,
@@ -7751,8 +7751,8 @@
             }
           ]
         },
-        "binaryHash": "61ffb936c6c5b811e912d3a91cdd9138edbb632836c6c32c25453586c725d26a",
-        "binaryBytes": 30187,
+        "binaryHash": "401cb0c0dc2a30b141902d318d3012ece1d9b5f2c9dfff2092d6999db677f3d8",
+        "binaryBytes": 30194,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -13347,10 +13347,10 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 30187,
-          "codeSectionBytes": 28185,
+          "binaryBytes": 30194,
+          "codeSectionBytes": 28192,
           "customSectionBytes": 1186,
-          "totalBodyBytes": 28057,
+          "totalBodyBytes": 28064,
           "bodies": {
             "generated": {
               "functions": 20,
@@ -13398,7 +13398,7 @@
             },
             "runtime": {
               "functions": 7,
-              "bytes": 855
+              "bytes": 862
             },
             "entry": {
               "functions": 1,
@@ -13448,8 +13448,8 @@
             }
           ]
         },
-        "binaryHash": "61ffb936c6c5b811e912d3a91cdd9138edbb632836c6c32c25453586c725d26a",
-        "binaryBytes": 30187,
+        "binaryHash": "401cb0c0dc2a30b141902d318d3012ece1d9b5f2c9dfff2092d6999db677f3d8",
+        "binaryBytes": 30194,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {
@@ -15489,10 +15489,10 @@
           "output": ""
         },
         "binary": {
-          "binaryBytes": 30187,
-          "codeSectionBytes": 28185,
+          "binaryBytes": 30194,
+          "codeSectionBytes": 28192,
           "customSectionBytes": 1186,
-          "totalBodyBytes": 28057,
+          "totalBodyBytes": 28064,
           "bodies": {
             "generated": {
               "functions": 20,
@@ -15540,7 +15540,7 @@
             },
             "runtime": {
               "functions": 7,
-              "bytes": 855
+              "bytes": 862
             },
             "entry": {
               "functions": 1,
@@ -15590,8 +15590,8 @@
             }
           ]
         },
-        "binaryHash": "61ffb936c6c5b811e912d3a91cdd9138edbb632836c6c32c25453586c725d26a",
-        "binaryBytes": 30187,
+        "binaryHash": "401cb0c0dc2a30b141902d318d3012ece1d9b5f2c9dfff2092d6999db677f3d8",
+        "binaryBytes": 30194,
         "valid": true,
         "countedMatchesOrdinary": true,
         "counters": {

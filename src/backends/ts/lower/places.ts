@@ -180,8 +180,13 @@ export function finishView(f: FunctionState, id: string): string {
     if (of.get(id) !== 'ends') return '';
     const v = f.symbolicValues.get(id);
     const items = v?.kind === 'aggregate' ? v.items : parts.get(id);
-    // An aggregate has no completion of its own. Its parts end in source order.
-    return items ? items.map((item) => finishView(f, item)).join('') : finishLens(f.m, f.name(id));
+    // An aggregate has no completion of its own. Its parts end last to first, as nested scopes do.
+    return items
+        ? [...items]
+              .reverse()
+              .map((item) => finishView(f, item))
+              .join('')
+        : finishLens(f.m, f.name(id));
 }
 
 function endOwned(m: TsModule, place: string): string {

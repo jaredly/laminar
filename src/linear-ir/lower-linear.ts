@@ -1217,9 +1217,9 @@ class Lowering {
         const whole = this.var(value);
         const parts = lenses.map((item) => this.fresh(this.lensName(item)));
         this.destructure(whole, pattern(parts.map((v) => ({ kind: 'bind', var: v }))));
-        lenses.forEach((item, n) =>
-            this.putFocus(item, { kind: 'var', var: parts[n]!, type: types[n]! }),
-        );
+        // Last to first: putting back a computed part ends it, and parts end in reverse.
+        for (let n = lenses.length - 1; n >= 0; n--)
+            this.putFocus(lenses[n]!, { kind: 'var', var: parts[n]!, type: types[n]! });
     }
 
     /** Like `putFocus`, but storage takes what a place held without building it. */
@@ -1234,7 +1234,9 @@ class Lowering {
             held.shape.kind === 'tuple' &&
             held.items.length === lens.items.length
         )
-            lens.items.forEach((item, n) => this.putHeld(item, held.items[n]!));
+            // Last to first, as putting back a computed part ends it.
+            for (let n = lens.items.length - 1; n >= 0; n--)
+                this.putHeld(lens.items[n]!, held.items[n]!);
         else this.putFocus(lens, this.assemble(held, this.slotOf(lens)));
     }
 

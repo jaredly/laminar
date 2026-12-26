@@ -192,7 +192,9 @@ export function runtime(module: WasmModule): void {
         set('target', load(get('p0'), 4)),
         set('n', load(get('p0'), 8)),
         set('callback', load(get('p0'), 12)),
+        // A tuple's parts end last to first, as nested scopes do. `k` counts down from n - 1.
         iff(op('i32.eq', get('kind'), i32(1)), [
+            set('k', op('i32.sub', get('n'), i32(1))),
             {
                 op: 'block',
                 immediate: 'done',
@@ -203,14 +205,14 @@ export function runtime(module: WasmModule): void {
                         immediate: 'again',
                         args: [],
                         then: [
-                            ins('br_if', [op('i32.ge_u', get('k'), get('n'))], 'done'),
+                            ins('br_if', [op('i32.lt_s', get('k'), i32(0))], 'done'),
                             drop(
                                 call(
                                     'lens_finish',
                                     load(add(get('target'), op('i32.mul', get('k'), i32(4)))),
                                 ),
                             ),
-                            set('k', add(get('k'), i32(1))),
+                            set('k', op('i32.sub', get('k'), i32(1))),
                             ins('br', [], 'again'),
                         ],
                     },

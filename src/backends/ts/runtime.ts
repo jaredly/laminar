@@ -589,15 +589,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
                     : null
                 : markReported({ tag, items: old }, reporting);
         },
-        // Aggregate children restore in source order, unlike a call's borrowed arguments.
+        // Aggregate children end last to first, as nested scopes do.
         finish() {
             if (!suspending) {
-                for (const item of items) item.finish();
+                for (let index = items.length - 1; index >= 0; index--) items[index].finish();
                 return;
             }
             return (function* () {
-                for (const item of items) {
-                    const ended = item.finish();
+                for (let index = items.length - 1; index >= 0; index--) {
+                    const ended = items[index].finish();
                     if (isRun(ended)) yield* ended;
                 }
             })();

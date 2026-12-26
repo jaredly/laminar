@@ -1604,8 +1604,8 @@ entry =
     let (t2, !back2) = fst((t, t1))
     let (r, t3) = inc(t2)
     let (t4, t5) = back2(t3)
-    let a1 = back(t4)
     let b1 = back1(t5)
+    let a1 = back(t4)
     drop r
     (a1, b1)
 "

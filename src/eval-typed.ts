@@ -700,7 +700,7 @@ function* runTypedProgram(
                 );
             },
             function* () {
-                for (const item of items) yield* enter(item.finish());
+                for (const item of [...items].reverse()) yield* enter(item.finish());
             },
         );
     const constructorParts = (name: string, v: Data): Data[] => {
@@ -748,7 +748,7 @@ function* runTypedProgram(
                 );
             },
             function* () {
-                for (const item of items) yield* enter(item.finish());
+                for (const item of [...items].reverse()) yield* enter(item.finish());
             },
         );
     const dispose = (v: Data): void => {

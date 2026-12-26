@@ -101,12 +101,29 @@ on each backend. So:
 
 ## Phases
 
-### 1. End composed lenses in reverse (simple)
+### 1. End composed lenses in reverse (simple) ✅ Done
 
 From the lens spike: make `~(a, b)` end `b` first on every backend, as nested scopes do. It is wide but
 mechanical, and must come first because the order becomes visible as the order tasks are cancelled.
 
 Done when the owned lens and composed lens samples agree on every backend.
+
+Notes from doing it:
+- Reversing the finish order was not enough in the linear backend. Put-back also runs each part's
+  end, so `putParts` and `putHeld` now put parts back last to first. Writes to plain storage are not
+  observable, so this only changes when computed parts end.
+- Also changed: the reference tuple and constructor lenses, the TS runtime and `finishView`, the Wasm
+  `lens_finish` loop for tuples, and the Go and C constructs.
+- Samples in `test/composed-lenses.test.ts` now expect the reverse order, and two samples show a pair
+  ends as two nested lets do. `test/ts/phase0.test.ts` pinned the old order for aggregates.
+- `test/linear-lowering.test.ts` snapshot `fst of two fst's` changed order. `test/wasm/cost-baselines.json`
+  changed by the 7 bytes of the Wasm runtime change. Only those fields were edited, not the timings.
+- The checked-in examples under `examples/` are not regenerated. Regenerating them at the old commit also
+  changes them, so they were already stale and the emitter change does not affect them.
+- Failing before this change, and unrelated: `test/ts/views.test.ts` (`bump` is 1238 bytes, ceiling 1235);
+  `test/ts/phase6-corpus.test.ts` (enumeration); `test/owned-lens-execution.test.ts` wasm sample
+  "a closure keeps an owned parameter after its function returns"; 19 `linear` cases of shared-value lenses
+  in `lens-result-borrows`, `shared-lenses`, `readonly-lenses` and `linear-lens-reads`.
 
 ### 2. `!Async` and the reserved throw (complex)
 

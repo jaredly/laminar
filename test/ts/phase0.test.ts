@@ -96,7 +96,7 @@ test('swap consumes empty fields as unit and restores after replacement', () => 
     expect(restored).toEqual([3, 4]);
 });
 
-test('borrowed call lenses finish last first; aggregate fields finish first first', () => {
+test('borrowed call lenses and aggregate fields both finish last first', () => {
     const rt = createRuntime({ debug: true });
     const order: number[] = [];
     const lens = (id: number) =>
@@ -105,7 +105,7 @@ test('borrowed call lenses finish last first; aggregate fields finish first firs
         });
     rt.finishBorrowed([lens(1), lens(2)]);
     rt.tupleLens([lens(3), lens(4)]).finish();
-    expect(order).toEqual([2, 1, 3, 4]);
+    expect(order).toEqual([2, 1, 4, 3]);
 });
 
 test('scoped restoration does not run its outer cleanup after an inner trap', () => {
