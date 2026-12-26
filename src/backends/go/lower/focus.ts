@@ -9,7 +9,7 @@ import { snapshot } from './copies.ts';
 import { unsupported } from './layouts.ts';
 import { copied, settle } from './projections.ts';
 import { defer, fresh, newBox, nothing, type FunctionState, type Of } from './state.ts';
-import { read } from './storage.ts';
+import { addressed, read } from './storage.ts';
 
 /** What a focus arm borrows at one position, and what ending the focus leaves there. */
 type Opened = {
@@ -223,7 +223,7 @@ function openPayload(
         return {
             expression: place,
             layout: v.layout,
-            address: go`&${place}`,
+            ...addressed(low, place),
             ...(data.heap ? { heap: true } : {}),
         };
     }

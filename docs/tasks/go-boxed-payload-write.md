@@ -1,7 +1,11 @@
 # Go: writing a field of a boxed case drops the box's declaration
 
-Status: open, 2026-12-25. Compiler bug on Go only. Found during the
+Status: done, 2026-12-25. Compiler bug on Go only. Found during the
 [composed lens spike](../spikes/composing-owned-lenses.md), but not caused by it: main has it too.
+
+Fixed by keeping the place expression on each Go leaf beside its address, so `through` returns
+it with its references intact; shared samples cover the original, built-in list and
+head-and-tail forms on every backend.
 
 ## Problem
 
