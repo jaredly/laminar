@@ -143,7 +143,7 @@ found while testing Phase 4.
 - `places.ts` path keys and the contract sort inside the per-member loop in
   `verify-concrete.ts` also showed quadratic growth, though they cost only milliseconds.
 
-### Phase 7: guard (simple)
+### Phase 7: guard (simple) [done]
 
 - Add a test that fails when `JSON.stringify` appears in compiler analysis code outside an
   explicit allowlist of serialization files.

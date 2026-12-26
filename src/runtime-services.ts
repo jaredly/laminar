@@ -104,13 +104,28 @@ export function serviceScheme(service: string, effects: readonly string[]): Sche
     if (name === 'spawn') scheme.callsOnce = [0];
     return scheme;
 }
+/** A copy of a type with `mode` cleared on plain empty-tuple positions. */
 function ownership(type: SemanticType): SemanticType {
-    const normalized = JSON.parse(JSON.stringify(type), (_key, value) => {
-        if (value?.tag === 'plain' && value.value?.tag === 'tuple' && !value.value.items.length)
-            delete value.mode;
-        return value;
-    });
-    return normalized;
+    const copy = structuredClone(type);
+    const clear = (value: unknown): void => {
+        if (Array.isArray(value)) {
+            value.forEach(clear);
+            return;
+        }
+        if (!value || typeof value !== 'object') return;
+        const record = value as Record<string, unknown>;
+        const inner = record.value as { tag?: unknown; items?: unknown[] } | undefined;
+        if (
+            record.tag === 'plain' &&
+            inner?.tag === 'tuple' &&
+            Array.isArray(inner.items) &&
+            !inner.items.length
+        )
+            delete record.mode;
+        Object.values(record).forEach(clear);
+    };
+    clear(copy);
+    return copy;
 }
 function normalized(type: SemanticType): SemanticType {
     const ids = new Map<string, string>();
