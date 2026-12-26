@@ -44,6 +44,7 @@ import {
     type Root,
     type RootEnds,
 } from './context.ts';
+import { wholeFlag } from './context.ts';
 import type { ImportTable } from './imports.ts';
 
 /** What the places need of the body that is being checked. */
@@ -513,8 +514,8 @@ export class PlaceEnvironment implements RootEnds {
     private focusing = false;
     consume(b: Binding, loc: number): Ty {
         if (b.root.readOnly && !this.focusing) this.refuseWrite(b.root.readOnly, loc, 'move');
-        if (!b.path.length && b.replaceable)
-            this.host.requireFlag(b.replaceable, loc, 'move it out');
+        const flag = wholeFlag(b);
+        if (flag) this.host.requireFlag(flag, loc, 'move it out');
         const type = this.get(b, loc);
         if (!this.available(b))
             this.context.error(

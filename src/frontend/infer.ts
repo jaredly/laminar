@@ -15,7 +15,7 @@ import type {
     View,
 } from './infer/context.ts';
 import { SchemeImports, type Published } from './infer/imports.ts';
-import { dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
+import { wholeFlag, dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
@@ -3000,7 +3000,7 @@ export class Inferencer implements InferVisitContext {
                     },
                     put: (t) => this.ownership.put(b, t, n.loc),
                     targets: [b],
-                    replaceable: b.path.length ? undefined : b.replaceable,
+                    replaceable: wholeFlag(b),
                     ...(this.ownership.isOwnedLens(b) ? { lensMode: OWN_LENS, holder: b } : {}),
                 };
             }
@@ -3039,9 +3039,12 @@ export class Inferencer implements InferVisitContext {
             case 'constructor': {
                 this.nominal.constructorFor(n, n.name);
                 const views = this.lensParts(n.args, env);
-                views.forEach((v, i) =>
-                    this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor'),
-                );
+                // A recursive field holds more of the same spine, which is as fixed as this is.
+                const spine = this.nominal.recursiveFields(this.nominal.constructorFor(n, n.name));
+                views.forEach((v, i) => {
+                    if (!spine[i])
+                        this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor');
+                });
                 // The read side is the constructor applied to the fields' read types. The
                 // write side applies it to their write types.
                 const writeFields = views.map(() => this.solver.fresh());

@@ -886,6 +886,22 @@ export class NominalResolver implements TypeScope {
         }
     }
     /** The cases of the nominal type `type` in the order they were declared, if it is one. */
+    /**
+     * Which fields of the constructor `key` are declared as the type it builds. Only the
+     * declaration says so: a field that is a type variable is not one, whatever it stands for.
+     */
+    recursiveFields(key: string | undefined): boolean[] {
+        const body = key && this.constructors.get(key)?.scheme.body;
+        if (!key || !body || body.tag !== 'fn' || this.casesOf(typeOf(key)).length < 2) return [];
+        const result = body.result.tag === 'plain' ? body.result.value : undefined;
+        return body.args.map(
+            (a) =>
+                a.tag === 'plain' &&
+                a.value.tag === 'con' &&
+                result?.tag === 'con' &&
+                a.value.name === result.name,
+        );
+    }
     casesOf(type: string): string[] {
         const definition = this.typeDefinitions.get(type);
         return definition?.kind === 'nominal'
