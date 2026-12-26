@@ -1,4 +1,4 @@
-// Measurements for the Laminar language server (docs/plans/language-server-plan.md, phase 4).
+// Measurements for the Laminar language server (docs/done/language-server-plan.md, phase 4).
 // Run with `bun run bench:lsp`. Protocol timings, warm queries, cancellation and the real
 // process's RSS go through the stdio server; synchronous blocking and retained heap are measured
 // in-process with the same service the server calls. Inputs are a small example, a large real

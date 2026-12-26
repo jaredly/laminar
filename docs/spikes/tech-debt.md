@@ -1178,7 +1178,7 @@ happen before step 7 so cache decorators wrap a single pipeline instead of two.
   checking.
 - [`repl-improvements.md`](../done/repl-improvements.md): consolidates playground
   engines/session behavior; align the driver/session consolidation with it.
-- [`language-server-plan.md`](../plans/language-server-plan.md): will need the
+- [`language-server-plan.md`](../done/language-server-plan.md): will need the
   checker extracted from lowering and a tolerant analysis API. The `CheckOptions`/
   `CheckerSession` split in this audit is a prerequisite for that work.
 - [`aggressive-caching.md`](../done/aggressive-caching.md): documents why the cache
