@@ -3,6 +3,7 @@ import { UNWRAP, type Step } from '../../elaborated.ts';
 import { pathKey } from '../../../keys.ts';
 import { OWNED, plain, printType, tuple, type RecordTy, type Ty } from '../../types.ts';
 import type { Env, SpreadValue } from '../context.ts';
+import { wholeFlag } from '../context.ts';
 import type { InferVisitContext } from './context.ts';
 
 /** `r` or `r.a.b` naming storage, as opposed to an expression that makes a new value. */
@@ -23,7 +24,7 @@ function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
     // A nominal type spreads the record it wraps, which is all that moves: the place keeps the
     // wrapper, with nothing in it.
     if (ctx.ownership.isWrappedRecord(ctx.solver.shape(ctx.ownership.get(b, n.loc)))) {
-        if (!b.path.length && b.replaceable) ctx.requireFlag(b.replaceable, n.loc, 'move it out');
+        if (wholeFlag(b)) ctx.requireFlag(wholeFlag(b), n.loc, 'move it out');
         b = { ...b, id: undefined, path: [...b.path, UNWRAP] };
         ctx.ownership.declare(b, '$spread', n, 'projection');
     }
@@ -31,7 +32,7 @@ function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
         path.length > b.path.length && b.path.every((step, i) => path[i] === step);
     if (b.root.empty.some((path) => !within(path) && ctx.ownership.overlaps(path, b.path)))
         ctx.error('use-after-move', n.loc, 'Value has already been consumed');
-    if (!b.path.length && b.replaceable) ctx.requireFlag(b.replaceable, n.loc, 'move it out');
+    if (wholeFlag(b)) ctx.requireFlag(wholeFlag(b), n.loc, 'move it out');
     const current = ctx.ownership.get(b, n.loc);
     const holes = b.root.empty.filter(within);
     // Restore the moved parts' types, outermost first, to see what the record held.

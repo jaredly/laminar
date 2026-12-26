@@ -749,8 +749,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         const lenses = new Map<unknown, IRValue>();
         for (const a of n.args) {
             if (a.type !== 'lens') continue;
-            const move = e.lensMoves.find((m) => m.node === id(a.lens));
-            lenses.set(a, move ? give(b, a.lens, move.binding, type(a.lens)) : lens(a.lens, b));
+            lenses.set(a, lens(a.lens, b));
         }
         const callee = selected ? globalValue(selected.callee, b) : linear(n.fn, b);
         const receiver = selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
@@ -1603,8 +1602,11 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         });
     const lens = (n: Lens, b: IRBlock): IRValue => {
         switch (n.type) {
-            case 'id':
+            case 'id': {
+                const move = e.lensMoves.find((m) => m.node === id(n));
+                if (move) return give(b, n, move.binding, type(n));
                 return emit(b, n, { op: 'acquire', slot: ref(binding(n)) });
+            }
             case 'field':
                 return emit(b, n, { op: 'acquire', slot: ref(binding(n)) });
             case 'tuple':

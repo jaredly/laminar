@@ -39,3 +39,4 @@ I'm thinking Generator would probably be linear?
 
 I'm not sure about whether InputType or MessageType would be mut or shared. Maybe we'd just have two kinds? Like `Generator` and `OwnedGenerator` or something. Because we don't have mut/shared polymorphism, and I'm pretty sure I don't want that complexity.
 
+Plan: [`docs/plans/async-plan.md`](../plans/async-plan.md). Generators follow in [their own task](generators.md).

@@ -1,0 +1,199 @@
+# Plan: `!Async`, `async f()` and tasks that cancel
+
+Status: proposed, 2026-12-25. From [async syntax](../tasks/async-syntax.md). Generators are a
+[separate task](../tasks/generators.md) for after this lands.
+
+## Goal
+
+Calling an async function waits for it. `async f(x)` starts it instead, and gives an owned lens on a task:
+
+```laminar
+fn loadBoth(a, b) {
+    let left = ~async fetch(a)
+    let right = ~async fetch(b)
+    (Task.await(~left), Task.await(~right))
+}
+```
+
+If the first `await` throws, `right` leaves scope, so its task is cancelled and unwound before the error
+goes on. `try Task.await(~left)` gives a Result, as `try` does for any call.
+
+Works on the reference evaluator, TypeScript and Go. C and Wasm reject it, as they reject tasks now.
+
+## Checked before writing this
+
+A mock using today's language runs on the reference evaluator: `type linear Job(t, e)` holds
+`[Ok(t), Err(e)]` from a short `try`, behind an owned lens, with
+`wait :: (own ~Job(t, [...e])) ={[...e]}> mut t`. Errors from two jobs merge, and the second is ended when the
+first throws. So the handle and its types need nothing new. Starting, waiting and cancelling do.
+
+## Design decisions
+
+**Decided with Jared:** a task is an owned lens, `async` follows Go for arguments, the platform decides
+whether an operation is async, and tasks can be cancelled, both by `Task.cancel` and by leaving scope.
+
+Cancelling a waiting task means unwinding it, so `Task.cancel` alone already needs the reserved throw below.
+Leaving scope is then only a choice of default. Waiting instead would hide an error until every sibling is
+done, and hang if one never is. Code that wants to wait says so with `Task.await`.
+
+### Syntax
+
+- `async` is a reserved word, and its operand must be a function or method call. The callee and arguments
+  are evaluated by the caller, so their errors are thrown there and waiting in them blocks the caller.
+- It produces a lens, so it is written like any other: `let t = ~async f()`, `~[async f(), async g()]`,
+  `fn start(u) ~{ async fetch(u) }`. As a plain value it is an error that suggests the `~`.
+- Arguments move or are shared, as for a closure. An owned lens may move in; a borrowed one is rejected.
+- Pure mode rejects it (`pure-syntax`).
+
+### Types
+
+- `Async` is a builtin effect. Unlike other effects it says how a call behaves, not what the host allows,
+  so it does not reopen [no builtin effects](../done/no-builtin-effects.md). A platform must still
+  list `!Async` in what it `requires`.
+- `Task(t, e)` is a builtin linear, opaque type. `async f()` is `own ~Task(t, e)!Async`: ending it can wait.
+- `Task.await :: (own ~Task(t, [...e])) ={[...e], !Async}> mut t`. It takes the lens, so awaiting twice is a compile error.
+- `t` and `e` must be `Droppable`, since a cancelled task's result is thrown away. A task that opens a
+  linear resource must finish with it inside the task.
+- `f`'s effects are charged where it is started, `!Async` included. Effect sets have no subtraction, and the
+  holder is `!Async` anyway.
+
+### Cancellation is a reserved throw
+
+Effects are erased before specialization, so `!Async` cannot drive unwinding in the backends. Checked errors
+already have all of it: linear and lens checks, `Droppable` bounds on generic code, unwind steps and an ABI
+on each backend. So:
+
+- `!Async` in a function type also puts a reserved case, `Cancelled`, in its throws row. It is never written,
+  and never shown except in IR dumps.
+- `catch`, a catch-all arm and short `try` do not see it. It passes through and cleanups run.
+- **Every async call is therefore a point where a throw may leave.** A bare linear value cannot be live across
+  it, and lenses must be full. Diagnostics should say "may be cancelled here", not "throws".
+- A written signature with an effect variable but no errors, `={!e, []}>`, refuses an async callback. That is
+  right: it promises never to unwind. Inferred functions accept one.
+- The program's main task is never cancelled, so the entry wrapper discharges the case.
+
+### Running
+
+- Cancelling marks the task and wakes it if it is waiting. It unwinds from its current or next waiting
+  operation. A task that only computes is not interrupted.
+- Ending the lens waits until the task has unwound, so nothing it owns outlives the scope. Cleanups run
+  masked: they may wait, but are not themselves cancelled.
+- If a task finishes before it is cancelled, its result or error is dropped.
+- Leaving two tasks cancels them newest first, one at a time, like nested scopes.
+- `Task.cancel :: (own ~Task(t, e)) ={!Async}> ()` ends the lens early, so it is only `fn cancel(own ~t) { () }`. It
+  returns once the task has unwound. It takes the lens, so a cancelled task can never be awaited.
+- **A task that is never used is an error** (`unused-task`), since a forgotten `await` would silently cancel the
+  work. It applies when the name bound to a task is never mentioned again, or an `async` lens is dropped where
+  it is made. `Task.cancel(~t)` says it was meant. A task used on only some paths is allowed. It is an error
+  and not a warning because the checker has no warnings.
+- `Task.detach :: (own ~Task((), [])) => ()` lets a task outlive its scope. It is never cancelled, and ends with the
+  program. This replaces the platform's `task.spawn` service, with no compatibility path.
+- Channels and `sleep` stay platform services, and become `!Async`.
+- A platform operation declared `!Async` may wait or simply block. One that is not declared so must never
+  suspend. The declaration is the same for every adapter.
+
+### Not doing
+
+- Compiling non-suspending TypeScript functions as plain functions. `!Async` makes it easier; see the
+  [measurement task](../tasks/ts-async-coloring-measurement.md).
+- Splitting an owned pair of tasks (rejected by the [lens spike](../spikes/composing-owned-lenses.md)).
+- Tasks that borrow from their parent, and tasks on C ([green threads](c-green-threads-plan.md)) or Wasm.
+
+## Phases
+
+### 1. End composed lenses in reverse (simple)
+
+From the lens spike: make `~(a, b)` end `b` first on every backend, as nested scopes do. It is wide but
+mechanical, and must come first because the order becomes visible as the order tasks are cancelled.
+
+Done when the owned lens and composed lens samples agree on every backend.
+
+### 2. `!Async` and the reserved throw (complex)
+
+- Add the builtin effect and put `Cancelled` in the throws row of any function type that names it. Keep it out
+  of printed types, `catch` coverage and unreachable-arm checks, and out of short `try`'s `Err`.
+- Make every handler pass it on, including catch-all arms. Discharge it in lens cleanups and at the entry.
+- Mark `sleep`, channel send and channel receive `!Async` in the service templates, then update
+  `demo-net`, `async-cli` and `test-platform`.
+- Give the linear and full-lens errors their own wording for async calls.
+
+Nothing can be cancelled yet, so programs behave as before. Done when checker tests cover: a linear value live
+across an async call, a generic callback, catch-all and short `try`, an async cleanup, and hidden display.
+
+### 3. `async`, `Task` and the reference evaluator (complex)
+
+- Grammar for `async` in lens position; regenerate the parser. Desugar to evaluated arguments, a closure whose
+  body is a short `try`, and a task-starting primitive.
+- `Task`, `Task.await`, `Task.cancel` and `Task.detach`, over runtime primitives to start, wait for, cancel and release a
+  task. Write as much as possible in Laminar.
+- The `unused-task` check, with a hint that names `await`, `cancel` and `detach`.
+- In `src/eval-tasks.ts`: cancel requests, waking from each kind of wait, masking, and a parent waiting for a
+  child. Deadlock detection must count a parent that waits for a cancelled child.
+- Remove the platform's `Task` modules and the `task.spawn` service. Migrate the four `server*.lm` examples,
+  `demo-net`, `async-cli` and the tests to `Task.detach`.
+
+Until phases 4 and 5, compiled targets reject `async` with a clear message; they lose `spawn` for that time,
+so land 3 to 5 together.
+
+Done when samples cover: results and errors; `Task.cancel` and leaving scope, each before start, while sleeping, on both sides of a
+channel, and after finishing; cleanup order; a cleanup that waits; nested tasks; and detach.
+
+### 4. TypeScript scheduler (complex)
+
+- The same primitives in `src/backends/ts/runtime.ts`, with the same task order as the evaluator. Cancelling
+  resumes the generator with the reserved throw.
+- Save and restore the dependency context and the mask for each task.
+
+Done when phase 3's samples print the same on `ts-node` and `ts-browser`.
+
+### 5. Go (complex)
+
+- Functions with `Cancelled` in their row get a hidden `task` parameter. It holds a done channel and the mask.
+- Waiting operations `select` on done and return the reserved error through the existing error result.
+- A task's result goes through a one-shot cell. Ending the lens closes done and waits for the cell.
+
+Tasks run in parallel here, so tests must order events with channels, not timing. Done when phase 3's samples
+pass, also under `go build -race`, and `server.lm` serves concurrent requests.
+
+### 6. Host operations that really wait (complex)
+
+Now `sleep` on TypeScript is simulated, and a host request pauses every task. Without this phase `async fetch()` gains nothing.
+
+- **TypeScript:** an `!Async` hosted operation may return a promise. The scheduler parks that task, runs the
+  others, and waits for the host only when none is ready. Entries become async, and `sleep` uses real time
+  (tests keep the simulated clock). The operation gets an `AbortSignal`.
+- **Go:** an `!Async` operation gets a `context.Context` that is cancelled with the task. `demo-net` must use it to
+  interrupt `accept` and `recv`, or leaving scope would hang.
+- Replace the `suspending` convention and name lists in `src/boundary/` with the effect. Reject `!Async` programs on
+  adapters without a scheduler.
+- Add a `fetch` operation and a two-request example to a TypeScript platform.
+
+Done when two slow requests overlap, and a failure in one aborts the other, on both targets.
+
+### 7. Groups: `Task.all` and `Task.race` (complex)
+
+- `Task.all :: (own ~List(Task(t, [...e]))) ={[...e], !Async}> List(t)` keeps order, and throws the first error to *happen*,
+  cancelling the rest. `Task.race` gives the first to finish. With a sleep, that is a timeout.
+- Both need a "wait for any of these" primitive.
+- Go refuses list lenses today (`Constructor lens over a boxed variant`). Fix that in Go here, and in C if it is
+  the same change.
+
+Done when a recursive `startAll(urls) ~{ ... }` works with both on all three targets.
+
+### 8. Documentation and editor support (simple)
+
+- Language guide and cheatsheet: async calls, `async`, `Task.cancel` and leaving scope, unused tasks, what cannot be live across an async call,
+  detach and groups. Fix the lens effect spelling: `~Int![]` parses and `~Int ![]` does not.
+- Platform author guide: declaring `!Async`, promises, `AbortSignal` and `context.Context`.
+- Tree-sitter, backend feature matrix, and the C green threads plan, which still describes `Task.spawn`.
+
+## Main risks
+
+- **The reserved case leaking** into messages, exhaustiveness or boundary types. Phase 2 should prove this
+  before anything builds on it. If it cannot be hidden cleanly, stop and reconsider.
+- **Stricter code.** Linear values live across `sleep` or a channel call are rejected after phase 2. Measure on the
+  server examples first; the fix is to hold the value in an owned lens.
+- **Cleanups that never finish** hang their parent. That is the cost of not leaking tasks, and is documented, not solved.
+
+Run targeted tests only: `test/tasks.test.ts`, `test/channels.test.ts`, the owned lens and throws suites, and a new
+`test/async.test.ts`.

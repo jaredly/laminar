@@ -25,9 +25,11 @@ import type { EditorMetadata } from '@/parser-generator/editor/tree-sitter/emit.
  * that drops the right reading (docs/plans/tree-sitter-generation-plan.md, Phase 5 results).
  */
 export const laminarConflicts: readonly (readonly string[])[] = [
+    // Lens and Linear both start with a name, a call or a dotted name, so after `name` the parser
+    // cannot tell a lens (the left side of `:=`) from an expression until it sees `:=` or not.
     ['Linear__with_boolean', 'Linear_float'],
     [
-        'Lens__with_tuple_expression',
+        'Lens__with_list_expression',
         'Lens_call_expression',
         'Lens_constructor_expression',
         'Lens_dotted_expression',
@@ -35,24 +37,48 @@ export const laminarConflicts: readonly (readonly string[])[] = [
         'Linear__with_boolean',
         'Linear_constructor_expression',
     ],
-    ['FileItem_signature_declaration', 'Lens__with_tuple_expression', 'Linear__with_boolean'],
-    ['Lens__with_tuple_expression', 'Lens_call_expression', 'Linear__with_boolean'],
-    ['Lens__with_tuple_expression', 'Linear__with_boolean'],
+    ['FileItem_signature_declaration', 'Lens__with_list_expression', 'Linear__with_boolean'],
+    ['Lens__with_list_expression', 'Lens_call_expression', 'Linear__with_boolean'],
+    ['Lens__with_list_expression', 'Linear__with_boolean'],
+    // One item, or the first statement of a block list.
     ['LinearStatement__semi_comma_space_colon_tight', 'Term__all'],
     ['Lens_tuple_expression', 'Linear_tuple_expression'],
+    ['Lens_list_expression', 'Linear_list_expression'],
+    // The same after a whole part that both rules have: `Some(a)`, `(a, b)`, a `match`, or a `let`
+    // in braces.
     ['Linear__with_boolean', 'Linear_constructor_expression'],
     ['IfPart_one__colon_tight', 'Linear__with_boolean'],
-    ['IfPart_one__colon_tight', 'Linear_infix_expression'],
+    // After `try`, the body is read as `Linear` for the long form and as `TightOperand` for the
+    // short one. Every tight operand can start a `Linear` too, so the parser keeps both readings
+    // until `catch` or the end of the expression says which form it is.
+    ['Linear__with_boolean', 'Linear_float', 'TightOperand__with_boolean'],
+    ['Linear__with_boolean', 'TightOperand__with_boolean'],
     [
-        'Lens__with_tuple_expression',
+        'Linear__with_boolean',
+        'Linear_constructor_expression',
+        'TightOperand__with_boolean',
+        'TightOperand_constructor_expression',
+    ],
+    ['Linear__with_float', 'TightOperand__colon_tight'],
+    ['IfPart_one__colon_tight', 'Linear_infix_expression'],
+    // `A` starts a constructor call, a dotted name or a wrapper in a lens, and stands alone in both.
+    [
+        'Lens__with_list_expression',
         'Lens_call_expression',
         'Lens_constructor_expression',
         'Lens_dotted_expression',
         'Lens_wrapper_expression',
         'Linear__with_boolean',
     ],
+    ['Linear_string', 'TightOperand_string'],
+    ['Linear_tuple_expression', 'TightOperand_tuple_expression'],
+    ['Linear_list_expression', 'TightOperand_list_expression'],
+    ['Linear_vector_expression', 'TightOperand_vector_expression'],
+    // The parentheses in `f(a)` are those of a lens call or a suffix, and in `A.B(a)` those of a
+    // constructor or a part of a longer dotted name.
     ['Lens_constructor_expression', 'Linear_constructor_expression'],
     ['Lens_call_expression', 'LinearOps_arguments'],
+    // Types: an effectful flat type and a plain one start alike and only part ways at the `!`.
     [
         'EffectfulName_type_identifier',
         'EffectfulRun__all',
@@ -69,7 +95,9 @@ export const laminarConflicts: readonly (readonly string[])[] = [
         'Type_type_identifier',
     ],
     ['EffectfulRun_statement_2', 'Type__with_type_identifier'],
+    // A pattern as one entry of a list or on its own.
     ['Pat__none', 'Pat__space_colon_tight'],
+    ['Linear_constructor_expression', 'TightOperand_constructor_expression'],
     ['ConstrainedType_function_type', 'TypeTuple_tuple_type', 'Type_function_type'],
     ['Lens_match_expression', 'Linear_match_expression'],
     ['EffectfulName_type_identifier', 'EffectfulRun__all', 'Type_lens_type'],
@@ -116,6 +144,9 @@ export const laminarPriorities: Readonly<Record<string, number>> = {
     // with inside a block that could also be read as an assignment's lens.
     'LensBlockFirst#let_statement': -160,
     'LensStatement#let_statement': -160,
+    // The strict matcher tries the long `try e catch { ... }` before the short `try e`. When both
+    // can read the same text (for example `try [] catch {}`), tree-sitter must take the long form.
+    'Linear#try_expression': 100,
 };
 
 export const laminarEditor: EditorMetadata = {
@@ -125,9 +156,10 @@ export const laminarEditor: EditorMetadata = {
     docComment: { prefix: '///', notFollowedBy: '/' },
     conflicts: laminarConflicts,
     priorities: laminarPriorities,
-    // `Lens` reads an expression where a place is expected, and `Term` one that may borrow it.
+    // `Lens` reads an expression where a place is expected, `Term` one that may borrow it, and
+    // `TightOperand` the primary form of one that a short `try` takes.
     kinds: {
-        expression: ['Linear', 'Lens', 'Term'],
+        expression: ['Linear', 'Lens', 'Term', 'TightOperand'],
         pattern: ['Pat'],
         type: ['Type'],
         item: ['FileItem'],

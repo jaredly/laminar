@@ -1,9 +1,11 @@
 import {
+    CodeActionKind,
     CompletionItemKind,
     DiagnosticSeverity,
     DocumentHighlightKind,
     ErrorCodes,
     DidChangeWorkspaceFoldersNotification,
+    InlayHintKind,
     LSPErrorCodes,
     MarkupKind,
     PositionEncodingKind,
@@ -11,10 +13,14 @@ import {
     SymbolKind,
     TextDocumentSyncKind,
     type CancellationToken,
+    type CodeAction,
     type CompletionItem,
     type DocumentHighlight,
+    type InlayHint,
     type PrepareRenameResult,
+    type SemanticTokens,
     type SignatureHelp,
+    type TextEdit,
     type WorkspaceEdit,
     type Connection,
     type Diagnostic,
@@ -26,10 +32,17 @@ import {
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import type { BoundaryProfile } from '../abi-profiles.ts';
 import { structureKey } from '../keys.ts';
+import { builtinInfoByTarget } from '../frontend/builtin-docs.ts';
 import type { AnalysisUnit, DocumentAnalysis } from '../language-service/analyze.ts';
 import { documentSnapshot, type DocumentSnapshot } from '../language-service/documents.ts';
-import type { WorkspaceConfiguration } from '../language-service/filesystem.ts';
+import type {
+    InlayHintsConfiguration,
+    WorkspaceConfiguration,
+} from '../language-service/filesystem.ts';
+import { formatDocument } from '../language-service/format.ts';
+import { inlayHints, type InlayHintOptions } from '../language-service/inlay-hints.ts';
 import {
+    builtinAt,
     completionAt,
     prepareRename,
     referencesAt,
@@ -38,8 +51,14 @@ import {
     signatureAt,
     symbolAt,
 } from '../language-service/queries.ts';
+import {
+    semanticTokenModifiers,
+    semanticTokenTypes,
+    semanticTokens,
+} from '../language-service/semantic-tokens.ts';
 import type { Declaration } from '../language-service/source-index.ts';
 import { documentStart, presentDiagnostics } from './diagnostics.ts';
+import { encodeSemanticTokens } from './semantic-tokens.ts';
 
 type OpenDocument = { text: TextDocument; snapshot: DocumentSnapshot };
 type Analysis = { result: DocumentAnalysis; unit: AnalysisUnit };
@@ -78,14 +97,37 @@ function record(value: unknown): Record<string, unknown> {
     return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
 
+function readInlayHints(value: unknown): false | InlayHintsConfiguration | undefined {
+    if (value === false) return false;
+    if (value === true) return {};
+    if (!value || typeof value !== 'object') return undefined;
+    const { bindings, parameters } = record(value);
+    return {
+        ...(typeof bindings === 'boolean' && { bindings }),
+        ...(typeof parameters === 'boolean' && { parameters }),
+    };
+}
+
 function readSettings(value: unknown): WorkspaceConfiguration {
-    const { application, sourceRoot, profile, defaultPlatform } = record(value);
+    const { application, sourceRoot, profile, defaultPlatform, inlayHints } = record(value);
     return {
         application: typeof application === 'string' ? application : undefined,
         sourceRoot: typeof sourceRoot === 'string' ? sourceRoot : undefined,
         profile: profiles.find((candidate) => candidate === profile),
         defaultPlatform: typeof defaultPlatform === 'boolean' ? defaultPlatform : undefined,
+        inlayHints: readInlayHints(inlayHints),
     };
+}
+
+function diagnosticCode(value: unknown): string | undefined {
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number') return String(value);
+    if (value && typeof value === 'object' && 'value' in value) {
+        const code = (value as { value: unknown }).value;
+        if (typeof code === 'string') return code;
+        if (typeof code === 'number') return String(code);
+    }
+    return undefined;
 }
 
 /** Clients may wrap the server's settings under a `laminar` key. */
@@ -120,6 +162,7 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
     let hierarchicalSymbols = false;
     let relatedInformation = false;
     let pullConfiguration = false;
+    let inlayHintRefresh = false;
     let initialConfiguration: Promise<void> = Promise.resolve();
     let initialConfigurationPending = false;
 
@@ -283,6 +326,7 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         versionedEdits = client.workspace?.workspaceEdit?.documentChanges ?? false;
         const supportsFolders = client.workspace?.workspaceFolders ?? false;
         pullConfiguration = client.workspace?.configuration ?? false;
+        inlayHintRefresh = client.workspace?.inlayHint?.refreshSupport ?? false;
         markdown =
             client.textDocument?.hover?.contentFormat?.includes(MarkupKind.Markdown) ?? false;
         hierarchicalSymbols =
@@ -304,6 +348,16 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
                 signatureHelpProvider: { triggerCharacters: ['(', ','] },
                 referencesProvider: true,
                 documentHighlightProvider: true,
+                semanticTokensProvider: {
+                    legend: {
+                        tokenTypes: [...semanticTokenTypes],
+                        tokenModifiers: [...semanticTokenModifiers],
+                    },
+                    full: true,
+                },
+                inlayHintProvider: true,
+                codeActionProvider: true,
+                documentFormattingProvider: true,
                 ...(versionedEdits && {
                     renameProvider: client.textDocument?.rename?.prepareSupport
                         ? { prepareProvider: true }
@@ -332,6 +386,8 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         // been analyzed or published yet at that point, so the next check and any waiting query
         // will pick up the new settings without invalidating them.
         if (!initialConfigurationPending && (analyses.size > 0 || published.size > 0)) invalidate();
+        if (inlayHintRefresh && lifecycle === 'running')
+            void connection.languages.inlayHint.refresh().catch(() => {});
     }
 
     async function pullSettings(request: number): Promise<void> {
@@ -463,12 +519,25 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
 
     connection.onHover(({ textDocument, position }, token) =>
         query<Hover>(textDocument.uri, token, ({ result, unit }) => {
-            const symbol = symbolAt(result, unit.id, unit.lines.offsetAt(position));
-            const documentation = symbol?.declaration?.documentation;
-            const type = symbol?.type;
-            if (!symbol || (!type && !documentation)) return null;
+            const offset = unit.lines.offsetAt(position);
+            const symbol = symbolAt(result, unit.id, offset);
+            const builtinFromSymbol = symbol?.occurrence
+                ? builtinInfoByTarget(symbol.occurrence.target)
+                : undefined;
+            const fallback = symbol ? undefined : builtinAt(unit, offset);
+            const builtin = builtinFromSymbol ?? fallback?.info;
+            const documentation = symbol?.declaration?.documentation ?? builtin?.description;
+            const type = symbol?.type ?? builtin?.signature;
+            if ((!symbol && !builtin) || (!type && !documentation)) return null;
             const signature =
-                type && (symbol.declaration ? `${symbol.declaration.name} :: ${type}` : type);
+                type &&
+                (symbol?.declaration
+                    ? `${symbol.declaration.name} :: ${type}`
+                    : builtin
+                      ? builtin.kind === 'type'
+                          ? type
+                          : `${builtin.name} :: ${type}`
+                      : type);
             const fence =
                 signature &&
                 '`'.repeat(
@@ -477,7 +546,10 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
             const rendered =
                 signature && markdown ? `${fence}laminar\n${signature}\n${fence}` : signature;
             const span =
-                symbol.occurrence?.span ?? symbol.selection ?? symbol.declaration?.selection;
+                symbol?.occurrence?.span ??
+                symbol?.selection ??
+                symbol?.declaration?.selection ??
+                fallback?.span;
             return {
                 contents: {
                     kind: markdown ? MarkupKind.Markdown : MarkupKind.PlainText,
@@ -504,7 +576,12 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         query<CompletionItem[]>(textDocument.uri, token, ({ result, unit }) =>
             completionAt(result, unit, unit.lines.offsetAt(position)).map((item) => ({
                 label: item.name,
-                kind: item.semanticType?.tag === 'fn' ? CompletionItemKind.Function : undefined,
+                kind:
+                    item.symbolKind === 'function' || item.semanticType?.tag === 'fn'
+                        ? CompletionItemKind.Function
+                        : item.symbolKind === 'type'
+                          ? CompletionItemKind.Struct
+                          : undefined,
                 detail: item.type,
                 documentation: item.documentation,
                 textEdit: { range: unit.lines.range(item.span), newText: item.name },
@@ -549,6 +626,147 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
                 kind: DocumentHighlightKind.Text,
             })),
         ),
+    );
+
+    connection.languages.semanticTokens.on(async ({ textDocument }, token) => {
+        return (
+            (await query<SemanticTokens>(textDocument.uri, token, ({ result, unit }) =>
+                encodeSemanticTokens(semanticTokens(result, unit), unit),
+            )) ?? { data: [] }
+        );
+    });
+
+    connection.languages.inlayHint.on(({ textDocument, range }, token) =>
+        query<InlayHint[]>(textDocument.uri, token, ({ result, unit }) => {
+            const options: InlayHintOptions =
+                settings.inlayHints === false ? false : (settings.inlayHints ?? {});
+            const start = unit.lines.offsetAt(range.start);
+            const end = unit.lines.offsetAt(range.end);
+            return inlayHints(result, unit, options)
+                .filter((hint) => hint.offset >= start && hint.offset <= end)
+                .map((hint) => ({
+                    position: unit.lines.positionAt(hint.offset),
+                    label: hint.label,
+                    kind: hint.kind === 'type' ? InlayHintKind.Type : InlayHintKind.Parameter,
+                    ...(hint.paddingLeft !== undefined && { paddingLeft: hint.paddingLeft }),
+                    ...(hint.paddingRight !== undefined && { paddingRight: hint.paddingRight }),
+                }));
+        }),
+    );
+
+    connection.onCodeAction(({ textDocument, range, context }, token) =>
+        query<CodeAction[]>(textDocument.uri, token, ({ result, unit }) => {
+            const only = context.only;
+            if (only?.length && !only.includes(CodeActionKind.QuickFix)) return [];
+            // Never compute edits from an analysis that no longer matches the open buffer.
+            const key = workspace.documentKey(textDocument.uri);
+            const current = key ? documents.get(key)?.snapshot : undefined;
+            if (
+                !unit.document ||
+                !current ||
+                current.version !== unit.document.version ||
+                result.document.version !== unit.document.version
+            )
+                throw new ResponseError(LSPErrorCodes.ContentModified, 'Analysis inputs changed');
+            const requestKey = workspace.documentKey(textDocument.uri) ?? textDocument.uri;
+            const requestStart = unit.lines.offsetAt(range.start);
+            const requestEnd = unit.lines.offsetAt(range.end);
+            const units = new Map(result.units.map((one) => [one.id, one]));
+            const root = units.get(result.rootId);
+            const presented = presentDiagnostics(result, uriFor, relatedInformation);
+            const contextCodes = new Set(
+                (context.diagnostics ?? []).flatMap((diagnostic) => {
+                    const code = diagnosticCode(diagnostic.code);
+                    return code ? [code] : [];
+                }),
+            );
+            const actions: CodeAction[] = [];
+            result.diagnostics.forEach((compilerDiagnostic, index) => {
+                if (!compilerDiagnostic.fixes?.length) return;
+                const targetUnit = compilerDiagnostic.primary?.sourceId
+                    ? units.get(compilerDiagnostic.primary.sourceId)
+                    : root;
+                if (!targetUnit) return;
+                const targetUri = uriFor(targetUnit);
+                const targetKey = workspace.documentKey(targetUri) ?? targetUri;
+                if (targetKey !== requestKey) return;
+                const span = compilerDiagnostic.primary?.span ?? { start: 0, end: 0 };
+                if (span.start > requestEnd || span.end < requestStart) return;
+                const lspDiagnostic = presented[index]?.diagnostic;
+                if (!lspDiagnostic) return;
+                for (const fix of compilerDiagnostic.fixes) {
+                    if (
+                        contextCodes.size &&
+                        !contextCodes.has(fix.code) &&
+                        !contextCodes.has(compilerDiagnostic.code)
+                    )
+                        continue;
+                    const editsByUri = new Map<string, TextEdit[]>();
+                    let invalid = false;
+                    for (const change of fix.edits) {
+                        const editUnit = change.sourceId ? units.get(change.sourceId) : targetUnit;
+                        if (
+                            !editUnit ||
+                            change.span.start < 0 ||
+                            change.span.end < change.span.start ||
+                            change.span.end > editUnit.text.length
+                        ) {
+                            invalid = true;
+                            break;
+                        }
+                        const uri = uriFor(editUnit);
+                        const edits = editsByUri.get(uri) ?? [];
+                        edits.push({
+                            range: editUnit.lines.range(change.span),
+                            newText: change.text,
+                        });
+                        editsByUri.set(uri, edits);
+                    }
+                    if (invalid || editsByUri.size === 0) continue;
+                    for (const edits of editsByUri.values())
+                        edits.sort(
+                            (left, right) =>
+                                left.range.start.line - right.range.start.line ||
+                                left.range.start.character - right.range.start.character,
+                        );
+                    const edit: WorkspaceEdit = versionedEdits
+                        ? {
+                              documentChanges: [...editsByUri].map(([uri, edits]) => {
+                                  const documentKey = workspace.documentKey(uri);
+                                  const version = documentKey
+                                      ? (documents.get(documentKey)?.snapshot.version ?? null)
+                                      : null;
+                                  return { textDocument: { uri, version }, edits };
+                              }),
+                          }
+                        : { changes: Object.fromEntries(editsByUri) };
+                    actions.push({
+                        title: fix.title,
+                        kind: CodeActionKind.QuickFix,
+                        diagnostics: [lspDiagnostic],
+                        edit,
+                    });
+                }
+            });
+            return actions;
+        }),
+    );
+
+    connection.onDocumentFormatting(({ textDocument }, token) =>
+        query<TextEdit[] | null>(textDocument.uri, token, ({ unit }) => {
+            const source = unit.document?.text ?? unit.text;
+            const formatted = formatDocument(source);
+            if (formatted === null || formatted === source) return null;
+            return [
+                {
+                    range: {
+                        start: { line: 0, character: 0 },
+                        end: unit.lines.positionAt(source.length),
+                    },
+                    newText: formatted,
+                },
+            ];
+        }),
     );
 
     function renameRequest<T>(operation: () => T): T {

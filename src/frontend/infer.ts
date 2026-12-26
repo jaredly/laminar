@@ -15,7 +15,7 @@ import type {
     View,
 } from './infer/context.ts';
 import { SchemeImports, type Published } from './infer/imports.ts';
-import { dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
+import { wholeFlag, dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
@@ -132,7 +132,7 @@ import {
 } from '../throws.ts';
 import { type EffectSightings, type FunctionValue } from '../effect-sightings.ts';
 import { freshEffect } from '../effects.ts';
-import { similarName } from './similar-name.ts';
+import { similarName, similarNames } from './similar-name.ts';
 import { isBuiltinTypeName } from './type-names.ts';
 export { isBuiltinTypeName };
 import {
@@ -684,12 +684,22 @@ export class Inferencer implements InferVisitContext {
             );
         }
         const moved = movedBuiltinNames.get(name);
-        if (moved)
-            this.error(
+        if (moved) {
+            const error = new TypeDiagnostic(
                 'unbound-name',
                 loc,
                 `Unbound name ${name}. The builtin is now \`${moved}\`; write \`${moved}\``,
             );
+            error.end = loc + name.length;
+            error.fixes = [
+                {
+                    title: `Write \`${moved}\``,
+                    code: 'unbound-name',
+                    edits: [{ span: { start: loc, end: loc + name.length }, text: moved }],
+                },
+            ];
+            throw error;
+        }
         const hosted = movedHostServiceNames.get(name);
         if (hosted)
             this.error(
@@ -699,19 +709,43 @@ export class Inferencer implements InferVisitContext {
             );
         const found = [...members].filter((v) => v.slice(v.lastIndexOf('.') + 1) === name);
         const owners = found.map((v) => `\`${v.slice(0, v.lastIndexOf('.'))}\``);
-        this.error(
+        if (found.length)
+            this.error(
+                'unbound-name',
+                loc,
+                `Unbound name ${name}. \`${name}\` is a member of ${listed(
+                    owners,
+                    'and',
+                )}; write ${listed(
+                    found.map((v) => `\`${v}\``),
+                    'or',
+                )}`,
+            );
+        // Suggest only candidates that are unambiguously one edit away. The message keeps the
+        // compiler's first-candidate spelling; the executable fix requires a unique match.
+        const suggestions = similarNames(
+            name,
+            [...near, ...env.names()].map(
+                (written) => decodeDeclarationIdentity(written)?.path.join('.') ?? written,
+            ),
+        );
+        const error = new TypeDiagnostic(
             'unbound-name',
             loc,
-            found.length
-                ? `Unbound name ${name}. \`${name}\` is a member of ${listed(
-                      owners,
-                      'and',
-                  )}; write ${listed(
-                      found.map((v) => `\`${v}\``),
-                      'or',
-                  )}`
-                : `Unbound name ${name}${this.meant(name, [...near, ...env.names()])}`,
+            `Unbound name ${name}${suggestions[0] ? `. Did you mean ${suggestions[0]}?` : ''}`,
         );
+        if (suggestions.length === 1) {
+            const replacement = suggestions[0]!;
+            error.end = loc + name.length;
+            error.fixes = [
+                {
+                    title: `Change to \`${replacement}\``,
+                    code: 'unbound-name',
+                    edits: [{ span: { start: loc, end: loc + name.length }, text: replacement }],
+                },
+            ];
+        }
+        throw error;
     }
     /** Keep each operand while the ones after it are evaluated. */
     private operands(
@@ -2955,6 +2989,7 @@ export class Inferencer implements InferVisitContext {
             lensMode: readOnly ? READ_LENS : v.lensMode,
             readOnly,
             holder: v.holder,
+            parts: v.parts,
             get empty() {
                 return v.empty;
             },
@@ -2999,7 +3034,7 @@ export class Inferencer implements InferVisitContext {
                     },
                     put: (t) => this.ownership.put(b, t, n.loc),
                     targets: [b],
-                    replaceable: b.path.length ? undefined : b.replaceable,
+                    replaceable: wholeFlag(b),
                     ...(this.ownership.isOwnedLens(b) ? { lensMode: OWN_LENS, holder: b } : {}),
                 };
             }
@@ -3020,6 +3055,7 @@ export class Inferencer implements InferVisitContext {
                     targets,
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     readOnly: readOnlyPart(views),
+                    parts: views.map((view, i) => ({ source: n.items[i]!, view })),
                     put: (t) =>
                         this.annotations
                             .components(t, views.length, n.loc)
@@ -3037,9 +3073,12 @@ export class Inferencer implements InferVisitContext {
             case 'constructor': {
                 this.nominal.constructorFor(n, n.name);
                 const views = this.lensParts(n.args, env);
-                views.forEach((v, i) =>
-                    this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor'),
-                );
+                // A recursive field holds more of the same spine, which is as fixed as this is.
+                const spine = this.nominal.recursiveFields(this.nominal.constructorFor(n, n.name));
+                views.forEach((v, i) => {
+                    if (!spine[i])
+                        this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor');
+                });
                 // The read side is the constructor applied to the fields' read types. The
                 // write side applies it to their write types.
                 const writeFields = views.map(() => this.solver.fresh());
@@ -3060,6 +3099,7 @@ export class Inferencer implements InferVisitContext {
                     // The cases of a structural union are not all known here, so it is
                     // treated as having more than one.
                     replaceable: this.constructorCount(key) === 1 ? REPLACEABLE : FIXED,
+                    parts: views.map((view, i) => ({ source: n.args[i]!, view })),
                     put: (t) => {
                         this.solver.unify(t, write, n.loc);
                         views.forEach((v, i) => v.end(writeFields[i]!));

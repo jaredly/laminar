@@ -2121,7 +2121,28 @@ export function verifyTypedProgram(
                         if (items.some((v) => v.type.tag !== 'flow') || i.out.type.tag !== 'flow')
                             fail('Invalid constructor lens modes');
                         const inputs = items.map((v) => v.type as SemanticFlow & { tag: 'flow' });
-                        if (inputs.some((v) => v.replaceable === false))
+                        // A field declared as the type itself may hold more of a fixed spine.
+                        const declared = functionType(i.instance.type),
+                            built = valueType(declared.result);
+                        const recursive = declared.args.map((a) => {
+                            const field = valueType(a);
+                            return (
+                                field.tag === 'con' &&
+                                built.tag === 'con' &&
+                                field.name === built.name
+                            );
+                        });
+                        if (
+                            inputs.some(
+                                (v, n) =>
+                                    v.replaceable === false &&
+                                    !(
+                                        recursive[n] &&
+                                        i.out.type.tag === 'flow' &&
+                                        i.out.type.replaceable === false
+                                    ),
+                            )
+                        )
                             fail('A non-replaceable lens cannot be a constructor lens field');
                         const readSig = functionType(instantiate(i.instance)),
                             writeSig = functionType(instantiate(i.writeInstance));

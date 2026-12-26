@@ -274,6 +274,35 @@ try f(x) catch {
         body: (decimal "0")))))
 
 ===
+a short try
+===
+try f(x) + g()
+---
+(source_file
+  (short_try_expression
+    body: (postfix_expression
+      target: (lower_identifier "f")
+      suffixes: (arguments
+        args: (lower_identifier "x")))
+    parts: (operator "+")
+    parts: (postfix_expression
+      target: (lower_identifier "g")
+      suffixes: (arguments "()"))))
+
+===
+a braced short try
+===
+try { g(x) }
+---
+(source_file
+  (short_try_expression
+    body: (block
+      items: (postfix_expression
+        target: (lower_identifier "g")
+        suffixes: (arguments
+          args: (lower_identifier "x"))))))
+
+===
 a braced if with an else-if chain
 ===
 if a { b } else if c { d } else { e }

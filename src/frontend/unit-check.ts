@@ -125,6 +125,12 @@ export function typeDiagnostic(source: string, error: TypeDiagnostic): Diagnosti
                 : [];
         }),
         help: error.help.length ? error.help : helpFor(error.code),
+        ...(error.fixes?.length && {
+            fixes: error.fixes.map((fix) => ({
+                ...fix,
+                edits: fix.edits.map((edit) => ({ ...edit, span: { ...edit.span } })),
+            })),
+        }),
     };
 }
 
@@ -494,6 +500,15 @@ export function analyzeUnit(
                 ...r,
                 sourceId: r.sourceId ?? source.id,
             })),
+            ...(d.fixes && {
+                fixes: d.fixes.map((fix) => ({
+                    ...fix,
+                    edits: fix.edits.map((edit) => ({
+                        ...edit,
+                        sourceId: edit.sourceId ?? source.id,
+                    })),
+                })),
+            }),
         });
         const qualifyRecovery = <R extends RecoveredDefinition | TrappedExpression>(
             recovered: R,
@@ -541,6 +556,15 @@ export function analyzeUnit(
                     ...r,
                     sourceId: r.sourceId ?? source.id,
                 })),
+                ...(d.fixes && {
+                    fixes: d.fixes.map((fix) => ({
+                        ...fix,
+                        edits: fix.edits.map((edit) => ({
+                            ...edit,
+                            sourceId: edit.sourceId ?? source.id,
+                        })),
+                    })),
+                }),
             })),
             error.omitted,
         );

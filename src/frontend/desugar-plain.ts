@@ -156,9 +156,11 @@ export function desugarPlain(source: Linear): PlainResult {
                 return {
                     ...n,
                     body: linear(n.body, scope),
+                    // Short `try` owns the error it catches and moves it into `Err`, so the
+                    // synthetic arm is `mut` even when its name was never written.
                     cases: n.cases.map(({ mut, ...c }) => ({
                         ...c,
-                        body: linear(c.body, bind(scope, c.pat, mut ? 'mut' : 'plain')),
+                        body: linear(c.body, bind(scope, c.pat, mut || n.short ? 'mut' : 'plain')),
                     })),
                 };
             case 'assign':

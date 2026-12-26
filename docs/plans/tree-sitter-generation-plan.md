@@ -1269,5 +1269,5 @@ type or a record field against an annotation, will be approximate or left plain.
 
 ## Out of scope
 
-The [language server](language-server-plan.md), formatter, semantic tokens, and replacing the strict
+The [language server](../done/language-server-plan.md), formatter, semantic tokens, and replacing the strict
 parser or web highlighter.

@@ -46,13 +46,15 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Now applies to C and Go only. Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary. The TypeScript profiles have direct function values under ABI 3, covered by the completed [functions across the TypeScript boundary](done/ts-boundary-functions-plan.md) plan.
 
+- [ ] [Async calls and tasks](plans/async-plan.md) — Phases 1–8: a builtin `!Async` effect, `async f()` as an owned lens on a task, and cancellation when it leaves scope, on the reference evaluator, TypeScript and Go. Replaces the platform `spawn` service.
+
 - [ ] [C green threads](plans/c-green-threads-plan.md) — Revised 2026-12-22 for platforms: a `c-native` adapter with a scheduler, implementing the task, channel and clock runtime services. Network calls need a boundary contract that lets a hosted operation park its task.
 
 - [ ] [Dependent predicates and disjoint vector borrows](plans/dependent-types.md) — Revised 2026-12-22: proofs remove checked errors from a throws row instead of adding a trap effect. Its references to inferencer files predate the decomposition; recheck them first. **Depends on:** read-only lenses for its syntax.
 
 - [ ] [GLSL backend](plans/glsl-backend-proposal.md) — Revised 2026-12-22: a shader's interface is a platform contract and the target is a boundary profile. Stage 0 checks whether contracts can state shader inputs.
 
-- [ ] [Language server for Zed and Vim](plans/language-server-plan.md) — Shared stdio server for diagnostics, hover and navigation. [Playground editor integration](tasks/playground-language-server.md) follows separately.
+- [x] [Language server for Zed and Vim](done/language-server-plan.md) — Completed phases 1–4: shared stdio server with diagnostics, navigation, completion, rename, semantic tokens, inlay hints, quick fixes, and formatting. [Playground editor integration](tasks/playground-language-server.md) follows separately.
 
 - [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its resource assertions.
 
@@ -105,5 +107,7 @@ duplicate logs/handoffs are not separate tasks.
 - [ ] [Measure async coloring in TypeScript](tasks/ts-async-coloring-measurement.md) — Find out whether mixing direct and generator code is worth a new plan.
 
 - [ ] [Compose owned lenses into larger ones](tasks/composing-owned-lenses.md) — `~(a, b)` over owned lenses mostly works already. Close the gaps around moving, splitting, throws and recursive types, so tasks and connections can be held in groups.
+
+- [ ] [Generators](tasks/generators.md) — Pull values from straight-line producer code, as an owned lens. Open questions to settle before a plan. **Depends on:** [async calls and tasks](plans/async-plan.md), phases 1–5.
 
 - [ ] [Compatibility fixes](tasks/compat-fixes.md) — Function kinds on Wasm, tasks on C and Wasm, wider hot reload and `Option` at the boundary.

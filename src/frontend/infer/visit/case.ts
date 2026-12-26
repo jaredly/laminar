@@ -24,6 +24,7 @@ import {
     type Root,
     type View,
 } from '../context.ts';
+import { wholeFlag } from '../context.ts';
 import { readOnlyPart } from '../lens-mode.ts';
 import { commonOnceParameters } from '../places.ts';
 import type { InferVisitContext } from './context.ts';
@@ -74,17 +75,37 @@ function bindView(
     view: Binding,
     env: Env,
     seen: Map<string, Spot>,
+    /** The flag of what `p` matches, if that is the matched lens or a recursive part of it. */
+    flag?: Ty,
 ): void {
-    const each = (parts: Pat[]) =>
-        parts.forEach((v, i) => bindView(ctx, v, { ...view, path: [...view.path, i] }, env, seen));
+    const each = (parts: Pat[], spine: boolean[] = []) =>
+        parts.forEach((v, i) =>
+            bindView(
+                ctx,
+                v,
+                { ...view, path: [...view.path, i] },
+                env,
+                seen,
+                spine[i] ? flag : undefined,
+            ),
+        );
     switch (p.type) {
         case 'id':
-            ctx.pattern(p, ctx.ownership.at(view.root.type, view.path, p.loc), env, view, seen);
+            ctx.pattern(
+                p,
+                ctx.ownership.at(view.root.type, view.path, p.loc),
+                env,
+                flag ? { ...view, replaceable: flag, replaceableAt: view.path.length } : view,
+                seen,
+            );
             return;
-        case 'constructor':
-            if (p.args.length === 1) bindView(ctx, p.args[0]!, view, env, seen);
-            else each(p.args);
+        case 'constructor': {
+            const spine = ctx.nominal.recursiveFields(ctx.nominal.resolved.get(p));
+            if (p.args.length === 1)
+                bindView(ctx, p.args[0]!, view, env, seen, spine[0] ? flag : undefined);
+            else each(p.args, spine);
             return;
+        }
         case 'tuple':
             each(p.items);
             return;
@@ -208,7 +229,8 @@ function openFocus(
     const bound = names(arm.pat)[0];
     const name = bound ? `\`${bound}\`` : 'a lens';
     ctx.ownership.places.set(view.root, { name, kept: true });
-    bindView(ctx, arm.pat, { ...view, permit: loan }, env, new Map());
+    const flag = owner.spine ?? wholeFlag(owner);
+    bindView(ctx, arm.pat, { ...view, permit: loan }, env, new Map(), flag);
     const end: Pending<Root> = {
         what: 'a lens',
         holds: { root: view.root, path: [], name },

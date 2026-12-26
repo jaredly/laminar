@@ -710,4 +710,62 @@ fn run(n) {
 (run(5), run(20))
 `),
     },
+    {
+        name: 'short try returns a result for success and each failure case',
+        source: dual(`alias InputError = [Negative(Int), Zero, Bad(String)]
+alias Result(a, e) = [Ok(a), Err(e)]
+checked :: (Int) ={InputError}> Int
+fn checked(n) {
+    if n < 0 { throw Negative(n) } else if n == 0 { throw Zero } else if n > 10 { throw Bad("too big \${n}") } else { n }
+}
+fn parse(n): Result(Int, InputError) { try checked(n) }
+fn plain(n): Result(Int, []) { try { n + 1 } }
+fn show(r) {
+    match r {
+        Ok(n) -> "ok \${n}"
+        Err(Negative(k)) -> "neg \${0 - k}"
+        Err(Zero) -> "zero"
+        Err(Bad(why)) -> "bad \${why}"
+    }
+}
+fn showPlain(r) { match r { Ok(n) -> "ok \${n}"\n Err(_) -> "err" } }
+(show(parse(3)), show(parse(-2)), show(parse(0)), show(parse(11)), showPlain(plain(3)), showPlain(plain(-1)))
+`),
+    },
+    {
+        name: 'short try with an inferred open error row matches each failure case',
+        source: dual(`fn wrap(g) { try g() }
+fn one() { throw A\n 1 }
+fn two() { throw B\n 2 }
+fn show(r) { match r { Ok(n) -> "ok \${n}"\n Err(A) -> "a"\n Err(B) -> "b" } }
+(show(wrap(one)), show(wrap(two)))
+`),
+    },
+    {
+        name: 'short try moves linear values and runs cleanup before Err',
+        source: dual(`type linear Conn = [Conn(Int)]
+fn noisy(label, mut n) ~{
+    lens x <- n
+    recordOutput("end \${label} \${x}")
+}
+fn finish(mut c: Conn) { match c { Conn.Conn(n) -> recordOutput("closed \${n}") } }
+fn check(n) { if n > 5 { throw Big(Conn.Conn(n + 0)) } else { () } }
+fn run(n) {
+    let mut r = try {
+        let mut c = ~noisy("c", n + 0)
+        check(n)
+        c := n + 10
+        Conn.Conn(n + 0)
+    }
+    match r {
+        mut Ok(conn) -> { recordOutput("ok")\n finish(conn) }
+        mut Err(Big(conn)) -> { recordOutput("err")\n finish(conn) }
+    }
+}
+{
+    run(2)
+    run(9)
+}
+`),
+    },
 ];

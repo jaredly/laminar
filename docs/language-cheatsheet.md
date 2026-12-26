@@ -66,7 +66,11 @@ into tasks.
 - A read-only lens cannot write or move: `fn f(~x) { x }` is `readonly-lens-write`; use `dup(~x)`.
 - Writable weakens to read-only; read-only never goes to a `mut ~` or `own ~` parameter.
 - Two lenses of one `mut` place in a call conflict even if both are read-only; shared views do not.
-- No lens may be captured or stored.
+- A lens is ACCESS TO A PLACE, not a value: NEVER put lenses in data (`[~a]` is a parse error) or design
+  a feature that would. Build ONE LARGER LENS: `~(a, b)`, `~Some(a)`, `~[a, ...rest]`; ending it ends every
+  part. To refer to part of other data, store an index/key. See
+  [How to think about lenses](language-guide.md#how-to-think-about-lenses).
+- Closures may capture an owned lens (it moves in; the closure must be called), never a borrowed one.
 - `A/B` lens: starts with `A`, must finish with `B`. `~A` = `A/A`.
 - `:=` returns old contents STILL PRESENT at swap time. If RHS consumed them, returns `()`.
   `let mut x = 1` then `let old = x := 2` returns 1; `x := x + 1` returns unit.
@@ -167,6 +171,13 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `throw Bad(payload)` throws STRUCTURAL union only. Nominal values may be payloads.
 - `try { work() } catch { Bad(x) -> fallback(x); ...rest -> throw rest }`.
   Unmatched errors propagate. Catching impossible cases fails (`unreachable-catch`).
+- Short `try e` turns escaping checked errors into a value: `Ok(e)` or `Err(error)`.
+  Desugars to `try { Ok(e) } catch { error -> Err(error) }`; type is structural
+  `[Ok(T), Err(E)]` (alias `alias Result(a, e) = [Ok(a), Err(e)]`; no prelude `Result`).
+  Match nested `Err(Negative(n))`; `E = []` is empty and uninhabited when nothing can throw.
+  `try` takes a tight operand (unary/postfix/primary, `(...)`, `{...}`) and binds tighter
+  than infix: `try f() + g()` = `(try f()) + g()`. No lens or borrowed results. Catches
+  checked errors only: effects, needs and traps behave as ordinary `try/catch`.
 - Standalone script expressions must have NO unresolved dependencies or uncaught checked
   errors under `check`/strict. In defer, an error beyond the allowed row escapes, is reported
   and aborts the run (no `try` catches it). Wrap fallible arithmetic, indexing, conversion,

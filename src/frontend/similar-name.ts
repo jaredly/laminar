@@ -2,10 +2,20 @@
  * The candidate that `name` is probably a misspelling of: one letter added, dropped or changed,
  * or two neighbors swapped. Very short names are too alike to guess from.
  */
+export function similarNames(name: string, candidates: Iterable<string>): string[] {
+    if (name.length < 3) return [];
+    const found: string[] = [];
+    const seen = new Set<string>();
+    for (const other of candidates)
+        if (other !== name && !seen.has(other) && oneEditApart(name, other)) {
+            seen.add(other);
+            found.push(other);
+        }
+    return found;
+}
+
 export function similarName(name: string, candidates: Iterable<string>): string | undefined {
-    if (name.length < 3) return undefined;
-    for (const other of candidates) if (other !== name && oneEditApart(name, other)) return other;
-    return undefined;
+    return similarNames(name, candidates)[0];
 }
 
 function oneEditApart(a: string, b: string): boolean {
