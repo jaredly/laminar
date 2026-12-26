@@ -1,0 +1,16 @@
+// The server's SQLite database. Parameters are always bound, never spliced into the SQL.
+type Db = []
+
+impl Db {
+    effect Access
+
+    alias Value = [Null, Integer(Int), Text(String)]
+
+    // `Constraint` is a violated UNIQUE, CHECK or FOREIGN KEY; `Failed` is everything else.
+    alias Error = [Constraint(String), Failed(String)]
+
+    // One statement that returns no rows. The result is the number of rows changed.
+    hosted exec :: (String, List(Value)) ={Error, !Access}> Int
+    // Every row of one statement. Keep the result small (use LIMIT): it is copied whole.
+    hosted query :: (String, List(Value)) ={Error, !Access}> List(List(Value))
+}

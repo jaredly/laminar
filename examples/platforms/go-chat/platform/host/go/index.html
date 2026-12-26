@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>go-chat</title>
+<style>
+    body {
+      font-family: monospace;
+      max-width: 50em;
+      margin: 1em auto;
+    }
+    #log {
+      height: 70vh;
+      overflow: auto;
+      border: 1px solid #888;
+      padding: 0.5em;
+      white-space: pre-wrap;
+    }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      margin-top: 0.5em;
+    }
+</style>
+<div id="log"></div>
+<form>
+    <input
+        autocomplete="off"
+        autofocus
+        placeholder="/register name password, /join lobby, then type"
+    />
+</form>
+<script>
+    const log = document.querySelector("#log");
+    const input = document.querySelector("input");
+    const show = (text) => {
+      log.append(text + "\n");
+      log.scrollTop = log.scrollHeight;
+    };
+    const socket = new WebSocket(
+      (location.protocol === "https:" ? "wss://" : "ws://") +
+        location.host +
+        "/ws"
+    );
+    socket.onmessage = (event) => show(event.data);
+    socket.onclose = () => show("disconnected");
+    document.querySelector("form").onsubmit = (event) => {
+      event.preventDefault();
+      socket.send(input.value);
+      input.value = "";
+    };
+</script>

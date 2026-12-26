@@ -1,0 +1,15 @@
+// The WebSocket connection this program instance serves. Each connection gets its own instance, so
+// there is no connection handle: "the socket" is the one that caused this entry.
+type Socket = []
+
+impl Socket {
+    effect Use
+
+    // `Closed` is an ordinary result, not an error: every connection ends that way.
+    alias Incoming = [Text(String), Closed]
+
+    // Waits for the next text message.
+    hosted receive :: () ={!Use}> Incoming
+    // Queues a message for this client. Dropped silently if the client is gone.
+    hosted send :: (String) ={!Use}> ()
+}

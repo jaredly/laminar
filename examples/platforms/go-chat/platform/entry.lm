@@ -1,0 +1,5 @@
+fn platformSetup() { Driver.start(setup) }
+fn platformSession() { Driver.connect(session) }
+
+// The host calls the wrappers above; the final expression is unused.
+()

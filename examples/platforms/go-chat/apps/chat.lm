@@ -1,0 +1,276 @@
+app { pf: platform "../platform" }
+import pf.Db
+import pf.Log
+import pf.Password
+import pf.Rooms
+import pf.Socket
+
+// A chat server with accounts and rooms. The protocol is one command per WebSocket text message:
+//
+//   /register <name> <password>    create an account and log in
+//   /login <name> <password>
+//   /rooms                         list the rooms
+//   /create <room>                 create a room and join it
+//   /join <room>                   join a room and replay its last 50 messages
+//   /leave                         leave the room
+//   /who                           who is in the room
+//   /quit
+//   anything else                  say it in the current room
+//
+// Replies start with `ok`, `error`, `rooms`, `who`, `msg` or `joined`/`left`.
+
+// What this connection has proven so far. It is only ever held by this connection's own loop.
+alias State = [
+    Guest,
+    Member(String),       // user name
+    InRoom(String, String), // user name, room
+    Done,
+]
+
+// ---- text helpers -----------------------------------------------------------------------------
+
+// The first word of `text` and everything after the spaces that follow it.
+fn splitWord(text: String): (String, String) { word(String.charList(text), "") }
+
+fn word(chars: List(Char), acc: String): (String, String) {
+    match chars {
+        [] -> (acc, "")
+        [char, ...rest] -> if char == ' ' { (acc, join(skipSpaces(rest), "")) } else {
+            word(rest, "${acc}${char}")
+        }
+    }
+}
+
+fn skipSpaces(chars: List(Char)): List(Char) {
+    match chars {
+        [] -> []
+        [char, ...rest] -> if char == ' ' { skipSpaces(rest) } else { [char, ...rest] }
+    }
+}
+
+fn join(chars: List(Char), acc: String): String {
+    match chars {
+        [] -> acc
+        [char, ...rest] -> join(rest, "${acc}${char}")
+    }
+}
+
+fn joinWith(items: List(String), acc: String): String {
+    match items {
+        [] -> acc
+        [item, ...rest] -> joinWith(rest, if acc == "" { item } else { "${acc} ${item}" })
+    }
+}
+
+// Names of users and rooms: 1 to 32 of a-z, A-Z, 0-9, `-` and `_`.
+fn validName(name: String): Bool { nameChars(String.charList(name), 0) }
+
+fn nameChars(chars: List(Char), count: Int): Bool {
+    match chars {
+        [] -> count > 0 && count <= 32
+        [char, ...rest] -> {
+            let ok = (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char == '-' || char == '_'
+            ok && nameChars(rest, count + 1)
+        }
+    }
+}
+
+// ---- storage ----------------------------------------------------------------------------------
+
+fn setup() {
+    Db.exec("CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, hash TEXT NOT NULL)", [])
+    Db.exec("CREATE TABLE IF NOT EXISTS rooms (name TEXT PRIMARY KEY)", [])
+    Db.exec("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL REFERENCES rooms(name), author TEXT NOT NULL REFERENCES users(name), body TEXT NOT NULL)", [])
+    Db.exec("CREATE INDEX IF NOT EXISTS messages_by_room ON messages (room, id)", [])
+    Db.exec("INSERT OR IGNORE INTO rooms (name) VALUES ('lobby')", [])
+    Log.line("database ready")
+}
+
+fn storedHash(name: String): String {
+    match Db.query("SELECT hash FROM users WHERE name = ?", [Text(name)]) {
+        [[Text(hash)]] -> hash
+        _ -> ""
+    }
+}
+
+fn roomExists(room: String): Bool {
+    match Db.query("SELECT 1 FROM rooms WHERE name = ?", [Text(room)]) {
+        [] -> false
+        _ -> true
+    }
+}
+
+fn roomNames(rows: List(List(Db.Value))): List(String) {
+    match rows {
+        [] -> []
+        [row, ...rest] -> match row {
+            [Text(name)] -> [name, ...roomNames(rest)]
+            _ -> roomNames(rest)
+        }
+    }
+}
+
+fn messageLine(id: Int, room: String, author: String, body: String): String {
+    "msg ${id} ${room} ${author}: ${body}"
+}
+
+fn replay(room: String, rows: List(List(Db.Value))): () {
+    match rows {
+        [] -> ()
+        [row, ...rest] -> {
+            match row {
+                [Integer(id), Text(author), Text(body)] -> Socket.send(messageLine(id, room, author, body))
+                _ -> ()
+            }
+            replay(room, rest)
+        }
+    }
+}
+
+// ---- commands ---------------------------------------------------------------------------------
+
+fn reply(state: State, text: String): State {
+    Socket.send(text)
+    state
+}
+
+fn register(name: String, password: String): State {
+    if not validName(name) {
+        reply(Guest, "error invalid name")
+    } else if password == "" {
+        reply(Guest, "error empty password")
+    } else {
+        let hash = Password.hash(password)
+        try {
+            Db.exec("INSERT INTO users (name, hash) VALUES (?, ?)", [Text(name), Text(hash)])
+            reply(Member(name), "ok logged in as ${name}")
+        } catch {
+            Constraint(_) -> reply(Guest, "error name is taken")
+            ...rest -> throw rest
+        }
+    }
+}
+
+fn login(name: String, password: String): State {
+    if Password.verify(password, storedHash(name)) {
+        reply(Member(name), "ok logged in as ${name}")
+    } else {
+        reply(Guest, "error wrong name or password")
+    }
+}
+
+fn guest(command: String, args: String): State {
+    let (name, password) = splitWord(args)
+    match command {
+        "/register" -> register(name, password)
+        "/login" -> login(name, password)
+        "/quit" -> Done
+        _ -> reply(Guest, "error log in first: /login <name> <password> or /register <name> <password>")
+    }
+}
+
+fn leaveRoom(state: State): State {
+    match state {
+        InRoom(user, room) -> {
+            Rooms.leave()
+            Rooms.broadcast(room, "left ${room} ${user}")
+            Member(user)
+        }
+        other -> other
+    }
+}
+
+// Joining before reading the history means a message sent in between arrives twice rather than not
+// at all; its id says so.
+fn enter(state: State, user: String, room: String): State {
+    leaveRoom(state)
+    Rooms.join(room, user)
+    Rooms.broadcast(room, "joined ${room} ${user}")
+    replay(room, Db.query("SELECT id, author, body FROM (SELECT id, author, body FROM messages WHERE room = ? ORDER BY id DESC LIMIT 50) ORDER BY id", [Text(room)]))
+    InRoom(user, room)
+}
+
+fn create(state: State, user: String, room: String): State {
+    if not validName(room) {
+        reply(state, "error invalid room name")
+    } else {
+        let added = Db.exec("INSERT OR IGNORE INTO rooms (name) VALUES (?)", [Text(room)])
+        if added == 0 { reply(state, "error room exists") } else { enter(state, user, room) }
+    }
+}
+
+fn say(state: State, user: String, room: String, body: String): State {
+    let rows = Db.query("INSERT INTO messages (room, author, body) VALUES (?, ?, ?) RETURNING id", [Text(room), Text(user), Text(body)])
+    match rows {
+        [[Integer(id)]] -> {
+            Rooms.broadcast(room, messageLine(id, room, user, body))
+            state
+        }
+        _ -> reply(state, "error message was not stored")
+    }
+}
+
+// Commands that any logged in user may give, in a room or not.
+fn member(state: State, user: String, command: String, args: String): State {
+    match command {
+        "/rooms" -> {
+            let names = roomNames(Db.query("SELECT name FROM rooms ORDER BY name", []))
+            reply(state, "rooms ${joinWith(names, "")}")
+        }
+        "/create" -> create(state, user, args)
+        "/join" -> if roomExists(args) { enter(state, user, args) } else {
+            reply(state, "error no such room")
+        }
+        "/leave" -> reply(leaveRoom(state), "ok left")
+        "/quit" -> {
+            leaveRoom(state)
+            Done
+        }
+        _ -> reply(state, "error unknown command")
+    }
+}
+
+fn step(state: State, line: String): State {
+    let isCommand = match String.charList(line) {
+        ['/', ..._] -> true
+        _ -> false
+    }
+    // Splitting builds strings a character at a time, so leave chat messages whole.
+    let (command, args) = if isCommand { splitWord(line) } else { ("", "") }
+    match state {
+        Guest -> guest(command, args)
+        Member(user) -> if isCommand { member(state, user, command, args) } else {
+            reply(state, "error join a room first")
+        }
+        InRoom(user, room) -> if command == "/who" {
+            reply(state, "who ${joinWith(Rooms.members(room), "")}")
+        } else if isCommand {
+            member(state, user, command, args)
+        } else if line == "" {
+            state
+        } else {
+            say(state, user, room, line)
+        }
+        Done -> Done
+    }
+}
+
+// The connection's loop. The recursive call is a self tail call, which the Go backend turns into a
+// loop, so a long conversation does not grow the stack.
+fn chat(state: State): () {
+    match Socket.receive() {
+        Closed -> {
+            leaveRoom(state)
+            ()
+        }
+        Text(line) -> {
+            let next = step(state, line)
+            match next {
+                Done -> ()
+                other -> chat(other)
+            }
+        }
+    }
+}
+
+fn session() { chat(Guest) }

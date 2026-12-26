@@ -1,0 +1,43 @@
+import Db
+import Log
+import Password
+import Rooms
+import Socket
+
+type Driver = []
+
+impl Driver {
+    // Startup, run once before the server listens. `false` stops the process.
+    start :: (() ={Db.Error, !Db.Access, !Log.Write}> ()) ={!Db.Access, !Log.Write}> Bool
+    fn start(setup) {
+        try {
+            setup()
+            true
+        } catch {
+            Constraint(m) -> failed("setup failed: ${m}")
+            Failed(m) -> failed("setup failed: ${m}")
+        }
+    }
+
+    fn failed(message: String): Bool {
+        Log.line(message)
+        false
+    }
+
+    // One connection. An error the application did not handle ends the connection, not the server.
+    connect :: (() ={Db.Error, Password.Error, !Db.Access, !Log.Write, !Password.Use, !Rooms.Use, !Socket.Use}> ()) ={!Db.Access, !Log.Write, !Password.Use, !Rooms.Use, !Socket.Use}> ()
+    fn connect(session) {
+        try {
+            session()
+        } catch {
+            Constraint(m) -> abort("constraint: ${m}")
+            Failed(m) -> abort("database: ${m}")
+            TooLong -> abort("password too long")
+        }
+    }
+
+    fn abort(message: String): () {
+        Log.line("session ended: ${message}")
+        Socket.send("error internal error")
+    }
+}
