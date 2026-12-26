@@ -86,6 +86,9 @@ const probes: Record<string, string> = {
     chanNew: 'chanNew()',
     // a send and a receive need each other, and a task to be the other side
     chanSend: '{let ch = chanNew()\n Task.detach(~async chanSend(ch, 1))\n chanRecv(ch)}',
+    // no source names it: it is what a send of something linear becomes
+    chanSendLinear:
+        'type linear Job = Int\n{let ch = chanNew()\n Task.detach(~async chanSend(ch, Job.(1)))\n let mut job = chanRecv(ch)\n match job { mut Job.(n) -> n }}',
     chanRecv: '{let ch = chanNew()\n Task.detach(~async chanSend(ch, 1))\n chanRecv(ch)}',
     // only the compiler's `Task` library names these
     taskStart: 'Task.detach(~async (fn () { () })())',
@@ -96,6 +99,8 @@ const probes: Record<string, string> = {
 /** A target that does not run `async` still compiles the channel operations. */
 const withoutTasks: Record<string, string> = {
     chanSend: '{let ch = chanNew()\n if false { chanSend(ch, 1) } else { () }}',
+    chanSendLinear:
+        'type linear Job = Int\nfn send(ch) { chanSend(ch, Job.(1)) }\n{let ch = chanNew()\n if false { send(ch) } else { () }}',
     chanRecv: '{let ch = chanNew()\n if false { chanRecv(ch) + 1 } else { 0 }}',
 };
 

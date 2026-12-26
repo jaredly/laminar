@@ -36,6 +36,7 @@ import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import { resolveMethodEvidence } from './specialize/method-evidence.ts';
+import { settleSends } from './specialize/held-sends.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
 import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
@@ -496,13 +497,16 @@ export function checkProgram(root: SourceUnit, split: SplitOptions) {
 
 /**
  * Lower a previously analyzed graph once, preserving source and nominal metadata, resolve its
- * `where` clauses (`resolveMethodEvidence`) and evaluate its constants (`finalizeConstants`): this is what every compilation path and run is given.
+ * `where` clauses (`resolveMethodEvidence`), settle which sends a cancel may interrupt
+ * (`settleSends`) and evaluate its constants (`finalizeConstants`): this is what every compilation
+ * path and run is given.
  */
 export function lowerCheckedProgram(checked: CheckedProgram) {
     const lowered = lowerCheckedUnits(checked);
     try {
         const resolved = resolveMethodEvidence(lowered, checked.lowering);
-        return finalizeConstants(resolved, { lowering: checked.lowering });
+        const settled = settleSends(resolved, checked.lowering);
+        return finalizeConstants(settled, { lowering: checked.lowering });
     } catch (e) {
         throw backendError(e, checked.graph.sources, lowered);
     }
@@ -600,7 +604,7 @@ export function checkProgramTests(root: SourceUnit, split: SplitOptions, depende
                 const lowered = lowerUnits(checked, elaborations, [...imports.values()], undefined);
                 let finished: typeof lowered;
                 try {
-                    finished = finalizeConstants(resolveMethodEvidence(lowered), {
+                    finished = finalizeConstants(settleSends(resolveMethodEvidence(lowered)), {
                         known: constants,
                     });
                 } catch (e) {

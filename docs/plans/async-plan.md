@@ -218,9 +218,15 @@ Notes from doing it:
 - **Two older faults, fixed here.** A `try` whose body throws nothing no longer has to consume in its `catch` what the body
   consumed. And since phase 2, a `try` in a function whose signature says that nothing waits could fail IR
   verification (`examples/platforms/sqlite/apps/bank.lm` did).
-- **Not solved: a cancelled send loses its value.** If the value is linear, or a closure that holds an owned lens, nothing finishes with it.
-  The checker allows it, and the server examples send such jobs, from tasks that are never cancelled. One way out is to make a send of
-  such a value wait as a cleanup does. Decide it before phase 7.
+- **A send that would lose its value is not interrupted** (fixed after the phase). A cancelled send drops what it was
+  sending, so a send of a value that is not `Droppable`, such as a linear one or a closure that holds an owned lens, is no
+  place where a task is cancelled, neither before it nor while it waits. The mark stays, and shows at the next wait. The cost
+  is that leaving a scope hangs if nothing ever receives the value.
+  - The rule goes by type, and generic code does not have its types at run time on the evaluator or TypeScript. So it is
+    settled once for every target, after checking (`settleSends` in `src/specialize/held-sends.ts`): such a send becomes the native
+    `chanSendLinear`, and a generic definition that sends what it is given gets an instance for uses with such a type.
+    A target only has to never interrupt that native.
+  - The type of `chanSendLinear` still says that it may be cancelled, so the checker is as strict around it as around any send.
 - Tree-sitter generation already failed before this (`Lens__with_tuple_expression names no rule`), so `async` is only a
   keyword of the built-in highlighter. That is for phase 8.
 

@@ -456,7 +456,23 @@ const importDefinitions: readonly RuntimeImport[] = [
         waits: true,
         backends: ['reference', 'go', 'ts'],
         semantics:
-            'Moves a value onto a channel, blocking until a task receives it. A function sent this way must be called exactly once by whoever receives it',
+            'Moves a value onto a channel, blocking until a task receives it. A function sent this way must be called exactly once by whoever receives it. Being cancelled here drops the value',
+    },
+    {
+        // Its type is that of `chanSend`, since what a generic function sends is not known where it
+        // is checked. So it says that it may be cancelled, though it never is.
+        name: 'chanSendLinear',
+        signature: (s) => {
+            const a = s.fresh();
+            return fn([reads(con(CHANNEL, a)), plain(a)], plain(tuple()));
+        },
+        arguments: ['owned', 'owned'],
+        result: 'owned',
+        capability: 'threads',
+        waits: true,
+        backends: ['reference', 'go', 'ts'],
+        semantics:
+            'The `chanSend` of a value that is not `Droppable` (`src/specialize/held-sends.ts`). Being cancelled would lose the value, so a task that is cancelled before or during it is told at its next wait',
     },
     {
         name: 'chanRecv',

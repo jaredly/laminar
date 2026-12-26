@@ -64,6 +64,7 @@ test('every retained and ambient native signature introduces no effect but `Asyn
     expect(runtimeImports.filter((entry) => entry.waits).map((entry) => entry.name)).toEqual([
         'sleep',
         'chanSend',
+        'chanSendLinear',
         'chanRecv',
         'taskWait',
         'taskEnd',

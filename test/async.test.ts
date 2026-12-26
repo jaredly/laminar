@@ -688,6 +688,15 @@ it('stops when a cancelled task never finishes with its cleanup', () => {
     expect(() => executeTypedProgram(checkSource(stuck))).toThrow('Every task is blocked');
 });
 
+it('waits for ever to send what cannot be dropped, if nothing receives it', () => {
+    const give = (value: string) =>
+        `type linear Job = Int\nfn give(c) { chanSend(c, ${value}) }\n{ let c = chanNew()\n let t = ~async give(c)\n sleep(1)\n Task.cancel(~t)\n 1 }`;
+    expect(executeTypedProgram(checkSource(give('2')))).toBe(1);
+    expect(() => executeTypedProgram(checkSource(give('Job.(2)')))).toThrow(
+        'Every task is blocked',
+    );
+});
+
 it('says which targets do not run tasks', () => {
     const source = 'fn f() { 1 }\n{ let t = ~async f()\n Task.await(~t) }';
     for (const [target, name] of [

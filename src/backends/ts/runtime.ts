@@ -1024,6 +1024,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         swapAsync,
         chanNew,
         chanSend,
+        /** Nothing cancels a task here yet, so no send is interrupted. */
+        chanSendLinear: chanSend,
         chanRecv,
         sleep: sleepTask,
         runProgram,

@@ -359,6 +359,13 @@ const table = semantics({
         suspends: true,
         hostIo: false,
     },
+    chanSendLinear: {
+        category: 'task',
+        directCall: false,
+        mayThrow: false,
+        suspends: true,
+        hostIo: false,
+    },
     chanRecv: {
         category: 'task',
         directCall: false,

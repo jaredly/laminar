@@ -71,6 +71,7 @@ export function builtinSourceBindings(): Map<string, { scheme: Scheme; definitio
             entry.visibility === 'member' ||
             entry.visibility === 'service' ||
             entry.visibility === 'library' ||
+            entry.visibility === 'internal' ||
             isHostService(entry.native)
                 ? []
                 : [
@@ -113,6 +114,7 @@ export function builtinSourceNames(): ReadonlySet<string> {
                 ? [`${entry.owner}.${entry.member}`]
                 : entry.visibility === 'service' ||
                     entry.visibility === 'library' ||
+                    entry.visibility === 'internal' ||
                     isHostService(entry.native)
                   ? []
                   : [entry.native],

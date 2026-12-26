@@ -27,6 +27,7 @@ const natives: ReadonlyMap<string, (call: HostCall) => Expr> = new Map([
     ['sleep', sleep],
     ['chanNew', chanNew],
     ['chanSend', chanSend],
+    ['chanSendLinear', chanSend],
     ['chanRecv', chanRecv],
     ['listen', listen],
     ['accept', accept],

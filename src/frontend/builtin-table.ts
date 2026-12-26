@@ -2,7 +2,7 @@
 // checker and the builtin module table share it without importing either.
 export type BuiltinSourceEntry = { native: string } & (
     | { visibility: 'member'; owner: string; member: string }
-    | { visibility: 'global' | 'intrinsic' | 'service' | 'library' }
+    | { visibility: 'global' | 'intrinsic' | 'service' | 'library' | 'internal' }
 );
 
 /** Every native must have an explicit source-visibility decision, including retained globals. */
@@ -68,6 +68,8 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         native,
         visibility: 'library',
     })),
+    // Only the compiler names it, once a program is checked: `src/specialize/held-sends.ts`.
+    { native: 'chanSendLinear', visibility: 'internal' },
 ];
 
 /** Old spellings are diagnostic hints only, never source bindings. */

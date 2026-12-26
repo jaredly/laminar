@@ -20,7 +20,8 @@
  * Cancelling only marks a task. It is told, by `INTERRUPTED`, in the wait it is in or else at its
  * next one, even if that would not have had to wait, and at every one after. So one that is
  * cancelled before it starts still runs up to there, and what it was given is dealt with. A cleanup
- * is told nothing (`mask`): a task cancelled meanwhile is told at its first wait after it.
+ * is told nothing (`mask`): a task cancelled meanwhile is told at its first wait after it. Nor is
+ * a send of a value that is not `Droppable` (`keeps`), which waits until the value is received.
  *
  * The scheduler is a generator too. When a task asks for host input, the whole program pauses:
  * the scheduler yields the request, and resumes that same task with the answer, so waiting does
@@ -56,7 +57,8 @@ export type Request =
     | { op: 'mask'; by: 1 | -1 }
     /** An operation that may wait is about to run on the host, which knows of no tasks. */
     | { op: 'interruption' }
-    | { op: 'send'; channel: Channel; value: unknown }
+    /** One that `keeps` its value is never interrupted, as that would lose something linear. */
+    | { op: 'send'; channel: Channel; value: unknown; keeps?: true }
     | { op: 'receive'; channel: Channel }
     | { op: 'sleep'; milliseconds: number }
     | HostRequest;
@@ -206,13 +208,14 @@ export function* schedule<T>(
                 }
                 case 'send': {
                     const { senders, receivers } = request.channel;
-                    const receiver = interrupted ? undefined : receivers.shift();
-                    if (interrupted) resume = INTERRUPTED;
+                    const told = interrupted && !request.keeps;
+                    const receiver = told ? undefined : receivers.shift();
+                    if (told) resume = INTERRUPTED;
                     else if (receiver) wake(receiver, request.value);
                     else {
                         const sender = { task, value: request.value };
                         senders.push(sender);
-                        task.leave = () => remove(senders, sender);
+                        if (!request.keeps) task.leave = () => remove(senders, sender);
                         break running;
                     }
                     break;

@@ -54,6 +54,29 @@ const waits: [string, string][] = [
         'let _ = { let t = ~async forever()\n Task.await(~t) }',
     ],
 ];
+/** A task that `give`s something linear while it is cancelled. */
+const linearSend = (give: string) => `type linear Job = Int
+fn send(c, mut v) { chanSend(c, v) }
+fn give(ready, jobs) { let x = ~open("x")
+    chanSend(ready, 1)
+    ${give}
+    say("sent")
+    sleep(1)
+    say("not reached") }
+fn take(jobs, go) { let _ = chanRecv(go) + 1
+    sleep(5)
+    let mut job = chanRecv(jobs)
+    match job { mut Job.(n) -> n } }
+{ let ready = chanNew()
+    let jobs = chanNew()
+    let go = chanNew()
+    let t = ~async give(ready, jobs)
+    let taker = ~async take(jobs, go)
+    let _ = chanRecv(ready) + 1
+    chanSend(go, 1)
+    Task.cancel(~t)
+    say("after")
+    Task.await(~taker) }`;
 /** The two ways to stop a task. */
 const ends: [string, (start: string, between?: string) => string][] = [
     [
@@ -238,6 +261,45 @@ fn work() { say("sum \${count(1000, 0)}") }
             'an owned lens given to a task that is cancelled before it waits',
             'fn use(own ~x) { sleep(1)\n say("not reached") }\n{ let x = ~open("x")\n let t = ~async use(~x)\n Task.cancel(~t)\n say("after")\n 1 }',
             1,
+            ['close x', 'after'],
+        ],
+        [
+            'a send of a linear value is not interrupted, and what waits after it is',
+            linearSend('chanSend(jobs, Job.(5))'),
+            5,
+            ['sent', 'close x', 'after'],
+        ],
+        [
+            'nor is one of a closure that holds an owned lens',
+            `fn give(ready, jobs) { let held = ~open("held")\n chanSend(ready, 1)\n chanSend(jobs, fn () { say("run \${dup(~held)}") }) }
+fn take(jobs, go) { let _ = chanRecv(go) + 1\n sleep(5)\n let mut job = chanRecv(jobs)\n job() }
+{ let ready = chanNew()\n let jobs = chanNew()\n let go = chanNew()\n let t = ~async give(ready, jobs)\n let taker = ~async take(jobs, go)
+ let _ = chanRecv(ready) + 1\n chanSend(go, 1)\n Task.cancel(~t)\n Task.await(~taker)\n say("after")\n 1 }`,
+            1,
+            ['run held', 'close held', 'after'],
+        ],
+        [
+            'nor one that generic code makes',
+            linearSend('send(jobs, Job.(5))'),
+            5,
+            ['sent', 'close x', 'after'],
+        ],
+        [
+            'nor one started already cancelled, by a function that is a value',
+            `type linear Job = Int
+fn give(c, by) { by(c, Job.(5))\n sleep(1)\n say("not reached") }
+fn take(c) { let mut job = chanRecv(c)\n match job { mut Job.(n) -> n } }
+{ let c = chanNew()\n let t = ~async give(c, chanSend)\n let taker = ~async take(c)\n Task.cancel(~t)\n Task.await(~taker) }`,
+            5,
+        ],
+        [
+            'generic code still sends what may be dropped as one that is interrupted',
+            `type linear Job = Int
+fn send(n, c, mut v) { if n == 0 { chanSend(c, v) } else { send(n - 1, c, v) } }
+fn give(ready, jobs, never) { let x = ~open("x")\n send(2, jobs, Job.(5))\n send(2, ready, 1)\n send(2, never, 1)\n say("not reached") }
+{ let ready = chanNew()\n let jobs = chanNew()\n let never = chanNew()\n let t = ~async give(ready, jobs, never)
+ let mut job = chanRecv(jobs)\n let got = match job { mut Job.(n) -> n }\n let _ = chanRecv(ready) + 1\n Task.cancel(~t)\n say("after")\n got }`,
+            5,
             ['close x', 'after'],
         ],
 

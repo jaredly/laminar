@@ -1045,7 +1045,7 @@ function* runTypedProgram(
     /** The natives that ask something of the scheduler. */
     const waits = new Set([
         ...['taskStart', 'taskWait', 'taskEnd'],
-        ...['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey'],
+        ...['chanSend', 'chanSendLinear', 'chanRecv', 'sleep', 'getInput', 'waitKey'],
     ]);
     /** What a wait gave, which for a cancelled task is to throw the reserved case. */
     const waited = (given: unknown): Data | Raised =>
@@ -1098,6 +1098,11 @@ function* runTypedProgram(
             case 'chanSend': {
                 const value = owned(data(args[1]!));
                 return waited(yield { op: 'send', channel: channelAt(number(0)), value });
+            }
+            case 'chanSendLinear': {
+                const value = owned(data(args[1]!));
+                yield { op: 'send', channel: channelAt(number(0)), value, keeps: true };
+                return null;
             }
             case 'chanRecv':
                 return waited(yield { op: 'receive', channel: channelAt(number(0)) });

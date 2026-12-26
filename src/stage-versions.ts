@@ -7,6 +7,6 @@ export const LOWERING_VERSION = 3;
  * Bump when any optimizer pass changes what it makes of a unit, or the table of native
  * semantics it reads (`src/native-semantics.ts`) does.
  */
-export const OPTIMIZER_VERSION = 2;
+export const OPTIMIZER_VERSION = 3;
 /** Bump when any backend's output for the same optimized program and options changes. */
 export const EMIT_VERSION = 8;
