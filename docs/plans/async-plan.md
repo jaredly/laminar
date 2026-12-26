@@ -29,11 +29,12 @@ first throws. So the handle and its types need nothing new. Starting, waiting an
 
 ## Design decisions
 
-**Decided with Jared:** a task is an owned lens, `async` follows Go for arguments, and the platform decides
-whether an operation is async.
+**Decided with Jared:** a task is an owned lens, `async` follows Go for arguments, the platform decides
+whether an operation is async, and tasks can be cancelled, both by `Task.cancel` and by leaving scope.
 
-**Assumed, please confirm:** leaving scope *cancels* a task. The alternative is to wait for it to finish,
-which needs no unwinding but hides an error until every sibling is done, and hangs if one never is.
+Cancelling a waiting task means unwinding it, so `Task.cancel` alone already needs the reserved throw below.
+Leaving scope is then only a choice of default. Waiting instead would hide an error until every sibling is
+done, and hang if one never is. Code that wants to wait says so with `Task.await`.
 
 ### Syntax
 
@@ -79,6 +80,12 @@ on each backend. So:
   masked: they may wait, but are not themselves cancelled.
 - If a task finishes before it is cancelled, its result or error is dropped.
 - Leaving two tasks cancels them newest first, one at a time, like nested scopes.
+- `Task.cancel :: (own ~Task(t, e)) ={!Async}> ()` ends the lens early, so it is only `fn cancel(own ~t) { () }`. It
+  returns once the task has unwound. It takes the lens, so a cancelled task can never be awaited.
+- **A task that is never used is an error** (`unused-task`), since a forgotten `await` would silently cancel the
+  work. It applies when the name bound to a task is never mentioned again, or an `async` lens is dropped where
+  it is made. `Task.cancel(~t)` says it was meant. A task used on only some paths is allowed. It is an error
+  and not a warning because the checker has no warnings.
 - `Task.detach :: (own ~Task((), [])) => ()` lets a task outlive its scope. It is never cancelled, and ends with the
   program. This replaces the platform's `task.spawn` service, with no compatibility path.
 - Channels and `sleep` stay platform services, and become `!Async`.
@@ -117,8 +124,9 @@ across an async call, a generic callback, catch-all and short `try`, an async cl
 
 - Grammar for `async` in lens position; regenerate the parser. Desugar to evaluated arguments, a closure whose
   body is a short `try`, and a task-starting primitive.
-- `Task`, `Task.await` and `Task.detach`, over runtime primitives to start, wait for, cancel and release a
+- `Task`, `Task.await`, `Task.cancel` and `Task.detach`, over runtime primitives to start, wait for, cancel and release a
   task. Write as much as possible in Laminar.
+- The `unused-task` check, with a hint that names `await`, `cancel` and `detach`.
 - In `src/eval-tasks.ts`: cancel requests, waking from each kind of wait, masking, and a parent waiting for a
   child. Deadlock detection must count a parent that waits for a cancelled child.
 - Remove the platform's `Task` modules and the `task.spawn` service. Migrate the four `server*.lm` examples,
@@ -127,7 +135,7 @@ across an async call, a generic callback, catch-all and short `try`, an async cl
 Until phases 4 and 5, compiled targets reject `async` with a clear message; they lose `spawn` for that time,
 so land 3 to 5 together.
 
-Done when samples cover: results and errors, cancelling before start, while sleeping, on both sides of a
+Done when samples cover: results and errors; `Task.cancel` and leaving scope, each before start, while sleeping, on both sides of a
 channel, and after finishing; cleanup order; a cleanup that waits; nested tasks; and detach.
 
 ### 4. TypeScript scheduler (complex)
@@ -174,7 +182,7 @@ Done when a recursive `startAll(urls) ~{ ... }` works with both on all three tar
 
 ### 8. Documentation and editor support (simple)
 
-- Language guide and cheatsheet: async calls, `async`, cancellation, what cannot be live across an async call,
+- Language guide and cheatsheet: async calls, `async`, `Task.cancel` and leaving scope, unused tasks, what cannot be live across an async call,
   detach and groups. Fix the lens effect spelling: `~Int![]` parses and `~Int ![]` does not.
 - Platform author guide: declaring `!Async`, promises, `AbortSignal` and `context.Context`.
 - Tree-sitter, backend feature matrix, and the C green threads plan, which still describes `Task.spawn`.
