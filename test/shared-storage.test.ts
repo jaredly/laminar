@@ -1,4 +1,4 @@
-import { executionEnabled } from './backend/backends.ts';
+import { executionEnabled, expectRun } from './backend/backends.ts';
 import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -12,6 +12,7 @@ import {
     compileSource,
 } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
+import { goTarget } from '../src/backend/target.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
@@ -99,6 +100,125 @@ it('rejects assigning a shared value into mut storage in the checker', () => {
     expect(code('{let p = 1\n let mut x = 0\n x := p\n x}')).toBe('shared-into-mut');
     expect(code('{let p = (1, 2)\n let mut x = (0, 0)\n x := dup(p)\n x}')).toBe('ok');
 });
+
+/** The go-chat README's recursive aggregate: a record payload holds a shared recursive value. */
+const recursiveAggregate = `type J = [T(String), O(List(J.Member))]
+impl J { type Member = {key: String, value: J} }
+fn object(tag: String): J { J.O([{key: "tag", value: J.T(tag)}]) }
+fn render(j: J): String {
+    match j {
+        J.T(text) -> "T(\${text})"
+        J.O([member, ...rest]) -> "O(\${member.key}=\${render(member.value)})"
+        J.O([]) -> "O()"
+    }
+}
+`;
+const aggregateDiscard = `${recursiveAggregate}{
+    object("a")
+    ()
+}`;
+const aggregateRender = `${recursiveAggregate}{
+    render(object("a"))
+}`;
+
+for (const [name, target] of [
+    ['C', cTestTarget('test')],
+    ['Go', goTarget('test')],
+] as const)
+    for (const optimize of [false, true])
+        it(`keeps the recursive aggregate payload shared on ${name} (optimized=${optimize})`, () => {
+            const compiled = compileSource(aggregateDiscard, {
+                target,
+                optimization: { optimize },
+            });
+            const concrete = clone(compiled.concrete());
+            verifyConcreteProgram(concrete);
+            const payload = concrete.layouts.find(
+                (layout) =>
+                    layout.kind === 'record' &&
+                    layout.origin.kind === 'data' &&
+                    layout.origin.type.tag === 'tuple' &&
+                    layout.origin.type.items.length === 2 &&
+                    layout.origin.type.items[0]?.tag === 'con' &&
+                    layout.origin.type.items[0].name === 'String',
+            );
+            expect(payload).toBeDefined();
+            if (!payload) return;
+            const outputs = new Map<string, { tag?: string; mode?: string }>();
+            const tuples: Node[] = [];
+            visit(concrete.code, (node) => {
+                const out = node.out as
+                    | { id?: string; type?: { tag?: string; mode?: string }; layout?: string }
+                    | undefined;
+                if (out?.id && out.type) outputs.set(out.id, out.type);
+                if (node.op === 'tuple' && out?.layout === payload.id) tuples.push(node);
+            });
+            expect(tuples).toHaveLength(1);
+            const tuple = tuples[0]!;
+            expect(tuple.out).toMatchObject({
+                type: { tag: 'plain', mode: 'shared' },
+                layout: payload.id,
+            });
+            // The payload is the checked record pair: a plain key and the shared wrapped value.
+            expect((tuple.items as string[]).map((id) => outputs.get(id)?.mode)).toEqual([
+                undefined,
+                'shared',
+            ]);
+            // The read-only parameter is lent to the function rather than copied.
+            if (!optimize) {
+                const second = payload.fields[1]!;
+                expect(second.kind).toBe('value');
+                if (second.kind !== 'value') return;
+                const borrowed = concrete.abis.find(
+                    (abi) => abi.result === second.layout && abi.borrowed?.includes(0),
+                );
+                expect(borrowed).toBeDefined();
+                if (!borrowed) return;
+                expect(concrete.layouts.find((l) => l.id === borrowed.arguments[0])?.kind).toBe(
+                    'string',
+                );
+            }
+        });
+
+it('does not mark an owned nominal record payload shared', () => {
+    const source = `type Box = []
+impl Box { type Item = {key: String, value: String} }
+fn make(): Box.Item { {key: "a", value: "b"} }
+{ make() }
+`;
+    for (const target of [cTestTarget('test'), goTarget('test')]) {
+        const compiled = compileSource(source, {
+            target,
+            optimization: { optimize: false },
+        });
+        const concrete = clone(compiled.concrete());
+        verifyConcreteProgram(concrete);
+        const aggregates: Node[] = [];
+        visit(concrete.code, (node) => {
+            const out = node.out as { type?: { tag?: string; mode?: string } } | undefined;
+            if ((node.op === 'tuple' || node.op === 'construct') && out?.type?.tag === 'plain')
+                aggregates.push(node);
+        });
+        expect(aggregates.length).toBeGreaterThan(0);
+        expect(
+            aggregates.some(
+                (node) => (node.out as { type?: { mode?: string } }).type?.mode === 'shared',
+            ),
+        ).toBe(false);
+    }
+});
+
+it('renders the recursive shared aggregate the same on reference, generic TS and direct Wasm', async () => {
+    for (const backend of ['reference', 'ts', 'wasm'] as const)
+        await expectRun(backend, aggregateRender, { expected: 'O(tag=T(a))' });
+}, 60000);
+
+for (const name of ['native', 'go'] as const)
+    (executionEnabled(name) ? it : it.skip)(
+        `renders the recursive shared aggregate on ${name}`,
+        () => expectRun(name, aggregateRender, { expected: 'O(tag=T(a))' }),
+        60000,
+    );
 
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
 const execute = (source: string, name: 'native' | 'go'): string => {

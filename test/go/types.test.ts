@@ -43,6 +43,14 @@ it('does not retain helpers named only in string literals', () => {
     expect(code).not.toContain('func formatNumber');
     expect(code).not.toContain('"math"');
 });
+it('registers string helpers for reachable Float interpolation and prunes unused ones', () => {
+    const float = compile('fn text(x: Float): String { "${x}" }\ntext(1.5)').code;
+    expect(float).toContain('func formatNumber(x float64) string');
+    expect(float).not.toContain('func quoteDisplay');
+    const int = compile('fn text(x: Int): String { "${x}" }\ntext(3)').code;
+    expect(int).not.toContain('formatNumber');
+    expect(compile('(1, true)').code).not.toContain('formatNumber');
+});
 it('keeps names stable when unrelated types and ABI declarations are added', () => {
     const a = compile('fn id(mut x) x\nid((1, true))').concrete();
     const b = compile('fn id(mut x) x\n(id((1, true)), id("unrelated"))').concrete();
@@ -219,3 +227,12 @@ for (const [name, source, expected] of [
         },
         60000,
     );
+
+execute(
+    'Go: interpolates a Float in a standalone program',
+    async () => {
+        const source = 'fn text(x: Float): String { "${x}" }\n{text(1.5)}';
+        expect(await buildAndRunGo(compile(source).code)).toEqual(['1.5']);
+    },
+    60000,
+);

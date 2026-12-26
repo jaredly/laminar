@@ -29,7 +29,7 @@ and tea-ui to prove binary compatibility.
 - Keep `Vector(U8)` as the binary codec buffer. Consider a dedicated byte buffer after measuring
   the codec with existing storage and identifying an operation the current API cannot support.
 
-## Phase 1 — Establish compiler baselines (complex)
+## Phase 1 — Establish compiler baselines (complex) — complete
 
 - Turn the README's shared-value aggregate and Float interpolation examples into focused
   regressions. Exercise the recursive aggregate on C and Go with `LAMINAR_VERIFY_IR=1` and verify
