@@ -15,20 +15,20 @@ fn f(a) {
     args: (parameter
       pat: (lower_identifier "a"))
     body: (block
-      (let_statement
+      items: (let_statement
         pat: (lower_identifier "x")
         value: (decimal "1"))
-      (let_statement
+      items: (let_statement
         pat: (lower_identifier "y")
         value: (lower_identifier "x"))
-      (postfix_expression
+      items: (postfix_expression
         target: (lower_identifier "print")
         suffixes: (arguments
           args: (lower_identifier "x")))
-      (assignment_expression
+      items: (assignment_expression
         lens: (lower_identifier "y")
         value: (lower_identifier "x"))
-      (lower_identifier "y"))))
+      items: (lower_identifier "y"))))
 
 ===
 a block of one statement
@@ -43,7 +43,7 @@ fn f(a) {
     args: (parameter
       pat: (lower_identifier "a"))
     body: (block
-      (lower_identifier "a"))))
+      items: (lower_identifier "a"))))
 
 ===
 a nested block has its own statements
@@ -62,14 +62,14 @@ fn f(a) {
     args: (parameter
       pat: (lower_identifier "a"))
     body: (block
-      (let_statement
+      items: (let_statement
         pat: (lower_identifier "x")
         value: (block
-          (let_statement
+          items: (let_statement
             pat: (lower_identifier "y")
             value: (decimal "1"))
-          (lower_identifier "y")))
-      (lower_identifier "x"))))
+          items: (lower_identifier "y")))
+      items: (lower_identifier "x"))))
 
 ===
 an inject and a block that ends in a record
@@ -84,13 +84,13 @@ fn f() {
   (function_declaration
     name: (lower_identifier "f")
     body: (block
-      (inject_statement
+      items: (inject_statement
         name: (lower_identifier "log")
         value: (lower_identifier "print"))
-      (let_statement
+      items: (let_statement
         pat: (lower_identifier "r")
         value: (decimal "1"))
-      (record_expression
+      items: (record_expression
         one: (record_field
           name: (lower_identifier "r")
           value: (lower_identifier "r"))))))
@@ -110,10 +110,10 @@ fn f(a) ~{
       pat: (lower_identifier "a"))
     body: (lens_expression
       lens: (block
-        (let_statement
+        first: (let_statement
           pat: (lower_identifier "b")
           value: (lower_identifier "a"))
-        (postfix_expression
+        rest: (postfix_expression
           target: (lower_identifier "b")
           ops: "."
           ops: (lower_identifier "c"))))))
@@ -134,12 +134,12 @@ fn f() {
     name: (lower_identifier "f")
     body: (block
       (comment "// one\n")
-      (let_statement
+      items: (let_statement
         pat: (lower_identifier "x")
         value: (decimal "1"))
       (comment "// two\n")
       (comment "/* three */")
-      (lower_identifier "x"))))
+      items: (lower_identifier "x"))))
 
 ===
 statements in a branch and in an arm
@@ -159,13 +159,13 @@ fn f(a) {
     args: (parameter
       pat: (lower_identifier "a"))
     body: (block
-      (if_expression
+      items: (if_expression
         parts: (lower_identifier "a")
         parts: (block
-          (let_statement
+          items: (let_statement
             pat: (lower_identifier "b")
             value: (decimal "1"))
-          (lower_identifier "b"))
+          items: (lower_identifier "b"))
         parts: "else"
         parts: (block
-          (decimal "2"))))))
+          items: (decimal "2"))))))

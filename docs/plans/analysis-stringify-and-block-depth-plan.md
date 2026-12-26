@@ -88,7 +88,8 @@ passes, which may have recursion limits of their own.
 
 ## Phases
 
-Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
+Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup. Phase 8 records a follow-up
+found while testing Phase 4.
 
 ### Phase 1: key encoder and type keys (complex) [done]
 
@@ -115,7 +116,7 @@ Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
 - Test each way a callable can escape, and compare emitted output before and after on the
   corpus programs.
 
-### Phase 4: long blocks (complex)
+### Phase 4: long blocks (complex) [done]
 
 - Change `BraceBlock` and any other statement-sequence rules as described above, then run
   `bun run laminar-parser` and check in both generated files. Changes under
@@ -146,6 +147,30 @@ Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
 
 - Add a test that fails when `JSON.stringify` appears in compiler analysis code outside an
   explicit allowlist of serialization files.
+
+### Phase 8: long block expressions in generated TypeScript (complex)
+
+A block of 2,000 `let` statements works through parsing, checking, the reference evaluator and every
+backend when the block is a function body, but fails on the TypeScript backend when the block is an
+expression in a call argument (for example the `try {CorpusReturned({ ... })}` wrapper the backend
+tests put around an entry expression):
+
+- The TypeScript emitter lowers the block expression with one nested lexical `{ ... }` scope per
+  binding. The unformatted output is 56 MB with up to 8,004 spaces of indentation; after `oxfmt`
+  the runner is 64 MB. Node 24.13.1's built-in type stripping then overflows its stack parsing the
+  imported module (`ERR_INTERNAL_ASSERTION: Maximum call stack size exceeded` at
+  `parseTypeScript` in `node:internal/modules/typescript`). A bare block or a block passed to a
+  call has the same shape; a block as the function body or as a direct `try` body generates flat
+  code (330 kB for 2,000 `let` lines) and runs.
+- Phase 4 tested 2,000 statements as a function body, which reaches every backend. Fix the
+  TypeScript lowering/emission so a long block expression does not create one nested lexical scope
+  per binding (or flatten such scopes), and add a 2,000-statement block-expression case (as a call
+  argument) to `test/long-block.test.ts`.
+
+The Go lowering slowdown on the same program was also found and fixed in Phase 4: `fact` in
+`src/backend/imperative/locals.ts` copied its seen set at every link of a constant chain, making
+strictly nested bindings cubic (2,000 statements took about 180 s). A mutable fold-path set brings
+Go compilation of the test program to about 7 s.
 
 ## Verification
 

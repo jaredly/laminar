@@ -246,6 +246,15 @@ test('diagnostic caps, reader work limits and item limits remain explicit', () =
             for (const id of item.diagnosticIds) expect(report.diagnostics[id]).toBeDefined();
 });
 
+test('reader work and nesting limits say which ran out', () => {
+    expect(parseSource(source, { maxSteps: 1 }).diagnostics.map((d) => d.message)).toContain(
+        'structural reading stopped at its work limit',
+    );
+    expect(
+        parseSource('('.repeat(1000), { maxDepth: 10 }).diagnostics.map((d) => d.message),
+    ).toContain('structural reading stopped at its nesting limit');
+});
+
 test('delimiter edits terminate with bounded raw spans and deterministic reports', () => {
     for (let i = 0; i < source.length; i++) {
         if (!'(){}'.includes(source[i])) continue;

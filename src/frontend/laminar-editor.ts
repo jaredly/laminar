@@ -12,7 +12,8 @@ import type { EditorMetadata } from '@/parser-generator/editor/tree-sitter/emit.
  * - `Linear_infix_expression` is the node that the alternatives of `Linear` with that label make.
  * - `Linear__with_boolean` holds the alternatives that several specializations of `Linear` share,
  *   named after the first label among them (factor.ts).
- * - `Linear_statement` holds the statements of a flattened list (statements.ts).
+ * - `LinearStatement__semi_comma_space_colon_tight` and its `LensStatement` counterpart hold the
+ *   specializations of one block statement, whose list the grammar now reads flat.
  * - `Linear__all` is `Linear` for input that may hold every kind of gap (contexts.ts).
  *
  * Adding an alternative does not change these names, unless its label comes before the others.
@@ -24,28 +25,7 @@ import type { EditorMetadata } from '@/parser-generator/editor/tree-sitter/emit.
  * that drops the right reading (docs/plans/tree-sitter-generation-plan.md, Phase 5 results).
  */
 export const laminarConflicts: readonly (readonly string[])[] = [
-    // Lens and Linear both start with a name, a call or a dotted name, so after `name` the parser
-    // cannot tell a lens (the left side of `:=`) from an expression until it sees `:=` or not.
-    ['Lens__with_tuple_expression', 'Linear__with_boolean'],
-    ['Lens__with_tuple_expression', 'Lens_call_expression', 'Linear__with_boolean'],
-    ['FileItem_signature_declaration', 'Lens__with_tuple_expression', 'Linear__with_boolean'],
-    // The same after a whole part that both rules have: `Some(a)`, `(a, b)`, a `match`, or a `let`
-    // in braces.
-    ['Lens_constructor_expression', 'Linear_constructor_expression'],
-    ['Lens_tuple_expression', 'Linear_tuple_expression'],
-    ['Lens_match_expression', 'Linear_match_expression'],
-    // Inside a prefixed match, the same ambiguity recurs at each segment before the arm block.
-    ['LensPrefixedMatch__colon_tight', 'LinearPrefixedMatch__colon_tight'],
-    ['Lens_let_statement', 'Linear_let_statement'],
-    // `A` starts a constructor call, a dotted name or a wrapper in a lens, and stands alone in both.
-    [
-        'Lens__with_tuple_expression',
-        'Lens_call_expression',
-        'Lens_constructor_expression',
-        'Lens_dotted_expression',
-        'Lens_wrapper_expression',
-        'Linear__with_boolean',
-    ],
+    ['Linear__with_boolean', 'Linear_float'],
     [
         'Lens__with_tuple_expression',
         'Lens_call_expression',
@@ -55,25 +35,24 @@ export const laminarConflicts: readonly (readonly string[])[] = [
         'Linear__with_boolean',
         'Linear_constructor_expression',
     ],
+    ['FileItem_signature_declaration', 'Lens__with_tuple_expression', 'Linear__with_boolean'],
+    ['Lens__with_tuple_expression', 'Lens_call_expression', 'Linear__with_boolean'],
+    ['Lens__with_tuple_expression', 'Linear__with_boolean'],
+    ['LinearStatement__semi_comma_space_colon_tight', 'Term__all'],
+    ['Lens_tuple_expression', 'Linear_tuple_expression'],
     ['Linear__with_boolean', 'Linear_constructor_expression'],
-    // The parentheses in `f(a)` are those of a lens call or a suffix, and in `A.B(a)` those of a
-    // constructor or a part of a longer dotted name.
-    ['Lens_call_expression', 'LinearOps_arguments'],
-    ['LensPart_lens_arguments', 'Lens_constructor_expression'],
-    ['PatPart_pattern_arguments', 'Pat_constructor_pattern'],
-    // `1.5` is a float, or `1` followed by a tight `.5` suffix, until the next token.
-    ['Linear__with_boolean', 'Linear_float'],
-    // One item, or the first statement of a list: at the top of a file and in braces.
-    ['FileItem__all', 'FileItem__semi_comma_space_colon_tight'],
-    ['FileItem__semi_comma_space_colon_tight', 'Linear__all'],
-    ['FileItem__semi_comma_space_colon_tight', 'Linear_statement'],
-    ['Linear_statement', 'Term__semi_comma_space_colon_tight'],
-    // An operand is an entry of a plain infix run or of one that has `not`, `if` or `throw` in it.
     ['IfPart_one__colon_tight', 'Linear__with_boolean'],
     ['IfPart_one__colon_tight', 'Linear_infix_expression'],
-    // A pattern as one entry of a list or on its own.
-    ['Pat__none', 'Pat__space_colon_tight'],
-    // Types: an effectful flat type and a plain one start alike and only part ways at the `!`.
+    [
+        'Lens__with_tuple_expression',
+        'Lens_call_expression',
+        'Lens_constructor_expression',
+        'Lens_dotted_expression',
+        'Lens_wrapper_expression',
+        'Linear__with_boolean',
+    ],
+    ['Lens_constructor_expression', 'Linear_constructor_expression'],
+    ['Lens_call_expression', 'LinearOps_arguments'],
     [
         'EffectfulName_type_identifier',
         'EffectfulRun__all',
@@ -89,16 +68,21 @@ export const laminarConflicts: readonly (readonly string[])[] = [
         'Type_lens_type',
         'Type_type_identifier',
     ],
-    ['EffectfulName_type_identifier', 'EffectfulRun__all', 'Type_lens_type'],
-    ['EffectfulName_type_identifier', 'EffectfulRun__all'],
     ['EffectfulRun_statement_2', 'Type__with_type_identifier'],
+    ['Pat__none', 'Pat__space_colon_tight'],
+    ['ConstrainedType_function_type', 'TypeTuple_tuple_type', 'Type_function_type'],
+    ['Lens_match_expression', 'Linear_match_expression'],
+    ['EffectfulName_type_identifier', 'EffectfulRun__all', 'Type_lens_type'],
+    ['LensBlockFirst_let_statement', 'LinearLetStatement_let_statement'],
+    ['LensPart_lens_arguments', 'Lens_constructor_expression'],
+    ['EffectfulName_type_identifier', 'EffectfulRun__all'],
+    ['TypeTuple_tuple_type', 'Type_function_type'],
+    ['Type__colon_tight', 'Type__none'],
+    ['PatPart_pattern_arguments', 'Pat_constructor_pattern'],
+    ['LensPrefixedMatch__colon_tight', 'LinearPrefixedMatch__colon_tight'],
     ['EffectfulContinuation__tight', 'TypePart_one__none'],
     ['EffectfulAfterDotted_statement', 'TypePart_one__none'],
     ['EffectfulSegmentName_type_segment', 'TypePart_type_segment'],
-    ['Type__colon_tight', 'Type__none'],
-    // `(a, b)` is a tuple type or the parameters of a function type.
-    ['TypeTuple_tuple_type', 'Type_function_type'],
-    ['ConstrainedType_function_type', 'TypeTuple_tuple_type', 'Type_function_type'],
 ];
 
 /**
@@ -123,6 +107,15 @@ export const laminarPriorities: Readonly<Record<string, number>> = {
     'Linear#assignment_expression': 1000,
     'Linear#infix_expression': 100,
     'Lens#postfix_expression': 100,
+    // The flat block rules above leave fewer alternatives before `match` in `Lens` than the
+    // recursive ones did; keep its match expression as disfavoured as before in a conflict with
+    // `Linear`'s.
+    'Lens#match_expression': -50,
+    // Lens block statements used to be alternatives of `Lens` itself, after its expression
+    // alternatives; keep their weight below the plain linear statement alternatives they conflict
+    // with inside a block that could also be read as an assignment's lens.
+    'LensBlockFirst#let_statement': -160,
+    'LensStatement#let_statement': -160,
 };
 
 export const laminarEditor: EditorMetadata = {
@@ -151,12 +144,15 @@ export const laminarEditor: EditorMetadata = {
             { rule: 'Linear', when: 'fn', path: 'args.pat' },
             { rule: 'Linear', when: 'fn', path: 'args.pat.items' },
             { rule: 'Linear', when: 'fn', path: 'args.pat.args' },
-            { rule: 'Linear', when: 'let', path: 'pat' },
-            { rule: 'Linear', when: 'let', path: 'pat.items' },
-            { rule: 'Linear', when: 'let', path: 'pat.args' },
-            { rule: 'Lens', when: 'let', path: 'pat' },
-            { rule: 'Lens', when: 'let', path: 'pat.items' },
-            { rule: 'Lens', when: 'let', path: 'pat.args' },
+            { rule: 'LinearStatement', when: 'let', path: 'pat' },
+            { rule: 'LinearStatement', when: 'let', path: 'pat.items' },
+            { rule: 'LinearStatement', when: 'let', path: 'pat.args' },
+            { rule: 'LensBlockFirst', when: 'let', path: 'pat' },
+            { rule: 'LensBlockFirst', when: 'let', path: 'pat.items' },
+            { rule: 'LensBlockFirst', when: 'let', path: 'pat.args' },
+            { rule: 'LensStatement', when: 'let', path: 'pat' },
+            { rule: 'LensStatement', when: 'let', path: 'pat.items' },
+            { rule: 'LensStatement', when: 'let', path: 'pat.args' },
             { rule: 'LinearCase', path: 'pat' },
             { rule: 'LinearCase', path: 'pat.items' },
             { rule: 'LinearCase', path: 'pat.args' },

@@ -32,7 +32,7 @@ fn f(a, b: Int, mut c, mut d: List(a), {x, y}: P, _) { a }
     args: (parameter
       pat: (wildcard_pattern "_"))
     body: (block
-      (lower_identifier "a"))))
+      items: (lower_identifier "a"))))
 
 ===
 a function with a result type
@@ -53,7 +53,7 @@ fn add(a: Int, b: Int): Int { a + b }
     ann: (type_identifier
       text: (upper_identifier "Int"))
     body: (block
-      (infix_expression
+      items: (infix_expression
         left: (lower_identifier "a")
         op: (operator "+")
         right: (lower_identifier "b")))))
@@ -72,7 +72,7 @@ map(xs, fn (x) {x + 1}, fn (y: Int): Int y)
         args: (parameter
           pat: (lower_identifier "x"))
         body: (block
-          (infix_expression
+          items: (infix_expression
             left: (lower_identifier "x")
             op: (operator "+")
             right: (decimal "1"))))
@@ -103,7 +103,7 @@ fn f(g: (Int, a) => a) { g(1) }
         body: (type_identifier
           text: (lower_identifier "a"))))
     body: (block
-      (postfix_expression
+      items: (postfix_expression
         target: (lower_identifier "g")
         suffixes: (arguments
           args: (decimal "1"))))))
@@ -139,7 +139,7 @@ fn f(a) { g(!a, !a.b[0], #log(1), -a) }
     args: (parameter
       pat: (lower_identifier "a"))
     body: (block
-      (postfix_expression
+      items: (postfix_expression
         target: (lower_identifier "g")
         suffixes: (arguments
           args: (copy_expression
@@ -175,7 +175,7 @@ fn f(x) {
     args: (parameter
       pat: (lower_identifier "x"))
     body: (block
-      (match_expression
+      items: (match_expression
         value: (lower_identifier "x")
         cases: (match_arm
           pat: (constructor_pattern
@@ -234,7 +234,7 @@ fn f(x) ~{
       pat: (lower_identifier "x"))
     body: (lens_expression
       lens: (block
-        (match_expression
+        one: (match_expression
           value: (lens_expression
             lens: (lower_identifier "x"))
           cases: (match_arm
@@ -282,15 +282,15 @@ if a { b } else if c { d } else { e }
   (if_expression
     parts: (lower_identifier "a")
     parts: (block
-      (lower_identifier "b"))
+      items: (lower_identifier "b"))
     parts: "else"
     parts: "if"
     parts: (lower_identifier "c")
     parts: (block
-      (lower_identifier "d"))
+      items: (lower_identifier "d"))
     parts: "else"
     parts: (block
-      (lower_identifier "e"))))
+      items: (lower_identifier "e"))))
 
 ===
 an else on the next line
@@ -307,18 +307,18 @@ fn f(a) {
     args: (parameter
       pat: (lower_identifier "a"))
     body: (block
-      (if_expression
+      items: (if_expression
         parts: (lower_identifier "a")
         parts: (block
-          (decimal "1"))
+          items: (decimal "1"))
         parts: "else"
         parts: "if"
         parts: (lower_identifier "a")
         parts: (block
-          (decimal "2"))
+          items: (decimal "2"))
         parts: "else"
         parts: (block
-          (decimal "3"))))))
+          items: (decimal "3"))))))
 
 ===
 a top-level if with an else on the next line
@@ -330,7 +330,7 @@ else { 2 }
   (if_expression
     parts: (lower_identifier "a")
     parts: (block
-      (decimal "1"))
+      items: (decimal "1"))
     parts: "else"
     parts: (block
-      (decimal "2"))))
+      items: (decimal "2"))))

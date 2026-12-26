@@ -596,11 +596,29 @@ grammar.add('ImplItem', [
     ),
     // ImplItem:2
     option(
-        list(' ', lit('impl'), b('name', 'id'), wrapper('{', b('one', 'FileItem'))),
-        ({ name, one, node }: { name: Id; one: FileItem; node: Node }): ImplItem => ({
+        list(
+            ' ',
+            lit('impl'),
+            b('name', 'id'),
+            wrapper(
+                '{',
+                list('\n', b('first', 'LinearLetStatement'), many('rest', 'LinearStatement')),
+            ),
+        ),
+        ({
+            name,
+            first,
+            rest,
+            node,
+        }: {
+            name: Id;
+            first: BlockStatement;
+            rest: BlockStatement[];
+            node: Node;
+        }): ImplItem => ({
             type: 'impl',
             name,
-            items: [one],
+            items: [foldLinearRest([first, ...rest], node)],
             loc: node.loc,
         }),
     ),
@@ -635,9 +653,18 @@ grammar.add('RejectedItems', [
         ({ items }: { items: FileItem[] }): RejectedItems => items,
     ),
     // RejectedItems:2
-    option(wrapper('{', b('one', 'FileItem')), ({ one }: { one: FileItem }): RejectedItems => [
-        one,
-    ]),
+    option(
+        wrapper('{', list('\n', b('first', 'LinearLetStatement'), many('rest', 'LinearStatement'))),
+        ({
+            first,
+            rest,
+            node,
+        }: {
+            first: BlockStatement;
+            rest: BlockStatement[];
+            node: Node;
+        }): RejectedItems => [foldLinearRest([first, ...rest], node)],
+    ),
 ]);
 
 grammar.add('TypeParams', [
@@ -2493,93 +2520,47 @@ grammar.add('Lens', [
     // Lens:16
     option(wrapper('{', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
     // Lens:17
-    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
+    option(
+        wrapper('{', list('\n', b('first', 'LensBlockFirst'), many('rest', 'LensStatement'))),
+        ({
+            first,
+            rest,
+            node,
+        }: {
+            first: LensBlockStatement;
+            rest: LensBlockStatement[];
+            node: Node;
+        }): Lens => foldLensBlockStatements([first, ...rest], node),
+    ),
     // Lens:18
     option(
         wrapper(
             '{',
             list(
                 '\n',
-                list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
-                rest('body', 'Lens', false),
-            ),
-        ),
-        ({ pat, value, body, node }: { pat: Pat; value: Term; body: Lens; node: Node }): Lens => ({
-            type: 'let',
-            pat,
-            value,
-            body,
-            loc: node.loc,
-        }),
-    ),
-    // Lens:19
-    option(
-        wrapper(
-            '{',
-            list(
-                '\n',
-                list(
-                    ' ',
-                    lit('let'),
-                    lit('mut'),
-                    b('pat', 'Pat'),
-                    lit('='),
-                    rest('value', 'Term', false),
-                ),
-                rest('body', 'Lens', false),
-            ),
-        ),
-        ({ pat, value, body, node }: { pat: Pat; value: Term; body: Lens; node: Node }): Lens => ({
-            type: 'let',
-            pat,
-            value,
-            body,
-            mut: true,
-            loc: node.loc,
-        }),
-    ),
-    // Lens:20
-    option(
-        wrapper(
-            '{',
-            list(
-                '\n',
                 list(' ', lit('lens'), b('pat', 'Pat'), lit('<-'), rest('value', 'Linear', false)),
-                rest('body', 'Linear', false),
+                many('rest', 'LinearStatement'),
             ),
         ),
         ({
             pat,
             value,
-            body,
+            rest,
             node,
         }: {
             pat: Pat;
             value: Linear;
-            body: Linear;
+            rest: BlockStatement[];
             node: Node;
-        }): Lens => ({ type: 'aslens', pat, value, body, loc: node.loc }),
-    ),
-    // Lens:21
-    option(wrapper('{', list('\n', b('one', 'Lens'))), ({ one }: { one: Lens }): Lens => one),
-    // Lens:22
-    option(list('\n', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
-    // Lens:23
-    option(
-        wrapper('{', list('\n', b('value', 'Term'), rest('body', 'Lens', false))),
-        ({ value, body, node }: { value: Term; body: Lens; node: Node }): Lens => ({
-            type: 'let',
-            pat: { type: 'drop', loc: node.loc },
+        }): Lens => ({
+            type: 'aslens',
+            pat,
             value,
-            body,
+            body: foldLinearRest(rest, node),
             loc: node.loc,
         }),
     ),
-    // Lens:24
+    // Lens:19
     option(
         list(
             ' ',
@@ -2594,7 +2575,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:25
+    // Lens:20
     option(
         list(
             ' ',
@@ -2609,7 +2590,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:26
+    // Lens:21
     option(
         list(' ', lit('match'), b('value', 'Term'), b('prefix', 'LensPrefixedMatch')),
         ({
@@ -2626,6 +2607,78 @@ grammar.add('Lens', [
             matchType: dottedName(prefix.names),
             cases: prefix.cases,
             loc: node.loc,
+        }),
+    ),
+]);
+
+grammar.add('LensBlockFirst', [
+    // LensBlockFirst:1
+    option(
+        list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LensBlockFirst:2
+    option(
+        list(' ', lit('let'), lit('mut'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            mut: true,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LensBlockFirst:3
+    option(
+        b('value', 'Term'),
+        ({ value, node }: { value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'expression',
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+]);
+
+grammar.add('LensStatement', [
+    // LensStatement:1
+    option(
+        list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LensStatement:2
+    option(
+        list(' ', lit('let'), lit('mut'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            mut: true,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LensStatement:3
+    option(
+        b('value', 'Lens'),
+        ({ value, node }: { value: Lens; node: Node }): LensBlockStatement => ({
+            kind: 'expression',
+            value,
+            loc: node.loc,
+            end: node.end,
         }),
     ),
 ]);
@@ -2959,7 +3012,104 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target;
 }
 
-import { partition, ifExpr, infixOf, negate, decodeChar, fault, endOf } from './laminar-helpers.ts';
+import {
+    partition,
+    ifExpr,
+    infixOf,
+    negate,
+    decodeChar,
+    fault,
+    endOf,
+    foldLinearRest,
+    foldBlockStatements,
+    foldLensBlockStatements,
+} from './laminar-helpers.ts';
+
+import type { BlockStatement, LensBlockStatement } from './laminar-helpers.ts';
+
+grammar.add('LinearLetStatement', [
+    // LinearLetStatement:1
+    option(
+        list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
+        ({ name, value, node }: { name: Id; value: Linear; node: Node }): BlockStatement => ({
+            kind: 'inject',
+            name: name.text,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearLetStatement:2
+    option(
+        list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): BlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearLetStatement:3
+    option(
+        list(' ', lit('let'), lit('mut'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): BlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            mut: true,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+]);
+
+grammar.add('LinearStatement', [
+    // LinearStatement:1
+    option(
+        list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
+        ({ name, value, node }: { name: Id; value: Linear; node: Node }): BlockStatement => ({
+            kind: 'inject',
+            name: name.text,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearStatement:2
+    option(
+        list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): BlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearStatement:3
+    option(
+        list(' ', lit('let'), lit('mut'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): BlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            mut: true,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearStatement:4
+    option(
+        b('value', 'Linear'),
+        ({ value, node }: { value: Linear; node: Node }): BlockStatement => ({
+            kind: 'expression',
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+]);
 
 grammar.add('Linear', [
     // Linear:1
@@ -3354,96 +3504,6 @@ grammar.add('Linear', [
     ),
     // Linear:38
     option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
-    // Linear:39
-    option(list('\n', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
-    // Linear:40
-    option(
-        list(
-            '\n',
-            list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
-            rest('body', 'Linear', false),
-        ),
-        ({
-            name,
-            value,
-            body,
-            node,
-        }: {
-            name: Id;
-            value: Linear;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'inject',
-            name: name.text,
-            value,
-            body,
-            loc: node.loc,
-        }),
-    ),
-    // Linear:41
-    option(
-        list(
-            '\n',
-            list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
-            rest('body', 'Linear', false),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
-    ),
-    // Linear:42
-    option(
-        list(
-            '\n',
-            list(
-                ' ',
-                lit('let'),
-                lit('mut'),
-                b('pat', 'Pat'),
-                lit('='),
-                rest('value', 'Term', false),
-            ),
-            rest('body', 'Linear', false),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'let',
-            pat,
-            value,
-            body,
-            mut: true,
-            loc: node.loc,
-        }),
-    ),
-    // Linear:43
-    option(
-        list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
-        ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
-            type: 'let',
-            pat: { type: 'drop', loc: node.loc },
-            value,
-            body,
-            loc: node.loc,
-        }),
-    ),
 ]);
 
 grammar.add('BraceBlock', [
@@ -3473,104 +3533,9 @@ grammar.add('BraceBlock', [
     ),
     // BraceBlock:4
     option(
-        wrapper(
-            '{',
-            list(
-                '\n',
-                list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
-                rest('body', 'Linear', false),
-            ),
-        ),
-        ({
-            name,
-            value,
-            body,
-            node,
-        }: {
-            name: Id;
-            value: Linear;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'inject',
-            name: name.text,
-            value,
-            body,
-            loc: node.loc,
-        }),
-    ),
-    // BraceBlock:5
-    option(
-        wrapper(
-            '{',
-            list(
-                '\n',
-                list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
-                rest('body', 'Linear', false),
-            ),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
-    ),
-    // BraceBlock:6
-    option(
-        wrapper(
-            '{',
-            list(
-                '\n',
-                list(
-                    ' ',
-                    lit('let'),
-                    lit('mut'),
-                    b('pat', 'Pat'),
-                    lit('='),
-                    rest('value', 'Term', false),
-                ),
-                rest('body', 'Linear', false),
-            ),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'let',
-            pat,
-            value,
-            body,
-            mut: true,
-            loc: node.loc,
-        }),
-    ),
-    // BraceBlock:7
-    option(wrapper('{', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
-    // BraceBlock:8
-    option(wrapper('{', list('\n', b('one', 'Linear'))), ({ one }: { one: Linear }): Linear => one),
-    // BraceBlock:9
-    option(
-        wrapper('{', list('\n', b('value', 'Linear'), rest('body', 'Linear', false))),
-        ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
-            type: 'let',
-            pat: { type: 'drop', loc: node.loc },
-            value,
-            body,
-            loc: node.loc,
-        }),
+        wrapper('{', list('\n', many('items', 'LinearStatement'))),
+        ({ items, node }: { items: BlockStatement[]; node: Node }): Linear =>
+            foldBlockStatements(items, node),
     ),
 ]);
 

@@ -89,7 +89,7 @@ FileItem {
 // and unnamed functions parse here, so that the checker can say why they are refused.
 ImplItem {
     @impl_declaration [" " "impl" name:id ["{\n" ...items:FileItem]] -> ({type: "impl", name, items, loc: node.loc})
-    @impl_declaration [" " "impl" name:id ["{" one:FileItem]] -> ({type: "impl", name, items: [one], loc: node.loc})
+    @impl_statements [" " "impl" name:id ["{\n" first:LinearLetStatement ...rest:LinearStatement]] -> ({type: "impl", name, items: [foldLinearRest([first, ...rest], node)], loc: node.loc})
     [" " "impl" name:id ["{"]] -> ({type: "impl", name, items: [], loc: node.loc})
 }
 
@@ -101,7 +101,7 @@ DeriveClause {
 // The items of a `rejects` block, the last of which the checker must refuse.
 RejectedItems {
     @rejected_items ["{\n" ...items:FileItem] -> items
-    @rejected_items ["{" one:FileItem] -> [one]
+    @rejected_statements ["{\n" first:LinearLetStatement ...rest:LinearStatement] -> [foldLinearRest([first, ...rest], node)]
 }
 
 // Both spellings build the same AST. Angle brackets must attach to the name.
@@ -495,16 +495,27 @@ Lens {
     @tuple_expression ["(," ...items:Lens] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc})
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
     @block ["{" one:Lens] -> one
-    ["("] -> ({type: "tuple", items: [], loc: node.loc})
-    @let_statement ["{\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Lens] -> ({type: "let", pat, value, body, loc: node.loc})
-    @let_statement ["{\n" [" " "let" "mut" pat:Pat "=" ...value:*Term] ...body:*Lens] -> ({type: "let", pat, value, body, mut: true, loc: node.loc})
-    @lens_statement ["{\n" [" " "lens" pat:Pat "<-" ...value:*Linear] ...body:*Linear] -> ({type: "aslens", pat, value, body, loc: node.loc})
-    ["{\n" one:Lens] -> one
-    ["\n" one:Lens] -> one
-    @block ["{\n" value:Term ...body:*Lens] -> ({type: "let", pat: {type: "drop", loc:node.loc}, value, body, loc: node.loc})
+    @block ["{\n" first:LensBlockFirst ...rest:LensStatement] -> foldLensBlockStatements([first, ...rest], node)
+    @lens_statement ["{\n" [" " "lens" pat:Pat "<-" ...value:*Linear] ...rest:LinearStatement] -> ({type: "aslens", pat, value, body: foldLinearRest(rest, node), loc: node.loc})
     @match_expression [" " "match" value:Term ["{\n" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
     @match_expression [" " "match" value:Term ["{;" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
     @match_expression [" " "match" value:Term prefix:LensPrefixedMatch] -> ({type: "case", value, matchType: dottedName(prefix.names), cases: prefix.cases, loc: node.loc})
+}
+
+// The first statement of a `~{ ... }` block may be any expression, including one `Linear` reads
+// (such as an assignment), as the right-recursive rule did. The statements after it read as `Lens`.
+LensBlockFirst:LensBlockStatement {
+    @let_statement [" " "let" pat:Pat "=" ...value:*Term] -> ({kind: "let", pat, value, loc: node.loc, end: node.end})
+    @let_statement [" " "let" "mut" pat:Pat "=" ...value:*Term] -> ({kind: "let", pat, value, mut: true, loc: node.loc, end: node.end})
+    value:Term -> ({kind: "expression", value, loc: node.loc, end: node.end})
+}
+
+// One later statement of a `~{ ... }` block. The block's statements are read as a flat list and
+// folded by `foldLensBlockStatements`, so parser depth does not grow with the number of statements.
+LensStatement:LensBlockStatement {
+    @let_statement [" " "let" pat:Pat "=" ...value:*Term] -> ({kind: "let", pat, value, loc: node.loc, end: node.end})
+    @let_statement [" " "let" "mut" pat:Pat "=" ...value:*Term] -> ({kind: "let", pat, value, mut: true, loc: node.loc, end: node.end})
+    value:Lens -> ({kind: "expression", value, loc: node.loc, end: node.end})
 }
 
 // `r.x` lexes flat, as `r`, `.`, `x`, so the dot and the name arrive as separate suffixes.
@@ -698,7 +709,24 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target
 }
 
-import {partition, ifExpr, infixOf, negate, decodeChar, fault, endOf} from "./laminar-helpers.ts"
+import {partition, ifExpr, infixOf, negate, decodeChar, fault, endOf, foldLinearRest, foldBlockStatements, foldLensBlockStatements} from "./laminar-helpers.ts"
+import type {BlockStatement, LensBlockStatement} from "./laminar-helpers.ts"
+
+// A binding statement, as the first item of a block that `FileItem` itself cannot read.
+LinearLetStatement:BlockStatement {
+    @inject_statement [" " "inject" name:id "=" ...value:*Linear] -> ({kind: "inject", name: name.text, value, loc: node.loc, end: node.end})
+    @let_statement [" " "let" pat:Pat "=" ...value:*Term] -> ({kind: "let", pat, value, loc: node.loc, end: node.end})
+    @let_statement [" " "let" "mut" pat:Pat "=" ...value:*Term] -> ({kind: "let", pat, value, mut: true, loc: node.loc, end: node.end})
+}
+
+// One statement of a block, without the statements that follow it. The sequence rules read the
+// statements as a flat list, so parser depth does not grow with the number of statements.
+LinearStatement:BlockStatement {
+    @inject_statement [" " "inject" name:id "=" ...value:*Linear] -> ({kind: "inject", name: name.text, value, loc: node.loc, end: node.end})
+    @let_statement [" " "let" pat:Pat "=" ...value:*Term] -> ({kind: "let", pat, value, loc: node.loc, end: node.end})
+    @let_statement [" " "let" "mut" pat:Pat "=" ...value:*Term] -> ({kind: "let", pat, value, mut: true, loc: node.loc, end: node.end})
+    value:Linear -> ({kind: "expression", value, loc: node.loc, end: node.end})
+}
 
 Linear {
     @float ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
@@ -753,12 +781,6 @@ Linear {
     // expression and each branch a braced block. `else if` chains, and `else` may be left out.
     @if_expression [" " "if" ...parts:**IfPart] -> ifExpr(parts, node.loc)
     [" " one:Linear] -> one
-    ["\n" one:Linear] -> one
-
-    @inject_statement ["\n" [" " "inject" name:id "=" ...value:*Linear] ...body:*Linear] -> ({type: "inject", name: name.text, value, body, loc: node.loc})
-    @let_statement ["\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body,loc:node.loc})
-    @let_statement ["\n" [" " "let" "mut" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body, mut: true, loc:node.loc})
-    ["\n" value:Linear ...body:*Linear] -> ({type: "let", pat: {type: "drop", loc:node.loc}, value, body,loc:node.loc})
 }
 
 // A lone `{ ... }`. An `if` takes one as the block of each branch, so `IfPart` asks for it by
@@ -767,12 +789,7 @@ BraceBlock:Linear {
     @record_expression ["{"] -> ({type: "record", fields: [], loc: node.loc})
     @record_expression ["{," first:SoleRecordItem ...items:RecordItem] -> erecord([first, ...items], node.loc)
     @record_expression ["{" one:SoleRecordItem] -> erecord([one], node.loc)
-    @inject_statement ["{\n" [" " "inject" name:id "=" ...value:*Linear] ...body:*Linear] -> ({type: "inject", name: name.text, value, body, loc: node.loc})
-    @let_statement ["{\n" [" " "let" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body,loc:node.loc})
-    @let_statement ["{\n" [" " "let" "mut" pat:Pat "=" ...value:*Term] ...body:*Linear] -> ({type: "let", pat, value, body, mut: true, loc:node.loc})
-    @block ["{" one:Linear] -> one
-    ["{\n" one:Linear] -> one
-    ["{\n" value:Linear ...body:*Linear] -> ({type: "let", pat: {type: "drop", loc:node.loc}, value, body,loc:node.loc})
+    @block ["{\n" ...items:LinearStatement] -> foldBlockStatements(items, node)
 }
 
 IfPart {

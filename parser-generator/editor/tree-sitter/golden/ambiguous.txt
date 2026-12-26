@@ -9,7 +9,7 @@ fn f(a) { g(~a.b, a.b) }
     args: (parameter
       pat: (lower_identifier "a"))
     body: (block
-      (postfix_expression
+      items: (postfix_expression
         target: (lower_identifier "g")
         suffixes: (arguments
           args: (lens_expression
@@ -33,7 +33,7 @@ fn f(a) { g(~a[0].b, a[0].b) }
     args: (parameter
       pat: (lower_identifier "a"))
     body: (block
-      (postfix_expression
+      items: (postfix_expression
         target: (lower_identifier "g")
         suffixes: (arguments
           args: (lens_expression
@@ -77,7 +77,7 @@ fn f(v) {
     args: (parameter
       pat: (lower_identifier "v"))
     body: (block
-      (assignment_expression
+      items: (assignment_expression
         lens: (postfix_expression
           target: (lower_identifier "v")
           ops: (subscript
@@ -88,7 +88,7 @@ fn f(v) {
           left: (decimal "1")
           op: (operator "+")
           right: (decimal "2")))
-      (lower_identifier "v"))))
+      items: (lower_identifier "v"))))
 
 ===
 a call in a lens position
@@ -145,7 +145,7 @@ fn f(x) {x}
     args: (parameter
       pat: (lower_identifier "x"))
     body: (block
-      (lower_identifier "x"))))
+      items: (lower_identifier "x"))))
 
 ===
 braces around a field are a record
@@ -156,7 +156,7 @@ fn f() { {x: 1} }
   (function_declaration
     name: (lower_identifier "f")
     body: (block
-      (record_expression
+      items: (record_expression
         one: (record_field
           name: (lower_identifier "x")
           value: (decimal "1"))))))
@@ -171,7 +171,7 @@ f({x}, {x: 1}, {})
     target: (lower_identifier "f")
     suffixes: (arguments
       args: (block
-        (lower_identifier "x"))
+        items: (lower_identifier "x"))
       args: (record_expression
         one: (record_field
           name: (lower_identifier "x")
@@ -318,7 +318,7 @@ fn f() { {a: b + c, d: e} }
   (function_declaration
     name: (lower_identifier "f")
     body: (block
-      (record_expression
+      items: (record_expression
         first: (record_field
           name: (lower_identifier "a")
           value: (infix_expression
@@ -356,7 +356,7 @@ fn f(a, b) { g(a + b * 2, a && not b, not a) }
     args: (parameter
       pat: (lower_identifier "b"))
     body: (block
-      (postfix_expression
+      items: (postfix_expression
         target: (lower_identifier "g")
         suffixes: (arguments
           args: (infix_expression

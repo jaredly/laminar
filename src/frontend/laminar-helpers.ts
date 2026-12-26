@@ -1,4 +1,4 @@
-import { Linear, IfPart } from './ast.ts';
+import { Linear, Lens, IfPart, Pat, Term } from './ast.ts';
 import { Op } from '@/parser-generator/lexer.ts';
 import { ActionFault } from '@/parser-generator/grammar-lexer.ts';
 
@@ -17,6 +17,131 @@ export const fault: (message: string, at?: { loc: number; end?: number }) => nev
 export const endOf = (part: unknown): { end?: number } => {
     const end = (part as { end?: number } | undefined)?.end;
     return end === undefined ? {} : { end };
+};
+
+/**
+ * One statement of a block, read flat before the block's action folds the statements into the
+ * nested `let`/`inject` AST. `loc` and `end` are the statement's own source range.
+ */
+export type BlockStatement =
+    | { kind: 'expression'; value: Linear; loc: number; end?: number }
+    | { kind: 'let'; pat: Pat; value: Term; mut?: boolean; loc: number; end?: number }
+    | { kind: 'inject'; name: string; value: Linear; loc: number; end?: number };
+
+export type LensBlockStatement =
+    | { kind: 'expression'; value: Lens | Term; loc: number; end?: number }
+    | { kind: 'let'; pat: Pat; value: Term; mut?: boolean; loc: number; end?: number };
+
+type SourceRange = { loc: number; end?: number };
+
+function foldLinear(
+    items: readonly BlockStatement[],
+    outerLoc: number,
+    outerEnd: number,
+    innerEnd: number,
+): Linear {
+    const last = items.at(-1);
+    if (!last) fault('a block needs an expression');
+    if (last.kind !== 'expression')
+        fault('a block must end with an expression', { loc: last.loc, end: last.end });
+    if (items.length === 1) return last.value;
+    let body: Linear = last.value;
+    for (let i = items.length - 2; i >= 0; i--) {
+        const at = items[i]!;
+        const loc = i === 0 ? outerLoc : at.loc;
+        const end = i === 0 ? outerEnd : innerEnd;
+        if (at.kind === 'expression')
+            body = {
+                type: 'let',
+                pat: { type: 'drop', loc },
+                value: at.value,
+                body,
+                loc,
+                ...endOf({ end }),
+            };
+        else if (at.kind === 'let')
+            body = {
+                type: 'let',
+                pat: at.pat,
+                value: at.value,
+                body,
+                ...(at.mut ? { mut: true } : {}),
+                loc,
+                ...endOf({ end }),
+            };
+        else
+            body = {
+                type: 'inject',
+                name: at.name,
+                value: at.value,
+                body,
+                loc,
+                ...endOf({ end }),
+            };
+    }
+    return body;
+}
+
+/** Fold a `\n` list of statements as `Linear` did when its grammar was right-recursive. */
+export const foldLinearStatements = (items: BlockStatement[], node: SourceRange): Linear => {
+    const first = items[0];
+    if (!first) fault('a block needs an expression');
+    const end = node.end ?? items.at(-1)?.end ?? node.loc;
+    return foldLinear(items, first.loc, end, end);
+};
+
+/** Fold the statements after a lens block's first statement, as its `Linear` body. */
+export const foldLinearRest = (items: BlockStatement[], node: SourceRange): Linear =>
+    foldLinearStatements(items, { loc: node.loc, end: items.at(-1)?.end ?? node.end });
+
+/** Fold the statements of a braced block; an explicit binding starts at the `{`. */
+export const foldBlockStatements = (items: BlockStatement[], node: SourceRange): Linear => {
+    const first = items[0];
+    if (!first) fault('a block needs an expression');
+    const end = items.at(-1)?.end ?? node.end ?? node.loc;
+    const explicit = first.kind !== 'expression';
+    return foldLinear(
+        items,
+        explicit ? node.loc : first.loc,
+        explicit ? (node.end ?? end) : end,
+        end,
+    );
+};
+
+/** Fold the statements of a `~{ ... }` block into the nested lens AST. */
+export const foldLensBlockStatements = (items: LensBlockStatement[], node: SourceRange): Lens => {
+    const last = items.at(-1);
+    if (!last) fault('a block needs an expression');
+    if (last.kind !== 'expression')
+        fault('a block must end with an expression', { loc: last.loc, end: last.end });
+    if (items.length === 1) return last.value as Lens;
+    const end = items.at(-1)?.end ?? node.end ?? node.loc;
+    let body: Lens = last.value as Lens;
+    for (let i = items.length - 2; i >= 0; i--) {
+        const at = items[i]!;
+        const loc = i === 0 ? node.loc : at.loc;
+        const until = i === 0 ? (node.end ?? end) : end;
+        if (at.kind === 'let')
+            body = {
+                type: 'let',
+                pat: at.pat,
+                value: at.value,
+                body,
+                ...(at.mut ? { mut: true } : {}),
+                loc,
+                ...endOf({ end: until }),
+            };
+        else
+            body = {
+                type: 'let',
+                pat: { type: 'drop', loc },
+                value: at.value as Term,
+                body,
+                loc,
+                ...endOf({ end: until }),
+            };
+    }
+    return body;
 };
 export { decodeChar } from '@/parser-generator/lexer.ts';
 type Data<Expr> = {
