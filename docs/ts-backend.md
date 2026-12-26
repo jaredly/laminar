@@ -165,7 +165,7 @@ A task is a `SchedulerTask`: its generator, its dependency context, which the sc
 restores when it switches, and whether it is cancelled. Cancelling throws the reserved case into the
 generator (`Generator.throw`) at the wait it is in, or at its next one, so it unwinds through the same
 `catch` blocks as a checked error. A cleanup that may wait runs between `rt.mask(1)` and `rt.mask(-1)`,
-and is told nothing. See the [async plan](plans/async-plan.md).
+and is told nothing. See the [async plan](done/async-plan.md).
 
 A hosted operation declared `!Async` goes through `rt.waits`, which gives it an `AbortSignal` and, if it gives a promise,
 parks the task until that is settled. An exported entry (`rt.runAsync`) runs in real time: when nothing is ready it waits

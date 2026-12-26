@@ -1,5 +1,5 @@
 /**
- * Tasks and channels in generated Go (docs/plans/async-plan.md, phase 5). A task is a goroutine with
+ * Tasks and channels in generated Go (docs/done/async-plan.md, phase 5). A task is a goroutine with
  * a context of its own, which is done once the task is cancelled. Whatever may be cancelled is
  * given it as a hidden parameter (`Names.taskParameters`), and what waits selects on it. A context
  * that is never done stands for a mask, so neither knows of one.

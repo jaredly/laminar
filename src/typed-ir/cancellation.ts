@@ -1,5 +1,5 @@
 /**
- * The reserved case in the typed IR (docs/plans/async-plan.md, "Cancellation is a reserved
+ * The reserved case in the typed IR (docs/done/async-plan.md, "Cancellation is a reserved
  * throw"). It is an ordinary case of what a function throws, so calls unwind for it and ABIs
  * carry it as they do any other. Two things are its own: a `catch` lets it by, and code that is
  * never cancelled discharges it.

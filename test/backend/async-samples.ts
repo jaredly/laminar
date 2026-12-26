@@ -1,6 +1,6 @@
 /**
  * Programs that start tasks with `async`, for every target that runs them
- * (docs/plans/async-plan.md). Their output is the same whichever order tasks run in, as Go runs
+ * (docs/done/async-plan.md). Their output is the same whichever order tasks run in, as Go runs
  * them in parallel: what two tasks print is ordered by a channel, or by one waiting for the
  * other. Those in `orderedSamples` are not, and pin the order in which a scheduler that runs one
  * task at a time does things.

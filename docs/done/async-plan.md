@@ -1,6 +1,6 @@
 # Plan: `!Async`, `async f()` and tasks that cancel
 
-Status: proposed, 2026-12-25. From [async syntax](../tasks/async-syntax.md). Generators are a
+Status: done, 2026-12-26. From [async syntax](../tasks/async-syntax.md). Generators are a
 [separate task](../tasks/generators.md) for after this lands.
 
 ## Goal
@@ -48,7 +48,7 @@ done, and hang if one never is. Code that wants to wait says so with `Task.await
 ### Types
 
 - `Async` is a builtin effect. Unlike other effects it says how a call behaves, not what the host allows,
-  so it does not reopen [no builtin effects](../done/no-builtin-effects.md). A platform must still
+  so it does not reopen [no builtin effects](no-builtin-effects.md). A platform must still
   list `!Async` in what it `requires`.
 - `Task(t, e)` is a builtin linear, opaque type. `async f()` is `own ~Task(t, e)!Async`: ending it can wait.
 - `Task.await :: (own ~Task(t, [...e])) ={[...e], !Async}> mut t`. It takes the lens, so awaiting twice is a compile error.
@@ -97,7 +97,7 @@ on each backend. So:
 - Compiling non-suspending TypeScript functions as plain functions. `!Async` makes it easier; see the
   [measurement task](../tasks/ts-async-coloring-measurement.md).
 - Splitting an owned pair of tasks (rejected by the [lens spike](../spikes/composing-owned-lenses.md)).
-- Tasks that borrow from their parent, and tasks on C ([green threads](c-green-threads-plan.md)) or Wasm.
+- Tasks that borrow from their parent, and tasks on C ([green threads](../plans/c-green-threads-plan.md)) or Wasm.
 
 ## Phases
 
@@ -373,12 +373,44 @@ Notes from doing it:
   for the one that sleeps long), with one output. Timeouts with real requests are in `test/platforms/async-host.test.ts`, and in
   `examples/platforms/async-demo/requests.lm`.
 
-### 8. Documentation and editor support (simple)
+### 8. Documentation and editor support (simple) ✅ Done, except Tree-sitter generation
 
 - Language guide and cheatsheet: async calls, `async`, `Task.cancel` and leaving scope, unused tasks, what cannot be live across an async call,
   detach and groups. Fix the lens effect spelling: `~Int![]` parses and `~Int ![]` does not.
 - Platform author guide: declaring `!Async`, promises, `AbortSignal` and `context.Context`.
 - Tree-sitter, backend feature matrix, and the C green threads plan, which still describes `Task.spawn`.
+
+Notes from doing it:
+- **The language guide** has a section, "Async calls and tasks", under dependencies, errors and effects, and a
+  cheatsheet section of the same name. Every Laminar block was checked with `bun run laminar check --target ts` and
+  run with `bun run laminar run --target ts` on `examples/platforms/async-cli` (a `Clock.pause` platform, since the
+  default platform cannot start tasks), with the header `platform "../async-cli"` from a file in a directory beside a
+  copy of that platform. The other claims are ones the checker rejected with the code named, or the samples in
+  `test/backend/async-samples.ts` pin.
+- **Facts the examples found**, now written down: a list bound to a name is `borrowed-lens-move` for `Task.all`; a user
+  function taking a group needs `own =List(...)` in its signature, and `own ~List(...)` refuses a list built in the
+  call (`replaceable-mismatch`); a bare `async f()` is a syntax error and a bare `~async f()` statement too; a
+  `Task.detach` task must catch its own errors; `Task.race(~[])` on its own is reported as a deadlock.
+- **Lens effect spelling.** `~Int![]` checks and `~Int ![]` is a syntax error. The guide had the spaced form.
+- **Platform author guide.** Added: a cancelled task on Go starts no `!Async` operation; a `!Async` entry gives a promise on
+  TypeScript, and a second entry waits for it; `sleep` and channels are contract operations declared `!Async`, and there
+  is no `task.spawn` service. The earlier sections already covered the signal, the context, the promise and the errors.
+- **Backend feature matrix.** Status date moved, the rows for task groups and for `!Async` operations were added, and
+  footnotes 12 and 14 no longer say that lists of tasks are refused.
+- **The C green threads plan** now describes `async`, `taskStart`, `taskEnd` and `taskDetach`, cancellation with the reserved
+  case, and the `!Async` operation contract that C must match. Its phases say `task` where they said `spawn`.
+- **Tree-sitter is not fixed.** `async` was already a keyword of the highlighter (`parser-generator/highlight-metadata.ts`,
+  since phase 3). Generation still fails on the base commit, because the declared conflicts name rules that no longer exist.
+  Regenerating the list with `bun run tree-sitter -- --print-conflicts` (47 sets, 10 of them new with `async`) makes
+  generation succeed, but three tests in `parser-generator/editor/tree-sitter/` then fail, for two reasons:
+  - The refusal alternatives of `Linear` (the bare `async` and `~async` in a value, `Linear#24` and `#25`) are
+    unreachable by any text the strict parser accepts, so the coverage test cannot see them.
+  - The statement pass takes `~async` inside an expression (`Term#3`, `Term#4`) for a statement list, because those
+    refusal alternatives are lists with the same head. The labelled-node matcher then fails on `~async f()` in a
+    `let` or an argument (`at.children.at(-2)` is undefined). Fixing that means making the refusal alternatives
+    non-list fields in `laminar.cst`, which needs the strict parser regenerated, and then the conflict list again.
+  Neither the conflict list nor the grammar was changed here, so the editor grammar stays as it was. Tree-sitter generation
+  needs its own change, after this phase.
 
 ## Main risks
 

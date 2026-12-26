@@ -1,5 +1,5 @@
 /**
- * Hosted operations declared `!Async` (docs/plans/async-plan.md, phase 6). A cancelled task is not
+ * Hosted operations declared `!Async` (docs/done/async-plan.md, phase 6). A cancelled task is not
  * let into one, and one that it is in is told to stop, so what it was given may be thrown away. As
  * for a send on a channel (`src/specialize/held-sends.ts`), that would lose a value that is not
  * `Droppable`, such as a connection to close. An operation that is given one is never interrupted:

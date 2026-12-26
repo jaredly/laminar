@@ -1,5 +1,5 @@
 /**
- * Which channel sends a cancel may interrupt (docs/plans/async-plan.md, "Being cancelled").
+ * Which channel sends a cancel may interrupt (docs/done/async-plan.md, "Being cancelled").
  *
  * An interrupted send throws away the value it was given, so one of a value that is not
  * `Droppable` waits until the value is received, whatever happens to the task. Only a type says

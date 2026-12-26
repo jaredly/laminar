@@ -31,7 +31,7 @@ const byName = (a: { name: string }, b: { name: string }) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 /**
  * The builtin effect of an operation that may wait. It says how a call behaves rather than what
- * the host allows, so no platform declares it (docs/plans/async-plan.md).
+ * the host allows, so no platform declares it (docs/done/async-plan.md).
  */
 export const ASYNC = 'Async';
 /**

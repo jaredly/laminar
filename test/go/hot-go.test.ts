@@ -149,7 +149,7 @@ const directory = 'laminar_generated/bindings';
 const text = (emitted: EmittedBoundary, name: string) =>
     emitted.files.find((f) => f.path === `${directory}/${name}`)?.text;
 
-// `app` starts a task, which Go does not run yet (docs/plans/async-plan.md, phase 5).
+// `app` starts a task, which Go does not run yet (docs/done/async-plan.md, phase 5).
 const withTasks = it.skipIf(!runsAsync('go'));
 
 describe('emission', () => {

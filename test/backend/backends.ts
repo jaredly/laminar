@@ -181,7 +181,7 @@ export function linearRejection(source: string): string | undefined {
 }
 
 /**
- * The backends that run `async` (docs/plans/async-plan.md). Every sample that starts a task runs there,
+ * The backends that run `async` (docs/done/async-plan.md). Every sample that starts a task runs there,
  * and the others have to refuse it.
  */
 const asyncBackends: ReadonlySet<BackendName> = new Set(['reference', 'ts', 'go']);

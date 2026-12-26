@@ -1,5 +1,5 @@
 /**
- * Operations of a host that are declared `!Async` (docs/plans/async-plan.md, phase 6): one waits
+ * Operations of a host that are declared `!Async` (docs/done/async-plan.md, phase 6): one waits
  * while other tasks run, and is interrupted when its task is cancelled. Every program here has a
  * host in TypeScript and one in Go. The requests go to a server of this file's own.
  */

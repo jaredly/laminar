@@ -1,6 +1,6 @@
 /**
  * `!Async`, the reserved case it puts in what a function throws, and the tasks that `async` starts
- * (docs/plans/async-plan.md).
+ * (docs/done/async-plan.md).
  */
 import { describe, expect, it } from 'bun:test';
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

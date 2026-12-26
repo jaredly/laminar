@@ -1,5 +1,5 @@
 // The compiler-supplied `Task` module, which `async` and the names in `Task` come from
-// (docs/plans/async-plan.md).
+// (docs/done/async-plan.md).
 //
 // This is ordinary Laminar source, parsed and checked like any dependency. It joins only programs
 // that write `async` or name `Task`, so any other program keeps its module graph. It alone sees the

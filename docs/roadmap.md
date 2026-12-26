@@ -46,7 +46,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Now applies to C and Go only. Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary. The TypeScript profiles have direct function values under ABI 3, covered by the completed [functions across the TypeScript boundary](done/ts-boundary-functions-plan.md) plan.
 
-- [ ] [Async calls and tasks](plans/async-plan.md) — Phases 1–8: a builtin `!Async` effect, `async f()` as an owned lens on a task, and cancellation when it leaves scope, on the reference evaluator, TypeScript and Go. Replaces the platform `spawn` service.
+- [x] [Async calls and tasks](done/async-plan.md) — Phases 1–8: a builtin `!Async` effect, `async f()` as an owned lens on a task, and cancellation when it leaves scope, on the reference evaluator, TypeScript and Go. Replaces the platform `spawn` service.
 
 - [ ] [C green threads](plans/c-green-threads-plan.md) — Revised 2026-12-22 for platforms: a `c-native` adapter with a scheduler, implementing the task, channel and clock runtime services. Network calls need a boundary contract that lets a hosted operation park its task.
 
@@ -108,6 +108,6 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Compose owned lenses into larger ones](tasks/composing-owned-lenses.md) — `~(a, b)` over owned lenses mostly works already. Close the gaps around moving, splitting, throws and recursive types, so tasks and connections can be held in groups.
 
-- [ ] [Generators](tasks/generators.md) — Pull values from straight-line producer code, as an owned lens. Open questions to settle before a plan. **Depends on:** [async calls and tasks](plans/async-plan.md), phases 1–5.
+- [ ] [Generators](tasks/generators.md) — Pull values from straight-line producer code, as an owned lens. Open questions to settle before a plan. **Depends on:** [async calls and tasks](done/async-plan.md), phases 1–5.
 
 - [ ] [Compatibility fixes](tasks/compat-fixes.md) — Function kinds on Wasm, tasks on C and Wasm, wider hot reload and `Option` at the boundary.
