@@ -980,6 +980,15 @@ export class Solver {
                 } else if (t.tag !== 'con') refused ??= loc;
             }
         }
+        // Where it was said not to be there, nothing that would bring it there has it either.
+        for (let changed = true; changed;) {
+            changed = false;
+            for (const { into, from, loc } of edges)
+                if (this.prune(into).tag === 'tuple' && this.prune(from).tag === 'meta') {
+                    this.unify(from, tuple(), loc);
+                    changed = true;
+                }
+        }
         const idOf = (t: Ty) => {
             const found = this.prune(t);
             return found.tag === 'meta' ? found.id : undefined;
