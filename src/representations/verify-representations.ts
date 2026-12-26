@@ -11,6 +11,7 @@ import {
     type IRBlock,
     type IRUnit,
     type IRPattern,
+    type ValueId,
 } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import {
@@ -21,7 +22,7 @@ import {
     representationKey,
     thinShapeKey,
 } from './representation-key.ts';
-import { escapes } from '../specialize/callable-escape.ts';
+import { escapingValues } from '../specialize/callable-escape.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
 import type {
     CallableMember,
@@ -66,6 +67,12 @@ export function verifyRepresentations(
     }
     const requireEqual = (a: unknown, b: unknown, message: string) => {
         if (!same(a, b)) fail(message);
+    };
+    const escapingBodies = new WeakMap<IRBlock, ReadonlySet<ValueId>>();
+    const escapingOf = (body: IRBlock): ReadonlySet<ValueId> => {
+        let escaping = escapingBodies.get(body);
+        if (!escaping) escapingBodies.set(body, (escaping = escapingValues(body)));
+        return escaping;
     };
     function unique<T>(items: readonly T[], id: (v: T) => string, label: string): Map<string, T> {
         if (!Array.isArray(items)) fail(`Missing ${label} table`);
@@ -463,6 +470,7 @@ export function verifyRepresentations(
         state: State,
         owner: string,
     ): ValueRepresentation | undefined {
+        const escaping = escapingOf(body);
         const annotations = unique(record.values, (v) => v.value, 'value annotation');
         const calls = unique(record.calls, (c) => c.value, 'call annotation');
         const usedValues = new Set<string>(),
@@ -639,7 +647,7 @@ export function verifyRepresentations(
                         }
                         fitMember(member, i.out.type.value);
                         s.known.set(i.out.id, member);
-                        if (escapes(i.out.id, b)) derivedMember(i.out.type.value, member);
+                        if (escaping.has(i.out.id)) derivedMember(i.out.type.value, member);
                         break;
                     }
                     case 'native':

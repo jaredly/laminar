@@ -106,7 +106,7 @@ Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
 - Test that the depth-24 record program emits and runs on Wasm. If it still runs out of
   memory, trace the allocation before changing more.
 
-### Phase 3: `escapes` (simple)
+### Phase 3: `escapes` (simple) [done]
 
 - Replace the text search with one IR walk per function body that collects every value
   used other than as the callee of a call. Cover nested blocks and block results.
