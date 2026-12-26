@@ -9,4 +9,4 @@ Basically, laminar's exception handling would be the dual of rust's. For rust, t
 
 Does that make sense? Is my intuition that we could implement it without extra wrapping of errors correct? (because we already wrap)
 
-Plan: [`docs/plans/try-syntax-plan.md`](../plans/try-syntax-plan.md).
+Plan: [`docs/done/try-syntax-plan.md`](../done/try-syntax-plan.md).

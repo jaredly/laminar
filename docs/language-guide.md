@@ -1002,7 +1002,8 @@ match parse(-2) {
 ```
 
 `try e` is the same as `try { Ok(e) } catch { error -> Err(error) }`; the catch binding is owned,
-so a linear payload moves into `Err`. With no expected type the result is the structural union
+so a linear payload moves into `Err` (write `mut error` in the explicit form when a payload is
+linear). With no expected type the result is the structural union
 `[Ok(T), Err(E)]`, where `T` is the body's value and `E` is the escaping checked-error union.
 Name it with a local `alias` as above; there is no prelude `Result`. When the expected type is a
 nominal result with `Ok` and `Err` cases, such as `Schema.Result`, the ordinary constructor rules

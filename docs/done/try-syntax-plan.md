@@ -1,6 +1,6 @@
 # Plan: short `try` for exposing checked errors as a Result
 
-Status: proposed, 2026-12-25. Based on
+Status: complete, 2026-12-25. Based on
 [`docs/tasks/try-syntax.md`](../tasks/try-syntax.md).
 
 ## Goal
