@@ -89,6 +89,7 @@ import { methodTargetFromScheme } from './methods.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
 import { free, names, type Linear, type Lens, type Pat, type Type, type Decl } from './ast.ts';
 import {
+    CANCELLED,
     Solver,
     TypeDiagnostic,
     endingAt,
@@ -882,6 +883,7 @@ export class Inferencer implements InferVisitContext {
             );
         let signature = type.value;
         this.closeOwnVariable(signature, [], constraints);
+        this.solver.closePresences(withMethods(signature, constraints));
         // A body would have inferred what an arrow does not say, and this one needs nothing.
         this.closeOwnNeeds(
             signature,
@@ -1060,7 +1062,8 @@ export class Inferencer implements InferVisitContext {
                 loc,
             );
         } catch (error) {
-            if (!(error instanceof TypeDiagnostic)) throw error;
+            if (!(error instanceof TypeDiagnostic) || error.code === 'undeclared-effect')
+                throw error;
             this.error(
                 'unsatisfied-method',
                 loc,
@@ -1274,7 +1277,9 @@ export class Inferencer implements InferVisitContext {
     }
     private checkBody(): void {
         const ast = this.ast;
-        const item = (this.sink = this.itemSink = this.effects.throws.sink());
+        // The entry is never cancelled, so what it evaluates may wait.
+        const item: Sink = { ...this.effects.throws.sink(), aside: {} };
+        this.sink = this.itemSink = item;
         // Nothing catches what the item itself throws, so nothing needs to be left in order.
         this.effects.newHandler(new Set());
         const type = (this.type = this.linear(ast, this.scope));
@@ -1315,6 +1320,7 @@ export class Inferencer implements InferVisitContext {
         }
         group.silentTasks.forEach((check) => check());
         if (group.mutual) Inferencer.settleGroupCallbacks(group);
+        first.effects.throws.settleCancelled();
         for (const m of members) {
             const protect = given();
             m.closeOwnNeeds(m.type!, protect);
@@ -1335,6 +1341,7 @@ export class Inferencer implements InferVisitContext {
             if (written.tag === 'plain') solver.linkEffects(m.type!, written.value);
         }
         solver.checkEffects();
+        for (const m of members) m.effects.throws.requireListed();
         const stated = members.map((m) => {
             const omitted: number[] = (m.annotations.omitted = []);
             const vars = new Map<string, Ty>();
@@ -1403,6 +1410,7 @@ export class Inferencer implements InferVisitContext {
                 const cases = listed(from);
                 if (!cases.length) continue;
                 const have = new Set(listed(into.row).map((f) => f.name));
+                if (throws.holdsCancelled(into)) have.add(CANCELLED);
                 if (cases.some((f) => !have.has(f.name))) changed = true;
                 throws.include(into, record([...cases]), loc, origin, inherited);
             }
@@ -1556,14 +1564,14 @@ export class Inferencer implements InferVisitContext {
         return {
             instance: inferredInstance.arguments,
             finish: () => {
-                const contract = this.solver.generalize(
-                    named(contractInstance.type),
-                    contractInstance.constraints.map((c) => ({
+                const type = named(contractInstance.type),
+                    methods = contractInstance.constraints.map((c) => ({
                         ...c,
                         receiver: named(c.receiver),
                         type: named(c.type),
-                    })),
-                );
+                    }));
+                this.solver.closePresences(withMethods(type, methods));
+                const contract = this.solver.generalize(type, methods);
                 for (const [id, instance] of inferredInstance.arguments)
                     this.bodyVariables.set(
                         id,
@@ -3167,8 +3175,7 @@ export class Inferencer implements InferVisitContext {
     /** The cases named by the function types anywhere in `type`, or by the row `type`. */
     listedCases(type: Ty | undefined): string[] {
         if (!type) return [];
-        const row = this.solver.prune(type);
-        return row.tag === 'record' ? row.fields.map((f) => f.name) : [];
+        return this.effects.listed(type).map((f) => f.name);
     }
     thrownWithin(type: Ty): string[] {
         const found = new Set<string>();
@@ -3353,7 +3360,9 @@ export class Inferencer implements InferVisitContext {
             const surrounding = this.ambient;
             this.ambient = NO_NEEDS;
             const surroundingSink = this.sink,
-                cleanupThrows = (this.sink = this.effects.throws.sink());
+                // It may wait, but is not itself cancelled.
+                cleanupThrows: Sink = { ...this.effects.throws.sink(), aside: {} };
+            this.sink = cleanupThrows;
             const scope = this.ownership.inScope();
             // Nothing leaves a cleanup by throwing.
             const handlers = this.effects.handlers.length;
@@ -3362,6 +3371,11 @@ export class Inferencer implements InferVisitContext {
                 this.linear(n.body, sub);
                 this.effects.throws.settle(cleanupThrows, this.externalVariables(), this.later());
                 this.effects.requireNoCleanupThrows(cleanupThrows, n.loc);
+                if (cleanupThrows.aside!.cancelled)
+                    this.builder.cancellations.push({
+                        node: record.node,
+                        presence: cleanupThrows.aside!.cancelled,
+                    });
             } catch (e) {
                 if (e instanceof TypeDiagnostic && e.code === 'missing-dependency')
                     this.error(

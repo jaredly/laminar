@@ -12,7 +12,7 @@ import type { CheckedInterface } from './frontend/check.ts';
 import type { DefinitionId, Elaboration } from './frontend/elaborated.ts';
 import type { EffectSightings } from './effect-sightings.ts';
 import { effectPrinter, displayEffect } from './effects.ts';
-import { effectPositions, withMethods, type Scheme } from './frontend/types.ts';
+import { effectPositions, namedCases, withMethods, type Scheme } from './frontend/types.ts';
 import type { LensOrigin, PassedValue, ThrowSighting } from './throws.ts';
 import { nativeDefinition, isNative, isConstructor } from './definition-names.ts';
 
@@ -251,7 +251,7 @@ export function buildThrowProvenance(
     // closed rows, but a route from one of the named cases is still real.
     const listed = functions(input, ({ body }) =>
         body.tag === 'fn' && body.throws?.tag === 'record'
-            ? body.throws.fields.map((field) => field.name)
+            ? namedCases(body.throws.fields).map((field) => field.name)
             : [],
     );
     return build(input.source, listed, input.sightings);

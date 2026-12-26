@@ -1,7 +1,7 @@
 /** Compiler-owned runtime service templates. Language values stay in the runtime ABI. */
 import { canonicalJson } from './boundary/fingerprint.ts';
 import { nativeScheme } from './frontend/builtins.ts';
-import { Solver } from './frontend/types.ts';
+import { ASYNC, Solver } from './frontend/types.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import {
     mapSemantic,
@@ -173,7 +173,13 @@ export function validateServiceBinding(
         canonicalJson({ ...semantics, scheduler: semantics.category === 'task' })
     )
         throw Error('Runtime service execution metadata disagrees with its descriptor');
-    const own = type.effects?.names ?? [];
+    // `Async` is the template's own, which no platform declares.
+    const declared = type.effects?.names ?? [],
+        own = declared.filter((e) => e !== ASYNC);
+    if (declared.includes(ASYNC) !== !!runtimeImports.find((e) => e.name === name)!.waits)
+        throw Error(
+            `Runtime service ${binding.service} must ${declared.includes(ASYNC) ? 'not ' : ''}be declared \`!Async\``,
+        );
     if (own.length !== binding.effects.length || binding.effects.some((e) => !own.includes(e)))
         throw Error(`Runtime service ${binding.service} has extra or missing declared effects`);
     if (name === 'spawn') {

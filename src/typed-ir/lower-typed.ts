@@ -60,6 +60,8 @@ import {
     irUnit,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
+import { CANCELLED } from '../core/semantic.ts';
+import { discharging, withCancelled } from './cancellation.ts';
 import {
     nativeDefinition,
     constructorDefinition,
@@ -1437,15 +1439,91 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 if (reaches[i] && !armGiven[i]!.has(key)) arm.body.cleanup.push(endHolder(from));
         });
     };
+    /** Whether the body of a `try` or a cleanup may be cancelled as it waits: see `CANCELLED`. */
+    const presenceAt = (node: object): SemanticType | undefined =>
+        e.cancellations?.find((c) => c.node === id(node))?.presence;
+    /** The body of the lens cleanup `n`, which may wait but is not itself cancelled. */
+    const cleanupBody = (n: Lens & { type: 'aslens' }, into: IRBlock): string => {
+        const presence = presenceAt(n);
+        if (!presence) return linear(n.body, into).id;
+        const body = block(n.body);
+        body.result = linear(n.body, body).id;
+        const done = discharging(body, presence, type(n.body), () => `${e.id}/v${next++}`);
+        types.set(done.caught.id, done.caught.type);
+        types.set(done.out.id, done.out.type);
+        into.instructions.push(done);
+        return done.out.id;
+    };
+    /**
+     * The arm that every `catch` has where its body may be cancelled: it throws the reserved
+     * case on, before `handled`, the arms that were written, see what is left.
+     */
+    const passCancelled = (
+        n: Linear & { type: 'try' },
+        presence: SemanticType,
+        thrown: SemanticType,
+        handled: IRBlock,
+    ) => {
+        const whole = semanticUnion(
+            withCancelled(presence, thrown.tag === 'union' ? thrown.row : undefined),
+        );
+        const alone = irPlain(semanticUnion(withCancelled(presence)));
+        const held: SlotRef = { place: `${e.id}/cancelled${next++}`, path: [] };
+        const rest: SlotRef = { place: `${e.id}/caught${next++}`, path: [] };
+        const pass = block(n);
+        const seen = emit(handled, n, { op: 'move', slot: rest }, irPlain(thrown));
+        handled.cleanup.push({ kind: 'drop-place', slot: rest });
+        const cases: { pattern: IRPattern; body: IRBlock }[] = [
+            {
+                pattern: {
+                    kind: 'variant',
+                    type: whole,
+                    name: CANCELLED,
+                    items: [{ kind: 'bind', type: presence, slot: held }],
+                },
+                body: pass,
+            },
+            {
+                pattern: {
+                    kind: 'others',
+                    type: whole,
+                    excluded: [CANCELLED],
+                    inner: { kind: 'bind', type: thrown, slot: rest },
+                },
+                body: handled,
+            },
+        ];
+        return {
+            whole,
+            seen,
+            cases,
+            pass,
+            lower: () => {
+                const item = emit(pass, n, { op: 'move', slot: held }, irPlain(presence));
+                const made = emit(
+                    pass,
+                    n,
+                    { op: 'variant', name: CANCELLED, items: [item.id] },
+                    alone,
+                );
+                pass.result = emit(pass, n, { op: 'throw', value: made.id, unwind: [] }).id;
+            },
+        };
+    };
     const tryCatch = (n: Linear & { type: 'try' }, b: IRBlock): IRValue => {
         const join = e.branches.find((v) => v.node === id(n)) ?? fail('Missing `try` metadata', n);
         // Every arm matches the union of what the body throws.
         const thrown = plainType(n.cases[0]!.pat);
         if (thrown.tag !== 'union') return fail('A `catch` matches a union', n);
-        const caught: IRValue = { id: `${e.id}/v${next++}`, type: irPlain(thrown) };
-        types.set(caught.id, caught.type);
+        const presence = presenceAt(n);
         const body = block(n.body),
             handler = block(n);
+        const passing = presence && passCancelled(n, presence, thrown, block(n));
+        const caught: IRValue = {
+            id: `${e.id}/v${next++}`,
+            type: irPlain(passing ? passing.whole : thrown),
+        };
+        types.set(caught.id, caught.type);
         const lowered = n.cases.map((arm) => ({
             pattern: pattern(arm.pat),
             body: block(arm.body),
@@ -1487,20 +1565,25 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             : rethrown(n, thrown);
         joinEdges(join, [
             ...paths,
-            ...(rest
-                ? [
-                      {
-                          body: rest.body,
-                          gone: movedBeforeCatch,
-                          lower: rest.lower,
-                          drops: (): Cleanup[] => [],
-                      },
-                  ]
-                : []),
+            ...[
+                ...(rest ? [{ body: rest.body, lower: rest.lower }] : []),
+                ...(passing ? [{ body: passing.pass, lower: passing.lower }] : []),
+            ].map((path) => ({
+                ...path,
+                gone: movedBeforeCatch,
+                drops: (): Cleanup[] => [],
+            })),
         ]);
         const cases = [...lowered, ...(rest ? [{ pattern: rest.pattern, body: rest.body }] : [])];
-        const result = emit(handler, n, { op: 'case', value: caught.id, cases });
-        handler.result = result.id;
+        if (passing) {
+            const handled = passing.cases[1]!.body;
+            handled.result = emit(handled, n, { op: 'case', value: passing.seen.id, cases }).id;
+            handler.result = emit(handler, n, {
+                op: 'case',
+                value: caught.id,
+                cases: passing.cases,
+            }).id;
+        } else handler.result = emit(handler, n, { op: 'case', value: caught.id, cases }).id;
         const out = emit(b, n, { op: 'try', body, caught, handler });
         // A path that another throw emptied is dropped on this one's way to the `catch`.
         const emptied = (join.caught ?? []).map((state) => ({
@@ -1654,7 +1737,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     (p.kind === 'record' && subpatterns(p).some(refutable));
                 if (refutable(p)) {
                     const matched = block(n.body);
-                    matched.result = linear(n.body, matched).id;
+                    matched.result = cleanupBody(n, matched);
                     matched.cleanup.push(...drops(p));
                     cleanup.result = emit(cleanup, n.body, {
                         op: 'case',
@@ -1668,7 +1751,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                         value: final.id,
                         pattern: p,
                     });
-                    cleanup.result = linear(n.body, cleanup).id;
+                    cleanup.result = cleanupBody(n, cleanup);
                     cleanup.cleanup.push(...drops(p));
                 }
                 return emit(b, n, {

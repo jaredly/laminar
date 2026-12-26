@@ -18,13 +18,13 @@ const channel = `type Channel = {}
 impl Channel {
  effect Transfer
  hosted make :: () ={!Transfer}> mut Chan(a)
- hosted put :: (Chan(a), mut a) ={!Transfer}> mut ()
- hosted take :: (Chan(a)) ={!Transfer}> mut a
+ hosted put :: (Chan(a), mut a) ={!Transfer, !Async}> mut ()
+ hosted take :: (Chan(a)) ={!Transfer, !Async}> mut a
 }`;
 const clock = `type Clock = {}
 impl Clock {
  effect Pause
- hosted pause :: (Int) ={!Pause}> mut ()
+ hosted pause :: (Int) ={!Pause, !Async}> mut ()
 }`;
 const services = {
     'Task.launch': { service: 'task.spawn', version: 1, effects: ['Task.Fork'] },
@@ -241,7 +241,7 @@ test('service signatures reject effect-free relabeling, extra effects and lost c
         expect(() =>
             project('()', {
                 typeErrors,
-                files: { '/pf/Clock.lm': clock.replace('!Pause', '![]') },
+                files: { '/pf/Clock.lm': clock.replace('!Pause, !Async', '!Async') },
             }),
         ).toThrow('extra or missing');
         expect(() =>

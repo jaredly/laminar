@@ -137,7 +137,7 @@ describe('the demo-net platform: layout and contract', () => {
         ])
             expect(host).toContain(`func (h *host) ${method}(`);
         expect(contract).toContain(
-            'requires { main :: () ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep}> () }',
+            'requires { main :: () ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep, !Async}> () }',
         );
         expect(contract).toContain('exposes [Console, Network, Task, Channel, Clock, Driver]');
     });

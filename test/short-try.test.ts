@@ -619,13 +619,17 @@ describe('short try and needs, effects and traps', () => {
     });
 
     it('keeps effects in the surrounding type and does not catch them', () => {
-        expect(scheme('fn f() { try sleep(1) }')).toBe('() ={!Sleep}> mut [Err([]), Ok(()), ...a]');
+        expect(scheme('fn f() { try sleep(1) }')).toBe(
+            '() ={![Sleep, Async]}> mut [Err([]), Ok(()), ...a]',
+        );
         expect(typeCode('f :: () ={![]}> Int\nfn f() { try sleep(1)\n 1 }')).toBe(
             'undeclared-effect',
         );
         expect(
-            scheme('f :: () ={!Sleep}> [Ok(Int), Err([])]\nfn f() { try { sleep(1)\n 1 } }'),
-        ).toBe('() ={!Sleep}> [Err([]), Ok(Int)]');
+            scheme(
+                'f :: () ={!Sleep, !Async}> [Ok(Int), Err([])]\nfn f() { try { sleep(1)\n 1 } }',
+            ),
+        ).toBe('() ={![Sleep, Async]}> [Err([]), Ok(Int)]');
     });
 
     it('does not catch a fatal trap', () => {

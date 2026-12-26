@@ -4,7 +4,15 @@
  * body collects what is thrown in it. Cases that are known are added at once. A row that is
  * not known yet waits until the body is done.
  */
-import { NO_THROWS, TypeDiagnostic, record, type Solver, type Ty } from './frontend/types.ts';
+import {
+    CANCELLED,
+    NO_THROWS,
+    TypeDiagnostic,
+    UNLISTED_ASYNC,
+    record,
+    type Solver,
+    type Ty,
+} from './frontend/types.ts';
 
 /**
  * A function value that a call was given. Which cases it carries is decided when the graph
@@ -84,6 +92,14 @@ export type Sink = {
     sightingKeys: Set<string>;
     /** The body of a `try`, whose row the arms of its `catch` also name cases in. */
     caught?: true;
+    /**
+     * Where `row` is what a `catch` handles, or what must be empty, the reserved case is no part
+     * of it: it passes a `catch` by, and is discharged by a cleanup and by the entry.
+     */
+    aside?: {
+        /** Whether something here may be cancelled as it waits, once anything may say so. */
+        cancelled?: Ty;
+    };
 };
 
 export type Variable = Ty & { tag: 'meta' | 'rigid' };
@@ -109,6 +125,17 @@ export type Later = {
 
 export class Throws {
     constructor(private solver: Solver) {}
+
+    /**
+     * Where the reserved case reached a row whose list is closed without it. What waits also
+     * performs `Async`, which a signature that lists effects then lacks, and that is said better
+     * where effects are checked. Anything left after that is refused here.
+     */
+    private unlisted?: number;
+    requireListed(): void {
+        if (this.unlisted === undefined) return;
+        throw new TypeDiagnostic('throws-mismatch', this.unlisted, UNLISTED_ASYNC);
+    }
 
     /** A throws row that nothing has said anything about yet. */
     freshRow(loc: number): Ty {
@@ -160,6 +187,8 @@ export class Throws {
         origin: ThrowOrigin,
         inherited?: Sink,
     ): void {
+        if (name === CANCELLED)
+            return this.addCancelled(sink, (type as Ty & { tag: 'tuple' }).items[0]!, loc);
         this.recordSighting(sink, name, loc, origin, inherited);
         if (!sink.origins.has(name)) sink.origins.set(name, loc);
         const row = this.solver.prune(sink.row);
@@ -176,6 +205,42 @@ export class Throws {
         this.solver.markRow(open, 'union', loc);
         const rest = this.freshRow(loc);
         this.solver.unify(open, this.solver.row([{ name, type }], rest, loc, 'union'), loc);
+    }
+    /** What is collected here may be cancelled as it waits, if `presence` turns out to say so. */
+    addCancelled(sink: Sink, presence: Ty, loc: number): void {
+        let own = sink.aside ? sink.aside.cancelled : this.solver.presence(sink.row);
+        if (!own) {
+            const open = this.tail(sink.row);
+            if (sink.aside) own = sink.aside.cancelled = this.solver.fresh();
+            else if (open && this.solver.mayWait(open))
+                own = this.solver.splitCancelled(open, loc).presence;
+        }
+        if (own) this.solver.includePresence(own, presence, loc);
+        else if (!this.solver.refusePresence(presence, loc)) this.unlisted ??= loc;
+    }
+    /** Every body of the group is done, so what each row says of the reserved case is known. */
+    settleCancelled(): void {
+        this.unlisted ??= this.solver.settlePresences();
+    }
+    /** Whether `sink` already says whether what it collects may be cancelled. */
+    holdsCancelled(sink: Sink): boolean {
+        return !!(sink.aside ? sink.aside.cancelled : this.solver.presence(sink.row));
+    }
+    /**
+     * Take the reserved case out of `from`, which stands for a row that something outside fills,
+     * where the row it is to be joined with cannot have it.
+     */
+    private separate(sink: Sink, from: Variable, loc: number): Variable {
+        const into = this.tail(sink.row);
+        const apart = sink.aside || (into && !this.solver.mayWait(into)) || !into;
+        if (apart && this.solver.mayWait(from)) {
+            const { presence, rest } = this.solver.splitCancelled(from, loc);
+            this.addCancelled(sink, presence, loc);
+            return rest;
+        }
+        // The other way round, `sink` collects what `from`, which is without it, does not say.
+        if (into && !apart && !this.solver.mayWait(from)) this.solver.splitCancelled(into, loc);
+        return from;
     }
     /**
      * Record where the case `name` was seen. A `try` that passes on what its body throws
@@ -235,7 +300,7 @@ export class Throws {
         if (!next) return;
         const { from, loc } = next;
         const t = this.solver.prune(from);
-        if (t.tag === 'meta' || t.tag === 'rigid') this.join(sink, t, external, loc);
+        if (t.tag === 'meta' || t.tag === 'rigid') external = this.join(sink, t, external, loc);
         this.settle(sink, external, later);
     }
     /** If anything pending is unfinished, hand over all that `sink` still waits for. */
@@ -265,13 +330,29 @@ export class Throws {
         }
         return true;
     }
-    private join(sink: Sink, from: Variable, external: ReadonlySet<number>, loc: number): void {
-        const into = this.tail(sink.row);
-        if (into?.id === from.id) return;
+    /** Returns `external`, with the variable that stands for what is left of `from`. */
+    private join(
+        sink: Sink,
+        from: Variable,
+        external: ReadonlySet<number>,
+        loc: number,
+    ): ReadonlySet<number> {
+        if (this.tail(sink.row)?.id === from.id && !sink.aside) return external;
         if (this.bindable(from) && !external.has(from.id)) {
+            // A dependency that no signature describes throws nothing, but it may yet wait.
+            if (this.solver.isDependency(from) && this.solver.mayWait(from)) {
+                const { presence, rest } = this.solver.splitCancelled(from, loc);
+                this.addCancelled(sink, presence, loc);
+                from = rest;
+            }
             this.solver.unify(from, NO_THROWS, loc);
-            return;
+            return external;
         }
+        const whole = from;
+        from = this.separate(sink, whole, loc);
+        if (from !== whole) external = new Set([...external, from.id]);
+        const into = this.tail(sink.row);
+        if (into?.id === from.id) return external;
         try {
             if (into && this.bindable(into)) this.solver.unify(into, from, loc);
             else if (!this.bindable(from))
@@ -294,5 +375,6 @@ export class Throws {
                 this.collision(undefined, loc);
             throw e;
         }
+        return external;
     }
 }

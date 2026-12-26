@@ -3,6 +3,6 @@ impl Channel {
     effect Transfer
 
     hosted make :: () ={!Transfer}> Chan(a)
-    hosted put :: (Chan(a), mut a) ={!Transfer}> mut ()
-    hosted take :: (Chan(a)) ={!Transfer}> mut a
+    hosted put :: (Chan(a), mut a) ={!Transfer, !Async}> mut ()
+    hosted take :: (Chan(a)) ={!Transfer, !Async}> mut a
 }

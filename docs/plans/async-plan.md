@@ -125,7 +125,7 @@ Notes from doing it:
   "a closure keeps an owned parameter after its function returns"; 19 `linear` cases of shared-value lenses
   in `lens-result-borrows`, `shared-lenses`, `readonly-lenses` and `linear-lens-reads`.
 
-### 2. `!Async` and the reserved throw (complex)
+### 2. `!Async` and the reserved throw (complex) ✅ Done
 
 - Add the builtin effect and put `Cancelled` in the throws row of any function type that names it. Keep it out
   of printed types, `catch` coverage and unreachable-arm checks, and out of short `try`'s `Err`.
@@ -136,6 +136,35 @@ Notes from doing it:
 
 Nothing can be cancelled yet, so programs behave as before. Done when checker tests cover: a linear value live
 across an async call, a generic callback, catch-all and short `try`, an async cleanup, and hidden display.
+
+Notes from doing it:
+- **The case.** `CANCELLED` (`%cancelled`) in `src/core/semantic.ts`, listed in a throws row like any other. It has
+  one argument that says whether it is there: `WAITS` (`Bool`) if it is, or `()`, which is also what an undecided
+  variable becomes, so the case is then dropped from the row. So "may this callback wait" is an ordinary type
+  parameter, specialization needs nothing new, and a call that cannot be cancelled costs nothing.
+- **Hidden.** The case never enters the row a `catch` sees, nor any union. A `try` collects it apart (`Sink.aside`) and
+  throws it on. A callback's open row `[...e]` splits into the case and the rest only where a catch-all, an async call
+  or a thrown value needs that. So arms, exhaustiveness and `Err` needed no exceptions, and only printing filters it.
+  The printed schemes of 1,600 functions taken from the tests are the same as before.
+- **Two callbacks need not agree.** Whether a function may be cancelled is worked out by inclusion, as effects
+  are, and not by making rows equal (`Solver.settlePresences`).
+- **Signatures.** Where an arrow says nothing of its effects they are inferred, and so is the case. But a parameter whose
+  errors are a closed list (`={!e, []}>`, `={e, []}>`) refuses an async callback. To accept one with any other
+  effects, leave its errors open: `={!e, [...r]}>`. `={!Async, !e}>` does not do it, because an effect variable that only
+  appears beside a name brings nothing. That limit is older than this, and Phase 8 should document it.
+- **An inferred type can accept more than it prints.** `fn f(g) { try { g() } catch { _ -> 1 } }` prints
+  `(() ={a, [], !e}> ...)`, and takes an async callback that the same signature written out refuses.
+- **Dependencies.** An injected function may wait without a signature, though it may not throw without one.
+- **In the IR**, `Elaboration.cancellations` marks each `try` and cleanup. Every `catch` whose body may be cancelled gets an
+  arm that throws the case on, before the written arms see what is left. A cleanup and an entry discharge it by trapping
+  with `internal/cancelled` (`src/typed-ir/cancellation.ts`). An entry gets a wrapper with the definition's name, and the
+  definition becomes `<name>/cancellable`. A detached call and a bare top-level expression need nothing.
+- **Boundary.** No adapter lists the case, so a hosted operation declared `!Async` keeps its error numbers. One was run on
+  C, Go, TypeScript and direct Wasm.
+- **`spawn`** keeps its signature `(mut () ={!e}> ())`. The service template lets the callback wait.
+- **Stricter code.** The four servers needed no change and still serve on Go. Three tests did: a linear job held across
+  the next `recv`, a lens emptied before a `recv`, and signatures that listed `!Sleep` without `!Async`.
+- On Go, `sleep` and the channel operations now go through a callable that can return the error.
 
 ### 3. `async`, `Task` and the reference evaluator (complex)
 

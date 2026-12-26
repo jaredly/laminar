@@ -1,5 +1,7 @@
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
+import { cancelledIn, onlyCancelled } from './cancellation.ts';
+import { CANCELLED } from '../core/semantic.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
 import {
     borrowedArguments,
@@ -253,9 +255,15 @@ export function verifyTypedProgram(
                   ? [inner.fields, inner.rest]
                   : [undefined, undefined];
         if (!fields || outer.tag !== 'record') return false;
+        // Where `outer` has the reserved case, `inner` may only have it if it turns out to.
+        const waits = cancelledIn(outer)?.tag === 'con';
         return (
-            fields.every((f) =>
-                outer.fields.some((g) => g.name === f.name && typeKey(g.type) === typeKey(f.type)),
+            fields.every(
+                (f) =>
+                    (waits && f.name === CANCELLED) ||
+                    outer.fields.some(
+                        (g) => g.name === f.name && typeKey(g.type) === typeKey(f.type),
+                    ),
             ) &&
             (!rest || (!!outer.rest && typeKey(rest) === typeKey(outer.rest)))
         );
@@ -1778,7 +1786,8 @@ export function verifyTypedProgram(
             const throws = !!f.throws && !detached;
             if (throws !== !!unwind)
                 fail('Exactly a call that may throw says how to unwind', origin);
-            if (detached && f.throws) fail('A spawned task cannot throw', origin);
+            // No one cancels a spawned task, so it discharges the reserved case.
+            if (detached && !onlyCancelled(f.throws)) fail('A spawned task cannot throw', origin);
             if (throws) {
                 // The callee leaves its lens arguments as a return would.
                 const left = clone(s);

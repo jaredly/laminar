@@ -10,7 +10,7 @@
  */
 
 import { declaringPackage, decodeDeclarationIdentity } from './frontend/identity.ts';
-import { freshEffect, type EffectEntry, type EffectLimit } from './core/semantic.ts';
+import { ASYNC, freshEffect, type EffectEntry, type EffectLimit } from './core/semantic.ts';
 
 // The effect vocabulary lives in core; re-exported here so existing import sites keep working.
 export { freshEffect } from './core/semantic.ts';
@@ -21,7 +21,7 @@ export type { EffectEntry, EffectLimit } from './core/semantic.ts';
  * such as record field defaults; include in persistent checking/build fingerprints. Bump it
  * whenever a supplied or cached interface would mean something different from a fresh check.
  */
-export const EFFECT_INTERFACE_VERSION = 3;
+export const EFFECT_INTERFACE_VERSION = 4;
 
 /**
  * Why one variable includes another: the two were made one type, a call was made, or a lens
@@ -419,6 +419,7 @@ export function displayEffect(id: string, qualified = false): string {
 
 /** Stage 1 accepts declared IDs; operation binding verification is added in Stage 2. */
 export const isResolvedEffect = (name: string): boolean => {
+    if (name === ASYNC) return true;
     const declaration = decodeDeclarationIdentity(name);
     return !!(declaration?.sourceId.startsWith('package/') && declaration.path.length > 1);
 };

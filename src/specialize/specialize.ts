@@ -1,3 +1,4 @@
+import { reachableArms } from '../typed-ir/cancellation.ts';
 import { verifyIR } from '../verification.ts';
 import { pruneDeadCode } from '../ir-unwind.ts';
 import { moveLastUses } from '../optimized-ir/last-use.ts';
@@ -140,8 +141,9 @@ export function withEmptyNeeds(
 }
 
 /**
- * With every row known, drop what only matters where something can be thrown: the unwinding
- * of calls that turn out to throw nothing, and a `try` whose body cannot reach its `catch`.
+ * With every row known, drop what only matters where something can be thrown: the arm for a
+ * reserved case that turns out not to be there, the unwinding of calls that turn out to throw
+ * nothing, and a `try` whose body cannot reach its `catch`.
  */
 export function settleThrows(unit: IRUnit): void {
     const types = new Map<string, SemanticFlow>();
@@ -153,6 +155,7 @@ export function settleThrows(unit: IRUnit): void {
         });
     const thrown = (b: IRBlock): boolean =>
         b.instructions.some((i) => i.op === 'throw' || nestedBlocks(i).some(thrown));
+    /** Whether something turned out never to give control back. */
     let ends = false;
     const visit = (b: IRBlock): void => {
         b.instructions = b.instructions.map((i) => {
@@ -160,6 +163,11 @@ export function settleThrows(unit: IRUnit): void {
                 const callee = types.get(i.callee);
                 if (callee?.tag === 'plain' && callee.value.tag === 'fn' && !callee.value.throws)
                     delete i.unwind;
+            }
+            if (i.op === 'case') {
+                const goesOn = !i.cases.every((c) => c.body.diverges);
+                i.cases = reachableArms(i.cases);
+                ends ||= goesOn && i.cases.every((c) => c.body.diverges);
             }
             nestedBlocks(i).forEach(visit);
             if (i.op !== 'try' || i.caught.type.tag !== 'plain') return i;

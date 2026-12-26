@@ -76,15 +76,15 @@ impl Channel {
     effect Channel
 
     hosted new :: () ={!Channel}> mut Chan(a)
-    hosted send :: (Chan(a), mut a) ={!Channel}> mut ()
-    hosted recv :: (Chan(a)) ={!Channel}> mut a
+    hosted send :: (Chan(a), mut a) ={!Channel, !Async}> mut ()
+    hosted recv :: (Chan(a)) ={!Channel, !Async}> mut a
 }`;
 
 const clockModule = `type Clock = {}
 impl Clock {
     effect Sleep
 
-    hosted sleep :: (Int) ={!Sleep}> mut ()
+    hosted sleep :: (Int) ={!Sleep, !Async}> mut ()
 }`;
 
 /**

@@ -586,11 +586,11 @@ impl Task {
 impl Channel {
  effect Transfer
  hosted make :: () ={!Transfer}> mut Chan(a)
- hosted put :: (Chan(a), mut a) ={!Transfer}> mut ()
- hosted take :: (Chan(a)) ={!Transfer}> mut a
+ hosted put :: (Chan(a), mut a) ={!Transfer, !Async}> mut ()
+ hosted take :: (Chan(a)) ={!Transfer, !Async}> mut a
 }`,
             '/pf/Clock.lm':
-                'type Clock = {}\nimpl Clock {\n effect Pause\n hosted pause :: (Int) ={!Pause}> mut ()\n}',
+                'type Clock = {}\nimpl Clock {\n effect Pause\n hosted pause :: (Int) ={!Pause, !Async}> mut ()\n}',
         }),
         profile: 'ts-node',
         target: tsTarget('function-values'),

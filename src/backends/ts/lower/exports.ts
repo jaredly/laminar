@@ -1,5 +1,7 @@
 import { tsWireType } from '@/src/backend/boundary-wire.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { namedCases } from '@/src/core/semantic.ts';
+import { onlyCancelled } from '@/src/typed-ir/cancellation.ts';
 import { mapSemantic, mapSemanticFlow, type IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
 import { localNames } from '../names.ts';
@@ -41,8 +43,10 @@ const containsFlowValue = (f: SemanticFlow): boolean => f.tag === 'flow' || cont
 function throwsOf(t: SemanticType): string[] | undefined {
     switch (t.tag) {
         case 'fn': {
-            if (t.throws)
-                return t.throws.tag === 'record' ? t.throws.fields.map((f) => f.name) : [];
+            // The host runs an export as a main task, which is never cancelled.
+            const named = t.throws?.tag === 'record' ? namedCases(t.throws.fields) : [];
+            if (t.throws && (named.length || !onlyCancelled(t.throws)))
+                return named.map((f) => f.name);
             return t.result.tag === 'plain' ? throwsOf(t.result.value) : undefined;
         }
         case 'tuple':

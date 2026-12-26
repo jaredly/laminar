@@ -28,9 +28,12 @@ import {
     TypeDiagnostic,
     Solver,
     NOWHERE,
+    cancelledCase,
     mapType,
     openSignatureProblem,
+    presenceOf,
     printType,
+    record,
     type Scheme,
     type Ty,
 } from './types.ts';
@@ -515,6 +518,26 @@ export class Checker {
                     actual.replaceable = permission;
                     signature.scheme.quantified.push(permission.id);
                 }
+            });
+            // Nor can a source say that a callback which throws nothing may yet wait.
+            template.body.args.forEach((expected, index) => {
+                const actual = (signature.scheme.body as Ty & { tag: 'fn' }).args[index];
+                if (
+                    expected.tag !== 'plain' ||
+                    expected.value.tag !== 'fn' ||
+                    !expected.value.throws ||
+                    presenceOf(expected.value.throws)?.tag !== 'meta' ||
+                    actual?.tag !== 'plain' ||
+                    actual.value.tag !== 'fn' ||
+                    actual.value.throws
+                )
+                    return;
+                const presence = {
+                    tag: 'meta' as const,
+                    id: Math.max(-1, ...signature.scheme.quantified) + 1,
+                };
+                actual.value.throws = record([cancelledCase(presence)]);
+                signature.scheme.quantified.push(presence.id);
             });
             if (template.callsOnce) signature.scheme.callsOnce = template.callsOnce;
         }

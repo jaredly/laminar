@@ -1,5 +1,7 @@
 import { isNumericType } from '../scalars.ts';
 import {
+    CANCELLED,
+    cancelledCase,
     CHANNEL,
     con,
     FIXED,
@@ -14,6 +16,7 @@ import {
     OWNED,
     OWNED_NAME,
     plain,
+    presenceOf,
     READ_LENS_NAME,
     WRITE_LENS_NAME,
     record,
@@ -23,6 +26,7 @@ import {
     SHARED_NAME,
     throwsNothing,
     tuple,
+    WAITS,
     type Bound,
     type Capture,
     type FlowTy,
@@ -64,6 +68,9 @@ export type {
     Ty,
 } from '../core/semantic.ts';
 export {
+    ASYNC,
+    CANCELLED,
+    cancelledCase,
     CHANNEL,
     con,
     FIXED,
@@ -72,12 +79,14 @@ export {
     isNothing,
     kindRank,
     mono,
+    namedCases,
     NO_NEEDS,
     NO_THROWS,
     OWNED,
     lensFits,
     OWN_LENS,
     plain,
+    presenceOf,
     READ_LENS,
     reads,
     record,
@@ -89,6 +98,7 @@ export {
     union,
     WRITE_LENS,
     unionOf,
+    WAITS,
     withMethods,
 } from '../core/semantic.ts';
 import { similarName } from './similar-name.ts';
@@ -163,6 +173,13 @@ export type Mismatch = {
 
 /** The position of an error that has none: nothing in the source is to blame for it. */
 export const NOWHERE = -1;
+
+/**
+ * What to say where a function that may be cancelled as it waits meets a function type that does
+ * not have it be: the reserved case is never named.
+ */
+export const UNLISTED_ASYNC =
+    'One function here waits (`!Async`), so it may be cancelled, and the other may not: its type lists every way it can be left. To accept a function that waits, write `!Async` in that type, or leave its errors open, as in `={!e, [...r]}>`';
 
 /** Why the value of a constant is never linear: every read of it is the same shared value. */
 export const CONSTANT_NOT_LINEAR =
@@ -892,9 +909,13 @@ export class Solver {
     }
     prune(t: Ty): Ty {
         if (t.tag === 'record') {
-            if (!t.rest) return t;
-            const rest = this.prune(t.rest);
-            return rest === t.rest ? t : record(t.fields, rest);
+            // The reserved case sorts first. Where it turns out not to be there, it is not listed.
+            const presence = t.fields[0]?.name === CANCELLED ? presenceOf(t) : undefined;
+            const known = presence && this.prune(presence);
+            const fields =
+                known?.tag === 'tuple' && !known.items.length ? t.fields.slice(1) : t.fields;
+            const rest = t.rest && this.prune(t.rest);
+            return rest === t.rest && fields === t.fields ? t : record(fields, rest);
         }
         if (t.tag === 'needs') {
             if (!t.rest) return t;
@@ -907,6 +928,148 @@ export class Solver {
         const result = this.prune(value);
         this.substitutions.set(t.id, result);
         return result;
+    }
+    /** Whether the reserved case is in `row`, or undefined where nothing says it may be. */
+    presence(row: Ty): Ty | undefined {
+        const found = presenceOf(this.prune(row));
+        return found && this.prune(found);
+    }
+    /** Whether being cancelled is all that `row` says may happen: a source can name none of it. */
+    onlyCancelled(row: Ty): boolean {
+        const t = this.prune(row);
+        return t.tag === 'record' && t.fields.length === 1 && !t.rest && !!presenceOf(t);
+    }
+    /** Two functions that throw one row both wait or neither does. */
+    unifyPresence(a: Ty, b: Ty, loc: number): void {
+        try {
+            this.unify(a, b, loc);
+        } catch (e) {
+            if (!(e instanceof TypeDiagnostic) || e.code !== 'type-mismatch') throw e;
+            // Where the type limits its effects too, that says more about what is wrong.
+            this.checkEffects();
+            throw new TypeDiagnostic('throws-mismatch', loc, UNLISTED_ASYNC);
+        }
+    }
+    /** Each row that may be cancelled wherever another may be: `from` includes in `into`. */
+    private waits: { into: Ty; from: Ty; loc: number }[] = [];
+    /** What throws the row of `into` may be cancelled where what throws that of `from` may. */
+    includePresence(into: Ty, from: Ty, loc: number): void {
+        // Said at once where it is known, so that what is wrong is found where the two meet.
+        if (this.prune(from).tag === 'con' && this.prune(into).tag === 'meta')
+            this.unify(into, WAITS, loc);
+        else this.waits.push({ into, from, loc });
+    }
+    /**
+     * Work out whether each `into` has the reserved case. Two callbacks that a function calls
+     * need not agree: it has the case if either does, and if that is not known of more than one,
+     * they become one here, as the rest of what they throw does. Returns where the case
+     * reached a row that was said to be without it, if it did anywhere.
+     */
+    settlePresences(): number | undefined {
+        const edges = this.waits;
+        this.waits = [];
+        let refused: number | undefined;
+        for (let changed = true; changed;) {
+            changed = false;
+            for (const { into, from, loc } of edges) {
+                if (this.prune(from).tag !== 'con') continue;
+                const t = this.prune(into);
+                if (t.tag === 'meta') {
+                    this.unify(t, WAITS, loc);
+                    changed = true;
+                } else if (t.tag !== 'con') refused ??= loc;
+            }
+        }
+        const idOf = (t: Ty) => {
+            const found = this.prune(t);
+            return found.tag === 'meta' ? found.id : undefined;
+        };
+        const sources = new Map<number, Set<number>>();
+        for (const { into, from } of edges) {
+            const at = idOf(into),
+                source = idOf(from);
+            if (at === undefined) continue;
+            const found = sources.get(at) ?? new Set();
+            sources.set(at, found);
+            if (source !== undefined) found.add(source);
+        }
+        /** What `at` includes that is not worked out from something else. */
+        const given = (at: number): number[] => {
+            const seen = new Set([at]);
+            for (const id of seen) sources.get(id)?.forEach((from) => seen.add(from));
+            return [...seen].filter((id) => !sources.has(id));
+        };
+        for (const [at, from] of [...sources.keys()].map((id) => [id, given(id)] as const))
+            for (const t of from.length ? from.map((id): Ty => ({ tag: 'meta', id })) : [tuple()])
+                this.unify({ tag: 'meta', id: at }, t, NOWHERE);
+        return refused;
+    }
+    /**
+     * An arrow that `type` only hands out does not wait if nothing says that it does. `given`
+     * are other variables that a caller has a say in.
+     */
+    closePresences(type: Ty, given: ReadonlySet<number> = new Set()): void {
+        const uses = new Map<number, number>(),
+            handed: (Ty & { tag: 'meta' })[] = [];
+        const walk = (t: Ty, out: boolean): void => {
+            switch (t.tag) {
+                case 'meta':
+                    uses.set(t.id, (uses.get(t.id) ?? 0) + 1);
+                    return;
+                case 'rigid':
+                    return;
+                case 'con':
+                    return t.args.forEach((a) => walk(a, out));
+                case 'tuple':
+                    return t.items.forEach((a) => walk(a, out));
+                case 'union':
+                    return walk(t.row, out);
+                case 'record': {
+                    const presence = presenceOf(t);
+                    if (out && presence?.tag === 'meta') handed.push(presence);
+                    t.fields.forEach((f) => walk(f.type, out));
+                    return t.rest && walk(t.rest, out);
+                }
+                case 'needs':
+                    t.entries.forEach((e) => walk(e.type, out));
+                    return t.rest && walk(t.rest, out);
+                case 'fn':
+                    t.args.forEach((a) => position(a, !out));
+                    position(t.result, out);
+                    if (t.needs) walk(t.needs, !out);
+                    if (t.throws) walk(t.throws, out);
+            }
+        };
+        const position = (f: FlowTy, out: boolean): void => {
+            if (f.tag === 'plain') return walk(f.value, out);
+            walk(f.read, out);
+            walk(f.write, out);
+        };
+        walk(this.resolve(type), true);
+        for (const t of handed)
+            if (uses.get(t.id) === 1 && !given.has(t.id)) this.refusePresence(t, NOWHERE);
+    }
+    /** Say that the reserved case is not there. False where it is known to be. */
+    refusePresence(presence: Ty, loc: number): boolean {
+        const t = this.prune(presence);
+        if (t.tag === 'meta') this.unify(t, tuple(), loc);
+        return t.tag === 'meta' || (t.tag === 'tuple' && !t.items.length);
+    }
+    /** Whether `row`, what is not known of a throws row, may turn out to have the reserved case. */
+    mayWait(row: Ty): row is Ty & { tag: 'meta' } {
+        const t = this.prune(row);
+        return t.tag === 'meta' && !this.frozen.has(t.id) && !this.lacks.get(t.id)?.has(CANCELLED);
+    }
+    /**
+     * Take the reserved case out of `row`, which `mayWait`: what is left is for the cases that a
+     * `catch` sees, and whether that one is there is for the callers of what throws the row.
+     */
+    splitCancelled(row: Ty, loc: number): { presence: Ty; rest: Ty & { tag: 'meta' } } {
+        const presence = this.fresh(),
+            rest = this.fresh() as Ty & { tag: 'meta' };
+        this.markRow(rest, 'union', loc);
+        this.unify(row, this.row([cancelledCase(presence)], rest, loc, 'union'), loc);
+        return { presence, rest };
     }
     /** The labels a row variable must lack, or undefined for a variable that is not a row. */
     rowLacks(id: number): ReadonlySet<string> | undefined {
@@ -941,7 +1104,9 @@ export class Solver {
     requireLacks(row: Ty, label: string, loc: number, kind: RowKind = 'record'): void {
         const t = this.prune(row);
         if (t.tag === 'record') {
-            if (t.fields.some((f) => f.name === label))
+            if (label === CANCELLED && presenceOf(t))
+                this.unifyPresence(presenceOf(t)!, tuple(), loc);
+            else if (t.fields.some((f) => f.name === label))
                 throw new TypeDiagnostic(
                     'row-lacks',
                     loc,
@@ -1082,10 +1247,23 @@ export class Solver {
             right = this.prune(b);
         // A field's payload may settle either remainder, so decompose again until none does.
         if (left.tag !== 'record' || right.tag !== 'record') return this.unify(left, right, loc);
+        // A row that does not list the reserved case, and cannot come to, says it is not there.
+        for (const [listing, other] of [
+            [left, right],
+            [right, left],
+        ] as const) {
+            const presence = presenceOf(listing);
+            if (!presence || presenceOf(other) || (other.rest && this.mayWait(other.rest)))
+                continue;
+            this.unifyPresence(presence, tuple(), loc);
+            return this.unifyRecords(left, right, loc);
+        }
         const other = new Map(right.fields.map((f) => [f.name, f.type]));
         for (const f of left.fields) {
             const match = other.get(f.name);
-            if (match)
+            if (match && f.name === CANCELLED)
+                this.unifyPresence(presenceOf(left)!, presenceOf(right)!, loc);
+            else if (match)
                 this.step({ kind: 'field', name: f.name }, () => this.unify(f.type, match, loc));
         }
         if (this.prune(left) !== left || this.prune(right) !== right)
@@ -1236,7 +1414,7 @@ export class Solver {
                 b.predicate === 'Droppable' && s.heldAcrossThrow?.includes(b.parameter)
                     ? [
                           'linear-live-at-throw',
-                          'This holds the value across a call that may throw, so it cannot be linear. A signature in which that call throws nothing, as in `={e, []}>`, would allow it',
+                          'This holds the value across a call that may throw, or be cancelled as it waits, so it cannot be linear. A signature in which that call throws nothing, as in `={e, []}>`, would allow it',
                       ]
                     : undefined,
             );
@@ -1583,6 +1761,15 @@ export class Solver {
             );
             return;
         }
+        // Nor is the reserved case in a row that a signature's variable stands for.
+        for (const [row, variable] of [
+            [a, b],
+            [b, a],
+        ] as const)
+            if (presenceOf(row) && (variable.tag === 'meta' || variable.tag === 'rigid')) {
+                this.unifyPresence(presenceOf(row)!, tuple(), loc);
+                return this.unifyInner(a, b, loc);
+            }
         if (a.tag === 'record' && b.tag === 'record') return this.unifyRecords(a, b, loc);
         if (a.tag === 'union' && b.tag === 'union') return this.unifyUnions(a, b, loc);
         if (a.tag === 'needs' && b.tag === 'needs') return this.unifyNeeds(a, b, loc);
@@ -1620,8 +1807,8 @@ export class Solver {
                 ),
             );
             this.unify(a.needs ?? NO_NEEDS, b.needs ?? NO_NEEDS, loc);
-            this.unifyThrows(a.throws ?? NO_THROWS, b.throws ?? NO_THROWS, loc);
             this.effects.merge(a.effects, b.effects, loc);
+            this.unifyThrows(a.throws ?? NO_THROWS, b.throws ?? NO_THROWS, loc);
             return;
         }
         const hint = this.unwrapped(a, b) ?? this.undeclared(a, b);
@@ -1667,6 +1854,19 @@ export function printSchemeSpans(scheme: Scheme): PrintedSpans {
 /** The starts and ends of the errors and of the effects; no type is written with these. */
 const spanMarks = '\u0001\u0002\u0003\u0004';
 
+/** `t` as it is shown: the reserved case is no source's to read or write. */
+const withoutReserved = (t: Ty): Ty =>
+    mapType(t, (v) =>
+        v.tag === 'record' && presenceOf(v)
+            ? withoutReserved(
+                  record(
+                      v.fields.filter((f) => f.name !== CANCELLED),
+                      v.rest,
+                  ),
+              )
+            : undefined,
+    );
+
 export function printType(
     t: Ty,
     scheme?: Scheme,
@@ -1676,16 +1876,24 @@ export function printType(
     spanned?: (effects: string[]) => void,
     displayName: (name: string) => string = (name) => name,
 ): string {
+    t = withoutReserved(t);
+    const constraints = scheme?.constraints?.map((c) => ({
+        ...c,
+        type: withoutReserved(c.type),
+    }));
     /** Row parameters print as the records they stand for; labels a record shows are implied. */
     const rows = new Map(
-        (scheme?.rows ?? []).map((r) => [scheme!.quantified[r.parameter]!, new Set(r.lacks)]),
+        (scheme?.rows ?? []).map((r) => [
+            scheme!.quantified[r.parameter]!,
+            new Set(r.lacks.filter((label) => label !== CANCELLED)),
+        ]),
     );
     const unionRows = new Set(
         (scheme?.rows ?? [])
             .filter((r) => r.kind === 'union')
             .map((r) => scheme!.quantified[r.parameter]!),
     );
-    const mentioned = withMethods(t, scheme?.constraints);
+    const mentioned = withMethods(t, constraints);
     const shown = new Map<number, Set<string>>();
     /** Only a scheme says what its arrows do; a type still being inferred prints without. */
     const effects =
@@ -1861,9 +2069,9 @@ export function printType(
     const body = show(t);
     const parameter = (id: number) => show({ tag: 'meta', id }, true);
     const where: string[] = [];
-    if (scheme?.constraints?.length)
+    if (constraints?.length)
         where.push(
-            `[${scheme.constraints.map((c) => `${show(c.receiver)}.${c.member} : ${show(c.type)}`).join(', ')}]`,
+            `[${constraints.map((c) => `${show(c.receiver)}.${c.member} : ${show(c.type)}`).join(', ')}]`,
         );
     where.push(
         ...(scheme?.bounds ?? []).map(

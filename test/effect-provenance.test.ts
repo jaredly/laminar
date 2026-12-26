@@ -24,8 +24,8 @@ describe('abbreviated effects', () => {
     it('abbreviates errors and effects separately', () => {
         const f = item('fn f() { print("x")\n sleep(1)\n throw Boom }', 'f');
         expect(shown(f.type, f.throwsSpan)).toBe('[2 Exceptions]');
-        expect(shown(f.type, f.effectsSpan)).toBe('[2 Effects]');
-        expect(f.effects).toEqual(['Sleep', 'Stdout']);
+        expect(shown(f.type, f.effectsSpan)).toBe('[3 Effects]');
+        expect(f.effects).toEqual(['Sleep', 'Stdout', 'Async']);
     });
 
     it('keeps effect variables and leaves effect-free arrows alone', () => {

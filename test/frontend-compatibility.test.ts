@@ -146,7 +146,7 @@ describe('isCompatible: effects', () => {
 
     it('accepts a definition that does less than the signature allows', () => {
         expect(verdict('fn main() { () }', '() ={!Sleep}> ()')).toBe('OK');
-        expect(verdict('fn main() sleep(1)', '() ={!Sleep}> ()')).toBe('OK');
+        expect(verdict('fn main() sleep(1)', '() ={!Sleep, !Async}> ()')).toBe('OK');
     });
 
     it('rejects a definition that performs an effect the signature does not list', () => {

@@ -4,8 +4,10 @@ import {
     NOWHERE,
     TypeDiagnostic,
     NO_THROWS,
+    cancelledCase,
     fn,
     mapType,
+    namedCases,
     record,
     tuple,
     union,
@@ -61,6 +63,9 @@ const flowTyKey = (f: FlowTy): string =>
     f.tag === 'plain'
         ? `p:${tyKey(f.value)}:${tyKey(f.mode)}`
         : `l:${tyKey(f.read)}:${tyKey(f.write)}:${tyKey(f.replaceable)}:${tyKey(f.lensMode)}`;
+/** What to do about a linear value that a call which waits would lose. */
+const HOLD_IN_LENS =
+    'Finish with it first, or hold it in an owned lens, whose cleanup runs on the way out';
 /** What the checker asks of the body being checked, which is the inferencer's to know. */
 export interface EffectsHost {
     /** Whether the named type is declared linear. */
@@ -170,6 +175,11 @@ export class EffectAndThrowChecker {
                 })),
         );
     }
+    /** The cases of `row` that a source can name. */
+    listed(row: Ty): { name: string; type: Ty }[] {
+        const t = this.solver.prune(row);
+        return t.tag === 'record' ? namedCases(t.fields) : [];
+    }
     neverThrows(row: Ty): boolean {
         const t = this.solver.prune(row);
         return t.tag === 'record' && !t.fields.length && !t.rest;
@@ -237,6 +247,9 @@ export class EffectAndThrowChecker {
         for (const { row } of this.hazards) {
             const tail = this.throws.tail(row);
             if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
+            const presence = this.solver.presence(row);
+            if (presence?.tag === 'meta' && !mentioned.has(presence.id))
+                this.solver.refusePresence(presence, NOWHERE);
         }
         const certain = (h: Hazard) =>
             h.kind === 'hole' ||
@@ -249,9 +262,11 @@ export class EffectAndThrowChecker {
                 this.solver.abandoned(hazard.type);
                 this.solver.require('Droppable', hazard.type, hazard.loc, [
                     'linear-live-at-throw',
-                    `${this.explain.describe(
-                        hazard,
-                    )}. To hold a linear value across it, write a signature in which it throws nothing, as in \`={e, []}>\``,
+                    `${this.explain.describe(hazard)}. ${
+                        this.solver.onlyCancelled(hazard.row)
+                            ? HOLD_IN_LENS
+                            : 'To hold a linear value across it, write a signature in which it throws nothing, as in `={e, []}>`'
+                    }`,
                 ]);
             } else if (hazard.kind === 'retyped') {
                 const same = (a: Ty, b: Ty) =>
@@ -261,11 +276,9 @@ export class EffectAndThrowChecker {
                 // A row not yet known gives way before the types do: a lens that may change
                 // type stays able to, and what it is given has to throw nothing.
                 const row = this.solver.prune(hazard.row);
-                const tail = this.throws.tail(row);
                 if (
-                    !(row.tag === 'record' && row.fields.length) &&
-                    tail &&
-                    this.silence(tail, hazard.loc, mentioned, () => this.explain.describe(hazard))
+                    !this.listed(row).length &&
+                    this.silence(row, hazard.loc, mentioned, () => this.explain.describe(hazard))
                 )
                     continue;
                 try {
@@ -280,20 +293,21 @@ export class EffectAndThrowChecker {
     }
     /** The throw at fault must be one that never happens. */
     private forbidThrow(hazard: Hazard, mentioned: ReadonlySet<number>): void {
-        const row = this.solver.prune(hazard.row);
-        const named = row.tag === 'record' && row.fields.length > 0;
-        const tail = this.throws.tail(row);
+        if (this.neverThrows(hazard.row)) return;
         const why = () => this.explain.describe(hazard);
-        if (named || (tail && !this.silence(tail, hazard.loc, mentioned, why)))
+        if (this.listed(hazard.row).length || !this.silence(hazard.row, hazard.loc, mentioned, why))
             this.context.error(
                 hazard.kind === 'lost' ? 'linear-live-at-throw' : 'unrestored-lens-on-throw',
                 hazard.loc,
-                this.explain.describe(hazard),
+                hazard.kind === 'lost' && this.solver.onlyCancelled(hazard.row)
+                    ? `${why()}. ${HOLD_IN_LENS}`
+                    : why(),
             );
     }
     /**
-     * Require that an unknown row hold nothing. If something outside has a say in it, a
-     * caller may later find it cannot pass what it meant to, and `why` is what to tell it.
+     * Require that a row which lists no case hold nothing, the reserved case included. If
+     * something outside has a say in it, a caller may later find it cannot pass what it meant
+     * to, and `why` is what to tell it.
      */
     private silence(
         row: Ty,
@@ -301,10 +315,13 @@ export class EffectAndThrowChecker {
         outside: ReadonlySet<number>,
         why: () => string,
     ): boolean {
-        const tail = this.throws.tail(row);
-        if (!tail) return false;
-        const reason = outside.has(tail.id) ? why() : undefined;
-        if (!this.solver.closeRow(tail, loc)) return false;
+        const tail = this.throws.tail(row),
+            presence = this.solver.presence(row);
+        const reason = [tail, presence].some((t) => t?.tag === 'meta' && outside.has(t.id))
+            ? why()
+            : undefined;
+        if (tail && !this.solver.closeRow(tail, loc)) return false;
+        if (presence && !this.solver.refusePresence(presence, loc)) return false;
         if (reason) this.silenced.add(reason);
         return true;
     }
@@ -312,14 +329,14 @@ export class EffectAndThrowChecker {
     requireNoThrows(item: Sink): void {
         this.throws.settle(item, new Set());
         const row = this.solver.prune(item.row);
-        if (row.tag === 'record' && row.fields.length) {
+        const listed = this.listed(row).map((f) => f.name);
+        if (listed.length) {
             // In defer mode a top-level expression may throw beyond the entry's row: the throw
             // escapes and aborts the run. A named definition, strict mode, and every other
             // item still report it, since none of them has anywhere to carry it.
             const ast = this.host.ast();
             const named = ast.type === 'fn' && !!ast.name;
             if (named || !this.options.allowEntryThrows) {
-                const listed = row.fields.map((f) => f.name);
                 this.context.error(
                     'uncaught-error',
                     item.origins.get(listed[0]!) ?? NOWHERE,
@@ -360,9 +377,8 @@ export class EffectAndThrowChecker {
             );
         }
         if (this.options.allowEntryThrows) return;
-        const thrown = this.solver.prune(type.throws ?? NO_THROWS);
-        if (thrown.tag !== 'record' || !thrown.fields.length) return;
-        const listed = thrown.fields.map((f) => f.name);
+        const listed = this.listed(type.throws ?? NO_THROWS).map((f) => f.name);
+        if (!listed.length) return;
         this.context.error(
             'uncaught-error',
             this.ownSightings.get(listed[0]!)?.[0]?.loc ?? n.loc,
@@ -405,6 +421,7 @@ export class EffectAndThrowChecker {
             if (t.result.tag === 'plain') visit(t.result.value, arrow?.body);
         };
         visit(type, written);
+        this.solver.closePresences(type, given);
         // What `widen` opened and no use filled, and no member's type mentions.
         const mentioned = new Set(this.host.memberTypes().flatMap((t) => [...this.solver.free(t)]));
         for (const row of this.widenedThrows) {
@@ -448,8 +465,16 @@ export class EffectAndThrowChecker {
             `Nothing in this \`try\` throws ${pat.name}${meant ? `. Did you mean ${meant}?` : ''}`,
         );
     }
+    /** What the arms do not take is thrown on, and what they never see: the reserved case. */
     rethrow(n: Linear & { type: 'try' }, thrown: Sink, into: Sink): void {
-        if (n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))) return;
+        const cancelled = thrown.aside?.cancelled;
+        const passed = cancelled ? [cancelledCase(cancelled)] : [];
+        if (n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))) {
+            if (!passed.length) return;
+            this.throws.include(into, record(passed), n.loc, { kind: 'rethrow' });
+            this.throwPoint(record(passed), n.loc, 'this `try`');
+            return;
+        }
         // A case is caught if an arm takes it whatever it holds.
         const handled = this.host.coveredCases(
             union(thrown.row),
@@ -459,20 +484,21 @@ export class EffectAndThrowChecker {
         const rest =
             row.tag === 'record'
                 ? this.solver.row(
-                      row.fields.filter((f) => !handled.has(f.name)),
+                      [...passed, ...row.fields.filter((f) => !handled.has(f.name))],
                       row.rest,
                       n.loc,
                       'union',
                   )
-                : row;
+                : passed.length
+                  ? this.solver.row(passed, row, n.loc, 'union')
+                  : row;
         this.throws.include(into, rest, n.loc, { kind: 'rethrow' }, thrown);
         this.throwPoint(rest, n.loc, 'this `try`');
     }
     /** Nothing waits for a spawned task, so nothing could catch what it threw. */
     requireSilentTask(thrown: Ty, loc: number): void {
-        const row = this.solver.prune(thrown);
-        const named = row.tag === 'record' ? row.fields.map((f) => f.name) : [];
-        const tail = this.throws.tail(row);
+        const named = this.listed(thrown).map((f) => f.name);
+        const tail = this.uncancelled(thrown, loc);
         const why = () => 'it is called in a spawned task, where nothing could catch an error';
         if (named.length || (tail && !this.silence(tail, loc, this.host.externalVariables(), why)))
             this.context.error(
@@ -482,6 +508,13 @@ export class EffectAndThrowChecker {
                     named.length ? `, and this one can throw ${named.join(', ')}` : ''
                 }; catch the errors inside it`,
             );
+    }
+    /** What is not known of `row`, once whether it has the reserved case is said apart. */
+    private uncancelled(row: Ty, loc: number): Variable | undefined {
+        const tail = this.throws.tail(row);
+        return tail && this.solver.mayWait(tail)
+            ? this.solver.splitCancelled(tail, loc).rest
+            : tail;
     }
     /**
      * Defer mode: a function value may throw cases its parameter's row does not list. Accept it
@@ -506,7 +539,7 @@ export class EffectAndThrowChecker {
         const tail = this.throws.tail(actual);
         if (tail && !this.openedByWiden(tail)) return undefined;
         let extra = false;
-        for (const field of actual.fields) {
+        for (const field of this.listed(actual)) {
             const match = wanted.fields.find((f) => f.name === field.name);
             if (!match) {
                 extra = true;
@@ -519,6 +552,12 @@ export class EffectAndThrowChecker {
         // The accepted direction is `widen`'s, and records nothing here.
         if (!extra) return undefined;
         const loc = (node as { loc: number }).loc;
+        // The adapter lets a case escape, which may end the program. One that waits is not
+        // passed where nothing expects it to be cancelled.
+        const waits = this.solver.presence(actual),
+            may = this.solver.presence(wanted) ?? tuple();
+        if (waits?.tag === 'con' && may.tag === 'tuple') return undefined;
+        if (waits) this.solver.unifyPresence(waits, may, loc);
         // Only `widen`'s own remainder may be closed here; nothing else can add to it.
         if (tail && !this.solver.closeRow(tail, loc)) return undefined;
         const actualType = fn(
@@ -541,9 +580,8 @@ export class EffectAndThrowChecker {
     }
     /** A cleanup runs while an error may already be on its way out. */
     requireNoCleanupThrows(cleanup: Sink, loc: number): void {
-        const row = this.solver.prune(cleanup.row);
-        const names = row.tag === 'record' ? row.fields.map((f) => f.name) : [];
-        const tail = this.throws.tail(row);
+        const names = this.listed(cleanup.row).map((f) => f.name);
+        const tail = this.throws.tail(cleanup.row);
         const why = () => 'it is called in the cleanup of a lens, which cannot throw';
         if (names.length || (tail && !this.silence(tail, loc, this.host.externalVariables(), why)))
             this.context.error(

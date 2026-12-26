@@ -109,6 +109,12 @@ export type Elaboration = {
      * lowering wraps the value so the shared cases still pass through its typed channel.
      */
     throwsCoercions?: { node: NodeId; expected: SemanticType; actual: SemanticType }[];
+    /**
+     * Each `try` and each lens cleanup whose body may be cancelled as it waits: see `CANCELLED`.
+     * `presence` is the argument of that case. A `try` throws it on, whatever its arms are, and
+     * a cleanup discharges it, since a cleanup is never cancelled.
+     */
+    cancellations?: { node: NodeId; presence: SemanticType }[];
     borrows: {
         id: string;
         node: NodeId;
@@ -320,6 +326,7 @@ export class ElaborationBuilder {
     }[] = [];
     readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
     readonly throwsCoercions: { node: NodeId; expected: Ty; actual: Ty }[] = [];
+    readonly cancellations: { node: NodeId; presence: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty; effects?: number }[] = [];
     readonly discards: NodeId[] = [];
     readonly supplies = new Set<NodeId>();
@@ -550,6 +557,12 @@ export class ElaborationBuilder {
             f.tag === 'plain' ? scan(f.value) : (scan(f.read), scan(f.write));
         scan(body);
         for (const node of this.nodes) if (node.type) scanFlow(flow(node.type));
+        // A body that no call says may wait lowers as if the question had not come up.
+        const cancellations = this.cancellations.flatMap(({ node, presence }) => {
+            const found = type(presence);
+            return found.tag === 'tuple' ? [] : [{ node, presence: found }];
+        });
+        cancellations.forEach((c) => scan(c.presence));
         const evidence = (i: MethodEvidence<Ty>): MethodEvidence<SemanticType> => ({
             definition: i.definition,
             type: type(i.type),
@@ -598,6 +611,7 @@ export class ElaborationBuilder {
                       })),
                   }
                 : {}),
+            ...(cancellations.length ? { cancellations } : {}),
             ...(this.recordDefaults.length
                 ? {
                       recordDefaults: this.recordDefaults.map((d) => ({

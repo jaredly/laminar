@@ -1092,8 +1092,9 @@ and cannot be caught. `![]` explicitly permits no effects; omitting an effect an
 ordinary definition lets inference determine them.
 
 ```laminar
-// With a selected platform that declares `Clock.pause` and the `Clock.Sleep` effect.
-pause :: () ={!Clock.Sleep}> ()
+// With a selected platform that declares `Clock.pause` and the `Clock.Sleep` effect. Pausing waits,
+// so it also has the builtin effect `Async`.
+pause :: () ={!Clock.Sleep, !Async}> ()
 fn pause() { Clock.pause(1) }
 
 quiet :: (a) ={![]}> a

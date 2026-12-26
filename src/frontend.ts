@@ -30,7 +30,14 @@ import {
     type ThrowProvenanceGraph,
 } from './throw-provenance.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
-import { mapType, printSchemeSpans, printType, type Scheme, type Ty } from './frontend/types.ts';
+import {
+    mapType,
+    namedCases,
+    printSchemeSpans,
+    printType,
+    type Scheme,
+    type Ty,
+} from './frontend/types.ts';
 
 export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
 export { CompileError } from './core/errors.ts';
@@ -250,7 +257,7 @@ function abbreviate(scheme: Scheme): Abbreviated {
     // The errors are written before the effects.
     if (printed.throws && body.tag === 'fn' && body.throws?.tag === 'record' && !body.throws.rest) {
         // Print each case on its own: the scheme's bounds belong to the whole type, not one case.
-        result.throws = body.throws.fields.map((field) => ({
+        result.throws = namedCases(body.throws.fields).map((field) => ({
             name: field.name,
             type: printType({ tag: 'union', row: { tag: 'record', fields: [field] } }).slice(1, -1),
         }));

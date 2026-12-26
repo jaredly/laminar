@@ -1132,8 +1132,8 @@ const k = [{n: 1}, {n: 2}]
     match ~xs {
         [] -> ()
         [item, ...rest] -> {
-            let mut old = item
-            item := {n: chanRecv(ch) + old.n}
+            let old = !item.n
+            item := {n: chanRecv(ch) + old}
             walk(ch, ~rest)
         }
     }

@@ -4,6 +4,7 @@
 import type { IRNominalType, IRScheme } from '../typed-ir/typed-ir.ts';
 import { nominalCase, typeKey } from '../typed-ir/typed-ir.ts';
 import type { SemanticEffects, SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
+import { namedCases } from '../core/semantic.ts';
 import { declaringPackage, decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { compareCodePoints } from '../core/text.ts';
 import {
@@ -742,7 +743,8 @@ function resolveFunction(
     if (throws?.tag === 'variable')
         fail('boundary/unresolved-parameter', 'error row was not discharged to concrete cases');
     else if (throws) {
-        const cases = throws.tag === 'record' ? throws.fields.map((field) => field.name) : [];
+        const cases =
+            throws.tag === 'record' ? namedCases(throws.fields).map((field) => field.name) : [];
         fail(
             'boundary/function-throws',
             `a function that can throw${cases.length ? ` ${cases.join(', ')}` : ''} cannot cross the foreign boundary yet; return the failure as data`,
@@ -1126,7 +1128,7 @@ function resolveErrors(
         return { cases: [] };
     }
     const cases: WireCase[] = [];
-    for (const { entry: field, discriminator } of numberCases(row.fields)) {
+    for (const { entry: field, discriminator } of numberCases(namedCases(row.fields))) {
         const path = [...pathPrefix, `errors.case ${JSON.stringify(field.name)}`];
         if (field.type.tag !== 'tuple') {
             diagnostics.push(

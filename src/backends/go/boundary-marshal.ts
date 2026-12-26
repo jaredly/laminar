@@ -772,7 +772,7 @@ export function addHostWrapper(
                 `switch ${outcome}.Status {`,
                 'case StatusOk:',
                 ...hostResult(low, marshal, plan, abi, outcome),
-                ...(abi.error
+                ...(abi.error && plan.signature.errors.cases.length
                     ? [
                           'case StatusDeclaredError:',
                           hostError(low, marshal, plan, abi, abi.error, outcome),

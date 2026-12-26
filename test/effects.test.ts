@@ -50,10 +50,10 @@ const code = (source: string) => {
 describe('inferred effects', () => {
     it.each([
         ['fn f() 1', '() ={![]}> mut Int'],
-        ['fn f() sleep(1)', '() ={!Sleep}> mut ()'],
-        ['fn f() sleep(1)\nfn g() f()', '() ={!Sleep}> mut ()'],
+        ['fn f() sleep(1)', '() ={![Sleep, Async]}> mut ()'],
+        ['fn f() sleep(1)\nfn g() f()', '() ={![Sleep, Async]}> mut ()'],
         ['fn apply(g) g()', '(() ={a, !e}> mut b) ={a, !e}> mut b'],
-        ['fn apply(g) g()\nfn h() apply(fn () sleep(1))', '() ={!Sleep}> mut ()'],
+        ['fn apply(g) g()\nfn h() apply(fn () sleep(1))', '() ={![Sleep, Async]}> mut ()'],
         ['fn apply(g) g()\nfn h() apply(fn () 1)', '() ={![]}> mut Int'],
         // A variable a caller fills is still printed beside a callee limited to none.
         [
@@ -61,20 +61,20 @@ describe('inferred effects', () => {
             '(() ={![]}> () ={!e}> ()) ={!e}> ()',
         ],
         // A builtin used as a value keeps what it does.
-        ['fn h() sleep', '() ={![]}> mut (Int) ={!Sleep}> mut ()'],
+        ['fn h() sleep', '() ={![]}> mut (Int) ={![Sleep, Async]}> mut ()'],
     ])('%s', (source, expected) => expect(scheme(source).split(' where ')[0]).toBe(expected));
 
     it('shares what a recursion group does', () => {
         const found = schemes(
             'fn a(n) { if n == 0 { sleep(1) } else { b(n - 1) } }\nfn b(n) { a(n) }',
         );
-        expect(found.a).toBe('(Int) ={!Sleep}> mut ()');
-        expect(found.b).toBe('(Int) ={!Sleep}> mut ()');
+        expect(found.a).toBe('(Int) ={![Sleep, Async]}> mut ()');
+        expect(found.b).toBe('(Int) ={![Sleep, Async]}> mut ()');
     });
     it('follows a dependency to what is injected for it', () => {
         expect(
             scheme('fn go() #log(1)\nfn run() {\n inject log = fn (n) sleep(n)\n go()\n }'),
-        ).toBe('() ={!Sleep}> mut ()');
+        ).toBe('() ={![Sleep, Async]}> mut ()');
     });
     it('counts `spawn`', () => {
         const found = scheme('fn f() { spawn(fn () sleep(1)) }');
@@ -86,15 +86,15 @@ describe('inferred effects', () => {
 
 describe('written effects', () => {
     it.each([
-        ['f :: () ={!Sleep}> ()\nfn f() sleep(1)', 'accepted'],
-        ['f :: () ={![Sleep]}> ()\nfn f() sleep(1)', 'accepted'],
+        ['f :: () ={![Sleep, Async]}> ()\nfn f() sleep(1)', 'accepted'],
+        ['f :: () ={!Sleep, !Async}> ()\nfn f() sleep(1)', 'accepted'],
         // Omitted is inferred; `![]` is none.
         ['f :: () => ()\nfn f() sleep(1)', 'accepted'],
         ['f :: () ={![]}> ()\nfn f() sleep(1)', 'undeclared-effect'],
         ['f :: () ={!Heap}> ()\nfn f() sleep(1)', 'undeclared-effect'],
-        ['f :: () ={!Sleep, !Heap}> ()\nfn f() sleep(1)', 'accepted'],
+        ['f :: () ={!Sleep, !Async, !Heap}> ()\nfn f() sleep(1)', 'accepted'],
         ['f :: () ={!Nope}> ()\nfn f() 1', 'unknown-effect'],
-        ['alias Io = [Sleep, Heap]\nf :: () ={!Io}> ()\nfn f() sleep(1)', 'accepted'],
+        ['alias Io = [Sleep, Heap, Async]\nf :: () ={!Io}> ()\nfn f() sleep(1)', 'accepted'],
         // A limit on what a parameter may be given survives generalization.
         [
             'quiet :: (() ={![]}> ()) => ()\nfn quiet(g) g()\nfn h() quiet(fn () sleep(1))',
@@ -108,7 +108,7 @@ describe('written effects', () => {
         ['type T = [A(() ={!e}> ())]\n1', 'open-effects'],
         ['type T = [A(() ={![]}> ())]\nfn z() T.A(fn () sleep(1))', 'undeclared-effect'],
         [
-            'type T = [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\nz :: (T) ={![]}> ()\nfn z(t) y(t)',
+            'type T = [A(() ={![Sleep, Async]}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\nz :: (T) ={![]}> ()\nfn z(t) y(t)',
             'undeclared-effect',
         ],
     ])('%s', (source, expected) => expect(code(source)).toBe(expected));
@@ -240,53 +240,53 @@ fn defer(own ~c) { fn () end(~c) }
 
     it.each([
         // Creating a lens performs its setup, and not its cleanup.
-        ['fn f() ~noisy()', '() ={![]}> own Int/a!Sleep'],
-        ['fn f() ~{ lens v <- { sleep(1)\n 1 }\n () }', '() ={!Sleep}> own Int/a![]'],
+        ['fn f() ~noisy()', '() ={![]}> own Int/a![Sleep, Async]'],
+        ['fn f() ~{ lens v <- { sleep(1)\n 1 }\n () }', '() ={![Sleep, Async]}> own Int/a![]'],
         // Whoever ends it does.
-        ['fn f() { let c = ~noisy()\n peek(~c) }', '() ={!Sleep}> mut ()'],
-        ['fn f() peek(~noisy())', '() ={!Sleep}> mut ()'],
-        ['fn f() { noisy() := 2\n () }', '() ={!Sleep}> mut ()'],
-        ['fn f() { let c = ~(noisy(), quiet())\n () }', '() ={!Sleep}> mut ()'],
+        ['fn f() { let c = ~noisy()\n peek(~c) }', '() ={![Sleep, Async]}> mut ()'],
+        ['fn f() peek(~noisy())', '() ={![Sleep, Async]}> mut ()'],
+        ['fn f() { noisy() := 2\n () }', '() ={![Sleep, Async]}> mut ()'],
+        ['fn f() { let c = ~(noisy(), quiet())\n () }', '() ={![Sleep, Async]}> mut ()'],
         // A moved lens is its new holder's.
         ['fn f(own ~c) end(~c)', '(own ~a!e) ={!e}> mut ()'],
-        ['fn f() { let c = ~noisy()\n end(~c) }', '() ={!Sleep}> mut ()'],
-        ['fn f() defer(~noisy())', '() ={![]}> linear () ={!Sleep}> mut ()'],
+        ['fn f() { let c = ~noisy()\n end(~c) }', '() ={![Sleep, Async]}> mut ()'],
+        ['fn f() defer(~noisy())', '() ={![]}> linear () ={![Sleep, Async]}> mut ()'],
         ['fn f(own ~c) defer(~c)', '(own ~a!e) ={![]}> linear () ={!e}> mut ()'],
         // A returned lens carries what it was given and what its cleanup adds.
         ['fn f(own ~c) ~c', '(own a/b!e) ={![]}> own a/b!e'],
         [
             'fn f(own ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
-            '(own a/b!e) ={![]}> own a/b![Sleep, ...e]',
+            '(own a/b!e) ={![]}> own a/b![Sleep, Async, ...e]',
         ],
         [
             'fn f(mut ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
-            '(mut a/b) ={![]}> mut a/b!Sleep',
+            '(mut a/b) ={![]}> mut a/b![Sleep, Async]',
         ],
-        ['fn f() ~{\n let c = ~noisy()\n c\n }', '() ={![]}> own Int/a!Sleep'],
+        ['fn f() ~{\n let c = ~noisy()\n c\n }', '() ={![]}> own Int/a![Sleep, Async]'],
         // What the body still holds ends with the lens it returns.
         ['fn f(own ~a, own ~b) ~a', '(own a/b!e, own ~c!f) ={![]}> own a/b![...e, ...f]'],
         // A throw through a lens's scope ends it, even one that would have moved.
         [
             'fn f() { let c = ~noisy()\n boom()\n defer(~c) }',
-            '() ={[Boom], !Sleep}> linear () ={!Sleep}> mut ()',
+            '() ={[Boom], ![Sleep, Async]}> linear () ={![Sleep, Async]}> mut ()',
         ],
         [
             'fn k(own ~c, x) defer(~c)\nfn f() k(~noisy(), boom())',
-            '() ={[Boom], !Sleep}> linear () ={!Sleep}> mut ()',
+            '() ={[Boom], ![Sleep, Async]}> linear () ={![Sleep, Async]}> mut ()',
         ],
         [
             'fn f() { let c = ~noisy()\n try { boom()\n let mut g = defer(~c)\n g() } catch {_ -> ()} }',
-            '() ={!Sleep}> mut ()',
+            '() ={![Sleep, Async]}> mut ()',
         ],
         // The branches that keep a lens another moved end it.
         [
             'fn f(b) { let c = ~noisy()\n if b { let mut g = defer(~c)\n spawn(g) } else { () } }',
-            '(Bool) ={![Sleep, Spawn]}> mut ()',
+            '(Bool) ={![Sleep, Spawn, Async]}> mut ()',
         ],
         // Lenses that meet are one.
         [
             'fn f(b) ~{ match b { true -> quiet()\n false -> noisy() } }',
-            '(Bool) ={![]}> own Int/a!Sleep',
+            '(Bool) ={![]}> own Int/a![Sleep, Async]',
         ],
     ])('%s', (source, expected) => expect(last(source)).toBe(expected));
 

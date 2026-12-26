@@ -554,7 +554,8 @@ impl Line { fn go(Line.(n)) { sleep(n) } }`;
         ).toEqual([]);
     });
     it('passes effects through a shared variable, and holds callers to them', () => {
-        const run = 'run :: (a) ={!e}> () where [a.go : (a) ={!e}> ()]\nfn run(x) x.go()';
+        const run =
+            'run :: (a) ={!e, [...r]}> () where [a.go : (a) ={!e, [...r]}> ()]\nfn run(x) x.go()';
         expect(code(`${run}\n${line}\nrun(Line.(1))`)).toEqual([]);
         expect(code(`${run}\n${line}\nquiet :: () ={![]}> ()\nfn quiet() run(Line.(1))`)).toEqual([
             'undeclared-effect',

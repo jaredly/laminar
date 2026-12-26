@@ -34,9 +34,9 @@ fn main() {
 | | `closeHandle :: (Int) -> ()` | `Network` | `InvalidHandle`, `IoError` |
 | `Task` | `spawn :: (() -> ()) -> ()` | `Spawn` (plus the callback's effects) | — |
 | `Channel` | `new :: () -> Chan(a)` | `Channel` | — |
-| | `send :: (Chan(a), a) -> ()` | `Channel` | — |
-| | `recv :: (Chan(a)) -> a` | `Channel` | — |
-| `Clock` | `sleep :: (Int) -> ()` | `Sleep` | — |
+| | `send :: (Chan(a), a) -> ()` | `Channel`, `Async` | — |
+| | `recv :: (Chan(a)) -> a` | `Channel`, `Async` | — |
+| `Clock` | `sleep :: (Int) -> ()` | `Sleep`, `Async` | — |
 
 `Network` reports I/O failures with `Console.Error`'s `IoError({message, operation, resource})`,
 because one case name may not appear twice in a function's error list. A program that catches

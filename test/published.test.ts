@@ -62,7 +62,7 @@ describe('published libraries', () => {
             'fn boom(x) { if x == 0 { throw Boom } else { throw Bad(x) } }',
             'fn recover(f) { try f() catch { Boom -> 0 } }',
             'fn needy() #log(1)',
-            'fn provide() {\n inject log = sleep\n needy()\n }',
+            'fn provide() {\n inject log = fn (n) spawn(fn () ())\n needy()\n }',
             'fn start() { spawn(fn () sleep(1)) }',
             'fn builtin() sleep',
             'fn field(r) r.size',
@@ -71,7 +71,7 @@ describe('published libraries', () => {
             'fn wrap(n) { Lib.(n) }',
             'fn same(a, b) { a == b }',
         ]);
-        expect(found.get('nap')).toBe('nap :: (Int) ={!Sleep}> mut Int');
+        expect(found.get('nap')).toBe('nap :: (Int) ={![Sleep, Async]}> mut Int');
         expect(found.get('nested')).toContain('!');
     });
 
@@ -158,7 +158,7 @@ fn helper() sleep(1)
 type Lib = Int
 impl Lib {
     type Held = [Held(() ={!Sleep}> ())]
-    f :: (Job) ={!Sleep}> ()
+    f :: (Job) ={!Sleep, !Async}> ()
     fn f(j) helper()
 }`;
         expect(check(text)).toEqual([]);

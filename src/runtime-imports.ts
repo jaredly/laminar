@@ -3,14 +3,18 @@ import { BackendDiagnostic, type TargetConfig } from './backend/target.ts';
 import type { NumberPredicate } from './frontend/constraints.ts';
 import {
     Solver,
+    ASYNC,
     FIXED,
     READ_LENS,
     SHARED,
     CHANNEL,
+    WAITS,
+    cancelledCase,
     con,
     fn,
     plain,
     reads,
+    record,
     flow,
     tuple,
     type FlowTy,
@@ -37,6 +41,8 @@ export type RuntimeImport = {
     capability?: HostCapability;
     /** What the signature's first type variable must be. */
     bound?: NumberPredicate;
+    /** It waits, so it performs `Async` and what calls it may be cancelled there. */
+    waits?: true;
     /** Backends with an implementation. Every claim is exercised by tests. */
     backends: readonly ImportBackend[];
     semantics: string;
@@ -415,9 +421,16 @@ const importDefinitions: readonly RuntimeImport[] = [
     },
     {
         name: 'spawn',
-        // Spawning performs whatever the task may, beside spawning it.
+        // Spawning performs whatever the task may, beside spawning it. The task may wait, but
+        // spawning it does not.
         signature: (s) => {
-            const task = fn([], plain(tuple())) as Ty & { tag: 'fn' };
+            const task = fn(
+                [],
+                plain(tuple()),
+                undefined,
+                undefined,
+                record([cancelledCase(s.fresh())]),
+            ) as Ty & { tag: 'fn' };
             const spawn = fn([plain(task)], plain(tuple())) as Ty & { tag: 'fn' };
             s.effects.include(task.effects, spawn.effects, -1, 'call');
             return spawn;
@@ -435,6 +448,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['owned'],
         result: 'owned',
         capability: 'threads',
+        waits: true,
         backends: ['reference', 'go', 'ts'],
         semantics: 'Blocks the calling task for the given milliseconds; other tasks keep running',
     },
@@ -457,6 +471,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['owned', 'owned'],
         result: 'owned',
         capability: 'threads',
+        waits: true,
         backends: ['reference', 'go', 'ts'],
         semantics:
             'Moves a value onto a channel, blocking until a task receives it. A function sent this way must be called exactly once by whoever receives it',
@@ -470,6 +485,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['owned'],
         result: 'owned',
         capability: 'threads',
+        waits: true,
         backends: ['reference', 'go', 'ts'],
         semantics: 'Receives a value from a channel, blocking until a task sends one',
     },
@@ -609,13 +625,17 @@ export const runtimeImports: readonly RuntimeImport[] = importDefinitions.map((o
         : original;
     if (wasmImports.has(entry.name)) entry = { ...entry, backends: [...entry.backends, 'wasm'] };
     const errors = checkedErrors[entry.name];
-    return errors
+    return errors || entry.waits
         ? {
               ...entry,
               signature: (s) => {
                   const type = entry.signature(s);
                   if (type.tag !== 'fn') throw Error('A runtime import must be a function');
-                  return { ...type, throws: runtimeErrorRow(...errors) };
+                  if (entry.waits) s.effects.add(type.effects, ASYNC, -1);
+                  return {
+                      ...type,
+                      throws: errors ? runtimeErrorRow(...errors) : record([cancelledCase(WAITS)]),
+                  };
               },
           }
         : entry;

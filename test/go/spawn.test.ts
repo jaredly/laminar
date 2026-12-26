@@ -30,7 +30,9 @@ const conn = 'type linear Conn = Int\nfn finish(mut c) {match c {mut Conn.(fd) -
 it('runs a spawned task on a goroutine, reading the task on the spawning side', () => {
     const code = emit('{let k = 7\n spawn(fn () {print("task ${k}")})\n sleep(10)}');
     expect(code).toMatch(/go func\(\) \{ task\.invoke0\(task\.environment\) \}\(\)/);
-    expect(code).toContain('hostSleep(int64(10))');
+    // Sleeping may be cancelled, so it goes through a callable that can return the error.
+    expect(code).toMatch(/native\d+\(nil, int64\(10\)\)/);
+    expect(code).toContain('return hostSleep(arg0)');
 });
 
 it('keeps no copy of a task whose call reads nothing', () => {

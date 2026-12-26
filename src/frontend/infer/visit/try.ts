@@ -2,7 +2,7 @@ import type { Linear } from '../../ast.ts';
 import { overlapping, type Handler } from '../../../unwind.ts';
 import type { Sink } from '../../../throws.ts';
 import { either, type Hint } from '../../hints.ts';
-import { printType, union, type Ty } from '../../types.ts';
+import { CANCELLED, printType, union, type Ty } from '../../types.ts';
 import type { Env, PathState, Root } from '../context.ts';
 import type { InferVisitContext } from './context.ts';
 
@@ -27,6 +27,9 @@ export function throwValue(ctx: InferVisitContext, n: Linear & { type: 'throw' }
                 : `Only a structural union can be thrown, and this is ${shown}`,
         );
     }
+    // No value is ever the reserved case, though a callback may throw it beside these ones.
+    const open = ctx.effects.throws.tail(t.row);
+    if (open && ctx.solver.mayWait(open)) ctx.solver.requireLacks(open, CANCELLED, n.loc, 'union');
     ctx.effects.throws.include(ctx.sink, t.row, n.loc, { kind: 'throw' });
     ctx.effects.throwPoint(t.row, n.loc, '`throw`');
     ctx.diverged = true;
@@ -41,7 +44,7 @@ export function tryBody(
     expected?: Hint,
 ): Ty {
     const surrounding = ctx.sink,
-        thrown: Sink = { ...ctx.effects.throws.sink(), caught: true },
+        thrown: Sink = { ...ctx.effects.throws.sink(), caught: true, aside: {} },
         result = ctx.solver.fresh(),
         caught = union(thrown.row);
     if (!n.cases.length) ctx.error('empty-case', n.loc, '`catch` requires at least one arm');
@@ -115,6 +118,14 @@ export function tryBody(
     const joined = ctx.builder.branches.at(-1)!;
     ctx.ownership.restorePaths(roots, found);
     joined.caught = ctx.ownership.states(env);
+    // Another body of the group may yet say that something here waits.
+    if (ctx.group.mutual && ctx.effects.throws.tail(thrown.row))
+        thrown.aside!.cancelled ??= ctx.solver.fresh();
+    if (thrown.aside!.cancelled)
+        ctx.builder.cancellations.push({
+            node: ctx.builder.node(n),
+            presence: thrown.aside!.cancelled,
+        });
     ctx.effects.rethrow(n, thrown, surrounding);
     ctx.ownership.restorePaths(roots, after);
     return result;

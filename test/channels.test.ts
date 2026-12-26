@@ -62,8 +62,9 @@ const cases: [name: string, expected: string, body: string][] = [
         `fn work(jobs) { let mut job = chanRecv(jobs)\n job()\n work(jobs) }\n${queued('work(jobs)')}`,
     ],
     [
+        // The next call waits, and being cancelled there would lose the job that is still held.
         'worker that drops one',
-        'linear-unconsumed',
+        'linear-live-at-throw',
         `fn work(jobs) { let mut job = chanRecv(jobs)\n work(jobs) }\n${queued('work(jobs)')}`,
     ],
     [

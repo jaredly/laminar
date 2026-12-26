@@ -33,6 +33,7 @@ import { emitC } from './backends/c/emit.ts';
 import { lowerC } from './backends/c/lower.ts';
 import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
+import { namedCases } from './core/semantic.ts';
 import { emitGo } from './backends/go/emit.ts';
 import { emitLean } from './backends/lean/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
@@ -474,7 +475,7 @@ function errorsOf(type: SemanticType): string[] | undefined {
     switch (type.tag) {
         case 'fn': {
             const row = type.throws;
-            if (row) return row.tag === 'record' ? row.fields.map((f) => f.name) : [];
+            if (row) return row.tag === 'record' ? namedCases(row.fields).map((f) => f.name) : [];
             return type.result.tag === 'plain' ? errorsOf(type.result.value) : undefined;
         }
         case 'tuple':

@@ -40,6 +40,7 @@ import {
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
 import { readOnlyLenses } from '../typed-ir/read-only.ts';
+import { reachableArms } from '../typed-ir/cancellation.ts';
 import { isNoThrows, throwsParameters, unfilledRows, withNoThrows } from './throws-rows.ts';
 import {
     boundVars,
@@ -2919,7 +2920,7 @@ function commonSuffix(lists: UnwindStep[][]): UnwindStep[] {
  * the rest of what it throws takes a value of no cases, and no such value exists.
  */
 function reachable<T extends { pattern: IRPattern }>(arms: T[], origin: string): T[] {
-    const found = arms.filter(({ pattern }) => {
+    const found = reachableArms(arms).filter(({ pattern }) => {
         if (pattern.kind !== 'others') return true;
         const { type } = pattern.inner;
         return !(
