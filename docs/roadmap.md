@@ -82,11 +82,11 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Direct Wasm runs handlers with a stale error](done/wasm-stale-error-in-handlers.md) — A miscompile: a `try` reached from a `catch` or a cleanup can run its own handler when nothing threw. Fix this first.
 
-- [x] [Fix the tests that already fail](tasks/existing-test-failures.md) — 25 failures with nine causes. One gap is left: after an edit, tree-sitter can name an ambiguous type differently than a fresh parse does.
+- [x] [Fix the tests that already fail](tasks/existing-test-failures.md) — 25 failures with nine causes. The last gap, an edited tree naming an ambiguous type differently from a fresh parse, closed with the type grammar task below.
 
 - [ ] [Random differential tests for Wasm and TypeScript](done/wasm-ts-random-differential-tests.md) — The generators that find the bug above run only on C and Go. Land it with the fix.
 
-- [ ] [Stop the type rules of the grammar from overlapping](tasks/non-overlapping-type-grammar.md) — `effectful_type` matches what the other type rules match, so the editor grammar needs three tuned priorities to pick the right reading.
+- [x] [Stop the type rules of the grammar from overlapping](tasks/non-overlapping-type-grammar.md) — `effectful_type` now requires its `!` through its own flat-type grammar, `TypePart` has one reading per part, the three tuned type priorities are gone, and over 45,000 edits no edited tree differs from a fresh parse.
 
 - [ ] [Hot reload: natural next steps](tasks/hot-reload-next-steps.md) — TypeScript hot reload in the CLI first, then a compiled-backend control channel and a native C (or Wasm instead of Go) target. Step 1 is not implemented; [docs/hot-reload.md](hot-reload.md) still lists compiled TypeScript as not hot-reloadable from the CLI.
 

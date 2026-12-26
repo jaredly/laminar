@@ -1,7 +1,13 @@
 # Stop the type rules of the grammar from overlapping
 
-**Status:** open. Recorded 2026-12-25 while fixing `laminar-choices.test.ts`, which failed on
+**Status:** done 2026-12-25. Recorded while fixing `laminar-choices.test.ts`, which failed on
 `lib/state/History.lm`.
+
+Implemented by giving effectful types their own recursive flat-type grammar (`EffectfulRun` and its
+followers), which requires `!` and an effect set, and by splitting `TypePart` into single-reading
+parts without `effect_set` or `type: Type`. `TypeTuple`, `TypeUnion` and `TypeRecord` are shared by
+`Type` and the flat-type rules. The three priorities are removed, `laminarConflicts` matches
+`--print-conflicts`, and 0 of 45,000 seed edits differ from a fresh parse.
 
 ## Problem
 
