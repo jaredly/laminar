@@ -99,6 +99,49 @@ describe('boundary source preview with only virtual compiler inputs', () => {
             if (command === 'ts') expect(generated.program).toContain('../host/ts/operations.js');
         },
     );
+
+    it('emits the Go string runtime for a platform build that interpolates a Float', () => {
+        const source = (path: string, text: string) => ({ id: path, path, text });
+        const root = source(
+            '/playground/main.lm',
+            'app { pf: platform "./pf" }\nfn text(x: Float): String { "${x}" }\nfn run() { text(1.5) }',
+        );
+        const contract = source(
+            '/playground/pf/platform.lm',
+            'platform "fixture"\nrequires { run :: () => String }\nexposes [Host]',
+        );
+        const config = source(
+            '/playground/pf/platform.json',
+            JSON.stringify({
+                schemaVersion: 2,
+                id: 'fixture',
+                modules: ['Host'],
+                entries: ['run'],
+                adapters: { 'go-native': { assembly: { module: 'host/go' } } },
+            }),
+        );
+        const host = new MemoryModuleHost({
+            '/playground/pf/Host.lm': 'type Host = {}\nimpl Host { hosted read :: () => Int }',
+        });
+        const checked = preparePlatformProject({
+            root,
+            contract,
+            config,
+            host,
+            profile: 'go-native',
+            target: contractCheckTarget('go-native'),
+            assembly: {
+                root: '/playground/pf',
+                profile: 'go-native',
+                declaration: { module: 'host/go' },
+            },
+        });
+        const result = checked.validate();
+        if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
+        const generated = emitGoBoundarySource(result.value, { optimization: { optimize: false } });
+        expect(generated.program).toContain('formatNumber(');
+        expect(generated.program).toContain('formatNumber = func(x float64) string');
+    });
 });
 
 describe('emitBoundary: generated file inventory and recipe', () => {

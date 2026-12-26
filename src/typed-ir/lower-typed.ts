@@ -1078,6 +1078,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 if (filled)
                     for (const field of filled.fields)
                         values.set(field.name, defaultValue(field.value, field.type, b, id(n)));
+                const occurrence = type(n);
                 const made = emit(
                     b,
                     n,
@@ -1085,7 +1086,10 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                         op: 'tuple',
                         items: [...values.keys()].sort().map((name) => values.get(name)!),
                     },
-                    wrapper ? { tag: 'plain', value: wrappedType(wrapper, n) } : type(n),
+                    // The wrapped payload keeps the record's ownership: a shared record is shared.
+                    wrapper && occurrence.tag === 'plain'
+                        ? { ...occurrence, value: wrappedType(wrapper, n) }
+                        : occurrence,
                 );
                 // A record written where a nominal type over one is expected is wrapped in it.
                 return wrapper

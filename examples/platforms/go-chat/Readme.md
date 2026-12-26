@@ -51,67 +51,47 @@ This is a basic server, not a hardened one.
 
 ## What was awkward or missing in Laminar
 
-### Compiler bugs found on the way
-
-1. **A shared value in a `Json` fails IR verification** on C and Go (`invalid-concrete-ir: An
-   aggregate holding a shared value must be shared`). TypeScript and the reference evaluator are fine.
-   It shows only with `LAMINAR_VERIFY_IR=1`, which `bun test` sets. `dup` works around it, see
-   [`apps/Wire.lm`](apps/Wire.lm). A small reproduction:
-
-   ```text
-   type J = [T(String), O(List(J.Member))]
-   impl J { type Member = {key: String, value: J} }
-   fn object(tag: String): J { J.O([{key: "tag", value: J.T(tag)}]) }
-   fn main() {
-       object("a")
-       ()
-   }
-   ```
-
-2. **Interpolating a `Float` does not build on Go** (`undefined: formatNumber`):
-   `fn text(x: Float): String { "${x}" }`.
-
 ### Serialization
 
 `derive schema` does the typed half well: `Command` and `Event` are plain types, and decoding rejects
 anything else with no parsing code here. The gap is between `Schema.Input` and a host:
 
-3. **No text or JSON codec.** `Schema.decodeBytes` reads the binary form, but there is no
+1. **No text or JSON codec.** `Schema.decodeBytes` reads the binary form, but there is no
    `encodeBytes` (`tea-ui` carries its own writer) and nothing for JSON. This platform passes its own
    `Json` type across the boundary and converts it in `Wire.lm`, which any other platform would have
    to repeat.
-4. **`Schema.Input` cannot cross a host boundary**, because its record case holds tuples
+2. **`Schema.Input` cannot cross a host boundary**, because its record case holds tuples
    (`boundary/unsupported-tuple`). If it could, the host could convert it directly.
-5. **Database rows** are still matched by shape (`roomNames`, `replay`), with a `_` arm that silently
+3. **Database rows** are still matched by shape (`roomNames`, `replay`), with a `_` arm that silently
    skips a surprise. Decoding rows through a derived schema looks possible if `Db.query` also returned
    column names; not tried.
 
 ### Language and libraries
 
-6. **No `List.map` or `filterMap`**, so each list conversion is its own recursive function (four in
+4. **No `List.map` or `filterMap`**, so each list conversion is its own recursive function (four in
    `Wire.lm` alone).
-7. **Few string operations.** `String` has only `charList`: no length, split or join. The typed
+5. **Few string operations.** `String` has only `charList`: no length, split or join. The typed
    protocol removed most of the need here; `go-http` still writes its own.
-8. **Character classes.** `validName` is a chain of range comparisons.
-9. **No line breaks around binary operators.** An expression cannot continue after a trailing `||`,
+6. **Character classes.** `validName` is a chain of range comparisons.
+7. **No line breaks around binary operators.** An expression cannot continue after a trailing `||`,
    nor start a line with one.
-10. **Effect rows are repeated.** `setup` and `session` list their effects in `platform.lm`, and the
-    driver lists them again on the callback parameter and on itself.
-11. **Checked errors are caught case by case.** The driver spells out `Constraint` and `Failed` even
-    though it treats them alike.
-12. **Only self tail calls are loops** (on Go). Writing the session as `guestLoop` and `roomLoop` that
+8. **Effect rows are repeated.** `setup` and `session` list their effects in `platform.lm`, and the
+   driver lists them again on the callback parameter and on itself.
+9. **Checked errors are caught case by case.** The driver spells out `Constraint` and `Failed` even
+   though it treats them alike.
+10. **Only self tail calls are loops** (on Go). Writing the session as `guestLoop` and `roomLoop` that
     call each other would grow the stack for as long as the connection lasts.
 
 ### Platforms and tooling
 
-13. **`laminar test` cannot test this application.** It picks `c-native` even with `--target go`, and
+11. **`laminar test` cannot test this application.** It picks `c-native` even with `--target go`, and
     stops because the platform has no C adapter, so not even a `Command` round trip can have a `test`
     block. Testing handlers would also need a way to supply fake hosted operations.
-14. **`check` needs `--target go`** for the same reason.
-15. **Nested types have no Go name.** Readable aliases exist only when a union is a whole parameter or
+12. **`check` needs `--target go`** for the same reason.
+13. **Nested types have no Go name.** Readable aliases exist only when a union is a whole parameter or
     result, so [`names.go`](platform/host/go/names.go) spells content hashes for `Db.Value` and
     `Json.Member`.
-16. **No shared state between instances.** Fan-out had to be written in Go. A Laminar version would
+14. **No shared state between instances.** Fan-out had to be written in Go. A Laminar version would
     need one long-running entry that owns the rooms and talks to per-connection tasks over channels
     (`demo-net` has channel services); that was not tried here.
-17. **Third-party Go modules** must be vendored by hand before the first build.
+15. **Third-party Go modules** must be vendored by hand before the first build.
