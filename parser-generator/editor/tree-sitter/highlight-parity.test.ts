@@ -39,7 +39,7 @@ const intentional: {
             (web === 'identifier' || web === 'parameter-declaration') &&
             editor === 'number',
         corpus: 13,
-        snippets: 2,
+        snippets: 3,
     },
 ];
 

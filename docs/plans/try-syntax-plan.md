@@ -116,6 +116,8 @@ checked-error samples, and no existing throw/ownership tests change behavior.
 
 ### Phase 3 — Editor grammar and syntax description (simple)
 
+Status: complete.
+
 - Run the generator from `docs/tree-sitter-workflow.md` to add the short-`try` node and update
   highlighting/queries if the keyword or fields require it.
 - Update the golden syntax trees with
