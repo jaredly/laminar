@@ -920,7 +920,8 @@ export function requireExecutable(project: PreparedPlatformProject): void {
  * @returns `{ status, stdout, stderr }`. `status` is the child's numeric exit code, or `70`
  *   when it terminated without one (for example by signal). With `inheritStdio: true` (a
  *   terminal run) the child owns the terminal and `stdout`/`stderr` are empty strings; in the
- *   captured default they hold UTF-8 output. `stdin` is delivered as captured input, and
+ *   captured default they hold UTF-8 output. `stdin` is delivered as captured input,
+ *   `inheritStdin` gives the child this process's stdin while its output is captured, and
  *   `environment` replaces the child's environment when set.
  * @throws {CompileError} `stage: 'usage'`, code `platform/embedding-host` for an embedded
  *   product; any `buildArtifact` failure; and `stage: 'build'`, code `artifact-run` when
@@ -931,13 +932,15 @@ export function runProject(
     options: Partial<PlatformArtifactOptions> & {
         args?: string[];
         inheritStdio?: boolean;
+        inheritStdin?: boolean;
         stdin?: string;
         environment?: NodeJS.ProcessEnv;
         timeout?: number;
     } = {},
 ): { status: number; stdout: string; stderr: string } {
     requireExecutable(project);
-    const { args, inheritStdio, stdin, environment, timeout, ...artifactOptions } = options;
+    const { args, inheritStdio, inheritStdin, stdin, environment, timeout, ...artifactOptions } =
+        options;
     const temporary = options.destination ? undefined : mkdtempSync(join(tmpdir(), 'laminar-run-'));
     try {
         const artifact = buildArtifact(project, {
@@ -949,6 +952,7 @@ export function runProject(
         const run = runArtifact(artifact, {
             args: args ?? [],
             inheritStdio,
+            inheritStdin,
             ...(stdin === undefined ? {} : { stdin }),
             ...(environment === undefined ? {} : { environment }),
             ...(timeout === undefined ? {} : { timeout }),

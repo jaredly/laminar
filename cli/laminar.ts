@@ -873,16 +873,16 @@ async function main(argv: string[]): Promise<number> {
             }
             if (args.command === 'run') {
                 // A terminal application (the text-game platform) must animate while it runs, so
-                // a TTY run inherits the real terminal on stdin/stdout/stderr. Piped input is
-                // read here and handed to the child as captured stdin instead.
+                // a TTY run inherits the real terminal on stdin/stdout/stderr. Otherwise the child
+                // gets this process's stdin and its output is captured. Nothing is read here: a
+                // pipe that is left open would hang the run of a program that reads nothing.
                 const interactive = process.stdin.isTTY === true;
-                const stdin = interactive ? undefined : readFileSync(0, 'utf8');
                 const result = runProject(project, {
                     optimize: args.optimize,
                     destination: args.output,
                     args: args.programArgs,
                     inheritStdio: interactive,
-                    ...(stdin === undefined ? {} : { stdin }),
+                    inheritStdin: !interactive,
                 });
                 process.stdout.write(result.stdout);
                 process.stderr.write(result.stderr);

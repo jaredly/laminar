@@ -1,9 +1,9 @@
 // Piped stdin in `laminar run` for platform applications (plan phase 7): when stdin is not a
-// TTY the CLI reads it and hands it to runProject as captured stdin, so a scripted text game
+// TTY the program gets the CLI's own, and its output is captured, so a scripted text game
 // receives its keys instead of seeing immediate EOF. These tests drive the real CLI on every
 // supported text-game run target (ts always; go and C where their toolchains are installed).
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
     cpSync,
     mkdirSync,
@@ -56,6 +56,23 @@ function runCli(file: string, target: Target, input: string) {
     if (result.error) throw result.error;
     return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
+
+it('does not wait for the end of a stdin that the program never reads', async () => {
+    const file = join(repoRoot, 'examples/platforms/async-demo/deadlock.lm');
+    const child = spawn(process.execPath, [cliPath, 'run', file, '--target', 'ts'], {
+        stdio: ['pipe', 'ignore', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    // Its stdin is left open, so only a run that does not read it ends.
+    const late = setTimeout(() => child.kill(), 60_000);
+    const status = await new Promise((resolve) => child.on('close', resolve));
+    clearTimeout(late);
+    expect({ status, stderr }).toEqual({
+        status: 70,
+        stderr: 'Every task is blocked, so none can ever continue\n',
+    });
+});
 
 for (const { target, available } of targets) {
     describe.skipIf(!available)(`laminar run --target ${target} with piped stdin`, () => {
