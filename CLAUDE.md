@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Laminar is a flow-typed language: `~` borrows a value or location, and `:=` updates a location. This repo contains its Bun/TypeScript compiler, reference evaluator, CLI, and browser playground. See the [language guide](docs/language-guide.md) for syntax and [CONTRIBUTING.md](CONTRIBUTING.md) for backend test lanes and formatting scope.
 
 ```sh
-bun install                                 # CI uses Bun 1.4.2
+bun install                                 # CI uses Bun 1.4.5
 bun run typecheck                           # tsc --noEmit, then tsc -p tsconfig.generated.json; separate from Bun tests
 bun run format:check                        # CI formatting check; bun run format fixes it
 bun run web:build                           # build the playground into dist/web
