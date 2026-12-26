@@ -1102,9 +1102,230 @@ fn quiet(x) { x }
 
 `effect Name` declares an effect identity, including inside a type's `impl`. A function type
 stored in a nominal type must explicitly state its effects; for example,
-`type Action = [Run(() ={![]}> ())]`. Effect annotations on lens types use a suffix such as
-`~Int ![]` to describe deferred lens work. Explicit platforms control which effectful hosted
-operations an application may use.
+`type Action = [Run(() ={![]}> ())]`. Effect annotations on lens types take a suffix written
+without a space, such as `~Int![]` to describe deferred lens work; `~Int ![]` does not parse.
+Explicit platforms control which effectful hosted operations an application may use.
+
+`Async` is the builtin effect of anything that may wait: a hosted operation declared `!Async`, or a
+channel operation or `sleep` where the platform provides them. Unlike other effects it says how a call
+behaves rather than what the host allows, so a platform lists `!Async` in what it requires, as well as in
+the operations that wait. A call to an `!Async` function waits for its result, as any call does.
+
+### Async calls and tasks
+
+`~async f(x)` starts the call as a task instead of waiting for it. It is an owned lens on the task,
+written like any lens: bind it with `let`, put it in a list, or hand it to a function. Its arguments are
+evaluated by the caller, so an error in them is thrown there, and they move or are shared as for a closure.
+A borrowed lens cannot be an argument. `async f(x)` without `~` is a syntax error, and so is a bare
+`~async f(x)` statement, because the lens would be dropped at once.
+
+The examples in this section run on the [`async-cli`](../examples/platforms/async-cli) platform, which
+declares `Clock.pause` as an `!Async` operation. The application header is the only platform-specific line. Its
+path is relative to the file: from a file beside `async-cli`, such as one in
+[`examples/platforms/async-demo`](../examples/platforms/async-demo/requests.lm), it is `../async-cli`.
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn double(n) {
+    Clock.pause(1)
+    n * 2
+}
+
+fn both() {
+    let a = ~async double(1)
+    let b = ~async double(2)
+    (Task.await(~a), Task.await(~b))
+}
+
+fn main() {
+    let (x, y) = both()
+    Console.line("${x} ${y}")
+}
+```
+
+`Task.await(~t)` waits for the task and gives what it returned, or throws what it threw. It takes the
+lens, so awaiting a task twice is `use-after-move`.
+
+Leaving the scope of a task that has not been awaited cancels it. `Task.cancel(~t)` does the same
+early, and returns once the task has unwound. A cancelled task is stopped at its current or next wait,
+and a task that only computes is not interrupted. Tasks are cancelled newest first, one at a time, like
+nested scopes, and a cleanup runs before the task is gone. A task cancelled before it starts still runs to its
+first wait. A task that has finished before it is cancelled has its result dropped.
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn say(text) { try { Console.line(text) } catch { OutputFailed -> () } }
+
+// Holds a name until its lens ends, then says that it is closed.
+fn open(mut name: String) ~{
+    lens held <- name
+    say("close ${held}")
+}
+
+fn forever() {
+    Clock.pause(1000000)
+    forever()
+}
+
+fn worker(mut name: String) {
+    let x = ~open(name)
+    forever()
+}
+
+// Waits for the tasks only when asked to. Otherwise they are cancelled as they leave scope, newest first.
+fn job(wanted) {
+    let a = ~async worker("a")
+    let b = ~async worker("b")
+    if wanted {
+        Task.await(~a)
+        Task.await(~b)
+    } else {
+        say("leaving")
+    }
+}
+
+fn main() {
+    job(false)
+    say("after")
+}
+```
+
+A task that nothing uses is an error (`unused-task`), because a forgotten `await` would silently cancel
+the work. A name counts as used on the paths where it is mentioned, so a task awaited on only some paths is
+accepted; the error says to use `Task.await`, `Task.cancel` or `Task.detach`.
+
+Every async call may be cancelled where it waits, so a throw can leave there. A linear value that is still
+live at that point is refused (`linear-live-at-throw`): finish with it first, or hold it in an owned lens
+whose cleanup runs on the way out. A cleanup that waits is itself waited for, but is never cancelled. One
+that never finishes hangs its parent, which is the cost of never leaving a task running; a send of a value
+that cannot be dropped, such as a linear one, is not interrupted either, so it waits until something takes it.
+
+Errors are open until something waits for them. `fn start(n) ~{ async fetch(n) }` gives a task whose errors
+are whatever `fetch` throws. A short `try` around `Task.await` closes them to what the caller sees, and the
+`Missing` arm handles that in the example below.
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn fetch(n) {
+    Clock.pause(1)
+    if n == 0 { throw Missing } else { n * 10 }
+}
+
+// The task's errors are open until something waits for it.
+fn start(n) ~{ async fetch(n) }
+
+fn main() {
+    let t = ~start(0)
+    match (try Task.await(~t)) {
+        Ok(n) -> Console.line("${n}")
+        Err(Missing) -> Console.line("missing")
+    }
+}
+```
+
+`Task.all(~[async f(), async g()])` waits for every task and gives their results in the order of the
+list. It throws the first error to happen, wherever in the list that is, and cancels the rest before it
+does. `Task.race(~[...])` gives or throws what the first task to finish does, and cancels the others; the
+results of the others are dropped. A timeout is a race with a task that sleeps and then throws:
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn timeout(milliseconds) {
+    Clock.pause(milliseconds)
+    throw Timeout
+}
+
+fn work(milliseconds) {
+    Clock.pause(milliseconds)
+    milliseconds
+}
+
+// Gives the work's result, or Timeout if it takes longer.
+fn within(milliseconds, job) {
+    Task.race(~[async work(job), async timeout(milliseconds)])
+}
+
+fn main() {
+    let quick = try within(100, 1)
+    let slow = try within(20, 1000)
+    match quick {
+        Ok(n) -> Console.line("quick ${n}")
+        Err(Timeout) -> Console.line("quick timed out")
+    }
+    match slow {
+        Ok(n) -> Console.line("slow ${n}")
+        Err(Timeout) -> Console.line("slow timed out")
+    }
+}
+```
+
+Groups have two rules. `Task.all` and `Task.race` take the list with `own =List(Task(t, [...e]))`, so a
+user function that is given a group, and has a signature, must say `own =List(...)` too; with `own ~List(...)`
+it refuses a list built in the call (`replaceable-mismatch`). And a list bound to a name is borrowed, so
+`let ts = ~[async f(), async g()]` followed by `Task.all(~ts)` is `borrowed-lens-move`: write the list in
+the call, or have a function make it. The group below does both.
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn ms(n) {
+    Clock.pause(n)
+    n
+}
+
+// A group is taken with `=`, as Task.all takes it, so a list built in the call is accepted.
+all2 :: (own =List(Task(Int, []))) ={!Async}> List(Int)
+fn all2(own ~ts) { Task.all(~ts) }
+
+// A function that starts a task for each path and gives the list, which the caller can use as a group.
+fn startAll(paths) ~{
+    match paths {
+        [] -> []
+        [n, ...rest] -> [async ms(n), ...startAll(rest)]
+    }
+}
+
+fn main() {
+    match all2(~[async ms(1), async ms(2)]) {
+        [x, y] -> Console.line("${x + y}")
+        _ -> Console.line("none")
+    }
+    match Task.all(~startAll([3, 1])) {
+        [x, y] -> Console.line("${x * 10 + y}")
+        _ -> Console.line("none")
+    }
+}
+```
+
+`Task.all(~[])` gives `[]`. `Task.race(~[])` has no task that could finish, so it waits until it is cancelled;
+when nothing else can run, the program reports a deadlock.
+
+`Task.detach(~t)` lets a task outlive the scope that started it. It is never cancelled, and it ends with
+the program. Its result must be `()` and it may not throw, so the task catches what it can throw:
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn worker(n) {
+    Clock.pause(n)
+    try { Console.line("work ${n}") } catch { _ -> () }
+}
+
+fn main() {
+    Task.detach(~async worker(1))
+    Clock.pause(3)
+    Console.line("main")
+}
+```
+
+Pure syntax rejects `async` (`pure-syntax`). C and direct Wasm reject tasks, and a platform program that
+waits on them needs a scheduler (see the [feature matrix](backend-feature-matrix.md)). The reference evaluator, TypeScript and Go run tasks.
+Channels and `sleep` are platform operations, declared `!Async` where they may wait, as the
+[platform author guide](platform-author-guide.md#operations-that-wait-async) describes.
 
 ## Constants and tests
 
@@ -1289,6 +1510,11 @@ beyond opaque equality.
   `alias` is a reserved word, so ordinary bindings cannot be named `alias`.
 - **Writing `type Name := Backing`:** `:=` only swaps. Declare a nominal type as
   `type Name = Backing` or a structural alias as `alias Name = Backing`.
+- **Starting a task without `~`:** `async f()` is a syntax error. Write `~async f()` and bind or pass the lens.
+- **Awaiting a task twice, or leaving it unused:** `Task.await` consumes the task, and a task nothing uses is
+  `unused-task`. Use `Task.cancel` or `Task.detach` to say what should happen.
+- **Passing a bound list of tasks to `Task.all`:** `let ts = ~[...]` is a borrowed lens, so `Task.all(~ts)` is
+  `borrowed-lens-move`. Write the list in the call, or have a function make it.
 - **Writing `then` in an `if`:** conditionals are always braced:
   `if condition { yes } else { no }`. Both branches need braces, `then` is not syntax, and
   `else`/`else if` may start on the next line after `}`.

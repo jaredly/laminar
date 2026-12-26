@@ -403,6 +403,14 @@ scheduler: TypeScript has one, Go has one if the adapter says `"scheduler": true
 - When the entry ends, so do the operations that detached tasks are still in.
 - The browser playground and `run --hot-reload` run TypeScript in simulated time, and stop with `host-promise` if an
   operation gives a promise.
+- **On Go, a cancelled task starts no `!Async` operation.** The wrapper checks the context first. An operation already
+  under way is told through its context, as described above.
+- **An entry whose type says `!Async` gives a promise on TypeScript**, whether or not the program waits, and so does a
+  library export of that type. A second entry is refused until the first promise settles, so a driver serializes its calls.
+- **Waiting services are contract operations.** `sleep` and channels reach a program as `runtimeServices`, and they wait,
+  so their contract operations are declared `!Async` too. `async-cli` declares `hosted pause :: (Int) ={!Pause, !Async}> mut ()`
+  in `Clock`, and its channel operations the same way. There is no `task.spawn` service: a program starts tasks itself (`~async f()`
+  and `Task.detach`), so a platform declares only the operations that wait.
 
 ### Generated files in the source tree
 

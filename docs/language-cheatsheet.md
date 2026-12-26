@@ -214,6 +214,31 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   different platform, e.g. `demo-io`. To see a main-less document's values on the CLI, run it
   with `--target reference` (or `--repl`); each top-level expression is shown as a cell value.
 
+## Async calls and tasks
+
+Needs a platform that declares waiting operations (e.g. `Clock.pause`, `!Async`); the default platform
+does not. Header: `app { pf: platform "../async-cli" }`. Details: [Async calls and tasks](language-guide.md#async-calls-and-tasks).
+
+- `!Async` = may wait (builtin effect, inferred). Calling a waiting function just waits.
+- `let t = ~async f(x)`: owned lens on a task; args evaluated by the caller. Bare `async f()` and a bare `~async f()`
+  statement are syntax errors. Pure syntax rejects `async`.
+- `Task.await(~t)` gives `t` or throws `e`, and consumes `t`: a second await is `use-after-move`.
+- `Task.cancel(~t)` cancels and returns once unwound. Leaving scope does the same, newest first, one at a time.
+  A cancelled task stops at its next wait; one that only computes is not interrupted.
+- Unused task (name never mentioned again on any path) is `unused-task`. Use await, cancel or detach.
+  Awaited on only some paths is fine.
+- Errors of `~async f()` are open until awaited; `Task.await` closes them to what it throws.
+- A linear value live across an async call is `linear-live-at-throw`. Finish with it first, or hold it in an owned lens.
+- `Task.detach(~t)`: only for `Task((), [])`, so the task catches its own errors. Never cancelled; ends with the program.
+- Groups: `Task.all(~[async f(1), async g(2)])` gives results in list order; first error to happen throws and cancels the rest.
+  `Task.race(~[...])` gives the first to finish and cancels the others. Timeout = race with a sleep that throws.
+- Group parameters: `(own =List(Task(t, [...e])))` in signatures, not `own ~List`. A list bound to a name is
+  borrowed: `let ts = ~[...]; Task.all(~ts)` is `borrowed-lens-move`; write the list in the call.
+- `Task.all(~[])` is `[]`. `Task.race(~[])` waits until cancelled (a deadlock is reported if nothing else can run).
+- Losers of a race: results dropped. A cancelled task that already finished: result dropped.
+- A send of a non-`Droppable` value is never interrupted; a cleanup that never finishes hangs its parent.
+- C and direct Wasm reject tasks.
+
 ## Pure teaching syntax
 
 `--pure` (CLI) or `pure: true` (API) checks one file in pure syntax, which the compiler rewrites

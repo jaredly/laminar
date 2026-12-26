@@ -1,6 +1,6 @@
 # Language feature × backend matrix
 
-Status as of **2026-12-21**, based on main at `4a74e4ca`. This is a hand-maintained overview
+Status as of **2026-12-26**, after the [async plan](done/async-plan.md). This is a hand-maintained overview
 for comparing the backends at a glance. The detailed and authoritative sources remain:
 
 - [`docs/architecture.md`](architecture.md) — pipeline stages and which IR each backend consumes
@@ -64,12 +64,14 @@ explain the non-obvious cells.
 | Fatal traps (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Channels, sleep (`chanNew`, `chanSend`, `chanRecv`, `sleep`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
 | Tasks (`async`, `Task`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
+| Task groups (`Task.all`, `Task.race`) and lists of tasks | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
 
 ### Platforms, tooling, and interfaces
 
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Explicit platforms & hosted operations (`app { pf: platform ... }`) | Partial¹⁶ | No¹⁷ | Yes | Yes | Yes | Yes¹⁸ |
+| Hosted operations declared `!Async` (may wait beside other tasks) | Partial¹⁶ | No¹⁷ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
 | Hot reload & live REPL | Yes | No | Partial¹⁹ | Partial²⁴ | Partial²⁴ | No |
 | Compiled test execution (`laminar test --target ...`) | Yes | No | No²⁰ | Yes | Yes | No²⁰ |
 | Public library/host exports | No | No | Yes²¹ | Yes²¹ | No²² | No²³ |
@@ -108,12 +110,14 @@ explain the non-obvious cells.
 10. The linear backend lowers owned lenses in a program without shared reads (see note 5).
 11. Not part of the value-passing subset: the linear backend rejects tasks and channels.
 12. TypeScript runs tasks and channels in suspending scheduler mode; forcing direct style
-    (`{ suspending: false }`) rejects them. Available on both `ts-node` and `ts-browser`.
+    (`{ suspending: false }`) rejects them. Available on both `ts-node` and `ts-browser`. A hosted
+    operation declared `!Async` may return a promise, which parks its task while others run.
 13. C has no task or channel runtime: `async` reports `unsupported-async`, and channel natives have
     no C implementation (`unsupported-import`).
-14. A task is a goroutine, so tasks run in parallel. A list of tasks is refused, as any lens on a
-    recursive type is, until phase 7 of the [async plan](plans/async-plan.md). `demo-net`'s Go adapter
-    opts into the boundary scheduler capability.
+14. A task is a goroutine, so tasks run in parallel, and the Go adapter must set `"scheduler": true`
+    for a program that waits. `Task.all` and `Task.race` take lists of tasks as any lens on a list does.
+    A hosted operation declared `!Async` takes a `context.Context` first, which is done when its task is
+    cancelled. `demo-net`'s Go adapter opts into the boundary scheduler capability.
 15. Direct Wasm has no scheduler/task implementation: `async` reports `unsupported-async`, and
     channel natives are unsupported imports.
 16. The reference evaluator runs platform operations through `foreign` hooks in the playground

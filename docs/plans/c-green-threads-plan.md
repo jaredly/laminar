@@ -1,19 +1,22 @@
 # Green threads for the C backend
 
-Status: proposed. Written 2026-11-29, revised 2026-12-22 for platforms. This extends the concurrency
-model described in [concurrency.md](../done/concurrency.md) to generated C. It does not change the
-language's ownership rules.
+Status: proposed. Written 2026-11-29, revised 2026-12-22 for platforms, and 2026-12-26 for the async plan. This
+extends the concurrency model described in [concurrency.md](../done/concurrency.md) to generated C. It does not
+change the language's ownership rules.
 
-Tasks, channels and sleep are no longer built in. A platform declares them as hosted operations
-(`Task.spawn`, `Channel.send`, `Clock.sleep`) and its adapter maps them to compiler runtime services
-(`task.spawn`, `channel.send`, `clock.sleep`), with `"scheduler": true`. `examples/platforms/demo-net`
-does this for Go. So the target of this plan is a `c-native` adapter for a platform like that one.
-C still rejects `spawn` ("spawn has no C implementation").
+Tasks are part of the language now. `~async f(x)` starts a task and gives an owned lens on it, `Task.await`,
+`Task.cancel` and leaving scope end it, and `Task.detach` releases it (see the [async plan](../done/async-plan.md)
+and [`src/frontend/task-library.ts`](../../src/frontend/task-library.ts)). Channels and `sleep` are runtime services,
+which a platform declares as `!Async` operations (`Channel.put`, `Clock.pause`) and maps in its adapter, with
+`"scheduler": true`. `examples/platforms/async-cli` does this for Go and TypeScript. So the target of this plan is a
+`c-native` adapter for a platform like that one. C still rejects tasks (`unsupported-async`), and the platform
+boundary refuses a waiting program on C without a scheduler (`boundary/no-scheduler`).
 
 ## Direction
 
-Implement `spawn` with runtime-managed, stackful green threads. Start with many tasks on one
-native worker thread, then add an optional parallel runtime with multiple workers.
+Implement tasks with runtime-managed, stackful green threads: the natives `taskStart`, `taskWait`, `taskEnd` and
+`taskDetach` (`src/runtime-imports.ts`), with the same task order as the reference evaluator. Start with many tasks
+on one native worker thread, then add an optional parallel runtime with multiple workers.
 
 Go uses the latter model: its scheduler multiplexes goroutines across native threads, allowing
 tasks to run on multiple cores. Green threads reduce the cost of each task; they do not remove
@@ -33,16 +36,21 @@ CPU-bound tasks will interleave, but will not execute on multiple cores.
 
 ## Existing contracts to preserve
 
-- `Task.spawn(f)` becomes a detached invocation. The task still passes through normal
-  callable representation inference, entries, and wrappers. C currently rejects detached invokes.
-- A task owns its captures. Captures can move or share values, but cannot borrow the spawner's
+- `~async f(x)` becomes `taskStart` of a closure that calls `f` with the evaluated arguments, which the starter
+  gets a handle to at once. The closure still passes through normal callable representation inference, entries, and
+  wrappers. A native that calls a closure it is given needs the call listed for each argument in `callsOnce`
+  (`src/representations/native-callbacks.ts`), as Go does. C currently rejects tasks.
+- A task owns its captures. Captures can move or share values, but cannot borrow the starter's
   stack. Mutable language data remains exclusive; immutable allocations may have multiple holders.
-- Spawning returns `()` immediately, and its task must return `()`.
+- Starting a task returns its handle immediately. Its result or error goes to whoever waits for it. A detached
+  task must return `()` and throw nothing, since nobody would receive either.
 - Channels are typed and unbuffered. Sending transfers ownership; receiving gives the receiver
   an owned value. A plain value is copied according to existing language semantics before transfer.
 - Main returning ends the program, even if tasks remain blocked. There is no implicit join.
-- A task handles its own checked errors; a spawned function may not throw. This proposal does not add task-local recovery,
-  cancellation, joins, channel closing, or shared mutable language values.
+- A task may throw, and its errors go to its waiter. Cancellation is part of the language: a task marked for
+  cancellation is unwound from its current or next wait, its cleanups run masked, and ending its lens waits until it has
+  unwound. A C task must therefore be woken from any wait with a reserved `Cancelled` error, which its unwinding
+  passes on. This proposal does not add channel closing or shared mutable language values.
 
 The reference evaluator already has a cooperative scheduler in `src/eval-tasks.ts`. Use its task
 and channel behavior as a semantic baseline, while allowing different runnable-task interleavings
@@ -75,8 +83,10 @@ Wasm initially rather than implying the native implementation is portable to it.
 Maintain a FIFO runnable queue, timer queue, and per-channel wait queues. A task runs until it
 blocks, finishes, or reaches a scheduling checkpoint.
 
-- `spawn` materializes and transfers the callable on the spawning task, then enqueues a new task.
+- `taskStart` materializes and transfers the callable on the starting task, then enqueues a new task.
   The new task invokes the existing callable entry/wrapper and consumes its captures normally.
+- A task that is marked for cancellation throws at its next wait, even one that would not have had to wait. A send
+  of a value that cannot be dropped is not a wait that is interrupted (async plan, "Being cancelled").
 - `sleep` parks the task until its deadline. Waiting uses the scheduler's timer mechanism rather
   than blocking the worker. Define normalization of negative, non-finite, and oversized durations
   consistently with the language contract.
@@ -105,11 +115,12 @@ The single-worker runtime needs no mutex around scheduler-owned channel queues. 
 wait protocols and explicit ownership states that can later be protected by synchronization in the
 parallel runtime.
 
-**Network calls belong to the platform's C host**, not to the compiler. The version 1 boundary is
-synchronous, so a host operation that blocks stops every task. Go avoids this because each task is a
-goroutine. C needs a way for a hosted operation to park its task and be resumed when the host is ready.
-That is a boundary contract change and should be designed before phase 4. Timers and channels do not
-depend on it.
+**Network calls belong to the platform's C host**, not to the compiler. A hosted operation declared `!Async`
+may block on Go, and may return a promise on TypeScript, which parks its task. C has neither, so a host operation
+that blocks stops every task. C needs a way for a hosted operation to park its task and be resumed when the host is
+ready, in the form the TypeScript and Go contracts already use: a `!Async` operation is told when its task is cancelled
+(an `AbortSignal` on TypeScript, a `context.Context` on Go). That is a boundary contract change and should be designed
+before phase 4. Timers and channels do not depend on it.
 
 With that contract, network operations must use nonblocking sockets and an event loop: an operation that would block
 registers interest, parks its task, and retries when ready. Timers and I/O readiness must share the
@@ -181,15 +192,17 @@ to execute cleanup in abandoned tasks.
 1. **Runtime contract and configuration (complex).** Allow `scheduler` on a `c-native` adapter. Specify
    stack ownership, blocking points, main exit, and deadlock behavior. Select the context-switching
    implementation after a small native/sanitizer feasibility check.
-2. **Stackful task runtime and detached lowering (complex).** Implement task creation, runnable queue,
-   trampoline, completion, and stack reclamation. Reuse existing callable wrappers. Handle allocation
-   and context-creation failures as external failures with a message, like out of memory.
-3. **Timers and typed channels (complex).** Implement the `clock.sleep` and `channel.*` services. Add parking/wakeup and payload transfer. Run the existing shared
-   task corpus on native C, preserving ownership and owned-lens cleanup behavior.
+2. **Stackful task runtime and task lowering (complex).** Implement task creation, runnable queue,
+   trampoline, completion, and stack reclamation for `taskStart`, `taskEnd` and `taskDetach`. Reuse existing callable
+   wrappers. Handle allocation and context-creation failures as external failures with a message, like out of memory.
+3. **Timers, typed channels and cancellation (complex).** Implement the `clock.sleep` and `channel.*` services, and the
+   wake-up with the reserved `Cancelled` error. Add parking/wakeup and payload transfer. Run the existing shared
+   task corpus (`test/backend/async-samples.ts`, enabled per target in `asyncBackends`) on native C, preserving
+   ownership and owned-lens cleanup behavior.
 4. **Fairness and host integration (complex).** Add compiler checkpoints, the parking contract for
    hosted operations, and an event loop. Then add the `c-native` adapter to `demo-net` and run its
    server examples.
-5. **Validation and measurement (simple).** Stress many waiting tasks, deep calls, nested spawns, stack
+5. **Validation and measurement (simple).** Stress many waiting tasks, deep calls, nested tasks, stack
    limits, main exit, deadlock, and cleanup. Measure task creation, stack memory, context switches,
    channel throughput, and checkpoint overhead against sequential C and the Go backend.
 6. **Parallel runtime (complex).** Fix final-release and consuming ownership protocols, add atomic RC,

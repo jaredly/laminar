@@ -139,8 +139,8 @@ bun cli/laminar.ts run examples/platforms/async-demo/deadlock.lm --target ts    
 bun cli/laminar.ts run examples/platforms/async-demo/outstanding.lm --target ts   # outstanding task is dropped
 ```
 
-The first and last start tasks with `async`, which TypeScript refuses until phase 4 of the
-[async plan](../../../docs/plans/async-plan.md).
+The first and last start tasks with `async`. The TypeScript and Go targets run them, and C and Wasm refuse them; see the
+[async plan](../../../docs/done/async-plan.md).
 
 ### Task lifecycle: main-task semantics
 
