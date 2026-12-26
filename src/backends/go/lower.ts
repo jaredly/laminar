@@ -21,12 +21,10 @@ export function lowerGo(program: ConcreteProgram, options: GoOptions = {}): GoFi
     addNativeWrappers(low, marshal);
     addResultAdapters(low);
     const functions = [...lowerCodes(low), printInt];
-    helpers.push(printNumber);
+    // Unreachable helpers and their imports are pruned, so platform builds get them too.
+    helpers.push(printNumber, ...goStringRuntime());
     if (marshal) return boundaryProgram(low, marshal, functions);
     const { main, tests } = testProgram(low, options.dispatch);
-    // A Char is printed as the string it makes.
-    if (program.layouts.some((l) => l.kind === 'string' || l.kind === 'char'))
-        helpers.push(...goStringRuntime());
     return low.registry.finish({
         packageName: 'main',
         imports: ['context', 'fmt', 'math', 'strconv', 'strings'],

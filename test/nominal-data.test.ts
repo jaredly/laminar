@@ -93,3 +93,16 @@ it('reconstructs borrowed constructor patterns without a pattern-specific runtim
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     expect(emitC(concrete)).toMatch(/\.tag == \w+_Node\b/);
 });
+
+it('keeps the shared mode of a record wrapped in a nominal type', () => {
+    const concrete = compile(
+        `type J = [T(String), O(List(J.Member))]
+impl J { type Member = {key: String, value: J} }
+fn object(tag: String): J { J.O([{key: "tag", value: J.T(tag)}]) }
+{ object("a")
+  () }`,
+    );
+    verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
+    expect(() => emitC(concrete)).not.toThrow();
+    expect(() => emitGo(concrete)).not.toThrow();
+});

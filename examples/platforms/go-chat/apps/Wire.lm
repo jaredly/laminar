@@ -34,15 +34,14 @@ impl Wire {
         }
     }
 
-    // Each `dup` here works around a compiler bug: on C and Go, a shared value placed in this `Json`
-    // fails IR verification (`invalid-concrete-ir`, seen with LAMINAR_VERIFY_IR=1).
+    // Each `dup` copies the shared bound value into owned storage before placing it in `Json`.
     fn json(input: Schema.Input): Json {
         match input {
             Schema.Input.INone -> Json.Null
             Schema.Input.ISome(inner) -> json(inner)
             Schema.Input.IBool(flag) -> Json.Bool(dup(flag))
             Schema.Input.IInteger(digits) -> Json.Number(dup(digits))
-            // No event holds a Float, and interpolating one does not build on Go.
+            // No event holds a Float, so its digits are not needed on the wire.
             Schema.Input.IFloat(_) -> Json.Null
             Schema.Input.IString(text) -> Json.Text(dup(text))
             Schema.Input.IEnum(name) -> Json.Text(dup(name))
