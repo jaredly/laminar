@@ -15,12 +15,17 @@ export function captureUses(
          */
         candidates = new Set<string>(),
         /** The node that uses each captured name first. */
-        firstUses = new Map<string, Linear | Lens>();
+        firstUses = new Map<string, Linear | Lens>(),
+        /** The lexical names in scope where that first use appears, for spelling suggestions. */
+        firstScopes = new Map<string, ReadonlySet<string>>();
     const bind = (scope: Set<string>, pat: Pat) => new Set([...scope, ...names(pat)]);
     const use = (name: string, scope: Set<string>, lens: boolean, node: Linear | Lens) => {
         if (scope.has(name)) return;
         (lens ? lenses : values).add(name);
-        if (!firstUses.has(name)) firstUses.set(name, node);
+        if (!firstUses.has(name)) {
+            firstUses.set(name, node);
+            firstScopes.set(name, scope);
+        }
     };
     const letScope = (n: (Linear | Lens) & { type: 'let' }, scope: Set<string>) => {
         term(n.value, scope);
@@ -137,5 +142,5 @@ export function captureUses(
         }
     };
     term(body, bound);
-    return { values, lenses, candidates, firstUses };
+    return { values, lenses, candidates, firstUses, firstScopes };
 }

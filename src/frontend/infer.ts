@@ -132,7 +132,7 @@ import {
 } from '../throws.ts';
 import { type EffectSightings, type FunctionValue } from '../effect-sightings.ts';
 import { freshEffect } from '../effects.ts';
-import { similarName } from './similar-name.ts';
+import { similarName, similarNames } from './similar-name.ts';
 import { isBuiltinTypeName } from './type-names.ts';
 export { isBuiltinTypeName };
 import {
@@ -684,12 +684,22 @@ export class Inferencer implements InferVisitContext {
             );
         }
         const moved = movedBuiltinNames.get(name);
-        if (moved)
-            this.error(
+        if (moved) {
+            const error = new TypeDiagnostic(
                 'unbound-name',
                 loc,
                 `Unbound name ${name}. The builtin is now \`${moved}\`; write \`${moved}\``,
             );
+            error.end = loc + name.length;
+            error.fixes = [
+                {
+                    title: `Write \`${moved}\``,
+                    code: 'unbound-name',
+                    edits: [{ span: { start: loc, end: loc + name.length }, text: moved }],
+                },
+            ];
+            throw error;
+        }
         const hosted = movedHostServiceNames.get(name);
         if (hosted)
             this.error(
@@ -699,19 +709,43 @@ export class Inferencer implements InferVisitContext {
             );
         const found = [...members].filter((v) => v.slice(v.lastIndexOf('.') + 1) === name);
         const owners = found.map((v) => `\`${v.slice(0, v.lastIndexOf('.'))}\``);
-        this.error(
+        if (found.length)
+            this.error(
+                'unbound-name',
+                loc,
+                `Unbound name ${name}. \`${name}\` is a member of ${listed(
+                    owners,
+                    'and',
+                )}; write ${listed(
+                    found.map((v) => `\`${v}\``),
+                    'or',
+                )}`,
+            );
+        // Suggest only candidates that are unambiguously one edit away. The message keeps the
+        // compiler's first-candidate spelling; the executable fix requires a unique match.
+        const suggestions = similarNames(
+            name,
+            [...near, ...env.names()].map(
+                (written) => decodeDeclarationIdentity(written)?.path.join('.') ?? written,
+            ),
+        );
+        const error = new TypeDiagnostic(
             'unbound-name',
             loc,
-            found.length
-                ? `Unbound name ${name}. \`${name}\` is a member of ${listed(
-                      owners,
-                      'and',
-                  )}; write ${listed(
-                      found.map((v) => `\`${v}\``),
-                      'or',
-                  )}`
-                : `Unbound name ${name}${this.meant(name, [...near, ...env.names()])}`,
+            `Unbound name ${name}${suggestions[0] ? `. Did you mean ${suggestions[0]}?` : ''}`,
         );
+        if (suggestions.length === 1) {
+            const replacement = suggestions[0]!;
+            error.end = loc + name.length;
+            error.fixes = [
+                {
+                    title: `Change to \`${replacement}\``,
+                    code: 'unbound-name',
+                    edits: [{ span: { start: loc, end: loc + name.length }, text: replacement }],
+                },
+            ];
+        }
+        throw error;
     }
     /** Keep each operand while the ones after it are evaluated. */
     private operands(

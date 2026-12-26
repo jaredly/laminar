@@ -3,7 +3,8 @@
 Laminar has a shared stdio language server used by the Zed extension and Vim. It is backed by the
 TypeScript compiler frontend and reports syntax and type diagnostics, document symbols, hover types
 with documentation, go to definition, completion, signature help, references, document highlights,
-and document-local rename against the analyzed application.
+document-local rename, semantic tokens, inlay hints, quick fixes, and document formatting against
+the analyzed application.
 
 ## Launch contract
 
@@ -35,8 +36,28 @@ The server has no build, execution, or code-generation side effects on edits.
 - Document symbols cover functions, signatures, constants, types, tests, and implementation members
   from valid syntax, including syntax-damaged files.
 - Hover shows the occurrence's checked type or declaration scheme and doc comments when available.
+  Builtins use shared metadata for their signatures and short descriptions.
 - Definition resolves written names to their declaration's identifier range, including forward
-  references, cross-module members, type annotations, and nominal constructor uses.
+  references, cross-module members, type annotations, and nominal constructor uses. Builtins have
+  no authored source, so definition returns no location for them; hover and completion provide
+  their signatures and documentation instead.
+- Semantic tokens overlay resolved declaration and use kinds and modifiers on tolerant lexical
+  highlighting, so tokens also work in syntax-damaged buffers. Builtin occurrences are marked as
+  default-library functions or constructors. Multiline comments and strings are split into
+  single-line tokens, and the full result is delta-encoded in UTF-16. Only full responses are
+  advertised; range tokens and deltas are not supported.
+- Inlay hints offer checked inferred types for simple `let` bindings and untyped function
+  parameters, and parameter names at calls to checked functions with two or more named parameters.
+  Annotations already written on a parameter, pattern or shorthand bindings, arguments that repeat
+  the parameter's spelling, incomplete calls, and failed or unchecked regions are skipped.
+- Quick fixes come from structured, proven compiler fixes: a uniquely one-edit-away misspelled
+  unbound name and an old builtin spelling moved to its qualified name. Each action carries its
+  diagnostic code and matching diagnostic, and avoids emitting edits for a stale document version.
+  Explanatory help text is never turned into an executable fix. When the client supports versioned
+  edits, the workspace edit uses `documentChanges` with the open document's current version.
+- Document formatting runs the comment-preserving formatter over the whole document and returns a
+  single full-document edit when the text changes. Unchanged documents and sources the formatter
+  refuses produce no edits; range formatting is not supported.
 - Independent definitions retain checked types and navigation during syntax and type errors.
   Recovered signatures are identified separately from their implementation.
 - Completion offers scope-aware names and qualified members. An unfinished expression can offer
@@ -60,6 +81,9 @@ with null settings.
 - `profile`: select the platform adapter to use, by its profile, when checking a platform application.
   Without it the server uses the C adapter, or the platform's first one if it has none for C.
 - `defaultPlatform`: check a headerless document against the bundled default platform.
+- `inlayHints`: configure hints. `false` disables all inlay hints; defaults are on. An object can
+  toggle the two groups independently with `{ "bindings": false }` or `{ "parameters": false }`.
+  Changes take effect for subsequent requests.
 
 The workspace root comes from the client's workspace folder containing the document. If no folder
 is provided, the filesystem adapter discovers an ancestor `.git` or `laminar.lock.json` directory.
@@ -114,5 +138,6 @@ versioned document edits. Exported and platform entry symbols, types, constructo
 structural tags, and shorthand pattern bindings are outside the rename scope. Incomplete bodies
 offer conservative lexical completion without inferred types.
 
-Semantic tokens, inlay hints, code actions, formatting, and virtual builtin documents remain
-follow-up work.
+Virtual builtin documents remain follow-up work: go to definition on a builtin deliberately returns
+no location rather than inventing an authored source position. Range and on-type formatting, and
+code actions beyond the structured compiler fixes above, remain follow-up work.

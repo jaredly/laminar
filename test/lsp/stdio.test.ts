@@ -6,19 +6,62 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+    CompletionItemKind,
+    InlayHintKind,
     LSPErrorCodes,
+    type CodeAction,
+    type CompletionItem,
     type DocumentSymbol,
     type Hover,
+    type InlayHint,
     type InitializeResult,
     type Location,
     type PublishDiagnosticsParams,
+    type SemanticTokens,
     type SymbolInformation,
+    type TextEdit,
 } from 'vscode-languageserver';
 import { LineIndex } from '../../src/language-service/documents.ts';
 
 const launcher = fileURLToPath(new URL('../../cli/laminar', import.meta.url));
 const documentUri = 'file:///virtual-laminar/calls.lm';
 const positionAt = (text: string, offset: number) => new LineIndex(text).positionAt(offset);
+
+function decodeSemanticTokens(data: readonly number[], text: string) {
+    const lines = new LineIndex(text);
+    const tokens: {
+        line: number;
+        character: number;
+        length: number;
+        type: number;
+        modifiers: number;
+        span: { start: number; end: number };
+        text: string;
+    }[] = [];
+    let line = 0;
+    let character = 0;
+    for (let index = 0; index + 4 < data.length; index += 5) {
+        const deltaLine = data[index]!;
+        const deltaStart = data[index + 1]!;
+        const length = data[index + 2]!;
+        line += deltaLine;
+        character = deltaLine === 0 ? character + deltaStart : deltaStart;
+        const start = lines.offsetAt({ line, character });
+        const end = lines.offsetAt({ line, character: character + length });
+        tokens.push({
+            line,
+            character,
+            length,
+            type: data[index + 3]!,
+            modifiers: data[index + 4]!,
+            span: { start, end },
+            text: text.slice(start, end),
+        });
+    }
+    return tokens;
+}
+
+type Legend = { tokenTypes: string[]; tokenModifiers: string[] };
 
 type Message = {
     id?: number;
@@ -558,6 +601,480 @@ test('serves partial completions, signatures, document references and versioned 
                 position: positionAt(field, field.length),
             }),
         ).toMatchObject([{ label: 'alpha' }]);
+        await lsp.shutdown();
+    } finally {
+        lsp.dispose();
+    }
+});
+
+test('serves semantic tokens and builtin documentation without inventing definitions', async () => {
+    const lsp = server();
+    try {
+        const capabilities = await lsp.init({ rich: true });
+        expect(capabilities).toMatchObject({
+            semanticTokensProvider: {
+                full: true,
+                legend: {
+                    tokenTypes: [
+                        'function',
+                        'type',
+                        'variable',
+                        'parameter',
+                        'property',
+                        'enumMember',
+                        'keyword',
+                        'comment',
+                        'string',
+                        'number',
+                        'operator',
+                    ],
+                    tokenModifiers: ['declaration', 'readonly', 'defaultLibrary', 'documentation'],
+                },
+            },
+            inlayHintProvider: true,
+            codeActionProvider: true,
+            documentFormattingProvider: true,
+        });
+        const legend = (capabilities.semanticTokensProvider as { legend: Legend }).legend;
+        const text = [
+            '/// doc',
+            'fn pick(first, second: Int) {',
+            '    let total = first + second',
+            '    /* multi',
+            '       line */',
+            '    let label = "🙂"',
+            '    (Bool.not(false), total, label)',
+            '}',
+            '',
+        ].join('\n');
+        const textDocument = { uri: documentUri };
+        lsp.open(documentUri, text, 1);
+        expect((await lsp.diagnostic(documentUri, 1)).diagnostics).toEqual([]);
+        const tokens = await lsp.request<SemanticTokens>('textDocument/semanticTokens/full', {
+            textDocument,
+        });
+        expect(tokens.data.length % 5).toBe(0);
+        const decoded = decodeSemanticTokens(tokens.data, text);
+        expect(decoded.length).toBeGreaterThan(0);
+        for (const token of decoded) expect(token.text).not.toMatch(/[\r\n]/);
+        for (let index = 1; index < decoded.length; index++)
+            expect(decoded[index - 1]!.span.end).toBeLessThanOrEqual(decoded[index]!.span.start);
+        const tokenAt = (needle: string, extra = 0) => {
+            const offset = text.indexOf(needle) + extra;
+            const token = decoded.find((one) => one.span.start <= offset && offset < one.span.end);
+            if (!token) throw new Error(`No semantic token at ${needle}`);
+            return {
+                text: token.text,
+                type: legend.tokenTypes[token.type],
+                modifiers: legend.tokenModifiers.filter(
+                    (_name, index) => (token.modifiers & (1 << index)) !== 0,
+                ),
+            };
+        };
+        expect(tokenAt('pick(')).toMatchObject({ text: 'pick', type: 'function' });
+        expect(tokenAt('pick(').modifiers).toContain('declaration');
+        expect(tokenAt('first')).toMatchObject({ text: 'first', type: 'parameter' });
+        expect(tokenAt('total')).toMatchObject({ text: 'total', type: 'variable' });
+        expect(tokenAt('not')).toMatchObject({ text: 'not', type: 'function' });
+        expect(tokenAt('not').modifiers).toContain('defaultLibrary');
+        expect(tokenAt('/// doc')).toMatchObject({ type: 'comment' });
+        expect(tokenAt('/// doc').modifiers).toContain('documentation');
+        expect(
+            decoded
+                .filter(
+                    (token) => token.text.startsWith('/* multi') || token.text.includes('line */'),
+                )
+                .map((token) => token.text),
+        ).toEqual(['/* multi', '       line */']);
+
+        lsp.write(
+            {
+                id: 60,
+                method: 'textDocument/semanticTokens/full',
+                params: { textDocument },
+            },
+            { method: '$/cancelRequest', params: { id: 60 } },
+        );
+        expect((await lsp.response(60)).error?.code).toBe(LSPErrorCodes.RequestCancelled);
+
+        const builtinHover = await lsp.request<Hover>('textDocument/hover', {
+            textDocument,
+            position: positionAt(text, text.indexOf('not') + 1),
+        });
+        expect(JSON.stringify(builtinHover.contents)).toContain('Bool.not');
+        expect(JSON.stringify(builtinHover.contents)).toContain('Boolean negation.');
+        const ownerHover = await lsp.request<Hover>('textDocument/hover', {
+            textDocument,
+            position: positionAt(text, text.indexOf('Bool') + 1),
+        });
+        expect(JSON.stringify(ownerHover.contents)).toContain('Boolean value');
+        expect(
+            await lsp.request('textDocument/definition', {
+                textDocument,
+                position: positionAt(text, text.indexOf('not') + 1),
+            }),
+        ).toBeNull();
+        expect(
+            await lsp.request('textDocument/definition', {
+                textDocument,
+                position: positionAt(text, text.indexOf('Bool') + 1),
+            }),
+        ).toBeNull();
+
+        const typed = text + 'fn use() {\n    let copy = du';
+        lsp.change(documentUri, typed, 2);
+        const completions = await lsp.request<CompletionItem[]>('textDocument/completion', {
+            textDocument,
+            position: positionAt(typed, typed.length),
+        });
+        expect(completions.find(({ label }) => label === 'dup')).toMatchObject({
+            kind: CompletionItemKind.Function,
+            detail: expect.stringContaining('Copyable'),
+            documentation: expect.stringContaining('Deep copy'),
+        });
+        const memberTyped = 'fn use() {\n    Bool.';
+        lsp.change(documentUri, memberTyped, 3);
+        const members = await lsp.request<CompletionItem[]>('textDocument/completion', {
+            textDocument,
+            position: positionAt(memberTyped, memberTyped.length),
+        });
+        expect(members.find(({ label }) => label === 'not')).toMatchObject({
+            kind: CompletionItemKind.Function,
+            detail: expect.stringContaining('Bool'),
+            documentation: 'Boolean negation.',
+        });
+        await lsp.shutdown();
+    } finally {
+        lsp.dispose();
+    }
+});
+
+test('serves configurable checked inlay hints and applies settings changes', async () => {
+    const lsp = server();
+    try {
+        await lsp.init();
+        const text = [
+            'fn add(first, second: Int) { first + second }',
+            'fn same(left, right) { (left, right) }',
+            'fn caller(left: Int) { same(left, 2) }',
+            'fn main(value: Int) {',
+            '    let total = add(value, 2)',
+            '    let (a, b) = (1, 2)',
+            '    add(total, value)',
+            '    (total, a, b)',
+            '}',
+            '',
+        ].join('\n');
+        const textDocument = { uri: documentUri };
+        lsp.open(documentUri, text, 1);
+        const range = {
+            start: { line: 0, character: 0 },
+            end: positionAt(text, text.length),
+        };
+        const hints = await lsp.request<InlayHint[]>('textDocument/inlayHint', {
+            textDocument,
+            range,
+        });
+        expect(hints.some((hint) => hint.kind === InlayHintKind.Type)).toBe(true);
+        expect(hints.some((hint) => hint.kind === InlayHintKind.Parameter)).toBe(true);
+        const firstArgument = text.indexOf('add(value') + 'add('.length;
+        expect(
+            hints.find(
+                (hint) =>
+                    hint.label === 'first:' &&
+                    hint.position.line === positionAt(text, firstArgument).line &&
+                    hint.position.character === positionAt(text, firstArgument).character,
+            ),
+        ).toMatchObject({ kind: InlayHintKind.Parameter, paddingRight: true });
+        const sameCall = text.indexOf('same(left, 2)') + 'same('.length;
+        expect(
+            hints.some(
+                (hint) =>
+                    hint.label === 'left:' &&
+                    hint.position.character === positionAt(text, sameCall).character &&
+                    hint.position.line === positionAt(text, sameCall).line,
+            ),
+        ).toBe(false);
+        const firstBinding = text.indexOf('first') + 'first'.length;
+        expect(
+            hints.find(
+                (hint) =>
+                    hint.label === ': Int' &&
+                    hint.position.character === positionAt(text, firstBinding).character &&
+                    hint.position.line === positionAt(text, firstBinding).line,
+            ),
+        ).toMatchObject({ kind: InlayHintKind.Type });
+        expect(
+            hints.some(
+                (hint) =>
+                    hint.label === ': Int' &&
+                    hint.position.character ===
+                        positionAt(text, text.indexOf('second') + 'second'.length).character &&
+                    hint.position.line ===
+                        positionAt(text, text.indexOf('second') + 'second'.length).line,
+            ),
+        ).toBe(false);
+
+        const firstLine = await lsp.request<InlayHint[]>('textDocument/inlayHint', {
+            textDocument,
+            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 200 } },
+        });
+        expect(firstLine.length).toBeGreaterThan(0);
+        expect(firstLine.every((hint) => hint.position.line === 0)).toBe(true);
+
+        lsp.notify('workspace/didChangeConfiguration', {
+            settings: { laminar: { inlayHints: { bindings: false } } },
+        });
+        const parameters = await lsp.request<InlayHint[]>('textDocument/inlayHint', {
+            textDocument,
+            range,
+        });
+        expect(parameters.length).toBeGreaterThan(0);
+        expect(parameters.every((hint) => hint.kind === InlayHintKind.Parameter)).toBe(true);
+        lsp.notify('workspace/didChangeConfiguration', {
+            settings: { laminar: { inlayHints: { parameters: false } } },
+        });
+        const types = await lsp.request<InlayHint[]>('textDocument/inlayHint', {
+            textDocument,
+            range,
+        });
+        expect(types.length).toBeGreaterThan(0);
+        expect(types.every((hint) => hint.kind === InlayHintKind.Type)).toBe(true);
+        lsp.notify('workspace/didChangeConfiguration', {
+            settings: { laminar: { inlayHints: false } },
+        });
+        expect(
+            await lsp.request<InlayHint[]>('textDocument/inlayHint', { textDocument, range }),
+        ).toEqual([]);
+        await lsp.shutdown();
+    } finally {
+        lsp.dispose();
+    }
+});
+
+test('disables inlay hints from initialization options', async () => {
+    const lsp = server();
+    try {
+        await lsp.init({ initializationOptions: { laminar: { inlayHints: false } } });
+        const text = 'fn add(first, second: Int) { first + second }\nfn main() { add(1, 2) }\n';
+        const textDocument = { uri: documentUri };
+        lsp.open(documentUri, text, 1);
+        expect(
+            await lsp.request<InlayHint[]>('textDocument/inlayHint', {
+                textDocument,
+                range: {
+                    start: { line: 0, character: 0 },
+                    end: positionAt(text, text.length),
+                },
+            }),
+        ).toEqual([]);
+        await lsp.shutdown();
+    } finally {
+        lsp.dispose();
+    }
+});
+
+test('serves versioned quick fixes with code matching and stale protection', async () => {
+    const lsp = server();
+    try {
+        expect(await lsp.init({ versionedEdits: true })).toMatchObject({
+            codeActionProvider: true,
+        });
+        const textDocument = { uri: documentUri };
+        const text = 'fn work() {\n    let count = 1\n    cuont\n}\n';
+        lsp.open(documentUri, text, 1);
+        const misspelled = text.indexOf('cuont');
+        const diagnosticRange = {
+            start: positionAt(text, misspelled),
+            end: positionAt(text, misspelled + 5),
+        };
+        const actions = await lsp.request<CodeAction[]>('textDocument/codeAction', {
+            textDocument,
+            range: diagnosticRange,
+            context: { diagnostics: [] },
+        });
+        expect(actions).toHaveLength(1);
+        expect(actions[0]).toMatchObject({
+            title: 'Change to `count`',
+            kind: 'quickfix',
+            diagnostics: [{ code: 'unbound-name', source: 'laminar' }],
+            edit: {
+                documentChanges: [
+                    {
+                        textDocument: { uri: documentUri, version: 1 },
+                        edits: [{ range: diagnosticRange, newText: 'count' }],
+                    },
+                ],
+            },
+        });
+        expect(
+            await lsp.request<CodeAction[]>('textDocument/codeAction', {
+                textDocument,
+                range: diagnosticRange,
+                context: { diagnostics: [], only: ['refactor'] },
+            }),
+        ).toEqual([]);
+        expect(
+            await lsp.request<CodeAction[]>('textDocument/codeAction', {
+                textDocument,
+                range: diagnosticRange,
+                context: {
+                    diagnostics: [{ range: diagnosticRange, message: 'x', code: 'unbound-name' }],
+                },
+            }),
+        ).toHaveLength(1);
+        expect(
+            await lsp.request<CodeAction[]>('textDocument/codeAction', {
+                textDocument,
+                range: diagnosticRange,
+                context: {
+                    diagnostics: [{ range: diagnosticRange, message: 'x', code: 'type-mismatch' }],
+                },
+            }),
+        ).toEqual([]);
+        expect(
+            await lsp.request<CodeAction[]>('textDocument/codeAction', {
+                textDocument,
+                range: { start: { line: 4, character: 0 }, end: { line: 4, character: 0 } },
+                context: { diagnostics: [] },
+            }),
+        ).toEqual([]);
+
+        const movedText = 'fn work() { size }\n';
+        lsp.change(documentUri, movedText, 2);
+        const size = movedText.indexOf('size');
+        const movedRange = {
+            start: positionAt(movedText, size),
+            end: positionAt(movedText, size + 4),
+        };
+        const moved = await lsp.request<CodeAction[]>('textDocument/codeAction', {
+            textDocument,
+            range: movedRange,
+            context: { diagnostics: [] },
+        });
+        expect(moved).toHaveLength(1);
+        expect(moved[0]?.edit).toMatchObject({
+            documentChanges: [
+                {
+                    textDocument: { uri: documentUri, version: 2 },
+                    edits: [{ range: movedRange, newText: 'Vector.size' }],
+                },
+            ],
+        });
+
+        lsp.write(
+            {
+                id: 70,
+                method: 'textDocument/codeAction',
+                params: { textDocument, range: movedRange, context: { diagnostics: [] } },
+            },
+            {
+                method: 'textDocument/didChange',
+                params: {
+                    textDocument: { uri: documentUri, version: 3 },
+                    contentChanges: [{ text: 'fn work() { () }\n' }],
+                },
+            },
+        );
+        expect((await lsp.response(70)).error?.code).toBe(LSPErrorCodes.ContentModified);
+
+        lsp.change(documentUri, 'fn work() { 1 = 2 }\n', 4);
+        expect(
+            await lsp.request<CodeAction[]>('textDocument/codeAction', {
+                textDocument,
+                range: { start: { line: 0, character: 0 }, end: { line: 0, character: 100 } },
+                context: { diagnostics: [] },
+            }),
+        ).toEqual([]);
+        await lsp.shutdown();
+    } finally {
+        lsp.dispose();
+    }
+});
+
+test('returns unversioned quick fix changes when document changes are unsupported', async () => {
+    const lsp = server();
+    try {
+        await lsp.init();
+        const textDocument = { uri: documentUri };
+        const text = 'fn work() {\n    let count = 1\n    cuont\n}\n';
+        lsp.open(documentUri, text, 1);
+        const misspelled = text.indexOf('cuont');
+        const range = {
+            start: positionAt(text, misspelled),
+            end: positionAt(text, misspelled + 5),
+        };
+        const actions = await lsp.request<CodeAction[]>('textDocument/codeAction', {
+            textDocument,
+            range,
+            context: { diagnostics: [] },
+        });
+        expect(actions).toHaveLength(1);
+        expect(actions[0]?.edit).toEqual({
+            changes: { [documentUri]: [{ range, newText: 'count' }] },
+        });
+        await lsp.shutdown();
+    } finally {
+        lsp.dispose();
+    }
+});
+
+test('formats full documents while preserving comments and meaning, and refuses invalid source cleanly', async () => {
+    const lsp = server();
+    try {
+        await lsp.init({ rich: true });
+        const textDocument = { uri: documentUri };
+        const text = [
+            '// leading note',
+            'fn  add( x, y ) {',
+            '    x + y // trailing note',
+            '}',
+            '/* block',
+            '   comment */',
+            'fn use() { add(1, 2) }',
+            '',
+        ].join('\n');
+        lsp.open(documentUri, text, 1);
+        const options = { tabSize: 4, insertSpaces: true };
+        const edits = await lsp.request<TextEdit[] | null>('textDocument/formatting', {
+            textDocument,
+            options,
+        });
+        expect(edits).toHaveLength(1);
+        const [edit] = edits!;
+        expect(edit?.range).toEqual({
+            start: { line: 0, character: 0 },
+            end: positionAt(text, text.length),
+        });
+        for (const comment of ['// leading note', '// trailing note', '/* block', '   comment */'])
+            expect(edit?.newText).toContain(comment);
+        expect(edit?.newText).not.toBe(text);
+
+        lsp.change(documentUri, edit!.newText, 2);
+        expect((await lsp.diagnostic(documentUri, 2)).diagnostics).toEqual([]);
+        const symbols = await lsp.request<DocumentSymbol[]>('textDocument/documentSymbol', {
+            textDocument,
+        });
+        expect(symbols.map(({ name }) => name)).toEqual(['add', 'use']);
+        const again = await lsp.request<TextEdit[] | null>('textDocument/formatting', {
+            textDocument,
+            options,
+        });
+        expect(again === null || again.length === 0).toBe(true);
+
+        lsp.change(documentUri, 'fn broken(x) {', 3);
+        const invalid = await lsp.request<TextEdit[] | null>('textDocument/formatting', {
+            textDocument,
+            options,
+        });
+        expect(invalid === null || invalid.length === 0).toBe(true);
+        expect(
+            Array.isArray(
+                await lsp.request<DocumentSymbol[]>('textDocument/documentSymbol', {
+                    textDocument,
+                }),
+            ),
+        ).toBe(true);
         await lsp.shutdown();
     } finally {
         lsp.dispose();
