@@ -99,7 +99,7 @@ Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
 - Test that key length is linear in nesting depth, and that the depth-24 record program
   emits on TS. If Wasm still fails after this phase, leave its test to phase 2.
 
-### Phase 2: Wasm shape keys (simple)
+### Phase 2: Wasm shape keys (simple) [done]
 
 - Move the print, clone and other shape keys in `src/backends/wasm/lower/values.ts` onto
   the encoder.

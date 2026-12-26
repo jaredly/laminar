@@ -2,7 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { child, key } from '../src/keys.ts';
 import type { SemanticType } from '../src/frontend/elaborated.ts';
 import { typeKey } from '../src/typed-ir/typed-ir.ts';
-import { checkSource, compileTs } from './backend/checked-source.ts';
+import { runWasm } from '@/src/backends/wasm/run.ts';
+import { checkSource, compileTs, compileWasmSource } from './backend/checked-source.ts';
 
 describe('key encoder', () => {
     it('keeps atom, child and tag boundaries distinct', () => {
@@ -100,5 +101,16 @@ describe('deep record compilation', () => {
  try { print("\${dup(~r${'.a'.repeat(depth)})}") } catch { _ -> () }}`;
         const compiled = compileTs(checkSource(source));
         expect(compiled.code.length).toBeGreaterThan(0);
+    });
+
+    it('emits and runs a depth-24 record program on Wasm', () => {
+        const depth = 24;
+        const source = `{let r = ${nestedRecord(depth)}
+ let c = dup(~r)
+ try { print("\${c${'.a'.repeat(depth)}}") } catch { _ -> () }}`;
+        const compiled = compileWasmSource(source);
+        expect(compiled.bytes.length).toBeGreaterThan(0);
+        const result = runWasm(compiled.bytes);
+        expect(result.output).toBe('1\n');
     });
 });
