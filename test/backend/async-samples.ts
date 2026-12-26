@@ -264,6 +264,16 @@ fn work() { say("sum \${count(1000, 0)}") }
             ['close x', 'after'],
         ],
         [
+            'each task keeps its own dependencies while others run, and when one is cancelled',
+            `fn hold(ready) { inject who = fn () { "task" }\n say(#who())\n chanSend(ready, 1)\n forever() }
+fn other(go) { inject who = fn () { "other" }\n let _ = chanRecv(go) + 1\n say(#who()) }
+{ let ready = chanNew()\n let go = chanNew()\n inject who = fn () { "main" }
+ let t = ~async hold(ready)\n let u = ~async other(go)\n let _ = chanRecv(ready) + 1\n say(#who())\n Task.cancel(~t)
+ say(#who())\n chanSend(go, 1)\n Task.await(~u)\n say(#who())\n 1 }`,
+            1,
+            ['task', 'main', 'main', 'other', 'main'],
+        ],
+        [
             'a send of a linear value is not interrupted, and what waits after it is',
             linearSend('chanSend(jobs, Job.(5))'),
             5,

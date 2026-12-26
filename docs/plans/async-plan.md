@@ -230,13 +230,33 @@ Notes from doing it:
 - Tree-sitter generation already failed before this (`Lens__with_tuple_expression names no rule`), so `async` is only a
   keyword of the built-in highlighter. That is for phase 8.
 
-### 4. TypeScript scheduler (complex)
+### 4. TypeScript scheduler (complex) ✅ Done
 
 - The same primitives in `src/backends/ts/runtime.ts`, with the same task order as the evaluator. Cancelling
   resumes the generator with the reserved throw.
 - Save and restore the dependency context and the mask for each task.
 
 Done when phase 3's samples print the same on `ts-node` and `ts-browser`.
+
+Notes from doing it:
+- **Tasks.** A handle is the task itself (`SchedulerTask` in `src/backends/ts/runtime.ts`), which nothing copies, drops or looks
+  into, as is now so for a channel everywhere. The scheduler is a copy of the evaluator's, step for step.
+- **Cancelling** is `generator.throw` of a `LaminarThrow`, at the wait the task is in or at its next one. Generated code needed
+  nothing for it, since every `catch` and cleanup already passes such an error on.
+- **Masks.** A masked `try` runs its body between `rt.mask(1)` and a `finally` with `rt.mask(-1)`, inside the `try`, so the handler
+  runs unmasked as in the evaluator. Code without a scheduler has none.
+- **Hosted operations** declared `!Async` still run at once. `rt.waits(operation)` throws first if the task is cancelled. Phase 6
+  makes them wait there.
+- **Both profiles** run the same program text and runtime. The samples run on Bun and Node, with and without the debug
+  checks and with both kinds of `Int`, from `test/async.test.ts` (`LAMINAR_BACKENDS=ts`) and `test/ts/phase6-corpus.test.ts`.
+- **What a task asks** goes to its scheduler as a request, also `mask`, and not through a variable of the runtime. In a hot
+  session a definition runs on the scheduler of the cell that calls it, which is that of another runtime.
+- **Goldens.** The boundary snapshots had been stale since phase 1 (they pass at 82273e68). Compared with it, the TypeScript programs
+  differ only in the text of the runtime, and those of C and Go only in the lowering fingerprint, so they were updated.
+- **A run that hung** was `laminar run` reading its own stdin to the end first, though the program reads none. It waited
+  for ever on a pipe that nobody closes. The program now gets that stdin itself.
+- **The servers** only have a Go adapter, and cannot serve on TypeScript before phase 6: `accept` does not wait, so nothing else runs.
+  They were tried with a scripted network and a `sleep` before each `accept`, and served.
 
 ### 5. Go (complex)
 

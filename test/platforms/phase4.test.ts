@@ -19,7 +19,7 @@ import {
     runProject,
 } from '@/src/platform-project.ts';
 import { tsTarget } from '@/src/backend/target.ts';
-import { backendAvailable, runsAsync } from '../backend/backends.ts';
+import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 
 const roots: string[] = [];
@@ -147,13 +147,10 @@ describe('TypeScript host and driver', () => {
     });
 });
 
-// Until the TypeScript scheduler runs `async` (docs/plans/async-plan.md, phase 4).
-const tasks = test.skipIf(!runsAsync('ts'));
-
 describe('a TypeScript platform with tasks', () => {
     const app = (body: string) => `app { pf: platform "../pf" }\n\nfn main() {\n${body}\n}\n`;
 
-    tasks('yielding, ordering and shutdown of an outstanding task', () => {
+    test('yielding, ordering and shutdown of an outstanding task', () => {
         const w = workspace(
             'async-cli',
             app(`
@@ -187,7 +184,7 @@ describe('a TypeScript platform with tasks', () => {
         expect(result.stderr).toMatch(/Every task is blocked/);
     });
 
-    tasks('main-task completion drops a detached task that still waits', () => {
+    test('main-task completion drops a detached task that still waits', () => {
         const w = workspace(
             'async-cli',
             app(`
@@ -218,6 +215,44 @@ describe('a TypeScript platform with tasks', () => {
         expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow(
             'does not grant chanNew',
         );
+    });
+});
+
+describe('an operation of a TypeScript host that is declared `!Async`', () => {
+    test('is not performed by a cancelled task, except in a cleanup', () => {
+        const w = workspace(
+            'portable-cli',
+            `app { pf: platform "../pf" }
+import pf.Console
+
+fn say(text) { try { Console.line(text) } catch { OutputFailed -> () } }
+fn open(mut name: String) ~{
+    lens held <- name
+    say("close \${held}")
+}
+fn work() {
+    let x = ~open("x")
+    say("not reached")
+}
+fn main() {
+    let done = ~async say("done")
+    Task.await(~done)
+    let t = ~async work()
+    Task.cancel(~t)
+    say("after")
+}
+`,
+        );
+        for (const name of ['Console.lm', 'Driver.lm', 'entry.lm', 'platform.lm']) {
+            const path = join(w.root, 'pf', name);
+            const text = readFileSync(path, 'utf8');
+            writeFileSync(path, text.replaceAll(/!((?:Console\.)?Stdout)}>/g, '!$1, !Async}>'));
+        }
+        for (const optimize of [false, true]) {
+            const project = prepareProject(w.request('ts', { resolveTarget: ts, optimize }));
+            const result = runProject(project, { optimize, cache: { mode: 'disabled' } });
+            expect(result).toEqual({ status: 0, stdout: 'done\nclose x\nafter\n', stderr: '' });
+        }
     });
 });
 
@@ -261,7 +296,7 @@ describe('async-cli implicit main', () => {
         return runProject(project, { cache: { mode: 'disabled' } });
     }
 
-    tasks('runs top-level expressions and waits for a task', () => {
+    test('runs top-level expressions and waits for a task', () => {
         const result = runScript(`Console.line("start")
 {
     let ch = chanNew()

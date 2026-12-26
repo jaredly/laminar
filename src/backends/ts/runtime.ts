@@ -111,21 +111,59 @@ export type HostRequest =
 export type HostReply = string | { kind: 'host-error'; message: string };
 /** What a suspending task asks of its scheduler. */
 export type Request =
-    | { op: 'send'; channel: Channel; value: unknown }
+    /** Make a task of `run`, with the dependencies `context`. Resumed at once with it. */
+    | { op: 'start'; run: Run<unknown>; context: ReadonlyMap<string, unknown> }
+    /** Wait for `task` to finish, and take what it gave. Only its one holder asks, once. */
+    | { op: 'wait'; task: SchedulerTask }
+    /**
+     * Cancel `task` and wait for it to finish, unless it is detached. Resumed with what the task
+     * gave, if nothing took it.
+     */
+    | { op: 'end'; task: SchedulerTask }
+    /** Enter a cleanup that may wait, or leave one. */
+    | { op: 'mask'; by: 1 | -1 }
+    /** An operation that may wait is about to run on the host, which knows of no tasks. */
+    | { op: 'interruption' }
+    /** One that `keeps` its value is never interrupted, as that would lose something linear. */
+    | { op: 'send'; channel: Channel; value: unknown; keeps?: true }
     | { op: 'receive'; channel: Channel }
     | { op: 'sleep'; milliseconds: number }
     | HostRequest;
 /** Generated functions in suspending mode are generators of requests. */
 export type Run<T> = Generator<Request, T, unknown>;
-export type SchedulerTask = {
-    stack: Run<unknown>[];
+/** A task, which is also its handle. Like a channel, it is one object however often it is copied. */
+export class SchedulerTask {
+    readonly run: Run<unknown>;
+    /** The dependencies it runs with, while something else runs. */
     context: ReadonlyMap<string, unknown>;
-};
+    cancelled = false;
+    /** How many cleanups it is in the middle of. */
+    masks = 0;
+    /** Set while it is in a wait that can be interrupted: take it out of there. */
+    leave: (() => void) | undefined = undefined;
+    finished = false;
+    /** What it gave, once it has finished and until something takes it. */
+    result: unknown = undefined;
+    /** The task that waits for this one to finish. */
+    waiter: SchedulerTask | undefined = undefined;
+    /** Ending its lens leaves it alone. */
+    detached = false;
+    constructor(run: Run<unknown>, context: ReadonlyMap<string, unknown>) {
+        this.run = run;
+        this.context = context;
+    }
+}
 /** Unbuffered: whichever side arrives first waits here for the other. */
 export class Channel<_T = unknown> {
     senders: { task: SchedulerTask; value: unknown }[] = [];
     receivers: SchedulerTask[] = [];
 }
+/** A value that is one object of the runtime's, with nothing of the program's to copy or drop. */
+const isHandle = (value: unknown): value is Channel | SchedulerTask =>
+    value instanceof Channel || value instanceof SchedulerTask;
+/** The reserved case, which a cancelled task throws: `CANCELLED` in `src/core/semantic.ts`. */
+const CANCELLED = '%cancelled';
+const interruption = (): LaminarThrow => new LaminarThrow({ tag: CANCELLED, items: [true] });
 const isRun = (value: unknown): value is Run<unknown> =>
     !!value &&
     typeof value === 'object' &&
@@ -166,7 +204,7 @@ const full = (initial: unknown): boolean => {
             for (const item of value.inner) pending.push(item);
             continue;
         }
-        if (value !== null && typeof value === 'object')
+        if (value !== null && typeof value === 'object' && !isHandle(value))
             for (const item of Object.values(value)) pending.push(item);
     }
     return true;
@@ -182,7 +220,7 @@ const isSpine = (value: unknown): value is Spine =>
     typeof value === 'object' &&
     !Array.isArray(value) &&
     !(value instanceof Vector) &&
-    !(value instanceof Channel) &&
+    !isHandle(value) &&
     !(value instanceof Char) &&
     Object.hasOwn(value, 'items') &&
     Array.isArray((value as Spine).items) &&
@@ -372,8 +410,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
             }
         }
         if (value instanceof Vector) return new Vector(value.items.map(copy)) as T;
-        // A channel handle is shared, like a host resource, never duplicated.
-        if (value instanceof Channel) return value as T;
+        // A handle is shared, like a host resource, never duplicated.
+        if (isHandle(value)) return value;
         if (value instanceof Char) return value;
         if (isSpine(value)) return rebuildSpine(value, copy) as T;
         if (Array.isArray(value)) return value.map(copy) as T;
@@ -404,7 +442,12 @@ export function createRuntime(options: RuntimeOptions = {}) {
                     if (debug) options.onDisposeClosure?.();
                 });
                 children(state.captures);
-            } else if (value && typeof value === 'object' && !(value instanceof Char))
+            } else if (
+                value &&
+                typeof value === 'object' &&
+                !(value instanceof Char) &&
+                !isHandle(value)
+            )
                 children(Object.values(value));
         };
         work.push(() => visit(value));
@@ -634,7 +677,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
     const logical = (value: unknown): unknown => {
         if (value === EMPTY) return null;
         if (value instanceof Vector) return value;
-        if (value instanceof Char) return value;
+        if (value instanceof Char || isHandle(value)) return value;
         if (isSpine(value)) return rebuildSpine(value, logical);
         if (Array.isArray(value)) return value.map(logical);
         if (value !== null && typeof value === 'object')
@@ -832,6 +875,14 @@ export function createRuntime(options: RuntimeOptions = {}) {
         yield { op: 'send', channel, value };
         return null;
     } as <T>(channel: Channel<T>, value: T) => Run<null>;
+    /** The send of a value that is not `Droppable`. */
+    const chanSendLinear = function* chanSendLinearImpl<T>(
+        channel: Channel<T>,
+        value: T,
+    ): Run<null> {
+        yield { op: 'send', channel, value, keeps: true };
+        return null;
+    } as <T>(channel: Channel<T>, value: T) => Run<null>;
     const chanRecv = function* chanRecvImpl<T>(channel: Channel<T>): Run<T> {
         return (yield { op: 'receive', channel }) as T;
     } as <T>(channel: Channel<T>) => Run<T>;
@@ -859,14 +910,36 @@ export function createRuntime(options: RuntimeOptions = {}) {
         return replyText(reply, 'waitKey');
     } as (milliseconds: number | bigint) => Run<string>;
 
-    /** Tasks and their saved ambient contexts; present only while the scheduler runs. */
-    let scheduler:
-        | {
-              ready: { task: SchedulerTask; received: unknown }[];
-              sleeping: { task: SchedulerTask; until: number }[];
-              now: number;
-          }
-        | undefined;
+    // What these ask goes to the scheduler that runs the code, which in a hot session is not always
+    // that of the runtime the code was compiled against.
+    /** Make a task that calls `work`. It runs once the one that starts it waits. */
+    const taskStart = function* taskStartImpl(work: () => Run<unknown>): Run<unknown> {
+        const context = new Map<string, unknown>();
+        for (const [name, value] of needs) context.set(name, copy(value));
+        return yield { op: 'start', run: call(work, []), context };
+    } as (work: () => Run<unknown>) => Run<unknown>;
+    const taskWait = function* taskWaitImpl(task: SchedulerTask): Run<unknown> {
+        return yield { op: 'wait', task };
+    } as (task: SchedulerTask) => Run<unknown>;
+    const taskEnd = function* taskEndImpl(task: SchedulerTask): Run<null> {
+        const left = yield { op: 'end', task };
+        if (left !== undefined) dispose(left);
+        return null;
+    } as (task: SchedulerTask) => Run<null>;
+    const taskDetach = (task: SchedulerTask): null => {
+        task.detached = true;
+        return null;
+    };
+    /** Enter a cleanup that may wait, or leave one: nothing in it is told of a cancel. */
+    const mask = function* maskImpl(by: 1 | -1): Run<void> {
+        yield { op: 'mask', by };
+    } as (by: 1 | -1) => Run<void>;
+    /** `operation` of the host, which may wait but knows of no tasks: a cancel is told before it. */
+    const waits = <F extends (...args: never[]) => unknown>(operation: F): F =>
+        function* (...args: never[]): Run<unknown> {
+            yield { op: 'interruption' };
+            return operation(...args);
+        } as unknown as F;
     const hostFailure = (error: unknown): HostReply => ({
         kind: 'host-error',
         message: error instanceof Error ? error.message : String(error),
@@ -891,18 +964,55 @@ export function createRuntime(options: RuntimeOptions = {}) {
             return hostFailure(error);
         }
     };
-    /** Cooperative scheduling in the evaluator's order: ready tasks run first in line. */
+    /**
+     * Cooperative scheduling, in the order that `src/eval-tasks.ts` states. Being cancelled is
+     * thrown into the task where it waits, so that it unwinds as it does for any other error.
+     */
     const scheduleProgram = function* scheduleProgramImpl(
         main: Run<unknown>,
     ): Generator<HostRequest, unknown, unknown> {
-        const first: SchedulerTask = { stack: [main], context: new Map(needs) };
-        needs = first.context;
-        scheduler = {
-            ready: [{ task: first, received: undefined }],
-            sleeping: [],
-            now: 0,
+        const outer = needs;
+        const first = new SchedulerTask(main, new Map(needs));
+        const ready: { task: SchedulerTask; received: unknown; interrupted: boolean }[] = [];
+        let sleeping: { task: SchedulerTask; until: number }[] = [];
+        let now = 0;
+        const wake = (task: SchedulerTask, received?: unknown, interrupted = false): void => {
+            task.leave = undefined;
+            ready.push({ task, received, interrupted });
         };
-        const { ready, sleeping } = scheduler;
+        const cancel = (task: SchedulerTask): void => {
+            task.cancelled = true;
+            if (!task.leave || task.masks) return;
+            task.leave();
+            wake(task, undefined, true);
+        };
+        /** Take what `task` gave, which is then no one else's. */
+        const take = (task: SchedulerTask): unknown => {
+            const { result } = task;
+            task.result = undefined;
+            return result;
+        };
+        /** One step of `task`, which finishes, cancelled and with nothing to give, if it unwinds. */
+        const step = (
+            task: SchedulerTask,
+            received: unknown,
+            interrupted: boolean,
+        ): IteratorResult<Request, unknown> => {
+            try {
+                return interrupted ? task.run.throw(interruption()) : task.run.next(received);
+            } catch (error) {
+                const unwound =
+                    task !== first &&
+                    error instanceof LaminarThrow &&
+                    (error.value as Tagged | null)?.tag === CANCELLED;
+                if (!unwound) throw error;
+                return { done: true, value: undefined };
+            } finally {
+                // A step can enter or leave an injected context before it yields.
+                task.context = needs;
+            }
+        };
+        wake(first);
         try {
             for (;;) {
                 const next = ready.shift();
@@ -910,72 +1020,121 @@ export function createRuntime(options: RuntimeOptions = {}) {
                     if (!sleeping.length)
                         return trap('deadlock', 'Every task is blocked, so none can ever continue');
                     // Time is simulated, and tasks due together wake in sleep order.
-                    let soonest = Infinity;
-                    for (const entry of sleeping) soonest = Math.min(soonest, entry.until);
-                    scheduler.now = soonest;
-                    for (let index = 0; index < sleeping.length;)
-                        if (sleeping[index]!.until === soonest) {
-                            ready.push({ task: sleeping[index]!.task, received: undefined });
-                            sleeping.splice(index, 1);
-                        } else index++;
+                    now = sleeping.reduce((soonest, s) => Math.min(soonest, s.until), Infinity);
+                    for (const s of sleeping) if (s.until === now) wake(s.task);
+                    sleeping = sleeping.filter((s) => s.until !== now);
                     continue;
                 }
-                const task = next.task;
+                const { task } = next;
+                let { received, interrupted } = next;
                 needs = task.context;
-                let resume: unknown = next.received;
-                running: while (task.stack.length) {
-                    const step = task.stack[task.stack.length - 1]!.next(resume);
-                    resume = undefined;
-                    // A step can enter or leave an injected context before it yields.
-                    task.context = needs;
-                    if (step.done) {
-                        task.stack.pop();
+                // Keep running this task until it has to wait or finishes.
+                running: for (;;) {
+                    const { done, value } = step(task, received, interrupted);
+                    received = undefined;
+                    interrupted = false;
+                    if (done) {
                         // Go-style lifecycle: the program ends with its main task. Other tasks,
                         // including sleeping or channel-blocked ones, are intentionally dropped.
-                        // A platform that wants drain/join/assert semantics owns that policy in
-                        // its entry wrapper; no task handle or count is exposed to source.
-                        if (!task.stack.length && task === first) return step.value;
-                        resume = step.value;
-                        continue;
+                        if (task === first) return value;
+                        task.finished = true;
+                        task.result = value;
+                        if (task.waiter) wake(task.waiter, take(task));
+                        break;
                     }
-                    const request = step.value;
+                    const request = value;
+                    const told = task.cancelled && !task.masks;
                     switch (request.op) {
-                        case 'send': {
-                            const receiver = request.channel.receivers.shift();
-                            if (receiver) ready.push({ task: receiver, received: request.value });
+                        case 'start': {
+                            const started = new SchedulerTask(request.run, request.context);
+                            wake(started);
+                            received = started;
+                            break;
+                        }
+                        case 'mask':
+                            task.masks += request.by;
+                            break;
+                        case 'interruption':
+                            interrupted = told;
+                            break;
+                        case 'wait': {
+                            const awaited = request.task;
+                            if (told) interrupted = true;
+                            else if (awaited.finished) received = take(awaited);
                             else {
-                                request.channel.senders.push({ task, value: request.value });
+                                awaited.waiter = task;
+                                task.leave = () => (awaited.waiter = undefined);
                                 break running;
                             }
                             break;
+                        }
+                        case 'end': {
+                            const ended = request.task;
+                            if (ended.detached) break;
+                            if (ended.finished) {
+                                received = take(ended);
+                                break;
+                            }
+                            ended.waiter = task;
+                            cancel(ended);
+                            break running;
+                        }
+                        case 'send': {
+                            const { senders, receivers } = request.channel;
+                            if (told && !request.keeps) {
+                                interrupted = true;
+                                break;
+                            }
+                            const receiver = receivers.shift();
+                            if (receiver) {
+                                wake(receiver, request.value);
+                                break;
+                            }
+                            const sender = { task, value: request.value };
+                            senders.push(sender);
+                            if (!request.keeps)
+                                task.leave = () => senders.splice(senders.indexOf(sender), 1);
+                            break running;
                         }
                         case 'receive': {
-                            const sender = request.channel.senders.shift();
-                            if (!sender) {
-                                request.channel.receivers.push(task);
-                                break running;
+                            const { senders, receivers } = request.channel;
+                            if (told) {
+                                interrupted = true;
+                                break;
                             }
-                            ready.push({ task: sender.task, received: undefined });
-                            resume = sender.value;
-                            break;
+                            const sender = senders.shift();
+                            if (sender) {
+                                wake(sender.task);
+                                received = sender.value;
+                                break;
+                            }
+                            receivers.push(task);
+                            task.leave = () => receivers.splice(receivers.indexOf(task), 1);
+                            break running;
                         }
                         case 'sleep':
+                            if (told) {
+                                interrupted = true;
+                                break;
+                            }
                             sleeping.push({
                                 task,
-                                until: scheduler.now + Math.max(0, request.milliseconds || 0),
+                                until: now + Math.max(0, request.milliseconds || 0),
                             });
+                            task.leave = () => (sleeping = sleeping.filter((s) => s.task !== task));
                             break running;
                         case 'input':
                         case 'key':
                         case 'platform':
-                            resume = yield request;
+                            received = yield request;
+                            // Another program may have used this runtime meanwhile.
+                            needs = task.context;
                             break;
                     }
                 }
             }
         } finally {
-            scheduler = undefined;
-            needs = new Map();
+            needs = outer;
         }
     } as (main: Run<unknown>) => Generator<HostRequest, unknown, unknown>;
     const runProgram = (main: Run<unknown>): unknown => {
@@ -1024,10 +1183,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
         swapAsync,
         chanNew,
         chanSend,
-        /** Nothing cancels a task here yet, so no send is interrupted. */
-        chanSendLinear: chanSend,
+        chanSendLinear,
         chanRecv,
         sleep: sleepTask,
+        taskStart,
+        taskWait,
+        taskEnd,
+        taskDetach,
+        mask,
+        waits,
         runProgram,
         scheduleProgram,
         element,

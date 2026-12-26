@@ -9,8 +9,7 @@
 // writes through a pointer into the lent object. `src.a.b := 9` writes the local directly. Both
 // write in place, so both reveal a wrong alias.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { runsAsync } from '../backend/backends.ts';
-import { checkSource, compileTs, startsTasks } from '../backend/checked-source.ts';
+import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { checkedEntry } from '@/src/entry-boundary.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { buildTs, type TsSample } from '@/src/backends/ts/build.ts';
@@ -60,10 +59,6 @@ type Mode = { name: string; optimize: boolean; debug: boolean; suspending?: bool
 type Case = { name: string; source: string };
 
 /** Runs every case in every build, comparing each run with the reference evaluator. */
-/** Until the TypeScript scheduler runs `async` (docs/plans/async-plan.md, phase 4). */
-const compiles = (c: Case): boolean => runsAsync('ts') || !startsTasks(c.source);
-const itRuns = (c: Case) => it.skipIf(!compiles(c));
-
 function pointerGate(cases: Case[], builds: readonly Mode[] = modes) {
     let serial = 0;
     const entries = cases.flatMap((c) => {
@@ -523,17 +518,12 @@ fn first(mut ~s) { s[0] := {a: 77}
 
 describe('pointer lenses point at what a place holds when they are used', () => {
     for (const c of [...later, ...finishing, ...aggregates])
-        itRuns(c)(
-            `${c.name}: matches the reference evaluator in ordinary, optimized and debug builds`,
-            () => {
-                pointerGate([c]);
-            },
-        );
+        it(`${c.name}: matches the reference evaluator in ordinary, optimized and debug builds`, () => {
+            pointerGate([c]);
+        });
 
     it('emits none of the helpers that rebuilt or registered a lens', () => {
-        for (const c of [...cases, ...later, ...finishing, ...aggregates, ...matches].filter(
-            compiles,
-        ))
+        for (const c of [...cases, ...later, ...finishing, ...aggregates, ...matches])
             for (const mode of modes) {
                 const { code } = compileTs(checkSource(checkedEntry(c.source)), {
                     debug: mode.debug,
@@ -1170,7 +1160,7 @@ const functionText = (code: string, name: string): string => {
 
 describe('a match through a lens points into what it matched', () => {
     for (const c of matches)
-        itRuns(c)(`${c.name}: matches the reference evaluator in every build`, () => {
+        it(`${c.name}: matches the reference evaluator in every build`, () => {
             pointerGate([c], [...modes, ...suspendingModes]);
         });
 
@@ -1326,12 +1316,9 @@ fn countOn(~xs, acc) {
 // One test per program, so a failure names the program and a crash in one does not hide the others.
 describe('pointer lenses keep their values', () => {
     for (const c of cases)
-        itRuns(c)(
-            `${c.name}: matches the reference evaluator in ordinary, optimized and debug builds`,
-            () => {
-                pointerGate([c]);
-            },
-        );
+        it(`${c.name}: matches the reference evaluator in ordinary, optimized and debug builds`, () => {
+            pointerGate([c]);
+        });
 });
 
 // The two measurement programs at a size small enough to check meaning. The full sizes are

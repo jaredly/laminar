@@ -196,7 +196,7 @@ exports[`boundary assembly golden output go-native: writeEmittedArtifact 1`] = `
 
 exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:c7c2caa6fa992df9f639c43c15fbcc107d8003e6c215b368c3be2560a2ef4619",
+  "assemblyFingerprint": "sha256:35f42340f9451468321e57553c6340f4fcb5fab03398de4e39e591a74948773b",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:066a0025bc59c57a88b9bdcc6e7884a8e5dc77b32768b23f60b85aa77604ea5e",
@@ -216,7 +216,7 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "ff5f4ce8b827f5a83905f94a29039c571c5701f1072cf2c4cf37f17947f07c25",
+        "sha256": "a5c42714cf3bd27c8b1c7a94f1068b1386a437ea53289f277f1d9016da7cb19d",
       },
       {
         "executable": false,
@@ -252,7 +252,7 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "837ea6b203bd7f882e9e2ad61b35489e8fbed32ba48643b43068c08ce6e95b7a",
+        "sha256": "45e5b6941a7f11aa77080c240ac1a2fe8b29940a14df946e243c545953d1a988",
       },
     ],
     "kind": "node-script",
@@ -278,7 +278,7 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
 
 exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:1da154d3d76dcd2bb6a738b556a622c81c18ed28488cf49a63e1aac08af30f72",
+  "assemblyFingerprint": "sha256:ab8e8572e2aceeaae64e31b16762fe1bbd78c2ebfae61215b24b9d35e5019057",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:ff5794c688e744345de500417b0293efea7f1ddc8e51d314e87d8de750d2d29d",
@@ -298,7 +298,7 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "f73cf16aa3f566553ea8b1b6bbf9987ba741a37e5dd14cbb8393a03776ce952b",
+        "sha256": "8fafbbae6e38b110f6d722fd3effad2e4c0258a6eb6df3df13242e0f7a15024e",
       },
       {
         "executable": false,
@@ -334,7 +334,7 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
         "executable": false,
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "837ea6b203bd7f882e9e2ad61b35489e8fbed32ba48643b43068c08ce6e95b7a",
+        "sha256": "45e5b6941a7f11aa77080c240ac1a2fe8b29940a14df946e243c545953d1a988",
       },
     ],
     "kind": "browser-module",

@@ -82,7 +82,20 @@ function tryStatement(
             args: [{ kind: 'verbatim-literal', source: 'error' }],
         },
     };
-    return { kind: 'try', body, caught: 'error', handler: [caught, ...handler] };
+    return {
+        kind: 'try',
+        body: i.masked ? masked(f, body) : body,
+        caught: 'error',
+        handler: [caught, ...handler],
+    };
+}
+
+/** The body of a cleanup that may wait, in which a cancelled task is not told that it is. */
+function masked(f: FunctionState, body: Statement[]): Statement[] {
+    // Without a scheduler there are no tasks.
+    if (!f.m.suspending) return body;
+    const by = (n: 1 | -1): Statement => ({ kind: 'opaque', source: `yield* rt.mask(${n});` });
+    return [by(1), { kind: 'finally', body, always: [by(-1)] }];
 }
 
 export function lowerThrow(b: BlockState, i: Of<'throw'>): Outcome {

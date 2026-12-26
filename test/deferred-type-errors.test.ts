@@ -894,9 +894,7 @@ describe('signed stubs', () => {
     it.skipIf(!selectedBackends().includes('ts')).each(['default', 'exact'] as const)(
         'runs as TypeScript with %s integers',
         (ints) => {
-            const runnable = Object.values(cases).filter(
-                (c) => runsAsync('ts') || !startsTasks(c.source),
-            );
+            const runnable = Object.values(cases);
             const samples = runnable.map((c, i) => ({
                 name: `case${i}`,
                 source: compileTs(checkSourceWithItems(c.source, { typeErrors: 'defer' }).program, {

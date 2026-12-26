@@ -566,7 +566,7 @@
             "dual: mut copy of a need",
             "entry is record, field read twice",
             "function sent over a channel needs the receiver",
-            "spawn passes ambient entries"
+            "a task gets ambient entries"
         ],
         "deferred": {}
     },
@@ -1761,7 +1761,10 @@
             "a union that holds a throwing function",
             "recursion under a signature with a plain result",
             "a union that takes what its function throws as a parameter",
-            "a throw from an `if` without `else`"
+            "a throw from an `if` without `else`",
+            "short try returns a result for success and each failure case",
+            "short try with an inferred open error row matches each failure case",
+            "short try moves linear values and runs cleanup before Err"
         ],
         "deferred": {}
     },
@@ -1918,6 +1921,71 @@
             "integer defaults keep their exact text",
             "an opaque type fills its own defaults",
             "defaults are filled in dual mode too"
+        ],
+        "deferred": {}
+    },
+    "async-samples.ts:asyncSamples": {
+        "claimed": [
+            "results",
+            "a call that does not wait",
+            "a task awaited where it is started",
+            "errors, which merge",
+            "the callee and the arguments are evaluated by the caller, in order",
+            "a method call",
+            "a result the holder may change, made of what the task only read",
+            "an argument that moves",
+            "an owned lens moves in, and ends with the task",
+            "an owned lens made for the call is made by the caller",
+            "a function that starts a task and hands it on",
+            "a generic function that starts what waits and what does not",
+            "a pair of tasks, which end together",
+            "a dependency, as it is where the task starts",
+            "an error cancels the other task before it goes on",
+            "leaving two tasks cancels the newest first, one at a time",
+            "what a task holds is closed in reverse",
+            "nested tasks end from the inside, the one that is awaited first",
+            "a cleanup that waits is waited for",
+            "a cleanup that is under way is not cancelled, and what waits after it is",
+            "a cleanup may start tasks of its own, which are not cancelled with it",
+            "neither a catch-all nor a short `try` stops a cancel",
+            "a task that only computes is not interrupted",
+            "a result or an error that nobody took is dropped",
+            "an owned lens given to a task that is cancelled before it waits",
+            "each task keeps its own dependencies while others run, and when one is cancelled",
+            "a send of a linear value is not interrupted, and what waits after it is",
+            "nor is one of a closure that holds an owned lens",
+            "nor one that generic code makes",
+            "nor one started already cancelled, by a function that is a value",
+            "generic code still sends what may be dropped as one that is interrupted",
+            "a detached task goes on after the scope that started it",
+            "a detached task ends with the program, and closes nothing",
+            "a task may detach another, and be cancelled itself",
+            "Task.cancel before the task has started, which still runs up to its first wait",
+            "Task.cancel while sleeping",
+            "Task.cancel while sending",
+            "Task.cancel while receiving",
+            "Task.cancel while waiting for a task of its own",
+            "Task.cancel after the task has finished",
+            "Task.cancel leaves a channel it waited on as it was",
+            "leaving scope before the task has started, which still runs up to its first wait",
+            "leaving scope while sleeping",
+            "leaving scope while sending",
+            "leaving scope while receiving",
+            "leaving scope while waiting for a task of its own",
+            "leaving scope after the task has finished",
+            "leaving scope leaves a channel it waited on as it was",
+            "a list of tasks",
+            "any number of tasks, cancelled newest first"
+        ],
+        "deferred": {}
+    },
+    "async-samples.ts:orderedSamples": {
+        "claimed": [
+            "tasks start in order, once the one that starts them waits",
+            "awaiting a task that has finished does not wait",
+            "a cancelled task goes to the end of the queue, and so does who waited for it",
+            "a value handed over before the cancel is received",
+            "a cancelled task is told at a wait that would not have had to wait"
         ],
         "deferred": {}
     }

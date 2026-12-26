@@ -63,7 +63,7 @@ explain the non-obvious cells.
 | Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Fatal traps (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Channels, sleep (`chanNew`, `chanSend`, `chanRecv`, `sleep`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
-| Tasks (`async`, `Task`) | Yes | No¹¹ | No¹² | No¹³ | No¹⁴ | No¹⁵ |
+| Tasks (`async`, `Task`) | Yes | No¹¹ | Yes¹² | No¹³ | No¹⁴ | No¹⁵ |
 
 ### Platforms, tooling, and interfaces
 
@@ -107,8 +107,7 @@ explain the non-obvious cells.
    compile-and-run probe of `inject`/`#name` succeeded.
 10. The linear backend lowers owned lenses in a program without shared reads (see note 5).
 11. Not part of the value-passing subset: the linear backend rejects tasks and channels.
-12. TypeScript refuses `async` (`unsupported-async`) until phase 4 of the
-    [async plan](plans/async-plan.md). It supports channels in suspending scheduler mode; forcing direct style
+12. TypeScript runs tasks and channels in suspending scheduler mode; forcing direct style
     (`{ suspending: false }`) rejects them. Available on both `ts-node` and `ts-browser`.
 13. C has no task or channel runtime: `async` reports `unsupported-async`, and channel natives have
     no C implementation (`unsupported-import`).

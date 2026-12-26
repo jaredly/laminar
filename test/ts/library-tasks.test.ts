@@ -2,7 +2,6 @@
 // so a host receives an ordinary value while task semantics still apply.
 import { describe, expect, test } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
-import { runsAsync, whereAsync } from '../backend/backends.ts';
 import { buildTsPackage } from '@/src/backends/ts/build.ts';
 
 const library = (source: string) =>
@@ -19,43 +18,30 @@ function packageRun(source: string, consumer: string) {
 }
 
 describe('a library export may use tasks', () => {
-    // Until the TypeScript scheduler runs `async` (docs/plans/async-plan.md, phase 4).
-    const tasks = test.skipIf(!runsAsync('ts'));
-    test('refuses `async` until then', () =>
-        whereAsync('ts', () =>
-            expect(library('fn f() { 1 }\nfn run() { Task.await(~async f()) }')).toBeTruthy(),
-        ));
-
-    tasks(
-        'the wrapper returns the completed value on Bun and Node',
-        () => {
-            const build = packageRun(
-                `fn run() {
+    test('the wrapper returns the completed value on Bun and Node', () => {
+        const build = packageRun(
+            `fn run() {
     let ch = chanNew()
     Task.detach(~async chanSend(ch, 42))
     chanRecv(ch)
 }`,
-                `import { run } from 'laminar-async-library';
+            `import { run } from 'laminar-async-library';
 console.log(JSON.stringify(run()));`,
-            );
-            try {
-                for (const result of build.consumerRuns)
-                    expect({ runtime: result.runtime, value: JSON.parse(result.stdout) }).toEqual({
-                        runtime: result.runtime,
-                        value: 42,
-                    });
-            } finally {
-                build.cleanup();
-            }
-        },
-        120_000,
-    );
+        );
+        try {
+            for (const result of build.consumerRuns)
+                expect({ runtime: result.runtime, value: JSON.parse(result.stdout) }).toEqual({
+                    runtime: result.runtime,
+                    value: 42,
+                });
+        } finally {
+            build.cleanup();
+        }
+    }, 120_000);
 
-    tasks(
-        'sleep yields in scheduler order and main-task completion drops outstanding tasks',
-        () => {
-            const build = packageRun(
-                `fn run() {
+    test('sleep yields in scheduler order and main-task completion drops outstanding tasks', () => {
+        const build = packageRun(
+            `fn run() {
     let order = chanNew()
     let waiting = chanNew()
     Task.detach(~async (fn () { sleep(20)
@@ -65,18 +51,16 @@ console.log(JSON.stringify(run()));`,
         () })())
     (chanRecv(order), chanRecv(order))
 }`,
-                `import { run } from 'laminar-async-library';
+            `import { run } from 'laminar-async-library';
 console.log(JSON.stringify(run()));`,
-            );
-            try {
-                for (const result of build.consumerRuns)
-                    expect(JSON.parse(result.stdout)).toEqual([1, 2]);
-            } finally {
-                build.cleanup();
-            }
-        },
-        120_000,
-    );
+        );
+        try {
+            for (const result of build.consumerRuns)
+                expect(JSON.parse(result.stdout)).toEqual([1, 2]);
+        } finally {
+            build.cleanup();
+        }
+    }, 120_000);
 
     test('a deadlocked program traps at the scheduler boundary', () => {
         const build = packageRun(

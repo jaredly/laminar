@@ -144,6 +144,23 @@ describe.each(engines)('both hot engines (%s)', (engine) => {
         expect(next(session)).toEqual({ kind: 'idle' });
     });
 
+    it('runs tasks from a prompt cell and from a definition of the document', () => {
+        const { session } = sessionOf(engine);
+        session.start(
+            `${plus(1)}fn hold(own ~t) { Task.await(~t) }
+fn both(n) { let a = ~async f(n)\n let b = ~async f(n * 10)\n (Task.await(~b), Task.await(~a)) }
+fn slow() ~{\n lens n <- 1\n let t = ~async f(n)\n let _ = Task.await(~t)\n ()\n }
+fn stopped() { let t = ~async (fn () { let x = ~slow()\n dup(~x) })()\n Task.cancel(~t)\n 4 }
+`,
+            path,
+        );
+        const cell = (text: string) => session.evalCell([], { id: 'cell', text });
+        expect(cell('Task.await(~async f(1))')).toMatchObject({ value: '2' });
+        expect(cell('both(2)')).toMatchObject({ value: '(21, 3)' });
+        expect(cell('hold(~async both(1))')).toMatchObject({ value: '(11, 2)' });
+        expect(cell('stopped()')).toMatchObject({ value: '4' });
+    });
+
     it('applies a checked candidate once, and only the last one', () => {
         const { session } = sessionOf(engine);
         session.start(plus(1), path);

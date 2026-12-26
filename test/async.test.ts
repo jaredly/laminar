@@ -646,7 +646,7 @@ for (const backend of backends)
             60_000,
         );
 
-// Phases 4 and 5 of the plan run these on TypeScript and Go: see `runsAsync` in `backends.ts`.
+// Phase 5 of the plan runs these on Go too: see `runsAsync` in `backends.ts`.
 describe('tasks', () => {
     for (const backend of backends)
         for (const { name, source, expected, output, not } of [

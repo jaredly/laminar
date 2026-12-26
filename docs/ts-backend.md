@@ -147,11 +147,12 @@ exported constant gives its host a copy (`rt.copy`) of its own, never the progra
 
 `Char` and `Vector` are exported by the inlined runtime, so a consumer can construct
 them (a `Char` takes a code point). Nominal type aliases are exported as `N_<Name>`.
-Library modules cannot use tasks or type-free JavaScript emission.
+Library modules cannot use type-free JavaScript emission. An export that uses tasks runs its own
+scheduler until it returns.
 
 ## Tasks and suspending mode
 
-A program that uses `chanNew`, `chanSend`, `chanRecv`, or `sleep`
+A program that uses `async`, `chanNew`, `chanSend`, `chanRecv`, or `sleep`
 compiles in **suspending mode** automatically; pass `{ suspending: true }` to select it
 for a host that cannot block synchronously (a browser). Every Laminar function and lens
 `finish` becomes a generator, and calls delegate through `rt.call`. The runtime holds a
@@ -160,8 +161,12 @@ blocks, ready tasks run in arrival order, channels are unbuffered, and `sleep` a
 simulated time only when nothing is ready. When every task is blocked, the module traps
 `deadlock`; the program still ends when the main task returns.
 
-`async` is refused until phase 4 of the [async plan](plans/async-plan.md). The
-scheduler already saves and restores each task's dependency context when it switches. Self tail
+A task is a `SchedulerTask`: its generator, its dependency context, which the scheduler saves and
+restores when it switches, and whether it is cancelled. Cancelling throws the reserved case into the
+generator (`Generator.throw`) at the wait it is in, or at its next one, so it unwinds through the same
+`catch` blocks as a checked error. A cleanup that may wait runs between `rt.mask(1)` and `rt.mask(-1)`,
+and is told nothing. A hosted operation declared `!Async` still runs synchronously; `rt.waits` tells a
+cancelled task before it. See the [async plan](plans/async-plan.md). Self tail
 calls keep the iterative continuation, so a tail-recursive task does not grow the JavaScript stack.
 Network services (`listen` and friends) and sockets remain unsupported.
 

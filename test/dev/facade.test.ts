@@ -380,8 +380,8 @@ for (const [mode, source] of [
         'a suspending program',
         PROBE.replace(
             'fn callHeld(held, x) { ',
-            'fn unused(channel: Chan(Int)) { () }\nfn callHeld(held, x) { unused(Channel.make())\n',
-        ),
+            'fn callHeld(held, x) { unused(Channel.make())\n',
+        ) + 'fn unused(channel: Chan(Int)) { () }\n',
     ],
 ] as const)
     describe(mode, () => {
