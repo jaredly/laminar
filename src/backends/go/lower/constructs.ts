@@ -193,9 +193,10 @@ export function lowerLensConstruct(
     const union = endpoint(i.out.layout, 'read');
     const n = tagOf(union, i.name),
         v = variant(union, n);
-    if (v.boxed) return unsupported('Constructor lens over a boxed variant');
     const fields = i.items.map((item) => f.lenses.get(item)!);
-    const contents = lensContents(f, fields, v.layout);
+    let contents = lensContents(f, fields, v.layout);
+    // The box is as temporary as the value: what is put in it goes back to the fields.
+    if (v.boxed) contents = newBox(f, v.layout, contents, body);
     const view = storage.own({
         expression: go`${type(union)}{tag: ${tagValue(union, n)}, v${n}: ${contents}}`,
         layout: union,

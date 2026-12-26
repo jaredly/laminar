@@ -27,6 +27,7 @@ function split(low: GoLowering, s: Leaf): Data[] {
             ...(s.address
                 ? {
                       address: go`&(*${s.address}).${member(f.name)}`,
+                      lvalue: go`(*${s.address}).${member(f.name)}`,
                       ...(s.heap ? { heap: true } : {}),
                   }
                 : {}),
@@ -77,6 +78,7 @@ function splitWrapper(low: GoLowering, s: Leaf, held: Variant): Data[] {
             ...(s.address
                 ? {
                       address: go`&(*${s.address}).${member('v0')}`,
+                      lvalue: go`(*${s.address}).${member('v0')}`,
                       ...(s.heap ? { heap: true } : {}),
                   }
                 : {}),

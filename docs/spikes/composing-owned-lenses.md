@@ -58,8 +58,8 @@ and `rest` cannot. A fixed lens can then go in a recursive field, because nothin
 
 Limits:
 
-- **Go and C** refuse it with `Constructor lens over a boxed variant`. They copy a constructor lens
-  into a temporary, and a recursive case is boxed. This is the main work left.
+- **Go and C** refused it when this was written. They copy a constructor lens into a temporary, and a
+  recursive case is boxed. The temporary now has a box of its own, so they run it too.
 - Mutually recursive types, and recursion through a tuple or another type (`Node(List(Tree))`), are
   still `not-replaceable`.
 - The IR verifier allows the nesting but does not itself check that a tail is never replaced. Only

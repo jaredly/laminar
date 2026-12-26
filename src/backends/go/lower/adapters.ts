@@ -129,6 +129,7 @@ function pointInto(f: FunctionState, backing: Backing, lens: Lens, id: string, p
         live.set(path, {
             expression: go`${name}.${member(w)}`,
             address: go`&${name}.${member(w)}`,
+            lvalue: go`${name}.${member(w)}`,
             layout: output?.kind === 'pointer' && output.layout ? output.layout : input.layout,
         });
         fields.push({ name: r, type: type(input.layout) });

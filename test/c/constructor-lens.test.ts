@@ -144,7 +144,7 @@ fn both(mut ~(a, b)) ~{Choice.Both(a, b)}
     }
     p
 }`;
-// A union with a boxed variant cannot be scattered; the temporary form does not support it either.
+// A union with a boxed variant cannot be scattered, so its lens has a temporary box.
 const tree = `type Tree(a) = [Leaf, Node(a, Tree(a))]
 fn node(mut ~(v, t)) ~{Tree.Node(v, t)}
 {
@@ -156,7 +156,8 @@ fn node(mut ~(v, t)) ~{Tree.Node(v, t)}
         }
         Leaf -> ()
     }
-    p
+    let (n, _) = p
+    n
 }`;
 it('scatters a multi-field constructor into one pointer per field', () => {
     const code = compile(choice);
@@ -164,8 +165,11 @@ it('scatters a multi-field constructor into one pointer per field', () => {
         /\.tag=Choice_\w+_Both, \.v0_0=a_b\.item0\.read, \.v0_1=a_b\.item1\.read/,
     );
 });
-it('reports a constructor lens over a boxed variant as unsupported', () => {
-    expect(() => compile(tree)).toThrow('Constructor lens over a boxed variant');
+execute('writes through a constructor lens over a boxed variant natively', async () => {
+    await expectRun('native', tree, { expected: 5 });
+});
+executeGo('writes through a constructor lens over a boxed variant in Go', async () => {
+    await expectRun('go', tree, { expected: 5 });
 });
 execute('runs a multi-field scattered lens natively', async () => {
     await expectRun('native', choice, { expected: [12, 7] });

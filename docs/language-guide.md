@@ -542,8 +542,7 @@ and [what ending it may do](#effects). A borrowed lens in data could also outliv
 
 So if a design seems to need lenses in data, that is a sign to look for the larger focus, not a missing
 feature. The [composed lens spike](spikes/composing-owned-lenses.md) has the details and the current limits:
-there is no record form, such as `~{x: a}`; an owned pair cannot be split into two owned lenses; and list
-lenses do not build on Go or C yet.
+there is no record form, such as `~{x: a}`, and an owned pair cannot be split into two owned lenses.
 
 ## Control flow and patterns
 

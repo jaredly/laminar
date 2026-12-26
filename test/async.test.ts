@@ -657,12 +657,12 @@ for (const backend of backends)
 
 describe('tasks', () => {
     for (const backend of backends)
-        for (const { name, source, expected, output, not } of [
+        for (const { name, source, expected, output } of [
             ...asyncSamples,
             // Go runs tasks in parallel, so it has no one order.
             ...(backend === 'go' ? [] : orderedSamples),
         ])
-            it.skipIf(!backendAvailable(backend) || !!not?.includes(backend))(
+            it.skipIf(!backendAvailable(backend))(
                 `${backend} runs: ${name}`,
                 () => expectRun(backend, source, { expected, output }),
                 60_000,

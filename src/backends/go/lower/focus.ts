@@ -224,6 +224,7 @@ function openPayload(
             expression: place,
             layout: v.layout,
             address: go`&${place}`,
+            lvalue: place,
             ...(data.heap ? { heap: true } : {}),
         };
     }

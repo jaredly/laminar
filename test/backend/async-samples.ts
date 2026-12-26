@@ -23,18 +23,15 @@ export type AsyncSample = {
     source: string;
     expected: unknown;
     output: string;
-    /** Targets whose lens lowering refuses the program for a reason of its own. */
-    not?: readonly string[];
 };
 
 type Case = [name: string, source: string, expected: unknown, output?: string[]];
-const samples = (cases: Case[], not?: readonly string[]): AsyncSample[] =>
+const samples = (cases: Case[]): AsyncSample[] =>
     cases.map(([name, source, expected, output = []]) => ({
         name,
         source: prelude + source,
         expected,
         output: output.map((line) => `${line}\n`).join(''),
-        ...(not ? { not } : {}),
     }));
 
 /** A task that opens `x`, says when it is ready, and is then stopped in one of these waits. */
@@ -381,28 +378,24 @@ fn outer(jobs, done, ready) { Task.detach(~async worker(jobs, done))\n chanSend(
             ],
         ]),
     ),
-    // Go cannot lower a lens on a recursive type yet (phase 7).
-    ...samples(
+    ...samples([
         [
-            [
-                'a list of tasks',
-                `fn hold(mut name) { let x = ~open(name)\n forever() }
+            'a list of tasks',
+            `fn hold(mut name) { let x = ~open(name)\n forever() }
 fn count(own ~ts) { match ~ts { [] -> 0\n [t, ...rest] -> 1 } }\ncount(~[async hold("a"), async hold("b")])`,
-                1,
-                ['close b', 'close a'],
-            ],
-            [
-                'any number of tasks, cancelled newest first',
-                `fn hold(n) { let x = ~open("\${n}")\n forever() }
+            1,
+            ['close b', 'close a'],
+        ],
+        [
+            'any number of tasks, cancelled newest first',
+            `fn hold(n) { let x = ~open("\${n}")\n forever() }
 fn all(n) ~{ match n { 0 -> []\n _ -> [async hold(n), ...all(n - 1)] } }
 fn stop(own ~ts) { () }
 { stop(~all(3))\n say("after")\n 1 }`,
-                1,
-                ['close 1', 'close 2', 'close 3', 'after'],
-            ],
+            1,
+            ['close 1', 'close 2', 'close 3', 'after'],
         ],
-        ['go'],
-    ),
+    ]),
 ];
 
 /** Only for a scheduler that runs one task at a time, in the order `src/eval-tasks.ts` states. */

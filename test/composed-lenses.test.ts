@@ -93,8 +93,41 @@ const samples: Sample[] = [
         ['body', 'cancel 2', 'cancel 1'],
     ],
 ];
-/** Go and C have no constructor lens over a recursive type yet. */
+/** Lenses on a recursive type. */
 const recursive: Sample[] = [
+    [
+        'strings are replaced through a list, on every pass of a loop',
+        `fn mark(mut ~ns, n) {match ~ns {[] -> ()
+ [x, ...rest] -> {x := "\${dup(~x)}\${n}"\n mark(~rest, n)}}}
+fn loop(mut ~a, mut ~b, n) {if n > 0 {mark(~[a, b], n)\n loop(~a, ~b, n - 1)} else {()}}
+{let mut a = "a"\n let mut b = "b"\n loop(~a, ~b, 3)\n say("\${a} \${b}")}`,
+        ['a321 b321'],
+    ],
+    [
+        'what is read of a list outlives the lens on it',
+        `fn join(xs) {match xs {[] -> ""
+ [x, ...rest] -> "\${x}\${join(rest)}"}}
+fn whole(~xs) {let ys = !xs\n ys}
+fn tail(~xs) {match ~xs {[] -> []
+ [_, ...rest] -> {let ys = !rest\n ys}}}
+fn name(n) {"n\${n}"}
+fn made() {let a = name(1)\n let b = name(2)\n (whole(~[a, b]), tail(~[b, a, b]))}
+{let (xs, ys) = made()\n say(join(xs))\n say(join(ys))}`,
+        ['n1n2', 'n1n2'],
+    ],
+    [
+        'a field that is written and never read',
+        `${list}fn set(mut ~ns) {match ~ns {Nums.Num(n, _) -> {n := 5\n ()}\n Nums.End -> ()}}
+{let mut ns = Nums.Num(1, Nums.End)\n set(~ns)\n match ns {Nums.Num(n, _) -> say("\${n}")\n Nums.End -> ()}}`,
+        ['5'],
+    ],
+    [
+        'a throw after a list is changed in part keeps the change',
+        `fn fill(mut ~ns, n) {match ~ns {[] -> throw End(n)
+ [x, ...rest] -> {x := "\${n}"\n fill(~rest, n + 1)}}}
+{let mut a = "a"\n let mut b = "b"\n try {fill(~[a, b], 1)} catch {End(n) -> say("end \${n}")}\n say("\${a} \${b}")}`,
+        ['end 3', '1 2'],
+    ],
     [
         'one lens over any number of started jobs',
         `${list}{let js = ~startAll(3)\n walk(~js)\n say("body")}`,
@@ -149,10 +182,7 @@ const run = (backend: ReturnType<typeof selectedBackends>[number], samples: Samp
             });
         });
 };
-for (const backend of selectedBackends()) {
-    run(backend, samples);
-    if (backend !== 'go' && backend !== 'native') run(backend, recursive);
-}
+for (const backend of selectedBackends()) run(backend, [...samples, ...recursive]);
 
 const code = (source: string) => {
     try {

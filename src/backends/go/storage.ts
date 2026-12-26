@@ -8,6 +8,8 @@ export const expression = (value: Expression): Expr =>
 export type Leaf = {
     layout: string;
     address?: Expr;
+    /** The same storage spelled as an lvalue, where that is not `*address`. */
+    lvalue?: Expr;
     /** `address` points into a heap box that data owns, so it outlives the frame. */
     heap?: boolean;
     /** The union this leaf denotes is still a scattered lens (`lens`): match on its tag. */
