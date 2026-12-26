@@ -88,3 +88,7 @@ effect it reports.
 - Unknown-effect, undeclared-effect and contract-mismatch diagnostics remain accurate; existing
   `test/effects.test.ts`, `test/effect-provenance.test.ts`, `test/effects-ir.test.ts` and platform
   contract tests pass.
+
+## Plan
+
+- [Share effect rows between a platform contract and its driver](../plans/effect-row-reuse-plan.md).

@@ -74,3 +74,7 @@ content hashes.
   names; collisions and reserved names are covered by tests.
 - Wire layout and ABI fingerprints for existing programs are unchanged (a snapshot test proves
   it), and all affected boundary/test snapshots are updated deterministically.
+
+## Plan
+
+- [Readable names for nested boundary types](../plans/nested-type-binding-names-plan.md).
