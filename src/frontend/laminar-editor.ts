@@ -63,6 +63,23 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     ['PatPart_pattern_arguments', 'Pat_constructor_pattern'],
     // `1.5` is a float, or `1` followed by a tight `.5` suffix, until the next token.
     ['Linear__with_boolean', 'Linear_float'],
+    // After `try`, the body is read as `Linear` for the long form and as `TightOperand` for the
+    // short one. Every tight operand can start a `Linear` too, so the parser keeps both readings
+    // until `catch` or the end of the expression says which form it is.
+    ['Linear__with_boolean', 'Linear_float', 'TightOperand__with_boolean'],
+    ['Linear__with_boolean', 'TightOperand__with_boolean'],
+    [
+        'Linear__with_boolean',
+        'Linear_constructor_expression',
+        'TightOperand__with_boolean',
+        'TightOperand_constructor_expression',
+    ],
+    ['Linear__with_float', 'TightOperand__colon_tight'],
+    ['Linear_string', 'TightOperand_string'],
+    ['Linear_tuple_expression', 'TightOperand_tuple_expression'],
+    ['Linear_list_expression', 'TightOperand_list_expression'],
+    ['Linear_vector_expression', 'TightOperand_vector_expression'],
+    ['Linear_constructor_expression', 'TightOperand_constructor_expression'],
     // One item, or the first statement of a list: at the top of a file and in braces.
     ['FileItem__all', 'FileItem__semi_comma_space_colon_tight'],
     ['FileItem__semi_comma_space_colon_tight', 'Linear__all'],
@@ -132,9 +149,10 @@ export const laminarEditor: EditorMetadata = {
     docComment: { prefix: '///', notFollowedBy: '/' },
     conflicts: laminarConflicts,
     priorities: laminarPriorities,
-    // `Lens` reads an expression where a place is expected, and `Term` one that may borrow it.
+    // `Lens` reads an expression where a place is expected, `Term` one that may borrow it, and
+    // `TightOperand` the primary form of one that a short `try` takes.
     kinds: {
-        expression: ['Linear', 'Lens', 'Term'],
+        expression: ['Linear', 'Lens', 'Term', 'TightOperand'],
         pattern: ['Pat'],
         type: ['Type'],
         item: ['FileItem'],

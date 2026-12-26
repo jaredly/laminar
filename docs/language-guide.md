@@ -973,6 +973,55 @@ Fatal runtime traps, including deferred type errors and unexpected host failures
 catchable checked errors and do not promise Laminar cleanup. An uncaught error beyond a declared
 row in defer mode is likewise not caught by `try`, but it is a reported abort rather than a trap.
 
+Short `try` turns escaping checked errors into an ordinary value. `try e` evaluates `e` and
+returns `Ok(result)` on success, or `Err(error)` carrying the whole escaping error union when
+`e` throws a checked error. A `catch` following the expression selects the long `try/catch`
+form instead.
+
+```laminar
+alias InputError = [Negative(Int)]
+alias Result(a, e) = [Ok(a), Err(e)]
+
+checked :: (Int) ={InputError}> Int
+fn checked(n) {
+    if dup(~n) < 0 {
+        throw Negative(n)
+    } else {
+        n
+    }
+}
+
+fn parse(n): Result(Int, InputError) {
+    try checked(n)
+}
+
+match parse(-2) {
+    Ok(n) -> n
+    Err(Negative(k)) -> 0 - k
+}
+```
+
+`try e` is the same as `try { Ok(e) } catch { error -> Err(error) }`; the catch binding is owned,
+so a linear payload moves into `Err` (write `mut error` in the explicit form when a payload is
+linear). With no expected type the result is the structural union
+`[Ok(T), Err(E)]`, where `T` is the body's value and `E` is the escaping checked-error union.
+Name it with a local `alias` as above; there is no prelude `Result`. When the expected type is a
+nominal result with `Ok` and `Err` cases, such as `Schema.Result`, the ordinary constructor rules
+may infer that type instead. The error is one value of the whole escaping union, so match it with
+nested patterns such as `Err(Negative(k))`. If the body cannot throw, `E` is the empty union `[]`
+and `Err` is uninhabited, as in `fn plain(n): Result(Int, []) { try { n + 1 } }`; an exhaustive
+match still needs an `Err(_)` arm.
+
+`try` takes a tight operand: a unary, postfix, or primary expression, a parenthesized expression,
+or a `{ ... }` block. It binds tighter than every infix operator, so `try f() + g()` means
+`(try f()) + g()` and `try f().x` wraps the whole postfix chain. To catch errors from a larger
+expression, write `try (f() + g())` or `try { f() + g() }`.
+
+A Result union is a value and cannot carry a lens or borrowed focus, so short `try` on a
+lens-returning or borrowed result is rejected by the ordinary mode rules. Short `try` catches
+checked errors only: needs and effects remain in the surrounding type, and effects and fatal
+traps are not caught, exactly as for `try/catch`.
+
 ### Effects
 
 Effects describe interactions such as sleeping, randomness, and I/O. They are not exceptions

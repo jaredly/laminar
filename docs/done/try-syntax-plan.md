@@ -1,6 +1,6 @@
 # Plan: short `try` for exposing checked errors as a Result
 
-Status: proposed, 2026-12-25. Based on
+Status: complete, 2026-12-25. Based on
 [`docs/tasks/try-syntax.md`](../tasks/try-syntax.md).
 
 ## Goal
@@ -71,6 +71,8 @@ construction on each outcome, not a new exception representation.
 
 ### Phase 1 — Parse and desugar short `try` (complex)
 
+Status: complete.
+
 - Add a short-`try` alternative to `src/frontend/laminar.cst` alongside the existing long
   `try ... catch` alternative, with a distinct editor label (for example `short_try_expression`)
   so the tree-sitter fields do not disagree with the long form's `cases` field.
@@ -95,6 +97,8 @@ Done when short `try` checks and lowers through the existing compiler path and t
 `try/catch` parse tests are unchanged.
 
 ### Phase 2 — Pin semantics, ownership and diagnostics (complex)
+
+Status: complete.
 
 The syntax desugaring should make most of this work already; this phase adds focused coverage and
 fixes places where synthetic nodes produce a bad diagnostic or an edge case fails.
@@ -123,6 +127,8 @@ checked-error samples, and no existing throw/ownership tests change behavior.
 
 ### Phase 3 — Editor grammar and syntax description (simple)
 
+Status: complete.
+
 - Run the generator from `docs/tree-sitter-workflow.md` to add the short-`try` node and update
   highlighting/queries if the keyword or fields require it.
 - Update the golden syntax trees with
@@ -131,6 +137,8 @@ checked-error samples, and no existing throw/ownership tests change behavior.
   already highlighted as a keyword.
 
 ### Phase 4 — Documentation (simple)
+
+Status: complete.
 
 - Update the checked-errors section of `docs/language-guide.md` with short `try`, the Result
   shape, nested `Err` matching, the empty-error case, the borrowed/lens restriction, and the fact
