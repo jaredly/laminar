@@ -9,6 +9,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"runtime"
@@ -31,13 +32,15 @@ func (h *host) ConsolePrint(text string) bindings.LmConsolePrintOutcome {
 	return bindings.LmConsolePrintOutcome{Status: bindings.StatusOk}
 }
 
-func (h *host) NetworkRecv(handle int64) bindings.LmNetworkRecvOutcome {
+func (h *host) NetworkRecv(ctx context.Context, handle int64) bindings.LmNetworkRecvOutcome {
 	fmt.Println("?")
 	return bindings.LmNetworkRecvOutcome{Status: bindings.StatusOk, Value: <-h.lines}
 }
 
-func (h *host) NetworkListen(port int64) (out bindings.LmNetworkListenOutcome)             { return }
-func (h *host) NetworkAccept(handle int64) (out bindings.LmNetworkAcceptOutcome)           { return }
+func (h *host) NetworkListen(port int64) (out bindings.LmNetworkListenOutcome) { return }
+func (h *host) NetworkAccept(ctx context.Context, handle int64) (out bindings.LmNetworkAcceptOutcome) {
+	return
+}
 func (h *host) NetworkSend(handle int64, text string) (out bindings.LmNetworkSendOutcome)  { return }
 func (h *host) NetworkCloseHandle(handle int64) (out bindings.LmNetworkCloseHandleOutcome) { return }
 

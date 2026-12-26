@@ -2,7 +2,7 @@
 //
 // Everything here is produced by `validateBoundary`; the fixture builder and, later, the parent
 // supply the same inputs. Nothing in this module reads files, invokes tools, or selects an
-// adapter: it only describes the synchronous C/Go boundary that later stages generate.
+// adapter: it only describes the boundary that later stages generate.
 import type { Diagnostic, Span } from '../diagnostics.ts';
 import type { SourceId, SourceRegistry, SourceUnit } from '../sources.ts';
 import type { TargetConfig } from '../backend/target.ts';
@@ -180,8 +180,6 @@ export type HostedOperationInput = {
     /** The checked, concrete function type of the operation. */
     signature: SemanticType;
     loc?: SourceMark;
-    /** Explicit completion convention. Only `sync` is supported in this version. */
-    convention?: 'sync' | 'suspending';
 };
 
 /** One explicitly exported wrapper, resolved to a checked definition identity. */
@@ -246,9 +244,9 @@ export type BoundarySpec = {
     /** An adapter's declared entry policy; absent means the profile's default. */
     entryPolicy?: EntryPolicy;
     /**
-     * The adapter's runtime implements the task services (tasks, sleep, channels) itself, so an
-     * exported entry may reach them even on a native profile. The host still calls the entry
-     * synchronously; only the compiler-internal scheduler services are admitted.
+     * The adapter runs programs that perform `!Async`, whose tasks call its host at the same time.
+     * Only a `go-native` adapter has to say so: the TypeScript profiles always do, one task at a
+     * time, and the others cannot. The host still calls a native entry synchronously.
      */
     scheduler?: boolean;
     /** The resolved target, required and checked against the profile. */
@@ -266,8 +264,6 @@ export type BoundarySpec = {
      * this list never grants a wire representation.
      */
     authorizedOpaqueTypes?: readonly string[];
-    /** Effect names treated as suspending in this version. */
-    suspendingEffects?: readonly string[];
     /** Generated binding format version. Defaults to `DEFAULT_GENERATOR_VERSION`. */
     generatorVersion?: number;
     /**
@@ -319,9 +315,11 @@ export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
  * adapter carries the shared nesting cap); version 5 adds the TypeScript reference interface (ABI 3:
  * runtime values cross unchanged, so tuples, vectors, opaque nominals and the runtime layouts and
  * ownership modes become part of the convention); version 6 adds the `hot` export of an ABI 3 program
- * and its declaration `LmHot`. It is part of every ABI fingerprint and cache key.
+ * and its declaration `LmHot`; version 7 gives an `!Async` hosted operation a way to be interrupted
+ * (an `AbortSignal` in TypeScript, a context and `StatusCancelled` in Go) and makes an `!Async`
+ * TypeScript entry a promise. It is part of every ABI fingerprint and cache key.
  */
-export const DEFAULT_GENERATOR_VERSION = 6;
+export const DEFAULT_GENERATOR_VERSION = 7;
 export const RESOURCE_ABI_VERSION = 2;
 export const SUPPORTED_ABI_VERSION = 1;
 export const BINDING_SCHEMA_VERSION = 1;
@@ -340,7 +338,6 @@ export const REFERENCE_HELPER_API_VERSION = 3;
 
 /** The conventions every validated boundary encodes, independent of profile. */
 export type BoundaryConventions = {
-    synchronous: true;
     outcomeStatus: typeof OUTCOME_STATUS;
     fatalCodes: readonly FatalCode[];
     lifecycleStates: readonly LifecycleState[];
@@ -384,7 +381,6 @@ export type EntryPolicy = 'single' | 'repeatable';
  * implicitly, and an owned argument is transferred to the callee.
  */
 export const REFERENCE_CONVENTIONS: BoundaryConventions = {
-    synchronous: true,
     outcomeStatus: OUTCOME_STATUS,
     fatalCodes: FATAL_CODES,
     lifecycleStates: LIFECYCLE_STATES,
@@ -423,7 +419,6 @@ export const conventionsFor = (
 };
 
 export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
-    synchronous: true,
     outcomeStatus: OUTCOME_STATUS,
     fatalCodes: FATAL_CODES,
     lifecycleStates: LIFECYCLE_STATES,
@@ -602,6 +597,11 @@ export type ValidatedOperation = {
     errors: ErrorRow;
     wire: WireSignature;
     binding: ResolvedBinding;
+    /**
+     * It is declared `!Async`: it may wait, and is told if its task is cancelled. One that `keeps`
+     * is given a value that must not be lost, and is never interrupted (`keepsArgument`).
+     */
+    waits?: 'interruptible' | 'keeps';
     loc?: SourceMark;
 };
 
@@ -616,6 +616,8 @@ export type ValidatedWrapper = {
     errors: ErrorRow;
     wire: WireSignature;
     binding: ResolvedBinding;
+    /** It performs `!Async`, so where the host cannot be blocked it is given a promise. */
+    waits?: true;
     loc?: SourceMark;
 };
 

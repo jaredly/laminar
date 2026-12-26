@@ -157,7 +157,7 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | Host-boundary resources | Yes (ABI 2) | Yes (ABI 2) | Yes (ABI 2; handles under ABI 3) | No (ABI 2; `boundary/wasm-wire-resource`) | — |
 | ABI 3 pass-by-reference (`values`/`LmHostOperations`) | No | No | Yes (`ts-node`, `ts-browser`) | No | — |
 | Boundary callbacks/closures/tuples | No (`boundary/unsupported-tuple`, unresolved parameter) | No | No | No | — |
-| Scheduler / runtime services at the boundary | No task runtime (an adapter may declare `scheduler`, but no tasks run) | Yes (adapter `"scheduler": true`, e.g. `demo-net`) | Yes (driver owns scheduler; suspending mode) | Rejected (`boundary/wasm-scheduler`) | — |
+| Scheduler / runtime services at the boundary | Rejected (`boundary/no-scheduler`) | Yes (adapter `"scheduler": true`, e.g. `demo-net`); an `!Async` operation takes a context | Yes (suspending mode); an `!Async` operation may give a promise, and an `!Async` entry does | Rejected (`boundary/no-scheduler`) | — |
 | Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl` | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper` | Playground hooks for `demo-io`/bundled platform |
 
 ### Runtime host notes
@@ -178,7 +178,7 @@ example adapters are the reference, not the limit of the compiler.
 - **TypeScript** — `TsHost` supplies `stdout`, `stdin`, `key`, `seed`, `readFileSync` and
   `writeFileSync`; the Node host implements all of them. In the browser, the host answers
   `input`/`key` requests through `startProgram` and uses in-memory files. Tasks and channels
-  use the cooperative scheduler in suspending mode. No shipped TypeScript platform adapter
+  use the cooperative scheduler in suspending mode. `async-cli` fetches over HTTP. No shipped TypeScript platform adapter
   implements sockets (`Network.*` is rejected with `unsupported-import`).
 - **C (`c-native`)** — runtime capabilities are stdout, stdin/key and files. There is no task,
   channel, or socket runtime; `demo-net` therefore ships only a Go adapter.

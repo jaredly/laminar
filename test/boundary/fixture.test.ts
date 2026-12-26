@@ -10,6 +10,7 @@ import {
     type CheckedProgram,
     type HostedOperationInput,
 } from '@/src/boundary/index.ts';
+import type { BoundaryProfile } from '@/src/boundary/types.ts';
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import {
     bindingFile,
@@ -643,59 +644,48 @@ fn main() { Console.line("hi") }
             ).toBe(true);
     });
 
-    it('rejects suspending conventions and suspending effects', () => {
-        const fixture = buildFixture({
-            operations: [{ module: '/app/Console.lm', name: 'Console.line', ownerId: 'cli' }],
-        });
-        const suspending = validateBoundary(fixture.program, {
-            ...fixture.spec,
-            operations: fixture.spec.operations.map((operation) => ({
-                ...operation,
-                convention: 'suspending' as const,
-            })),
-            bindings: bindingFile(fixture),
-        });
-        expect(suspending.ok).toBe(false);
-        if (!suspending.ok)
-            expect(
-                suspending.diagnostics.some((entry) => entry.code === 'boundary/suspending'),
-            ).toBe(true);
-
-        const byEffect = validateBoundary(fixture.program, {
-            ...fixture.spec,
-            suspendingEffects: [boundaryEffectAliases.get('Stdout')!],
-            bindings: bindingFile(fixture),
-        });
-        expect(byEffect.ok).toBe(false);
-        if (!byEffect.ok)
-            expect(byEffect.diagnostics.some((entry) => entry.code === 'boundary/suspending')).toBe(
-                true,
-            );
-    });
-
-    it('rejects a reachable operation carrying a caller-declared suspending effect', () => {
-        const fixture = buildFixture({
-            modules: {
-                '/app/Console.lm': `type Console = {}
+    it('goes by the effect: what performs `!Async` needs a scheduler', () => {
+        const build = (effects: string, main: string, profile: BoundaryProfile = 'c-native') => {
+            const fixture = buildFixture({
+                modules: {
+                    '/app/Console.lm': `type Console = {}
 impl Console {
-    wait :: () ={!Sleep}> mut ()
+    wait :: () ={${effects}}> ()
     fn wait() { () }
 }`,
-                '/app/main.lm': `import Console
-fn main() { Console.wait() }
+                    '/app/main.lm': `import Console
+fn main() { ${main} }
 ()`,
-            },
-            operations: [{ module: '/app/Console.lm', name: 'Console.wait', ownerId: 'cli' }],
-        });
-        fixture.spec.suspendingEffects = [boundaryEffectAliases.get('Sleep')!];
-        const result = validateFixture(fixture);
-        expect(result.ok).toBe(false);
-        if (!result.ok) {
-            const suspending = result.diagnostics.find(
-                (entry) => entry.code === 'boundary/suspending',
+                },
+                operations: [{ module: '/app/Console.lm', name: 'Console.wait', ownerId: 'cli' }],
+                profile,
+                ...(profile === 'go-native' ? { target: goNativeTarget } : {}),
+            });
+            return fixture;
+        };
+        const codes = (result: ReturnType<typeof validateFixture>) =>
+            result.ok ? [] : result.diagnostics.map((entry) => entry.code);
+        const waiting = build('!Sleep, !Async', 'Console.wait()');
+        const refused = validateFixture(waiting);
+        expect(codes(refused)).toEqual(['boundary/no-scheduler']);
+        if (!refused.ok)
+            expect(refused.diagnostics[0]!.message).toBe(
+                'main performs `!Async`, and the c-native profile has no scheduler',
             );
-            expect(suspending?.message).toContain('suspending effect');
-        }
+        // Nothing else about an operation says that it waits, and one that is not used needs nothing.
+        expect(codes(validateFixture(build('!Sleep', 'Console.wait()')))).toEqual([]);
+        expect(codes(validateFixture(build('!Sleep, !Async', '()')))).toEqual([]);
+
+        const go = build('!Sleep, !Async', 'Console.wait()', 'go-native');
+        const validateGo = () =>
+            validateFixture(go, { hostedSymbols: ['Wait'], exportSymbols: ['Main'] });
+        expect(codes(validateGo())).toEqual(['boundary/no-scheduler']);
+        go.spec.scheduler = true;
+        const accepted = validateGo();
+        expect(codes(accepted)).toEqual([]);
+        if (!accepted.ok) return;
+        expect(accepted.value.operations.map((o) => o.waits)).toEqual(['interruptible']);
+        expect(accepted.value.roots.map((r) => r.waits)).toEqual([true]);
     });
 
     it('encodes outcome, fatal and lifecycle constants in the validated model', () => {
@@ -721,7 +711,6 @@ fn main() { Console.wait() }
         expect(result.value.conventions.outcomeStatus.DeclaredError).toBe(1);
         expect(result.value.conventions.outcomeStatus.Fatal).toBe(2);
         expect(result.value.conventions.outcomeStatus.LifecycleError).toBe(3);
-        expect(result.value.conventions.synchronous).toBe(true);
         expect(result.value.conventions.errorDiscriminatorBase).toBe(1);
     });
 });

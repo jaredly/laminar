@@ -392,7 +392,7 @@ Tasks: [read-only lens parameters](../tasks/readonly-lens-parameters.md),
   up ownership.
 - **Any data lens on C, Go and Wasm.** `(mut ~State)` is `boundary/lens`, so `step` cannot update a model that the
   host holds. A handle to the value would allow it.
-- **Functions in a program that uses tasks or channels**, on TypeScript (`boundary/suspending`). The test looks at
+- **Functions in a program that uses tasks or channels**, on TypeScript (`boundary/async-function`). The test looks at
   the whole program, so one timer anywhere stops a UI from having handlers. That will matter if `Request`
   is ever built out of Laminar tasks instead of host requests.
 - **Functions on C, Go and Wasm.** The [callback plan](../plans/boundary-function-values-plan.md) covers C and Go with

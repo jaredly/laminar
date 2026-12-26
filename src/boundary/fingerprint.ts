@@ -307,7 +307,6 @@ export function abiFingerprint(input: AbiFingerprintInput): string {
         target: canonicalTarget(input.target),
         targetKey: input.targetKey,
         conventions: {
-            synchronous: input.conventions.synchronous,
             outcomeStatus: input.conventions.outcomeStatus,
             fatalCodes: [...input.conventions.fatalCodes],
             lifecycleStates: [...input.conventions.lifecycleStates],

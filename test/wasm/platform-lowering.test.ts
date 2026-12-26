@@ -435,7 +435,7 @@ impl Console {
         expect(result.ok).toBe(true);
     });
 
-    it('refuses ABI 2/3 and a suspending operation declaration', () => {
+    it('refuses ABI 2/3 and an entry that waits', () => {
         const abi2 = validate({
             root: '/app/main.lm',
             modules: { '/app/main.lm': ECHO_SOURCE },
@@ -460,25 +460,24 @@ impl Console {
             expect(abi3.diagnostics.map((entry) => entry.code)).toContain(
                 'boundary/unsupported-abi',
             );
-        const suspending = validate({
-            root: '/app/main.lm',
-            modules: { '/app/Console.lm': CONSOLE_MODULE(), '/app/main.lm': 'import Console\n()' },
-            operations: [
-                {
-                    module: '/app/Console.lm',
-                    name: 'Console.line',
-                    ownerId: 'fixture',
-                    convention: 'suspending',
+        // The operation may be declared, as for every adapter, but nothing here can perform it.
+        const waiting = (main: string) => {
+            const result = validate({
+                root: '/app/main.lm',
+                modules: {
+                    '/app/Console.lm': CONSOLE_MODULE().replace('!Stdout', '!Stdout, !Async'),
+                    '/app/main.lm': `import Console\nfn run() { ${main} }\n()`,
                 },
-            ],
-            exports: [],
-            effectAliases: boundaryEffectAliases,
-        });
-        expect(suspending.ok).toBe(false);
-        if (!suspending.ok)
-            expect(suspending.diagnostics.map((entry) => entry.code)).toContain(
-                'boundary/wasm-suspending',
-            );
+                operations: [
+                    { module: '/app/Console.lm', name: 'Console.line', ownerId: 'fixture' },
+                ],
+                exports: [{ name: 'run' }],
+                effectAliases: boundaryEffectAliases,
+            });
+            return result.ok ? [] : result.diagnostics.map((entry) => entry.code);
+        };
+        expect(waiting('1')).toEqual([]);
+        expect(waiting('Console.line("a")')).toEqual(['boundary/no-scheduler']);
     });
 });
 

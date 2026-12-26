@@ -13,9 +13,9 @@
  */
 import type { LoweringMemo } from '../cache-types.ts';
 import { nativeDefinition } from '../definition-names.ts';
-import { linearUnions, requirements } from '../frontend/constraints.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { runtimeDefinition } from '../runtime-services.ts';
+import { droppability } from '../typed-ir/hosted-waits.ts';
 import {
     mapSemantic,
     type IRUnit,
@@ -33,12 +33,7 @@ export function settleSends<P extends TypedProgram>(program: P, lowering?: Lower
     const send = program.imports.find((i) => runtimeDefinition(program, i.definition) === SEND);
     if (!send) return program;
     const isSend = (definition: string) => runtimeDefinition(program, definition) === SEND;
-    const linear = linearUnions(program.imports);
-    for (const { name, linear: declared } of program.nominalTypes ?? [])
-        if (declared) linear.add(name);
-    /** The variables that have to be `Droppable` for `type` to be, or undefined if it never is. */
-    const needed = (type: SemanticType) =>
-        requirements('Droppable', type, new Map(), (name) => linear.has(name));
+    const needed = droppability(program);
 
     const definitions = new Map(
         program.units.flatMap((u) => (u.definition ? [[u.definition, u] as const] : [])),

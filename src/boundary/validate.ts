@@ -1,10 +1,13 @@
 import { executionBehavior, usesTasks } from '../execution-behavior.ts';
 // The internal boundary API's validation entrypoint. It is synchronous, deterministic and has
 // no filesystem/network/subprocess access: unsupported shapes, incomplete maps, invalid foreign
-// symbols, ABI/profile mismatches and suspending conventions all fail before any foreign tool.
+// symbols, ABI/profile mismatches and programs that wait where nothing schedules them all fail
+// before any foreign tool.
 import { BackendDiagnostic, targetConfig, targetKey } from '../backend/target.ts';
 import type { TargetConfig } from '../backend/target.ts';
+import { ASYNC } from '../core/semantic.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
+import { keepsArgument } from '../typed-ir/hosted-waits.ts';
 import { abiFingerprint, canonicalJson } from './fingerprint.ts';
 import { compareCodePoints } from '../core/text.ts';
 import { backendForProfile, resolveBindings } from './bindings.ts';
@@ -41,6 +44,7 @@ import {
     DEFAULT_GENERATOR_VERSION,
     isDirectWasmProfile,
     isReferenceAbi,
+    isTsProfile,
     REFERENCE_ABI_VERSION,
     SUPPORTED_ABI_VERSION,
     SUPPORTED_ABI_VERSIONS,
@@ -142,11 +146,14 @@ const checkTargetProfile = (
     diagnostics.push(diag('boundary/profile-target', `Unknown profile ${JSON.stringify(profile)}`));
 };
 
+const performsAsync = (check: SignatureCheck): boolean =>
+    check.effects?.names.includes(ASYNC) ?? false;
+
 const wrapperLoc = (input: WrapperExportInput): SourceMark | undefined => input.loc;
 
 /** Readable source spelling of a declaration identity for diagnostics (`Console.line`). */
 const definitionDisplayName = (identity: string): string => {
-    const decoded = decodeDeclarationIdentity(identity);
+    const decoded = decodeDefinitionIdentity(identity) ?? decodeDeclarationIdentity(identity);
     return decoded ? decoded.path.join('.') : identity;
 };
 
@@ -380,9 +387,6 @@ export function validateBoundary(
         allowOption: spec.profile === 'ts-node' || spec.profile === 'ts-browser',
         reference: referenceInterface,
         usesTasks: referenceInterface && usesTasks(program),
-        // Suspension of selected-platform operations comes from validated service metadata,
-        // never from effect spelling; these are only extra caller-declared names.
-        suspendingEffects: new Set(spec.suspendingEffects ?? []),
     };
 
     // The checked declaration table is independent of adapter bindings, so omitting an
@@ -406,7 +410,7 @@ export function validateBoundary(
                 diagnostics.push(
                     diag(
                         'boundary/runtime-operation',
-                        'Runtime services do not use the synchronous foreign wire ABI',
+                        'Runtime services do not use the foreign wire ABI',
                     ),
                 );
             continue;
@@ -489,7 +493,6 @@ export function validateBoundary(
             id: operation.id,
             role: 'operation',
             loc: operation.loc,
-            convention: operation.convention,
             quantified: declaration?.quantified,
         };
         const check = checkSignature(program, operation.signature, role, transferPolicy);
@@ -586,14 +589,6 @@ export function validateBoundary(
             const check = operationChecks.get(operation.id);
             if (check)
                 checkWasmWireSubset('operation', operation.id, check, operation.loc, diagnostics);
-            if (operation.convention === 'suspending')
-                diagnostics.push(
-                    diag(
-                        'boundary/wasm-suspending',
-                        `Hosted operation ${definitionDisplayName(operation.id)} declares a suspending convention; ${spec.profile} is synchronous`,
-                        operation.loc,
-                    ),
-                );
         }
         for (const exported of spec.exports) {
             const found = wrapperChecks.get(exported.definition);
@@ -617,34 +612,44 @@ export function validateBoundary(
         else assemblySection = section.value;
     }
 
-    // Production package checking supplies validated authority; legacy low-level fixtures
-    // retain the conservative name fallback until they also supply that metadata.
+    // What waits needs something to run it. The TypeScript runtime has a scheduler, and so has Go,
+    // where the adapter has to say that its host may be called by several tasks at once.
+    const scheduled =
+        isTsProfile(spec.profile) || (spec.profile === 'go-native' && spec.scheduler === true);
+    const needsScheduler = (what: string, loc?: SourceMark) =>
+        diagnostics.push(
+            diag(
+                'boundary/no-scheduler',
+                `${what}, and ${
+                    spec.profile === 'go-native'
+                        ? 'this adapter does not declare `"scheduler": true`'
+                        : `the ${spec.profile} profile has no scheduler`
+                }`,
+                loc,
+            ),
+        );
+    // Production package checking supplies validated authority; low-level fixtures have none.
     try {
         const behavior = executionBehavior(
             program,
             spec.exports.map((e) => e.definition),
             operationIds,
         );
-        // The TypeScript driver owns a scheduler, and a native adapter may opt in when its
-        // runtime implements the task services itself (Go's goroutines, channels and timers).
-        // Such an adapter's host still calls the exported entry synchronously, so the version-1
-        // foreign-operation contract is unchanged. Other native profiles keep the synchronous
-        // contract and have no task implementation.
-        if (
-            behavior.unknown ||
-            (spec.profile !== 'ts-node' &&
-                spec.profile !== 'ts-browser' &&
-                !spec.scheduler &&
-                (behavior.suspends || behavior.scheduler))
-        )
+        if (behavior.unknown)
             diagnostics.push(
                 diag(
-                    'boundary/suspending',
-                    behavior.unknown
-                        ? 'Unknown reachable execution behavior is unsupported at a boundary export'
-                        : 'Reachable runtime services can suspend or require a scheduler; version 1 is synchronous',
+                    'boundary/unknown-behavior',
+                    'Unknown reachable execution behavior is unsupported at a boundary export',
                 ),
             );
+        if (!scheduled) {
+            const async = [...wrapperChecks].filter(([, { check }]) => performsAsync(check));
+            for (const [definition, { loc }] of async)
+                needsScheduler(`${definitionDisplayName(definition)} performs \`!Async\``, loc);
+            // A channel can be made without waiting for it, and an error may have been deferred.
+            if (!async.length && behavior.scheduler)
+                needsScheduler('The program uses tasks or channels');
+        }
     } catch (error) {
         diagnostics.push(diag('boundary/runtime-authority', String(error)));
     }
@@ -680,6 +685,13 @@ export function validateBoundary(
             wire: check.wire,
             ...(check.containers.size ? { containers: check.containers } : {}),
             binding,
+            ...(performsAsync(check)
+                ? {
+                      waits: keepsArgument(program, supplied.signature)
+                          ? ('keeps' as const)
+                          : ('interruptible' as const),
+                  }
+                : {}),
             ...(supplied.loc ? { loc: supplied.loc } : {}),
         });
     }
@@ -701,6 +713,7 @@ export function validateBoundary(
             wire: check.wire,
             ...(check.containers.size ? { containers: check.containers } : {}),
             binding,
+            ...(performsAsync(check) ? { waits: true as const } : {}),
             ...(loc ? { loc } : {}),
         });
     }

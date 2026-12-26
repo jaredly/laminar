@@ -819,8 +819,8 @@ fn unused() { Task.detach(~async (fn () { () })()) }
                 error = caught;
             }
             expect(error).toBeInstanceOf(CompileError);
-            expect(String((error as Error).message)).toContain('boundary/suspending');
-            expect(String((error as Error).message)).toContain('tasks or channels');
+            expect(String((error as Error).message)).toContain('boundary/async-function');
+            expect(String((error as Error).message)).toContain('that waits');
         }
     });
 });

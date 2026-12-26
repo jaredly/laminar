@@ -122,13 +122,20 @@ export type Request =
     | { op: 'end'; task: SchedulerTask }
     /** Enter a cleanup that may wait, or leave one. */
     | { op: 'mask'; by: 1 | -1 }
-    /** An operation that may wait is about to run on the host, which knows of no tasks. */
+    /** An operation of the host that may wait is about to run. */
     | { op: 'interruption' }
+    /**
+     * Wait for what an operation of the host has promised, which `controller` tells of a cancel. One
+     * that `keeps` what it was given is told of none.
+     */
+    | { op: 'host'; pending: PromiseLike<unknown>; controller: AbortController; keeps: boolean }
     /** One that `keeps` its value is never interrupted, as that would lose something linear. */
     | { op: 'send'; channel: Channel; value: unknown; keeps?: true }
     | { op: 'receive'; channel: Channel }
     | { op: 'sleep'; milliseconds: number }
     | HostRequest;
+/** Nothing is ready to run until `woken`, when a sleep is over or the host has done something. */
+type Idle = { op: 'idle'; woken: Promise<void> };
 /** Generated functions in suspending mode are generators of requests. */
 export type Run<T> = Generator<Request, T, unknown>;
 /** A task, which is also its handle. Like a channel, it is one object however often it is copied. */
@@ -141,6 +148,8 @@ export class SchedulerTask {
     masks = 0;
     /** Set while it is in a wait that can be interrupted: take it out of there. */
     leave: (() => void) | undefined = undefined;
+    /** Set while the host does something for it that can be interrupted: say so to the host. */
+    abort: (() => void) | undefined = undefined;
     finished = false;
     /** What it gave, once it has finished and until something takes it. */
     result: unknown = undefined;
@@ -164,6 +173,14 @@ const isHandle = (value: unknown): value is Channel | SchedulerTask =>
 /** The reserved case, which a cancelled task throws: `CANCELLED` in `src/core/semantic.ts`. */
 const CANCELLED = '%cancelled';
 const interruption = (): LaminarThrow => new LaminarThrow({ tag: CANCELLED, items: [true] });
+/** Whether `error` is the host's answer to being told of a cancel. */
+const isAbort = (error: unknown, signal: AbortSignal): boolean =>
+    signal.aborted &&
+    (error === signal.reason || (error as { name?: unknown } | null)?.name === 'AbortError');
+const isPromise = (value: unknown): value is PromiseLike<unknown> =>
+    !!value &&
+    typeof value === 'object' &&
+    typeof (value as PromiseLike<unknown>).then === 'function';
 const isRun = (value: unknown): value is Run<unknown> =>
     !!value &&
     typeof value === 'object' &&
@@ -934,12 +951,37 @@ export function createRuntime(options: RuntimeOptions = {}) {
     const mask = function* maskImpl(by: 1 | -1): Run<void> {
         yield { op: 'mask', by };
     } as (by: 1 | -1) => Run<void>;
-    /** `operation` of the host, which may wait but knows of no tasks: a cancel is told before it. */
-    const waits = <F extends (...args: never[]) => unknown>(operation: F): F =>
-        function* (...args: never[]): Run<unknown> {
-            yield { op: 'interruption' };
-            return operation(...args);
-        } as unknown as F;
+    /**
+     * An operation of the host that is declared `!Async`. It is given a signal after its arguments, and
+     * may give a promise. A cancelled task does not get to perform it, unless it `keeps` what it
+     * is given, which would then be lost.
+     */
+    const waits = (operation: (...args: any[]) => unknown, keeps = false) =>
+        function* (...args: any[]): Run<any> {
+            if (!keeps) yield { op: 'interruption' };
+            const controller = new AbortController();
+            const outcome = operation(...args, controller.signal);
+            if (isRun(outcome)) return yield* outcome;
+            if (!isPromise(outcome)) return outcome;
+            return yield { op: 'host', pending: outcome, controller, keeps };
+        };
+    /** What `call` gives, now or later, made the program's by `result`, or by `failure` if it throws. */
+    const settled = (
+        call: () => unknown,
+        result: (value: any) => unknown,
+        failure: (error: unknown) => unknown = (error) => error,
+    ): unknown => {
+        let outcome: unknown;
+        const failed = (error: unknown): never => {
+            throw failure(error);
+        };
+        try {
+            outcome = call();
+        } catch (error) {
+            return failed(error);
+        }
+        return isPromise(outcome) ? outcome.then(result, failed) : result(outcome);
+    };
     const hostFailure = (error: unknown): HostReply => ({
         kind: 'host-error',
         message: error instanceof Error ? error.message : String(error),
@@ -967,24 +1009,75 @@ export function createRuntime(options: RuntimeOptions = {}) {
     /**
      * Cooperative scheduling, in the order that `src/eval-tasks.ts` states. Being cancelled is
      * thrown into the task where it waits, so that it unwinds as it does for any other error.
+     *
+     * In `real` time the program can be idle, and is then to be resumed once it is woken. Otherwise
+     * time is simulated: it moves on when nothing is ready, and there is no waiting for the host.
+     *
+     * A task that is in an operation of the host when it is cancelled stays there until the
+     * operation is over. If the host gives up, that is where the task unwinds. If it gives a result or
+     * an error after all, the task goes on with that and is told at its next wait.
      */
-    const scheduleProgram = function* scheduleProgramImpl(
+    const schedule = function* scheduleImpl(
         main: Run<unknown>,
-    ): Generator<HostRequest, unknown, unknown> {
+        real: boolean,
+    ): Generator<HostRequest | Idle, unknown, unknown> {
         const outer = needs;
         const first = new SchedulerTask(main, new Map(needs));
-        const ready: { task: SchedulerTask; received: unknown; interrupted: boolean }[] = [];
+        /** What a task goes on with: a value, or an error where it waits. */
+        type Resumption = { task: SchedulerTask; received?: unknown; thrown?: { error: unknown } };
+        const ready: Resumption[] = [];
         let sleeping: { task: SchedulerTask; until: number }[] = [];
+        /** The operations of the host that are under way. */
+        const promised = new Set<AbortController>();
+        /** Ends the idling, if the program is idle. */
+        let rouse: (() => void) | undefined;
         let now = 0;
-        const wake = (task: SchedulerTask, received?: unknown, interrupted = false): void => {
+        /** When the host last had a turn. */
+        let rested = real ? performance.now() : 0;
+        const wake = (
+            task: SchedulerTask,
+            received?: unknown,
+            thrown?: { error: unknown },
+        ): void => {
             task.leave = undefined;
-            ready.push({ task, received, interrupted });
+            task.abort = undefined;
+            ready.push({ task, received, thrown });
         };
         const cancel = (task: SchedulerTask): void => {
             task.cancelled = true;
-            if (!task.leave || task.masks) return;
+            if (task.masks) return;
+            task.abort?.();
+            if (!task.leave) return;
             task.leave();
-            wake(task, undefined, true);
+            wake(task, undefined, { error: interruption() });
+        };
+        /** Wakes those whose sleep is over, and gives how long the next one still sleeps. */
+        const wakeSleepers = (): number => {
+            const over = sleeping.filter((s) => s.until <= now);
+            if (over.length) {
+                sleeping = sleeping.filter((s) => s.until > now);
+                // Those that are due at the same time wake in the order they went to sleep.
+                for (const { task } of over.sort((a, b) => a.until - b.until)) wake(task);
+            }
+            return sleeping.reduce((soonest, s) => Math.min(soonest, s.until), Infinity) - now;
+        };
+        /** Lets the host have its turn for at most `milliseconds`, or until something is done. */
+        const idle = function* (milliseconds: number): Generator<Idle, void, unknown> {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            // Something else may use this runtime meanwhile.
+            needs = outer;
+            yield {
+                op: 'idle',
+                woken: new Promise((resolve) => {
+                    rouse = resolve;
+                    // A longer delay would be taken for none.
+                    if (milliseconds < Infinity)
+                        timer = setTimeout(resolve, Math.min(milliseconds, 0x7fffffff));
+                }),
+            };
+            rouse = undefined;
+            clearTimeout(timer);
+            rested = performance.now();
         };
         /** Take what `task` gave, which is then no one else's. */
         const take = (task: SchedulerTask): unknown => {
@@ -996,10 +1089,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
         const step = (
             task: SchedulerTask,
             received: unknown,
-            interrupted: boolean,
+            thrown: { error: unknown } | undefined,
         ): IteratorResult<Request, unknown> => {
             try {
-                return interrupted ? task.run.throw(interruption()) : task.run.next(received);
+                return thrown ? task.run.throw(thrown.error) : task.run.next(received);
             } catch (error) {
                 const unwound =
                     task !== first &&
@@ -1015,24 +1108,31 @@ export function createRuntime(options: RuntimeOptions = {}) {
         wake(first);
         try {
             for (;;) {
+                if (real && (sleeping.length || promised.size)) {
+                    now = performance.now();
+                    wakeSleepers();
+                    // Tasks that keep each other busy must not keep the host from its work.
+                    if (ready.length && now - rested > 10) yield* idle(0);
+                }
                 const next = ready.shift();
                 if (!next) {
-                    if (!sleeping.length)
+                    if (!sleeping.length && !promised.size)
                         return trap('deadlock', 'Every task is blocked, so none can ever continue');
-                    // Time is simulated, and tasks due together wake in sleep order.
-                    now = sleeping.reduce((soonest, s) => Math.min(soonest, s.until), Infinity);
-                    for (const s of sleeping) if (s.until === now) wake(s.task);
-                    sleeping = sleeping.filter((s) => s.until !== now);
+                    if (real) yield* idle(wakeSleepers());
+                    else {
+                        now += wakeSleepers();
+                        wakeSleepers();
+                    }
                     continue;
                 }
                 const { task } = next;
-                let { received, interrupted } = next;
+                let { received, thrown } = next;
                 needs = task.context;
                 // Keep running this task until it has to wait or finishes.
                 running: for (;;) {
-                    const { done, value } = step(task, received, interrupted);
+                    const { done, value } = step(task, received, thrown);
                     received = undefined;
-                    interrupted = false;
+                    thrown = undefined;
                     if (done) {
                         // Go-style lifecycle: the program ends with its main task. Other tasks,
                         // including sleeping or channel-blocked ones, are intentionally dropped.
@@ -1043,7 +1143,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
                         break;
                     }
                     const request = value;
-                    const told = task.cancelled && !task.masks;
+                    const told =
+                        task.cancelled && !task.masks ? { error: interruption() } : undefined;
                     switch (request.op) {
                         case 'start': {
                             const started = new SchedulerTask(request.run, request.context);
@@ -1055,11 +1156,40 @@ export function createRuntime(options: RuntimeOptions = {}) {
                             task.masks += request.by;
                             break;
                         case 'interruption':
-                            interrupted = told;
+                            thrown = told;
                             break;
+                        case 'host': {
+                            const { controller, keeps, pending } = request;
+                            if (!real) {
+                                controller.abort();
+                                pending.then(undefined, () => {});
+                                return trap(
+                                    'host-promise',
+                                    'A hosted operation gave a promise, and nothing here can wait for it',
+                                );
+                            }
+                            promised.add(controller);
+                            const over = (value: unknown, failure?: { error: unknown }) => {
+                                // The program may have ended without it.
+                                if (!promised.delete(controller)) return;
+                                wake(task, value, failure);
+                                rouse?.();
+                            };
+                            pending.then(
+                                (value) => over(value),
+                                (error) =>
+                                    over(undefined, {
+                                        error: isAbort(error, controller.signal)
+                                            ? interruption()
+                                            : error,
+                                    }),
+                            );
+                            if (!keeps) task.abort = () => controller.abort();
+                            break running;
+                        }
                         case 'wait': {
                             const awaited = request.task;
-                            if (told) interrupted = true;
+                            if (told) thrown = told;
                             else if (awaited.finished) received = take(awaited);
                             else {
                                 awaited.waiter = task;
@@ -1082,7 +1212,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
                         case 'send': {
                             const { senders, receivers } = request.channel;
                             if (told && !request.keeps) {
-                                interrupted = true;
+                                thrown = told;
                                 break;
                             }
                             const receiver = receivers.shift();
@@ -1099,7 +1229,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
                         case 'receive': {
                             const { senders, receivers } = request.channel;
                             if (told) {
-                                interrupted = true;
+                                thrown = told;
                                 break;
                             }
                             const sender = senders.shift();
@@ -1114,9 +1244,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
                         }
                         case 'sleep':
                             if (told) {
-                                interrupted = true;
+                                thrown = told;
                                 break;
                             }
+                            if (real) now = performance.now();
                             sleeping.push({
                                 task,
                                 until: now + Math.max(0, request.milliseconds || 0),
@@ -1135,15 +1266,34 @@ export function createRuntime(options: RuntimeOptions = {}) {
             }
         } finally {
             needs = outer;
+            // What the host still does is for tasks that ended with the program.
+            const left = [...promised];
+            promised.clear();
+            for (const controller of left) controller.abort();
         }
-    } as (main: Run<unknown>) => Generator<HostRequest, unknown, unknown>;
+    } as (main: Run<unknown>, real: boolean) => Generator<HostRequest | Idle, unknown, unknown>;
+    /** The program, to be given the answers to what it asks of the host. Its time is simulated. */
+    const scheduleProgram = (main: Run<unknown>) =>
+        schedule(main, false) as Generator<HostRequest, unknown, unknown>;
+    /** Runs the program to its end before anything else runs. Its time is simulated. */
     const runProgram = (main: Run<unknown>): unknown => {
-        const schedule = scheduleProgram(main);
+        const program = scheduleProgram(main);
         let reply: HostReply = '';
         for (;;) {
-            const step = schedule.next(reply);
+            const step = program.next(reply);
             if (step.done) return step.value;
             reply = driveHost(step.value);
+        }
+    };
+    /** Runs the program in real time, beside whatever else the host does. */
+    const runAsync = async (main: Run<unknown>): Promise<unknown> => {
+        const program = schedule(main, true);
+        let reply: HostReply = '';
+        for (;;) {
+            const step = program.next(reply);
+            if (step.done) return step.value;
+            if (step.value.op === 'idle') await step.value.woken;
+            else reply = driveHost(step.value);
         }
     };
 
@@ -1192,7 +1342,9 @@ export function createRuntime(options: RuntimeOptions = {}) {
         taskDetach,
         mask,
         waits,
+        settled,
         runProgram,
+        runAsync,
         scheduleProgram,
         element,
         slice,

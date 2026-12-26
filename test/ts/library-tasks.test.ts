@@ -1,5 +1,5 @@
-// Library exports over tasks and channels: the wrapper drives the scheduler to completion,
-// so a host receives an ordinary value while task semantics still apply.
+// Library exports over tasks and channels: the wrapper drives the scheduler to completion. One that
+// performs `!Async` gives a promise, and sleeps in real time.
 import { describe, expect, test } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { buildTsPackage } from '@/src/backends/ts/build.ts';
@@ -18,7 +18,7 @@ function packageRun(source: string, consumer: string) {
 }
 
 describe('a library export may use tasks', () => {
-    test('the wrapper returns the completed value on Bun and Node', () => {
+    test('the wrapper gives a promise of the completed value on Bun and Node', () => {
         const build = packageRun(
             `fn run() {
     let ch = chanNew()
@@ -26,7 +26,7 @@ describe('a library export may use tasks', () => {
     chanRecv(ch)
 }`,
             `import { run } from 'laminar-async-library';
-console.log(JSON.stringify(run()));`,
+console.log(JSON.stringify(await run()));`,
         );
         try {
             for (const result of build.consumerRuns)
@@ -52,7 +52,7 @@ console.log(JSON.stringify(run()));`,
     (chanRecv(order), chanRecv(order))
 }`,
             `import { run } from 'laminar-async-library';
-console.log(JSON.stringify(run()));`,
+console.log(JSON.stringify(await run()));`,
         );
         try {
             for (const result of build.consumerRuns)
@@ -69,7 +69,7 @@ console.log(JSON.stringify(run()));`,
     chanRecv(ch)
 }`,
             `import { run, LaminarTrap } from 'laminar-async-library';
-try { run(); console.log('returned'); }
+try { await run(); console.log('returned'); }
 catch (error) { console.log(error instanceof LaminarTrap ? error.code : 'wrong-error'); }`,
         );
         try {

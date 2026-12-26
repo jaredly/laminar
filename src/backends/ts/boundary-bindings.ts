@@ -391,6 +391,11 @@ function declareCalls(
                 (parameter, index) =>
                     `@param a${index} ${modeComment(parameter.mode, false, parameter.plan.kind === 'resource')}.`,
             ),
+            ...(hosted && call.waits
+                ? [
+                      '@param signal aborts if the task is cancelled. The operation is over once it gives or throws something, for example `signal.reason`.',
+                  ]
+                : []),
             `@returns ${modeComment(result.mode, true, result.plan.kind === 'resource')}.`,
             ...(hosted && errors.cases.length
                 ? [
@@ -403,13 +408,24 @@ function declareCalls(
                   ]
                 : []),
         ];
+        const given = referenceType(result.plan, options);
+        const signal = hosted && call.waits ? ['signal: AbortSignal'] : [];
         lines.push(
             '    /**',
             ...comment.map((text) => `     * ${text}`),
             '     */',
-            `    ${tsPropertyKey(call.symbol)}(${parameters
-                .map((parameter, index) => `a${index}: ${referenceValueType(parameter, options)}`)
-                .join(', ')}): ${referenceType(result.plan, options)};`,
+            `    ${tsPropertyKey(call.symbol)}(${[
+                ...parameters.map(
+                    (parameter, index) => `a${index}: ${referenceValueType(parameter, options)}`,
+                ),
+                ...signal,
+            ].join(', ')}): ${
+                !call.waits
+                    ? given
+                    : hosted
+                      ? `(${given}) | Promise<${given}>`
+                      : `Promise<${given}>`
+            };`,
         );
     }
     lines.push('}');

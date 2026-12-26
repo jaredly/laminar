@@ -31,7 +31,6 @@ import { buildBoundaryFixture } from './fixture.ts';
 import { boundaryEffectAliases, cNativeTarget, goNativeTarget } from './helpers.ts';
 
 const STDOUT = boundaryEffectAliases.get('Stdout')!;
-const SLEEP = boundaryEffectAliases.get('Sleep')!;
 
 type Options = {
     /** Declarations inside `impl Probe`. */
@@ -42,7 +41,6 @@ type Options = {
     exports?: Readonly<Record<string, string>>;
     abi?: number;
     profile?: BoundaryProfile;
-    suspendingEffects?: readonly string[];
 };
 
 const targets: Partial<Record<BoundaryProfile, TargetConfig>> = {
@@ -78,7 +76,6 @@ ${exported.map(([, source]) => source).join('\n')}
         abiVersion,
         ownerId: 'fixture',
         effectAliases: boundaryEffectAliases,
-        ...(options.suspendingEffects ? { suspendingEffects: options.suspendingEffects } : {}),
     });
     return validateBoundary(built.program, {
         ...built.spec,
@@ -425,12 +422,9 @@ describe('functions that cannot cross say why, and where', () => {
             ],
         ],
         [
-            'a suspending effect',
-            {
-                ...wrapper('((Int) ={!Sleep}> Int) => Int', '(g) { 1 }'),
-                suspendingEffects: [SLEEP],
-            },
-            ['boundary/suspending @ parameter 0'],
+            'a function that waits',
+            wrapper('((Int) ={!Sleep, !Async}> Int) => Int', '(g) { 1 }'),
+            ['boundary/async-function @ parameter 0'],
         ],
     ];
     for (const [name, options, expected] of cases)
@@ -637,7 +631,9 @@ describe('programs that use tasks or channels', () => {
                 expect(code.includes('suspending:true')).toBe(tasks);
             }
             expect(platformProblems(main, FN)).toEqual(
-                tasks ? ['boundary/suspending @ parameter 0', 'boundary/suspending @ result'] : [],
+                tasks
+                    ? ['boundary/async-function @ parameter 0', 'boundary/async-function @ result']
+                    : [],
             );
         });
 

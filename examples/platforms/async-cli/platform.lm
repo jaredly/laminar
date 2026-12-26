@@ -2,5 +2,5 @@
 // semantics as the reference evaluator and Go). No drain/join/assert API is exposed; a
 // platform that wants a stricter convention must implement it in its entry wrapper.
 platform "local:async-cli"
-requires { main :: () ={Console.OutputError, !Console.Stdout, !Channel.Transfer, !Clock.Pause, !Async}> () }
-exposes [Console, Channel, Clock, Driver]
+requires { main :: () ={Console.OutputError, Http.Error, !Console.Stdout, !Channel.Transfer, !Clock.Pause, !Http.Fetch, !Async}> () }
+exposes [Console, Channel, Clock, Http, Driver]

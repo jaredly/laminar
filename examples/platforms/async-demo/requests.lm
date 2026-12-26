@@ -1,0 +1,25 @@
+// Two requests at once, so that both take as long as the slower one. Start the server first:
+//
+//     bun examples/platforms/async-demo/slow-server.ts
+//     bun run laminar run examples/platforms/async-demo/requests.lm --target ts
+app { pf: platform "../async-cli" }
+
+fn at(path) { "http://127.0.0.1:18081${path}" }
+
+fn loadBoth(a, b) {
+    let left = ~async Http.fetch(at(a))
+    let right = ~async Http.fetch(at(b))
+    (Task.await(~left), Task.await(~right))
+}
+
+fn main() {
+    let (a, b) = loadBoth("/slow/one", "/slow/two")
+    Console.line("${a} and ${b}")
+    // The first request fails at once. That ends the scope, which aborts the other.
+    try {
+        loadBoth("/missing", "/slow/three")
+        Console.line("not reached")
+    } catch {
+        FetchFailed(why) -> Console.line("failed: ${why}")
+    }
+}

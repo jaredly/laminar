@@ -322,7 +322,12 @@ export function planReferenceBoundary(boundary: ValidatedBoundary): ReferenceBou
         definition: string,
         symbol: string,
         entry: ValidatedOperation | ValidatedWrapper,
-    ): ReferenceCallPlan => ({ definition, symbol, signature: plans.signature(entry) });
+    ): ReferenceCallPlan => ({
+        definition,
+        symbol,
+        signature: plans.signature(entry),
+        ...(entry.waits ? { waits: true } : {}),
+    });
     return {
         abiVersion: boundary.abiVersion,
         layoutVersion: REFERENCE_LAYOUT_VERSION,

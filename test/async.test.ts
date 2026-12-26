@@ -354,12 +354,16 @@ describe('platforms', () => {
             );
             const edit = (name: string, from: RegExp, to: string) => {
                 const path = join(platform, name);
-                writeFileSync(path, readFileSync(path, 'utf8').replaceAll(from, to));
+                writeFileSync(
+                    path,
+                    readFileSync(path, 'utf8').replaceAll(new RegExp(from, 'g'), to),
+                );
             };
             edit('Console.lm', /!Stdout}>/g, '!Stdout, !Async}>');
             edit('Driver.lm', /!Console\.Stdout}>/g, '!Console.Stdout, !Async}>');
             edit('entry.lm', /!Console\.Stdout}>/g, '!Console.Stdout, !Async}>');
             edit('platform.lm', /!Console\.Stdout}>/g, requires);
+            edit('platform.json', /"go-native": \{/, '"go-native": {"scheduler": true');
             const file = join(directory, 'main.lm');
             writeFileSync(
                 file,
@@ -378,7 +382,12 @@ describe('platforms', () => {
             rmSync(directory, { recursive: true, force: true });
         }
     };
-    it.each(['ts', 'go', 'native'] as const)('discharge it at the entry: %s', (target) => {
+    it('need something that schedules what waits', () => {
+        expect(() => project('native', '!Console.Stdout, !Async}>')).toThrow(
+            'platformRun performs `!Async`, and the c-native profile has no scheduler',
+        );
+    });
+    it.each(['ts', 'go'] as const)('discharge it at the entry: %s', (target) => {
         const { prepared, emitted } = project(target, '!Console.Stdout, !Async}>');
         const entry = prepared.exports[0]!.definition;
         const type = prepared.program.units.find((u) => u.definition === entry)!.signature.type;

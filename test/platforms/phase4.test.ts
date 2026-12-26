@@ -248,6 +248,11 @@ fn main() {
             const text = readFileSync(path, 'utf8');
             writeFileSync(path, text.replaceAll(/!((?:Console\.)?Stdout)}>/g, '!$1, !Async}>'));
         }
+        // The entry waits now, so it gives a promise.
+        const driver = join(w.root, 'pf/host/ts/driver.ts');
+        const text = readFileSync(driver, 'utf8');
+        expect(text).toContain('process.exitCode = platformRun();');
+        writeFileSync(driver, text.replace('= platformRun()', '= await platformRun()'));
         for (const optimize of [false, true]) {
             const project = prepareProject(w.request('ts', { resolveTarget: ts, optimize }));
             const result = runProject(project, { optimize, cache: { mode: 'disabled' } });

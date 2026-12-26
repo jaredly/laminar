@@ -47,9 +47,8 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `languagePolicy`        | Carries `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
 | `authorizedOpaqueTypes` | Deprecated compatibility input; never permits an opaque transfer. Use checked conversion wrappers.                                                                                                                                             |
-| `suspendingEffects`     | Additional suspending effect names. Suspension and tasks reachable through runtime-service operations are rejected, from validated service metadata and independently of effect spelling, unless the adapter sets `scheduler: true` (a runtime that implements the task services itself, such as Go's goroutines and timers). Programs without resolved runtime authority also reject the bundled package's suspending effects, derived from the same service behavior.                                                                                      |
-| `scheduler`             | Optional adapter capability. When `true`, an exported entry may reach the task runtime services even on a native profile; the host still calls the entry synchronously, so the version-1 foreign-operation contract is unchanged.                                                                                      |
-| `generatorVersion`      | Generated binding format version; defaults to the current version (5). Other versions are rejected.                                                                                                                                                                           |
+| `scheduler`             | Set by a `go-native` adapter whose programs may perform `!Async`; the host still calls the entry synchronously. The TypeScript profiles always may, and the others never (`boundary/no-scheduler`). |
+| `generatorVersion`      | Generated binding format version; defaults to the current version (7). Other versions are rejected.                                                                                                                                                                           |
 | `adapterId`, `ownerId`  | Opaque identities carried to later artifact stages.                                                                                                                                                                        |
 
 ### `ValidatedBoundary`
@@ -87,7 +86,8 @@ For ABI 1 and 2, both directions use exactly this subset (ABI 3 differs: see bel
 Rejected with field-qualified diagnostics: open records, recursive nominal shapes, `Char`,
 non-empty tuples, open or empty unions, function fields, `List`/`Option`/`Chan` and other
 collections, lens/borrow positions, `capture`d function values, linear resources and opaque
-values, residual `needs`, unresolved type parameters and suspending operations/effects.
+values, residual `needs`, unresolved type parameters and functions that perform
+`!Async`.
 
 Records retain the checker's field sequence exactly, including when callers supply an
 explicitly ordered checked structural record.
@@ -102,12 +102,13 @@ never transferable; owner-authored checked wrappers convert them to public wire 
 
 The validated model encodes the version-1 protocol before code generation:
 
-- statuses `Ok = 0`, `DeclaredError = 1`, `Fatal = 2`, `LifecycleError = 3`;
+- statuses `Ok = 0`, `DeclaredError = 1`, `Fatal = 2`, `LifecycleError = 3`; Go also has `Cancelled = 4`, which only an
+  `!Async` operation may give;
 - fatal codes `invalid-value`, `host-fault`, `allocation`, `panic`, `deferred-type-error`,
   `lifecycle`;
 - lifecycle states `Ready`, `Running`, `Finished`, `Failed`, `Destroyed`;
 - error-case discriminators are one-based in canonical case-name order; zero is invalid;
-- inputs are borrowed only for the synchronous call, outputs are producer-owned, transfers are
+- inputs are borrowed only for the call, outputs are producer-owned, transfers are
   deep copies, a fatal outcome poisons the instance, a lifecycle error executes no user code,
   and one entry may run once per instance.
 
@@ -190,9 +191,9 @@ expected)` accepts text, a raw value or a parsed file.
 - owner/definition identities and the complete operation/wrapper tables;
 - wire types, including nominal identity and ordered record fields;
 - checked errors (names, one-based discriminators, payload wire types);
-- effects, ownership and synchronous conventions;
+- effects (`Async` among them, which says how a call completes) and ownership;
 - the binding maps (sorted by identity, so entry order does not matter);
-- target layout (`TargetConfig` plus `targetKey`) and the generator version (currently 6);
+- target layout (`TargetConfig` plus `targetKey`) and the generator version (currently 7);
 - the ABI-specific conventions: `inputs`, `outputs`, `copies`, `representation` and `ownedArguments`, and for ABI 3 the
   `reference` layout and helper API versions, so changing how values cross or what the generated helpers
   promise changes the fingerprint and every build key derived from it.

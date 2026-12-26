@@ -1,18 +1,20 @@
 import Console
 import Channel
 import Clock
+import Http
 
 type Driver = {}
 impl Driver {
     // The application callback is supplied by the linking wrapper, so the platform never
     // imports the application. Only the concrete wrapper crosses the host boundary.
-    run :: (() ={Console.OutputError, !Console.Stdout, !Channel.Transfer, !Clock.Pause, !Async}> ()) ={!Console.Stdout, !Channel.Transfer, !Clock.Pause, !Async}> Int
+    run :: (() ={Console.OutputError, Http.Error, !Console.Stdout, !Channel.Transfer, !Clock.Pause, !Http.Fetch, !Async}> ()) ={!Console.Stdout, !Channel.Transfer, !Clock.Pause, !Http.Fetch, !Async}> Int
     fn run(entry) {
         try {
             entry()
             0
         } catch {
             OutputFailed -> 74
+            FetchFailed(_) -> 74
         }
     }
 }

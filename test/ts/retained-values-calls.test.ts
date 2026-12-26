@@ -1543,6 +1543,6 @@ fn unused() { Task.detach(~async (fn () { () })()) }
 
 describe('programs that use tasks cannot cross with functions', () => {
     it('rejects a program that uses tasks at compile time', () => {
-        expect(tasksDiagnostics()).toEqual(['boundary/suspending @ parameter 0']);
+        expect(tasksDiagnostics()).toEqual(['boundary/async-function @ parameter 0']);
     });
 });

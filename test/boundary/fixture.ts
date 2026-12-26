@@ -52,7 +52,6 @@ export type FixtureOperation = {
     id?: string;
     /** Offset of the declaration in its module source. */
     loc?: number;
-    convention?: 'sync' | 'suspending';
 };
 
 /** A selected export wrapper, by source spelling or by already-resolved definition identity. */
@@ -76,7 +75,6 @@ export type BuildBoundaryFixtureInput = {
     assembly?: AssemblyInput;
     languagePolicy?: BoundaryLanguagePolicy;
     authorizedOpaqueTypes?: readonly string[];
-    suspendingEffects?: readonly string[];
     /** Short effect spellings a test fixture writes, resolved as if by a selected platform. */
     effectAliases?: ReadonlyMap<string, string>;
     adapterId?: string;
@@ -175,7 +173,6 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
             ownerId: operation.ownerId,
             signature,
             ...(loc ? { loc } : {}),
-            ...(operation.convention ? { convention: operation.convention } : {}),
         });
         // The fixture operation still needs an IR import so later stages can identify the
         // stable definition. Its body is removed before lowering.
@@ -314,7 +311,6 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
         ...(input.authorizedOpaqueTypes
             ? { authorizedOpaqueTypes: input.authorizedOpaqueTypes }
             : {}),
-        ...(input.suspendingEffects ? { suspendingEffects: input.suspendingEffects } : {}),
     };
 
     return {

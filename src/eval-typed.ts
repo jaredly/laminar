@@ -29,7 +29,7 @@ import { borrowedArguments, borrowedParameters } from './typed-ir/place-semantic
 import { BackendDiagnostic } from './backend/target.ts';
 import { ConstantDiagnostic, constantName, decodeConstant } from './constants.ts';
 import { CANCELLED } from './core/semantic.ts';
-import { cancelledIn } from './typed-ir/cancellation.ts';
+import { keepsArgument, waits as mayWait } from './typed-ir/hosted-waits.ts';
 import { nativeSemantics } from './native-semantics.ts';
 import type {
     TypedProgram,
@@ -99,6 +99,8 @@ type NativeValue = {
     throws?: SemanticType;
     /** A selected platform operation implemented outside the evaluator. */
     foreign?: ForeignOperation;
+    /** Where a cancelled task is told instead of performing the operation. */
+    interruptible?: boolean;
 };
 /**
  * Elements are always initialized: index lenses keep every element full. `view` marks the
@@ -1042,6 +1044,21 @@ function* runTypedProgram(
             return ioFailure(operation, resource, failure);
         }
     };
+    const interruptions = new Map<string, boolean>();
+    /** Whether a cancelled task is told before the platform operation `of`, which may wait. */
+    const interruptible = ({
+        definition,
+        type,
+    }: {
+        definition: string;
+        type: SemanticType;
+    }): boolean => {
+        const known = interruptions.get(definition);
+        if (known !== undefined) return known;
+        const found = mayWait(type) && !keepsArgument(program, type);
+        interruptions.set(definition, found);
+        return found;
+    };
     /** The natives that ask something of the scheduler. */
     const waits = new Set([
         ...['taskStart', 'taskWait', 'taskEnd'],
@@ -1162,7 +1179,7 @@ function* runTypedProgram(
         if (callee.kind === 'function')
             return { run: call(callee, args, callee.supplied ?? needs) };
         if (callee.foreign) {
-            if (cancelledIn(callee.throws) && !told) return { run: hosted(callee, args, needs) };
+            if (callee.interruptible && !told) return { run: hosted(callee, args, needs) };
             let result: ReturnType<ForeignOperation>;
             try {
                 result = callee.foreign(args, {
@@ -1294,7 +1311,7 @@ function* runTypedProgram(
         return { value: native(callee.name, args) };
     };
     /**
-     * A platform operation that may wait. The host does, and with it every task, so the only
+     * A platform operation that may wait. Here the host does, and with it every task, so the only
      * place that a cancelled task can be told is before it.
      */
     const hosted = function* (
@@ -1746,6 +1763,7 @@ function* runTypedProgram(
                                 name: i.instance.definition,
                                 throws,
                                 foreign,
+                                interruptible: interruptible(i.instance),
                             };
                         else if (link && unitFingerprints) {
                             // The table matches the signature this code was compiled against.

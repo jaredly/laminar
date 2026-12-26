@@ -315,6 +315,7 @@ export function compileBoundary(
             errorType: goErrorType(signature.errors),
             outcomeAlias: `${goBase}Outcome`,
             ownership: operation.ownership.parameters,
+            ...(operation.waits ? { waits: operation.waits } : {}),
         });
     });
 

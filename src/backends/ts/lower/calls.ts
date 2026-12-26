@@ -1,5 +1,4 @@
 import { runtimeDefinition } from '@/src/runtime-services.ts';
-import { cancelledIn } from '@/src/typed-ir/cancellation.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
@@ -49,11 +48,7 @@ export function globalReference(m: TsModule, i: Instance): string {
     // A selected platform's hosted operation is an ordinary import from the host module;
     // it never becomes a runtime native or an executable Laminar body.
     const hostSymbol = options.hostOperations?.get(i.definition);
-    if (hostSymbol) {
-        const reference = hostedReference(m, i, hostSymbol);
-        const waits = i.type.tag === 'fn' && cancelledIn(i.type.throws)?.tag === 'con';
-        return m.suspending && waits ? `rt.waits(${reference})` : reference;
-    }
+    if (hostSymbol) return hostedReference(m, i, hostSymbol);
     const u = units.get(i.definition);
     if (!u) return fail(`Unknown definition ${i.definition}`);
     if (i.type.tag !== 'fn') return fail('Definition is not callable');

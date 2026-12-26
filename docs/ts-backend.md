@@ -147,12 +147,12 @@ exported constant gives its host a copy (`rt.copy`) of its own, never the progra
 
 `Char` and `Vector` are exported by the inlined runtime, so a consumer can construct
 them (a `Char` takes a code point). Nominal type aliases are exported as `N_<Name>`.
-Library modules cannot use type-free JavaScript emission. An export that uses tasks runs its own
-scheduler until it returns.
+Library modules cannot use type-free JavaScript emission. An export that performs
+`!Async` runs its own scheduler and gives a promise.
 
 ## Tasks and suspending mode
 
-A program that uses `async`, `chanNew`, `chanSend`, `chanRecv`, or `sleep`
+A program that uses `async`, `chanNew`, `chanSend`, `chanRecv`, `sleep`, or a hosted operation declared `!Async`
 compiles in **suspending mode** automatically; pass `{ suspending: true }` to select it
 for a host that cannot block synchronously (a browser). Every Laminar function and lens
 `finish` becomes a generator, and calls delegate through `rt.call`. The runtime holds a
@@ -165,8 +165,13 @@ A task is a `SchedulerTask`: its generator, its dependency context, which the sc
 restores when it switches, and whether it is cancelled. Cancelling throws the reserved case into the
 generator (`Generator.throw`) at the wait it is in, or at its next one, so it unwinds through the same
 `catch` blocks as a checked error. A cleanup that may wait runs between `rt.mask(1)` and `rt.mask(-1)`,
-and is told nothing. A hosted operation declared `!Async` still runs synchronously; `rt.waits` tells a
-cancelled task before it. See the [async plan](plans/async-plan.md). Self tail
+and is told nothing. See the [async plan](plans/async-plan.md).
+
+A hosted operation declared `!Async` goes through `rt.waits`, which gives it an `AbortSignal` and, if it gives a promise,
+parks the task until that is settled. An exported entry (`rt.runAsync`) runs in real time: when nothing is ready it waits
+for the first sleep to end or operation to be done, and while tasks keep each other busy it still gives the host a turn every 10
+milliseconds. `main`, `startProgram`, and an export that does not perform `!Async` keep simulated time, and trap `host-promise`
+if they are given a promise. Self tail
 calls keep the iterative continuation, so a tail-recursive task does not grow the JavaScript stack.
 Network services (`listen` and friends) and sockets remain unsupported.
 
@@ -239,8 +244,8 @@ lenses leaked by a function. Traps bypass language cleanup and are never caught 
 
 ## Limits
 
-- **Network operations are platform operations.** No TypeScript platform adapter implements
-  sockets (only `demo-net`'s Go adapter does), so `Network.listen` and friends fail early with
+- **Network operations are platform operations.** `async-cli` has `Http.fetch`, but no TypeScript platform adapter
+  implements sockets (only `demo-net`'s Go adapter does), so `Network.listen` and friends fail early with
   `unsupported-import` in every mode. Channel and task services are supported in suspending
   mode; forcing direct style (`{ suspending: false }`) rejects them.
 - **Direct style requires synchronous hosted operations.** A platform's hosted operations are

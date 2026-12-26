@@ -85,7 +85,7 @@ type Instance<Runtime> = {
     readonly runtime: Runtime;
     /** The current generation's program. */
     program: Program;
-    /** How many calls into the program are running. */
+    /** How many calls into the program are running, or waiting for something. */
     entries: number;
 };
 
@@ -135,8 +135,8 @@ export function createSession<Runtime>(options: SessionOptions<Runtime>): DevSes
         swap(number, next) {
             if (number <= generation) return { kind: 'stale' };
             const instances = [...live].flatMap((ref) => ref.deref() ?? []);
-            // Only a hosted operation could do this. The running call is of the old generation, so
-            // the new one would not know to refuse another.
+            // The running call, which waits or called the host, is of the old generation, so the new
+            // one would not know to refuse another.
             if (instances.some((instance) => instance.entries > 0))
                 return { kind: 'failed', error: new Error('Cannot swap a program while it runs') };
             const programs: Program[] = [];
@@ -185,12 +185,19 @@ function forward<Runtime>(instance: Instance<Runtime>): object {
     for (const [name, member] of Object.entries(instance.program))
         if (typeof member === 'function')
             program[name] = (...args: unknown[]) => {
+                const over = () => void instance.entries--;
+                let result: unknown;
                 instance.entries++;
                 try {
-                    return (instance.program[name] as (...args: unknown[]) => unknown)(...args);
-                } finally {
-                    instance.entries--;
+                    result = (instance.program[name] as (...args: unknown[]) => unknown)(...args);
+                } catch (error) {
+                    over();
+                    throw error;
                 }
+                // An entry that waits goes on until its promise is settled.
+                if (result instanceof Promise) result.then(over, over);
+                else over();
+                return result;
             };
         // `values`. One that the host saved still works: it closes over the shared runtime.
         else

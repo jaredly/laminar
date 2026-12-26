@@ -28,8 +28,8 @@ fn main() {
 | --- | --- | --- | --- |
 | `Console` | `print :: (String) -> ()` | `Stdout` | `IoError` |
 | `Network` | `listen :: (Int) -> Int` | `Network` | `InvalidPort`, `IoError` |
-| | `accept :: (Int) -> Int` | `Network` | `InvalidHandle`, `IoError` |
-| | `recv :: (Int) -> String` | `Network` | `InvalidHandle`, `IoError` |
+| | `accept :: (Int) -> Int` | `Network`, `Async` | `InvalidHandle`, `IoError` |
+| | `recv :: (Int) -> String` | `Network`, `Async` | `InvalidHandle`, `IoError` |
 | | `send :: (Int, String) -> ()` | `Network` | `InvalidHandle`, `IoError` |
 | | `closeHandle :: (Int) -> ()` | `Network` | `InvalidHandle`, `IoError` |
 | `Channel` | `new :: () -> Chan(a)` | `Channel` | — |
@@ -51,6 +51,8 @@ because one case name may not appear twice in a function's error list. A program
   non-listener handle is `InvalidHandle`; an accept failure is `IoError`.
 - `recv(connection)` returns what one read returns, up to 8192 bytes, as text. End of input is
   `""`; an `InvalidHandle` for a non-connection, or `IoError` when an error came with no bytes.
+- Cancelling a task interrupts its `accept` or `recv`, and the listener or connection stays as good as it was. Tasks that
+  wait on the same one take turns. `send` is not interrupted, so a peer that never reads can hold it up.
 - `send(connection, text)` writes all of the text, looping over partial writes. A failure is
   `InvalidHandle` or `IoError` (bytes already written may remain).
 - `closeHandle(handle)` closes a listener or connection. Closing the same handle twice, or closing
@@ -86,9 +88,9 @@ were Go-only there too. The Go host in `host/go/main.go` is the only adapter.
 
 Sleep and the channel operations are compiler runtime services rather than host calls (see
 `runtimeServices` in `platform.json`); the Go code generator implements them with timers and Go
-channels, and runs each task that `async` starts as a goroutine. Because those services need a scheduler at the exported entry, the
-adapter sets `"scheduler": true`; the host still calls the entry synchronously. The C and Wasm
-profiles keep the synchronous version-1 boundary contract and have no task implementation.
+channels, and runs each task that `async` starts as a goroutine. Its tasks call the host at the same time, which the
+adapter allows with `"scheduler": true`; the host still calls the entry synchronously. The C and Wasm
+profiles have no task implementation.
 
 ## Try it
 

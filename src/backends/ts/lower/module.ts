@@ -27,7 +27,7 @@ import { tsTypes } from '../types.ts';
 import { analyzeVectorAccess } from '../vector-access.ts';
 import { identifier } from '../syntax.ts';
 import { isNative, withoutNativePrefix } from '@/src/definition-names.ts';
-import { namesTaskNative, usesTasks } from '@/src/execution-behavior.ts';
+import { namesWait, usesTasks } from '@/src/execution-behavior.ts';
 
 export const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
@@ -55,7 +55,7 @@ export type TsOptions = {
     debug?: boolean;
     /** Emit a library module exporting these definitions instead of only a program entry. */
     exports?: readonly TsExport[];
-    /** Force generator/scheduler lowering; tasks select it automatically. */
+    /** Force generator/scheduler lowering; tasks and what waits select it automatically. */
     suspending?: boolean;
     /**
      * Library mode: module specifier for platform-hosted operations. Each selected operation
@@ -341,11 +341,12 @@ function checkReachable(
     reachable: readonly Instruction[],
     suspending: boolean,
 ): void {
+    const names = namesWait(program);
     for (const i of reachable) {
-        if (namesTaskNative(program, i) && !suspending)
+        if (!suspending && names(i))
             throw new BackendDiagnostic(
                 'unsupported-import',
-                'Tasks and channels require suspending mode',
+                'Tasks, channels and operations that wait require suspending mode',
             );
         if (
             (i.op === 'global' || i.op === 'native') &&

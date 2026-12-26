@@ -1,3 +1,4 @@
+import { ASYNC } from '@/src/core/semantic.ts';
 import { describe, expect, it } from 'bun:test';
 import { analyzeProgram, MemoryModuleHost } from '@/test/module-check.ts';
 import { validateBoundary, type HostedOperationInput } from '@/src/boundary/index.ts';
@@ -196,14 +197,13 @@ describe('stage 1 portable boundary gate', () => {
         }
     });
 
-    it('rejects an operation carrying a caller-declared suspending effect', () => {
+    it('knows an operation that waits by its effect', () => {
         const input = fixture();
         const original = input.operations[0]!;
         if (original.signature.tag !== 'fn') throw Error('function expected');
-        const sleep = boundaryEffectAliases.get('Sleep')!;
         const signature = {
             ...original.signature,
-            effects: { id: 'e', names: [sleep], includes: [] },
+            effects: { id: 'e', names: [ASYNC], includes: [] },
         };
         const operations = [{ ...original, signature }, input.operations[1]!];
         const result = validateBoundary(
@@ -218,12 +218,11 @@ describe('stage 1 portable boundary gate', () => {
             {
                 ...input.spec,
                 operations,
-                suspendingEffects: [sleep],
                 bindings: bindingFile(input),
             },
         );
-        expect(result.ok).toBe(false);
-        if (!result.ok)
-            expect(result.diagnostics.some((d) => d.code === 'boundary/suspending')).toBe(true);
+        // Its profile has no scheduler, but the program does not perform it.
+        if (!result.ok) throw Error(JSON.stringify(result.diagnostics));
+        expect(result.value.operations.map((o) => o.waits)).toEqual(['interruptible', undefined]);
     });
 });

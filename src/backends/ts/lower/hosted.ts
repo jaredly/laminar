@@ -1,6 +1,7 @@
 import type { Instance } from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import { fromPublic, needsAdapter, toPublic } from '../wire.ts';
+import { keepsArgument, waits } from '@/src/typed-ir/hosted-waits.ts';
 import { resourceIdentity, type TsModule } from './module.ts';
 
 const q = JSON.stringify;
@@ -24,11 +25,22 @@ function hostResult(m: TsModule, expr: string, flow: SemanticFlow): string {
 }
 
 /**
- * The reference to a selected platform's hosted operation: the host's export itself when nothing
- * needs converting, otherwise a shim with the internal function type. Reference interface shims
- * are recorded in `hostShims`, to be hoisted into the program factory.
+ * The reference to a selected platform's hosted operation, as a function that the program calls. One
+ * that waits is given a signal after its arguments and may give a promise, which the scheduler
+ * waits for.
  */
 export function hostedReference(m: TsModule, i: Instance, hostSymbol: string): string {
+    const reference = convertedReference(m, i, hostSymbol);
+    if (!waits(i.type)) return reference;
+    return `rt.waits(${reference}${keepsArgument(m.program, i.type) ? ', true' : ''})`;
+}
+
+/**
+ * The host's export itself when nothing needs converting, otherwise a shim with the internal
+ * function type. Reference interface shims are recorded in `hostShims`, to be hoisted into the
+ * program factory.
+ */
+function convertedReference(m: TsModule, i: Instance, hostSymbol: string): string {
     const { options, js, annotation, flow, hostShims } = m;
     // The reference interface reads the instance's operations once, when the program is
     // created (`__lm_ops`); the other interfaces call the static host module's export.
@@ -94,17 +106,29 @@ export function hostedReference(m: TsModule, i: Instance, hostSymbol: string): s
                     .join(', ')}]] as const]`,
         )
         .join(', ');
-    const call = declaredErrors
-        ? `let r: any; try { r = f(${args.join(', ')}); } catch (error) { throw __lm_hosted_error(error, ${q(declaredErrors)}, ${label}); }`
+    const failure = declaredErrors
+        ? `__lm_hosted_error(error, ${q(declaredErrors)}, ${label})`
         : wireErrors.length
-          ? `let r: any; try { r = f(${args.join(', ')}); } catch (error) { throw __lm_thrown(error, new Map([${converters}]), ${label} + " error"); }`
-          : `const r = f(${args.join(', ')});`;
+          ? `__lm_thrown(error, new Map([${converters}]), ${label} + " error")`
+          : undefined;
+    const async = waits(t);
+    const invocation = `f(${[...args, ...(async ? ['signal'] : [])].join(', ')})`;
     // The annotation keeps the shim's public shape identical to the internal
     // function type the caller sees, so the surrounding call needs no changes.
-    const parameters = t.args.map((argument, k) => `a${k}${annotation(flow(argument))}`).join(',');
-    const shim = `((f${annotation('any')}) => (${parameters})${annotation(
-        flow(t.result),
-    )} => { ${call} return ${result}; })(${host})`;
+    const parameters = t.args.map((argument, k) => `a${k}${annotation(flow(argument))}`);
+    const any = annotation('any');
+    let shim: string;
+    if (async) {
+        const converted = failure ? `, (error${any}) => ${failure}` : '';
+        shim = `((f${any}) => (${[...parameters, `signal${annotation('AbortSignal')}`].join(',')})${any} => rt.settled(() => ${invocation}, (r${any}) => (${result})${converted}))(${host})`;
+    } else {
+        const call = failure
+            ? `let r${any}; try { r = ${invocation}; } catch (error) { throw ${failure}; }`
+            : `const r = ${invocation};`;
+        // In suspending mode the program's functions give runs, and the host's do not.
+        const given = m.suspending ? any : annotation(flow(t.result));
+        shim = `((f${any}) => (${parameters.join(',')})${given} => { ${call} return ${result}; })(${host})`;
+    }
     if (!options.reference) return shim;
     // Built once per program instance, not once per use or per entry.
     let hoisted = hostShims.get(shim);

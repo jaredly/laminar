@@ -559,9 +559,9 @@ describe('reference interface conventions and fingerprints', () => {
     });
 
     it('advances the generator version and rejects every earlier one', () => {
-        expect(DEFAULT_GENERATOR_VERSION).toBe(6);
-        expect(validated(SMALL).generatorVersion).toBe(6);
-        for (const generatorVersion of [1, 2, 3, 4, 5]) {
+        expect(DEFAULT_GENERATOR_VERSION).toBe(7);
+        expect(validated(SMALL).generatorVersion).toBe(7);
+        for (const generatorVersion of [1, 2, 3, 4, 5, 6]) {
             const built = fixture(SMALL);
             const result = validateBoundary(built.program, { ...built.spec, generatorVersion });
             expect(result.ok).toBe(false);
@@ -868,7 +868,7 @@ describe('ABI 1 and 2 keep their structural wire boundary', () => {
                 hostInterpreterSource,
             });
             expect(emitted.abiVersion).toBe(abi);
-            expect(emitted.generatorVersion).toBe(6);
+            expect(emitted.generatorVersion).toBe(7);
         }
     });
 

@@ -8,6 +8,7 @@
 import type { CodecPlan, OperationPlan } from './browser-host-interpreter.ts';
 import type { SemanticFlow, SemanticType } from './frontend/elaborated.ts';
 import { namedCases } from './core/semantic.ts';
+import { waits } from './typed-ir/hosted-waits.ts';
 import { wrapperStep, type TypedProgram } from './typed-ir/typed-ir.ts';
 
 /** What planning needs of the checked program: how `Int` is represented and its nominals. */
@@ -131,5 +132,5 @@ export function planOperation(
             );
         }
     }
-    return { name, params, result, errors };
+    return { name, params, result, errors, ...(waits(signature) ? { waits: true } : {}) };
 }

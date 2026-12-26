@@ -1,0 +1,9 @@
+// Requests to servers. A request that a cancelled task waits for is aborted.
+type Http = {}
+impl Http {
+    effect Fetch
+    alias Error = [FetchFailed(String)]
+
+    // The text at the URL. FetchFailed says why there is none, such as a status other than 2xx.
+    hosted fetch :: (String) ={Error, !Fetch, !Async}> String
+}

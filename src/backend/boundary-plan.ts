@@ -231,6 +231,8 @@ export type GoBoundaryExportPlan = GoBoundaryCallPlan & {
 
 export type GoBoundaryHostPlan = GoBoundaryCallPlan & {
     readonly definition: string;
+    /** It is declared `!Async`, and so takes a context: see `ValidatedOperation.waits`. */
+    readonly waits?: 'interruptible' | 'keeps';
     /** Per-parameter ownership, so generated hosts can label resource handles. */
     readonly ownership?: readonly WireOwnership[];
 };
@@ -501,6 +503,8 @@ export type ReferenceCallPlan = {
     /** The adapter's foreign symbol. */
     readonly symbol: string;
     readonly signature: ReferenceSignaturePlan;
+    /** It performs `!Async`: an export gives a promise, and an operation may, and gets a signal. */
+    readonly waits?: true;
 };
 
 /** The whole TypeScript reference interface of a validated ABI 3 boundary. */

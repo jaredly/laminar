@@ -283,7 +283,7 @@ test('synchronous rejection follows runtime metadata through renamed effects, he
         const result = p.validate();
         expect(result.ok).toBe(false);
         if (!result.ok)
-            expect(result.diagnostics.some((d) => d.code === 'boundary/suspending')).toBe(true);
+            expect(result.diagnostics.some((d) => d.code === 'boundary/no-scheduler')).toBe(true);
     }
     const renamed = project('Clock.pause(1)', {
         files: { '/pf/Clock.lm': clock.replaceAll('Pause', 'Harmless') },

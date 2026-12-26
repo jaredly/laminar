@@ -765,8 +765,8 @@ describe('ts-node unions: generated public API and staging', () => {
             emitted.recipe.generated.find((e) => e.path === 'laminar_generated/bindings.ts')!
                 .sha256,
         );
-        expect(emitted.generatorVersion).toBe(6);
-        expect(emitted.recipe.generatorVersion).toBe(6);
+        expect(emitted.generatorVersion).toBe(7);
+        expect(emitted.recipe.generatorVersion).toBe(7);
     });
 
     it('emits identical public bindings for the Node and browser profiles', () => {

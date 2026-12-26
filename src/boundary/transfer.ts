@@ -4,7 +4,8 @@
 import type { IRNominalType, IRScheme } from '../typed-ir/typed-ir.ts';
 import { nominalCase, typeKey } from '../typed-ir/typed-ir.ts';
 import type { SemanticEffects, SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
-import { namedCases } from '../core/semantic.ts';
+import { ASYNC, namedCases } from '../core/semantic.ts';
+import { onlyCancelled } from '../typed-ir/cancellation.ts';
 import { declaringPackage, decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { compareCodePoints } from '../core/text.ts';
 import {
@@ -37,7 +38,6 @@ import { ERROR_CASE_DISCRIMINATOR_BASE, RESOURCE_ABI_VERSION, listContainerKey }
 
 export type TransferPolicy = {
     authorizedOpaqueTypes: ReadonlySet<string>;
-    suspendingEffects: ReadonlySet<string>;
     /** Resource identities the selected platform authorizes: its own and its dependencies'. */
     authorizedResources: ReadonlySet<string>;
     /** ABI 2 is required before any resource may cross. */
@@ -58,7 +58,7 @@ export type TransferPolicy = {
      */
     reference?: boolean;
     /**
-     * The program uses tasks or channels (`usesTasks`), so the backend compiles its functions to
+     * The program waits somewhere (`usesTasks`), so the backend compiles its functions to
      * generators and none of them can be called directly by the host.
      */
     usesTasks?: boolean;
@@ -77,8 +77,6 @@ export type SignatureRole = {
     loc?: SourceMark;
     /** Quantified variables the checked declaration introduced. */
     quantified?: readonly string[];
-    /** Caller-stated completion convention. */
-    convention?: 'sync' | 'suspending';
 };
 
 export type SignatureCheck = {
@@ -722,10 +720,11 @@ function resolveFunction(
         diagnostics.push(diag(code, message, at, role.loc, help));
         failed = true;
     };
-    if (policy.usesTasks)
+    const effects = functionEffects(type, state.variance);
+    if (policy.usesTasks || effects?.includes(ASYNC))
         fail(
-            'boundary/suspending',
-            'a program that uses tasks or channels cannot pass functions to or from the host yet: its functions run on a scheduler and cannot be called directly',
+            'boundary/async-function',
+            'a program that waits (`!Async`) cannot pass functions to or from the host yet: its functions run on a scheduler and cannot be called directly',
         );
     if (type.capture === 'linear')
         fail(
@@ -742,7 +741,8 @@ function resolveFunction(
         );
     if (throws?.tag === 'variable')
         fail('boundary/unresolved-parameter', 'error row was not discharged to concrete cases');
-    else if (throws) {
+    // One that may only be cancelled was refused above, as it waits.
+    else if (throws && !onlyCancelled(throws)) {
         const cases =
             throws.tag === 'record' ? namedCases(throws.fields).map((field) => field.name) : [];
         fail(
@@ -750,17 +750,12 @@ function resolveFunction(
             `a function that can throw${cases.length ? ` ${cases.join(', ')}` : ''} cannot cross the foreign boundary yet; return the failure as data`,
         );
     }
-    const effects = functionEffects(type, state.variance);
     if (!effects)
         fail(
             'boundary/function-effects',
             'a function that crosses the foreign boundary must say every effect it can have; its effect row is open',
             ['State its effects, such as `={![]}>` for none or `={!Name}>`'],
         );
-    else if (effects.some((name) => policy.suspendingEffects.has(name)))
-        fail('boundary/suspending', 'a function with a suspending effect is not supported', [
-            `Suspending effects: ${[...policy.suspendingEffects].join(', ')}`,
-        ]);
 
     const resolve = (value: SemanticType, at: readonly string[], variance: Variance) =>
         resolveValue(
@@ -1163,7 +1158,7 @@ function resolveErrors(
 }
 
 /**
- * Validate a checked function signature for the synchronous transfer subset. Both hosted
+ * Validate a checked function signature for the transfer subset. Both hosted
  * operations and exported wrappers use this; only the needs diagnostic differs.
  */
 export function checkSignature(
@@ -1201,29 +1196,9 @@ export function checkSignature(
                 role.loc,
             ),
         );
-    // Absent means the supported synchronous convention; only an explicit non-sync fails.
-    if (role.convention !== undefined && role.convention !== 'sync')
-        diagnostics.push(
-            diag(
-                'boundary/suspending',
-                'suspending operations are not supported in version 1',
-                ['signature'],
-                role.loc,
-            ),
-        );
     // An entry that calls a function it is given includes that function's effects, which are closed
     // when the parameter states them. Any other set is published exactly as it was declared.
     const effects = declared.effects?.includes.length ? signature.effects : declared.effects;
-    if (effects?.names.some((name) => policy.suspendingEffects.has(name)))
-        diagnostics.push(
-            diag(
-                'boundary/suspending',
-                'a suspending effect makes this signature unsupported in version 1',
-                ['signature'],
-                role.loc,
-                [`Suspending effects: ${[...policy.suspendingEffects].join(', ')}`],
-            ),
-        );
     if (effects?.includes.length)
         diagnostics.push(
             diag(

@@ -734,6 +734,7 @@ export function addHostWrapper(
         marshal.boundary.hosts.find((entry) => entry.definition === w.definition) ??
         unsupported(`Missing host plan for ${w.definition}`);
     const abi = low.layouts.abi(w.abi);
+    const interruptible = plan.waits === 'interruptible';
     const name = goText`native${natives.size}`;
     natives.set(w.id, name);
     low.registry.addHelper(
@@ -754,12 +755,15 @@ export function addHostWrapper(
                         'panic(lmBoundaryFailure{code: "host-fault", message: "no current instance"})',
                     ],
                 },
-                // The host knows nothing of tasks, so one that is cancelled does not get there.
-                ...(low.layouts.takesTask(abi)
+                // A task that is cancelled does not get to an operation that may wait, unless that
+                // would lose what it was going to give it.
+                ...(interruptible
                     ? [{ head: 'if task.Err() != nil', body: cancelled({ low, abi }) }]
                     : []),
             ];
-            const wireArgs: string[] = [];
+            const wireArgs: string[] = !plan.waits
+                ? []
+                : [interruptible ? 'task' : String(low.names.noTask())];
             plan.signature.parameters.forEach((parameter, index) => {
                 if (parameter.kind === 'unit') return;
                 const helper = wireHelper(low, marshal, parameter, abi.arguments[index]!, 'out');
@@ -785,6 +789,18 @@ export function addHostWrapper(
                     ? [
                           'case StatusDeclaredError:',
                           hostError(low, marshal, plan, abi, abi.error, outcome),
+                      ]
+                    : []),
+                ...(interruptible
+                    ? [
+                          'case StatusCancelled:',
+                          {
+                              head: 'if task.Err() == nil',
+                              body: [
+                                  'panic(lmBoundaryFailure{code: "host-fault", message: "a host operation was interrupted, but its task is not cancelled"})',
+                              ],
+                          },
+                          ...cancelled({ low, abi }),
                       ]
                     : []),
                 'default:',

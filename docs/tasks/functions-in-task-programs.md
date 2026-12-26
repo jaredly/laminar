@@ -6,7 +6,7 @@ decision 6 of [functions across the TypeScript boundary](../done/ts-boundary-fun
 ## Problem
 
 If a program uses a task or channel anywhere, every function type at its boundary is rejected with
-`boundary/suspending`. The TypeScript backend compiles such a program entirely to generators, so calling one of its
+`boundary/async-function`. The TypeScript backend compiles such a program entirely to generators, so calling one of its
 functions returns an unstarted generator. `usesTasks` (`src/execution-behavior.ts`) looks at every unit, reachable or
 not, because the backend makes the same choice from the same test.
 
@@ -26,7 +26,7 @@ generator, but running it should finish in one step.
 1. **Admit** a function type whose closed effect row has no suspending effect. First check that a platform cannot
    declare a suspending service without an effect. If it can, reject that declaration or treat it as suspending here.
 2. **Call** it by running the generator to completion, and trap if it ever yields.
-3. **Keep** `boundary/suspending` for functions that can really suspend, and name the effect in the message.
+3. **Keep** `boundary/async-function` for functions that can really suspend, and name the effect in the message.
 
 The open question is where step 2 lives:
 

@@ -291,7 +291,7 @@ Notes from doing it:
   `test/platforms/demo-net.test.ts` keeps one connection silent while others are answered.
 - Showing the concrete IR of a program that moves an owned lens (`give`) used to fail; every program with a task does that.
 
-### 6. Host operations that really wait (complex)
+### 6. Host operations that really wait (complex) ✅ Done
 
 Now `sleep` on TypeScript is simulated, and a host request pauses every task. Without this phase `async fetch()` gains nothing.
 
@@ -305,6 +305,35 @@ Now `sleep` on TypeScript is simulated, and a host request pauses every task. Wi
 - Add a `fetch` operation and a two-request example to a TypeScript platform.
 
 Done when two slow requests overlap, and a failure in one aborts the other, on both targets.
+
+Notes from doing it:
+- **Being interrupted.** Cancelling a task tells the host, and the task stays in the operation until that is over, on both
+  targets. The host says that it stopped by throwing `signal.reason` (or any `AbortError`), or with `StatusCancelled` on Go, and
+  then the task unwinds. If it gives a result or a checked error after all, the task goes on with that and is stopped at its next
+  wait, so nothing the host made is lost. Reporting an interruption that nobody asked for is a fatal error.
+- **An operation that is given a value that is not `Droppable`**, like `close :: (mut Conn) ={!Async}> ()`, had the problem that
+  sends had: a cancelled task did not perform it and lost the value. It is now always performed and never interrupted, on the
+  evaluator too (`keepsArgument` in `src/typed-ir/hosted-waits.ts`). Its type still says that it may be cancelled.
+- **TypeScript.** `rt.waits` gives the operation its signal and hands a promise to the scheduler. `rt.runAsync` runs an entry in
+  real time, and the scheduler yields `idle` when only the host or the clock can go on. Tasks that keep each other busy give the
+  host a turn every 10 ms, or a sleep would never end beside them. When the entry ends, what is still under way is aborted.
+- **An entry gives a promise if its type says `!Async`**, whether or not the program waits, so a driver need not change with the
+  application. That is also so for library exports. A second entry is refused until the promise is settled, and `laminar dev` does
+  not swap a program meanwhile.
+- **Simulated time** stays for `main`, `startProgram` and the evaluator, so for tests, the playground and `--hot-reload`. A promise
+  there stops the program with `host-promise`.
+- **A program with an `!Async` hosted operation** now compiles to generators even without a task or a channel.
+- **Go.** The context is the first argument of the operation, and `Host` in the generated bindings asks for it. The hidden task
+  parameter of phase 5 is what is passed, so a cleanup gives one that is never done.
+- **The boundary** has no `convention` and no `suspendingEffects`. `boundary/no-scheduler` refuses an entry that performs `!Async`
+  on C, Wasm and a Go adapter without `"scheduler": true`; an operation that is only declared is fine anywhere. The flag stays
+  for Go because it says that the host may be called by several tasks at once. Functions of such a program cannot cross
+  (`boundary/async-function`). The generator version is 7.
+- **Platforms.** `async-cli` has `Http.fetch` and a Go adapter, so one program runs on both: `examples/platforms/async-demo/requests.lm`, with
+  `slow-server.ts` beside it. In `demo-net`, tasks that wait on one socket take turns, because a deadline is the
+  socket's. Its `send` is not `!Async`, so a peer that never reads can still hold up a scope.
+- **Tests** are in `test/platforms/async-host.test.ts`. Its server answers only when told, so no test depends on timing.
+- Go's `random` native, which was said to race, cannot be named by any program. It has a lock now, but nothing can test it.
 
 ### 7. Groups: `Task.all` and `Task.race` (complex)
 

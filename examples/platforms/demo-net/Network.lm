@@ -1,6 +1,6 @@
 import Console
 
-// Blocking TCP sockets: a listener and its connections are integer handles. The host owns every
+// TCP sockets: a listener and its connections are integer handles. The host owns every
 // handle; a closed or unknown handle is never reused.
 type Network = {}
 impl Network {
@@ -15,10 +15,10 @@ impl Network {
     // 0..65535, IoError if the port cannot be bound.
     hosted listen :: (Int) ={Console.Error, [InvalidPort(Int)], !Network}> Int
     // Waits for a connection on a listener handle and returns a handle for it.
-    hosted accept :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> Int
+    hosted accept :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network, !Async}> Int
     // Reads what one read of the connection returns, up to 8192 bytes, as text; "" at end of
     // input; InvalidHandle or IoError on failure when no bytes were read.
-    hosted recv :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> String
+    hosted recv :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network, !Async}> String
     // Writes all text to the connection; InvalidHandle or IoError on failure (partial writes may
     // remain).
     hosted send :: (Int, String) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> ()

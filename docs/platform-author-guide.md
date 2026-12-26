@@ -92,7 +92,7 @@ Each adapter:
 | `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, `ts-node` and `ts-browser` only). |
 | `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
-| `scheduler` | `false` | The native runtime provides tasks and channels (Go's goroutines); see `demo-net`. |
+| `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once; see [Operations that wait](#operations-that-wait-async). |
 | `runtimeServices` | none | Some operations are compiler runtime services (sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
 | `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig`, `includeRoots`, `maxMemoryPages`, or a browser `page`). |
 
@@ -375,6 +375,34 @@ to execute it. A missing operation fails when `createProgram` is called, before 
 entry, including symbols the program never uses. See the
 [direct Wasm backend](wasm-backend.md#explicit-platforms-wasm-direct-node) for the value
 mapping, the `ok`/`declared-error` protocol and the lifecycle/fatal exit policy.
+
+### Operations that wait (`!Async`)
+
+An operation declared `!Async`, like `Http.fetch :: (String) ={Error, !Fetch, !Async}> String` in
+[`async-cli`](../examples/platforms/async-cli/Http.lm), lets other tasks run while it waits. An operation that is not
+declared so must not give a promise. The contract must list `!Async` too. A program that performs it needs a
+scheduler: TypeScript has one, Go has one if the adapter says `"scheduler": true`, and C and Wasm refuse the program with
+`boundary/no-scheduler`.
+
+| | TypeScript | Go |
+| --- | --- | --- |
+| The operation | may return a promise | may block |
+| Is told that its task is cancelled by | an `AbortSignal`, its last argument | a `context.Context`, its first argument |
+| Says that it was interrupted with | a throw of `signal.reason`, or any error named `AbortError` | `StatusCancelled` |
+| The entry | returns a promise, so the driver writes `await platformRun()` | is an ordinary call |
+
+- **The task waits for the operation to end**, also after it was cancelled. A host that ignores the signal makes the
+  scope that holds the task wait. If the operation gives a result or a checked error after all, the task goes on with
+  that, and is stopped at its next wait.
+- **Say it only if it is true.** Reporting an interruption when the task was not cancelled is an unexpected failure (exit
+  status 70).
+- **An operation that takes ownership of a linear value**, such as `close :: (mut Conn) ={!Async}> ()`, is never
+  interrupted, because the value would be lost. It is performed even if its task is cancelled, and its signal or context
+  only ends with the program. Neither is an operation interrupted that a cleanup calls.
+- **A host in Go is called by several tasks at once**, so protect what they share. In TypeScript only one task runs at a time.
+- When the entry ends, so do the operations that detached tasks are still in.
+- The browser playground and `run --hot-reload` run TypeScript in simulated time, and stop with `host-promise` if an
+  operation gives a promise.
 
 ### Generated files in the source tree
 
@@ -671,12 +699,12 @@ What still needs compiler work:
 | a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
 | a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
 | a resource in a record, `Option` or error payload | `linear-plain` or `boundary/resource-placement` | resource placement rules |
-| a task, `sleep`, or any suspending operation on a native profile without `"scheduler": true` | `boundary/suspending` | a suspending completion convention and scheduler wakeups, or a runtime that implements the task services itself (as `demo-net`'s Go adapter does) |
+| a task, a channel, `sleep` or an `!Async` operation that the entry performs, on C or Wasm, or on a Go adapter without `"scheduler": true` | `boundary/no-scheduler` | a scheduler in the C or Wasm runtime; on Go, set the field |
 
 Two kinds of change always sit on the compiler side:
 
 - **New data shapes.** Anything outside the wire subset above.
-- **New instruction semantics.** New completion conventions (suspending operations), new entry
+- **New instruction semantics.** New entry
   policies (stage 4 added `repeatable` for embedded products and borrowed handles on wrappers; see
   below), host re-entry, new allocator or scheduler behavior, and new profiles. A platform
   declaration cannot change what a call means, only which calls exist. A new profile or backend means
@@ -1425,7 +1453,7 @@ As everywhere on ABI 3, nothing is checked at run time; the generated types and 
 - **Direct calls skip the entry guard.** Call a function either from inside a hosted operation or when no entry
   is running, and never start an entry from inside a function call. The guard still rejects a hosted operation
   that calls back into an entry of the same instance.
-- **Programs that use tasks or channels are rejected** with `boundary/suspending` at the function type, because
+- **Programs that perform `!Async` are rejected** with `boundary/async-function` at the function type, because
   their functions compile to generators and cannot be called directly.
 - **Functions that can throw checked errors are rejected** with `boundary/function-throws`; return the failure
   as data.
@@ -1456,7 +1484,7 @@ Also unchanged and still rejected: `Char`, owned lenses and escaping lens result
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
 functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
 unresolved generics and dependency rows, and a program that uses tasks or channels when its boundary holds a
-function (`boundary/suspending`). `Option(t)` crosses on the TypeScript profiles only, as before.
+function (`boundary/async-function`). `Option(t)` crosses on the TypeScript profiles only, as before.
 
 ### Migrating an ABI 1/2 TypeScript adapter
 
@@ -1471,7 +1499,7 @@ function (`boundary/suspending`). `Option(t)` crosses on the TypeScript profiles
 | Depth cap | 1000 levels at every crossing | none while passing; 1000 for `toHost`/`fromHost` |
 | Tuples, opaque nominals, `Vector(t)` | tuples and opaque rejected; one `list` wire shape | tuples (JS arrays), opaque (carried) and `Vector(t)` (distinct from `List(t)`) accepted |
 | Borrows | `~Resource` only | `~Resource` and call-scoped `~T` places |
-| Fingerprints | generator version 6 | the same generator version plus `representation`, `ownedArguments` and the layout and helper API versions |
+| Fingerprints | generator version 7 | the same generator version plus `representation`, `ownedArguments` and the layout and helper API versions |
 
 Steps: set `abiVersion: 3`; replace `import * as program` with `createProgram`; type the operations object as
 `LmHostOperations` and drop the manifest's operations module; replace the code that read plain objects with direct
@@ -1611,9 +1639,8 @@ files change before building and running the result.
 random numbers (it replaces the ambient `getInput`, `waitKey`, `print`, `write`, `readBytes`,
 `writeFile`, `writeBytes` and `random`). It is a complete example of three things authors ask about:
 
-- **Blocking input is an ordinary hosted operation.** Native profiles reject *suspending* operations
-  (`boundary/suspending`), and the ts-node profile only suspends through `runtimeServices`. `demo-io` needs
-  neither: `Console.getInput` and `Console.waitKey` are plain `hosted` declarations whose adapters block
+- **Blocking input is an ordinary hosted operation.** It need not be `!Async` unless other
+  tasks should run meanwhile. `Console.getInput` and `Console.waitKey` are plain `hosted` declarations whose adapters block
   (`getchar`, a Go `bufio.Reader`, `fs.readSync`). The cost is that a blocked read stalls the whole
   process, which is fine for a console demo and wrong for anything with tasks. Its `waitKey` therefore
   ignores its timeout on every adapter.

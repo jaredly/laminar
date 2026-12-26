@@ -1,6 +1,6 @@
 import { tsWireType } from '@/src/backend/boundary-wire.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
-import { namedCases } from '@/src/core/semantic.ts';
+import { ASYNC, namedCases } from '@/src/core/semantic.ts';
 import { onlyCancelled } from '@/src/typed-ir/cancellation.ts';
 import { mapSemantic, mapSemanticFlow, type IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
@@ -274,9 +274,16 @@ function printExport(
     // program's scheduler to completion, so a host gets an ordinary value and language
     // control flow, not a half-run generator. A host that needs to answer input requests
     // must call `setHost` first; that keeps the exported signature free of host plumbing.
+    // An entry that performs `!Async` gives a promise, since the host has to go on for what it waits
+    // for to happen. That goes by its type, whether or not this program ever waits.
+    const async = fn.effects?.names.includes(ASYNC) ?? false;
     const result = flow(subFlow(fn.result));
     // A host is given a value of its own: a constant's is the program's, shared and frozen.
-    const ran = suspending ? `rt.runProgram(${call}) as ${result}` : call;
+    const ran = !suspending
+        ? call
+        : async
+          ? `(await rt.runAsync(${call})) as ${result}`
+          : `rt.runProgram(${call}) as ${result}`;
     const internal = unit.constant ? `rt.copy(${ran})` : ran;
     // Debug builds freeze a shared result before the host sees it (decision 7); owned results are not frozen.
     const frozenResult = options.reference?.freeze?.results.get(spec.name);
@@ -292,14 +299,17 @@ function printExport(
         : `${check}return ${run};`;
     // The reference interface (ABI 3) builds the program inside a factory: the wrapper is a
     // local function the factory returns, bound to that instance's runtime and entry guard.
-    const wrapper = `${options.reference ? '' : 'export '}function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
+    const given = referenceSignature
+        ? referenceSignature.result
+        : publicResult
+          ? tsWireType(publicResult)
+          : result;
+    const wrapper = `${options.reference ? '' : 'export '}${async ? 'async ' : ''}function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
         .map(
             (a, k) =>
                 `${publicParameters[k]}: ${referenceSignature ? referenceSignature.parameters[k]! : borrowedHandle(m, a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!, true) : flow(subFlow(a))}`,
         )
-        .join(
-            ', ',
-        )}): ${referenceSignature ? referenceSignature.result : publicResult ? tsWireType(publicResult) : result} { ${body} }`;
+        .join(', ')}): ${async ? `Promise<${given}>` : given} { ${body} }`;
     return {
         wrapper,
         factory: options.reference ? `${q(spec.name)}: ${publicName}` : undefined,

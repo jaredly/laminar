@@ -328,6 +328,57 @@ execution('demo-net execution: one connection, tasks and a clean shutdown', () =
         await server.exited;
     });
 
+    it('interrupts `accept` and `recv` when their task is cancelled', async () => {
+        const port = await freePort();
+        const file = conformanceApp(port);
+        writeFileSync(
+            file,
+            `app { pf: platform "../" }
+import pf.Console
+import pf.Network
+import pf.Clock
+
+fn receive(conn) { "read \${Network.recv(conn)}" }
+fn main() {
+    let listener = Network.listen(${port})
+    Console.print("listening on http://localhost:${port}")
+    // Both wait on one listener, and only one of them is interrupted.
+    let first = ~async Network.accept(listener)
+    let second = ~async Network.accept(listener)
+    Clock.sleep(20)
+    Task.cancel(~first)
+    Console.print("first cancelled")
+    let conn = Task.await(~second)
+    let reading = ~async receive(conn)
+    Clock.sleep(20)
+    Task.cancel(~reading)
+    Console.print("reading cancelled")
+    // The connection is as good as before.
+    Console.print(receive(conn))
+    Network.closeHandle(conn)
+    Network.closeHandle(listener)
+}
+`,
+        );
+        const server = await start(build(file), port);
+        const said = async (line: string) => {
+            while (!server.stdout().includes(line)) await Bun.sleep(5);
+        };
+        await said('first cancelled');
+        const client = connect(port, '127.0.0.1');
+        await said('reading cancelled');
+        client.write('hello');
+        expect(await server.exited).toEqual({ code: 0, signal: null });
+        client.destroy();
+        expect(server.stdout().split('\n').slice(1)).toEqual([
+            'first cancelled',
+            'reading cancelled',
+            'read hello',
+            '',
+        ]);
+        expect(server.stderr()).toBe('');
+    });
+
     it('does not perform an operation declared `!Async` for a cancelled task, except in a cleanup', async () => {
         const file = conformanceApp(await freePort());
         const network = join(file, '../../Network.lm');
@@ -335,6 +386,11 @@ execution('demo-net execution: one connection, tasks and a clean shutdown', () =
         const before = readFileSync(network, 'utf8');
         expect(before).toMatch(operation);
         writeFileSync(network, before.replace(operation, '$1!Network, !Async}>'));
+        const main = join(file, '../../host/go/main.go');
+        const method = 'NetworkCloseHandle(';
+        const text = readFileSync(main, 'utf8');
+        expect(text).toContain(method);
+        writeFileSync(main, text.replace(method, `${method}ctx context.Context, `));
         // The task has no other wait, so only that operation can stop it.
         writeFileSync(
             file,

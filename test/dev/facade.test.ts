@@ -495,7 +495,7 @@ describe('a session', () => {
             createProgram(hostOperations: any) {
                 if (fails(hostOperations)) throw new Error(`${name} fails`);
                 made.push(hostOperations);
-                return { name: () => name, values: { name } };
+                return { name: () => name, wait: (given: unknown) => given, values: { name } };
             },
         };
         return { made, module };
@@ -535,6 +535,20 @@ describe('a session', () => {
         expect(create({ id: 3 }).name()).toBe('one');
         expect(session.swap(7, generation('three').module)).toEqual(swapped);
         expect(programs.map((p) => p.name())).toEqual(['three', 'three']);
+    });
+
+    it('does not swap a program while an entry of it waits', async () => {
+        const { session, create } = open();
+        const program = create();
+        let answer = () => {};
+        const waiting = program.wait(new Promise<void>((done) => (answer = done)));
+        const two = generation('two').module;
+        expect(session.swap(6, two).kind).toBe('failed');
+        answer();
+        await waiting;
+        expect(session.swap(6, two)).toEqual(swapped);
+        await program.wait(Promise.reject(Error('no'))).catch(() => {});
+        expect(session.swap(7, generation('three').module)).toEqual(swapped);
     });
 
     it('drops a generation that arrives after a newer one', () => {
