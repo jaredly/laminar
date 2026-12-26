@@ -87,6 +87,8 @@ Done when short `try` checks and lowers through the existing compiler path and t
 
 ### Phase 2 — Pin semantics, ownership and diagnostics (complex)
 
+Status: complete.
+
 The syntax desugaring should make most of this work already; this phase adds focused coverage and
 fixes places where synthetic nodes produce a bad diagnostic or an edge case fails.
 

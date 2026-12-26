@@ -2710,6 +2710,7 @@ function shortTry(body: Linear, loc: number): Linear {
     const error = '$tryError';
     return {
         type: 'try',
+        short: true,
         body: { type: 'constructor', name: 'Ok', args: [body], loc },
         cases: [
             {

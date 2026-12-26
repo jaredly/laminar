@@ -443,8 +443,11 @@ export type Linear =
     | { type: 'case'; value: Term; matchType?: Id; cases: LinearCase[]; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
-    /** `try body catch {...}`: the arms match what `body` throws. The rest is thrown on. */
-    | { type: 'try'; body: Linear; cases: LinearCase[]; loc: Loc };
+    /**
+     * `try body catch {...}`: the arms match what `body` throws. The rest is thrown on.
+     * `short` marks the synthetic node that short `try e` builds.
+     */
+    | { type: 'try'; body: Linear; cases: LinearCase[]; loc: Loc; short?: true };
 
 export type RecordOp = 'extend' | 'update' | 'remove' | 'replace';
 export type RecordItem =

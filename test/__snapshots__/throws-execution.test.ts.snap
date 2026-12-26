@@ -357,3 +357,42 @@ exports[`throwing programs in the reference evaluator a throw from an \`if\` wit
   ],
 }
 `;
+
+exports[`throwing programs in the reference evaluator short try returns a result for success and each failure case 1`] = `
+{
+  "output": "",
+  "value": [
+    "ok 3",
+    "neg 2",
+    "zero",
+    "bad too big 11",
+    "ok 4",
+    "ok 0",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator short try with an inferred open error row matches each failure case 1`] = `
+{
+  "output": "",
+  "value": [
+    "a",
+    "b",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator short try moves linear values and runs cleanup before Err 1`] = `
+{
+  "output": 
+"end c 12
+ok
+closed 2
+end c 9
+err
+closed 9
+"
+,
+  "value": null,
+}
+`;

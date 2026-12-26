@@ -640,13 +640,16 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
 
 import {partition, ifExpr, infixOf, negate, decodeChar, fault, endOf} from "./laminar-helpers.ts"
 
-// Short `try e` is the explicit `try { Ok(e) } catch { error -> Err(error) }`: one arm catches
-// the whole escaping error union. `$` cannot start a source name, so the arm binds nothing the
-// user wrote. The synthetic nodes take the short `try`'s location.
+// Short `try e` is the explicit `try { Ok(e) } catch { mut error -> Err(error) }`: one arm
+// catches the whole escaping error union and moves it into `Err`, as the handler owns it; a
+// linear error payload needs that move. `$` cannot start a source name, so the arm binds nothing
+// the user wrote. `short` marks the synthetic node so binding modes move its catch arm. The
+// synthetic nodes take the short `try`'s location.
 function shortTry(body: Linear, loc: number): Linear {
     const error = "$tryError"
     return {
         type: "try",
+        short: true,
         body: {type: "constructor", name: "Ok", args: [body], loc},
         cases: [{
             pat: {type: "id", text: error, loc},
