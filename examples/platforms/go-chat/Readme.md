@@ -62,6 +62,10 @@ This is a basic server, not a hardened one.
    type J = [T(String), O(List(J.Member))]
    impl J { type Member = {key: String, value: J} }
    fn object(tag: String): J { J.O([{key: "tag", value: J.T(tag)}]) }
+   fn main() {
+       object("a")
+       ()
+   }
    ```
 
 2. **Interpolating a `Float` does not build on Go** (`undefined: formatNumber`):
