@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
     CompletionItemKind,
+    ErrorCodes,
     InlayHintKind,
     LSPErrorCodes,
     type CodeAction,
@@ -1075,6 +1076,50 @@ test('formats full documents while preserving comments and meaning, and refuses 
                 }),
             ),
         ).toBe(true);
+        await lsp.shutdown();
+    } finally {
+        lsp.dispose();
+    }
+});
+
+test('answers an unsupported request with MethodNotFound and stays healthy', async () => {
+    const lsp = server();
+    try {
+        await lsp.init();
+        const textDocument = { uri: documentUri };
+        const text = 'fn ready() { 1 }\n';
+        lsp.open(documentUri, text, 1);
+        expect((await lsp.diagnostic(documentUri, 1)).diagnostics).toEqual([]);
+
+        lsp.write({
+            id: 90,
+            method: 'textDocument/rangeFormatting',
+            params: {
+                textDocument,
+                range: {
+                    start: { line: 0, character: 0 },
+                    end: { line: 0, character: 5 },
+                },
+                options: { tabSize: 4, insertSpaces: true },
+            },
+        });
+        const response = await lsp.response(90);
+        expect(response.error).toEqual({
+            code: ErrorCodes.MethodNotFound,
+            message: expect.stringContaining('textDocument/rangeFormatting'),
+        });
+        expect(response.result).toBeUndefined();
+
+        // The session still answers supported requests and shuts down cleanly.
+        expect(
+            await lsp.request<DocumentSymbol[]>('textDocument/documentSymbol', { textDocument }),
+        ).toMatchObject([{ name: 'ready' }]);
+        expect(
+            await lsp.request<Hover>('textDocument/hover', {
+                textDocument,
+                position: positionAt(text, text.indexOf('ready')),
+            }),
+        ).toBeTruthy();
         await lsp.shutdown();
     } finally {
         lsp.dispose();

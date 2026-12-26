@@ -27,6 +27,8 @@
         "self": "bun parser-generator/make.ts parser-generator/self.cst parser-generator/self-lexer.ts ./grammar-lexer.ts ./grammar-lexer.ts && oxfmt parser-generator/self-lexer.ts",
         "laminar-parser": "bun parser-generator/make.ts src/frontend/laminar.cst src/frontend/laminar-parser.ts ./ast.ts @/parser-generator/grammar-lexer.ts src/frontend/laminar-syntax.ts && oxfmt src/frontend/laminar-parser.ts src/frontend/laminar-syntax.ts",
         "laminar": "bun cli/laminar.ts",
+        "lsp:bundle": "bun scripts/build-lsp.ts",
+        "bench:lsp": "bun scripts/measure-lsp.ts",
         "tree-sitter": "bun parser-generator/editor/tree-sitter/make.ts",
         "web:platforms": "bun scripts/bundle-playground-platforms.ts && bun scripts/bundle-browser-platforms.ts && oxfmt web/bundled-platform-files.ts web/browser-platforms.generated.ts web/browser-platform-views.generated.tsx",
         "web": "vite web",
