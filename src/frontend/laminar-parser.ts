@@ -32,6 +32,14 @@ import {
     PatPart,
     PathPart,
     TypePart,
+    TypeSegment,
+    EffectfulRun,
+    EffectfulAfterName,
+    EffectfulAfterDotted,
+    EffectfulContinuation,
+    EffectfulTuple,
+    EffectfulUnion,
+    EffectfulRecord,
     LensPart,
     TypeField,
     Needs,
@@ -1208,86 +1216,346 @@ grammar.add('NominalTypeSegment', [
 grammar.add('TypePart', [
     // TypePart:1
     option(
-        list('', lit('!'), b('name', 'id')),
-        ({ name, node }: { name: Id; node: Node }): TypePart =>
-            ({
-                kind: 'effects',
-                effects: [{ name, loc: name.loc }],
-                bare: true,
-                loc: node.loc,
-            }) as TypePart,
-    ),
-    // TypePart:2
-    option(
-        list('', lit('!'), wrapper('[', null)),
-        ({ node }: { node: Node }): TypePart =>
-            ({ kind: 'effects', effects: [], loc: node.loc }) as TypePart,
-    ),
-    // TypePart:3
-    option(
-        list('', lit('!'), wrapper('[', list(',', many('effects', 'EffectTerm')))),
-        ({ effects, node }: { effects: EffectTerm[]; node: Node }): TypePart =>
-            ({ kind: 'effects', effects, loc: node.loc }) as TypePart,
-    ),
-    // TypePart:4
-    option(
-        list('', lit('!'), wrapper('[', list('\n', many('effects', 'EffectTerm')))),
-        ({ effects, node }: { effects: EffectTerm[]; node: Node }): TypePart =>
-            ({ kind: 'effects', effects, loc: node.loc }) as TypePart,
-    ),
-    // TypePart:5
-    option(
-        list('', lit('!'), wrapper('[', b('one', 'EffectTerm'))),
-        ({ one, node }: { one: EffectTerm; node: Node }): TypePart =>
-            ({ kind: 'effects', effects: [one], loc: node.loc }) as TypePart,
-    ),
-    // TypePart:6
-    option(
         list('', lit('.'), b('name', /^[A-Z]/)),
         ({ name, node }: { name: Id; node: Node }): TypePart =>
             ({ kind: 'segment', name, loc: node.loc }) as TypePart,
     ),
-    // TypePart:7
+    // TypePart:2
     option(
         list('', lit('/')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'over', fixed: false, loc: node.loc }) as TypePart,
     ),
-    // TypePart:8
+    // TypePart:3
     option(
         list('', lit('/=')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'over', fixed: true, loc: node.loc }) as TypePart,
     ),
-    // TypePart:9
+    // TypePart:4
     option(
         list('', lit('~')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'borrow', fixed: false, loc: node.loc }) as TypePart,
     ),
-    // TypePart:10
+    // TypePart:5
     option(
         list('', lit('=')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'borrow', fixed: true, loc: node.loc }) as TypePart,
     ),
-    // TypePart:11
+    // TypePart:6
     option(
         list('', b('args', 'TypeArgs')),
         ({ args, node }: { args: Type[]; node: Node }): TypePart =>
             ({ kind: 'args', args, loc: node.loc }) as TypePart,
     ),
-    // TypePart:12
+    // TypePart:7
     option(
         list('', b('name', 'id')),
         ({ name, node }: { name: Id; node: Node }): TypePart =>
             ({ kind: 'word', name, loc: node.loc }) as TypePart,
     ),
-    // TypePart:13
+    // TypePart:8
     option(
-        list('', b('type', 'Type')),
-        ({ type, node }: { type: Type; node: Node }): TypePart =>
-            ({ kind: 'type', type, loc: node.loc }) as TypePart,
+        list('', b('union', 'EffectfulUnion')),
+        ({ union, node }: { union: EffectfulUnion; node: Node }): TypePart =>
+            ({ kind: 'type', type: union, loc: node.loc }) as TypePart,
+    ),
+    // TypePart:9
+    option(
+        list('', b('record', 'EffectfulRecord')),
+        ({ record, node }: { record: EffectfulRecord; node: Node }): TypePart =>
+            ({ kind: 'type', type: record, loc: node.loc }) as TypePart,
+    ),
+]);
+
+grammar.add('TypeSegment', [
+    // TypeSegment:1
+    option(
+        list('', lit('.'), b('name', /^[A-Z]/)),
+        ({ name, node }: { name: Id; node: Node }): TypeSegment =>
+            ({ kind: 'segment', name, loc: node.loc }) as TypePart,
+    ),
+]);
+
+grammar.add('EffectfulRun', [
+    // EffectfulRun:1
+    option(
+        list('', lit('~'), rest('rest', 'EffectfulRun', false)),
+        ({ rest, node }: { rest: EffectfulRun; node: Node }): EffectfulRun =>
+            [{ kind: 'borrow', fixed: false, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:2
+    option(
+        list('', lit('='), rest('rest', 'EffectfulRun', false)),
+        ({ rest, node }: { rest: EffectfulRun; node: Node }): EffectfulRun =>
+            [{ kind: 'borrow', fixed: true, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:3
+    option(
+        list(
+            '',
+            b('name', 'id'),
+            lit('.'),
+            b('second', /^[A-Z]/),
+            rest('rest', 'EffectfulAfterDotted', false),
+        ),
+        ({
+            name,
+            second,
+            rest,
+        }: {
+            name: Id;
+            second: Id;
+            rest: EffectfulAfterDotted;
+        }): EffectfulRun =>
+            [
+                { kind: 'word', name, loc: name.loc },
+                { kind: 'segment', name: second, loc: second.loc },
+                ...rest,
+            ] as TypePart[],
+    ),
+    // EffectfulRun:4
+    option(
+        list('', b('name', 'id'), rest('rest', 'EffectfulAfterName', false)),
+        ({ name, rest }: { name: Id; rest: EffectfulAfterName }): EffectfulRun =>
+            [{ kind: 'word', name, loc: name.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:5
+    option(
+        list('', b('tuple', 'EffectfulTuple'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            tuple,
+            rest,
+            node,
+        }: {
+            tuple: EffectfulTuple;
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulRun => [{ kind: 'type', type: tuple, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:6
+    option(
+        list('', b('union', 'EffectfulUnion'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            union,
+            rest,
+            node,
+        }: {
+            union: EffectfulUnion;
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulRun => [{ kind: 'type', type: union, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:7
+    option(
+        list('', b('record', 'EffectfulRecord'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            record,
+            rest,
+            node,
+        }: {
+            record: EffectfulRecord;
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulRun => [{ kind: 'type', type: record, loc: node.loc }, ...rest] as TypePart[],
+    ),
+]);
+
+grammar.add('EffectfulAfterName', [
+    // EffectfulAfterName:1
+    option(
+        list('', b('args', 'TypeArgs'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            args,
+            rest,
+            node,
+        }: {
+            args: Type[];
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulAfterName => [{ kind: 'args', args, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulAfterName:2
+    option(
+        b('c', 'EffectfulContinuation'),
+        ({ c }: { c: EffectfulContinuation }): EffectfulAfterName => c,
+    ),
+]);
+
+grammar.add('EffectfulAfterDotted', [
+    // EffectfulAfterDotted:1
+    option(
+        list('', lit('.'), b('name', /^[A-Z]/), rest('rest', 'EffectfulAfterDotted', false)),
+        ({
+            name,
+            rest,
+            node,
+        }: {
+            name: Id;
+            rest: EffectfulAfterDotted;
+            node: Node;
+        }): EffectfulAfterDotted =>
+            [{ kind: 'segment', name, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulAfterDotted:2
+    option(
+        list('', b('args', 'TypeArgs'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            args,
+            rest,
+            node,
+        }: {
+            args: Type[];
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulAfterDotted => [{ kind: 'args', args, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulAfterDotted:3
+    option(
+        b('c', 'EffectfulContinuation'),
+        ({ c }: { c: EffectfulContinuation }): EffectfulAfterDotted => c,
+    ),
+]);
+
+grammar.add('EffectfulContinuation', [
+    // EffectfulContinuation:1
+    option(
+        list('', lit('/'), rest('rest', 'EffectfulRun', false)),
+        ({ rest, node }: { rest: EffectfulRun; node: Node }): EffectfulContinuation =>
+            [{ kind: 'over', fixed: false, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulContinuation:2
+    option(
+        list('', lit('/='), rest('rest', 'EffectfulRun', false)),
+        ({ rest, node }: { rest: EffectfulRun; node: Node }): EffectfulContinuation =>
+            [{ kind: 'over', fixed: true, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulContinuation:3
+    option(
+        list('', lit('!'), b('name', 'id'), rest('extra', 'TypeSegment', true)),
+        ({
+            name,
+            extra,
+            node,
+        }: {
+            name: Id;
+            extra: TypeSegment[];
+            node: Node;
+        }): EffectfulContinuation => effectPart(name, extra, true, node.loc),
+    ),
+    // EffectfulContinuation:4
+    option(
+        list('', lit('!'), wrapper('[', null), rest('extra', 'TypeSegment', true)),
+        ({ extra, node }: { extra: TypeSegment[]; node: Node }): EffectfulContinuation =>
+            effectPart(undefined, extra, false, node.loc),
+    ),
+    // EffectfulContinuation:5
+    option(
+        list(
+            '',
+            lit('!'),
+            wrapper('[', list(',', many('effects', 'EffectTerm'))),
+            rest('extra', 'TypeSegment', true),
+        ),
+        ({
+            effects,
+            extra,
+            node,
+        }: {
+            effects: EffectTerm[];
+            extra: TypeSegment[];
+            node: Node;
+        }): EffectfulContinuation => effectPart(undefined, extra, false, node.loc, effects),
+    ),
+    // EffectfulContinuation:6
+    option(
+        list(
+            '',
+            lit('!'),
+            wrapper('[', list('\n', many('effects', 'EffectTerm'))),
+            rest('extra', 'TypeSegment', true),
+        ),
+        ({
+            effects,
+            extra,
+            node,
+        }: {
+            effects: EffectTerm[];
+            extra: TypeSegment[];
+            node: Node;
+        }): EffectfulContinuation => effectPart(undefined, extra, false, node.loc, effects),
+    ),
+    // EffectfulContinuation:7
+    option(
+        list(
+            '',
+            lit('!'),
+            wrapper('[', b('one', 'EffectTerm')),
+            rest('extra', 'TypeSegment', true),
+        ),
+        ({
+            one,
+            extra,
+            node,
+        }: {
+            one: EffectTerm;
+            extra: TypeSegment[];
+            node: Node;
+        }): EffectfulContinuation => effectPart(undefined, extra, false, node.loc, [one]),
+    ),
+]);
+
+grammar.add('EffectfulTuple', [
+    // EffectfulTuple:1
+    option(
+        wrapper('(', list(',', many('items', 'Type'))),
+        ({ items, node }: { items: Type[]; node: Node }): EffectfulTuple =>
+            items.length === 1 ? items[0] : ({ type: 'tuple', items, loc: node.loc } as Type),
+    ),
+    // EffectfulTuple:2
+    option(wrapper('(', null), ({ node }: { node: Node }): EffectfulTuple => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
+]);
+
+grammar.add('EffectfulUnion', [
+    // EffectfulUnion:1
+    option(wrapper('[', null), ({ node }: { node: Node }): EffectfulUnion => tunion([], node.loc)),
+    // EffectfulUnion:2
+    option(
+        wrapper('[', list(',', many('items', 'UnionPart'))),
+        ({ items, node }: { items: UnionPart[]; node: Node }): EffectfulUnion =>
+            tunion(items, node.loc),
+    ),
+    // EffectfulUnion:3
+    option(
+        wrapper('[', list('\n', many('items', 'UnionPart'))),
+        ({ items, node }: { items: UnionPart[]; node: Node }): EffectfulUnion =>
+            tunion(items, node.loc),
+    ),
+    // EffectfulUnion:4
+    option(
+        wrapper('[', b('one', 'UnionPart')),
+        ({ one, node }: { one: UnionPart; node: Node }): EffectfulUnion => tunion([one], node.loc),
+    ),
+]);
+
+grammar.add('EffectfulRecord', [
+    // EffectfulRecord:1
+    option(
+        wrapper('{', list(',', many('fields', 'TypeField'))),
+        ({ fields, node }: { fields: TypeField[]; node: Node }): EffectfulRecord =>
+            trecord(fields, node.loc),
+    ),
+    // EffectfulRecord:2
+    option(
+        wrapper('{', b('one', 'TypeField')),
+        ({ one, node }: { one: TypeField; node: Node }): EffectfulRecord =>
+            trecord([one], node.loc),
     ),
 ]);
 
@@ -1996,9 +2264,8 @@ grammar.add('Type', [
     // Type:16
     option(list('', b('one', 'Type')), ({ one }: { one: Type }): Type => one),
     // Type:17
-    option(
-        list('', rest('parts', 'TypePart', true)),
-        ({ parts, node }: { parts: TypePart[]; node: Node }): Type => effected(parts, node.loc),
+    option(b('run', 'EffectfulRun'), ({ run, node }: { run: EffectfulRun; node: Node }): Type =>
+        effected(run, node.loc),
     ),
     // Type:18
     option(
@@ -2543,28 +2810,43 @@ function dottedType(
     return partsType(all, loc);
 }
 
+function effectPart(
+    name: Id | undefined,
+    more: TypePart[],
+    bare: boolean,
+    loc: number,
+    effects?: EffectTerm[],
+): TypePart[] {
+    if (more.length && (!bare || name === undefined))
+        fault('this cannot follow the effects of a lens', more[0]);
+    const list =
+        name !== undefined
+            ? [
+                  {
+                      name: more.length
+                          ? dottedName([
+                                name,
+                                ...more.map((p) => (p as TypePart & { kind: 'segment' }).name),
+                            ])
+                          : name,
+                      loc: name.loc,
+                  },
+              ]
+            : (effects ?? []);
+    return [{ kind: 'effects', effects: list, bare, loc } as TypePart];
+}
+
 function effected(parts: TypePart[], loc: number): Type {
     const at = parts.findIndex((p) => p.kind === 'effects');
     if (at < 0) fault('this cannot follow a type', parts[1] ?? parts[0]);
     const suffix = parts[at] as TypePart & { kind: 'effects' };
-    let effects = suffix.effects;
-    const more = parts.slice(at + 1);
-    if (more.length) {
-        if (!suffix.bare || more.some((p) => p.kind !== 'segment'))
-            fault('this cannot follow the effects of a lens', more[0]);
-        const name = dottedName([
-            effects[0].name,
-            ...more.map((p) => (p as TypePart & { kind: 'segment' }).name),
-        ]);
-        effects = [{ name, loc: effects[0].loc }];
-    }
     const type = partsType(parts.slice(0, at), loc);
     if (type.type !== 'lens')
         fault(
             'only a lens type takes `!` after it; a function lists its effects in `={...}>`',
             suffix,
         );
-    return { ...type, effects };
+    return { ...type, effects: suffix.effects };
 }
 
 function partsType(parts: TypePart[], loc: number): Type {

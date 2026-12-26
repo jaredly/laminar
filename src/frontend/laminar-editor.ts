@@ -73,28 +73,37 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     ['IfPart_one__colon_tight', 'Linear_infix_expression'],
     // A pattern as one entry of a list or on its own.
     ['Pat__none', 'Pat__space_colon_tight'],
-    // Types: a name, an applied name or a lens type is a type of its own, or the first of the tight
-    // parts of a longer one (`~a!e`, `Box(a)/b!e`).
-    ['TypePart_type_identifier', 'Type_type_identifier'],
-    ['TypePart_type_identifier', 'Type_generic_type', 'Type_lens_type', 'Type_type_identifier'],
+    // Types: an effectful flat type and a plain one start alike and only part ways at the `!`.
     [
-        'TypePart_type_identifier',
+        'EffectfulRun__all',
+        'EffectfulRun_type_identifier',
         'Type_dotted_type',
         'Type_generic_type',
         'Type_lens_type',
         'Type_type_identifier',
     ],
-    ['TypePart_one__none', 'Type_lens_type'],
+    [
+        'EffectfulRun__all',
+        'EffectfulRun_type_identifier',
+        'Type_generic_type',
+        'Type_lens_type',
+        'Type_type_identifier',
+    ],
+    ['EffectfulRecord_record_type', 'Type_record_type'],
+    ['EffectfulTuple_tuple_type', 'Type_tuple_type'],
+    ['EffectfulUnion_union_type', 'Type_union_type'],
+    ['EffectfulAfterName_statement', 'Type_lens_type'],
+    ['EffectfulContinuation__tight', 'TypePart_one__none'],
+    ['EffectfulAfterDotted_statement', 'TypePart_one__none'],
+    ['EffectfulAfterDotted_type_segment', 'TypePart_type_segment'],
     ['Type__colon_tight', 'Type__none'],
-    ['NeedsItem_effect_set', 'TypePart_effect_set'],
-    // `(a, b)` is a tuple type, the arguments of a part, or the parameters of a function type.
-    ['TypeArgs_type_arguments', 'Type_tuple_type'],
+    // `(a, b)` is a tuple type or the parameters of a function type.
     ['Type_function_type', 'Type_tuple_type'],
     // The type of a signature is read as `Type` and as one with a `where` clause, until its end.
     ['ConstrainedType_function_type', 'Type_function_type', 'Type_tuple_type'],
     [
         'ConstrainedType_function_type',
-        'TypeArgs_type_arguments',
+        'EffectfulTuple_tuple_type',
         'Type_function_type',
         'Type_tuple_type',
     ],
@@ -131,9 +140,6 @@ export const laminarPriorities: Readonly<Record<string, number>> = {
     'Linear#assignment_expression': 1000,
     'Linear#infix_expression': 100,
     'Lens#postfix_expression': 100,
-    'Type#effectful_type': -1000,
-    'TypePart#type_identifier': 100,
-    'Type#type_identifier': -20,
 };
 
 export const laminarEditor: EditorMetadata = {

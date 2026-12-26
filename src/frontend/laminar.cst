@@ -214,13 +214,9 @@ NominalTypeSegment:Id {
 }
 
 // What may follow the first two names of a dotted type. The right of a `/` is read from the
-// same parts, since the name and what follows it lex flat.
+// same parts, since the name and what follows it lex flat. Parentheses after a name are its
+// arguments, never a tuple; a wrapper type is listed separately so a name has one reading here.
 TypePart {
-    @effect_set ["" "!" name:id] -> ({kind: "effects", effects: [{name, loc: name.loc}], bare: true, loc: node.loc} as TypePart)
-    @effect_set ["" "!" ["["]] -> ({kind: "effects", effects: [], loc: node.loc} as TypePart)
-    @effect_set ["" "!" ["[," ...effects:EffectTerm]] -> ({kind: "effects", effects, loc: node.loc} as TypePart)
-    @effect_set ["" "!" ["[\n" ...effects:EffectTerm]] -> ({kind: "effects", effects, loc: node.loc} as TypePart)
-    ["" "!" ["[" one:EffectTerm]] -> ({kind: "effects", effects: [one], loc: node.loc} as TypePart)
     @type_segment ["" "." name:re"^[A-Z]"] -> ({kind: "segment", name, loc: node.loc} as TypePart)
     ["" "/"] -> ({kind: "over", fixed: false, loc: node.loc} as TypePart)
     ["" "/="] -> ({kind: "over", fixed: true, loc: node.loc} as TypePart)
@@ -228,7 +224,69 @@ TypePart {
     ["" "="] -> ({kind: "borrow", fixed: true, loc: node.loc} as TypePart)
     ["" args:TypeArgs] -> ({kind: "args", args, loc: node.loc} as TypePart)
     @type_identifier ["" name:id] -> ({kind: "word", name, loc: node.loc} as TypePart)
-    ["" type:Type] -> ({kind: "type", type, loc: node.loc} as TypePart)
+    ["" union:EffectfulUnion] -> ({kind: "type", type: union, loc: node.loc} as TypePart)
+    ["" record:EffectfulRecord] -> ({kind: "type", type: record, loc: node.loc} as TypePart)
+}
+
+// A dotted effect name after `!`, or after the first two names of one. Kept apart from the parts
+// so that an effectful type cannot end without its `!`.
+TypeSegment {
+    @type_segment ["" "." name:re"^[A-Z]"] -> ({kind: "segment", name, loc: node.loc} as TypePart)
+}
+
+// The pieces of a flat type that ends in `!` and an effect set. A flat type is a tight list, so
+// each piece is one entry except a segment (`.` and a name) and an effect set.
+EffectfulRun {
+    ["" "~" ...rest:*EffectfulRun] -> ([{kind: "borrow", fixed: false, loc: node.loc}, ...rest] as TypePart[])
+    ["" "=" ...rest:*EffectfulRun] -> ([{kind: "borrow", fixed: true, loc: node.loc}, ...rest] as TypePart[])
+    // A dotted name's first two names are read together, as `A.B` is elsewhere.
+    ["" name:id "." second:re"^[A-Z]" ...rest:*EffectfulAfterDotted] -> ([
+        {kind: "word", name, loc: name.loc},
+        {kind: "segment", name: second, loc: second.loc},
+        ...rest,
+    ] as TypePart[])
+    @type_identifier ["" name:id ...rest:*EffectfulAfterName] -> ([{kind: "word", name, loc: name.loc}, ...rest] as TypePart[])
+    ["" tuple:EffectfulTuple ...rest:*EffectfulContinuation] -> ([{kind: "type", type: tuple, loc: node.loc}, ...rest] as TypePart[])
+    ["" union:EffectfulUnion ...rest:*EffectfulContinuation] -> ([{kind: "type", type: union, loc: node.loc}, ...rest] as TypePart[])
+    ["" record:EffectfulRecord ...rest:*EffectfulContinuation] -> ([{kind: "type", type: record, loc: node.loc}, ...rest] as TypePart[])
+}
+
+EffectfulAfterName {
+    ["" args:TypeArgs ...rest:*EffectfulContinuation] -> ([{kind: "args", args, loc: node.loc}, ...rest] as TypePart[])
+    c:EffectfulContinuation -> c
+}
+
+EffectfulAfterDotted {
+    @type_segment ["" "." name:re"^[A-Z]" ...rest:*EffectfulAfterDotted] -> ([{kind: "segment", name, loc: node.loc}, ...rest] as TypePart[])
+    ["" args:TypeArgs ...rest:*EffectfulContinuation] -> ([{kind: "args", args, loc: node.loc}, ...rest] as TypePart[])
+    c:EffectfulContinuation -> c
+}
+
+EffectfulContinuation {
+    ["" "/" ...rest:*EffectfulRun] -> ([{kind: "over", fixed: false, loc: node.loc}, ...rest] as TypePart[])
+    ["" "/=" ...rest:*EffectfulRun] -> ([{kind: "over", fixed: true, loc: node.loc}, ...rest] as TypePart[])
+    @effect_set ["" "!" name:id ...extra:**TypeSegment] -> effectPart(name, extra, true, node.loc)
+    @effect_set ["" "!" ["["] ...extra:**TypeSegment] -> effectPart(undefined, extra, false, node.loc)
+    @effect_set ["" "!" ["[," ...effects:EffectTerm] ...extra:**TypeSegment] -> effectPart(undefined, extra, false, node.loc, effects)
+    @effect_set ["" "!" ["[\n" ...effects:EffectTerm] ...extra:**TypeSegment] -> effectPart(undefined, extra, false, node.loc, effects)
+    ["" "!" ["[" one:EffectTerm] ...extra:**TypeSegment] -> effectPart(undefined, extra, false, node.loc, [one])
+}
+
+EffectfulTuple {
+    @tuple_type ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc} as Type)
+    ["("] -> ({type: "tuple", items: [], loc: node.loc})
+}
+
+EffectfulUnion {
+    @union_type ["["] -> tunion([], node.loc)
+    @union_type ["[," ...items:UnionPart] -> tunion(items, node.loc)
+    @union_type ["[\n" ...items:UnionPart] -> tunion(items, node.loc)
+    ["[" one:UnionPart] -> tunion([one], node.loc)
+}
+
+EffectfulRecord {
+    @record_type ["{," ...fields:TypeField] -> trecord(fields, node.loc)
+    ["{" one:TypeField] -> trecord([one], node.loc)
 }
 
 LensPart {
@@ -389,7 +447,7 @@ Type {
     @lens_type ["" "=" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(true, first, second, parts, node.loc)
     ["" one:Type] -> one
     // A lens type and its `!` suffix lex flat, whatever the lens is made of.
-    @effectful_type ["" ...parts:**TypePart] -> effected(parts, node.loc)
+    @effectful_type run:EffectfulRun -> effected(run, node.loc)
     // Parentheses around one type only group it.
     @tuple_type ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc} as Type)
     @union_type ["["] -> tunion([], node.loc)
@@ -519,22 +577,23 @@ function dottedType(borrowed: boolean | undefined, first: Id, second: Id, parts:
     return partsType(all, loc)
 }
 
+// The effect suffix of a type that ends in `!`, with any segments of a dotted effect name.
+function effectPart(name: Id | undefined, more: TypePart[], bare: boolean, loc: number, effects?: EffectTerm[]): TypePart[] {
+    if (more.length && (!bare || name === undefined)) fault("this cannot follow the effects of a lens", more[0])
+    const list = name !== undefined
+        ? [{name: more.length ? dottedName([name, ...more.map((p) => (p as TypePart & {kind: "segment"}).name)]) : name, loc: name.loc}]
+        : effects ?? []
+    return [{kind: "effects", effects: list, bare, loc} as TypePart]
+}
+
 // A lens type followed by `!` and what ending it may perform.
 function effected(parts: TypePart[], loc: number): Type {
     const at = parts.findIndex((p) => p.kind === "effects")
     if (at < 0) fault("this cannot follow a type", parts[1] ?? parts[0])
     const suffix = parts[at] as TypePart & {kind: "effects"}
-    let effects = suffix.effects
-    // `!G.E`, a dotted name.
-    const more = parts.slice(at + 1)
-    if (more.length) {
-        if (!suffix.bare || more.some((p) => p.kind !== "segment")) fault("this cannot follow the effects of a lens", more[0])
-        const name = dottedName([effects[0].name, ...more.map((p) => (p as TypePart & {kind: "segment"}).name)])
-        effects = [{name, loc: effects[0].loc}]
-    }
     const type = partsType(parts.slice(0, at), loc)
     if (type.type !== "lens") fault("only a lens type takes `!` after it; a function lists its effects in `={...}>`", suffix)
-    return {...type, effects}
+    return {...type, effects: suffix.effects}
 }
 
 // The parts of a type that lexes flat.
