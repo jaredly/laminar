@@ -59,7 +59,6 @@ export const movedHostServiceNames = new Map<string, { operation: string; platfo
     ['random', { operation: 'Random.below', platform: 'demo-io' }],
     ['print', { operation: 'Console.print', platform: 'demo-io' }],
     ['write', { operation: 'Console.write', platform: 'demo-io' }],
-    ['spawn', { operation: 'Task.spawn', platform: 'demo-net' }],
     ['sleep', { operation: 'Clock.sleep', platform: 'demo-net' }],
     ['chanNew', { operation: 'Channel.new', platform: 'demo-net' }],
     ['chanSend', { operation: 'Channel.send', platform: 'demo-net' }],
@@ -240,8 +239,6 @@ export class Group {
     readonly openRows: Ty[] = [];
     /** Rows in `throwEdges` that something outside the group has a say in. */
     readonly outsideRows: Ty[] = [];
-    /** Spawned calls of members, judged once every member's errors are known. */
-    readonly silentTasks: (() => void)[] = [];
     /** Restricted closures given to a member, which has to be shown to call them once. */
     readonly restricted: {
         target: Inferencer;
@@ -636,7 +633,7 @@ export class Inferencer implements InferVisitContext {
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
         if (this.options.selected && isHostService(name))
             this.error(
-                ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
+                ['chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
                     ? 'platform/unauthorized-task'
                     : 'platform/unauthorized-operation',
                 loc,
@@ -1318,7 +1315,6 @@ export class Inferencer implements InferVisitContext {
             m.effects.requireNoThrows(m.itemSink);
             m.effects.requireConstantContract();
         }
-        group.silentTasks.forEach((check) => check());
         if (group.mutual) Inferencer.settleGroupCallbacks(group);
         first.effects.throws.settleCancelled();
         for (const m of members) {
@@ -2056,6 +2052,8 @@ export class Inferencer implements InferVisitContext {
             return first ?? OWNED;
         };
         switch (n.type) {
+            case 'id':
+                return this.ownership.bindings.get(n)?.root.mode ?? OWNED;
             case 'apply':
                 return this.ownership.resultModes.get(n) ?? OWNED;
             case 'tuple':
@@ -2132,6 +2130,17 @@ export class Inferencer implements InferVisitContext {
             this.solver.at = around;
             this.current = previous;
         }
+    }
+    /** What `n` copies is moved instead, unless it is known to be shared. */
+    private taken(n: Linear & { type: 'apply' }, env: Env): Ty {
+        const [place] = n.args;
+        if (place?.type !== 'lens' || place.lens.type !== 'id')
+            throw new Error('Only a name is taken');
+        const { mode } = this.lookup(env, place.lens.text, n.loc).root;
+        if (this.solver.modeOf(mode ?? OWNED) === 'shared') return call(this, n, env, false).read;
+        if (mode) this.solver.unifyMode(mode, OWNED, n.loc);
+        this.builder.moves.add(this.builder.node(n));
+        return this.linear(place.lens, env);
     }
     /** Where recovery may start looking for what to replace: the innermost node wins. */
     locate(error: unknown, node: object): void {
@@ -2418,7 +2427,7 @@ export class Inferencer implements InferVisitContext {
                 );
             }
             case 'apply':
-                return call(this, n, env, false).read;
+                return n.taken ? this.taken(n, env) : call(this, n, env, false).read;
             case 'assign': {
                 const view = this.lens(n.lens, env);
                 if (view.readOnly)
@@ -2991,6 +3000,8 @@ export class Inferencer implements InferVisitContext {
     }
     private lensInner(n: Lens, env: Env): View {
         switch (n.type) {
+            case 'async':
+                throw new Error('`desugarPlain` replaces every `async`');
             case 'field':
             case 'id': {
                 const b = alias(this, n, env);

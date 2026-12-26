@@ -25,7 +25,7 @@ import {
 } from '@/src/platform-project.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
-import { backendAvailable } from '../backend/backends.ts';
+import { backendAvailable, runsAsync, whereAsync } from '../backend/backends.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
 import { resolvedAdapters } from './resolved-manifest.ts';
 
@@ -96,17 +96,16 @@ describe('the demo-net platform: layout and contract', () => {
         const adapter = manifest.adapters['go-native'];
         const resolved = resolvedAdapters(join(platformDir, 'platform.json'))['go-native']!;
         expect(resolved.product).toBe('executable');
-        // The Go runtime implements spawn/sleep/channels itself; the entry stays a synchronous
+        // The Go runtime implements tasks, sleep and channels itself; the entry stays a synchronous
         // host call, so the adapter opts into the boundary scheduler capability.
         expect(adapter.scheduler).toBe(true);
         expect(manifest.entries).toEqual(['platformRun']);
         // Names come from the Laminar declarations, so the adapter states no symbol tables.
         expect(adapter).not.toHaveProperty('operations');
         expect(adapter).not.toHaveProperty('exports');
-        // Foreign operations: console output and the five sockets. Tasks, channels and sleep are
+        // Foreign operations: console output and the five sockets. Channels and sleep are
         // compiler runtime services, not host calls.
         expect(adapter.runtimeServices.operations).toEqual({
-            'Task.spawn': { service: 'task.spawn', version: 1, effects: ['Task.Spawn'] },
             'Channel.new': { service: 'channel.new', version: 1, effects: ['Channel.Channel'] },
             'Channel.send': { service: 'channel.send', version: 1, effects: ['Channel.Channel'] },
             'Channel.recv': {
@@ -117,7 +116,6 @@ describe('the demo-net platform: layout and contract', () => {
             'Clock.sleep': { service: 'clock.sleep', version: 1, effects: ['Clock.Sleep'] },
         });
         expect(adapter.runtimeServices.slots).toEqual({
-            spawn: 'Task.spawn',
             chanNew: 'Channel.new',
             chanSend: 'Channel.send',
             chanRecv: 'Channel.recv',
@@ -137,9 +135,9 @@ describe('the demo-net platform: layout and contract', () => {
         ])
             expect(host).toContain(`func (h *host) ${method}(`);
         expect(contract).toContain(
-            'requires { main :: () ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep, !Async}> () }',
+            'requires { main :: () ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Channel.Channel, !Clock.Sleep, !Async}> () }',
         );
-        expect(contract).toContain('exposes [Console, Network, Task, Channel, Clock, Driver]');
+        expect(contract).toContain('exposes [Console, Network, Channel, Clock, Driver]');
     });
 
     for (const [target, profile] of [
@@ -178,9 +176,10 @@ describe('the demo-net platform: layout and contract', () => {
             join(examplesDir, 'server-pool.lm'),
             join(examplesDir, 'server-workers.lm'),
         ];
+        const accepted = runsAsync('go') ? 'ok' : 'unsupported-async';
         for (const file of files) {
-            expect([file, diagnose(file).code]).toEqual([file, 'ok']);
-            expect([file, diagnose(file, { typeErrors: 'defer' }).code]).toEqual([file, 'ok']);
+            expect([file, diagnose(file).code]).toEqual([file, accepted]);
+            expect([file, diagnose(file, { typeErrors: 'defer' }).code]).toEqual([file, accepted]);
         }
     });
 });
@@ -282,17 +281,20 @@ function raw(port: number, request: string): Promise<{ status: number; body: str
 }
 
 execution('demo-net execution: one connection, tasks and a clean shutdown', () => {
-    it('serves one request and exits 0', async () => {
-        const port = await freePort();
-        const server = await start(build(conformanceApp(port)), port);
-        const reply = await raw(
-            port,
-            'GET /hello HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n',
-        );
-        expect(reply).toEqual({ status: 200, body: 'hello from demo-net: /hello\n' });
-        // The spawned task slept, sent on the channel, and main received it before accepting.
-        expect(server.stdout()).toBe(`channel says task\nlistening on http://localhost:${port}\n`);
-        expect(server.stderr()).toBe('');
-        expect(await server.exited).toEqual({ code: 0, signal: null });
-    });
+    it('serves one request and exits 0', () =>
+        whereAsync('go', async () => {
+            const port = await freePort();
+            const server = await start(build(conformanceApp(port)), port);
+            const reply = await raw(
+                port,
+                'GET /hello HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n',
+            );
+            expect(reply).toEqual({ status: 200, body: 'hello from demo-net: /hello\n' });
+            // The spawned task slept, sent on the channel, and main received it before accepting.
+            expect(server.stdout()).toBe(
+                `channel says task\nlistening on http://localhost:${port}\n`,
+            );
+            expect(server.stderr()).toBe('');
+            expect(await server.exited).toEqual({ code: 0, signal: null });
+        }));
 });

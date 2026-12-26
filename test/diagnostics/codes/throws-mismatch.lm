@@ -1,4 +1,5 @@
-fn later(mut f) {
-    spawn(fn () { f() })
+fn held(mut f) ~{
+    lens x <- 1
+    f()
 }
-later(fn () { throw Big })
+held(fn () { throw Big })

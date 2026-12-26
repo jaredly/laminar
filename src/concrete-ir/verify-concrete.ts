@@ -746,9 +746,10 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 } else if (i.op === 'try') {
                     if (o.op !== 'try') return fail('`try` operation changed');
                     eq(
-                        { origin: o.origin, caught: o.caught },
+                        { origin: o.origin, masked: o.masked, caught: o.caught },
                         {
                             origin: i.origin,
+                            masked: i.masked,
                             caught: {
                                 id: i.caught.id,
                                 layout: storage(reps.get(i.caught.id)!),
@@ -931,7 +932,6 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                                 callee: i.callee,
                                 args: i.args,
                                 ...(i.share ? { share: true } : {}),
-                                ...(i.detached ? { detached: true } : {}),
                                 ...(i.unwind ? { unwind: i.unwind } : {}),
                                 ...(i.uncaught ? { uncaught: true } : {}),
                                 wrapper: w.id,
@@ -959,7 +959,6 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             callee: i.callee,
                             args: i.args,
                             ...(i.share ? { share: true } : {}),
-                            ...(i.detached ? { detached: true } : {}),
                             ...(i.unwind ? { unwind: i.unwind } : {}),
                             ...(i.uncaught ? { uncaught: true } : {}),
                             abi: entry.abi,

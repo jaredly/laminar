@@ -1031,7 +1031,7 @@ try {
 ```
 
 `x := parse(x)` would leave `x` empty if `parse` threw. This is rejected even if some outer
-caller catches the error. Cleanup bodies and spawned tasks must not let checked errors escape.
+caller catches the error. Cleanup bodies must not let checked errors escape, and neither may a task that is detached.
 Fatal runtime traps, including deferred type errors and unexpected host failures, are not
 catchable checked errors and do not promise Laminar cleanup. An uncaught error beyond a declared
 row in defer mode is likewise not caught by `try`, but it is a reported abort rather than a trap.
@@ -1258,9 +1258,11 @@ Platform modules declare `hosted name :: signature` operations; `type resource N
 a platform-owned linear opaque resource. These are platform authoring facilities, not a way
 for an ordinary application to invent host functions.
 
-Concurrency services such as `Task.spawn`, channels (`Channel.new`, `send`, `recv`) and
-`Clock.sleep` exist only where the selected platform declares them and the host supports them.
-A task cannot capture a borrowed view or let checked errors escape. Transfer owned resources/lenses to an owning callback when required. See the
+`~async f(x)` starts a call as a task, and is an owned lens on it. `Task.await(~t)` gives what the call
+gives or throws, `Task.cancel(~t)` and leaving the scope of `t` stop it, and `Task.detach(~t)` lets it go
+on. Its arguments move or are shared, and none can be a borrowed lens. Only the reference evaluator runs
+tasks so far. Channels (`Channel.new`, `send`, `recv`) and
+`Clock.sleep` exist only where the selected platform declares them and the host supports them. See the
 [runnable platforms](../examples/platforms), [platform author guide](platform-author-guide.md),
 and [host bindings API](host-bindings-api.md) for contracts and examples. Schema/wire derivation
 is another specialized facility; see the schema examples and tests before using `derive` forms

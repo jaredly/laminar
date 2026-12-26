@@ -4,7 +4,6 @@
 app { pf: platform "../" }
 import pf.Console
 import pf.Network
-import pf.Task
 import pf.Channel
 import pf.Clock
 
@@ -48,15 +47,18 @@ fn readRequest(conn, sofar) {
     }
 }
 
+fn sendLater(messages) {
+    Clock.sleep(1)
+    Channel.send(messages, "task")
+}
+
 fn main() {
     let listener = Network.listen(port())
     let messages = Channel.new()
     // A task sleeps, then hands a value over the channel; main blocks until it arrives.
-    Task.spawn(fn () {
-        Clock.sleep(1)
-        Channel.send(messages, "task")
-    })
+    let sender = ~async sendLater(messages)
     Console.print("channel says ${Channel.recv(messages)}")
+    Task.await(~sender)
     Console.print("listening on http://localhost:${port()}")
 
     let conn = Network.accept(listener)

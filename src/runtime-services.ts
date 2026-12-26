@@ -8,7 +8,6 @@ import {
     typeKey,
     ownershipFits,
     type IRScheme,
-    type IRUnit,
     type TypedProgram,
 } from './typed-ir/typed-ir.ts';
 import { nativeSemantics, type NativeSemantics } from './native-semantics.ts';
@@ -74,7 +73,6 @@ export type ResolvedPlatformSelection = {
     readonly effectAliases?: ReadonlyMap<string, string>;
 };
 const taskNames: Record<TaskServiceSlot, string> = {
-    spawn: 'task.spawn',
     chanNew: 'channel.new',
     chanSend: 'channel.send',
     chanRecv: 'channel.receive',
@@ -100,9 +98,7 @@ export function serviceScheme(service: string, effects: readonly string[]): Sche
     if (effects.length !== slots || new Set(effects).size !== effects.length)
         throw Error(`Runtime service ${service} requires ${slots} distinct declared effect slots`);
     const entry = runtimeImports.find((e) => e.name === name)!;
-    const scheme = nativeScheme(entry, new Solver(), effects);
-    if (name === 'spawn') scheme.callsOnce = [0];
-    return scheme;
+    return nativeScheme(entry, new Solver(), effects);
 }
 function ownership(type: SemanticType): SemanticType {
     const normalized = JSON.parse(JSON.stringify(type), (_key, value) => {
@@ -182,22 +178,7 @@ export function validateServiceBinding(
         );
     if (own.length !== binding.effects.length || binding.effects.some((e) => !own.includes(e)))
         throw Error(`Runtime service ${binding.service} has extra or missing declared effects`);
-    if (name === 'spawn') {
-        const callback = type.args[0];
-        if (callback?.tag !== 'plain' || callback.value.tag !== 'fn')
-            throw Error('Invalid spawn callback');
-        const from = callback.value.effects,
-            into = type.effects;
-        if (
-            !from ||
-            from.names.length ||
-            from.limits?.length ||
-            !into ||
-            (from.id !== into.id && !into.includes.includes(from.id)) ||
-            from.names.some((e) => !into.names.includes(e))
-        )
-            throw Error('Runtime spawn must propagate every callback effect');
-    } else if (type.effects?.includes.length) throw Error('Runtime service effects must be closed');
+    if (type.effects?.includes.length) throw Error('Runtime service effects must be closed');
 }
 export function createServiceBinding(
     operation: IRScheme,
@@ -316,130 +297,5 @@ export function freezePlatformSelection(
 /** Resolve only a binding retained in this program's checked, instance-local authority. */
 export function runtimeDefinition(program: TypedProgram, definition: string): string {
     const binding = program.runtimeAuthority?.bindings.find((b) => b.operation === definition);
-    return binding && binding.service !== 'task.spawn'
-        ? nativeDefinition(services.get(binding.service)!)
-        : definition;
-}
-
-/**
- * Every definition a unit instantiates: each object in it that names one with `arguments`. A
- * frozen unit is scanned once, whichever program it is in (lowered units are shared by programs).
- */
-const instantiated = new WeakMap<IRUnit, ReadonlySet<string>>();
-function referencedDefinitions(unit: IRUnit): ReadonlySet<string> {
-    const known = instantiated.get(unit);
-    if (known) return known;
-    const found = new Set<string>();
-    const visit = (value: unknown): void => {
-        if (!value || typeof value !== 'object') return;
-        if ('definition' in value && 'arguments' in value)
-            found.add((value as { definition: string }).definition);
-        for (const child of Object.values(value)) visit(child);
-    };
-    visit(unit);
-    if (Object.isFrozen(unit)) instantiated.set(unit, found);
-    return found;
-}
-
-/** Spawn uses the compiler's ordinary detached-call instruction, behind a checked wrapper. */
-export function installRuntimeWrappers(program: TypedProgram): TypedProgram {
-    for (const binding of program.runtimeAuthority?.bindings ?? []) {
-        if (binding.service !== 'task.spawn') continue;
-        const referenced = (unit: IRUnit): boolean =>
-            referencedDefinitions(unit).has(binding.operation);
-        if (!program.units.some(referenced)) {
-            program.imports = program.imports.filter((i) => i.definition !== binding.operation);
-            continue;
-        }
-        const type = binding.signature.type;
-        if (type.tag !== 'fn' || type.args[0]?.tag !== 'plain' || type.args[0].value.tag !== 'fn')
-            throw Error('Invalid runtime spawn template');
-        const callback = type.args[0].value;
-        const id = binding.operation,
-            origin = `${id}/runtime`,
-            place = `${id}/task`;
-        const moved = `${id}/callback`,
-            called = `${id}/called`,
-            returned = `${id}/returned`,
-            result = `${id}/closure`;
-        const unit: IRUnit = {
-            id,
-            definition: id,
-            signature: binding.signature,
-            origins: [{ id: origin }],
-            bindings: [
-                {
-                    id: `${id}/binding`,
-                    name: 'task',
-                    place,
-                    path: [],
-                    kind: 'local',
-                    initialType: callback,
-                },
-            ],
-            loans: [],
-            functions: [
-                {
-                    id: `${id}/function`,
-                    origin,
-                    type,
-                    captures: [],
-                    parameters: [
-                        { pattern: { kind: 'bind', type: callback, slot: { place, path: [] } } },
-                    ],
-                    body: {
-                        origin,
-                        instructions: [
-                            {
-                                op: 'move',
-                                slot: { place, path: [] },
-                                origin,
-                                out: { id: moved, type: type.args[0] },
-                            },
-                            {
-                                op: 'call',
-                                callee: moved,
-                                args: [],
-                                detached: true,
-                                taskOperation: id,
-                                origin,
-                                out: { id: called, type: callback.result },
-                            },
-                            {
-                                op: 'bind',
-                                value: called,
-                                origin,
-                                pattern: { kind: 'drop', type: { tag: 'tuple', items: [] } },
-                            },
-                            {
-                                op: 'constant',
-                                value: null,
-                                origin,
-                                out: { id: returned, type: type.result },
-                            },
-                        ],
-                        result: returned,
-                        cleanup: [{ kind: 'drop-place', slot: { place, path: [] } }],
-                    },
-                },
-            ],
-            entry: {
-                origin,
-                instructions: [
-                    {
-                        op: 'closure',
-                        function: `${id}/function`,
-                        captures: [],
-                        origin,
-                        out: { id: result, type: { tag: 'plain', value: type } },
-                    },
-                ],
-                result,
-                cleanup: [],
-            },
-        };
-        program.imports = program.imports.filter((i) => i.definition !== id);
-        program.units.unshift(unit);
-    }
-    return program;
+    return binding ? nativeDefinition(services.get(binding.service)!) : definition;
 }

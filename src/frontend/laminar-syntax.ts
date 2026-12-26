@@ -24,6 +24,7 @@ export const syntax: SyntaxDescription = {
     reserved: [
         'import',
         'inject',
+        'async',
         'let',
         'lens',
         'mut',
@@ -58,6 +59,7 @@ export const syntax: SyntaxDescription = {
         'catch',
         'throw',
         'inject',
+        'async',
         'let',
         'lens',
         'mut',
@@ -261,7 +263,7 @@ export const syntax: SyntaxDescription = {
             'function_type',
             null,
         ],
-        Term: [null, 'lens_expression', 'block', null],
+        Term: [null, 'lens_expression', 'block', 'async_expression', 'block', null],
         Lens: [
             null,
             null,
@@ -292,6 +294,7 @@ export const syntax: SyntaxDescription = {
             'match_expression',
             'match_expression',
             'match_expression',
+            'async_expression',
         ],
         LensOp: ['subscript', null, null, null],
         Linear: [
@@ -319,6 +322,8 @@ export const syntax: SyntaxDescription = {
             'match_expression',
             'try_expression',
             'short_try_expression',
+            'async_expression',
+            'async_expression',
             'throw_expression',
             'list_expression',
             'list_expression',
@@ -926,6 +931,11 @@ export const syntax: SyntaxDescription = {
             list(' ', b('one', 'Term')),
             list('', lit('~'), rest('lens', 'Lens', false)),
             wrapper('{', list('', lit('~'), rest('lens', 'Lens', false))),
+            list(' ', list('', lit('~'), lit('async')), rest('call', 'Linear', false)),
+            wrapper(
+                '{',
+                list(' ', list('', lit('~'), lit('async')), rest('call', 'Linear', false)),
+            ),
             b('linear', 'Linear'),
         ],
         Lens: [
@@ -1029,6 +1039,7 @@ export const syntax: SyntaxDescription = {
                 wrapper('{', list(';', many('cases', 'LensCase'))),
             ),
             list(' ', lit('match'), b('value', 'Term'), b('prefix', 'LensPrefixedMatch')),
+            list(' ', lit('async'), rest('call', 'Linear', false)),
         ],
         LensOp: [
             list('', wrapper('[', b('index', 'Term'))),
@@ -1071,6 +1082,8 @@ export const syntax: SyntaxDescription = {
             list(' ', lit('match'), b('value', 'Term'), b('prefix', 'LinearPrefixedMatch')),
             list(' ', lit('try'), b('body', 'Linear'), lit('catch'), b('cases', 'CatchArms')),
             list(' ', lit('try'), b('body', 'TightOperand'), rest('parts', 'IfPart', true)),
+            list(' ', lit('async'), rest('call', 'Linear', false)),
+            list(' ', list('', lit('~'), lit('async')), rest('call', 'Linear', false)),
             list(' ', lit('throw'), rest('value', 'Linear', false)),
             wrapper('[', null),
             wrapper('[', list(',', many('items', 'Linear'))),

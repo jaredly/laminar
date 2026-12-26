@@ -159,7 +159,8 @@ function caughtState(
                 }),
             };
         });
-    if (!reaching.length) return entry;
+    // An arm that nothing reaches agrees with whatever the body leaves.
+    if (!reaching.length) return roots.map((r) => ctx.ownership.pathState(r));
     const joined = ctx.ownership.joinStates(
         reaching.map((r) => r.states),
         loc,

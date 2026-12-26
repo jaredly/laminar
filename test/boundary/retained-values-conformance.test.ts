@@ -776,15 +776,7 @@ describe('functions across the retained-value platform', () => {
             mkdirSync(app, { recursive: true });
             writeFileSync(
                 join(platform, 'platform.lm'),
-                'platform "local:function-tasks"\nrequires {}\nexposes [Task]\n',
-            );
-            writeFileSync(
-                join(platform, 'Task.lm'),
-                `type Task = []
-impl Task {
-    effect Fork
-    hosted launch :: (mut () ={!e}> mut ()) ={![Fork,e]}> mut ()
-}`,
+                'platform "local:function-tasks"\nrequires {}\nexposes []\n',
             );
             writeFileSync(join(platform, 'entry.lm'), '()\n');
             writeFileSync(
@@ -792,23 +784,12 @@ impl Task {
                 JSON.stringify({
                     schemaVersion: 2,
                     id: 'local:function-tasks',
-                    modules: ['Task'],
+                    modules: [],
                     entries: ['apply'],
                     adapters: {
                         [target === 'ts' ? 'ts-node' : 'ts-browser']: {
                             abiVersion: 3,
                             product: 'embedded',
-                            runtimeServices: {
-                                schemaVersion: 1,
-                                operations: {
-                                    'Task.launch': {
-                                        service: 'task.spawn',
-                                        version: 1,
-                                        effects: ['Task.Fork'],
-                                    },
-                                },
-                                slots: {},
-                            },
                         },
                     },
                 }),
@@ -825,10 +806,9 @@ impl Task {
             writeFileSync(
                 file,
                 `app { pf: platform "../platform" }
-import pf.Task
 apply :: ((Int) ={![]}> Int) => Int
 fn apply(f) { 1 }
-fn unused() { Task.launch(fn () { () }) }
+fn unused() { Task.detach(~async (fn () { () })()) }
 `,
             );
             const project = prepareProject(request(file, target));

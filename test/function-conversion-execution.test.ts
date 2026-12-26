@@ -8,6 +8,7 @@ import {
     expectRun,
     selectedBackends,
     executionEnabled,
+    runsAsync,
 } from './backend/backends.ts';
 import { conversionSamples } from './backend/conversion-samples.ts';
 
@@ -39,15 +40,15 @@ fn go() {
     let jobs = chanNew()
     let done = chanNew()
     let job = counted(1)
-    spawn(fn () { work(jobs, done) })
-    spawn(fn () { work(jobs, done) })
+    Task.detach(~async work(jobs, done))
+    Task.detach(~async work(jobs, done))
     deliver(jobs, job)
     chanRecv(done) + chanRecv(done)
 }
 go()`;
 
 describe('reusable functions sent between tasks', () => {
-    it.skipIf(!executionEnabled('go'))(
+    it.skipIf(!executionEnabled('go') || !runsAsync('go'))(
         'do not race, by the Go race detector',
         () => {
             const config = detectTarget('go');

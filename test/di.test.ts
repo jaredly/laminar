@@ -1,5 +1,5 @@
 import { diSamples as programs } from './backend/di-samples.ts';
-import { executionEnabled } from './backend/backends.ts';
+import { executionEnabled, runsAsync, whereAsync } from './backend/backends.ts';
 import { checkedEntry, returned, successfulValue } from './backend/checked-entry.ts';
 import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
@@ -15,6 +15,7 @@ import {
     checkSource,
     compileLibrary,
     compileSource,
+    startsTasks,
 } from './backend/checked-source.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { cTestTarget } from './backend/test-target.ts';
@@ -281,8 +282,12 @@ describe('dependencies: native execution', () => {
             buildable.filter(([, s]) => target === 'go' || !s.includes('chanNew')),
         )(
             `${target}: %s`,
-            (_, source, result) => {
+            async (_, source, result) => {
                 const config = detectTarget(target);
+                if (startsTasks(source) && !runsAsync(target))
+                    return whereAsync(target, () =>
+                        compileSource(checkedEntry(source), { target: config }),
+                    );
                 const built = buildCompiled(
                     compileSource(checkedEntry(source), { target: config }),
                     config,
@@ -300,10 +305,10 @@ describe('dependencies: native execution', () => {
             },
             60_000,
         );
-    (executionEnabled('go') ? it : it.skip)(
-        'spawned tasks read dependencies without racing the spawner',
+    (executionEnabled('go') && runsAsync('go') ? it : it.skip)(
+        'tasks read dependencies without racing what started them',
         () => {
-            const [, source] = programs.find(([name]) => name === 'spawn passes ambient entries')!;
+            const [, source] = programs.find(([name]) => name === 'a task gets ambient entries')!;
             const config = detectTarget('go');
             const built = buildCompiled(
                 compileSource(checkedEntry(source), { target: config }),

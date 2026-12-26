@@ -581,7 +581,7 @@ export function analyzeVectorAccess(
                     globalsByDefinition.set(instruction.instance.definition, [
                         { info, global: instruction },
                     ]);
-            } else if (instruction.op === 'call' && !instruction.detached && !instruction.share) {
+            } else if (instruction.op === 'call' && !instruction.share) {
                 const callee = info.producer.get(instruction.callee);
                 if (callee?.op !== 'global') continue;
                 const target = definitions.get(callee.instance.definition);
@@ -715,8 +715,7 @@ export function analyzeVectorAccess(
             for (const instruction of entry.info.order.keys())
                 if (instruction.op === 'call' && instruction.callee === entry.global.out.id) {
                     callSites.push({ info: entry.info, call: instruction });
-                    if (instruction.detached || instruction.share || instruction.taskOperation)
-                        reasons.add('unsupported-call');
+                    if (instruction.share) reasons.add('unsupported-call');
                 }
         }
         if (firstClass) reasons.add('first-class-use');

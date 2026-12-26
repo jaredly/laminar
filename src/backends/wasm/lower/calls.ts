@@ -1,7 +1,7 @@
 import type { ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 import { load } from '../runtime.ts';
 import { call, f64, i32, i64, iff, ins, set, type Instruction as I } from '../syntax.ts';
-import { layout, raise, scalarKind, scalarType, tableIndex, unit, unsupported } from './module.ts';
+import { layout, raise, scalarKind, scalarType, tableIndex, unit } from './module.ts';
 import { resolveRawNative, type RawNativeCall } from './natives.ts';
 import { lowerDirectCall } from './direct.ts';
 import { emitFailure, failureEdge, finishAll } from './failure.ts';
@@ -26,7 +26,6 @@ type DirectCall = Exclude<CallInstruction, IndirectCall>;
 type NativeInstruction = Extract<CallInstruction, { op: 'native' }>;
 
 export function lowerCall(f: FunctionState, i: CallInstruction): LoweredValue {
-    if (i.detached) return unsupported('Detached tasks');
     const direct = lowerDirectCall(f, i);
     if (direct) return direct;
     if (i.op === 'native') {

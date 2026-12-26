@@ -1500,55 +1500,37 @@ for (const profile of ['ts-node', 'ts-browser'] as const)
             });
         });
 
-/** A platform whose only hosted operation takes a function, and that offers tasks. */
+/** A program that starts a task, and has an entry that takes a function. */
 function tasksDiagnostics(): string[] {
     const unit = (path: string, text: string) => ({ id: path, path, text });
     const prepared = preparePlatformProject({
         root: unit(
             '/app/main.lm',
             `app { pf: platform "../pf" }
-import pf.Task
 apply :: ((Int) ={![]}> Int) => Int
 fn apply(f) { 1 }
-fn unused() { Task.launch(fn () { () }) }
+fn unused() { Task.detach(~async (fn () { () })()) }
 `,
         ),
         contract: unit(
             '/pf/platform.lm',
-            'platform "test:function-tasks"\nrequires {}\nexposes [Task]',
+            'platform "test:function-tasks"\nrequires {}\nexposes []',
         ),
         config: unit(
             '/pf/platform.json',
             JSON.stringify({
                 schemaVersion: 2,
                 id: 'test:function-tasks',
-                modules: ['Task'],
+                modules: [],
                 entries: ['apply'],
                 adapters: {
                     'ts-node': {
                         abiVersion: 3,
-                        runtimeServices: {
-                            schemaVersion: 1,
-                            operations: {
-                                'Task.launch': {
-                                    service: 'task.spawn',
-                                    version: 1,
-                                    effects: ['Task.Fork'],
-                                },
-                            },
-                            slots: {},
-                        },
                     },
                 },
             }),
         ),
-        host: new MemoryModuleHost({
-            '/pf/Task.lm': `type Task = []
-impl Task {
-    effect Fork
-    hosted launch :: (mut () ={!e}> mut ()) ={![Fork,e]}> mut ()
-}`,
-        }),
+        host: new MemoryModuleHost({}),
         profile: 'ts-node',
         target: tsTarget('function-tasks'),
         typeErrors: 'strict',

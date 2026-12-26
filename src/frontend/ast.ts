@@ -192,6 +192,8 @@ export type TopItem = FileItem | TestItem | RejectsItem | ImportItem | HeaderIte
 /** File-only dependency declaration, consumed before preparation and checking. */
 export type ImportItem = {
     compilerOnly?: true;
+    /** Supplied by the compiler, so a name the file already has keeps its own meaning. */
+    implicit?: true;
     type: 'import';
     path: string;
     alias?: Id;
@@ -272,6 +274,7 @@ export type Lens =
           loc: Loc;
           borrowedOwner?: boolean;
           mut?: boolean;
+          evaluated?: true;
           /** The binding of a constant's value that name resolution makes a lens of it from. */
           constant?: true;
       }
@@ -294,7 +297,10 @@ export type Lens =
      * type it is not replaceable as a whole (see docs/done/scattered-constructor-lenses.md).
      */
     | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Lens[]; loc: Loc }
-    | { type: 'case'; value: Term; matchType?: Id; cases: LensCase[]; loc: Loc };
+    | { type: 'case'; value: Term; matchType?: Id; cases: LensCase[]; loc: Loc }
+    /** `async f(x)`: a task that makes the call. `desugarAsync` replaces it. */
+    | { type: 'async'; call: AsyncCall; loc: Loc };
+export type AsyncCall = Linear & { type: 'apply' };
 
 export type Term = Linear | { type: 'lens'; lens: Lens };
 
@@ -389,6 +395,11 @@ export type Linear =
           loc: Loc;
           borrowedOwner?: boolean;
           mut?: boolean;
+          /**
+           * Set by `desugarAsync` on a name for what it evaluates apart. Unlike a plain binding it
+           * is moved by its one use, and is shared there only if its value is.
+           */
+          evaluated?: true;
       }
     | {
           type: 'fn';
@@ -400,6 +411,8 @@ export type Linear =
           loc: Loc;
           /** A constant, checked as a function of no arguments that gives its value. */
           constant?: true;
+          /** What a task runs, made by `desugarAsync`. */
+          task?: true;
           /** Force at least a once closure, even without captures. */
           once?: true;
           /** Compiler-authorized bodyless platform operation. */
@@ -408,14 +421,14 @@ export type Linear =
     | { type: 'index'; target: Linear; index: Term; loc: Loc }
     /** Move field `name` out of a variable's record: `r.x`, `r.a.b`. */
     | { type: 'field'; target: Linear; name: string; loc: Loc; sourceName?: WrittenName }
-    /** `detached`: the call runs as its own task and its result is not waited for (`spawn`). */
     | {
           type: 'apply';
           fn: Linear;
           args: Term[];
           isLens?: boolean;
           share?: boolean;
-          detached?: boolean;
+          /** `dup(~x)`, which moves `x` instead unless its value is shared: see `evaluated`. */
+          taken?: true;
           loc: Loc;
           /** A use of the constant of this full name, which is a call of its function. */
           constant?: string;
@@ -524,6 +537,8 @@ export const free = (expr: Term | Lens): string[] => {
             });
             return res;
         }
+        case 'async':
+            return free(expr.call);
         // case "additive_product":
         //     throw new Error("not uet");
         case 'vector':
@@ -612,6 +627,9 @@ export const getFree = (
             });
             return;
         }
+        case 'async':
+            getFree(bound, expr.call, ref, deref);
+            return;
         // case "additive_product":
         //     throw new Error("not uet");
         case 'vector':

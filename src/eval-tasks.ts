@@ -9,6 +9,19 @@
  * what that run does, not that every interleaving does the same, and it cannot find data races.
  * As in Go, the program ends when its main task returns, wherever the others are.
  *
+ * The order, which other schedulers of this kind (`src/backends/ts/runtime.ts`) have to repeat:
+ *
+ * - A task that is started goes to the end of the ready queue, and its starter runs on.
+ * - So does one whose wait is over: the other side of a channel arrived, its sleep is due, the
+ *   task it waited for finished, or it was cancelled. Being woken for one reason settles the
+ *   wait, so a value that has been handed over is not lost to a cancel that comes after.
+ * - Waiting for a task that has finished does not wait, and neither does ending one.
+ *
+ * Cancelling only marks a task. It is told, by `INTERRUPTED`, in the wait it is in or else at its
+ * next one, even if that would not have had to wait, and at every one after. So one that is
+ * cancelled before it starts still runs up to there, and what it was given is dealt with. A cleanup
+ * is told nothing (`mask`): a task cancelled meanwhile is told at its first wait after it.
+ *
  * The scheduler is a generator too. When a task asks for host input, the whole program pauses:
  * the scheduler yields the request, and resumes that same task with the answer, so waiting does
  * not change the interleaving.
@@ -30,15 +43,30 @@ export type HostReply = string | { kind: 'host-error'; message: string };
 /** What a task asks of the scheduler. */
 export type Request =
     | { op: 'enter'; run: Run<unknown> }
-    | { op: 'spawn'; task: Run<void> }
+    /** Make a task of `run`. Resumed at once with its `Task`. */
+    | { op: 'start'; run: Run<unknown> }
+    /** Wait for `task` to finish, and take what it gave. Only its one holder asks, once. */
+    | { op: 'wait'; task: Task }
+    /**
+     * Cancel `task` and wait for it to finish, unless it is detached. The one asking cannot be
+     * interrupted here. Resumed with what the task gave, if nothing took it, to be dropped.
+     */
+    | { op: 'end'; task: Task }
+    /** Enter a cleanup, or leave one. */
+    | { op: 'mask'; by: 1 | -1 }
+    /** An operation that may wait is about to run on the host, which knows of no tasks. */
+    | { op: 'interruption' }
     | { op: 'send'; channel: Channel; value: unknown }
     | { op: 'receive'; channel: Channel }
     | { op: 'sleep'; milliseconds: number }
     | HostRequest;
 
+/** What a wait gives a task that is cancelled there: it is to unwind. */
+export const INTERRUPTED = Symbol('interrupted');
+
 /**
  * Code that may block. It is resumed with what its request produced: an entered call's result,
- * or the value a `receive` got.
+ * the value a `receive` got, or `INTERRUPTED` from any wait.
  */
 export type Run<T> = Generator<Request, T, unknown>;
 
@@ -47,7 +75,28 @@ export function* enter<T>(run: Run<T>): Run<T> {
     return (yield { op: 'enter', run }) as T;
 }
 
-type Task = { stack: Run<unknown>[] };
+export type Task = {
+    stack: Run<unknown>[];
+    cancelled: boolean;
+    /** How many cleanups it is in the middle of. */
+    masks: number;
+    /** Set while it is in a wait that can be interrupted: take it out of there. */
+    leave?: () => void;
+    finished: boolean;
+    /** What it gave, once it has finished and until something takes it. */
+    result?: unknown;
+    /** The task that waits for this one to finish. */
+    waiter?: Task;
+    /** Ending its lens leaves it alone. */
+    detached: boolean;
+};
+const newTask = (run: Run<unknown>): Task => ({
+    stack: [run],
+    cancelled: false,
+    masks: 0,
+    finished: false,
+    detached: false,
+});
 /** Unbuffered: whichever side arrives first waits here for the other. */
 export type Channel = {
     senders: { task: Task; value: unknown }[];
@@ -55,20 +104,40 @@ export type Channel = {
 };
 export const channel = (): Channel => ({ senders: [], receivers: [] });
 
+const remove = <T>(from: T[], item: T): void => {
+    from.splice(from.indexOf(item), 1);
+};
+
 /**
- * Run `main`, and the tasks it spawns, until `main` returns. Each host request is yielded, and
+ * Run `main`, and the tasks it starts, until `main` returns. Each host request is yielded, and
  * the value passed to `next` answers it. Time is simulated: `sleep` costs
- * nothing, and the clock only advances when no task is ready.
+ * nothing, and the clock only advances when no task is ready. A task that waits for another is
+ * not ready either, so a cancelled task whose cleanup never finishes counts as a deadlock.
  */
 export function* schedule<T>(
     main: Run<T>,
     deadlock: () => never,
 ): Generator<HostRequest, T, unknown> {
-    const first: Task = { stack: [main] };
+    const first = newTask(main);
     const ready: { task: Task; received: unknown }[] = [{ task: first, received: undefined }];
     let sleeping: { task: Task; until: number }[] = [];
     let now = 0;
-    const wake = (task: Task, received?: unknown) => ready.push({ task, received });
+    const wake = (task: Task, received?: unknown) => {
+        task.leave = undefined;
+        ready.push({ task, received });
+    };
+    const cancel = (task: Task) => {
+        task.cancelled = true;
+        if (!task.leave || task.masks) return;
+        task.leave();
+        wake(task, INTERRUPTED);
+    };
+    /** Take what `task` gave, which is then no one else's. */
+    const take = (task: Task): unknown => {
+        const { result } = task;
+        task.result = undefined;
+        return result;
+    };
     for (;;) {
         const next = ready.shift();
         if (!next) {
@@ -87,40 +156,91 @@ export function* schedule<T>(
             resume = undefined;
             if (step.done) {
                 task.stack.pop();
-                if (!task.stack.length && task === first) return step.value as T;
                 resume = step.value;
-                continue;
+                if (task.stack.length) continue;
+                if (task === first) return step.value as T;
+                task.finished = true;
+                task.result = step.value;
+                if (task.waiter) wake(task.waiter, take(task));
+                break;
             }
             const request = step.value;
+            const interrupted = task.cancelled && !task.masks;
             switch (request.op) {
                 case 'enter':
                     task.stack.push(request.run);
                     break;
-                case 'spawn':
-                    wake({ stack: [request.task] });
+                case 'start': {
+                    const started = newTask(request.run);
+                    wake(started);
+                    resume = started;
                     break;
-                case 'send': {
-                    const receiver = request.channel.receivers.shift();
-                    if (receiver) wake(receiver, request.value);
+                }
+                case 'mask':
+                    task.masks += request.by;
+                    break;
+                case 'interruption':
+                    if (interrupted) resume = INTERRUPTED;
+                    break;
+                case 'wait': {
+                    const awaited = request.task;
+                    if (interrupted) resume = INTERRUPTED;
+                    else if (awaited.finished) resume = take(awaited);
                     else {
-                        request.channel.senders.push({ task, value: request.value });
+                        awaited.waiter = task;
+                        task.leave = () => (awaited.waiter = undefined);
+                        break running;
+                    }
+                    break;
+                }
+                case 'end': {
+                    const ended = request.task;
+                    if (ended.detached) break;
+                    if (ended.finished) {
+                        resume = take(ended);
+                        break;
+                    }
+                    ended.waiter = task;
+                    cancel(ended);
+                    break running;
+                }
+                case 'send': {
+                    const { senders, receivers } = request.channel;
+                    const receiver = interrupted ? undefined : receivers.shift();
+                    if (interrupted) resume = INTERRUPTED;
+                    else if (receiver) wake(receiver, request.value);
+                    else {
+                        const sender = { task, value: request.value };
+                        senders.push(sender);
+                        task.leave = () => remove(senders, sender);
                         break running;
                     }
                     break;
                 }
                 case 'receive': {
-                    const sender = request.channel.senders.shift();
-                    if (!sender) {
-                        request.channel.receivers.push(task);
+                    const { senders, receivers } = request.channel;
+                    const sender = interrupted ? undefined : senders.shift();
+                    if (interrupted) resume = INTERRUPTED;
+                    else if (sender) {
+                        wake(sender.task);
+                        resume = sender.value;
+                    } else {
+                        receivers.push(task);
+                        task.leave = () => remove(receivers, task);
                         break running;
                     }
-                    wake(sender.task);
-                    resume = sender.value;
                     break;
                 }
-                case 'sleep':
-                    sleeping.push({ task, until: now + Math.max(0, request.milliseconds || 0) });
+                case 'sleep': {
+                    if (interrupted) {
+                        resume = INTERRUPTED;
+                        break;
+                    }
+                    const until = now + Math.max(0, request.milliseconds || 0);
+                    sleeping.push({ task, until });
+                    task.leave = () => (sleeping = sleeping.filter((s) => s.task !== task));
                     break running;
+                }
                 case 'input':
                 case 'key':
                 case 'platform':

@@ -78,6 +78,7 @@ export const grammar = new Grammar(
         reserved: [
             'import',
             'inject',
+            'async',
             'let',
             'lens',
             'mut',
@@ -2366,6 +2367,22 @@ grammar.add('Term', [
         ({ lens }: { lens: Lens }): Term => ({ type: 'lens', lens }),
     ),
     // Term:4
+    option(
+        list(' ', list('', lit('~'), lit('async')), rest('call', 'Linear', false)),
+        ({ call, node }: { call: Linear; node: Node }): Term => ({
+            type: 'lens',
+            lens: asyncCall(call, node.loc),
+        }),
+    ),
+    // Term:5
+    option(
+        wrapper('{', list(' ', list('', lit('~'), lit('async')), rest('call', 'Linear', false))),
+        ({ call, node }: { call: Linear; node: Node }): Term => ({
+            type: 'lens',
+            lens: asyncCall(call, node.loc),
+        }),
+    ),
+    // Term:6
     option(b('linear', 'Linear'), ({ linear }: { linear: Linear }): Term => linear),
 ]);
 
@@ -2659,6 +2676,11 @@ grammar.add('Lens', [
             cases: prefix.cases,
             loc: node.loc,
         }),
+    ),
+    // Lens:30
+    option(
+        list(' ', lit('async'), rest('call', 'Linear', false)),
+        ({ call, node }: { call: Linear; node: Node }): Lens => asyncCall(call, node.loc),
     ),
 ]);
 
@@ -2991,28 +3013,17 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target;
 }
 
-import { partition, ifExpr, infixOf, negate, decodeChar, fault, endOf } from './laminar-helpers.ts';
-
-function shortTry(body: Linear, loc: number): Linear {
-    const error = '$tryError';
-    return {
-        type: 'try',
-        short: true,
-        body: { type: 'constructor', name: 'Ok', args: [body], loc },
-        cases: [
-            {
-                pat: { type: 'id', text: error, loc },
-                body: {
-                    type: 'constructor',
-                    name: 'Err',
-                    args: [{ type: 'id', text: error, loc }],
-                    loc,
-                },
-            },
-        ],
-        loc,
-    };
-}
+import {
+    partition,
+    ifExpr,
+    infixOf,
+    negate,
+    decodeChar,
+    fault,
+    endOf,
+    asyncCall,
+    shortTry,
+} from './laminar-helpers.ts';
 
 function tightOperandId(text: Id, node: Node): Linear {
     if (text.text === 'try' || text.text === 'catch' || text.text === 'throw')
@@ -3259,6 +3270,24 @@ grammar.add('Linear', [
     ),
     // Linear:25
     option(
+        list(' ', lit('async'), rest('call', 'Linear', false)),
+        ({ node }: { node: Node }): Linear =>
+            fault(
+                '`async` gives a lens on a task, not a value; write `~async`, as in `let task = ~async f()`',
+                node,
+            ),
+    ),
+    // Linear:26
+    option(
+        list(' ', list('', lit('~'), lit('async')), rest('call', 'Linear', false)),
+        ({ node }: { node: Node }): Linear =>
+            fault(
+                '`~async` gives a lens on a task, which is no value; name it with `let task = ~async f()`, or hand it to `Task.await`, `Task.cancel` or `Task.detach`',
+                node,
+            ),
+    ),
+    // Linear:27
+    option(
         list(' ', lit('throw'), rest('value', 'Linear', false)),
         ({ value, node }: { value: Linear; node: Node }): Linear => ({
             type: 'throw',
@@ -3266,14 +3295,14 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:26
+    // Linear:28
     option(wrapper('[', null), ({ node }: { node: Node }): Linear => ({
         type: 'constructor',
         name: 'nil',
         args: [],
         loc: node.loc,
     })),
-    // Linear:27
+    // Linear:29
     option(
         wrapper('[', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear =>
@@ -3290,7 +3319,7 @@ grammar.add('Linear', [
                 node.loc,
             ),
     ),
-    // Linear:28
+    // Linear:30
     option(
         wrapper(
             '[',
@@ -3299,7 +3328,7 @@ grammar.add('Linear', [
         ({ items, tail, node }: { items: Linear[]; tail: Linear; node: Node }): Linear =>
             spread(econs([...items, tail], node.loc)),
     ),
-    // Linear:29
+    // Linear:31
     option(
         wrapper('[:', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear => ({
@@ -3308,7 +3337,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:30
+    // Linear:32
     option(
         list(
             ' ',
@@ -3342,7 +3371,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:31
+    // Linear:33
     option(
         list(
             ' ',
@@ -3369,7 +3398,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:32
+    // Linear:34
     option(
         list(
             ' ',
@@ -3389,7 +3418,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'fn', args, ann, body, loc: node.loc }),
     ),
-    // Linear:33
+    // Linear:35
     option(
         list(' ', lit('fn'), wrapper('(', list(',', many('args', 'FnArg'))), b('body', 'Term')),
         ({ args, body, node }: { args: FnArg[]; body: Term; node: Node }): Linear => ({
@@ -3399,7 +3428,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:34
+    // Linear:36
     option(
         list(' ', b('lens', 'Lens'), lit(':='), rest('value', 'Linear', false)),
         ({ lens, value, node }: { lens: Lens; value: Linear; node: Node }): Linear => ({
@@ -3409,34 +3438,34 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:35
+    // Linear:37
     option(
         list(' ', b('left', 'Linear'), manyItems('right', [b('op', 'op'), b('right', 'Linear')])),
         ({ left, right }: { left: Linear; right: { op: Op; right: Linear }[] }): Linear =>
             partition(left, right),
     ),
-    // Linear:36
+    // Linear:38
     option(
         list(' ', lit('not'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'not', loc: node.loc }, ...parts], node.loc),
     ),
-    // Linear:37
+    // Linear:39
     option(
         list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
         ({ left, parts, node }: { left: Linear; parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'value', value: left, loc: left.loc }, ...parts], node.loc),
     ),
-    // Linear:38
+    // Linear:40
     option(
         list(' ', lit('if'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
-    // Linear:39
-    option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
-    // Linear:40
-    option(list('\n', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
     // Linear:41
+    option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
+    // Linear:42
+    option(list('\n', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
+    // Linear:43
     option(
         list(
             '\n',
@@ -3461,7 +3490,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:42
+    // Linear:44
     option(
         list(
             '\n',
@@ -3480,7 +3509,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
     ),
-    // Linear:43
+    // Linear:45
     option(
         list(
             '\n',
@@ -3513,7 +3542,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:44
+    // Linear:46
     option(
         list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
         ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({

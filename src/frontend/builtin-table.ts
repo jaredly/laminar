@@ -2,7 +2,7 @@
 // checker and the builtin module table share it without importing either.
 export type BuiltinSourceEntry = { native: string } & (
     | { visibility: 'member'; owner: string; member: string }
-    | { visibility: 'global' | 'intrinsic' | 'service' }
+    | { visibility: 'global' | 'intrinsic' | 'service' | 'library' }
 );
 
 /** Every native must have an explicit source-visibility decision, including retained globals. */
@@ -60,17 +60,14 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     ].map((native): BuiltinSourceEntry => ({ native, visibility: 'global' })),
     // Compiler runtime-service templates. Only an explicit platform's runtimeServices table
     // binds these names; they are never part of the default source prelude.
-    ...[
-        'getInput',
-        'print',
-        'write',
-        'heapsize',
-        'spawn',
-        'sleep',
-        'chanNew',
-        'chanSend',
-        'chanRecv',
-    ].map((native): BuiltinSourceEntry => ({ native, visibility: 'service' })),
+    ...['getInput', 'print', 'write', 'heapsize', 'sleep', 'chanNew', 'chanSend', 'chanRecv'].map(
+        (native): BuiltinSourceEntry => ({ native, visibility: 'service' }),
+    ),
+    // What the compiler's own `Task` library is written with. Only that module sees them.
+    ...['taskStart', 'taskWait', 'taskEnd', 'taskDetach'].map((native): BuiltinSourceEntry => ({
+        native,
+        visibility: 'library',
+    })),
 ];
 
 /** Old spellings are diagnostic hints only, never source bindings. */

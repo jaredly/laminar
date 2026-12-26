@@ -75,6 +75,7 @@ export const laminarKeywords = [
     'catch',
     'throw',
     'inject',
+    'async',
     'let',
     'lens',
     'mut',

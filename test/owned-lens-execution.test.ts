@@ -40,8 +40,8 @@ it('does not hand a host a closure it could drop instead of calling', () => {
     expect(library('(fn () {n}, 1)')).not.toThrow('which a host could drop');
 });
 
-it('still cannot spawn in C', () => {
-    const source = `${net}{let c = ~connection(1)\n spawn(fn () {handle("a", ~c)})}`;
+it('cannot start a task in C', () => {
+    const source = `${net}{let c = ~connection(1)\n Task.detach(~async handle("a", ~c))}`;
     try {
         compileSource(source, {
             target: cTestTarget('test'),
@@ -49,6 +49,8 @@ it('still cannot spawn in C', () => {
         });
         throw new Error('expected a rejection');
     } catch (error) {
-        expect((error as CompileError).message).toBe('spawn has no C implementation');
+        expect((error as CompileError).message).toBe(
+            '`async` starts a task, which the C target does not support yet',
+        );
     }
 });

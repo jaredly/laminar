@@ -29,7 +29,7 @@ type Box(a) = [Box(a)]
 const queued = (rest: string) => `{
     let jobs = chanNew()
     let conn = ~connection(1)
-    spawn(fn () { chanSend(jobs, fn () { handle(~conn) }) })
+    Task.detach(~async (fn () { chanSend(jobs, fn () { handle(~conn) }) })())
     ${rest}
 }`;
 const cases: [name: string, expected: string, body: string][] = [
@@ -86,12 +86,12 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'generic forwarder',
         'ok',
-        `fn forward(from, to) { chanSend(to, chanRecv(from)) }\n${queued('let other = chanNew()\n spawn(fn () { forward(jobs, other) })\n let mut job = chanRecv(other)\n job()')}`,
+        `fn forward(from, to) { chanSend(to, chanRecv(from)) }\n${queued('let other = chanNew()\n Task.detach(~async forward(jobs, other))\n let mut job = chanRecv(other)\n job()')}`,
     ],
     [
         'forwarded, then discarded',
         'linear-unconsumed',
-        `fn forward(from, to) { chanSend(to, chanRecv(from)) }\n${queued('let other = chanNew()\n spawn(fn () { forward(jobs, other) })\n let _ = chanRecv(other)\n 0')}`,
+        `fn forward(from, to) { chanSend(to, chanRecv(from)) }\n${queued('let other = chanNew()\n Task.detach(~async forward(jobs, other))\n let _ = chanRecv(other)\n 0')}`,
     ],
     // sending
     [
@@ -103,18 +103,18 @@ const cases: [name: string, expected: string, body: string][] = [
         'send an ordinary closure after a linear one',
         'ok',
         queued(
-            'spawn(fn () { chanSend(jobs, fn () { () }) })\n let mut a = chanRecv(jobs)\n a()\n let mut b = chanRecv(jobs)\n b()',
+            'Task.detach(~async (fn () { chanSend(jobs, fn () { () }) })())\n let mut a = chanRecv(jobs)\n a()\n let mut b = chanRecv(jobs)\n b()',
         ),
     ],
     [
         'enqueue through a function',
         'ok',
-        'fn enqueue(jobs, mut task) { chanSend(jobs, task) }\n{let jobs = chanNew()\n let conn = ~connection(1)\n spawn(fn () { enqueue(jobs, fn () { handle(~conn) }) })\n let mut job = chanRecv(jobs)\n job()}',
+        'fn enqueue(jobs, mut task) { chanSend(jobs, task) }\n{let jobs = chanNew()\n let conn = ~connection(1)\n Task.detach(~async (fn () { enqueue(jobs, fn () { handle(~conn) }) })())\n let mut job = chanRecv(jobs)\n job()}',
     ],
     [
         'an ordinary closure through the same function',
         'ok',
-        'fn enqueue(jobs, mut task) { chanSend(jobs, task) }\n{let jobs = chanNew()\n spawn(fn () { enqueue(jobs, fn () { () }) })\n let mut job = chanRecv(jobs)\n job()}',
+        'fn enqueue(jobs, mut task) { chanSend(jobs, task) }\n{let jobs = chanNew()\n Task.detach(~async (fn () { enqueue(jobs, fn () { () }) })())\n let mut job = chanRecv(jobs)\n job()}',
     ],
     [
         'capture a borrowed lens in a job',
@@ -168,7 +168,7 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'generic checked first, instantiated at a linear value',
         'linear-unconsumed',
-        'fn pass(ch) { let _ = chanRecv(ch)\n 0 }\n{let ch = chanNew()\n spawn(fn () { chanSend(ch, Conn.(1)) })\n pass(ch)}',
+        'fn pass(ch) { let _ = chanRecv(ch)\n 0 }\n{let ch = chanNew()\n Task.detach(~async (fn () { chanSend(ch, Conn.(1)) })())\n pass(ch)}',
     ],
     [
         'dropped by a local function',
@@ -181,33 +181,33 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'boxed job discarded',
         'linear-unconsumed',
-        '{let jobs = chanNew()\n spawn(fn () { chanSend(jobs, Box(fn () { () })) })\n let _ = chanRecv(jobs)\n 0}',
+        '{let jobs = chanNew()\n Task.detach(~async (fn () { chanSend(jobs, Box(fn () { () })) })())\n let _ = chanRecv(jobs)\n 0}',
     ],
     [
         'job in a pair, discarded',
         'linear-unconsumed',
-        '{let jobs = chanNew()\n spawn(fn () { chanSend(jobs, (fn () { () }, 1)) })\n let mut (_, n) = chanRecv(jobs)\n n}',
+        '{let jobs = chanNew()\n Task.detach(~async (fn () { chanSend(jobs, (fn () { () }, 1)) })())\n let mut (_, n) = chanRecv(jobs)\n n}',
     ],
     [
         'job in a pair, called',
         'ok',
-        '{let jobs = chanNew()\n spawn(fn () { chanSend(jobs, (fn () { () }, 1)) })\n let mut (job, n) = chanRecv(jobs)\n job()\n n}',
+        '{let jobs = chanNew()\n Task.detach(~async (fn () { chanSend(jobs, (fn () { () }, 1)) })())\n let mut (job, n) = chanRecv(jobs)\n job()\n n}',
     ],
     // linear data, not functions
     [
         'send a linear value and finish it',
         'ok',
-        '{let ch = chanNew()\n spawn(fn () { chanSend(ch, Conn.(1)) })\n let mut c = chanRecv(ch)\n finish(c)}',
+        '{let ch = chanNew()\n Task.detach(~async (fn () { chanSend(ch, Conn.(1)) })())\n let mut c = chanRecv(ch)\n finish(c)}',
     ],
     [
         'send a linear value and lose it',
         'linear-unconsumed',
-        '{let ch = chanNew()\n spawn(fn () { chanSend(ch, Conn.(1)) })\n let _ = chanRecv(ch)\n 0}',
+        '{let ch = chanNew()\n Task.detach(~async (fn () { chanSend(ch, Conn.(1)) })())\n let _ = chanRecv(ch)\n 0}',
     ],
     [
         'a channel of linear values is itself shared',
         'ok',
-        'fn put(ch) { chanSend(ch, Conn.(1)) }\n{let ch = chanNew()\n spawn(fn () { put(ch) })\n spawn(fn () { put(ch) })\n let mut a = chanRecv(ch)\n finish(a)\n let mut b = chanRecv(ch)\n finish(b)}',
+        'fn put(ch) { chanSend(ch, Conn.(1)) }\n{let ch = chanNew()\n Task.detach(~async put(ch))\n Task.detach(~async put(ch))\n let mut a = chanRecv(ch)\n finish(a)\n let mut b = chanRecv(ch)\n finish(b)}',
     ],
     // plain bindings and types
     [
@@ -228,7 +228,7 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'send a plain vector, and keep it',
         'ok',
-        'try {let ch = chanNew()\n let v = [:1:]\n spawn(fn () { chanSend(ch, v) })\n let mut got = chanRecv(ch)\n got[0] := 2\n Some((dup(~got[0]), v))} catch {IndexOutOfBounds(_) -> None}',
+        'try {let ch = chanNew()\n let v = [:1:]\n Task.detach(~async chanSend(ch, v))\n let mut got = chanRecv(ch)\n got[0] := 2\n Some((dup(~got[0]), v))} catch {IndexOutOfBounds(_) -> None}',
     ],
     ['send a plain value of unknown type', 'ok', 'fn f(ch, v) { chanSend(ch, v) }\n0'],
     [
@@ -245,12 +245,12 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'chanSend taken as a value',
         'ok',
-        '{let ch = chanNew()\n let mut put = chanSend\n spawn(fn () { put(ch, 1) })\n chanRecv(ch)}',
+        '{let ch = chanNew()\n let mut put = chanSend\n Task.detach(~async put(ch, 1))\n chanRecv(ch)}',
     ],
     [
         'channel of jobs named in a data type',
         'ok',
-        'type Pool = Chan(() ={![]}> ())\n{let mut p = Pool.(chanNew())\n match p {Pool.(jobs) -> {spawn(fn () { chanSend(jobs, fn () { () }) })\n let mut job = chanRecv(jobs)\n job()}}}',
+        'type Pool = Chan(() ={![]}> ())\n{let mut p = Pool.(chanNew())\n match p {Pool.(jobs) -> {Task.detach(~async (fn () { chanSend(jobs, fn () { () }) })())\n let mut job = chanRecv(jobs)\n job()}}}',
     ],
     [
         '...and a job from it dropped',

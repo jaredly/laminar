@@ -27,6 +27,12 @@ import {
     schemaModulePath,
 } from './frontend/schema-library.ts';
 import {
+    taskLibrarySource,
+    taskModuleId,
+    taskModulePath,
+    taskTypeName,
+} from './frontend/task-library.ts';
+import {
     importFilename,
     ModuleHostError,
     moduleDirectory,
@@ -78,6 +84,30 @@ function findSchemaDerive(items: readonly unknown[]): { loc: number } | undefine
         }
     }
     return undefined;
+}
+
+/**
+ * Whether a file starts a task, or names the builtin `Task` and has no type of its own that it
+ * calls that. The text is searched first, as few do.
+ */
+function usesTasks(text: string, items: readonly TopItem[]): boolean {
+    if (!/\b(?:async|Task)\b/.test(text)) return false;
+    const own = items.some((item) =>
+        item.type === 'import'
+            ? (item.alias?.text ?? item.path.split(/[./]/).at(-1)) === taskTypeName
+            : isTypeDecl(item) && item.name.text === taskTypeName,
+    );
+    const visit = (n: unknown): boolean => {
+        if (!n || typeof n !== 'object') return false;
+        if (Array.isArray(n)) return n.some(visit);
+        const { type, text, name } = n as { type?: unknown; text?: unknown; name?: unknown };
+        return (
+            type === 'async' ||
+            (!own && [text, name].some((v) => v === taskTypeName || /^Task\./.test(String(v)))) ||
+            Object.values(n).some(visit)
+        );
+    };
+    return visit(items);
 }
 
 /** Exact spelling and canonical aliases, without Node APIs; suitable for browser projects. */
@@ -188,6 +218,8 @@ export function loadModuleGraph(
     const resolved = new Map<string, SourceUnit>();
     /** Whether any module needs the Schema library. */
     let schemaDerive = false;
+    /** Whether any module needs the `Task` library. */
+    let tasks = false;
     const visit = (
         source: SourceUnit,
         incoming?: { source: SourceUnit; item: ImportItem },
@@ -356,6 +388,7 @@ export function loadModuleGraph(
             rewritten ? rewritten.ast.filter((i) => i.type !== 'import') : valid,
         );
         schemaDerive ||= findSchemaDerive(items) !== undefined;
+        tasks ||= source.id !== taskModuleId && usesTasks(source.text, items);
         unit.headers = items.filter(isHeader);
         if (unit.headers.length) {
             if (options.validateHeaders) options.validateHeaders(source, unit.headers);
@@ -534,20 +567,30 @@ export function loadModuleGraph(
             target: visit(imported.source),
         });
     }
-    if (schemaDerive) {
-        // The capability library is an ordinary type module, injected only for programs that
-        // use the feature and imported by every module of such a program.
-        const schemaUnit = visit({
-            id: schemaModuleId,
-            path: schemaModulePath,
-            text: schemaLibrarySource(ints),
-        });
-        order.splice(order.indexOf(schemaUnit), 1);
-        order.unshift(schemaUnit);
-        const item: ImportItem = { type: 'import', path: 'Schema', loc: 0 };
+    // A library is an ordinary type module, injected only for programs that use its feature and
+    // imported by every other module of such a program.
+    const supply = (source: SourceUnit, typeName: string, implicit?: true) => {
+        const library = visit(source);
+        order.splice(order.indexOf(library), 1);
+        order.unshift(library);
+        const item: ImportItem = {
+            type: 'import',
+            path: typeName,
+            loc: 0,
+            ...(implicit ? { implicit } : {}),
+        };
         for (const unit of units.values())
-            if (unit !== schemaUnit) unit.imports.push({ item, target: schemaUnit });
+            if (unit !== library) unit.imports.push({ item, target: library });
+    };
+    if (tasks) {
+        const text = taskLibrarySource;
+        supply({ id: taskModuleId, path: taskModulePath, text }, taskTypeName, true);
     }
+    if (schemaDerive)
+        supply(
+            { id: schemaModuleId, path: schemaModulePath, text: schemaLibrarySource(ints) },
+            'Schema',
+        );
     for (const diagnostic of options.validateGraph?.(sources) ?? []) {
         unavailable.add(diagnostic.primary?.sourceId ?? rootSource.id);
         diagnostics.push(diagnostic);

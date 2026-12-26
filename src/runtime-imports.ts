@@ -40,9 +40,14 @@ export type RuntimeImport = {
     result: ImportConvention;
     capability?: HostCapability;
     /** What the signature's first type variable must be. */
-    bound?: NumberPredicate;
-    /** It waits, so it performs `Async` and what calls it may be cancelled there. */
-    waits?: true;
+    bound?: NumberPredicate | 'Droppable';
+    /** The parameters that are functions it calls exactly once, which may hold linear values. */
+    callsOnce?: readonly number[];
+    /**
+     * It waits, so it performs `Async`, and what calls it may be cancelled there unless it is
+     * `uninterrupted`.
+     */
+    waits?: true | 'uninterrupted';
     /** Backends with an implementation. Every claim is exercised by tests. */
     backends: readonly ImportBackend[];
     semantics: string;
@@ -420,29 +425,6 @@ const importDefinitions: readonly RuntimeImport[] = [
         semantics: 'Writes the consumed string to stdout with no newline, then flushes stdout',
     },
     {
-        name: 'spawn',
-        // Spawning performs whatever the task may, beside spawning it. The task may wait, but
-        // spawning it does not.
-        signature: (s) => {
-            const task = fn(
-                [],
-                plain(tuple()),
-                undefined,
-                undefined,
-                record([cancelledCase(s.fresh())]),
-            ) as Ty & { tag: 'fn' };
-            const spawn = fn([plain(task)], plain(tuple())) as Ty & { tag: 'fn' };
-            s.effects.include(task.effects, spawn.effects, -1, 'call');
-            return spawn;
-        },
-        arguments: ['owned'],
-        result: 'owned',
-        capability: 'threads',
-        backends: ['reference', 'go', 'ts'],
-        semantics:
-            'Consumes a task and runs it concurrently, returning at once. The task owns everything it captured: a closure may move or share values but never borrow, so no two tasks reach the same mutable data',
-    },
-    {
         name: 'sleep',
         signature: () => fn([reads(int)], plain(tuple())),
         arguments: ['owned'],
@@ -488,6 +470,68 @@ const importDefinitions: readonly RuntimeImport[] = [
         waits: true,
         backends: ['reference', 'go', 'ts'],
         semantics: 'Receives a value from a channel, blocking until a task sends one',
+    },
+    {
+        name: 'taskStart',
+        // Starting a task performs whatever the task may. The task may be cancelled where it waits,
+        // but starting it does not wait. The function always says that it may, so that a target has
+        // one kind to call.
+        signature: (s) => {
+            const result = s.fresh();
+            const work = fn(
+                [],
+                plain(result),
+                undefined,
+                undefined,
+                record([cancelledCase(WAITS)]),
+            ) as Ty & { tag: 'fn' };
+            const start = fn([plain(work)], plain(con(CHANNEL, result))) as Ty & { tag: 'fn' };
+            s.effects.include(work.effects, start.effects, -1, 'call');
+            return start;
+        },
+        arguments: ['owned'],
+        result: 'owned',
+        // The result of a task that is cancelled is thrown away.
+        bound: 'Droppable',
+        callsOnce: [0],
+        capability: 'threads',
+        backends: ['reference'],
+        semantics:
+            'Makes a task that calls the consumed function, and returns its handle at once, before the task runs. The task owns everything the function captured: a closure may move or share values but never borrow, so no two tasks reach the same mutable data. It has a copy of the dependencies here, and is neither cancelled nor masked',
+    },
+    {
+        name: 'taskWait',
+        signature: (s) => {
+            const result = s.fresh();
+            return fn([reads(con(CHANNEL, result))], plain(result));
+        },
+        arguments: ['owned'],
+        result: 'owned',
+        capability: 'threads',
+        waits: true,
+        backends: ['reference'],
+        semantics:
+            'Waits until a task has finished and takes its result, at most once. If it has finished already, does not wait. Being cancelled here leaves the task as it was',
+    },
+    {
+        name: 'taskEnd',
+        signature: (s) => fn([reads(con(CHANNEL, s.fresh()))], plain(tuple())),
+        arguments: ['owned'],
+        result: 'owned',
+        capability: 'threads',
+        waits: 'uninterrupted',
+        backends: ['reference'],
+        semantics:
+            'Cancels a task, waits until it has unwound, and drops its result if nothing took it. If it has finished already, or is detached, only releases it. A task that is cancelled while it waits here is told later',
+    },
+    {
+        name: 'taskDetach',
+        signature: (s) => fn([reads(con(CHANNEL, s.fresh()))], plain(tuple())),
+        arguments: ['owned'],
+        result: 'owned',
+        capability: 'threads',
+        backends: ['reference'],
+        semantics: 'Lets a task outlive its handle, whose `taskEnd` then does nothing to it',
     },
 ];
 
@@ -632,6 +676,7 @@ export const runtimeImports: readonly RuntimeImport[] = importDefinitions.map((o
                   const type = entry.signature(s);
                   if (type.tag !== 'fn') throw Error('A runtime import must be a function');
                   if (entry.waits) s.effects.add(type.effects, ASYNC, -1);
+                  if (entry.waits === 'uninterrupted') return type;
                   return {
                       ...type,
                       throws: errors ? runtimeErrorRow(...errors) : record([cancelledCase(WAITS)]),
@@ -675,6 +720,21 @@ export function importName(definition: string): string {
     return nativeName(definition) ?? definition;
 }
 
+const targetNames: Record<ImportBackend, string> = {
+    reference: 'reference',
+    c: 'C',
+    go: 'Go',
+    ts: 'TypeScript',
+    wasm: 'Wasm',
+};
+/** The natives behind `async` and `Task` (`src/frontend/task-library.ts`). */
+const startsTasks: ReadonlySet<string> = new Set([
+    'taskStart',
+    'taskWait',
+    'taskEnd',
+    'taskDetach',
+]);
+
 /**
  * The single availability check: the import exists, the backend implements it,
  * and (given a target) the target's runtime provides its host capability.
@@ -691,6 +751,12 @@ export function requireImport(
         throw new BackendDiagnostic(
             'unknown-import',
             `No runtime import registered for ${name}`,
+            origin,
+        );
+    if (startsTasks.has(name) && !entry.backends.includes(backend))
+        throw new BackendDiagnostic(
+            'unsupported-async',
+            `\`async\` starts a task, which the ${targetNames[backend]} target does not support yet`,
             origin,
         );
     if (
@@ -761,7 +827,7 @@ const variables = (t: Ty | FlowTy, into = new Set<number>()): Set<number> => {
 export function checkReads(entry: RuntimeImport, type: Ty): void {
     if (type.tag !== 'fn') return;
     // A number is a scalar: reading one and giving back another keeps nothing.
-    if (entry.bound) return;
+    if (entry.bound && entry.bound !== 'Droppable') return;
     const kept = new Set<number>();
     variables(type.result, kept);
     type.args.forEach((a) => a.tag === 'plain' && a.mode !== SHARED && variables(a, kept));

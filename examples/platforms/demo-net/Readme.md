@@ -1,7 +1,7 @@
 # demo-net
 
 A demo/teaching platform for programs with sockets and tasks: console output, blocking TCP
-listeners and connections, spawned tasks, channels and sleep. It is **not** a production platform.
+listeners and connections, channels and sleep. It is **not** a production platform.
 It exists so that the `server*.lm` examples get their concurrency and networking from a platform
 declaration instead of ambient builtins (see `docs/plans/no-builtin-effects.md`, stage 2b).
 
@@ -32,7 +32,6 @@ fn main() {
 | | `recv :: (Int) -> String` | `Network` | `InvalidHandle`, `IoError` |
 | | `send :: (Int, String) -> ()` | `Network` | `InvalidHandle`, `IoError` |
 | | `closeHandle :: (Int) -> ()` | `Network` | `InvalidHandle`, `IoError` |
-| `Task` | `spawn :: (() -> ()) -> ()` | `Spawn` (plus the callback's effects) | — |
 | `Channel` | `new :: () -> Chan(a)` | `Channel` | — |
 | | `send :: (Chan(a), a) -> ()` | `Channel`, `Async` | — |
 | | `recv :: (Chan(a)) -> a` | `Channel`, `Async` | — |
@@ -56,8 +55,8 @@ because one case name may not appear twice in a function's error list. A program
   `InvalidHandle` or `IoError` (bytes already written may remain).
 - `closeHandle(handle)` closes a listener or connection. Closing the same handle twice, or closing
   an unknown handle, is harmless.
-- `spawn(task)` runs a task on its own goroutine, returning at once. A closure moves or shares what
-  it captures and can never borrow, so two tasks cannot reach the same mutable data.
+- Starting a task is the language's `~async f(x)`, not an operation of this platform. Its arguments
+  move or are shared and are never borrowed, so two tasks cannot reach the same mutable data.
 - Channels are unbuffered: `send` blocks until a task receives, and `recv` blocks until a task
   sends. A function sent over a channel must be called exactly once.
 - `sleep(milliseconds)` blocks the current task while other tasks keep running.
@@ -65,7 +64,7 @@ because one case name may not appear twice in a function's error list. A program
 `Channel.send` takes its value as `mut`. A shared value (including a
 channel handle returned by `Channel.new`, or a value captured by a task) must be `dup`ed before it
 is sent; the server examples do this when they send a reply channel or return a recycled slot. A
-task closure that ends in a `try`/`catch` returns a shared `()`; the `server-workers` job adds a
+closure that ends in a `try`/`catch` returns a shared `()`; the `server-workers` job adds a
 final `()` so the closure's result is owned and fits the channel's element type.
 
 ## Driver and exit codes

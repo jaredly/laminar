@@ -1,0 +1,6 @@
+fn fetch(n) { n + 1 }
+fn both() {
+    let left = ~async fetch(1)
+    let right = ~async fetch(2)
+    Task.await(~left)
+}

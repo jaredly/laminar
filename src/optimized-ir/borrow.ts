@@ -244,7 +244,7 @@ function borrowCallArguments(
         const instructions: Instruction[] = [];
         for (const i of b.instructions) {
             nestedBlocks(i).forEach(visit);
-            if (i.op !== 'call' || i.detached) instructions.push(i);
+            if (i.op !== 'call') instructions.push(i);
             else instructions.push(...lend(i, instructions));
         }
         b.instructions = instructions;

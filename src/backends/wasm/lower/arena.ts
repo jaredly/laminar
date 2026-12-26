@@ -653,7 +653,7 @@ function analyzeInstruction(
                 break;
             }
             if (wrapper?.kind === 'invoke') {
-                if (i.detached || !out) {
+                if (!out) {
                     state.unsafe = true;
                     break;
                 }
@@ -1111,7 +1111,7 @@ function callTargetSummary(
     check: RegionCheck,
     i: Extract<ConcreteInstruction, { op: 'invoke' }>,
 ): { codeId: string; summary: EffectSummary } | undefined {
-    if (!i.wrapper || i.detached || i.field !== undefined) return undefined;
+    if (!i.wrapper || i.field !== undefined) return undefined;
     const wrapper = check.low.wrapperDefinitions.get(i.wrapper);
     if (!wrapper || wrapper.kind !== 'invoke') return undefined;
     const summary = check.summaries.get(wrapper.code);

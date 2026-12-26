@@ -55,7 +55,7 @@ fn named() { apply(loud) }
 fn inline() { apply(fn () sleep(3)) }
 fn local() { let g = fn () sleep(2)
  g() }
-fn spawned() { spawn(loud) }
+fn spawned() { Task.detach(~async loud()) }
 fn asks() { #log(1) }
 fn pause(n) sleep(n)
 fn gives() {
@@ -81,9 +81,8 @@ fn declared() { () }`;
         [
             'spawned',
             'Sleep',
-            `7: \`spawned\` passes \`loud\` to \`spawn\` | ${operation(1, 'loud', 'sleep')}`,
+            `7: \`spawned\` passes a closure to \`Task.start\` | 7: \`spawned\` calls \`loud\` | ${operation(1, 'loud', 'sleep')}`,
         ],
-        ['spawned', 'Spawn', operation(7, 'spawned', 'spawn')],
         [
             'gives',
             'Sleep',
@@ -100,13 +99,6 @@ fn declared() { () }`;
 
     it('ends at a parameter that is only limited', () => {
         expect(routes(calls, 'param', 'Sleep')).toEqual(['15: `param` calls `f` | [unknown]']);
-    });
-
-    it('routes `spawn` through the selected operation in dual mode', () => {
-        expect(routes(calls, 'spawned', 'Spawn')).toEqual([operation(7, 'spawned', 'spawn')]);
-        expect(routes(calls, 'spawned', 'Sleep')).toEqual([
-            `7: \`spawned\` passes \`loud\` to \`spawn\` | ${operation(1, 'loud', 'sleep')}`,
-        ]);
     });
 
     it('says where two function types were made one', () => {

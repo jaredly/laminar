@@ -44,7 +44,7 @@ const diagnostics = ['./test/diagnostics.test.ts', './test/diagnostics-coverage.
 const examples = [
     './test/examples.test.ts',
     './test/diagnostics-mutations.test.ts',
-    './test/go/spawn.test.ts',
+    './test/go/tasks.test.ts',
 ];
 // The undo library in lib/state/, its randomized walk and todo example (phases 1 to 5).
 const stateLibrary = [

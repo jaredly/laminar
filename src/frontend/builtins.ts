@@ -36,6 +36,7 @@ export function nativeScheme(
     if (compares) scheme.bounds = [{ predicate: 'Comparable', parameter: 0 }];
     if (['dup', 'array'].includes(entry.name) || compares)
         (scheme.bounds ??= []).push({ predicate: 'Copyable', parameter: 0 });
+    if (entry.callsOnce) scheme.callsOnce = [...entry.callsOnce];
     return scheme;
 }
 

@@ -151,7 +151,7 @@ Library modules cannot use tasks or type-free JavaScript emission.
 
 ## Tasks and suspending mode
 
-A program that spawns a task or uses `chanNew`, `chanSend`, `chanRecv`, or `sleep`
+A program that uses `chanNew`, `chanSend`, `chanRecv`, or `sleep`
 compiles in **suspending mode** automatically; pass `{ suspending: true }` to select it
 for a host that cannot block synchronously (a browser). Every Laminar function and lens
 `finish` becomes a generator, and calls delegate through `rt.call`. The runtime holds a
@@ -160,9 +160,9 @@ blocks, ready tasks run in arrival order, channels are unbuffered, and `sleep` a
 simulated time only when nothing is ready. When every task is blocked, the module traps
 `deadlock`; the program still ends when the main task returns.
 
-A spawned task receives a copy of the spawner's ambient dependency context, and the
-scheduler saves and restores each task's context when it switches. Self tail calls keep
-the iterative continuation, so a tail-recursive task does not grow the JavaScript stack.
+`async` is refused until phase 4 of the [async plan](plans/async-plan.md). The
+scheduler already saves and restores each task's dependency context when it switches. Self tail
+calls keep the iterative continuation, so a tail-recursive task does not grow the JavaScript stack.
 Network services (`listen` and friends) and sockets remain unsupported.
 
 ### Embedding hosts

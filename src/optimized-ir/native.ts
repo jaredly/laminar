@@ -111,7 +111,7 @@ function directNative(
     // instance's own type, not a widened or otherwise adapted function value.
     if (typeKey(global.out.type.value) !== typeKey(global.instance.type)) return false;
     if (!nativeSemantics(global.instance.definition)?.directCall) return false;
-    if (call.share || call.detached) return false;
+    if (call.share) return false;
     // One use means this call's callee; a first-class use keeps the global alive.
     return uses.get(global.out.id) === 1;
 }

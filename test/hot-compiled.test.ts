@@ -19,7 +19,7 @@ import {
 import { connect, createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { executionEnabled } from './backend/backends.ts';
+import { executionEnabled, runsAsync } from './backend/backends.ts';
 
 const repository = join(import.meta.dir, '..');
 const cli = join(repository, 'cli/laminar.ts');
@@ -76,7 +76,6 @@ const server = (port: number) => `app { pf: platform "./demo-net" }
 import pf.Channel
 import pf.Console
 import pf.Network
-import pf.Task
 
 fn counter(requests, count) {
     let reply = Channel.recv(requests)
@@ -102,13 +101,13 @@ fn serve(conn, requests) {
 
 fn accept(listener, requests) {
     let conn = Network.accept(listener)
-    Task.spawn(fn () { try { serve(conn, requests) } catch { _ -> () } })
+    Task.detach(~async (fn () { try { serve(conn, requests) } catch { _ -> () } })())
     accept(listener, requests)
 }
 
 fn main() {
     let requests = Channel.new()
-    Task.spawn(fn () { counter(requests, 0) })
+    Task.detach(~async counter(requests, 0))
     let listener = Network.listen(${port})
     Console.print("ready")
     accept(listener, requests)
@@ -511,8 +510,9 @@ process.exit(await runCompiledHot({
     },
 );
 
-// Only Go has an adapter for demo-net.
-describe.skipIf(!executionEnabled('go') || process.platform === 'win32')(
+// Only Go has an adapter for demo-net, and it does not run tasks yet (docs/plans/async-plan.md,
+// phase 5).
+describe.skipIf(!executionEnabled('go') || !runsAsync('go') || process.platform === 'win32')(
     'hot reload of a Go server',
     () => {
         it('keeps its connections, tasks and channels', async () => {

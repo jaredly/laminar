@@ -150,7 +150,7 @@ describe('isCompatible: effects', () => {
     });
 
     it('rejects a definition that performs an effect the signature does not list', () => {
-        expect(verdict('fn main() sleep(1)', '() ={!Spawn}> ()')).toBe('undeclared-effect');
+        expect(verdict('fn main() sleep(1)', '() ={!Channel}> ()')).toBe('undeclared-effect');
     });
 });
 

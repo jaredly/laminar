@@ -102,7 +102,6 @@ describe('lenses are writable borrows', () => {
 it('passes local closures to user and library callbacks but refuses to copy one', () => {
     check('fn ap(f) { f(1) }\nap(fn (x) { x })');
     check('fn ap(f: (Int) => Int) { f(1) }\nap(fn (x) { x })');
-    check('fn start() { spawn(fn () { () }) }');
     expect(() => check('{ fn local(x) { x }\n dup(~local) }')).toThrow(
         /cannot be shared or copied/,
     );

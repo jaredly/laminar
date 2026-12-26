@@ -1,4 +1,4 @@
-import { Linear, IfPart } from './ast.ts';
+import { Lens, Linear, IfPart } from './ast.ts';
 import { Op } from '@/parser-generator/lexer.ts';
 import { ActionFault } from '@/parser-generator/grammar-lexer.ts';
 
@@ -215,3 +215,37 @@ const unit = (loc: Linear['loc']): Linear => ({ type: 'tuple', items: [], loc })
 /** `{}` is the empty record as a value, and does nothing as a block. */
 const blockValue = ({ value }: Block, loc: Linear['loc']): Linear =>
     value.type === 'record' && !value.fields.length ? unit(loc) : value;
+
+/**
+ * Short `try e` is the explicit `try { Ok(e) } catch { mut error -> Err(error) }`: one arm
+ * catches the whole escaping error union and moves it into `Err`, as the handler owns it; a
+ * linear error payload needs that move. `$` cannot start a source name, so the arm binds nothing
+ * the user wrote. `short` marks the synthetic node so binding modes move its catch arm. The
+ * synthetic nodes take the short `try`'s location.
+ */
+export const shortTry = (body: Linear, loc: Linear['loc']): Linear => {
+    const error = '$tryError';
+    return {
+        type: 'try',
+        short: true,
+        body: { type: 'constructor', name: 'Ok', args: [body], loc },
+        cases: [
+            {
+                pat: { type: 'id', text: error, loc },
+                body: {
+                    type: 'constructor',
+                    name: 'Err',
+                    args: [{ type: 'id', text: error, loc }],
+                    loc,
+                },
+            },
+        ],
+        loc,
+    };
+};
+
+/** `async f(x)`, whose operand is a call that a task then makes. */
+export const asyncCall = (call: Linear, loc: Linear['loc']): Lens & { type: 'async' } =>
+    call.type === 'apply' && call.fn.type !== 'op' && !(call.fn.type === 'id' && call.fn.invented)
+        ? { type: 'async', call, loc, ...endOf(call) }
+        : fault('`async` starts a call, so it needs one after it, as in `~async f(x)`', call);

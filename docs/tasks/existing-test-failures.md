@@ -114,7 +114,7 @@ Go is selected:
 LAMINAR_BACKENDS=go bun test ./test/function-conversion-execution.test.ts -t 'race detector'
 ```
 
-In `sharedAcrossTasks`, the signatures of `deliver` and `work` end in `=> ()`, but `spawn` needs an owned
+In `sharedAcrossTasks`, the signatures of `deliver` and `work` end in `=> ()`, but starting a task needed an owned
 result. Change both to `=> mut ()`. This was tried, and the test passes.
 
 ## 7. No snippet covers an annotated `own` parameter

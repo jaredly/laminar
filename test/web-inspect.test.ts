@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { throwProvenancePaths } from './backend/checked-source.ts';
+import { runsAsync } from './backend/backends.ts';
 import { rootDefinition as definitionIn } from './root-identity.ts';
 import { siteLabel } from '../web/throw-labels.ts';
 import { inspectSource as inspectApplication } from '../web/inspect.ts';
@@ -486,8 +487,10 @@ describe('compile-only platform applications', () => {
             true,
             playgroundSourcePath('examples/platforms/demo-net/apps/conformance.lm'),
         );
-        expect(go.error).toBeUndefined();
-        expect(go.code).toContain('package ');
+        if (runsAsync('go')) {
+            expect(go.error).toBeUndefined();
+            expect(go.code).toContain('package ');
+        } else expect(go.error).toContain('`async` starts a task');
     });
 
     it('reports a platform or import that is not in the project tree, not a host message', () => {

@@ -46,8 +46,6 @@ export interface InferVisitContext extends InferContext {
         readonly caught: Map<string, { caller: string; callee: string }>;
         /** The named members of the group, which are checked together. */
         readonly byName: ReadonlyMap<string, GroupMember>;
-        /** Spawned calls of members, judged once every member's errors are known. */
-        readonly silentTasks: (() => void)[];
         /** Restricted closures given to a member, which has to be shown to call them once. */
         readonly restricted: {
             target: GroupMember;

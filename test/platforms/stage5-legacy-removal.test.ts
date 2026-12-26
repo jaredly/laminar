@@ -65,6 +65,8 @@ test('every retained and ambient native signature introduces no effect but `Asyn
         'sleep',
         'chanSend',
         'chanRecv',
+        'taskWait',
+        'taskEnd',
     ]);
 });
 
@@ -136,7 +138,7 @@ test('production source cannot resolve any removed ambient name', () => {
             throw Error(`${name} was accepted`);
         } catch (error) {
             expect(error).toBeInstanceOf(CompileError);
-            const task = ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name);
+            const task = ['chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name);
             const expected = Object.hasOwn(hostServiceEffectSlots, name)
                 ? task
                     ? 'platform/unauthorized-task'

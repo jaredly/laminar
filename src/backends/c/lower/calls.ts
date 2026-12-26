@@ -40,7 +40,6 @@ export function lowerCall(
 ): void {
     const { low } = f;
     const { layout, program } = low.layouts;
-    if (i.detached) return unsupported('spawn has no C implementation');
     if (i.field !== undefined) checkEntry(f, i, i.field);
     const w = program.wrappers.find((w) => w.id === i.wrapper);
     const native = nativeCallOperation(i, w)?.name;

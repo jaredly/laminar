@@ -10,7 +10,7 @@ import { hotReserved, hotSource } from '@/src/backends/go/hot-runtime.ts';
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
 import { goHotTarget } from '@/src/hot/compiled/go.ts';
 import { emitProject, prepareProject, stageEmission } from '@/src/platform-project.ts';
-import { executionEnabled } from '../backend/backends.ts';
+import { executionEnabled, runsAsync } from '../backend/backends.ts';
 import { startHotProgram } from '../backend/hot-program.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-hot-go-')));
@@ -54,7 +54,6 @@ app { pf: platform "./demo-net" }
 import pf.Channel
 import pf.Console
 import pf.Network
-import pf.Task
 `;
 
 /**
@@ -122,7 +121,7 @@ fn main() {
     let done = Channel.new()
     let idle = Channel.new()
     let bracket = "<"
-    Task.spawn(fn () { worker(jobs, done, idle) })
+    Task.detach(~async worker(jobs, done, idle))
     let _ = Channel.recv(idle)
     loop(0, jobs, done, idle, fn (who) { "\${bracket}\${greet(who)}" })
 }
@@ -150,6 +149,9 @@ const directory = 'laminar_generated/bindings';
 const text = (emitted: EmittedBoundary, name: string) =>
     emitted.files.find((f) => f.path === `${directory}/${name}`)?.text;
 
+// `app` starts a task, which Go does not run yet (docs/plans/async-plan.md, phase 5).
+const withTasks = it.skipIf(!runsAsync('go'));
+
 describe('emission', () => {
     it('checks the table first in each pass of a self tail loop', () => {
         const program = text(emit(counter(1), new HotSlots()).emitted, 'program.go')!;
@@ -158,7 +160,7 @@ describe('emission', () => {
         );
     });
 
-    it('gives a module the same bindings, and a program of its own', () => {
+    withTasks('gives a module the same bindings, and a program of its own', () => {
         const slots = new HotSlots();
         const host = emit(app(), slots);
         const module = emit(app({ mark: 'B', greeting: 'bye' }), slots, true);
@@ -186,26 +188,29 @@ fn main() { Console.print(all(grow(2, []))) }
         expect(edited.claimed).toEqual(first.claimed);
     });
 
-    it('tells messages apart by their Go type, so an Int and a Chan can share a receiver', () => {
-        const program = text(
-            emit(
-                `${imports}
+    withTasks(
+        'tells messages apart by their Go type, so an Int and a Chan can share a receiver',
+        () => {
+            const program = text(
+                emit(
+                    `${imports}
 fn main() {
     let replies = Channel.new()
     let numbers = Channel.new()
-    Task.spawn(fn () { Channel.send(replies, dup(numbers)) })
-    Task.spawn(fn () { Channel.send(numbers, 1) })
+    Task.detach(~async (fn () { Channel.send(replies, dup(numbers)) })())
+    Task.detach(~async (fn () { Channel.send(numbers, 1) })())
     let reply = Channel.recv(replies)
     Console.print("\${Channel.recv(reply)}")
 }
 `,
-                new HotSlots(),
-            ).emitted,
-            'program.go',
-        )!;
-        expect(program.match(/HotBox\[int64\]\("int64", /g)).toHaveLength(2);
-        expect(program.match(/HotUnbox\("int64", /g)).toHaveLength(1);
-    });
+                    new HotSlots(),
+                ).emitted,
+                'program.go',
+            )!;
+            expect(program.match(/HotBox\[int64\]\("int64", /g)).toHaveLength(2);
+            expect(program.match(/HotUnbox\("int64", /g)).toHaveLength(1);
+        },
+    );
 
     it('reserves every name that the runtime has in the package', () => {
         const source = hotSource('bindings');
@@ -216,7 +221,7 @@ fn main() {
         expect(names.filter((name) => !hotReserved.includes(name))).toEqual([]);
     });
 
-    it('leaves nothing of it in an ordinary build', () => {
+    withTasks('leaves nothing of it in an ordinary build', () => {
         const emitted = emitProject(project(app()));
         expect(emitted.files.some((f) => f.path.includes('hot.'))).toBe(false);
         const program = text(emitted, 'program.go')!;
@@ -249,45 +254,49 @@ function builder(source: string, from = file) {
 describe.skipIf(!executionEnabled('go') || process.platform === 'win32')(
     'a running program',
     () => {
-        it('takes new functions and constants, and keeps its tasks and state', async () => {
-            const { host, module } = builder(app());
-            const modules = [
-                module(app({ mark: 'B', greeting: 'bye', names: '"a", "b", "c"' })),
-                module(app({ mark: 'C', greeting: 'ciao', field: ', extra: 1' })),
-            ];
-            const program = startHotProgram(host);
-            expect(await program.reply()).toBe('ready 1');
-            expect(await program.say('new p')).toBe('');
-            expect(await program.say('p x')).toBe('p A 0 / A hello x 0 0 / 2');
-            expect(await program.say('p throw')).toBe(
-                'p A 1 / A hello throw 1 2 / caught throw by A',
-            );
+        withTasks(
+            'takes new functions and constants, and keeps its tasks and state',
+            async () => {
+                const { host, module } = builder(app());
+                const modules = [
+                    module(app({ mark: 'B', greeting: 'bye', names: '"a", "b", "c"' })),
+                    module(app({ mark: 'C', greeting: 'ciao', field: ', extra: 1' })),
+                ];
+                const program = startHotProgram(host);
+                expect(await program.reply()).toBe('ready 1');
+                expect(await program.say('new p')).toBe('');
+                expect(await program.say('p x')).toBe('p A 0 / A hello x 0 0 / 2');
+                expect(await program.say('p throw')).toBe(
+                    'p A 1 / A hello throw 1 2 / caught throw by A',
+                );
 
-            expect(await program.load(1, modules[0]!)).toBe('loaded 1');
-            // The old loop goes on with this line, and calls the closure it holds.
-            expect(await program.say('p -')).toBe('p A 2 <bye s 2');
-            // The new loop's message goes to the old task, which waits since before the load.
-            expect(await program.say('p y')).toBe('p B 3 / A bye y 3 6 / 3');
-            expect(await program.say('p y')).toBe('p B 4 / B bye y 4 8 / 3');
+                expect(await program.load(1, modules[0]!)).toBe('loaded 1');
+                // The old loop goes on with this line, and calls the closure it holds.
+                expect(await program.say('p -')).toBe('p A 2 <bye s 2');
+                // The new loop's message goes to the old task, which waits since before the load.
+                expect(await program.say('p y')).toBe('p B 3 / A bye y 3 6 / 3');
+                expect(await program.say('p y')).toBe('p B 4 / B bye y 4 8 / 3');
 
-            const missing = await program.load(7, join(root, 'nothing.so'));
-            expect(missing).toStartWith('failed 7 ');
-            expect(missing).toContain('nothing.so');
+                const missing = await program.load(7, join(root, 'nothing.so'));
+                expect(missing).toStartWith('failed 7 ');
+                expect(missing).toContain('nothing.so');
 
-            // An error of the new version, caught by the frame of the old one.
-            expect(await program.load(2, modules[1]!)).toBe('loaded 2');
-            expect(await program.say('p throw')).toBe(
-                'p B 5 / B ciao throw 5 10 / caught throw by C',
-            );
-            expect(await program.say('p -')).toBe('p C 6 <ciao s 6');
+                // An error of the new version, caught by the frame of the old one.
+                expect(await program.load(2, modules[1]!)).toBe('loaded 2');
+                expect(await program.say('p throw')).toBe(
+                    'p B 5 / B ciao throw 5 10 / caught throw by C',
+                );
+                expect(await program.say('p -')).toBe('p C 6 <ciao s 6');
 
-            program.disconnect();
-            expect(await program.say('p z')).toBe('p C 7 / C ciao z 7 14 / 2');
-            // The host's failure is a panic of the module, which the bindings recover.
-            expect(await program.last('p fail')).toBe('p failed host-fault no more paper');
-            program.end();
-            expect(await program.exited).toBe(0);
-        }, 300_000);
+                program.disconnect();
+                expect(await program.say('p z')).toBe('p C 7 / C ciao z 7 14 / 2');
+                // The host's failure is a panic of the module, which the bindings recover.
+                expect(await program.last('p fail')).toBe('p failed host-fault no more paper');
+                program.end();
+                expect(await program.exited).toBe(0);
+            },
+            300_000,
+        );
 
         it('replaces the functions of every instance, and of later ones', async () => {
             const { host, module } = builder(counter(1));

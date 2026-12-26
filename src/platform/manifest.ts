@@ -49,7 +49,7 @@ export type PlatformAdapter = {
      */
     entryPolicy?: 'single' | 'repeatable';
     /**
-     * The target runtime provides the task scheduler (spawn, sleep, channels). A native adapter
+     * The target runtime provides the task scheduler (tasks, sleep, channels). A native adapter
      * whose runtime does so (Go's goroutines and timers) may export an entry that reaches the
      * runtime services; the boundary stays a synchronous host call.
      */

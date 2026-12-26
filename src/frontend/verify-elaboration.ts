@@ -226,6 +226,7 @@ export function verifyElaboration(e: Elaboration): void {
             fail('Method call target is not a member name', m.callee);
     });
     e.supplies?.forEach(node);
+    e.moves?.forEach(node);
     e.instantiations.forEach((i) => {
         node(i.node);
         type(i.type);

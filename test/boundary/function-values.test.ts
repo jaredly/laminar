@@ -539,7 +539,6 @@ function platform(main: string, host: string) {
             '/app/main.lm',
             `app { pf: platform "../pf" }
 import pf.Host
-import pf.Task
 import pf.Channel
 import pf.Clock
 fn unused() { ${main} }
@@ -548,14 +547,14 @@ runMain()`,
         ),
         contract: unit(
             '/pf/platform.lm',
-            'platform "test:functions"\nrequires {}\nexposes [Host, Task, Channel, Clock]',
+            'platform "test:functions"\nrequires {}\nexposes [Host, Channel, Clock]',
         ),
         config: unit(
             '/pf/platform.json',
             JSON.stringify({
                 schemaVersion: 2,
                 id: 'test:functions',
-                modules: ['Host', 'Task', 'Channel', 'Clock'],
+                modules: ['Host', 'Channel', 'Clock'],
                 entries: ['runMain'],
                 adapters: {
                     'ts-node': {
@@ -563,7 +562,6 @@ runMain()`,
                         runtimeServices: {
                             schemaVersion: 1,
                             operations: {
-                                'Task.launch': service('task.spawn', 'Task.Fork'),
                                 'Channel.make': service('channel.new', 'Channel.Transfer'),
                                 'Channel.put': service('channel.send', 'Channel.Transfer'),
                                 'Channel.take': service('channel.receive', 'Channel.Transfer'),
@@ -577,11 +575,6 @@ runMain()`,
         ),
         host: new MemoryModuleHost({
             '/pf/Host.lm': `type Host = {}\nimpl Host {\n effect Draw\n hosted use :: ${host}\n}`,
-            '/pf/Task.lm': `type Task = {}
-impl Task {
- effect Fork
- hosted launch :: (mut () ={!e}> mut ()) ={![Fork,e]}> mut ()
-}`,
             '/pf/Channel.lm': `type Channel = {}
 impl Channel {
  effect Transfer
@@ -619,8 +612,12 @@ describe('programs that use tasks or channels', () => {
     const FN = '(() ={![]}> ()) ={!Draw}> (Int) ={![]}> Int';
     const programs: [string, string, boolean][] = [
         ['nothing', '()', false],
-        ['a spawned task', 'Task.launch(fn () { () })', true],
-        ['spawn as a value', 'let start = Task.launch\n start(fn () { () })', true],
+        ['a task', 'Task.detach(~async (fn () { () })())', true],
+        [
+            'a function that starts one',
+            'let start = fn () { Task.detach(~async (fn () { () })()) }\n start()',
+            true,
+        ],
         ['a new channel', 'let c = Channel.make()\n Channel.put(c, 1)', true],
         ['a service inside a closure', 'let f = fn () { Clock.pause(1) }\n f()', true],
     ];
@@ -645,7 +642,9 @@ describe('programs that use tasks or channels', () => {
         });
 
     it('cross as before when no function does', () => {
-        expect(platformProblems('Task.launch(fn () { () })', '(Int) ={!Draw}> Int')).toEqual([]);
+        expect(
+            platformProblems('Task.detach(~async (fn () { () })())', '(Int) ={!Draw}> Int'),
+        ).toEqual([]);
     });
 });
 

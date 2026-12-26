@@ -130,7 +130,7 @@ application and checked-error behavior match the C and Go adapters.
 unexpected loader failure to 70, matching the other adapters.
 
 `../async-cli` is a TypeScript-only platform whose contract requires a task-using `main`. Its
-runtime service table authorizes `spawn`, channels and `sleep`, and exported wrappers drive the
+runtime service table authorizes channels and `sleep`, and exported wrappers drive the
 scheduler to completion. From `ts/`:
 
 ```sh
@@ -139,18 +139,16 @@ bun cli/laminar.ts run examples/platforms/async-demo/deadlock.lm --target ts    
 bun cli/laminar.ts run examples/platforms/async-demo/outstanding.lm --target ts   # outstanding task is dropped
 ```
 
+The first and last start tasks with `async`, which TypeScript refuses until phase 4 of the
+[async plan](../../../docs/plans/async-plan.md).
+
 ### Task lifecycle: main-task semantics
 
-Laminar tasks are green-thread-like, not Node promises. The run ends when `main` returns,
-wherever the other tasks are; tasks still running, sleeping or blocked are dropped. This matches
-the reference evaluator and Go, and it is what `outstanding.lm` demonstrates. It can surprise
-people coming from Node.js, where a pending timer or I/O handle keeps the process alive.
-
-There is deliberately no `drain`, `join` or `assert-finished` API today. `spawn` returns unit and
-the language exposes no task handle or count. A platform that needs a different shutdown policy
-must express it in its own entry wrapper/driver (for example, a platform-provided completion
-channel that `main` waits on). Adding a platform-declared lifecycle policy remains open design
-work, as does general concurrency and task cancellation.
+Laminar tasks are green-thread-like, not Node promises. A task ends with the scope that holds it: it
+is cancelled there unless it was awaited. One that is detached with `Task.detach` goes on, and the run
+ends when `main` returns, wherever such tasks are; those still running, sleeping or blocked are
+dropped. This is what `outstanding.lm` demonstrates. It can surprise people coming from Node.js, where a
+pending timer or I/O handle keeps the process alive.
 
 Builds and runs use the assembly cache; set `LAMINAR_BUILD_CACHE=0` to disable it.
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
+import { firstCode } from './backend/checked-source.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
@@ -481,11 +482,15 @@ fn go() {
 });
 
 describe('throws: tasks', () => {
-    it('cannot throw out of a spawned task', () => {
-        expect(code('fn go() { spawn(fn () { throw A }) }')).toBe('throw-in-task');
-        expect(code('fn go() { spawn(fn () { try { throw A } catch {\n A -> ()\n } }) }')).toBe(
-            'accepted',
+    it('cannot be detached if they may throw, as nothing could catch it', () => {
+        expect(firstCode('fn go() { Task.detach(~async (fn () { throw A })()) }')).toBe(
+            'type-mismatch',
         );
+        expect(
+            firstCode(
+                'fn go() { Task.detach(~async (fn () { try { throw A } catch {\n A -> ()\n } })()) }',
+            ),
+        ).toBe('accepted');
     });
 });
 
@@ -561,11 +566,10 @@ describe('throws: a callback that must throw nothing says why', () => {
             '`wrap` requires a function it is given to throw nothing: in `mapInPlace`, `x` is empty',
         );
     });
-    it('for a spawned task', () => {
-        const later = 'fn later(f) {\n    spawn(fn () { f() })\n}\n';
-        expect(message(`${later}later(fn () { throw Big })`)).toContain(
-            'it is called in a spawned task',
-        );
+    it('for a detached task', () => {
+        const later = 'fn later(f) {\n    Task.detach(~async f())\n}\n';
+        expect(firstCode(`${later}later(fn () { throw Big })`)).toBe('throws-mismatch');
+        expect(firstCode(`${later}later(fn () { sleep(1) })`)).toBe('accepted');
     });
     it('for the cleanup of a lens', () => {
         const held = 'fn held(f, mut n) ~{\n    lens x <- n\n    f()\n}\n';

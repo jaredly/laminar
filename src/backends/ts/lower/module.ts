@@ -342,15 +342,11 @@ function checkReachable(
     suspending: boolean,
 ): void {
     for (const i of reachable) {
-        const task = namesTaskNative(program, i);
-        if ((i.op === 'call' && i.detached) || task) {
-            if (!suspending)
-                throw new BackendDiagnostic(
-                    'unsupported-import',
-                    'Tasks and channels require suspending mode',
-                );
-            if (i.op === 'call' && i.detached) continue;
-        }
+        if (namesTaskNative(program, i) && !suspending)
+            throw new BackendDiagnostic(
+                'unsupported-import',
+                'Tasks and channels require suspending mode',
+            );
         if (
             (i.op === 'global' || i.op === 'native') &&
             isNative(runtimeDefinition(program, i.instance.definition))

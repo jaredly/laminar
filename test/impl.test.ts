@@ -2298,7 +2298,7 @@ describe('what a computed constant may do', () => {
                 'calls it through a function of a group',
                 'fn f(n) { sleep(1)\n if n == 0 { 1 } else { c } }\nconst c = f(0)',
             ],
-            ['spawns a task', 'const c = { spawn(fn () ())\n 1 }'],
+            ['starts a task', 'const c = { Task.detach(~async (fn () ())())\n 1 }'],
             ['reads a dependency', 'const c = #clock'],
             ['reads one through a function', 'fn f() #clock\nconst c = f()'],
         ])('refuses an initializer that %s', (_, source) => {

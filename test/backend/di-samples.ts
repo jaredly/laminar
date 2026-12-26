@@ -387,12 +387,12 @@ fn needy() { #a + 0 }
     ],
     [
         'function sent over a channel needs the receiver',
-        'fn worker(jobs, replies) {\n    let mut job = chanRecv(jobs)\n    inject who = "worker"\n    chanSend(replies, job())\n}\nfn go() {\n    let jobs = chanNew()\n    let replies = chanNew()\n    spawn(fn () { worker(jobs, replies) })\n    chanSend(jobs, fn () { "job run by ${#who}" })\n    chanRecv(replies)\n}\ngo()',
+        'fn worker(jobs, replies) {\n    let mut job = chanRecv(jobs)\n    inject who = "worker"\n    chanSend(replies, job())\n}\nfn go() {\n    let jobs = chanNew()\n    let replies = chanNew()\n    Task.detach(~async worker(jobs, replies))\n    chanSend(jobs, fn () { "job run by ${#who}" })\n    chanRecv(replies)\n}\ngo()',
         'job run by worker',
     ],
     [
-        'spawn passes ambient entries',
-        'fn report(replies) {\n    let v = #v\n    let mut own = dup(v)\n    chanSend(replies, try {Some("${#name}: ${dup(~own[1])}")} catch {IndexOutOfBounds(_) -> None})\n}\nfn go() {\n    inject name = "task"\n    inject v = [:"a", "b":]\n    let replies = chanNew()\n    spawn(fn () { report(replies) })\n    spawn(fn () { report(replies) })\n    (chanRecv(replies), chanRecv(replies), #name, #v)\n}\ngo()',
+        'a task gets ambient entries',
+        'fn report(replies) {\n    let v = #v\n    let mut own = dup(v)\n    chanSend(replies, try {Some("${#name}: ${dup(~own[1])}")} catch {IndexOutOfBounds(_) -> None})\n}\nfn go() {\n    inject name = "task"\n    inject v = [:"a", "b":]\n    let replies = chanNew()\n    Task.detach(~async report(replies))\n    Task.detach(~async report(replies))\n    (chanRecv(replies), chanRecv(replies), #name, #v)\n}\ngo()',
         [
             { kind: 'variant', name: 'Some', items: ['task: b'] },
             { kind: 'variant', name: 'Some', items: ['task: b'] },

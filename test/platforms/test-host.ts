@@ -1,6 +1,6 @@
 /**
  * A minimal in-repo test platform for the operations that used to be ambient globals: `Console`
- * input/output, `File`, `Random`, the scheduler's `Task`/`Channel`/`Clock`, and `Network`. Core
+ * input/output, `File`, `Random`, the scheduler's `Channel`/`Clock`, and `Network`. Core
  * tests bind them here instead of depending on an example platform. The console/file/random and
  * network operations are foreign (adapter-bound), so the reference evaluator runs them through
  * the generic `ReferenceOptions.foreign` hook this module supplies; the scheduler operations are
@@ -61,16 +61,7 @@ impl Random {
     hosted below :: (Int) ={Error, !Draw}> Int
 }`;
 
-/**
- * Scheduler services mirror the ownership signatures used by the runtime templates.
- */
-const taskModule = `type Task = {}
-impl Task {
-    effect Spawn
-
-    hosted spawn :: (mut () ={!e}> mut ()) ={![Spawn, ...e]}> mut ()
-}`;
-
+/** Scheduler services mirror the ownership signatures used by the runtime templates. */
 const channelModule = `type Channel = {}
 impl Channel {
     effect Channel
@@ -108,19 +99,18 @@ impl Network {
 }`;
 
 const platformModule =
-    'platform "test:host"\nrequires {}\nexposes [Console, File, Random, Task, Channel, Clock, Network]';
+    'platform "test:host"\nrequires {}\nexposes [Console, File, Random, Channel, Clock, Network]';
 
 const platformConfig = () => ({
     schemaVersion: 2,
     id: 'test:host',
-    modules: ['Console', 'File', 'Random', 'Task', 'Channel', 'Clock', 'Network'],
+    modules: ['Console', 'File', 'Random', 'Channel', 'Clock', 'Network'],
     entries: ['__entry'],
     adapters: {
         'go-native': {
             runtimeServices: {
                 schemaVersion: 1,
                 operations: {
-                    'Task.spawn': { service: 'task.spawn', version: 1, effects: ['Task.Spawn'] },
                     'Channel.new': {
                         service: 'channel.new',
                         version: 1,
@@ -139,7 +129,6 @@ const platformConfig = () => ({
                     'Clock.sleep': { service: 'clock.sleep', version: 1, effects: ['Clock.Sleep'] },
                 },
                 slots: {
-                    spawn: 'Task.spawn',
                     chanNew: 'Channel.new',
                     chanSend: 'Channel.send',
                     chanRecv: 'Channel.recv',
@@ -353,7 +342,6 @@ export function testHostProject(body: string, _options: TestHostOptions = {}) {
                 'import pf.Console',
                 'import pf.File',
                 'import pf.Random',
-                'import pf.Task',
                 'import pf.Channel',
                 'import pf.Clock',
                 'import pf.Network',
@@ -369,7 +357,6 @@ export function testHostProject(body: string, _options: TestHostOptions = {}) {
             '/pf/Console.lm': consoleModule,
             '/pf/File.lm': fileModule,
             '/pf/Random.lm': randomModule,
-            '/pf/Task.lm': taskModule,
             '/pf/Channel.lm': channelModule,
             '/pf/Clock.lm': clockModule,
             '/pf/Network.lm': networkModule,

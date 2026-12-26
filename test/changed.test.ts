@@ -56,7 +56,7 @@ test('dynamic inputs select all file-read consumers and standalone benchmark gat
             expect.arrayContaining([
                 './test/examples.test.ts',
                 './test/diagnostics-mutations.test.ts',
-                './test/go/spawn.test.ts',
+                './test/go/tasks.test.ts',
             ]),
         );
     expect(selectedTests('parser-generator/self.cst')).toContain('./parser-generator/self.test.ts');
@@ -229,7 +229,7 @@ test('snapshot owners and added tests are selected directly; mixed inputs form a
                 './test/example.test.ts',
                 './test/new.test.ts',
                 './test/examples.test.ts',
-                './test/go/spawn.test.ts',
+                './test/go/tasks.test.ts',
             ]),
         );
     }));
@@ -249,7 +249,7 @@ test('Bun import selection and explicit fixture selection execute current assert
         for (const path of [
             'test/examples.test.ts',
             'test/diagnostics-mutations.test.ts',
-            'test/go/spawn.test.ts',
+            'test/go/tasks.test.ts',
         ])
             write(
                 path,

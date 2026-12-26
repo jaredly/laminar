@@ -46,12 +46,11 @@ export type LensOrigin =
     | { kind: 'unknown' };
 
 /**
- * How a case entered a throws row, or an effect an effect set. Only effects are seen at a
- * `spawn`, at the end of a lens, or where two types were made one.
+ * How a case entered a throws row, or an effect an effect set. Only effects are seen at the end
+ * of a lens, or where two types were made one.
  */
 export type ThrowOrigin =
     | { kind: 'throw' }
-    | { kind: 'spawn' }
     | { kind: 'merge' }
     | {
           kind: 'end';

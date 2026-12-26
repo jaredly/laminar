@@ -4,8 +4,9 @@
 //   curl localhost:8080/mandelbrot  curl localhost:8080/slow   (run more than eight at once)
 //
 // What the language guarantees here, with no locks:
-// - `Task.spawn(task)` runs a closure on its own task. A closure moves or shares what it
-//   captures and can never borrow, so a task cannot reach another task's mutable data.
+// - `~async f(x)` runs a call on its own task, and `Task.detach` lets that outlive the scope that
+//   started it. The arguments move or are shared, and are never borrowed, so a task cannot
+//   reach another task's mutable data.
 // - A connection is a `linear` value that exists only as a lens: `connection` produces it and
 //   owns its cleanup, so it is closed when the borrow ends, cannot be copied (`dup(~conn)` is
 //   a type error). Here each worker accepts and serves its own connections, which bounds
@@ -18,7 +19,6 @@
 app { pf: platform "./platforms/demo-net" }
 import pf.Console
 import pf.Network
-import pf.Task
 import pf.Channel
 import pf.Clock
 
@@ -146,7 +146,7 @@ fn worker(listener, requests) {
 
 fn workers(n, listener, requests) {
     if n == 0 { () } else {
-        Task.spawn(fn () { worker(listener, requests) })
+        Task.detach(~async worker(listener, requests))
         workers(n - 1, listener, requests)
     }
 }
@@ -155,7 +155,7 @@ fn main() {
     let listener = Network.listen(8080)
     let requests = Channel.new()
     Console.print("listening on http://localhost:8080 with 8 workers")
-    Task.spawn(fn () { counter(requests, 0) })
+    Task.detach(~async counter(requests, 0))
     workers(8, listener, requests)
     // park the main task; the workers do the serving
     Channel.recv(Channel.new())

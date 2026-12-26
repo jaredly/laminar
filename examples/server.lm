@@ -4,20 +4,21 @@
 //   curl localhost:8080/mandelbrot  curl localhost:8080/slow   (run several at once)
 //
 // What the language guarantees here, with no locks:
-// - `Task.spawn(task)` runs a closure on its own task. A closure moves or shares what it
-//   captures and can never borrow, so a task cannot reach another task's mutable data.
+// - `~async f(x)` runs a call on its own task. Its arguments move or are shared, and are never
+//   borrowed, so a task cannot reach another task's mutable data.
 //   Two tasks incrementing one counter does not compile (`borrowed-capture`).
+// - A task ends with the scope that holds it. `Task.detach` lets it go on, as here nothing
+//   waits for a connection to be served. It must handle its own errors, since no one else could.
 // - A connection is a lens that `connection` produces, and `connection` owns its cleanup.
 //   It borrows nothing, so it can move into the task that serves it, and the cleanup moves
 //   with it: the connection closes when that task is done. The accept loop cannot use it
-//   again (`use-after-move`), and the closure holding it must run (`linear-unconsumed`).
+//   again (`use-after-move`).
 // - Plain values are immutable, so any number of tasks can read them. The only state that
 //   changes is the request count, and one task owns it: others ask it over a channel.
 
 app { pf: platform "./platforms/demo-net" }
 import pf.Console
 import pf.Network
-import pf.Task
 import pf.Channel
 import pf.Clock
 
@@ -135,9 +136,13 @@ fn handle(requests, own ~conn) {
     sendTo("HTTP/1.1 ${status}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${body}", ~conn)
 }
 
+fn handleSafely(requests, own ~conn) {
+    try {handle(requests, ~conn)} catch {error -> report(error)}
+}
+
 fn serve(listener, requests) {
     let conn = ~connection(listener)
-    Task.spawn(fn () {try {handle(requests, ~conn)} catch {error -> report(error)}})
+    Task.detach(~async handleSafely(requests, ~conn))
     serve(listener, requests)
 }
 
@@ -145,6 +150,6 @@ fn main() {
     let listener = Network.listen(8080)
     let requests = Channel.new()
     Console.print("listening on http://localhost:8080")
-    Task.spawn(fn () { counter(requests, 0) })
+    Task.detach(~async counter(requests, 0))
     serve(listener, requests)
 }

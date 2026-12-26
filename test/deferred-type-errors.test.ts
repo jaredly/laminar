@@ -3,7 +3,7 @@
 // and what has no interface poisons its users. Compiled backends run when selected, as in the corpus
 // (`LAMINAR_BACKENDS=reference,linear,native,go,ts`); the reference always runs.
 import { describe, expect, it, spyOn } from 'bun:test';
-import { executionEnabled, selectedBackends } from './backend/backends.ts';
+import { executionEnabled, runsAsync, selectedBackends, whereAsync } from './backend/backends.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { cTestTarget } from './backend/test-target.ts';
@@ -23,6 +23,7 @@ import {
     compileProgram,
     compileSource,
     compileTs,
+    startsTasks,
 } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { Checker } from '../src/frontend/check.ts';
@@ -698,10 +699,10 @@ Object.assign(expressions, {
     'error reached inside a task': {
         source: `${dual}{
     let ch = chanNew()
-    spawn(fn () {
+    Task.detach(~async (fn () {
         say("task")
         try { chanSend(ch, missing) } catch { _ -> say("caught") }
-    })
+    })())
     let mut x = chanRecv(ch)
     say("got")
     0
@@ -845,15 +846,20 @@ describe('signed stubs', () => {
             });
             const compiled = (target: ReturnType<typeof detectTarget>) =>
                 compileSource(expected.source, { target, typeErrors: 'defer' });
-            it('emits C and Go', () => {
+            // Its C is not tried, so only Go and TypeScript have to run tasks for it.
+            const tasks = startsTasks(expected.source);
+            it('emits C and Go', async () => {
                 const targets = [
                     ...(expected.native === false ? [] : [detectTarget('native')]),
                     goTarget('test'),
                 ];
-                for (const target of targets)
-                    expect(compiled(target).diagnostics.map((d) => d.code)).toEqual(
-                        expected.diagnostics,
-                    );
+                const emit = () => {
+                    for (const target of targets)
+                        expect(compiled(target).diagnostics.map((d) => d.code)).toEqual(
+                            expected.diagnostics,
+                        );
+                };
+                await (tasks ? whereAsync('go', emit) : emit());
             });
             const native = async (work: Promise<unknown>) => {
                 if (!expected.trap) await work;
@@ -877,7 +883,7 @@ describe('signed stubs', () => {
                     },
                     90_000,
                 );
-            it.skipIf(!executionEnabled('go'))(
+            it.skipIf(!executionEnabled('go') || (tasks && !runsAsync('go')))(
                 'runs as Go',
                 () => native(buildAndRunGo(compiled(goTarget('test')).code)),
                 90_000,
@@ -888,7 +894,10 @@ describe('signed stubs', () => {
     it.skipIf(!selectedBackends().includes('ts')).each(['default', 'exact'] as const)(
         'runs as TypeScript with %s integers',
         (ints) => {
-            const samples = Object.values(cases).map((c, i) => ({
+            const runnable = Object.values(cases).filter(
+                (c) => runsAsync('ts') || !startsTasks(c.source),
+            );
+            const samples = runnable.map((c, i) => ({
                 name: `case${i}`,
                 source: compileTs(checkSourceWithItems(c.source, { typeErrors: 'defer' }).program, {
                     ints,
@@ -897,7 +906,7 @@ describe('signed stubs', () => {
             const build = buildTs(samples, ['bun']);
             try {
                 expect(build.runs.map((r) => (r.result as { trap?: string })?.trap)).toEqual(
-                    Object.values(cases).map((c) => c.trap),
+                    runnable.map((c) => c.trap),
                 );
             } finally {
                 build.cleanup();

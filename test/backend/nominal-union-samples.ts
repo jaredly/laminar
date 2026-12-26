@@ -343,7 +343,7 @@ fn work(jobs, out) {
 {
     let jobs = chanNew()
     let out = chanNew()
-    spawn(fn () { work(jobs, out) })
+    Task.detach(~async work(jobs, out))
     chanSend(jobs, Job.(fn () { 42 }))
     chanRecv(out)
 }`,

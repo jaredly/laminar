@@ -103,7 +103,6 @@ type Resolved = {
     /** Another member, whose own metadata is not finished. */
     other?: GroupMember;
     accepts: OnceParameters;
-    spawning: boolean;
     /** For `dup`: the callable copied, and what it was known to call once. */
     copy?: Binding;
     copiedOnce: OnceParameters;
@@ -317,10 +316,6 @@ function resolveTarget(ctx: InferVisitContext, site: Site, signature: Ty): Resol
     const other = target && target !== ctx ? target : undefined;
     const scheme = global === undefined ? undefined : ctx.ownership.bindings.get(node)?.scheme;
     const accepts = ctx.ownership.callsOnce.get(node);
-    const operation =
-        ctx.calleeDefinitions.get(node) ??
-        (node.type === 'id' ? ctx.options.definitions?.get(node.text) : undefined);
-    const spawning = operation !== undefined && ctx.options.spawnOperations?.has(operation);
     // A copy of a callable has the same callback contract as its source.
     const copied = global === 'dup' ? lenses.get(0)?.source : undefined;
     const copy = copied?.type === 'id' ? ctx.lookup(env, copied.text, n.loc) : undefined;
@@ -337,7 +332,6 @@ function resolveTarget(ctx: InferVisitContext, site: Site, signature: Ty): Resol
         recursive,
         other,
         accepts,
-        spawning: !!spawning,
         copy,
         copiedOnce,
         parameters,
@@ -435,12 +429,10 @@ function fitArgument(
     passedTypes: Ty[],
     channel: { carriedBy?: Ty },
 ): Ty {
-    const { global, scheme, target, accepts, spawning, parameters } = resolved;
+    const { global, scheme, target, accepts, parameters } = resolved;
     const expected = parameters?.tag === 'fn' ? parameters.args[i] : undefined;
     const callback = expected?.tag === 'plain' ? ctx.solver.prune(expected.value) : undefined;
     const actual = ctx.solver.prune(value);
-    if (spawning && i === 0 && actual.tag === 'fn')
-        ctx.effects.requireSilentTask(actual.throws ?? NO_THROWS, site.n.loc);
     let supplied = value;
     if (
         accepts?.includes(i) &&
@@ -677,14 +669,6 @@ function recordThrows(
 ): void {
     const { n, node, args } = site;
     const { thrown } = outcome;
-    // A detached call's spawn effect comes only from the selected platform's checked
-    // operation (its generated wrapper); inference never introduces one by name.
-    if ((n as { detached?: boolean }).detached) {
-        if (resolved.other)
-            ctx.group.silentTasks.push(() => ctx.effects.requireSilentTask(thrown, n.loc));
-        else ctx.effects.requireSilentTask(thrown, n.loc);
-        return;
-    }
     const { name, definition } = calleeIdentity(ctx, site, resolved);
     const dependency = dependencyRoot(node);
     const passed: Passed[] = [];

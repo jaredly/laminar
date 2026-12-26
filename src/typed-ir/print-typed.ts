@@ -269,7 +269,6 @@ export function ltyped(program: TypedProgram): Node {
                         instance(i.instance),
                         tuple(i.args.map(value)),
                         ...(i.share ? ['shared'] : []),
-                        ...(i.detached ? ['detached'] : []),
                         ...(i.unwind ? [unwind(i.unwind)] : []),
                     );
                     break;
@@ -326,7 +325,6 @@ export function ltyped(program: TypedProgram): Node {
                         'call',
                         call(value(i.callee), i.args.map(value)),
                         ...(i.share ? ['shared'] : []),
-                        ...(i.detached ? ['detached'] : []),
                         ...(i.handed ? ['handed', tuple(i.handed.map(String))] : []),
                         ...(i.unwind ? [unwind(i.unwind)] : []),
                     );
@@ -409,6 +407,7 @@ export function ltyped(program: TypedProgram): Node {
                 case 'try':
                     expression = words(
                         'try',
+                        ...(i.masked ? ['masked'] : []),
                         block(i.body),
                         'catch',
                         typed(value(i.caught.id), flow(i.caught.type)),

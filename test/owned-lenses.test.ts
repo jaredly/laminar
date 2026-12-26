@@ -4,7 +4,7 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem, Linear, TypeDecl } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
-import { checkSource } from './backend/checked-source.ts';
+import { checkSource, firstCode, startsTasks } from './backend/checked-source.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
@@ -14,6 +14,7 @@ import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-h
 
 /** The checker alone, so a rejection is the checker's. */
 const code = (source: string) => {
+    if (startsTasks(source)) return firstCode(source).replace('accepted', 'ok');
     const checker = new Checker(
         undefined,
         undefined,
@@ -77,10 +78,10 @@ const program = (body: string, prelude = net) =>
     code(`${prelude}try {FixtureReturned({${body}})} catch {error -> FixtureFailed(error)}`);
 
 it('moves a produced lens into a task that ends it', () => {
-    expect(program('let conn = ~connection(1)\n spawn(fn () { handle("hi", ~conn) })\n 0')).toBe(
+    expect(program('let conn = ~connection(1)\n Task.detach(~async handle("hi", ~conn))\n 0')).toBe(
         'ok',
     );
-    expect(program('let c = ~connection(1)\n spawn(fn () { end(~c) })\n 0', conn)).toBe('ok');
+    expect(program('let c = ~connection(1)\n Task.detach(~async end(~c))\n 0', conn)).toBe('ok');
 });
 
 it('lets the new holder reborrow before moving or ending it', () => {
@@ -89,7 +90,7 @@ it('lets the new holder reborrow before moving or ending it', () => {
     );
     expect(
         program(
-            'let conn = ~connection(1)\n spawn(fn () {let a = peek(~conn)\n let b = peek(~conn)\n let _ = (a, b)\n ()})\n 0',
+            'let conn = ~connection(1)\n Task.detach(~async (fn () {let a = peek(~conn)\n let b = peek(~conn)\n let _ = (a, b)\n ()})())\n 0',
         ),
     ).toBe('ok');
 });
@@ -105,7 +106,7 @@ it('moves a temporary straight from its producer', () => {
 it('serves from an accept loop', () => {
     const serve = `fn serve(listener, text) {
     let conn = ~connection(listener)
-    spawn(fn () { handle(text, ~conn) })
+    Task.detach(~async handle(text, ~conn))
     serve(listener, text)
 }
 0`;
@@ -120,11 +121,11 @@ it('uses nothing after the move', () => {
         'use-after-move',
     );
     expect(
-        program('let conn = ~connection(1)\n spawn(fn () { handle("a", ~conn) })\n peek(~conn)'),
+        program('let conn = ~connection(1)\n Task.detach(~async handle("a", ~conn))\n peek(~conn)'),
     ).toBe('use-after-move');
     expect(
         program(
-            'let conn = ~connection(1)\n spawn(fn () { handle("a", ~conn) })\n spawn(fn () { handle("b", ~conn) })\n 0',
+            'let conn = ~connection(1)\n Task.detach(~async handle("a", ~conn))\n Task.detach(~async handle("b", ~conn))\n 0',
         ),
     ).toBe('use-after-move');
     expect(program('let conn = ~connection(1)\n handle("a", ~conn)\n conn := 3\n 0')).toBe(
@@ -132,7 +133,7 @@ it('uses nothing after the move', () => {
     );
     expect(
         program(
-            'let conn = ~connection(1)\n spawn(fn () { handle("a", ~conn)\n peek(~conn)\n () })\n 0',
+            'let conn = ~connection(1)\n Task.detach(~async (fn () { handle("a", ~conn)\n peek(~conn)\n () })())\n 0',
         ),
     ).toBe('use-after-move');
 });
@@ -149,23 +150,25 @@ it('does not move a lens that something still borrows', () => {
     );
     expect(
         program(
-            'let conn = ~connection(1)\n let again = ~conn\n spawn(fn () { peek(~again)\n () })\n 0',
+            'let conn = ~connection(1)\n let again = ~conn\n Task.detach(~async (fn () { peek(~again)\n () })())\n 0',
         ),
     ).toBe('borrowed-capture');
 });
 
 it('keeps borrowed lenses where they are', () => {
     // a lens argument
-    expect(code(`${net}fn f(mut ~c) { spawn(fn () { handle("a", ~c) }) }\n0`)).toBe(
+    expect(code(`${net}fn f(mut ~c) { Task.detach(~async handle("a", ~c)) }\n0`)).toBe(
         'borrowed-capture',
     );
     expect(code(`${net}fn f(mut ~c) { handle("a", ~c) }\n0`)).toBe('borrowed-lens-move');
     // a lens into someone else's storage
     expect(program('let mut n = 1\n handle("a", ~n)\n n')).toBe('borrowed-lens-move');
-    expect(program('let mut n = 1\n spawn(fn () { peek(~n)\n () })\n n')).toBe('borrowed-capture');
+    expect(program('let mut n = 1\n Task.detach(~async (fn () { peek(~n)\n () })())\n n')).toBe(
+        'borrowed-capture',
+    );
     expect(
         program(
-            'let mut pair = (1, 2)\n let first = ~fst(~pair)\n spawn(fn () { peek(~first)\n () })\n 0',
+            'let mut pair = (1, 2)\n let first = ~fst(~pair)\n Task.detach(~async (fn () { peek(~first)\n () })())\n 0',
         ),
     ).toBe('borrowed-capture');
     // a producer that borrows a lens returns a borrowed one
@@ -181,12 +184,14 @@ it('will not move an empty lens', () => {
         'unrestored-lens',
     );
     expect(
-        program('let conn = ~connection(1)\n let n = conn\n spawn(fn () { peek(~conn)\n () })\n 0'),
+        program(
+            'let conn = ~connection(1)\n let n = conn\n Task.detach(~async (fn () { peek(~conn)\n () })())\n 0',
+        ),
     ).toBe('unrestored-lens');
     // and the holder must leave it full
     expect(
         program(
-            'let conn = ~connection(1)\n spawn(fn () { let a = peek(~conn)\n let n = conn\n () })\n 0',
+            'let conn = ~connection(1)\n Task.detach(~async (fn () { let a = peek(~conn)\n let n = conn\n () })())\n 0',
         ),
     ).toBe('unrestored-lens');
     expect(code(`${net}fn drain(own ~c) { let n = c\n n }\n0`)).toBe('unrestored-lens');
@@ -209,14 +214,12 @@ it('moves on one branch and ends at the edge of the others', () => {
 });
 
 it('checks what the new holder leaves for the producer', () => {
-    expect(program('let conn = ~connection(1)\n spawn(fn () { conn := "no" })\n 0')).toBe(
-        'type-mismatch',
-    );
-    expect(
-        code(
-            `${net}spoil :: (own ~String) => ()\nfn spoil(own ~c) { c := "no" }\n{let conn = ~connection(1)\n spoil(~conn)\n 0}`,
-        ),
-    ).toBe('type-mismatch');
+    for (const end of ['spoil(~conn)', 'Task.detach(~async spoil(~conn))'])
+        expect(
+            code(
+                `${net}spoil :: (own ~String) => ()\nfn spoil(own ~c) { c := "no" }\n{let conn = ~connection(1)\n ${end}\n 0}`,
+            ),
+        ).toBe('type-mismatch');
 });
 
 it('makes a closure that holds a linear value or an owned lens linear', () => {
@@ -273,7 +276,13 @@ it('passes a linear closure only to a function that consumes it', () => {
     const run = (definition: string) =>
         program('let mut c = Conn.(1)\n run(fn () { finish(c) })\n 0', `${conn}${definition}\n`);
     expect(run('fn run(mut task) { task() }')).toBe('ok');
-    expect(run('fn run(mut task) { spawn(task) }')).toBe('ok');
+    expect(run('fn run(mut task) { Task.await(~async task()) }')).toBe('ok');
+    expect(run('fn run(mut task) { Task.await(~async (fn () { task() })()) }')).toBe(
+        'linear-unconsumed',
+    );
+    expect(run('fn run(mut task) { Task.await(~async (fn (f) { f() })(task)) }')).toBe(
+        'linear-unconsumed',
+    );
     expect(run('fn run(mut task) { if true { task() } else { task() } }')).toBe('ok');
     expect(run('fn go(mut task) { task() }\nfn run(mut task) { go(task) }')).toBe('ok');
     // drops it, sometimes or always
@@ -336,8 +345,8 @@ fn clobber(mut ~f) { f := maybe }
     expect(use('let mut runner = run\n let pair = (runner, maybe)\n let (runner, _) = pair')).toBe(
         'linear-unconsumed',
     );
-    // first-class spawn is the platform's checked operation, which runs its task exactly once
-    expect(use('let runner = spawn')).toBe('ok');
+    // a task runs what it is given exactly once
+    expect(use('let runner = fn (mut f) { Task.await(~async f()) }')).toBe('ok');
 });
 
 it('requires every lens cleanup arm to call the callback', () => {
@@ -513,7 +522,7 @@ it('moves owned lenses through recursion and nested producers', () => {
     const wrap = 'fn wrap(own ~c) ~c\n';
     expect(
         program(
-            'let conn = ~connection(1)\n let w = ~wrap(~conn)\n spawn(fn () { handle("a", ~w) })\n 0',
+            'let conn = ~connection(1)\n let w = ~wrap(~conn)\n Task.detach(~async handle("a", ~w))\n 0',
             net + wrap,
         ),
     ).toBe('ok');

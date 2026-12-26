@@ -1,6 +1,6 @@
 import { isHostService } from '../host-services.ts';
 import { verifyIR } from '../verification.ts';
-import { decodeDeclarationIdentity, definitionIdentity } from './identity.ts';
+import { decodeDeclarationIdentity, definitionIdentity, unitIdentity } from './identity.ts';
 import type { Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
 import { type Decl, type Linear, type TestItem, type TypeDecl } from './ast.ts';
@@ -20,7 +20,8 @@ import { Capabilities } from './capabilities.ts';
 import type { Published } from './infer/imports.ts';
 import { preludeConstructors, preludeTypes } from './builtins.ts';
 import type { ResolvedPlatformSelection } from '../runtime-services.ts';
-import { builtinSourceBindings } from './builtin-modules.ts';
+import { builtinSourceBindings, libraryBindings } from './builtin-modules.ts';
+import { taskModuleId } from './task-library.ts';
 import { resolveMethod, type MethodTarget } from './methods.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import {
@@ -28,12 +29,9 @@ import {
     TypeDiagnostic,
     Solver,
     NOWHERE,
-    cancelledCase,
     mapType,
     openSignatureProblem,
-    presenceOf,
     printType,
-    record,
     type Scheme,
     type Ty,
 } from './types.ts';
@@ -242,7 +240,10 @@ export class Checker {
         // is its native name. Only the default prelude installs public aliases with targets.
         const bindings: Map<string, { scheme: Scheme; definition: string }> =
             environment === undefined
-                ? builtinSourceBindings()
+                ? new Map([
+                      ...builtinSourceBindings(),
+                      ...(unitId === unitIdentity(taskModuleId) ? libraryBindings() : []),
+                  ])
                 : new Map(
                       // Effectful services are never custom natives; they exist only as
                       // checked platform operations.
@@ -346,16 +347,6 @@ export class Checker {
             this.platformSelection !== undefined ||
             this.serviceBindings.size > 0
         );
-    }
-    private get spawnOperations(): ReadonlySet<string> {
-        return new Set([
-            ...[...this.serviceBindings]
-                .filter(([name, binding]) => name === 'spawn' || binding.service === 'task.spawn')
-                .map(([, binding]) => binding.definition),
-            ...(this.platformSelection?.authority.bindings
-                .filter((b) => b.service === 'task.spawn')
-                .map((b) => b.operation) ?? []),
-        ]);
     }
     get definitions(): TypeEnvironment {
         return new Map(this.environment);
@@ -519,27 +510,6 @@ export class Checker {
                     signature.scheme.quantified.push(permission.id);
                 }
             });
-            // Nor can a source say that a callback which throws nothing may yet wait.
-            template.body.args.forEach((expected, index) => {
-                const actual = (signature.scheme.body as Ty & { tag: 'fn' }).args[index];
-                if (
-                    expected.tag !== 'plain' ||
-                    expected.value.tag !== 'fn' ||
-                    !expected.value.throws ||
-                    presenceOf(expected.value.throws)?.tag !== 'meta' ||
-                    actual?.tag !== 'plain' ||
-                    actual.value.tag !== 'fn' ||
-                    actual.value.throws
-                )
-                    return;
-                const presence = {
-                    tag: 'meta' as const,
-                    id: Math.max(-1, ...signature.scheme.quantified) + 1,
-                };
-                actual.value.throws = record([cancelledCase(presence)]);
-                signature.scheme.quantified.push(presence.id);
-            });
-            if (template.callsOnce) signature.scheme.callsOnce = template.callsOnce;
         }
         this.installSignature(signature);
         this.hostedDefinitions.add(signature.id);
@@ -757,7 +727,6 @@ export class Checker {
         const inferencer = new Inferencer(new Group(this.published), undefined, {
             effectAliases: this.effectAliases,
             selected: this.platformSelected,
-            spawnOperations: this.spawnOperations,
             aliasDefinitions: this.implementationTypes,
             declarations: this.declaredAt,
             allowEntryThrows: this.allowEntryThrows,
@@ -1141,7 +1110,6 @@ export class Checker {
                 {
                     effectAliases: this.effectAliases,
                     selected: this.platformSelected,
-                    spawnOperations: this.spawnOperations,
                     aliasDefinitions: this.implementationTypes,
                     plainBinders,
                     declaredNames: this.declaredNames,
@@ -1318,7 +1286,6 @@ export class Checker {
         const inferencer = new Inferencer(new Group(this.published), undefined, {
             effectAliases: this.effectAliases,
             selected: this.platformSelected,
-            spawnOperations: this.spawnOperations,
             aliasDefinitions: this.implementationTypes,
             allowEntryThrows: this.allowEntryThrows,
         });

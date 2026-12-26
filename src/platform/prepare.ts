@@ -4,11 +4,7 @@ import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { dischargeEntries } from '../typed-ir/cancellation.ts';
 import { lowerCheckedProgram } from '../modules.ts';
 import { analyzeEditorProgram } from '../module-check.ts';
-import {
-    freezePlatformSelection,
-    installRuntimeWrappers,
-    type RuntimeAuthority,
-} from '../runtime-services.ts';
+import { freezePlatformSelection, type RuntimeAuthority } from '../runtime-services.ts';
 import type { CheckOptions, GraphOptions, SplitOptions } from '../check-options.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { BoundaryProfile, BindingFileInput, AssemblyInput } from '../boundary/types.ts';
@@ -145,11 +141,10 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         input.contract,
     );
     // The lowered units are frozen and share no checker-owned mutable state, so they are not cloned.
-    // Only the containers `installRuntimeWrappers` rewrites (`units`, `imports`) are copied.
+    // Only the containers that preparing it rewrites (`units`, `imports`) are copied.
     const lowered = lowerCheckedProgram(checked);
     const program = { ...lowered, units: [...lowered.units], imports: [...lowered.imports] };
     program.runtimeAuthority = runtimeAuthority;
-    installRuntimeWrappers(program);
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
     const { exports, bindings } = deriveBindings({
         root: input.root,

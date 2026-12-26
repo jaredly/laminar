@@ -70,6 +70,7 @@ export function builtinSourceBindings(): Map<string, { scheme: Scheme; definitio
         ...builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member' ||
             entry.visibility === 'service' ||
+            entry.visibility === 'library' ||
             isHostService(entry.native)
                 ? []
                 : [
@@ -86,6 +87,19 @@ export function builtinSourceBindings(): Map<string, { scheme: Scheme; definitio
     ]);
 }
 
+/** The natives that only the compiler's `Task` library sees, by name. */
+export function libraryBindings(): Map<string, { scheme: Scheme; definition: string }> {
+    const schemes = builtinTypes();
+    return new Map(
+        builtinSourceInventory
+            .filter((entry) => entry.visibility === 'library')
+            .map(({ native }) => [
+                native,
+                { scheme: schemes.get(native)!, definition: nativeDefinition(native) },
+            ]),
+    );
+}
+
 let sourceNames: ReadonlySet<string> | undefined;
 /**
  * The names `builtinSourceBindings` binds. They do not depend on the language's linear types,
@@ -97,7 +111,9 @@ export function builtinSourceNames(): ReadonlySet<string> {
         builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member'
                 ? [`${entry.owner}.${entry.member}`]
-                : entry.visibility === 'service' || isHostService(entry.native)
+                : entry.visibility === 'service' ||
+                    entry.visibility === 'library' ||
+                    isHostService(entry.native)
                   ? []
                   : [entry.native],
         ),

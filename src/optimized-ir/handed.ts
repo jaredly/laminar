@@ -280,12 +280,10 @@ export function handParameters(
 ): ReadonlySet<Instruction> {
     const functions = new Map<string, Body>();
     const handed = new Set<Parameter>();
-    /** The function that `call` names, if it names one of the program's and waits for it. */
+    /** The function that `call` names, if it names one of the program's. */
     const named = (call: Call, from: Body): Body | undefined => {
         const callee = from.made.get(call.callee);
-        return !call.detached && callee?.op === 'global'
-            ? functions.get(callee.instance.definition)
-            : undefined;
+        return callee?.op === 'global' ? functions.get(callee.instance.definition) : undefined;
     };
     const isHanded = (call: Call, from: Body, n: number): boolean =>
         handed.has(named(call, from)?.parameters.get(n)!);

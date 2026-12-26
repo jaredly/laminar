@@ -166,7 +166,7 @@ Notes from doing it:
   the next `recv`, a lens emptied before a `recv`, and signatures that listed `!Sleep` without `!Async`.
 - On Go, `sleep` and the channel operations now go through a callable that can return the error.
 
-### 3. `async`, `Task` and the reference evaluator (complex)
+### 3. `async`, `Task` and the reference evaluator (complex) ✅ Done
 
 - Grammar for `async` in lens position; regenerate the parser. Desugar to evaluated arguments, a closure whose
   body is a short `try`, and a task-starting primitive.
@@ -183,6 +183,46 @@ so land 3 to 5 together.
 
 Done when samples cover: results and errors; `Task.cancel` and leaving scope, each before start, while sleeping, on both sides of a
 channel, and after finishing; cleanup order; a cleanup that waits; nested tasks; and detach.
+
+Notes from doing it:
+- **The library.** `Task` is a Laminar module, `src/frontend/task-library.ts`, which joins a program that writes `async` or
+  names `Task`, as `Schema` does. `~async f(g(x))` is `let $0 = g(x)` and `~Task.start(fn () { try f($0) })`
+  (`src/frontend/desugar-async.ts`). A program may have a type `Task` of its own; `async` does not go by the name.
+- **The primitives**, which only that module sees, are natives in `src/runtime-imports.ts`. A handle has the type `Chan(r)`,
+  where `r` is `[Ok(t), Err(e)]`, so no backend needs a new layout. A target has them once `backends` lists it.
+
+| Native | What it does |
+| --- | --- |
+| `taskStart(work)` | Makes a task that calls `work` once, and gives its handle before the task runs. The task gets a copy of the dependencies, and starts neither cancelled nor masked. `work` always says it may throw the reserved case, and throws nothing else |
+| `taskWait(task)` | Waits for the task to finish and takes its result. May be cancelled, which leaves the task alone |
+| `taskEnd(task)` | Cancels the task, waits until it has finished, and drops what it gave. Only releases one that has finished or is detached. Performs `!Async`, but is never cancelled, so it has no error result |
+| `taskDetach(task)` | Makes the `taskEnd` that follows do nothing to the task |
+
+- **Being cancelled.** `taskEnd` marks the task. A task that is marked and not masked throws the case
+  (`{tag: '%cancelled', items: [true]}`) from the wait it is in, or from its next one, before that does anything and even if
+  it would not have had to wait. The waits are channel send and receive, `sleep`, `taskWait` and any
+  hosted operation declared `!Async`. A wait that is over, as when a value was handed over, is not undone. So a task
+  cancelled before it starts still runs up to its first wait, and deals with what moved into it.
+- **Masks.** The `try` around a cleanup that may wait has `masked` in the typed, optimized and concrete IR. A target adds one to
+  the task's mask when it enters `body`, and takes it off after. A mark made meanwhile shows at the first wait after.
+- **Task order**, for TypeScript to repeat, is stated at the top of `src/eval-tasks.ts`. Started tasks, and those whose wait is
+  over, go to the end of one queue. The starter runs on. Ending a task puts it in the queue before its holder, which joins
+  when the task has finished. Waiting for a finished task, or ending one, does not give way.
+- **Samples** are in `test/backend/async-samples.ts`. To run them on another target, add it to `asyncBackends` in
+  `test/backend/backends.ts`. That also turns on every older task test. Until then `expectRun` checks that the target
+  refuses `async`, with `unsupported-async`.
+- **`unused-task`** looks at what a `let` binds. `let b = ~a` counts as a use of `a`.
+- **A shared result** is copied inside the task, so `Task.await` always gives a `mut t`.
+- **`spawn`** is gone with the `detached` calls that every IR had for it. A `task.spawn` entry in a platform is now an
+  unsupported service, and a platform refuses tasks by not listing `!Async`.
+- **Two older faults, fixed here.** A `try` whose body throws nothing no longer has to consume in its `catch` what the body
+  consumed. And since phase 2, a `try` in a function whose signature says that nothing waits could fail IR
+  verification (`examples/platforms/sqlite/apps/bank.lm` did).
+- **Not solved: a cancelled send loses its value.** If the value is linear, or a closure that holds an owned lens, nothing finishes with it.
+  The checker allows it, and the server examples send such jobs, from tasks that are never cancelled. One way out is to make a send of
+  such a value wait as a cleanup does. Decide it before phase 7.
+- Tree-sitter generation already failed before this (`Lens__with_tuple_expression names no rule`), so `async` is only a
+  keyword of the built-in highlighter. That is for phase 8.
 
 ### 4. TypeScript scheduler (complex)
 

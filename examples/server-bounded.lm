@@ -10,8 +10,9 @@
 // server-workers.lm has long-running workers instead, which one loop sends connections to.
 //
 // What the language guarantees here, with no locks:
-// - `Task.spawn(task)` runs a closure on its own task. A closure moves or shares what it
-//   captures and can never borrow, so a task cannot reach another task's mutable data.
+// - `~async f(x)` runs a call on its own task, and `Task.detach` lets that outlive the scope that
+//   started it. The arguments move or are shared, and are never borrowed, so a task cannot
+//   reach another task's mutable data.
 // - A connection is a lens that `connection` produces, and `connection` owns its cleanup.
 //   It moves into the task that serves it, and `handle` takes it from there, so it is
 //   closed by the time `handle` returns. The accept loop cannot use it again.
@@ -26,7 +27,6 @@
 app { pf: platform "./platforms/demo-net" }
 import pf.Console
 import pf.Network
-import pf.Task
 import pf.Channel
 import pf.Clock
 
@@ -144,22 +144,24 @@ fn handle(requests, own ~conn) {
     sendTo("HTTP/1.1 ${status}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${body}", ~conn)
 }
 
+fn handleInSlot(requests, slots, slot, own ~conn) {
+    // `handle` takes the connection and closes it, so the slot is free only after that
+    try {handle(requests, ~conn)} catch {error -> report(error)}
+    Channel.send(slots, dup(slot))
+}
+
 // at most `limit` connections are open because the loop takes a slot before it accepts
 fn serve(listener, requests, slots) {
     let slot = Channel.recv(slots)
     let conn = ~connection(listener)
-    Task.spawn(fn () {
-        // `handle` takes the connection and closes it, so the slot is free only after that
-        try {handle(requests, ~conn)} catch {error -> report(error)}
-        Channel.send(slots, dup(slot))
-    })
+    Task.detach(~async handleInSlot(requests, slots, slot, ~conn))
     serve(listener, requests, slots)
 }
 
 // channels hold nothing, so each free slot is a small task waiting to hand itself over
 fn openSlots(limit, slots) {
     if limit == 0 { () } else {
-        Task.spawn(fn () { Channel.send(slots, dup(limit)) })
+        Task.detach(~async Channel.send(slots, dup(limit)))
         openSlots(limit - 1, slots)
     }
 }
@@ -169,7 +171,7 @@ fn main() {
     let requests = Channel.new()
     let slots = Channel.new()
     Console.print("listening on http://localhost:8080, with at most 8 connections open")
-    Task.spawn(fn () { counter(requests, 0) })
+    Task.detach(~async counter(requests, 0))
     openSlots(8, slots)
     serve(listener, requests, slots)
 }

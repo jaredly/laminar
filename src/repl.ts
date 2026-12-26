@@ -40,7 +40,7 @@ let cachedPrelude: ReplPrelude | undefined;
  * The definitions a REPL session starts with, read from the same inventories the checker seeds:
  * the builtin and prelude types, then every term the source prelude binds — intrinsic operators,
  * retained globals, qualified builtin members and the `Option` constructors. Host services
- * (`print`, `spawn`, …) are absent: they belong to a selected platform, and the REPL selects
+ * (`print`, `sleep`, …) are absent: they belong to a selected platform, and the REPL selects
  * none. `List` is built with `[x, ...xs]` literals, so `nil` and `cons` are not bare terms.
  */
 export function describeReplPrelude(): ReplPrelude {

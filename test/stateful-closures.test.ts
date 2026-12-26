@@ -222,14 +222,14 @@ const programs: [name: string, source: string, result: unknown][] = [
     [
         'spawned',
         go(
-            `${counter}let out = chanNew()\n spawn(fn () {chanSend(out, try {Some(m())} catch {IndexOutOfBounds(_) -> None})})\n match chanRecv(out) {Some(value) -> value\n None -> [:-1:]}`,
+            `${counter}let out = chanNew()\n Task.detach(~async (fn () {chanSend(out, try {Some(m())} catch {IndexOutOfBounds(_) -> None})})())\n match chanRecv(out) {Some(value) -> value\n None -> [:-1:]}`,
         ),
         [1],
     ],
     [
         'sent between tasks',
         go(
-            `${counter}let ch = chanNew()\n spawn(fn () { chanSend(ch, m) })\n let mut f = chanRecv(ch)\n f()`,
+            `${counter}let ch = chanNew()\n Task.detach(~async chanSend(ch, m))\n let mut f = chanRecv(ch)\n f()`,
         ),
         [1],
     ],

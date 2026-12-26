@@ -1,4 +1,7 @@
-/** `!Async` and the reserved case it puts in what a function throws (docs/plans/async-plan.md). */
+/**
+ * `!Async`, the reserved case it puts in what a function throws, and the tasks that `async` starts
+ * (docs/plans/async-plan.md).
+ */
 import { describe, expect, it } from 'bun:test';
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,8 +12,21 @@ import { contractCheckTarget } from '@/src/platform-target.ts';
 import { specializeProgram } from '@/src/specialize/specialize.ts';
 import { cancelledIn } from '@/src/typed-ir/cancellation.ts';
 import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
-import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
-import { checkSource, checkSourceWithItems, CompileError } from './backend/checked-source.ts';
+import { goTarget } from '@/src/backend/target.ts';
+import { compileConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
+import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
+import { asyncSamples, orderedSamples } from './backend/async-samples.ts';
+import { backendAvailable, expectRun, runsAsync, selectedBackends } from './backend/backends.ts';
+import {
+    checkSource,
+    checkSourceWithItems,
+    CompileError,
+    compileSource,
+    compileWasmSource,
+} from './backend/checked-source.ts';
+import { checkedEntry, returned } from './backend/checked-entry.ts';
+import { referenceRun } from './backend/reference-run.ts';
 import { cTestTarget } from './backend/test-target.ts';
 
 const linear = `type linear Conn = Int
@@ -61,7 +77,7 @@ describe('a call that waits may be cancelled there', () => {
     ])('%s', (_, source) => expect(waits(source)).toBe('yes'));
 
     it.each([
-        ['making a task', 'fn f() { spawn(fn () { sleep(1) }) }'],
+        ['making a task', 'fn f() { Task.detach(~async sleep(1)) }'],
         ['making a closure', 'fn f() { fn () { sleep(1) } }'],
         ['making a channel', 'fn f() { let c = chanNew()\n chanSend\n c }'],
         [
@@ -274,6 +290,17 @@ describe('signatures', () => {
         );
         expect(waits('alias Io = [Sleep, Async]\nf :: () ={!Io}> ()\nfn f() { () }')).toBe('yes');
     });
+    it('leave nothing undecided in a `try` where the signature says that nothing waits', () => {
+        const source = `exec :: () ={[Bad], !Sleep}> ()
+fn exec() { () }
+tx :: (() ={[Bad], [...x], !e}> a) ={[Bad], [...x], !e}> a
+fn tx(body) { body() }
+f :: () ={!Sleep}> Int
+fn f() { try { tx(fn () { exec()\n 10 / 2 }) } catch { _ -> 0 } }
+f()`;
+        expect(waits(source)).toBe('no');
+        expect(executeTypedProgram(checkSource(source))).toBe(5);
+    });
     it('keep it out of a constant', () => {
         expect(code('const c = { sleep(1)\n 1 }\nc')).toBe('effect-in-constant');
     });
@@ -369,7 +396,197 @@ describe('platforms', () => {
     });
 });
 
-/** Nothing can be cancelled yet, so all of these run as they would without the reserved case. */
+describe('`async`', () => {
+    const f = 'fn f(n) { sleep(1)\n n }\n';
+    /** The message of the first syntax or type error. */
+    const said = (source: string) => refusal(source).message;
+
+    it('is an owned lens on a task, wherever a lens is written', () => {
+        for (const use of [
+            'Task.await(~async f(1))',
+            '{ let t = ~async f(1)\n Task.await(~t) }',
+            'fn go() ~{ async f(1) }\nTask.await(~go())',
+            'fn go() { ~async f(1) }\nTask.await(~go())',
+            'fn go() ~{\n let n = 1\n async f(n)\n }\nTask.await(~go())',
+            'fn end(own ~t) { () }\nend(~(async f(1), async f(2)))',
+            'fn end(own ~t) { () }\nend(~[async f(1), async f(2)])',
+            'fn end(own ~t) { () }\nend(~Some(async f(1)))',
+            'type P = Int\nimpl P { fn m(p: P, n) { n } }\n{ let p = P.(1)\n Task.await(~async p.m(2)) }',
+            'type P = Int\nimpl P { fn m(p: P, n) { n } }\nTask.await(~async P.(1).m(2))',
+            'Task.await(~async (fn () { 1 })())',
+        ])
+            expect([use, code(f + use)]).toEqual([use, 'ok']);
+        expect(type(`${f}fn g() ~{ async f("a") }`, 'g')).toBe(
+            '() ={[2 Effects]}> own ~Task(String, [])!Async',
+        );
+    });
+
+    it('is refused as a value, with the `~` it needs', () => {
+        const value = '`async` gives a lens on a task, not a value; write `~async`';
+        expect(said('fn g() { let t = async f()\n t }')).toContain(value);
+        expect(said('fn g() { f(async g()) }')).toContain(value);
+        expect(said('fn g() {\n ~async f()\n 1 }')).toContain(
+            'name it with `let task = ~async f()`',
+        );
+    });
+
+    it('takes a call, and is no name', () => {
+        for (const operand of ['f', '1', 'f() + 1', 'Some(1)', '!x', 'try f()'])
+            expect(said(`fn g() { ~async ${operand} }`)).toContain('`async` starts a call');
+        expect(code('fn async() { 1 }\n1')).not.toBe('ok');
+        expect(code('fn g(async) { 1 }\n1')).not.toBe('ok');
+    });
+
+    it('lends nothing to the task', () => {
+        const { code: refused, message } = refusal(
+            'fn put(mut ~x) { x := 2\n () }\n{ let mut n = 1\n let t = ~async put(~n)\n Task.await(~t) }',
+        );
+        expect(refused).toBe('borrowed-capture');
+        expect(message).toStartWith('A task cannot borrow `n`');
+        expect(
+            code(
+                'fn put(mut ~x) { x := 2\n () }\nfn go(mut ~n) { let t = ~async put(~n)\n Task.await(~t) }\n0',
+            ),
+        ).toBe('borrowed-capture');
+        // What nothing can change is only read.
+        const sum = 'fn sum(~v) { dup(~v.x) }\n';
+        expect(code(`${sum}{ let v = {x: 1}\n Task.await(~async sum(~v)) }`)).toBe('ok');
+    });
+
+    it('moves an argument, or shares it', () => {
+        const eat = 'fn eat(mut v) { sleep(1)\n v }\n';
+        expect(
+            code(`${eat}{ let mut v = [:1:]\n let t = ~async eat(v)\n Task.cancel(~t)\n v }`),
+        ).toBe('use-after-move');
+        expect(code(`${eat}{ let v = [:1:]\n let t = ~async eat(v)\n Task.cancel(~t) }`)).toBe(
+            'shared-into-mut',
+        );
+        // The same where the argument has to be evaluated before the task starts.
+        expect(
+            code(`${eat}fn same(v) { v }\n{ let t = ~async eat(same([:1:]))\n Task.cancel(~t) }`),
+        ).toBe('shared-into-mut');
+        expect(code(`${f}{ let v = [:1:]\n let t = ~async f(v)\n Task.cancel(~t)\n v }`)).toBe(
+            'ok',
+        );
+        // A linear value goes with the call, which has to finish with it.
+        const spend = 'fn spend(mut c) { let n = finish(c)\n sleep(n) }\n';
+        expect(
+            code(`${linear}${spend}{ let mut c = Conn.(1)\n Task.await(~async spend(c)) }`),
+        ).toBe('ok');
+    });
+
+    it('gives nothing linear, which a cancel would lose', () => {
+        const open = 'fn open(n) { sleep(n)\n Conn.(n + 0) }\n';
+        const { code: refused, message } = refusal(
+            `${linear}${open}{ let t = ~async open(1)\n Task.cancel(~t) }`,
+        );
+        expect(refused).toBe('linear-unconsumed');
+        expect(message).toContain('would be lost if the task is cancelled');
+        expect(
+            code(`${linear}fn boom() { throw Lost(Conn.(1)) }\nTask.cancel(~async boom())`),
+        ).toBe('linear-unconsumed');
+        // Generic code passes the demand on.
+        expect(type('fn start(g) ~{ async g() }', 'start')).toContain('Droppable');
+        expect(
+            code(
+                `${linear}${open}fn start(g) ~{ async g() }\nTask.cancel(~start(fn () { open(1) }))`,
+            ),
+        ).toBe('linear-unconsumed');
+    });
+
+    it('merges the errors of tasks, and gives a Result where asked', () => {
+        const both =
+            'fn a() { throw A }\nfn b() { throw B(1) }\nfn both() { let x = ~async a()\n let y = ~async b()\n (Task.await(~x), Task.await(~y)) }';
+        const { throws } = checkSourceWithItems(`${both}\n0`).items.find((i) => i.name === 'both')!;
+        expect(throws!.map((t) => t.type)).toEqual(['A', 'B(Int)']);
+        expect(
+            code(`${both}\nmatch (try both()) { Ok(_) -> 1\n Err(A) -> 2\n Err(B(n)) -> n }`),
+        ).toBe('ok');
+    });
+
+    it('is performed where the task starts, and may not be cancelled there', () => {
+        const start = `${f}fn go() ~{ async f(1) }`;
+        expect(waits(start, 'go')).toBe('no');
+        expect(
+            code(`${f}go :: () ={![]}> own ~Task(Int, [])!Async\nfn go() ~{ async f(1) }\n0`),
+        ).toBe('undeclared-effect');
+        // Neither is ending a task a point where its holder may be cancelled, but waiting is.
+        expect(waits(`${f}fn go() { Task.cancel(~async f(1)) }`, 'go')).toBe('no');
+        expect(waits(`${f}fn go() { Task.await(~async f(1)) }`, 'go')).toBe('yes');
+        expect(code(`${f}go :: () ={!Sleep}> ()\nfn go() { Task.cancel(~async f(1)) }\n0`)).toBe(
+            'undeclared-effect',
+        );
+    });
+
+    it('is not in pure syntax', () => {
+        try {
+            checkSource('fn f() { 1 }\nfn g() { ~async f() }\n0', { pure: true });
+            throw Error('accepted');
+        } catch (error) {
+            if (!(error instanceof CompileError)) throw error;
+            expect(error.code).toBe('pure-syntax');
+            expect(error.message).toContain('`async`');
+        }
+    });
+});
+
+describe('`Task`', () => {
+    const start = 'fn f() { sleep(1) }\n{ let t = ~async f()\n ';
+
+    it('is awaited, cancelled or detached once', () => {
+        for (const first of ['await', 'cancel', 'detach'])
+            for (const second of ['await', 'cancel', 'detach'])
+                expect(code(`${start}Task.${first}(~t)\n Task.${second}(~t) }`)).toBe(
+                    'use-after-move',
+                );
+    });
+    it('is opaque and linear', () => {
+        expect(code(`${start}dup(~t) }`)).toBe('dup-linear');
+        expect(code(`${start}let Task.(n) = ~t\n () }`)).toBe('opaque-representation');
+        expect(code('taskStart(fn () { [Ok(1), Err(Boom)] })')).toBe('unbound-name');
+    });
+    it('is a name that a program may take for its own type', () => {
+        const own = 'type Task = {title: String}\nimpl Task { fn show(t: Task) { t.title } }\n';
+        expect(code(`${own}Task.{title: "a"}.show()`)).toBe('ok');
+        // `async` still means what it does.
+        expect(
+            code(`${own}fn f() { 1 }\nfn end(own ~t) { () }\n{ let t = ~async f()\n end(~t) }`),
+        ).toBe('ok');
+    });
+});
+
+describe('a task that nothing uses', () => {
+    const f = 'fn f() { sleep(1)\n 1 }\n';
+    it.each([
+        ['a name never mentioned', '{ let t = ~async f()\n 2 }'],
+        ['one of several', '{ let a = ~async f()\n let b = ~async f()\n Task.await(~a) }'],
+        ['one that is made and dropped', '{ let _ = ~async f()\n 2 }'],
+        ['part of a pair', '{ let (a, b) = ~(async f(), async f())\n let c = ~a\n 2 }'],
+        ['a list of them', '{ let ts = ~[async f(), async f()]\n 2 }'],
+        ['one from a function', 'fn go() ~{ async f() }\n{ let t = ~go()\n 2 }'],
+        ['a name that another hides', '{ let t = ~async f()\n let t = 1\n t }'],
+        ['one in a lens body', 'fn go() ~{\n let t = ~async f()\n async f()\n }\n0'],
+    ])('is an error: %s', (_, source) => {
+        const { code, message } = refusal(f + source);
+        expect(code).toBe('unused-task');
+        for (const way of ['Task.await(~', 'Task.cancel(~', 'Task.detach(~'])
+            expect(message).toContain(way);
+    });
+    it.each([
+        [
+            'one used on some paths',
+            '{ let t = ~async f()\n if false { Task.await(~t) } else { 0 } }',
+        ],
+        [
+            'one a closure takes',
+            '{ let t = ~async f()\n let mut g = fn () { Task.await(~t) }\n g() }',
+        ],
+        ['a parameter', 'fn end(own ~t) { () }\nend(~async f())'],
+        ['a lens that is no task', 'fn l() ~{\n lens x <- 1\n ()\n }\n{ let x = ~l()\n 2 }'],
+    ])('but not %s', (_, source) => expect(code(f + source)).toBe('ok'));
+});
+
+/** Programs without a cancelled task, which run as they would without the reserved case. */
 const samples: [string, string, unknown][] = [
     [
         'a catch-all around a call that waits',
@@ -388,12 +605,12 @@ const samples: [string, string, unknown][] = [
     ],
     [
         'a cleanup that waits, and hands on what it held',
-        'fn open(n, c) ~{\n lens v <- n + 0\n sleep(1)\n chanSend(c, dup(~v))\n }\n{ let c = chanNew()\n spawn(fn () { let a = ~open(1, c)\n let b = ~open(2, c)\n sleep(1) })\n let first = chanRecv(c)\n (first, chanRecv(c)) }',
+        'fn open(n, c) ~{\n lens v <- n + 0\n sleep(1)\n chanSend(c, dup(~v))\n }\n{ let c = chanNew()\n Task.detach(~async (fn () { let a = ~open(1, c)\n let b = ~open(2, c)\n sleep(1) })())\n let first = chanRecv(c)\n (first, chanRecv(c)) }',
         [2, 1],
     ],
     [
         'a cleanup that waits on the way out of a throw',
-        'fn open(c) ~{\n lens v <- 1\n sleep(1)\n chanSend(c, 9)\n }\nfn work(c) { let v = ~open(c)\n sleep(1)\n throw Boom }\n{ let c = chanNew()\n spawn(fn () { try { work(c) } catch { Boom -> chanSend(c, 10) } })\n let first = chanRecv(c)\n (first, chanRecv(c)) }',
+        'fn open(c) ~{\n lens v <- 1\n sleep(1)\n chanSend(c, 9)\n }\nfn work(c) { let v = ~open(c)\n sleep(1)\n throw Boom }\n{ let c = chanNew()\n Task.detach(~async (fn () { try { work(c) } catch { Boom -> chanSend(c, 10) } })())\n let first = chanRecv(c)\n (first, chanRecv(c)) }',
         [9, 10],
     ],
     [
@@ -417,8 +634,9 @@ const samples: [string, string, unknown][] = [
         3,
     ],
 ];
-// C and Wasm have no tasks.
-for (const backend of selectedBackends().filter((b) => ['reference', 'ts', 'go'].includes(b)))
+/** The others have no channels and no `sleep`, so they have nothing for a task to do. */
+const backends = selectedBackends().filter((b) => ['reference', 'ts', 'go'].includes(b));
+for (const backend of backends)
     for (const [name, source, expected] of samples)
         (backendAvailable(backend) ? it : it.skip)(
             `${backend} runs: ${name}`,
@@ -427,3 +645,58 @@ for (const backend of selectedBackends().filter((b) => ['reference', 'ts', 'go']
             },
             60_000,
         );
+
+// Phases 4 and 5 of the plan run these on TypeScript and Go: see `runsAsync` in `backends.ts`.
+describe('tasks', () => {
+    for (const backend of backends)
+        for (const { name, source, expected, output, not } of [
+            ...asyncSamples,
+            // Go runs tasks in parallel, so it has no one order.
+            ...(backend === 'go' ? [] : orderedSamples),
+        ])
+            it.skipIf(!backendAvailable(backend) || !!not?.includes(backend))(
+                `${backend} runs: ${name}`,
+                () => expectRun(backend, source, { expected, output }),
+                60_000,
+            );
+});
+
+it('means the same once optimized, and tells every target which cleanups are masked', () => {
+    let masked = 0;
+    for (const { name, source, expected, output } of [...asyncSamples, ...orderedSamples]) {
+        const program = checkSource(checkedEntry(source));
+        const { body } = prepareProgram(program, { optimize: true });
+        const run = referenceRun(body);
+        expect<unknown[]>([name, run.result, run.output]).toEqual([
+            name,
+            returned(expected),
+            output,
+        ]);
+        const concrete = compileConcreteProgram(program, goTarget('test'), [
+            { unit: program.units.at(-1)!.id, arguments: [] },
+        ]);
+        const says = (ir: unknown) => JSON.stringify(ir).includes('"masked":true');
+        expect([name, says(concrete)]).toEqual([name, says(body)]);
+        if (says(body)) masked++;
+    }
+    expect(masked).toBeGreaterThan(0);
+});
+
+it('stops when a cancelled task never finishes with its cleanup', () => {
+    const stuck =
+        'fn stuck() ~{\n lens x <- 1\n let never = chanNew()\n chanSend(never, dup(~x))\n }\nfn hold() { let x = ~stuck()\n sleep(1) }\n{ let t = ~async hold()\n Task.cancel(~t) }';
+    expect(() => executeTypedProgram(checkSource(stuck))).toThrow('Every task is blocked');
+});
+
+it('says which targets do not run tasks', () => {
+    const source = 'fn f() { 1 }\n{ let t = ~async f()\n Task.await(~t) }';
+    for (const [target, name] of [
+        [cTestTarget('test'), 'C'],
+        [goTarget('test'), 'Go'],
+    ] as const)
+        if (name === 'C' || !runsAsync('go'))
+            expect(() => compileSource(source, { target })).toThrow(
+                `\`async\` starts a task, which the ${name} target does not support yet`,
+            );
+    expect(() => compileWasmSource(source)).toThrow('which the Wasm target does not support yet');
+});

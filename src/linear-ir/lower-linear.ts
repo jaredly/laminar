@@ -1849,7 +1849,6 @@ class Lowering {
     }
 
     private call(i: Instruction & { op: 'call' }): Value {
-        if (i.detached) return unsupported('tasks', i.origin);
         // The type alone says how to call: a global and any other function value are alike.
         const signature = this.types.get(i.callee);
         const callee = this.owned(i.callee);

@@ -198,11 +198,9 @@ export function analyzeCheckedErrors(
                     const possible =
                         i.op === 'throw'
                             ? checkedErrors(type)
-                            : i.detached
-                              ? checkedErrors()
-                              : type?.tag === 'fn'
-                                ? checkedErrors(type.throws)
-                                : { cases: [], open: true };
+                            : type?.tag === 'fn'
+                              ? checkedErrors(type.throws)
+                              : { cases: [], open: true };
                     rows.push(possible);
                     if (!possible.cases.length && !possible.open) continue;
                     const cleanup = cleanupPermissions(i.unwind ?? [], types);

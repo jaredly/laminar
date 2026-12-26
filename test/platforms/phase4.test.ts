@@ -19,7 +19,7 @@ import {
     runProject,
 } from '@/src/platform-project.ts';
 import { tsTarget } from '@/src/backend/target.ts';
-import { backendAvailable } from '../backend/backends.ts';
+import { backendAvailable, runsAsync } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 
 const roots: string[] = [];
@@ -147,10 +147,13 @@ describe('TypeScript host and driver', () => {
     });
 });
 
+// Until the TypeScript scheduler runs `async` (docs/plans/async-plan.md, phase 4).
+const tasks = test.skipIf(!runsAsync('ts'));
+
 describe('a TypeScript platform with tasks', () => {
     const app = (body: string) => `app { pf: platform "../pf" }\n\nfn main() {\n${body}\n}\n`;
 
-    test('yielding, ordering and shutdown of an outstanding task', () => {
+    tasks('yielding, ordering and shutdown of an outstanding task', () => {
         const w = workspace(
             'async-cli',
             app(`
@@ -158,9 +161,9 @@ describe('a TypeScript platform with tasks', () => {
     let fast = chanNew()
     let slowSender = dup(~slow)
     let fastSender = dup(~fast)
-    spawn(fn () { sleep(20)
-        chanSend(slowSender, 2) })
-    spawn(fn () { chanSend(fastSender, 1) })
+    Task.detach(~async (fn () { sleep(20)
+        chanSend(slowSender, 2) })())
+    Task.detach(~async chanSend(fastSender, 1))
     Console.line("\${chanRecv(fast)}")
     Console.line("\${chanRecv(slow)}")`),
         );
@@ -184,16 +187,16 @@ describe('a TypeScript platform with tasks', () => {
         expect(result.stderr).toMatch(/Every task is blocked/);
     });
 
-    test('main-task completion drops a spawned task that still waits', () => {
+    tasks('main-task completion drops a detached task that still waits', () => {
         const w = workspace(
             'async-cli',
             app(`
     let ch = chanNew()
-    spawn(fn () {
+    Task.detach(~async (fn () {
         let _ = chanRecv(ch)
         let _ = try { Console.line("never") } catch { OutputFailed -> () }
         ()
-    })
+    })())
     sleep(5)
     Console.line("main finished")`),
         );
@@ -208,10 +211,13 @@ describe('a TypeScript platform with tasks', () => {
             'portable-cli',
             app(`
     let ch = chanNew()
-    spawn(fn () { chanSend(ch, 1) })
-    let _ = chanRecv(ch)`),
+    Task.detach(~async chanSend(ch, 1))
+    let _ = chanRecv(ch)
+    ()`),
         );
-        expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow();
+        expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow(
+            'does not grant chanNew',
+        );
     });
 });
 
@@ -255,15 +261,15 @@ describe('async-cli implicit main', () => {
         return runProject(project, { cache: { mode: 'disabled' } });
     }
 
-    test('runs top-level expressions and waits for a spawned task', () => {
+    tasks('runs top-level expressions and waits for a task', () => {
         const result = runScript(`Console.line("start")
 {
     let ch = chanNew()
     let sender = dup(~ch)
-    spawn(fn () {
+    Task.detach(~async (fn () {
         sleep(5)
         chanSend(sender, 42)
-    })
+    })())
     Console.line("\${chanRecv(ch)}")
 }`);
         expect(result.stdout).toBe('start\n42\n');

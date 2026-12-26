@@ -80,6 +80,8 @@ export class PlaceEnvironment implements RootEnds {
     readonly bindings = new Map<object, Binding>();
     /** Variable reads that consume a closure exactly once: calls, and accepting arguments. */
     readonly consumingUses = new Set<string>();
+    /** What a task captured, as it knows it, and calls once on every path. */
+    readonly calledCaptures = new Set<string>();
     readonly callsOnce = new WeakMap<object, OnceParameters>();
     /** The root of each global, which no change may reach. */
     private readonly globalRoots = new WeakSet<Root>();

@@ -28,6 +28,8 @@ import {
 import { borrowedArguments, borrowedParameters } from './typed-ir/place-semantics.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { ConstantDiagnostic, constantName, decodeConstant } from './constants.ts';
+import { CANCELLED } from './core/semantic.ts';
+import { cancelledIn } from './typed-ir/cancellation.ts';
 import { nativeSemantics } from './native-semantics.ts';
 import type {
     TypedProgram,
@@ -44,11 +46,13 @@ import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 import {
     channel,
     enter,
+    INTERRUPTED,
     schedule,
     type Channel,
     type HostRequest,
     type HostReply,
     type Run,
+    type Task,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
 import { LaminarThrow } from './runtime/errors.ts';
@@ -1009,6 +1013,11 @@ function* runTypedProgram(
     };
     /** Channels by handle, numbered from 1 as the Go runtime numbers them. */
     const channels = new Map<number, Channel>();
+    /** Tasks by handle. */
+    const tasks = new Map<number, Task>();
+    let lastTask = 0;
+    const taskAt = (handle: Data): Task =>
+        tasks.get(handle as number) ?? error('not a task handle');
     const channelAt = (handle: Data): Channel =>
         channels.get(handle as number) ?? error('not a channel handle');
     const vector = (v: Data): VectorValue =>
@@ -1033,21 +1042,65 @@ function* runTypedProgram(
             return ioFailure(operation, resource, failure);
         }
     };
-    const waits = new Set(['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey']);
+    /** The natives that ask something of the scheduler. */
+    const waits = new Set([
+        ...['taskStart', 'taskWait', 'taskEnd'],
+        ...['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey'],
+    ]);
+    /** What a wait gave, which for a cancelled task is to throw the reserved case. */
+    const waited = (given: unknown): Data | Raised =>
+        given === INTERRUPTED
+            ? { kind: 'raised', error: construct(CANCELLED, [true]) }
+            : ((given ?? null) as Data);
     /** Whether a native needs nothing of the host and has the same result every time. */
     const hostless = (name: string): boolean => {
         const found = nativeSemantics(nativeDefinition(name));
         return !!found && !found.hostIo && !found.suspends && name !== 'heapsize';
     };
-    const wait = function* (name: string, args: Argument[]): Run<Argument | Raised> {
+    /** What a started task does. All it can throw is that it was cancelled, which gives nothing. */
+    const work = function* (called: ReturnType<typeof invoke>): Run<Data | undefined> {
+        const returned = 'run' in called ? yield* enter(called.run) : called.value;
+        if (!isRaised(returned)) return owned(data(returned));
+        const { error: thrown } = returned;
+        return thrown === null || typeof thrown !== 'object' || !('name' in thrown)
+            ? error('A task threw no case')
+            : thrown.name === CANCELLED
+              ? undefined
+              : error(`A task threw ${describe(thrown)}`);
+    };
+    const wait = function* (
+        name: string,
+        args: Argument[],
+        needs: ReadonlyMap<string, Data>,
+    ): Run<Argument | Raised> {
         const number = (n: number) => data(args[n]) as number;
         const milliseconds = () => Number(data(args[0]) as bigint);
         switch (name) {
-            case 'chanSend':
-                yield { op: 'send', channel: channelAt(number(0)), value: owned(data(args[1]!)) };
+            case 'taskStart': {
+                // The function is read here, on the task that starts it, and its call runs on its
+                // own. It gets its own copy of what it can read.
+                const supplied = new Map<string, Data>(
+                    [...needs].map(([name, v]) => [name, copy(v)]),
+                );
+                const run = work(invoke(data(args[0]!), [], supplied));
+                const handle = ++lastTask;
+                tasks.set(handle, (yield { op: 'start', run }) as Task);
+                return handle;
+            }
+            case 'taskWait':
+                return waited(yield { op: 'wait', task: taskAt(number(0)) });
+            case 'taskEnd': {
+                const left = (yield { op: 'end', task: taskAt(number(0)) }) as Data | undefined;
+                tasks.delete(number(0));
+                if (left !== undefined) dispose(left);
                 return null;
+            }
+            case 'chanSend': {
+                const value = owned(data(args[1]!));
+                return waited(yield { op: 'send', channel: channelAt(number(0)), value });
+            }
             case 'chanRecv':
-                return (yield { op: 'receive', channel: channelAt(number(0)) }) as Data;
+                return waited(yield { op: 'receive', channel: channelAt(number(0)) });
             case 'getInput': {
                 const stdout = host('stdout');
                 const printed = hostCall(name, 'stdout', () => stdout(data(args[0]!) as string));
@@ -1080,8 +1133,7 @@ function* runTypedProgram(
                       };
             }
             default:
-                yield { op: 'sleep', milliseconds: milliseconds() };
-                return null;
+                return waited(yield { op: 'sleep', milliseconds: milliseconds() });
         }
     };
     /**
@@ -1092,6 +1144,8 @@ function* runTypedProgram(
         callee: Data,
         args: Argument[],
         needs: ReadonlyMap<string, Data>,
+        /** Whether the task has just been asked if it is cancelled: see `hosted`. */
+        told = false,
     ): { run: Run<Argument | Raised> } | { value: Argument | Raised } => {
         if (
             !callee ||
@@ -1103,6 +1157,7 @@ function* runTypedProgram(
         if (callee.kind === 'function')
             return { run: call(callee, args, callee.supplied ?? needs) };
         if (callee.foreign) {
+            if (cancelledIn(callee.throws) && !told) return { run: hosted(callee, args, needs) };
             let result: ReturnType<ForeignOperation>;
             try {
                 result = callee.foreign(args, {
@@ -1123,7 +1178,7 @@ function* runTypedProgram(
                 'constant-host',
                 `the initializer uses \`${callee.name}\`, which needs the host`,
             );
-        if (waits.has(callee.name)) return { run: wait(callee.name, args) };
+        if (waits.has(callee.name)) return { run: wait(callee.name, args, needs) };
         const raised = (label: string, payload: Data[] = []): { value: Raised } => ({
             value: { kind: 'raised', error: construct(label, payload) },
         });
@@ -1233,6 +1288,20 @@ function* runTypedProgram(
         }
         return { value: native(callee.name, args) };
     };
+    /**
+     * A platform operation that may wait. The host does, and with it every task, so the only
+     * place that a cancelled task can be told is before it.
+     */
+    const hosted = function* (
+        callee: NativeValue,
+        args: Argument[],
+        needs: ReadonlyMap<string, Data>,
+    ): Run<Argument | Raised> {
+        const asked = waited(yield { op: 'interruption' });
+        if (isRaised(asked)) return asked;
+        const called = invoke(callee, args, needs, true);
+        return 'run' in called ? yield* enter(called.run) : called.value;
+    };
     const native = (name: string, args: Argument[]): Argument => {
         const int = (n: number): bigint => {
             const v = data(args[n]);
@@ -1243,6 +1312,9 @@ function* runTypedProgram(
         switch (name) {
             case 'dup':
                 return copy(owned(lens(args[0]).peek()));
+            case 'taskDetach':
+                taskAt(data(args[0]!)).detached = true;
+                return null;
             case 'chanNew': {
                 const handle = channels.size + 1;
                 channels.set(handle, channel());
@@ -1489,7 +1561,6 @@ function* runTypedProgram(
             fn: Data,
             args: Argument[],
             signature: SemanticType & { tag: 'fn' },
-            detached: boolean | undefined,
             unwindSteps: UnwindStep[] | undefined,
             origin: string,
             /** The arguments that it lends. A native owns what it takes. */
@@ -1515,39 +1586,6 @@ function* runTypedProgram(
                         );
                 }
             });
-            if (detached) {
-                if (constants)
-                    throw new BackendDiagnostic(
-                        'constant-host',
-                        'the initializer spawns a task',
-                        origin,
-                    );
-                // A task that never returns leaves its type open, as a loop does.
-                const returns = signature.result;
-                if (
-                    returns.tag !== 'plain' ||
-                    (returns.value.tag !== 'variable' &&
-                        !(returns.value.tag === 'tuple' && !returns.value.items.length))
-                )
-                    return error('A spawned task must return ()', origin);
-                // The task is read here, on the spawning task; its call runs on its own.
-                // The task gets its own copy of what it can read.
-                const supplied = new Map<string, Data>(
-                    [...f.needs].map(([name, v]) => [name, copy(v)]),
-                );
-                yield {
-                    op: 'spawn',
-                    task: (function* (): Run<void> {
-                        const called = invoke(fn, args, supplied);
-                        const returned: Argument | Raised =
-                            'run' in called ? yield* enter(called.run) : called.value;
-                        given.forEach((v) => dispose(owned(v)));
-                        // Generic code only shows what it returns here.
-                        if (returned !== null) error('A spawned task must return ()', origin);
-                    })(),
-                };
-                return null;
-            }
             let called: ReturnType<typeof invoke>;
             try {
                 called = invoke(fn, args, f.needs);
@@ -1822,10 +1860,9 @@ function* runTypedProgram(
                         fn,
                         args,
                         sourceCallType.value,
-                        i.detached,
                         i.unwind,
                         i.origin,
-                        i.detached ? [] : lentAt(sourceCallType.value, i.handed),
+                        lentAt(sourceCallType.value, i.handed),
                     );
                     if (isRaised(returned)) {
                         // Nothing at this boundary names the case, so no `catch` sees it.
@@ -1856,7 +1893,6 @@ function* runTypedProgram(
                         fn,
                         args,
                         signature,
-                        i.detached,
                         i.unwind,
                         i.origin,
                         [],
@@ -1911,7 +1947,9 @@ function* runTypedProgram(
                 }
                 case 'try': {
                     const before = new Set(f.places.keys());
+                    if (i.masked) yield { op: 'mask', by: 1 };
                     let inner = yield* enter(executeBlock(u, i.body, f));
+                    if (i.masked) yield { op: 'mask', by: -1 };
                     if (isRaised(inner)) {
                         // The way here emptied whatever the body declared.
                         for (const key of f.places.keys())

@@ -7,5 +7,5 @@ export type RuntimeServiceTable = {
     slots?: Partial<Record<TaskServiceSlot, string>>;
 };
 
-export const taskServiceSlots = ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'] as const;
+export const taskServiceSlots = ['chanNew', 'chanSend', 'chanRecv', 'sleep'] as const;
 export type TaskServiceSlot = (typeof taskServiceSlots)[number];

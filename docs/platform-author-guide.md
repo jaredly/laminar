@@ -93,7 +93,7 @@ Each adapter:
 | `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
 | `scheduler` | `false` | The native runtime provides tasks and channels (Go's goroutines); see `demo-net`. |
-| `runtimeServices` | none | Some operations are compiler runtime services (spawn, sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
+| `runtimeServices` | none | Some operations are compiler runtime services (sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
 | `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig`, `includeRoots`, `maxMemoryPages`, or a browser `page`). |
 
 An adapter that needs no setting is written as an empty object: `"ts-node": {}`. An `abiVersion`

@@ -7,6 +7,7 @@ import { lowerTypedProgram } from '@/src/typed-ir/lower-typed.ts';
 import { finalizeConstants } from '@/src/finalize-constants.ts';
 import type { Elaboration } from '@/src/frontend/elaborated.ts';
 import type { TypeEnvironment } from '@/src/frontend/infer.ts';
+import { checkSource, startsTasks } from './checked-source.ts';
 import { legacySelection, needsLegacyBindings } from '../platforms/legacy-host.ts';
 
 /**
@@ -48,6 +49,8 @@ export function typedProgram(
         serviceBindings?: import('@/src/runtime-services.ts').CompilerServiceBindings;
     },
 ) {
+    // Only a module graph has the library that `async` is written with.
+    if (startsTasks(source) && !opts) return checkSource(source);
     // This low-level test helper binds the removed names through the test-only legacy platform
     // selection, so legacy IR fixtures keep their output oracle. Production source never
     // resolves them; the negative tests use the production `checkSource` directly.

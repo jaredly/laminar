@@ -18,7 +18,7 @@ import {
     type TypedProgram,
 } from '../src/typed-ir/typed-ir.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
-import { checkSource, CompileError } from './backend/checked-source.ts';
+import { checkSource, CompileError, firstCode } from './backend/checked-source.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
 import { rootDefinition } from './root-identity.ts';
 
@@ -1506,13 +1506,13 @@ describe('errors through closures and `try` in a group', () => {
             b('Bad("x")'),
             'type-mismatch',
         );
-        // Nothing waits for a spawned task, and a cleanup cannot throw.
+        // Nothing waits for a detached task, and a cleanup cannot throw.
         for (const source of orders(
-            a('()', 'spawn(fn () { b(0) })\n ()'),
+            a('()', 'Task.detach(~async b(0))\n ()'),
             `fn b(n) { ${test('n')} { throw Bad } else { a(n - 1) } }`,
         ))
-            expect(['undeclared-throw', 'throws-mismatch', 'throw-in-task']).toContain(
-                groupFailure(source).code,
+            expect(['undeclared-throw', 'throws-mismatch', 'type-mismatch']).toContain(
+                firstCode(source),
             );
         for (const source of orders(
             a('0', 'let mut x = 1\n {let f = ~{lens v <- x\n let k = b(n - 1)\n x := v}\n ()}\n x'),

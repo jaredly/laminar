@@ -1,4 +1,6 @@
-import { names, type Lens, type Linear, type Pat } from '../../ast.ts';
+import { names, type Lens, type Linear, type Pat, type Term } from '../../ast.ts';
+import { captureUses } from '../../captures.ts';
+import { taskType } from '../../task-library.ts';
 import { freshEffect } from '../../../effects.ts';
 import type { Pending } from '../../../unwind.ts';
 import type { Hint } from '../../hints.ts';
@@ -170,7 +172,11 @@ export function letBody(
     const scope = ctx.ownership.inScope();
     ctx.pattern(p, type, sub);
     ctx.nominal.closeMatch([p], n.loc);
-    if (p.type === 'id') sub.get(p.text)!.root.callsOnce = ctx.ownership.callsOnce.get(n.value);
+    if (p.type === 'id') {
+        const { root } = sub.get(p.text)!;
+        root.callsOnce = ctx.ownership.callsOnce.get(n.value);
+        if (n.evaluated) root.mode = ctx.ownership.modeOf(n.value);
+    }
     // First-class functions are affine monotypes; only top-level definitions are reusable schemes.
     const close = () => {
         ctx.ownership.forget(scope);
@@ -186,7 +192,7 @@ export function letBody(
         const view = ctx.lens(n.body as Lens, sub);
         return {
             ...view,
-            lensMode: undefined,
+            lensMode: started(n, view),
             holder: undefined,
             put: (t) => {
                 view.put(t);
@@ -198,6 +204,47 @@ export function letBody(
     close();
     return result;
 }
+/**
+ * Refuse a task that nothing uses, which leaving its scope would cancel without a word: one that
+ * `p` leaves out, or that `body` never mentions. One used on only some paths is fine.
+ */
+function requireUse(ctx: InferVisitContext, body: Term, p: Pat, type: Ty): void {
+    const { values, lenses } = captureUses(body, new Set());
+    const check = (p: Pat, type: Ty): void => {
+        if (p.type === 'tuple' && type.tag === 'tuple')
+            p.items.forEach((item, i) => type.items[i] && check(item, type.items[i]));
+        const name = p.type === 'id' ? p.text : undefined;
+        if (name === undefined ? p.type !== 'drop' : values.has(name) || lenses.has(name)) return;
+        if (!holdsTask(type)) return;
+        const it = name ?? 'task';
+        ctx.error(
+            'unused-task',
+            p.loc,
+            `${
+                name ? `\`${name}\` is a task that nothing uses` : 'Nothing uses this task'
+            }, so it would be cancelled here. Wait for it with \`Task.await(~${it})\`, say that it is to stop with \`Task.cancel(~${it})\`, or let it go on with \`Task.detach(~${it})\``,
+        );
+    };
+    ctx.deferred.push(() => check(p, ctx.solver.resolve(type)));
+}
+const holdsTask = (type: Ty): boolean => {
+    switch (type.tag) {
+        case 'con':
+            return type.name === taskType || type.args.some(holdsTask);
+        case 'tuple':
+            return type.items.some(holdsTask);
+        case 'record':
+            return type.fields.some((f) => holdsTask(f.type));
+        default:
+            return false;
+    }
+};
+/**
+ * Who ends the lens a `let` gives. It may stand on what the `let` names, so it is not said to be
+ * owned, except for a task's: what is `evaluated` for one has moved into it.
+ */
+const started = (n: { evaluated?: true }, view: View): View['lensMode'] =>
+    n.evaluated && !view.holder ? view.lensMode : undefined;
 function computedAlias(
     ctx: InferVisitContext,
     n: (Linear | Lens) & { type: 'let' },
@@ -252,6 +299,10 @@ function computedAlias(
         })),
     });
     focus.root.borrows.add(loan);
+    if (!n.evaluated) {
+        const body: Term = isLens ? { type: 'lens', lens: n.body as Lens } : (n.body as Linear);
+        requireUse(ctx, body, p, read);
+    }
     const scope = ctx.ownership.inScope();
     // The focus is the lens's, which its end deals with.
     const name = names(p)[0] ? `\`${names(p)[0]}\`` : 'a lens';
@@ -287,7 +338,7 @@ function computedAlias(
         const result = ctx.lens(n.body as Lens, sub);
         return {
             ...result,
-            lensMode: undefined,
+            lensMode: started(n, result),
             holder: undefined,
             put: (type) => {
                 result.put(type);

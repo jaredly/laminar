@@ -14,6 +14,7 @@ import {
     compileSource,
     compileWasmSource,
     CompileError,
+    startsTasks,
 } from './checked-source.ts';
 import { runJs } from '@/src/backends/js/emit.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
@@ -180,10 +181,35 @@ export function linearRejection(source: string): string | undefined {
 }
 
 /**
+ * The backends that run `async`. Phases 4 and 5 of docs/plans/async-plan.md add `ts` and `go`, and
+ * then every sample that starts a task runs there too, with nothing else to change.
+ */
+const asyncBackends: ReadonlySet<BackendName> = new Set(['reference']);
+export const runsAsync = (name: BackendName): boolean => asyncBackends.has(name);
+/** Do `run`, which compiles a program that starts a task; it has to be refused for now if so. */
+export async function whereAsync(name: BackendName, run: () => unknown): Promise<void> {
+    if (runsAsync(name)) return void (await run());
+    let refusal: { code?: string; message: string } | undefined;
+    try {
+        await run();
+    } catch (error) {
+        refusal = error as typeof refusal;
+    }
+    if (!refusal?.message.includes('`async` starts a task, which'))
+        throw Error(`${name} did not refuse \`async\`: ${refusal?.message ?? 'it ran'}`);
+}
+
+/**
  * Run one program on a backend and check its result and host output. Native builds
- * twice: at -O0 under ASan/UBSan, and at -O2.
+ * twice: at -O0 under ASan/UBSan, and at -O2. A backend that does not run `async` has to say so of
+ * a program that uses it.
  */
 export async function expectRun(name: BackendName, source: string, e: Expectation): Promise<void> {
+    if (startsTasks(source) && !runsAsync(name)) {
+        // The linear backend may meet something else that it has no support for first.
+        if (name === 'linear' && linearRejection(source)) return;
+        return whereAsync(name, () => expectRunOutput(name, source, e));
+    }
     await expectRunOutput(name, source, e);
     // The TypeScript host writes virtual files, compared inside its run.
     if (name !== 'ts') await expectFile(e.file, name);

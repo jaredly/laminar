@@ -62,7 +62,8 @@ explain the non-obvious cells.
 | Returned lenses, lens-valued matches/scopes, manual restoration (`lens`, `aslens`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Fatal traps (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |
-| Tasks, channels, sleep (`spawn`, `chanNew`, `chanSend`, `chanRecv`, `sleep`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
+| Channels, sleep (`chanNew`, `chanSend`, `chanRecv`, `sleep`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
+| Tasks (`async`, `Task`) | Yes | No¹¹ | No¹² | No¹³ | No¹⁴ | No¹⁵ |
 
 ### Platforms, tooling, and interfaces
 
@@ -106,14 +107,16 @@ explain the non-obvious cells.
    compile-and-run probe of `inject`/`#name` succeeded.
 10. The linear backend lowers owned lenses in a program without shared reads (see note 5).
 11. Not part of the value-passing subset: the linear backend rejects tasks and channels.
-12. TypeScript supports tasks and channels in suspending scheduler mode; forcing direct style
+12. TypeScript refuses `async` (`unsupported-async`) until phase 4 of the
+    [async plan](plans/async-plan.md). It supports channels in suspending scheduler mode; forcing direct style
     (`{ suspending: false }`) rejects them. Available on both `ts-node` and `ts-browser`.
-13. C has no task or channel runtime: `spawn` reports `unsupported('spawn has no C
-    implementation')`; channel natives have no C implementation (`unsupported-import`).
-14. Go runs tasks with goroutines and supports `spawn`, channels and `sleep`; spawned tasks must
-    return `()`. `demo-net`'s Go adapter opts into the boundary scheduler capability.
-15. Direct Wasm has no scheduler/task implementation: `spawn` raises `unsupported-wasm`
-    (`Detached tasks`), and channel natives are unsupported imports.
+13. C has no task or channel runtime: `async` reports `unsupported-async`, and channel natives have
+    no C implementation (`unsupported-import`).
+14. Go refuses `async` (`unsupported-async`) until phase 5 of the
+    [async plan](plans/async-plan.md). It supports channels and `sleep`. `demo-net`'s Go adapter
+    opts into the boundary scheduler capability.
+15. Direct Wasm has no scheduler/task implementation: `async` reports `unsupported-async`, and
+    channel natives are unsupported imports.
 16. The reference evaluator runs platform operations through `foreign` hooks in the playground
     (and compiler tests); it is not a CLI platform adapter. The CLI compiles explicit platform
     applications through a real adapter.

@@ -103,6 +103,8 @@ export type Elaboration = {
     methodCalls?: { node: NodeId; callee: NodeId }[];
     /** Pure closure conversion: exactly-once callbacks closed over the current dependencies. */
     supplies?: NodeId[];
+    /** The `taken` copies that move what they name. */
+    moves?: NodeId[];
     /**
      * Defer mode: a function argument whose throws row exceeds the one its parameter states.
      * `node` is the argument. The cases in `actual` but not `expected` escape uncaught;
@@ -330,6 +332,7 @@ export class ElaborationBuilder {
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty; effects?: number }[] = [];
     readonly discards: NodeId[] = [];
     readonly supplies = new Set<NodeId>();
+    readonly moves = new Set<NodeId>();
     readonly shared = new Set<PlaceId>();
     readonly traps: ElaboratedTrap[] = [];
     readonly transitions: {
@@ -653,6 +656,7 @@ export class ElaborationBuilder {
                 })),
             })),
             ...(this.supplies.size ? { supplies: [...this.supplies] } : {}),
+            ...(this.moves.size ? { moves: [...this.moves] } : {}),
             scopes: this.scopes.map((s) => ({ ...s, exit: s.exit.map(state) })),
             functions: this.functions.map(({ type: made, ...f }) => {
                 const own = made && type(made);

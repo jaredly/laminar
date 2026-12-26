@@ -8,6 +8,7 @@
 import {
     isTypeDecl,
     names,
+    type AsyncCall,
     type EffectTerm,
     type ConstItem,
     type Decl,
@@ -1592,6 +1593,8 @@ export function resolveItem<Item extends Linear>(
                     args: n.args.map((v) => term(v, visible)),
                     ...(n.method ? { method: method(n.method) } : {}),
                 };
+            case 'async':
+                return { ...n, call: linear(n.call, visible) as AsyncCall };
             case 'aslens':
                 return {
                     ...n,

@@ -62,8 +62,8 @@ describe('published libraries', () => {
             'fn boom(x) { if x == 0 { throw Boom } else { throw Bad(x) } }',
             'fn recover(f) { try f() catch { Boom -> 0 } }',
             'fn needy() #log(1)',
-            'fn provide() {\n inject log = fn (n) spawn(fn () ())\n needy()\n }',
-            'fn start() { spawn(fn () sleep(1)) }',
+            'fn provide() {\n inject log = fn (n) Task.detach(~async (fn () ())())\n needy()\n }',
+            'fn start() { Task.detach(~async sleep(1)) }',
             'fn builtin() sleep',
             'fn field(r) r.size',
             'fn make(x) { fn () { print("x")\n x } }',
@@ -81,7 +81,7 @@ describe('published libraries', () => {
     });
 
     it('offers signatures for unused arguments and spawned callbacks', () => {
-        roundTrip(['fn size(xs) { 1 }', 'fn spawns(f) spawn(f)']);
+        roundTrip(['fn size(xs) { 1 }', 'fn spawns(f) Task.detach(~async f())']);
     });
 
     it('offers signatures with lenses that check', () => {

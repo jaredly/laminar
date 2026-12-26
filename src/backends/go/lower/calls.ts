@@ -7,7 +7,6 @@ import { infixImports, requireImport } from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
 import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
-import { expression as code } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { adapt } from './adapters.ts';
 import { goText } from './code.ts';
@@ -18,14 +17,7 @@ import { closureLens, runtimeLens } from './lenses.ts';
 import type { GoLowering } from './module.ts';
 import { simpleNative } from './natives.ts';
 import type { Operands } from './operands.ts';
-import {
-    declare,
-    defer,
-    fresh,
-    onDemand,
-    type CallInstruction,
-    type FunctionState,
-} from './state.ts';
+import { declare, defer, onDemand, type CallInstruction, type FunctionState } from './state.ts';
 import { calledWrapper, takesEnvironment } from './wrappers.ts';
 
 export function lowerCall(
@@ -40,7 +32,6 @@ export function lowerCall(
     const { low } = f;
     const { layout, program } = low.layouts;
     const id = i.out.layout;
-    if (i.detached) holdTask(f, i, operands, body);
     const w = calledWrapper(program, i.wrapper);
     if (w?.kind === 'native' && isUnobserved(low.layouts, w))
         return lowerUnobserved(f, i, w, body, name, operands, inline);
@@ -54,11 +45,6 @@ export function lowerCall(
     // Lenses end like nested scopes, the last argument first.
     const finish: Completion = (body) =>
         borrowedCompletionOrder(finishes).forEach((one) => one(body));
-    if (i.detached) {
-        body.push(low.code.go`go func() { ${call} }()`);
-        f.values.set(i.out.id, () => low.code.zero(id));
-        return finish(body);
-    }
     if (abi.error) failureEdge(f, i, abi.error, call, isLens, finish, body, name);
     else if (isLens) {
         declare(f, id, call, body, name);
@@ -75,29 +61,6 @@ export function lowerCall(
 /** The value that an `invoke` calls. */
 const callee = (i: CallInstruction): string =>
     i.op === 'invoke' ? i.callee : unsupported('Native has no callable value');
-
-/**
- * The task value is read here, on the spawning task; only the call happens on the new one. A direct
- * call of code with no captures reads nothing, and Go allows no unused local.
- */
-function holdTask(
-    f: FunctionState,
-    i: CallInstruction,
-    operands: Operands,
-    body: Statement[],
-): void {
-    if (f.low.layouts.layout(i.out.layout).kind !== 'unit')
-        return unsupported('A spawned task must return ()');
-    const task = fresh(f),
-        id = callee(i),
-        value = operands.expression(id),
-        at: Statement[] = [];
-    body.push(at);
-    operands.replace(
-        id,
-        onDemand(task, () => void declare(f, f.outputLayouts.get(id)!, code(value), at, task)),
-    );
-}
 
 /** The registered name of the native that a wrapper calls. */
 const nativeName = (

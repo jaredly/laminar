@@ -282,11 +282,11 @@ const probePlatform: DevFile[] = [
 requires {
     type Held
     hold :: (Int) ={![]}> Held
-    callHeld :: (Held, Int) ={!Task.Fork}> Int
+    callHeld :: (Held, Int) ={!Channel.Transfer}> Int
     guarded :: (Int) ={!Host.Asks}> Int
     show :: (Vector(Int)) ={![]}> String
 }
-exposes [Host, Task]
+exposes [Host, Channel]
 `,
     },
     {
@@ -300,11 +300,11 @@ impl Host {
 `,
     },
     {
-        path: 'Task.lm',
-        text: `type Task = {}
-impl Task {
-    effect Fork
-    hosted launch :: (mut () ={!e}> ()) ={![Fork, ...e]}> ()
+        path: 'Channel.lm',
+        text: `type Channel = {}
+impl Channel {
+    effect Transfer
+    hosted make :: () ={!Transfer}> Chan(a)
 }
 `,
     },
@@ -322,7 +322,7 @@ fn platformShow(items: Vector(Int)): String { show(items) }
         text: JSON.stringify({
             schemaVersion: 2,
             id: 'local:probe',
-            modules: ['Host', 'Task'],
+            modules: ['Host', 'Channel'],
             entries: ['platformHold', 'platformCall', 'platformGuarded', 'platformShow'],
             adapters: {
                 'ts-browser': {
@@ -330,13 +330,13 @@ fn platformShow(items: Vector(Int)): String { show(items) }
                     runtimeServices: {
                         schemaVersion: 1,
                         operations: {
-                            'Task.launch': {
-                                service: 'task.spawn',
+                            'Channel.make': {
+                                service: 'channel.new',
                                 version: 1,
-                                effects: ['Task.Fork'],
+                                effects: ['Channel.Transfer'],
                             },
                         },
-                        slots: { spawn: 'Task.launch' },
+                        slots: { chanNew: 'Channel.make' },
                     },
                 },
             },
@@ -347,14 +347,14 @@ fn platformShow(items: Vector(Int)): String { show(items) }
 
 const PROBE = `app { pf: platform "../probe" }
 import pf.Host
-import pf.Task
+import pf.Channel
 
 type opaque Held = {call: (Int) ={![]}> Int}
 
 hold :: (Int) ={![]}> Held
 fn hold(n) { Held.{call: fn (x) { x + n + 1 }} }
 
-callHeld :: (Held, Int) ={!Task.Fork}> Int
+callHeld :: (Held, Int) ={!Channel.Transfer}> Int
 fn callHeld(held, x) { (held.call)(x) }
 
 guarded :: (Int) ={!Host.Asks}> Int
@@ -380,7 +380,7 @@ for (const [mode, source] of [
         'a suspending program',
         PROBE.replace(
             'fn callHeld(held, x) { ',
-            'fn callHeld(held, x) { Task.launch(fn () { () })\n',
+            'fn unused(channel: Chan(Int)) { () }\nfn callHeld(held, x) { unused(Channel.make())\n',
         ),
     ],
 ] as const)

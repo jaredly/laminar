@@ -177,9 +177,6 @@ export type Instruction =
           instance: Instance;
           args: ValueId[];
           share?: true;
-          detached?: true;
-          /** Checked spawn operation retained when its wrapper is inlined. */
-          taskOperation?: string;
           unwind?: UnwindStep[];
           /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
           uncaught?: true;
@@ -248,9 +245,6 @@ export type Instruction =
           callee: ValueId;
           args: ValueId[];
           share?: true;
-          detached?: true;
-          /** Checked spawn operation retained when its wrapper is inlined. */
-          taskOperation?: string;
           /**
            * This call reads the constant defined by this unit (`IRUnit.constant`): the callee
            * takes no arguments, and `out` is the value read, at the type it is used at. Until
@@ -279,8 +273,15 @@ export type Instruction =
     /**
      * Run `body`. An error thrown in it and not caught further in is bound to `caught`, a
      * union of everything `body` can throw, and `handler` runs. Both give the result.
+     * `masked` marks a cleanup that may wait: a task cancelled during `body` is told only after it.
      */
-    | (Output & { op: 'try'; body: IRBlock; caught: IRValue; handler: IRBlock })
+    | (Output & {
+          op: 'try';
+          body: IRBlock;
+          caught: IRValue;
+          handler: IRBlock;
+          masked?: true;
+      })
     | (Output & { op: 'closure'; function: string; captures: { place: string; value: ValueId }[] })
     | (Output & { op: 'scope'; body: IRBlock })
     | (Output & {

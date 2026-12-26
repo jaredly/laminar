@@ -200,7 +200,7 @@ test('readability witnesses preserve leaf, calls, recursion, lenses, dependencie
             },
             {
                 name: 'task channel',
-                source: '{let ch = chanNew()\nspawn(fn () {chanSend(ch, 42)})\nchanRecv(ch)}',
+                source: '{let ch = chanNew()\nTask.detach(~async chanSend(ch, 42))\nchanRecv(ch)}',
             },
         ],
         'readability',
@@ -418,7 +418,7 @@ test('Stage 3 preserves effects, traps, snapshots, partial moves, restoration an
             },
             {
                 name: 'yielded argument ordering',
-                source: '{let ch = chanNew()\nspawn(fn () {chanSend(ch,42)})\n(chanRecv(ch),7)}',
+                source: '{let ch = chanNew()\nTask.detach(~async chanSend(ch,42))\n(chanRecv(ch),7)}',
             },
         ],
         'readability_stage3',

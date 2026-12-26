@@ -64,7 +64,7 @@ describe('effects in typed IR', () => {
         'fn apply(g) g()\nfn h() apply(fn () sleep(1))\n{ h()\n apply(fn () 1) }',
         'fn later(g) { fn () g() }\nlater(fn () sleep(1))()',
         'fn a(n, g) { if n == 0 { g() } else { b(n - 1, g) } }\nfn b(n, g) a(n, g)\na(1, fn () sleep(1))',
-        'fn f() { spawn(fn () sleep(1)) }\nf()',
+        'fn f() { Task.detach(~async sleep(1)) }\nf()',
         'fn f() { let s = sleep\n s(1) }\nf()',
         'type T = [A(() ={!Sleep, !Async}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\ny(T.A(fn () sleep(1)))',
         'fn f() { try { sleep(1)\n throw Boom } catch {_ -> sleep(2)} }\nf()',
@@ -155,7 +155,7 @@ describe('specialization', () => {
     };
     it('makes one instance for types that differ only in effects, and keeps none', () => {
         const result = specialize(
-            'fn id(x) x\n{ let a = id(fn () spawn(fn () ()))\n let b = id(fn () ())\n a()\n b() }',
+            'fn id(x) x\n{ let a = id(fn () Task.detach(~async (fn () ())()))\n let b = id(fn () ())\n a()\n b() }',
         );
         expect(result.instances.filter((i) => i.source.endsWith('40id'))).toHaveLength(1);
         expect(effectKeys(result.program)).toBe(0);

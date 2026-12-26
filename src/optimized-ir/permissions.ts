@@ -81,7 +81,6 @@ function analyzeRoot(
             return (
                 use?.op === 'swap' ||
                 (use?.op === 'call' &&
-                    !use.detached &&
                     use.out.type.tag === 'plain' &&
                     factByInstruction.get(use)?.call?.normal === 'empty')
             );

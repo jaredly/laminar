@@ -246,7 +246,7 @@ export type BoundarySpec = {
     /** An adapter's declared entry policy; absent means the profile's default. */
     entryPolicy?: EntryPolicy;
     /**
-     * The adapter's runtime implements the task services (spawn, sleep, channels) itself, so an
+     * The adapter's runtime implements the task services (tasks, sleep, channels) itself, so an
      * exported entry may reach them even on a native profile. The host still calls the entry
      * synchronously; only the compiler-internal scheduler services are admitted.
      */

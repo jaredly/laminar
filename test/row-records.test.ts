@@ -177,7 +177,7 @@ describe('row records: functions hidden in a row', () => {
 }
 {
     let ch = chanNew()
-    spawn(fn () { chanSend(ch, {tag: 1, job: (${job})}) })
+    Task.detach(~async (fn () { chanSend(ch, {tag: 1, job: (${job})}) })())
     worker(ch)
 }`;
     const result = (source: string) => {
@@ -199,7 +199,10 @@ describe('row records: functions hidden in a row', () => {
         const owning = 'fn () { close(h) }';
         const spends = 'type linear H = Int\nfn close(mut h) { match h { mut H.(n) -> n } }\n';
         const send = (body: string) =>
-            worker(body, owning, spends).replace('spawn(', 'let mut h = H.(2)\n    spawn(');
+            worker(body, owning, spends).replace(
+                'Task.detach(',
+                'let mut h = H.(2)\n    Task.detach(',
+            );
         expect(result(send('let mut {tag, job} = chanRecv(ch)\n    job() + tag'))).toBe(3);
         for (const body of dropping) expect(result(send(body))).toBe('linear-unconsumed');
     });

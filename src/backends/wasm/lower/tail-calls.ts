@@ -40,7 +40,7 @@ export function selfTailCalls(low: WasmLowering, c: ConcreteCode): Set<string> {
               : step.kind === 'discard' && restoring.values.has(step.value);
 
     const callsItself = (i: ConcreteInstruction): boolean => {
-        if (i.op !== 'invoke' || i.field !== undefined || i.detached) return false;
+        if (i.op !== 'invoke' || i.field !== undefined) return false;
         const wrapper = low.wrapperDefinitions.get(i.wrapper);
         return (
             wrapper?.kind === 'invoke' &&

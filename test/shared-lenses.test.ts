@@ -429,8 +429,8 @@ describe('tasks that read one shared value', () => {
 const table = [:4, 5, 6:]
 { let ch = chanNew()
   let s = {v: [:1, 2, 3:], name: "s"}
-  spawn(fn () { chanSend(ch, sum(~s.v, 0) + 0) })
-  spawn(fn () { chanSend(ch, sum(~table, 0) + 0) })
+  Task.detach(~async (fn () { chanSend(ch, sum(~s.v, 0) + 0) })())
+  Task.detach(~async (fn () { chanSend(ch, sum(~table, 0) + 0) })())
   let here = sum(~s.v, 0) + sum(~table, 0)
   let a = chanRecv(ch)
   let b = chanRecv(ch)

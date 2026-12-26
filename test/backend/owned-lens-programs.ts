@@ -80,7 +80,7 @@ export function ownedLensProgram(seed: number, { tasks = false } = {}): string {
                 const task = `task${names++}`;
                 out.push(`let mut ${task} = fn () ${body([...uses, ...inner])}`);
                 const how = random(tasks ? 6 : 3);
-                if (how >= 3) out.push(`spawn(${task})`);
+                if (how >= 3) out.push(`Task.detach(~async ${task}())`);
                 else if (how === 0) out.push(`${task}()`);
                 else if (how === 1) out.push(`run(${task})`);
                 else pending.push(`${task}()`);
@@ -129,7 +129,7 @@ fn end(own ~c) { recordOutput("end \${dup(~c)}") }`;
         ? [
               'let closed = chanNew()',
               'let report = chanNew()',
-              `spawn(fn () {collect(closed, report, ${cleanups}, 0)})`,
+              `Task.detach(~async collect(closed, report, ${cleanups}, 0))`,
               `let finish = fn () ${body(main)}`,
               'finish()',
               'chanRecv(report)',

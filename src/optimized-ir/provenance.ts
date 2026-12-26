@@ -33,7 +33,7 @@ export function analyzeBlock(
     );
     const copied = new Set(
         block.instructions.flatMap((i) =>
-            i.op === 'call' && !i.detached && globals.get(i.callee) === NATIVE_DUP ? i.args : [],
+            i.op === 'call' && globals.get(i.callee) === NATIVE_DUP ? i.args : [],
         ),
     );
     const values = new Map<string, InstructionFacts>();
@@ -103,7 +103,7 @@ export function analyzeBlock(
                     : callee?.tag === 'plain'
                       ? callee.value
                       : undefined;
-            if (fn?.tag === 'fn' && !instruction.detached) {
+            if (fn?.tag === 'fn') {
                 const borrowed = fn.args.flatMap((arg, k) =>
                     arg.tag === 'flow' && arg.lensMode !== 'own' ? [instruction.args[k]!] : [],
                 );

@@ -51,6 +51,8 @@ export type Root = {
     shared?: true;
     /** Evidence for the function value currently occupying this whole place. */
     callsOnce?: OnceParameters;
+    /** Whether the value here is shared, for a name whose uses follow its value (`evaluated`). */
+    mode?: Ty;
     /** Provenance retained while this computed focus owns deferred restoration. */
     owners?: Binding[];
     // Exclusive protection is independent of permission to retain owned backing.
@@ -232,8 +234,6 @@ export type LensArgument = {
 };
 
 export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'> & {
-    /** Coordinator-certified task operations, independent of effect names. */
-    spawnOperations?: ReadonlySet<string>;
     /** Canonical defining-scope metadata used only while expanding a checked alias body. */
     aliasDefinitions?: TypeDefinitions;
     plainBinders?: ReadonlySet<number>;

@@ -156,6 +156,8 @@ export type ConcreteInstruction =
           /** The value the handler is given: the error, in the layout of everything caught. */
           caught: { id: string; layout: string };
           handler: ConcreteBlock;
+          /** A cleanup that may wait: a task cancelled during `body` is told only after it. */
+          masked?: true;
           forwarding: readonly import('../optimized-ir/errors.ts').ErrorRoute[];
       } & ConcreteOutput)
     | ({
@@ -195,8 +197,6 @@ export type ConcreteInstruction =
           args: string[];
           /** A read of a plain binding; see `share` on the typed call. */
           share?: true;
-          /** The call runs as its own task: its result is not waited for. */
-          detached?: true;
           /** Present when the call may throw: see the typed call. */
           unwind?: UnwindStep[];
           /** This call cannot be caught: it reports and aborts. See the typed call. */

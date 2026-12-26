@@ -1,4 +1,5 @@
 import { itemValues, names, type Linear, type Lens, type Pat, type Term } from './ast.ts';
+import { taskStart } from './task-library.ts';
 
 /** Preserve value/lens positions through nested calls; a lens callee is still a value use. */
 export function captureUses(
@@ -122,6 +123,10 @@ export function captureUses(
                 if (n.method) candidates.add(n.method.resolved ?? n.method.name);
                 linear(n.fn, scope);
                 n.args.forEach((v) => term(v, scope));
+                return;
+            case 'async':
+                use(taskStart, scope, false, n);
+                linear(n.call, scope);
                 return;
             case 'aslens':
                 linear(n.value, scope);

@@ -867,19 +867,6 @@ export function createRuntime(options: RuntimeOptions = {}) {
               now: number;
           }
         | undefined;
-    const spawnTask = (run: Run<unknown>): null => {
-        if (!scheduler)
-            return trap('missing-scheduler', 'A task was spawned outside the scheduler');
-        const context = new Map<string, unknown>();
-        for (const [name, value] of needs) context.set(name, copy(value));
-        scheduler.ready.push({ task: { stack: [run], context }, received: undefined });
-        return null;
-    };
-    /** The non-desugared `spawn(task)` form: read the task here, run it elsewhere. */
-    const spawn = (task: (...args: never[]) => Run<unknown>): null => {
-        spawnTask(call(task, []));
-        return null;
-    };
     const hostFailure = (error: unknown): HostReply => ({
         kind: 'host-error',
         message: error instanceof Error ? error.message : String(error),
@@ -1039,8 +1026,6 @@ export function createRuntime(options: RuntimeOptions = {}) {
         chanSend,
         chanRecv,
         sleep: sleepTask,
-        spawn,
-        spawnTask,
         runProgram,
         scheduleProgram,
         element,

@@ -404,9 +404,9 @@ describe('tea-ui', () => {
     });
 });
 
-// The contracts of the synchronous platforms leave no way to start a task, so this is on one
+// The contracts of the synchronous platforms leave no way to use the scheduler, so this is on one
 // whose application may, and whose signature is the same whether it does.
-it('has a different key once the program uses tasks', () => {
+it('has a different key once the program uses the scheduler', () => {
     const app = (body: string) => {
         const { boundary } = build(
             'async-cli',
@@ -428,7 +428,7 @@ fn main() { ${body} }
         return { suspending, key: swapKey({ boundary, suspending, files: [] }) };
     };
     const without = app('Console.line("a")');
-    const using = app('Task.launch(fn () { () })');
+    const using = app('Clock.pause(1)');
     expect(without.suspending).toBe(false);
     expect(using.suspending).toBe(true);
     expect(using.key).not.toBe(without.key);

@@ -21,6 +21,7 @@ import {
     usesHost,
     type RuntimeImport,
 } from '../src/runtime-imports.ts';
+import { runsAsync, type BackendName } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { runTestHost } from './platforms/test-host.ts';
 import { Solver, fn, plain, reads, con } from '../src/frontend/types.ts';
@@ -81,13 +82,21 @@ const probes: Record<string, string> = {
     getInput: 'getInput("")',
     print: 'print("x")',
     write: 'write("x")',
-    // only dual mode rewrites spawn into a detached call
-    spawn: 'spawn(fn () { () })',
     sleep: 'sleep(0)',
     chanNew: 'chanNew()',
     // a send and a receive need each other, and a task to be the other side
-    chanSend: '{let ch = chanNew()\n spawn(fn () {chanSend(ch, 1)})\n chanRecv(ch)}',
-    chanRecv: '{let ch = chanNew()\n spawn(fn () {chanSend(ch, 1)})\n chanRecv(ch)}',
+    chanSend: '{let ch = chanNew()\n Task.detach(~async chanSend(ch, 1))\n chanRecv(ch)}',
+    chanRecv: '{let ch = chanNew()\n Task.detach(~async chanSend(ch, 1))\n chanRecv(ch)}',
+    // only the compiler's `Task` library names these
+    taskStart: 'Task.detach(~async (fn () { () })())',
+    taskWait: 'Task.await(~async (fn () { () })())',
+    taskEnd: 'Task.cancel(~async (fn () { () })())',
+    taskDetach: 'Task.detach(~async (fn () { () })())',
+};
+/** A target that does not run `async` still compiles the channel operations. */
+const withoutTasks: Record<string, string> = {
+    chanSend: '{let ch = chanNew()\n if false { chanSend(ch, 1) } else { () }}',
+    chanRecv: '{let ch = chanNew()\n if false { chanRecv(ch) + 1 } else { 0 }}',
 };
 
 it('derives source signatures from the registry, in registry order', () => {
@@ -131,11 +140,15 @@ for (const entry of runtimeImports) {
     // test-only legacy selection supplies the former bare names for these probes.
     for (const style of isHostService(entry.name) ? ['direct', 'first-class'] : ['direct'])
         it(`implements ${entry.name} ${style} on every claimed backend`, () => {
-            const probe = probes[entry.name]!;
-            const source =
+            const written = (probe: string) =>
                 style === 'direct'
                     ? probe
                     : `{let mut invoke = ${entry.name}\n${probe.replaceAll(new RegExp(`\\b${entry.name}\\b`, 'g'), 'invoke')}}`;
+            const source = written(probes[entry.name]!);
+            const compiled = (backend: BackendName) =>
+                runsAsync(backend)
+                    ? source
+                    : written(withoutTasks[entry.name] ?? probes[entry.name]!);
             if (entry.backends.includes('wasm'))
                 expect(
                     runWasm(
@@ -156,10 +169,10 @@ for (const entry of runtimeImports) {
             )
                 expect(() => compileLinear(checkedEntry(source))).not.toThrow();
             if (entry.backends.includes('ts'))
-                expect(() => compileTs(typedProgram(checkedEntry(source)))).not.toThrow();
+                expect(() => compileTs(typedProgram(checkedEntry(compiled('ts'))))).not.toThrow();
             if (entry.backends.includes('c')) expect(() => emitC(compile(source))).not.toThrow();
             if (entry.backends.includes('go'))
-                expect(() => emitGo(compile(source, goTarget('test')))).not.toThrow();
+                expect(() => emitGo(compile(compiled('go'), goTarget('test')))).not.toThrow();
         });
 }
 

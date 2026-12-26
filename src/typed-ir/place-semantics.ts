@@ -94,8 +94,7 @@ export const borrowedParameters = (f: Pick<IRFunction, 'type' | 'handed'>): numb
     borrowedArguments(f.type, f.handed);
 
 /**
- * The arguments that each `call` under `root` lends, by the call's result. A detached call lends
- * none: the task outlives it. A `native` is not here, as it owns whatever it takes.
+ * The arguments that each `call` under `root` lends, by the call's result. A `native` is not here, as it owns whatever it takes.
  */
 export function lentArguments(root: IRBlock): ReadonlyMap<ValueId, number[]> {
     const callees = new Map<ValueId, SemanticType>();
@@ -105,7 +104,7 @@ export function lentArguments(root: IRBlock): ReadonlyMap<ValueId, number[]> {
             if (i.op === 'call') {
                 const type = callees.get(i.callee);
                 if (type?.tag !== 'fn') throw new Error(`The callee of ${i.out.id} is not known`);
-                lent.set(i.out.id, i.detached ? [] : borrowedArguments(type, i.handed));
+                lent.set(i.out.id, borrowedArguments(type, i.handed));
             }
             if ('out' in i && i.out.type.tag === 'plain' && i.out.type.value.tag === 'fn')
                 callees.set(i.out.id, i.out.type.value);

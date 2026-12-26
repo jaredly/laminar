@@ -2,7 +2,6 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import { importNode } from '../reachable.ts';
 import { goText } from './code.ts';
 import { declareState, hotName, messageLayout, stateValue } from './hot.ts';
-import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 
 /** A native that uses the host and throws no checked error. */
@@ -25,13 +24,6 @@ export const hostNative = (
 const natives: ReadonlyMap<string, (call: HostCall) => Expr> = new Map([
     ['print', (call) => output(call, 'hostPrint', 'fmt.Print(value + "\\n")')],
     ['write', (call) => output(call, 'hostWrite', 'fmt.Print(value)')],
-    [
-        'spawn',
-        () =>
-            unsupported(
-                'spawn runs a task detached, which only programs with shared bindings can express',
-            ),
-    ],
     ['sleep', sleep],
     ['chanNew', chanNew],
     ['chanSend', chanSend],

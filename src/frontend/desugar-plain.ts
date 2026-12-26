@@ -1,5 +1,6 @@
 import { captureUses } from './captures.ts';
 import { names, type FnArg, type Id, type Lens, type Linear, type Pat, type Term } from './ast.ts';
+import { desugarAsync } from './desugar-async.ts';
 import { plainLens, sharedName } from './infer/lens-mode.ts';
 import { TypeDiagnostic } from './types.ts';
 
@@ -90,10 +91,14 @@ export function desugarPlain(source: Linear): PlainResult {
         if (root && scope.get(root.text) === 'plain') throw plainLens(root.text, root.loc);
     };
 
-    const letScope = (n: { pat: Pat; value: Term; mut?: boolean }, scope: Scope): Scope => {
+    const letScope = (
+        n: { pat: Pat; value: Term; mut?: boolean; evaluated?: true },
+        scope: Scope,
+    ): Scope => {
         // A named function, or an alias of a lens, is owned and consumed like a pure binding.
         const mode: Mode =
             n.mut ||
+            n.evaluated ||
             n.value.type === 'lens' ||
             (n.pat.type === 'drop' && n.value.type === 'fn' && n.value.name)
                 ? 'mut'
@@ -167,21 +172,6 @@ export function desugarPlain(source: Linear): PlainResult {
                 assignable(n.lens, scope);
                 return { ...n, lens: lens(n.lens, scope), value: linear(n.value, scope) };
             case 'apply':
-                // Moving a copy of a shared callback preserves the task syntax,
-                // while the call itself still resolves through the selected operation.
-                if (
-                    n.fn.type === 'id' &&
-                    n.fn.text === 'spawn' &&
-                    !scope.has('spawn') &&
-                    n.args.length === 1 &&
-                    n.args[0]?.type === 'id' &&
-                    scope.get(n.args[0].text) === 'plain'
-                ) {
-                    const { share: _, ...owned } = copyOf(n.args[0], n.loc) as Linear & {
-                        share?: true;
-                    };
-                    return { ...n, fn: n.fn, args: [owned] };
-                }
                 return application(n, scope);
             case 'fn':
                 return closure(n, scope);
@@ -378,6 +368,15 @@ export function desugarPlain(source: Linear): PlainResult {
                 return { ...n, args: n.args.map((v) => lens(v, scope)) };
             case 'apply':
                 return application(n, scope);
+            case 'async':
+                return lens(
+                    desugarAsync(
+                        n,
+                        (name) => scope.get(name) === 'mut',
+                        () => `$async${fresh++}`,
+                    ),
+                    scope,
+                );
             case 'aslens':
                 // The pattern is an owned temporary that the body consumes.
                 return {

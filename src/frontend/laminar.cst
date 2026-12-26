@@ -3,7 +3,7 @@
 
 @config {
     defaultLayout: statement
-    reserved: [import inject let lens mut linear not if else ~ <- = := case :: => _ @ alias]
+    reserved: [import inject async let lens mut linear not if else ~ <- = := case :: => _ @ alias]
 }
 
 function sourceName(token: { text: string; loc: number; end?: number }) {
@@ -480,6 +480,9 @@ Term {
     [" " one:Term] -> one
     @lens_expression ["" "~" ...lens:*Lens] -> ({type: "lens", lens})
     @block ["{" ["" "~" ...lens:*Lens]] -> ({type: "lens", lens})
+    // `~async f(x)` lexes as `~async` and then the call.
+    @async_expression [" " ["" "~" "async"] ...call:*Linear] -> ({type: "lens", lens: asyncCall(call, node.loc)})
+    @block ["{" [" " ["" "~" "async"] ...call:*Linear]] -> ({type: "lens", lens: asyncCall(call, node.loc)})
     linear:Linear -> linear
 }
 
@@ -516,6 +519,7 @@ Lens {
     @match_expression [" " "match" value:Term ["{\n" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
     @match_expression [" " "match" value:Term ["{;" ...cases:LensCase]] -> ({type: "case", value, cases,loc:node.loc})
     @match_expression [" " "match" value:Term prefix:LensPrefixedMatch] -> ({type: "case", value, matchType: dottedName(prefix.names), cases: prefix.cases, loc: node.loc})
+    @async_expression [" " "async" ...call:*Linear] -> asyncCall(call, node.loc)
 }
 
 // `r.x` lexes flat, as `r`, `.`, `x`, so the dot and the name arrive as separate suffixes.
@@ -709,26 +713,7 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target
 }
 
-import {partition, ifExpr, infixOf, negate, decodeChar, fault, endOf} from "./laminar-helpers.ts"
-
-// Short `try e` is the explicit `try { Ok(e) } catch { mut error -> Err(error) }`: one arm
-// catches the whole escaping error union and moves it into `Err`, as the handler owns it; a
-// linear error payload needs that move. `$` cannot start a source name, so the arm binds nothing
-// the user wrote. `short` marks the synthetic node so binding modes move its catch arm. The
-// synthetic nodes take the short `try`'s location.
-function shortTry(body: Linear, loc: number): Linear {
-    const error = "$tryError"
-    return {
-        type: "try",
-        short: true,
-        body: {type: "constructor", name: "Ok", args: [body], loc},
-        cases: [{
-            pat: {type: "id", text: error, loc},
-            body: {type: "constructor", name: "Err", args: [{type: "id", text: error, loc}], loc},
-        }],
-        loc,
-    }
-}
+import {partition, ifExpr, infixOf, negate, decodeChar, fault, endOf, asyncCall, shortTry} from "./laminar-helpers.ts"
 
 // The three words only their forms own are not values, so `try catch` does not read `catch` as
 // the operand of a short `try`.
@@ -773,6 +758,8 @@ Linear {
     // `try e` with no `catch`: the long form is tried first, and any spaced operator after the
     // tight operand stays outside the short `try`.
     @short_try_expression [" " "try" body:TightOperand ...parts:**IfPart] -> infixOf([{kind: "value", value: shortTry(body, node.loc), loc: node.loc}, ...parts], node.loc)
+    @async_expression [" " "async" ...call:*Linear] -> fault("`async` gives a lens on a task, not a value; write `~async`, as in `let task = ~async f()`", node)
+    @async_expression [" " ["" "~" "async"] ...call:*Linear] -> fault("`~async` gives a lens on a task, which is no value; name it with `let task = ~async f()`, or hand it to `Task.await`, `Task.cancel` or `Task.detach`", node)
     @throw_expression [" " "throw" ...value:*Linear] -> ({type: "throw", value, loc: node.loc})
 
     @list_expression ["["] -> ({type: "constructor", name: "nil",args:[], loc: node.loc})

@@ -55,8 +55,6 @@ export function executionBehavior(
         }
         const block = (body: IRBlock) => {
             for (const instruction of body.instructions) {
-                if ('detached' in instruction && instruction.detached)
-                    behavior.suspends = behavior.scheduler = true;
                 if (instruction.op === 'global' || instruction.op === 'native')
                     visit(instruction.instance.definition);
                 nestedBlocks(instruction).forEach(block);
@@ -92,9 +90,7 @@ export function usesTasks(program: TypedProgram): boolean {
     const block = (body: IRBlock): boolean =>
         body.instructions.some(
             (instruction) =>
-                (instruction.op === 'call' && !!instruction.detached) ||
-                namesTaskNative(program, instruction) ||
-                nestedBlocks(instruction).some(block),
+                namesTaskNative(program, instruction) || nestedBlocks(instruction).some(block),
         );
     return program.units.some(
         (unit) => block(unit.entry) || unit.functions.some((f) => block(f.body)),

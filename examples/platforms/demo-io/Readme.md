@@ -66,7 +66,7 @@ These are the gaps and changes to know about when migrating a program:
   (`--target ts`, `native` or `go`), so scripted input is supplied on the process's stdin.
 - **Dual-mode sources** receive shared (not `mut`) results from hosted operations; use `dup` before
   borrowing them mutably.
-- `heapsize` and `spawn`/`sleep`/channels/sockets are not here. Servers use `demo-net`.
+- `heapsize` and `sleep`/channels/sockets are not here. Servers use `demo-net`.
 
 ## Try it
 

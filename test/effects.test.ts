@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { checkSourceWithItems } from './backend/checked-source.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { prepareFile } from '../src/frontend/dependencies.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
@@ -76,11 +77,11 @@ describe('inferred effects', () => {
             scheme('fn go() #log(1)\nfn run() {\n inject log = fn (n) sleep(n)\n go()\n }'),
         ).toBe('() ={![Sleep, Async]}> mut ()');
     });
-    it('counts `spawn`', () => {
-        const found = scheme('fn f() { spawn(fn () sleep(1)) }');
-        expect(found).toContain('Sleep');
-        expect(found).toContain('Spawn');
-        expect(scheme('fn f() spawn')).toContain('Spawn');
+    it('counts what a task may do where it is started, and that ending it waits', () => {
+        const effects = (source: string) => checkSourceWithItems(source).items.at(-1)!.effects;
+        expect(effects('fn f() { Task.detach(~async sleep(1)) }')).toEqual(['Sleep', 'Async']);
+        expect(effects('fn f() { Task.detach(~async (fn () { () })()) }')).toEqual(['Async']);
+        expect(effects('fn f() ~{ async (fn () { () })() }')).toBeUndefined();
     });
 });
 
@@ -172,7 +173,6 @@ describe('constants', () => {
             ['fn c() sleep(1)', 'effect-in-constant'],
             ['fn f() sleep(1)\nfn c() f()', 'effect-in-constant'],
             ['fn apply(g) g()\nfn c() apply(fn () sleep(1))', 'effect-in-constant'],
-            ['fn c() { spawn(fn () ())\n 1 }', 'effect-in-constant'],
             ['c :: () => ()\nfn c() sleep(1)', 'effect-in-constant'],
             // A callback that is concrete and pure is no effect, whatever the helper allows.
             ['fn apply(g) g()\nfn c() apply(fn () 1)', 'accepted'],
@@ -280,8 +280,8 @@ fn defer(own ~c) { fn () end(~c) }
         ],
         // The branches that keep a lens another moved end it.
         [
-            'fn f(b) { let c = ~noisy()\n if b { let mut g = defer(~c)\n spawn(g) } else { () } }',
-            '(Bool) ={![Sleep, Spawn, Async]}> mut ()',
+            'fn f(b) { let c = ~noisy()\n if b { let mut g = defer(~c)\n g() } else { () } }',
+            '(Bool) ={![Sleep, Async]}> mut ()',
         ],
         // Lenses that meet are one.
         [

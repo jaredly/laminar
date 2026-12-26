@@ -271,7 +271,7 @@ export function analyzeViews(body: TypedProgram): {
                           ? callee.value
                           : undefined;
                 const argumentsInOrder: Obligations =
-                    fn?.tag === 'fn' && !i.detached
+                    fn?.tag === 'fn'
                         ? ordered(
                               fn.args
                                   .flatMap((arg, n) =>

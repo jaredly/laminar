@@ -16,8 +16,9 @@
 // - A function received from a channel must be called exactly once. A worker that dropped a
 //   job, or only sometimes called it, does not compile (`linear-unconsumed`), so a worker
 //   cannot receive a connection and forget to serve and close it.
-// - `Task.spawn(task)` runs a closure on its own task. A closure can never borrow, so a task
-//   cannot reach another task's mutable data.
+// - `~async f(x)` runs a call on its own task, and `Task.detach` lets that outlive the scope that
+//   started it. The arguments move or are shared, and are never borrowed, so a task cannot
+//   reach another task's mutable data.
 // - Plain values are immutable, so any number of tasks can read them. The only state that
 //   changes is the request count, and one task owns it: others ask it over a channel.
 //
@@ -30,7 +31,6 @@
 app { pf: platform "./platforms/demo-net" }
 import pf.Console
 import pf.Network
-import pf.Task
 import pf.Channel
 import pf.Clock
 
@@ -157,7 +157,7 @@ fn worker(jobs) {
 
 fn startWorkers(count, jobs) {
     if count == 0 { () } else {
-        Task.spawn(fn () { worker(jobs) })
+        Task.detach(~async worker(jobs))
         startWorkers(count - 1, jobs)
     }
 }
@@ -177,7 +177,7 @@ fn main() {
     let requests = Channel.new()
     let jobs = Channel.new()
     Console.print("listening on http://localhost:8080 with 8 workers")
-    Task.spawn(fn () { counter(requests, 0) })
+    Task.detach(~async counter(requests, 0))
     startWorkers(8, jobs)
     serve(listener, requests, jobs)
 }

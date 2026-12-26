@@ -1,5 +1,6 @@
 import { expect } from 'bun:test';
-import { checkSource, compileTs } from '../backend/checked-source.ts';
+import { runsAsync } from '../backend/backends.ts';
+import { checkSource, compileTs, startsTasks } from '../backend/checked-source.ts';
 import { checkedEntry } from '@/src/entry-boundary.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { buildTs } from '@/src/backends/ts/build.ts';
@@ -32,7 +33,9 @@ export type Sample = {
 };
 export function gate(samples: Sample[], prefix: string, debugModes: boolean[] = [true]) {
     let serial = 0;
-    const entries = samples.flatMap((s) => {
+    // Until the TypeScript scheduler runs `async` (docs/plans/async-plan.md, phase 4).
+    const runnable = samples.filter((s) => runsAsync('ts') || !startsTasks(s.source));
+    const entries = runnable.flatMap((s) => {
         const p = checkSource(checkedEntry(s.source));
         let stdout = '',
             disposed = 0,

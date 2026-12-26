@@ -1,5 +1,4 @@
 import { isHostService } from '../host-services.ts';
-import { installRuntimeWrappers } from '../runtime-services.ts';
 import { verifyIR } from '../verification.ts';
 import { coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
@@ -785,9 +784,13 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             args,
             ...(constant === undefined ? {} : { constant }),
             ...((n as { share?: boolean }).share ? { share: true as const } : {}),
-            ...((n as { detached?: boolean }).detached ? { detached: true as const } : {}),
         });
     };
+    /** What a `taken` copy names. */
+    const movedName = ({ args: [place] }: Linear & { type: 'apply' }): Linear =>
+        place?.type === 'lens' && place.lens.type === 'id'
+            ? place.lens
+            : fail('Only a name can be moved', place!);
     const letBody = (
         n: (Linear | Lens) & { type: 'let' },
         b: IRBlock,
@@ -1213,7 +1216,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     instance: instance(n),
                 });
             case 'apply':
-                return call(n, b);
+                return e.moves?.includes(id(n)) ? linear(movedName(n), b) : call(n, b);
             case 'assign': {
                 if (e.discards.includes(id(n))) return overwrite(n, b);
                 const target = lens(n.lens, b),
@@ -1449,6 +1452,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         const body = block(n.body);
         body.result = linear(n.body, body).id;
         const done = discharging(body, presence, type(n.body), () => `${e.id}/v${next++}`);
+        done.masked = true;
         types.set(done.caught.id, done.caught.type);
         types.set(done.out.id, done.out.type);
         into.instructions.push(done);
@@ -1860,13 +1864,10 @@ export function lowerTypedProgram(
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
         // Units are frozen and share only frozen (elaboration) or freshly built data, so they
-        // need no detaching clone. The array itself is fresh so wrappers can be installed.
+        // need no detaching clone.
         units: definitions.map((e) => (lower ? lower(e) : lowerTypedUnit(e, imports))),
     };
-    if (authority) {
-        program.runtimeAuthority = structuredClone(authority);
-        installRuntimeWrappers(program);
-    }
+    if (authority) program.runtimeAuthority = structuredClone(authority);
     if (verifyIR) verifyTypedProgram(program);
     return freezeTree(program);
 }

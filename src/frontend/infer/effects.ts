@@ -495,27 +495,6 @@ export class EffectAndThrowChecker {
         this.throws.include(into, rest, n.loc, { kind: 'rethrow' }, thrown);
         this.throwPoint(rest, n.loc, 'this `try`');
     }
-    /** Nothing waits for a spawned task, so nothing could catch what it threw. */
-    requireSilentTask(thrown: Ty, loc: number): void {
-        const named = this.listed(thrown).map((f) => f.name);
-        const tail = this.uncancelled(thrown, loc);
-        const why = () => 'it is called in a spawned task, where nothing could catch an error';
-        if (named.length || (tail && !this.silence(tail, loc, this.host.externalVariables(), why)))
-            this.context.error(
-                'throw-in-task',
-                loc,
-                `A spawned task cannot throw${
-                    named.length ? `, and this one can throw ${named.join(', ')}` : ''
-                }; catch the errors inside it`,
-            );
-    }
-    /** What is not known of `row`, once whether it has the reserved case is said apart. */
-    private uncancelled(row: Ty, loc: number): Variable | undefined {
-        const tail = this.throws.tail(row);
-        return tail && this.solver.mayWait(tail)
-            ? this.solver.splitCancelled(tail, loc).rest
-            : tail;
-    }
     /**
      * Defer mode: a function value may throw cases its parameter's row does not list. Accept it
      * when every case both rows name has the same payload type; the cases only the value names

@@ -493,7 +493,7 @@ The backend supports the tested synchronous language subset, including
 specialized generics, closures and indirect calls, recursive nominal data, type-changing
 slots, owned and returned lenses, manual restoration, and checked errors.  The principal remaining language/runtime gap is concurrency:
 
-- **Tasks and channels:** spawn/detached calls, sleep, and channel creation/send/receive
+- **Tasks and channels:** `async`, sleep, and channel creation/send/receive
   have no implementation. There is no scheduler or suspension/resumption protocol.
 - **Host services:** the bundled platform provides only stdout. Effectful host operations
   (`getInput`, files, network/handles) are platform operations. Explicit platforms can add them

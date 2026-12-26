@@ -344,7 +344,6 @@ const table = semantics({
     print: { category: 'io', directCall: true, mayThrow: true, suspends: false, hostIo: true },
     write: { category: 'io', directCall: false, mayThrow: true, suspends: false, hostIo: true },
     getInput: { category: 'io', directCall: false, mayThrow: true, suspends: true, hostIo: true },
-    spawn: { category: 'task', directCall: false, mayThrow: false, suspends: true, hostIo: false },
     sleep: { category: 'task', directCall: false, mayThrow: false, suspends: true, hostIo: false },
     chanNew: {
         category: 'task',
@@ -361,6 +360,34 @@ const table = semantics({
         hostIo: false,
     },
     chanRecv: {
+        category: 'task',
+        directCall: false,
+        mayThrow: false,
+        suspends: true,
+        hostIo: false,
+    },
+    taskStart: {
+        category: 'task',
+        directCall: false,
+        mayThrow: false,
+        suspends: true,
+        hostIo: false,
+    },
+    taskWait: {
+        category: 'task',
+        directCall: false,
+        mayThrow: false,
+        suspends: true,
+        hostIo: false,
+    },
+    taskEnd: {
+        category: 'task',
+        directCall: false,
+        mayThrow: false,
+        suspends: true,
+        hostIo: false,
+    },
+    taskDetach: {
         category: 'task',
         directCall: false,
         mayThrow: false,

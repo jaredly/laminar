@@ -1,6 +1,5 @@
 import Console
 import Network
-import Task
 import Channel
 import Clock
 
@@ -8,7 +7,7 @@ type Driver = {}
 impl Driver {
     // The application callback is supplied by the linking wrapper, so the platform never imports
     // the application. Exit codes: 0 success, 74 an unhandled I/O or network checked error.
-    run :: (() ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep, !Async}> ()) ={!Console.Stdout, !Network.Network, !Task.Spawn, !Channel.Channel, !Clock.Sleep, !Async}> Int
+    run :: (() ={Console.Error, Network.Error, !Console.Stdout, !Network.Network, !Channel.Channel, !Clock.Sleep, !Async}> ()) ={!Console.Stdout, !Network.Network, !Channel.Channel, !Clock.Sleep, !Async}> Int
     fn run(entry) {
         try {
             entry()

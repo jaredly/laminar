@@ -1,6 +1,6 @@
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
-import { cancelledIn, onlyCancelled } from './cancellation.ts';
+import { cancelledIn } from './cancellation.ts';
 import { CANCELLED } from '../core/semantic.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
 import {
@@ -1709,10 +1709,8 @@ export function verifyTypedProgram(
             f: SemanticType & { tag: 'fn' },
             args: readonly string[],
             unwind: UnwindStep[] | undefined,
-            detached: boolean | undefined,
             out: SemanticFlow,
             origin: string,
-            taskOperation?: string,
             /** A marked call carries its error past the unit boundary, where nothing catches it. */
             uncaught = false,
             /** `v[i]`: see `INDEX_DEFINITION`, the one callee that takes a read-only lens writable. */
@@ -1724,20 +1722,6 @@ export function verifyTypedProgram(
             const borrows = new Set(lends);
             supplies(ambient, f.needs, origin);
             performs(f.effects, origin);
-            if (detached && program.runtimeAuthority) {
-                const binding = program.runtimeAuthority.bindings.find(
-                    (b) => b.operation === taskOperation,
-                );
-                if (binding?.service !== 'task.spawn')
-                    fail('Detached task has no authorized spawn operation', origin);
-                const allowed = current === 'any' ? undefined : current?.names;
-                if (
-                    checksEffects &&
-                    current !== 'any' &&
-                    binding!.effects.some((e) => !allowed?.includes(e))
-                )
-                    fail('Spawning performs an unlisted platform effect', origin);
-            } else if (detached) fail('Detached task has no authorized spawn operation', origin);
             const effects: { cap: Cap; type: SemanticType }[] = [];
             const lent: SlotRef[] = [];
             args.forEach((id, index) => {
@@ -1783,11 +1767,9 @@ export function verifyTypedProgram(
                 [...effects].reverse().forEach((e) => apply(state, e.cap, e.type));
                 borrows.forEach((n) => endBorrow(state, args[n]!));
             };
-            const throws = !!f.throws && !detached;
+            const throws = !!f.throws;
             if (throws !== !!unwind)
                 fail('Exactly a call that may throw says how to unwind', origin);
-            // No one cancels a spawned task, so it discharges the reserved case.
-            if (detached && !onlyCancelled(f.throws)) fail('A spawned task cannot throw', origin);
             if (throws) {
                 // The callee leaves its lens arguments as a return would.
                 const left = clone(s);
@@ -2232,8 +2214,7 @@ export function verifyTypedProgram(
                     }
                     case 'call': {
                         const f = functionType(plain(take(s, i.callee)));
-                        // A task owns all it takes, since it outlives this call.
-                        const handed = i.detached ? [] : (handing.get(i.callee) ?? []);
+                        const handed = handing.get(i.callee) ?? [];
                         if (JSON.stringify(i.handed ?? []) !== JSON.stringify(handed))
                             fail(
                                 'A call and the function it names disagree about what is handed over',
@@ -2244,26 +2225,21 @@ export function verifyTypedProgram(
                             f,
                             i.args,
                             i.unwind,
-                            i.detached,
                             i.out.type,
                             i.origin,
-                            i.taskOperation,
                             !!i.uncaught,
                             indexCallees.has(i.callee),
-                            program.borrowsShared && !i.detached
-                                ? borrowedArguments(f, i.handed)
-                                : [],
+                            program.borrowsShared ? borrowedArguments(f, i.handed) : [],
                         );
                         if (computed) result.cap = computed;
                         break;
                     }
                     case 'native': {
                         // The direct form is deliberately a subset: the optimizer only produces
-                        // supported non-detached, non-shared natives whose instance is the call.
+                        // supported, non-shared natives whose instance is the call.
                         if (!isNative(i.instance.definition))
                             fail('A direct native call names a non-native definition', i.origin);
-                        if (i.share || i.detached)
-                            fail('A direct native call is neither shared nor detached', i.origin);
+                        if (i.share) fail('A direct native call is not shared', i.origin);
                         if (!nativeSemantics(i.instance.definition)?.directCall)
                             fail('Unsupported direct native operation', i.origin);
                         instantiate(i.instance);
@@ -2274,10 +2250,8 @@ export function verifyTypedProgram(
                             f,
                             i.args,
                             i.unwind,
-                            i.detached,
                             i.out.type,
                             i.origin,
-                            i.taskOperation,
                             !!i.uncaught,
                             i.instance.definition === INDEX_DEFINITION,
                         );

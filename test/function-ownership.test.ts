@@ -4,12 +4,13 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
-import { checkSource } from './backend/checked-source.ts';
+import { checkSource, firstCode, startsTasks } from './backend/checked-source.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { legacyTaskSelection, needsLegacyTaskBindings } from './platforms/test-host.ts';
 
 /** `accepted`, or the code of the first diagnostic. */
 const code = (source: string) => {
+    if (startsTasks(source)) return firstCode(source);
     const checker = new Checker(
         undefined,
         undefined,
@@ -363,12 +364,12 @@ fn two() { 2 }
     const receives = (kind: string) =>
         `w :: (Chan(${kind}() => mut Int)) => mut Int\nfn w(c) { let mut f = chanRecv(c)\n f() }\n`;
     const sends = (job: string) =>
-        `fn main() {\n let c = chanNew()\n let mut t = Ticket.(1)\n spawn(fn () { chanSend(c, ${job}) })\n let n = spend(t)\n w(c)\n }`;
+        `fn main() {\n let c = chanNew()\n let mut t = Ticket.(1)\n Task.detach(~async chanSend(c, ${job}))\n let n = spend(t)\n w(c)\n }`;
 
     it.each([
         [
             'a reusable channel refuses a must-call closure',
-            `${receives('')}fn main() {\n let c = chanNew()\n let mut t = Ticket.(1)\n spawn(fn () { chanSend(c, fn () { spend(t) }) })\n w(c)\n }`,
+            `${receives('')}fn main() {\n let c = chanNew()\n let mut t = Ticket.(1)\n Task.detach(~async (fn () { chanSend(c, fn () { spend(t) }) })())\n w(c)\n }`,
             'linear-closure-mismatch',
         ],
         [

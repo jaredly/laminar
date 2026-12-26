@@ -3,7 +3,6 @@ import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import type { Instance } from '@/src/typed-ir/typed-ir.ts';
-import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printExpression, type Expression } from '../syntax.ts';
 import {
     crossing,
@@ -175,7 +174,6 @@ type Invocation = {
 export function lowerCall(b: BlockState, i: CallInstruction): Outcome {
     const { f } = b;
     const signature = signatureOf(f, i);
-    if (i.op === 'call' && i.detached) return spawnTask(f, i, signature);
     const text = invocationText(f, i);
     const finish = finishArguments(f, i, signature);
     const direct = i.op === 'native' || f.plan.directGlobals.has(i.callee);
@@ -187,25 +185,6 @@ export function lowerCall(b: BlockState, i: CallInstruction): Outcome {
             : guardedLens(f, i, call);
     if (tree) return { kind: 'value', value: tree, source: text };
     return opaque(text);
-}
-
-function spawnTask(f: FunctionState, i: Of<'call'>, signature: Signature | undefined): Outcome {
-    if (!f.m.suspending)
-        throw new BackendDiagnostic('unsupported-import', 'Detached calls require suspending mode');
-    const returns = signature?.result;
-    if (
-        returns &&
-        !(
-            returns.tag === 'plain' &&
-            (returns.value.tag === 'variable' ||
-                (returns.value.tag === 'tuple' && !returns.value.items.length))
-        )
-    )
-        throw new BackendDiagnostic('ts-unsupported', 'A spawned task must return ()');
-    // Read the task and its arguments here; the call runs on its own.
-    return opaque(
-        `rt.spawnTask(rt.call(${calleeText(f, i.callee)},[${i.args.map((v) => f.name(v)).join(',')}]))`,
-    );
 }
 
 function nativeTree(f: FunctionState, i: Of<'native'>): Expression {
