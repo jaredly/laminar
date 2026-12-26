@@ -171,10 +171,10 @@ exports[`emitBoundary golden output scalar on ts-node 1`] = `
   "case": "scalar",
   "inventory": [
     {
-      "bytes": 78492,
+      "bytes": 80958,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "2c8ec6777834573d4e34051e918cd94293e4a2bdac68d4a77ed08a3db0fd9f7d",
+      "sha256": "a64bdd6a37ccf0a1f5c81245f92f24f0f8fe7055ae450f90ed20136127bcc645",
     },
     {
       "bytes": 829,
@@ -192,7 +192,7 @@ exports[`emitBoundary golden output scalar on ts-node 1`] = `
       "bytes": 1211,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "7d2e2cef06764f146ae7ba96f7a9d383176932e7412cfdc75783526d536b302a",
+      "sha256": "d20294a3a0716854f43bac5c890f1b71fc96679219f602550db550f7173e95f4",
     },
   ],
   "loweringFingerprint": "sha256:e591670fbc2b2852fb1b8370854630cc58a6b22063d3de403028948ff1b517c0",
@@ -209,7 +209,7 @@ exports[`emitBoundary golden output scalar on ts-node 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "2c8ec6777834573d4e34051e918cd94293e4a2bdac68d4a77ed08a3db0fd9f7d",
+        "sha256": "a64bdd6a37ccf0a1f5c81245f92f24f0f8fe7055ae450f90ed20136127bcc645",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -244,10 +244,10 @@ exports[`emitBoundary golden output scalar on ts-browser 1`] = `
   "case": "scalar",
   "inventory": [
     {
-      "bytes": 78492,
+      "bytes": 80958,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "2c8ec6777834573d4e34051e918cd94293e4a2bdac68d4a77ed08a3db0fd9f7d",
+      "sha256": "a64bdd6a37ccf0a1f5c81245f92f24f0f8fe7055ae450f90ed20136127bcc645",
     },
     {
       "bytes": 829,
@@ -265,7 +265,7 @@ exports[`emitBoundary golden output scalar on ts-browser 1`] = `
       "bytes": 1221,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "c1be5ccb7c64eaaa970f3e1b5c6d2241e0a090d83cbee74c1e3ffe02eff8e44e",
+      "sha256": "852e7c6f63366149e0ab62bce7b4f25c715bff6fe394969f02d44879893140f8",
     },
   ],
   "loweringFingerprint": "sha256:f28d6477aa9577a85c08fb570be7156691f0e1675f4457b8364a0a18771ce90d",
@@ -282,7 +282,7 @@ exports[`emitBoundary golden output scalar on ts-browser 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "2c8ec6777834573d4e34051e918cd94293e4a2bdac68d4a77ed08a3db0fd9f7d",
+        "sha256": "a64bdd6a37ccf0a1f5c81245f92f24f0f8fe7055ae450f90ed20136127bcc645",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -642,10 +642,10 @@ exports[`emitBoundary golden output union-list on ts-node 1`] = `
   "case": "union-list",
   "inventory": [
     {
-      "bytes": 93228,
+      "bytes": 95694,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "7f877d0756477698a37c4a2bd8d78524d6e17fce6e94b6bf8dbc9ce6a2dfc978",
+      "sha256": "3b0f2ff1d9c1d1caf4f3ce2a0ea80cdf49009c6cc4d3048c7a7bf4a92fc48625",
     },
     {
       "bytes": 829,
@@ -669,7 +669,7 @@ exports[`emitBoundary golden output union-list on ts-node 1`] = `
       "bytes": 1379,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "939725ae460c917f1c1ad4c65b426db8018a2d9c9a58dd8dad114e92a9560325",
+      "sha256": "74aad904a38b9579fd6efa18b7a3f9a501cf4b0258c12ad75345560a2c4c9e03",
     },
   ],
   "loweringFingerprint": "sha256:8edc5bae4e37ba8661477aa804f34e018d8da39435760c8ec9dd2f11551932e1",
@@ -686,7 +686,7 @@ exports[`emitBoundary golden output union-list on ts-node 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "7f877d0756477698a37c4a2bd8d78524d6e17fce6e94b6bf8dbc9ce6a2dfc978",
+        "sha256": "3b0f2ff1d9c1d1caf4f3ce2a0ea80cdf49009c6cc4d3048c7a7bf4a92fc48625",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -726,10 +726,10 @@ exports[`emitBoundary golden output union-list on ts-browser 1`] = `
   "case": "union-list",
   "inventory": [
     {
-      "bytes": 93228,
+      "bytes": 95694,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "7f877d0756477698a37c4a2bd8d78524d6e17fce6e94b6bf8dbc9ce6a2dfc978",
+      "sha256": "3b0f2ff1d9c1d1caf4f3ce2a0ea80cdf49009c6cc4d3048c7a7bf4a92fc48625",
     },
     {
       "bytes": 829,
@@ -753,7 +753,7 @@ exports[`emitBoundary golden output union-list on ts-browser 1`] = `
       "bytes": 1389,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "9eab8f4a14aa1bb2e489f67db4653bc0efcc78cbc8c4d6e5285e0b1b63a86757",
+      "sha256": "fdd66885a783b0f587089d041676a956cc11125d420166350b0eefdcd60a97f9",
     },
   ],
   "loweringFingerprint": "sha256:f220ac45e0d2e491babec0a6811194f36fd295224d0cc6d153b1c6d404a3f69c",
@@ -770,7 +770,7 @@ exports[`emitBoundary golden output union-list on ts-browser 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "7f877d0756477698a37c4a2bd8d78524d6e17fce6e94b6bf8dbc9ce6a2dfc978",
+        "sha256": "3b0f2ff1d9c1d1caf4f3ce2a0ea80cdf49009c6cc4d3048c7a7bf4a92fc48625",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -1135,10 +1135,10 @@ exports[`emitBoundary golden output recursive on ts-node 1`] = `
   "case": "recursive",
   "inventory": [
     {
-      "bytes": 91619,
+      "bytes": 94085,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "2a48441ccba051a7ebf894504c0166900da03a40e66ff2096d163b3d8ea662cf",
+      "sha256": "d96a48d21eb07e9e59e80a0ab5329f72c380070bd616988f9f2276e9772831d1",
     },
     {
       "bytes": 829,
@@ -1162,7 +1162,7 @@ exports[`emitBoundary golden output recursive on ts-node 1`] = `
       "bytes": 1379,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "07fb7819c5b50c8e3f20faa4e8652bd9e037c1c49709ee158e1329e4e78d05aa",
+      "sha256": "08b47baf2c4c9ca55cefc14415020dcd990348c8d189c9502e990694e25f7e98",
     },
   ],
   "loweringFingerprint": "sha256:1e994d1e1b2a45e0a09ee61ba9eecd5e778b0733fbc5e4993f3c7706ee0e2320",
@@ -1179,7 +1179,7 @@ exports[`emitBoundary golden output recursive on ts-node 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "2a48441ccba051a7ebf894504c0166900da03a40e66ff2096d163b3d8ea662cf",
+        "sha256": "d96a48d21eb07e9e59e80a0ab5329f72c380070bd616988f9f2276e9772831d1",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -1219,10 +1219,10 @@ exports[`emitBoundary golden output recursive on ts-browser 1`] = `
   "case": "recursive",
   "inventory": [
     {
-      "bytes": 91619,
+      "bytes": 94085,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "2a48441ccba051a7ebf894504c0166900da03a40e66ff2096d163b3d8ea662cf",
+      "sha256": "d96a48d21eb07e9e59e80a0ab5329f72c380070bd616988f9f2276e9772831d1",
     },
     {
       "bytes": 829,
@@ -1246,7 +1246,7 @@ exports[`emitBoundary golden output recursive on ts-browser 1`] = `
       "bytes": 1389,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "08b6b920ff5f206c8c85f9101aff2777e898884bc21f6081c6cb8fbb91388547",
+      "sha256": "f5434bfb7d9c570d4a77b0be7de97d4b01db253ef5ebbebd110b28ef99090bdb",
     },
   ],
   "loweringFingerprint": "sha256:79b197ad92fd88aa9bb622b9fa3144ca1744c9007c4a0c9bc9aa76d1543669cf",
@@ -1263,7 +1263,7 @@ exports[`emitBoundary golden output recursive on ts-browser 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "2a48441ccba051a7ebf894504c0166900da03a40e66ff2096d163b3d8ea662cf",
+        "sha256": "d96a48d21eb07e9e59e80a0ab5329f72c380070bd616988f9f2276e9772831d1",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -1628,10 +1628,10 @@ exports[`emitBoundary golden output hosted-operations on ts-node 1`] = `
   "case": "hosted-operations",
   "inventory": [
     {
-      "bytes": 80223,
+      "bytes": 82689,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "b3ce50a650aec0eb3ee904e668a298d7760bd147467851a0509736c6a0f2802b",
+      "sha256": "969b45b75032ede12dd4aac729f4a1348261517fea1674ccf5f55b3aa461e4e7",
     },
     {
       "bytes": 829,
@@ -1649,7 +1649,7 @@ exports[`emitBoundary golden output hosted-operations on ts-node 1`] = `
       "bytes": 1211,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "e34acf18351fb7a1a4cbf8f21ac85f6405024d4331837c0e3686f5dba85e341f",
+      "sha256": "e23c6e6033539acf8c7505a805bc84dcd2fe3fc47d33560754ec0f7894a75196",
     },
   ],
   "loweringFingerprint": "sha256:4fa1c24a59443601e00b0b620913724e69797d2269315a02bbc87ac19d9c128b",
@@ -1666,7 +1666,7 @@ exports[`emitBoundary golden output hosted-operations on ts-node 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "b3ce50a650aec0eb3ee904e668a298d7760bd147467851a0509736c6a0f2802b",
+        "sha256": "969b45b75032ede12dd4aac729f4a1348261517fea1674ccf5f55b3aa461e4e7",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -1701,10 +1701,10 @@ exports[`emitBoundary golden output hosted-operations on ts-browser 1`] = `
   "case": "hosted-operations",
   "inventory": [
     {
-      "bytes": 80223,
+      "bytes": 82689,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "b3ce50a650aec0eb3ee904e668a298d7760bd147467851a0509736c6a0f2802b",
+      "sha256": "969b45b75032ede12dd4aac729f4a1348261517fea1674ccf5f55b3aa461e4e7",
     },
     {
       "bytes": 829,
@@ -1722,7 +1722,7 @@ exports[`emitBoundary golden output hosted-operations on ts-browser 1`] = `
       "bytes": 1221,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "6aa40550ad02b81b73015a176c41abde04f47082f5849afae1ca0f04e12f5d95",
+      "sha256": "93bd3b1810453c910b0dd7aa1e33513a0ef5dcfcccb2adbaedb7bee6cc683d77",
     },
   ],
   "loweringFingerprint": "sha256:245390688b3a090ccafbeb73352c7287c675dd17b17d7738e2f813ffaab09eb5",
@@ -1739,7 +1739,7 @@ exports[`emitBoundary golden output hosted-operations on ts-browser 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "b3ce50a650aec0eb3ee904e668a298d7760bd147467851a0509736c6a0f2802b",
+        "sha256": "969b45b75032ede12dd4aac729f4a1348261517fea1674ccf5f55b3aa461e4e7",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -1934,10 +1934,10 @@ exports[`emitBoundary golden output abi3-reference on ts-node 1`] = `
   "case": "abi3-reference",
   "inventory": [
     {
-      "bytes": 89600,
+      "bytes": 92066,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "5952af804ff317a20e04c5fdd9de1aaec689d70dd019e1c2971080451666e483",
+      "sha256": "e23973ee60d753cf3c76f111e962283029874bc4177ee3e1b401608e48a439be",
     },
     {
       "bytes": 829,
@@ -1967,7 +1967,7 @@ exports[`emitBoundary golden output abi3-reference on ts-node 1`] = `
       "bytes": 1550,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "454f2e0d2898a9372b079c89a75d9939b4811c2d024cac463511a1175b074553",
+      "sha256": "6a8055e9498edd212340245b00fc3c80d5439b2c9725e3eae95e63e68700d4dd",
     },
   ],
   "loweringFingerprint": "sha256:27384cc228bfdaf3278b4ad61bbdfd456630aaaed0b26e5c05319f18b191a378",
@@ -1984,7 +1984,7 @@ exports[`emitBoundary golden output abi3-reference on ts-node 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "5952af804ff317a20e04c5fdd9de1aaec689d70dd019e1c2971080451666e483",
+        "sha256": "e23973ee60d753cf3c76f111e962283029874bc4177ee3e1b401608e48a439be",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -2029,10 +2029,10 @@ exports[`emitBoundary golden output abi3-reference on ts-browser 1`] = `
   "case": "abi3-reference",
   "inventory": [
     {
-      "bytes": 89600,
+      "bytes": 92066,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "5952af804ff317a20e04c5fdd9de1aaec689d70dd019e1c2971080451666e483",
+      "sha256": "e23973ee60d753cf3c76f111e962283029874bc4177ee3e1b401608e48a439be",
     },
     {
       "bytes": 829,
@@ -2062,7 +2062,7 @@ exports[`emitBoundary golden output abi3-reference on ts-browser 1`] = `
       "bytes": 1560,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "7a9c75753e4e4df684b32520136d2e167082f6cb7a12fa2acf0d544d2bf2a829",
+      "sha256": "67bc04c114fe1a39d7f0c5d3b2d95dbcd7f4ca0e61e1eaf15932928f41343fbb",
     },
   ],
   "loweringFingerprint": "sha256:936ff36689b40feb2855f0eafe3bd81a42fb6387c8701ec39dcce52b96aad3af",
@@ -2079,7 +2079,7 @@ exports[`emitBoundary golden output abi3-reference on ts-browser 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "5952af804ff317a20e04c5fdd9de1aaec689d70dd019e1c2971080451666e483",
+        "sha256": "e23973ee60d753cf3c76f111e962283029874bc4177ee3e1b401608e48a439be",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -2124,10 +2124,10 @@ exports[`emitBoundary golden output abi3-hosted on ts-node 1`] = `
   "case": "abi3-hosted",
   "inventory": [
     {
-      "bytes": 92576,
+      "bytes": 95042,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "9b3dd6073743ff08d8088601d8667e756a454abe80112d9b1f6329655a08d63d",
+      "sha256": "b6b9c45b7bd6c47440d5e372b81fd1af3707ed460a8f3115e87bf8fd72ccd2bd",
     },
     {
       "bytes": 829,
@@ -2157,7 +2157,7 @@ exports[`emitBoundary golden output abi3-hosted on ts-node 1`] = `
       "bytes": 1550,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "a287a0774fd43818c3ef83405613e0e300cf6988c8c644484ebc20a967c0f436",
+      "sha256": "b36f5f64e9f0d3615bd0104481956915669358eb3ba5629739b5249f20a3a70b",
     },
   ],
   "loweringFingerprint": "sha256:76f94db6f081d8879d2e0205bd7b9842be790e2b6b6baba22404fa791f25d025",
@@ -2174,7 +2174,7 @@ exports[`emitBoundary golden output abi3-hosted on ts-node 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "9b3dd6073743ff08d8088601d8667e756a454abe80112d9b1f6329655a08d63d",
+        "sha256": "b6b9c45b7bd6c47440d5e372b81fd1af3707ed460a8f3115e87bf8fd72ccd2bd",
       },
       {
         "path": "laminar_generated/errors.ts",
@@ -2219,10 +2219,10 @@ exports[`emitBoundary golden output abi3-hosted on ts-browser 1`] = `
   "case": "abi3-hosted",
   "inventory": [
     {
-      "bytes": 92576,
+      "bytes": 95042,
       "path": "laminar_generated/program.ts",
       "role": "source",
-      "sha256": "9b3dd6073743ff08d8088601d8667e756a454abe80112d9b1f6329655a08d63d",
+      "sha256": "b6b9c45b7bd6c47440d5e372b81fd1af3707ed460a8f3115e87bf8fd72ccd2bd",
     },
     {
       "bytes": 829,
@@ -2252,7 +2252,7 @@ exports[`emitBoundary golden output abi3-hosted on ts-browser 1`] = `
       "bytes": 1560,
       "path": "build/recipe.json",
       "role": "recipe",
-      "sha256": "e359139a564efb0b5d3abb0fc393d1587c98c10ba24313bd1c8825ee11784133",
+      "sha256": "cf0ffce8d24393818368be13438f8d20270c094d8dbbdd4823728532d6761b55",
     },
   ],
   "loweringFingerprint": "sha256:ae8927892e90be2f8e943276cf5864aca874f5164af1852ef75988a91a677b32",
@@ -2269,7 +2269,7 @@ exports[`emitBoundary golden output abi3-hosted on ts-browser 1`] = `
       {
         "path": "laminar_generated/program.ts",
         "role": "source",
-        "sha256": "9b3dd6073743ff08d8088601d8667e756a454abe80112d9b1f6329655a08d63d",
+        "sha256": "b6b9c45b7bd6c47440d5e372b81fd1af3707ed460a8f3115e87bf8fd72ccd2bd",
       },
       {
         "path": "laminar_generated/errors.ts",

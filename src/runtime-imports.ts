@@ -530,6 +530,17 @@ const importDefinitions: readonly RuntimeImport[] = [
             'Waits until one of the tasks in a list has finished, and gives its position and its result, which is taken from it and may not be asked for again. If some have finished already, does not wait, and takes the one that finished first. Waits for ever for one of no tasks. Being cancelled here leaves the tasks as they were',
     },
     {
+        name: 'taskWaitAll',
+        signature: (s) => fn([reads(con('List', con(CHANNEL, s.fresh())))], plain(int)),
+        arguments: ['owned'],
+        result: 'owned',
+        capability: 'threads',
+        waits: true,
+        backends: ['reference', 'go', 'ts'],
+        semantics:
+            'Waits until every task in a list has finished, or one has thrown. Gives the position of the one that threw first, or -1 if none did. Takes no result. Being cancelled here leaves the tasks as they were',
+    },
+    {
         name: 'taskEnd',
         signature: (s) => fn([reads(con(CHANNEL, s.fresh()))], plain(tuple())),
         arguments: ['owned'],
@@ -747,6 +758,7 @@ const targetNames: Record<ImportBackend, string> = {
 const startsTasks: ReadonlySet<string> = new Set([
     'taskStart',
     'taskWait',
+    'taskWaitAll',
     'taskEnd',
     'taskDetach',
 ]);

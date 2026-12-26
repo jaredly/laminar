@@ -387,6 +387,13 @@ const table = semantics({
         suspends: true,
         hostIo: false,
     },
+    taskWaitAll: {
+        category: 'task',
+        directCall: false,
+        mayThrow: false,
+        suspends: true,
+        hostIo: false,
+    },
     taskEnd: {
         category: 'task',
         directCall: false,

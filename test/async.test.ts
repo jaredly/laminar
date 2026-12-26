@@ -643,6 +643,13 @@ it('`Task.race` of no tasks waits for ever', () => {
     expect(() => executeTypedProgram(checkSource(race))).toThrow('Every task is blocked');
 });
 
+it('`Task.all` takes work in proportion to the number of tasks', () => {
+    // When it took the square of it, this ran past the evaluator's limit on steps.
+    const all =
+        'fn work(i) { i }\nfn startAll(n) ~{ match n { 0 -> []\n _ -> [async work(n), ...startAll(n - 1)] } }\n{ match Task.all(~startAll(2000)) { [first, ..._] -> first\n [] -> 0 } }';
+    expect(executeTypedProgram(checkSource(all))).toBe(2000);
+});
+
 describe('a task that nothing uses', () => {
     const f = 'fn f() { sleep(1)\n 1 }\n';
     it.each([

@@ -19,7 +19,14 @@ import { simpleNative } from './natives.ts';
 import { duplicate } from './ownership.ts';
 import { accept, closeHandle, listen, recv, send } from './socket-natives.ts';
 import { readLens } from './storage.ts';
-import { chanRecv, chanSend, chanSendLinear, sleep, taskWait } from './task-natives.ts';
+import {
+    chanRecv,
+    chanSend,
+    chanSendLinear,
+    sleep,
+    taskWait,
+    taskWaitAll,
+} from './task-natives.ts';
 import { swapElements, vectorSlice, writeBytes } from './vectors.ts';
 
 /** A native as a function of its ABI's arguments, which checks for the errors it can throw. */
@@ -68,6 +75,7 @@ const effects: ReadonlyMap<string, (n: NativeFunction) => void> = new Map([
     ['chanSendLinear', chanSendLinear],
     ['chanRecv', chanRecv],
     ['taskWait', taskWait],
+    ['taskWaitAll', taskWaitAll],
     ['readBytes', readBytes],
     ['writeFile', writeContents],
     ['writeBytes', writeContents],

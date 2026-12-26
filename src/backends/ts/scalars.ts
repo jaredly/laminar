@@ -172,7 +172,7 @@ export function scalarLowering(
         // The runtime's task/host natives already yield; their callable type says so.
         if (taskNatives.has(n) || (suspending && (n === 'getInput' || n === 'waitKey'))) {
             // It gives an Int.
-            const made = n === 'taskWait' ? `rt.${n}(${exact})` : `rt.${n}`;
+            const made = n === 'taskWait' || n === 'taskWaitAll' ? `rt.${n}(${exact})` : `rt.${n}`;
             return suspending
                 ? javascript
                     ? made

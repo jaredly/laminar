@@ -154,9 +154,9 @@ function receive(n: NativeFunction, wait: Expr): void {
 
 /**
  * What the handle of a task names. `Finished` is closed once `Result` holds what the task gave,
- * or once it has unwound. `Order` is then how many tasks had finished, and not 0. `Tell` is where
- * who waits for the task, of whom there is one at most, wants to hear of that. `hostMu` guards those
- * two. It is an alias, so that it is one type in every version of a program that is replaced while
+ * or once it has unwound. `Order` is then how many tasks had finished, and not 0, and `Failed` says
+ * that `Result` is what it threw. `Tell` is how who waits for the task, of whom there is one at
+ * most, hears of that. It is called with `hostMu` held, which guards `Order` and `Tell`. It is an alias, so that it is one type in every version of a program that is replaced while
  * it runs.
  */
 function declareTask(low: GoLowering): string {
@@ -164,7 +164,7 @@ function declareTask(low: GoLowering): string {
     declareState(low, { name: 'hostFinished', type: 'int64' });
     return low.registry.declareOnce(
         'hostTask',
-        'type hostTask = struct {\n\tCancel   func()\n\tFinished chan struct{}\n\tResult   any\n\tOrder    int64\n\tTell     chan struct{}\n}',
+        'type hostTask = struct {\n\tCancel   func()\n\tFinished chan struct{}\n\tResult   any\n\tOrder    int64\n\tFailed   bool\n\tTell     func()\n}',
     );
 }
 
@@ -180,11 +180,7 @@ function finishing(low: GoLowering): void {
             `${finished}++`,
             `task.Order = ${finished}`,
             'close(task.Finished)',
-            {
-                // One is enough: who waits looks for itself which task was first.
-                head: 'if task.Tell != nil',
-                body: ['select {', 'case task.Tell <- struct{}{}:', 'default:', '}'],
-            },
+            { head: 'if task.Tell != nil', body: ['task.Tell()'] },
         ],
     }));
 }
@@ -199,6 +195,11 @@ export function taskStart({ low, args, parameters }: HostCall): Expr {
         const entry = low.layouts.program.callables
             .find((c) => c.descriptor.kind === 'callable' && c.layout === work)
             ?.entries.find((e) => !low.layouts.abi(e.abi).arguments.length);
+        const given = entry && low.layouts.abi(entry.abi).result;
+        // A task that cannot throw has no such case in what it gives.
+        const err = given
+            ? low.layouts.layout(given).fields.findIndex((f) => f.name === 'Err')
+            : -1;
         return {
             signature: goText`func ${name}(work ${low.names.type(work)}) int64`,
             uses: ['hostTask', 'hostRegister', 'hostTaskFinish', importNode('context')],
@@ -212,6 +213,11 @@ export function taskStart({ low, args, parameters }: HostCall): Expr {
                       goText`\tresult, _, failed := work.${member(entry.field)}(work.environment, task)`,
                       '\tif !failed {',
                       goText`\t\tstarted.Result = ${message(low, low.layouts.abi(entry.abi).result, 'result')}`,
+                      ...(err < 0
+                          ? []
+                          : [
+                                goText`\t\tstarted.Failed = result.tag == ${low.names.tagValue(given!, err)}`,
+                            ]),
                       '\t}',
                       '\thostTaskFinish(started)',
                       '}()',
@@ -236,6 +242,13 @@ export function taskWait(n: NativeFunction): void {
         body: [
             leaveFirst('0, nil, false'),
             'finished := make(chan struct{}, 1)',
+            // One is enough: who waits looks for itself which task was first.
+            'tell := func() {',
+            '\tselect {',
+            '\tcase finished <- struct{}{}:',
+            '\tdefault:',
+            '\t}',
+            '}',
             {
                 head: 'for',
                 body: [
@@ -246,7 +259,7 @@ export function taskWait(n: NativeFunction): void {
                         head: 'for i, handle := range handles',
                         body: [
                             `awaited := ${objects}[handle].(*hostTask)`,
-                            'awaited.Tell = finished',
+                            'awaited.Tell = tell',
                             {
                                 head: 'if awaited.Order != 0 && (first == nil || awaited.Order < first.Order)',
                                 body: ['first, at = awaited, i'],
@@ -280,6 +293,89 @@ export function taskWait(n: NativeFunction): void {
             abi,
             go`${type(abi.result)}{${member(at!.name)}: int64(at), ${member(result!.name)}: ${contents(low, result!.layout, 'received')}}`,
         )}`,
+    );
+}
+
+/**
+ * Waits until every task of a list has finished, or one has thrown, and gives the position of the
+ * one that threw first, or -1. Each is heard from once, so the work is in proportion to how many
+ * there are.
+ */
+export function taskWaitAll(n: NativeFunction): void {
+    const { low, abi, body } = n;
+    const { tagOf, variant } = low.layouts;
+    const { tagValue } = low.names;
+    const { go, returning } = low.code;
+    declareTask(low);
+    const objects = stateValue(low, 'hostObjects');
+    const helper = low.registry.hostFunction('hostTaskWaitAll', () => ({
+        signature: 'func hostTaskWaitAll(task context.Context, handles []int64) (int, bool)',
+        uses: ['hostTask', 'hostMu', 'hostObjects', importNode('context')],
+        body: [
+            leaveFirst('0, false'),
+            'decided := make(chan struct{}, 1)',
+            'failed, remaining := -1, 0',
+            'var first int64',
+            'hostMu.Lock()',
+            {
+                head: 'for i, handle := range handles',
+                body: [
+                    'at := i',
+                    `awaited := ${objects}[handle].(*hostTask)`,
+                    {
+                        head: 'if awaited.Order != 0',
+                        body: [
+                            {
+                                head: 'if awaited.Failed && (failed < 0 || awaited.Order < first)',
+                                body: ['failed, first = at, awaited.Order'],
+                            },
+                            'continue',
+                        ],
+                    },
+                    'remaining++',
+                    'awaited.Tell = func() {',
+                    '\tremaining--',
+                    '\tif failed < 0 && awaited.Failed {',
+                    '\t\tfailed = at',
+                    '\t}',
+                    '\tif failed >= 0 || remaining == 0 {',
+                    '\t\tselect {',
+                    '\t\tcase decided <- struct{}{}:',
+                    '\t\tdefault:',
+                    '\t\t}',
+                    '\t}',
+                    '}',
+                ],
+            },
+            'waiting := failed < 0 && remaining > 0',
+            'hostMu.Unlock()',
+            {
+                head: 'if waiting',
+                body: [
+                    'select {',
+                    'case <-decided:',
+                    'case <-task.Done():',
+                    '\treturn 0, false',
+                    '}',
+                ],
+            },
+            'hostMu.Lock()',
+            'defer hostMu.Unlock()',
+            'return failed, true',
+        ],
+    }));
+    const list = abi.arguments[0]!;
+    const cons = tagOf(list, 'cons');
+    if (!variant(list, cons).boxed) return unsupported('List cells must be boxed');
+    body.push(
+        'var handles []int64',
+        {
+            head: goText`for rest := arg0; rest.tag == ${tagValue(list, cons)}; rest = rest.v${cons}.item1`,
+            body: [goText`handles = append(handles, rest.v${cons}.item0)`],
+        },
+        goText`failed, ok := ${helper}(task, handles)`,
+        { head: 'if !ok', body: cancelled(n) },
+        go`return ${returning(abi, 'int64(failed)')}`,
     );
 }
 

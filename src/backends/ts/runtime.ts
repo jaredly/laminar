@@ -119,6 +119,11 @@ export type Request =
      */
     | { op: 'wait'; tasks: readonly SchedulerTask[] }
     /**
+     * Wait until all of `tasks` have finished, or one has thrown. Resumed with the position of the
+     * one that threw first, or -1. Takes nothing.
+     */
+    | { op: 'waitAll'; tasks: readonly SchedulerTask[] }
+    /**
      * Cancel `task` and wait for it to finish, unless it is detached. Resumed with what the task
      * gave, if nothing took it.
      */
@@ -950,6 +955,13 @@ export function createRuntime(options: RuntimeOptions = {}) {
             const { at, result } = (yield { op: 'wait', tasks }) as Taken;
             return [int(at, exact), result];
         } as (list: RuntimeList<SchedulerTask>) => Run<unknown>;
+    const taskWaitAll = (exact: boolean) =>
+        function* taskWaitAllImpl(list: RuntimeList<SchedulerTask>): Run<unknown> {
+            const tasks: SchedulerTask[] = [];
+            for (let rest = list; rest.tag === 'cons'; rest = rest.items[1])
+                tasks.push(rest.items[0]);
+            return int((yield { op: 'waitAll', tasks }) as number, exact);
+        } as (list: RuntimeList<SchedulerTask>) => Run<unknown>;
     const taskEnd = function* taskEndImpl(task: SchedulerTask): Run<null> {
         const left = yield { op: 'end', task };
         if (left !== undefined) dispose(left);
@@ -1099,6 +1111,11 @@ export function createRuntime(options: RuntimeOptions = {}) {
             task.result = undefined;
             return result;
         };
+        /** Whether a task has finished by throwing, and nothing has taken what it threw. */
+        const threw = ({ result }: SchedulerTask): boolean =>
+            (result as { tag?: string } | undefined)?.tag === 'Err';
+        /** Stands for a task that `firstFinished` is to pass over. */
+        const unfinished = { finished: undefined } as SchedulerTask;
         /** The position of the task that finished first, or -1 if none has. */
         const firstFinished = (tasks: readonly SchedulerTask[]): number =>
             tasks.reduce(
@@ -1229,6 +1246,33 @@ export function createRuntime(options: RuntimeOptions = {}) {
                                 awaited.tell = () => {
                                     leave();
                                     wake(task, { at, result: take(awaited) } satisfies Taken);
+                                };
+                            });
+                            task.leave = leave;
+                            break running;
+                        }
+                        case 'waitAll': {
+                            const { tasks } = request;
+                            if (told) {
+                                thrown = told;
+                                break;
+                            }
+                            const failed = firstFinished(
+                                tasks.map((t) => (threw(t) ? t : unfinished)),
+                            );
+                            let remaining = tasks.filter((t) => t.finished === undefined).length;
+                            if (failed >= 0 || !remaining) {
+                                received = failed;
+                                break;
+                            }
+                            const leave = () => tasks.forEach((t) => (t.tell = undefined));
+                            tasks.forEach((awaited, at) => {
+                                if (awaited.finished !== undefined) return;
+                                awaited.tell = () => {
+                                    const failed = threw(awaited);
+                                    if (!failed && --remaining > 0) return;
+                                    leave();
+                                    wake(task, failed ? at : -1);
                                 };
                             });
                             task.leave = leave;
@@ -1374,6 +1418,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         sleep: sleepTask,
         taskStart,
         taskWait,
+        taskWaitAll,
         taskEnd,
         taskDetach,
         mask,

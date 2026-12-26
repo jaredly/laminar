@@ -53,6 +53,11 @@ export type Request =
      */
     | { op: 'wait'; tasks: readonly Task[] }
     /**
+     * Wait until all of `tasks` have finished, or one has thrown. Resumed with the position of the
+     * one that threw first, or -1. Takes nothing.
+     */
+    | { op: 'waitAll'; tasks: readonly Task[] }
+    /**
      * Cancel `task` and wait for it to finish, unless it is detached. The one asking cannot be
      * interrupted here. Resumed with what the task gave, if nothing took it, to be dropped.
      */
@@ -116,6 +121,13 @@ export const channel = (): Channel => ({ senders: [], receivers: [] });
 const remove = <T>(from: T[], item: T): void => {
     from.splice(from.indexOf(item), 1);
 };
+
+/** Whether a task has finished by throwing, and nothing has taken what it threw. */
+const threw = ({ result }: Task): boolean =>
+    (result as { name?: string } | undefined)?.name === 'Err';
+
+/** Stands for a task that `firstFinished` is to pass over. */
+const unfinished = { finished: undefined } as Task;
 
 /** The position of the task that finished first, or -1 if none has. */
 const firstFinished = (tasks: readonly Task[]): number =>
@@ -219,6 +231,31 @@ export function* schedule<T>(
                         break running;
                     }
                     break;
+                }
+                case 'waitAll': {
+                    const { tasks } = request;
+                    if (interrupted) {
+                        resume = INTERRUPTED;
+                        break;
+                    }
+                    const failed = firstFinished(tasks.map((t) => (threw(t) ? t : unfinished)));
+                    let remaining = tasks.filter((t) => t.finished === undefined).length;
+                    if (failed >= 0 || !remaining) {
+                        resume = failed;
+                        break;
+                    }
+                    const leave = () => tasks.forEach((t) => (t.tell = undefined));
+                    tasks.forEach((awaited, at) => {
+                        if (awaited.finished !== undefined) return;
+                        awaited.tell = () => {
+                            const failed = threw(awaited);
+                            if (!failed && --remaining > 0) return;
+                            leave();
+                            wake(task, failed ? at : -1);
+                        };
+                    });
+                    task.leave = leave;
+                    break running;
                 }
                 case 'end': {
                     const ended = request.task;

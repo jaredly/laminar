@@ -67,6 +67,7 @@ test('every retained and ambient native signature introduces no effect but `Asyn
         'chanSendLinear',
         'chanRecv',
         'taskWait',
+        'taskWaitAll',
         'taskEnd',
     ]);
 });

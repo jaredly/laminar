@@ -1062,7 +1062,7 @@ function* runTypedProgram(
     };
     /** The natives that ask something of the scheduler. */
     const waits = new Set([
-        ...['taskStart', 'taskWait', 'taskEnd'],
+        ...['taskStart', 'taskWait', 'taskWaitAll', 'taskEnd'],
         ...['chanSend', 'chanSendLinear', 'chanRecv', 'sleep', 'getInput', 'waitKey'],
     ]);
     /** What a wait gave, which for a cancelled task is to throw the reserved case. */
@@ -1111,6 +1111,11 @@ function* runTypedProgram(
                 if (taken === INTERRUPTED) return waited(taken);
                 const { at, result } = taken as Taken;
                 return [BigInt(at), result as Data];
+            }
+            case 'taskWaitAll': {
+                const tasks = (data(args[0]!) as Data[]).map(taskAt);
+                const failed = yield { op: 'waitAll', tasks };
+                return failed === INTERRUPTED ? waited(failed) : BigInt(failed as number);
             }
             case 'taskEnd': {
                 const left = (yield { op: 'end', task: taskAt(number(0)) }) as Data | undefined;

@@ -3,7 +3,8 @@
 //
 // This is ordinary Laminar source, parsed and checked like any dependency. It joins only programs
 // that write `async` or name `Task`, so any other program keeps its module graph. It alone sees the
-// natives `taskStart`, `taskWait`, `taskEnd` and `taskDetach` (`src/runtime-imports.ts`), which are
+// natives `taskStart`, `taskWait`, `taskWaitAll`, `taskEnd` and
+// `taskDetach` (`src/runtime-imports.ts`), which are
 // all that a target has to implement.
 import { declarationIdentity } from './identity.ts';
 
@@ -37,32 +38,32 @@ fn channels(~tasks) {
     }
 }
 
-fn without(running, at) {
+// The list from a position on.
+fn from(running, at) {
     match running {
         [] -> []
-        [task, ...rest] -> if at == 0 { rest } else { [task, ...without(rest, at - 1)] }
+        [_, ...rest] -> if at == 0 { running } else { from(rest, at - 1) }
     }
 }
 
-fn insert(mut value, at, mut values) {
-    match values {
-        mut [] -> [value]
-        mut [first, ...rest] -> {
-            if at == 0 { [value, first, ...rest] } else { [first, ...insert(value, at - 1, rest)] }
-        }
-    }
-}
-
-// What all of these return, in their order. Takes them in the order they finish.
-fn gather(running) {
+// What the tasks of a list returned, in its order, each taken in turn. One that threw makes this
+// throw, so a list that holds one that threw must start with it.
+fn values(running) {
     match running {
         [] -> []
-        _ -> {
-            let mut (at, result) = taskWait(running)
+        [task, ...rest] -> {
+            let mut (_, result) = taskWait([task])
             let mut value = outcome(result)
-            insert(value, !at, gather(without(running, at)))
+            [!value, ...values(rest)]
         }
     }
+}
+
+// What all of these returned, in their order. Waits once, so that the work is in proportion to how
+// many there are.
+fn gather(running) {
+    let failed = taskWaitAll(running)
+    values(if failed < 0 { running } else { from(running, failed) })
 }
 
 impl Task {

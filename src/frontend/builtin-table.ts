@@ -64,10 +64,12 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         (native): BuiltinSourceEntry => ({ native, visibility: 'service' }),
     ),
     // What the compiler's own `Task` library is written with. Only that module sees them.
-    ...['taskStart', 'taskWait', 'taskEnd', 'taskDetach'].map((native): BuiltinSourceEntry => ({
-        native,
-        visibility: 'library',
-    })),
+    ...['taskStart', 'taskWait', 'taskWaitAll', 'taskEnd', 'taskDetach'].map(
+        (native): BuiltinSourceEntry => ({
+            native,
+            visibility: 'library',
+        }),
+    ),
     // Only the compiler names it, once a program is checked: `src/specialize/held-sends.ts`.
     { native: 'chanSendLinear', visibility: 'internal' },
 ];

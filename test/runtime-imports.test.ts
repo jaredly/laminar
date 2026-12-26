@@ -93,6 +93,7 @@ const probes: Record<string, string> = {
     // only the compiler's `Task` library names these
     taskStart: 'Task.detach(~async (fn () { () })())',
     taskWait: 'Task.race(~[async (fn () { () })(), async (fn () { () })()])',
+    taskWaitAll: 'Task.all(~[async (fn () { () })(), async (fn () { () })()])',
     taskEnd: 'Task.cancel(~async (fn () { () })())',
     taskDetach: 'Task.detach(~async (fn () { () })())',
 };

@@ -195,6 +195,7 @@ Notes from doing it:
 | --- | --- |
 | `taskStart(work)` | Makes a task that calls `work` once, and gives its handle before the task runs. The task gets a copy of the dependencies, and starts neither cancelled nor masked. `work` always says it may throw the reserved case, and throws nothing else |
 | `taskWait(tasks)` | Waits for one task of a list to finish (phase 7; one task before that), and gives its position and its result, which it takes. Of several that have finished it takes the first to do so. Of no tasks it waits for ever. May be cancelled, which leaves the tasks alone |
+| `taskWaitAll(tasks)` | Waits until every task of a list has finished, or one has thrown, and gives the position of the one that threw first, or -1. Takes no result. |
 | `taskEnd(task)` | Cancels the task, waits until it has finished, and drops what it gave. Only releases one that has finished or is detached. Performs `!Async`, but is never cancelled, so it has no error result |
 | `taskDetach(task)` | Makes the `taskEnd` that follows do nothing to the task |
 
@@ -353,9 +354,10 @@ Notes from doing it:
     dropped, whether they finished before they were cancelled or not. `Droppable` already holds for it, as for any task's.
   - `Task.race` of no tasks **waits for ever**, or until it is cancelled. None is ever first, no error has to be handled in the
     usual case, and a race may be part of another. Where nothing else can happen it is reported as a deadlock.
-- **The primitive** is `taskWait`, which now takes a list, so there is no fifth one. `Task.await` waits for a list of one. The rest is
-  Laminar in `src/frontend/task-library.ts`. `Task.all` takes time in the square of the number of tasks, which is nothing for
-  1,000 on TypeScript and Go, but there the evaluator passes its limit of steps.
+- **The primitives** are `taskWait`, which takes a list, and `taskWaitAll`. `Task.await` waits for a list of one. The rest is
+  Laminar in `src/frontend/task-library.ts`. `Task.all` waits once and then takes each result, so its work is in proportion
+  to the number of tasks. It first took one result at a time, in the order the tasks finished, which was the square of it.
+  On TypeScript, a group of about 2000 still runs out of stack, as any recursion that deep does in a program that waits.
 - **Which was first** is known by a number that a task gets when it finishes (`finished`, and `Order` on Go), and not by who was
   woken. On Go it is given under the lock of the handles, and the one that waits is told by a channel of its own.
 - **The signature** is `(own =List(Task(t, [...e])))`. With `own ~List` they would refuse `~[async f(), async g()]`, whose whole
