@@ -340,8 +340,8 @@ Do not treat `:=` as a statement-only operation or assume it always returns unit
 A lens gives a function temporary access to storage, with an obligation to put a value back.
 A lens parameter is marked in its signature and the call site always writes `~`. Write `~x` for a
 read-only parameter, `mut ~x` for a writable one, and `own ~x` for an owned one; see
-[Lens spellings](#lens-spellings). A lens is a borrow, not an ordinary reference value you can freely
-store in records or lists.
+[Lens spellings](#lens-spellings). A lens is not a reference value that you can store in records or
+lists. To hold several, build one larger lens: see [How to think about lenses](#how-to-think-about-lenses).
 
 ```laminar
 fn first(mut ~(a, b)) { ~a }
@@ -444,7 +444,8 @@ value out, so it is rejected (`readonly-lens-write`).
   unknown, so two of its views are still exclusive.
 - **Writing to shared values.** A shared value cannot be lent to a writable lens (`plain-lens`),
   and a constant cannot either (`constant-place`). Copy it first with `let mut editable = dup(s)`.
-- **No escape.** A lens cannot be captured by a closure (`borrowed-capture`) or stored in data.
+- **No escape.** A borrowed lens cannot be captured by a closure (`borrowed-capture`). An owned one can,
+  and moves into it. No lens is stored in data; [compose a larger lens](#how-to-think-about-lenses) instead.
 - **Projection.** `fst`, `Vector.slice` and `Vector.swapElements` need a writable lens. Read-only
   code gets a part by projecting it (`~r.x`, `~v[i]`) or by destructuring a pair
   (`let (a, _) = ~pair`), since `~pair.0` is not a tuple projection.
@@ -481,6 +482,68 @@ A producer borrowing caller storage returns a borrowed lens. A producer managing
 its own temporary can return an owned lens. Such a lens may be transferred to an `own ~x`
 parameter or an owning closure, and its eventual holder is responsible for ending it. A reborrow
 of someone else's lens cannot be transferred this way.
+
+### How to think about lenses
+
+A lens is **access to a place, plus a duty to finish with it**. It is not a value. The value is what the
+lens focuses on, and that is ordinary data. So a list never holds lenses, but one lens can focus on a
+whole list.
+
+When you find yourself wanting a tuple, record or list *of lenses*, ask instead: **what larger thing do I want one
+lens on?** Then build that lens from the smaller ones. `~(a, b)` does not put two lenses in a tuple. It
+is a single lens whose focus is a tuple, and ending it ends both parts.
+
+```laminar
+import pf.Console
+fn say(s) { try { Console.print(s) } catch { _ -> () } }
+
+// An owned lens: it borrows nothing, and its cleanup runs when its holder is done.
+fn open(mut name: String) ~{
+    lens file <- name
+    say("close ${file}")
+}
+
+// One lens on a pair.
+fn openBoth(mut a: String, mut b: String) {
+    ~(open(a), open(b))
+}
+
+// One lens on a whole list, however long it is.
+fn openAll(names) ~{
+    match names {
+        [] -> []
+        [name, ...rest] -> [open(dup(name)), ...openAll(rest)]
+    }
+}
+
+fn main() {
+    let (left, right) = ~openBoth("a.txt", "b.txt")
+    let files = ~openAll(["c.txt", "d.txt"])
+    say("using ${dup(~left)} and ${dup(~right)}")
+}
+```
+
+All four files close when `main` ends, and they would on a throw too.
+
+| You want to | Do this |
+| --- | --- |
+| Hold two resources together | `~(a, b)`, a lens on a pair |
+| Hold one that may be absent | `~Some(a)` |
+| Hold any number | `~[a, b]` or `~[a, ...rest]`, often from a recursive function as above |
+| Hand several to one owner | Pass `~(a, b)` to an `own ~` parameter; every part must be owned |
+| Use one later, or in another task | Capture an **owned** lens in a closure, which must then be called |
+| Add and remove members over time | One owned lens on a list of linear handles, whose cleanup closes what is left |
+| Have data refer to part of other data | Store an index or key, and make the lens when you need it: `~items[i]` |
+
+**Why lenses are not data.** Dropping data does nothing you can observe. If data could hold a lens, dropping it
+would run that lens's cleanup, and any generic function that drops an `a` could perform effects that its type
+does not mention. A larger lens has no such problem. It is still a lens, so its type says that it ends
+and [what ending it may do](#effects). A borrowed lens in data could also outlive what it borrows.
+
+So if a design seems to need lenses in data, that is a sign to look for the larger focus, not a missing
+feature. The [composed lens spike](spikes/composing-owned-lenses.md) has the details and the current limits:
+there is no record form, such as `~{x: a}`; an owned pair cannot be split into two owned lenses; and list
+lenses do not build on Go or C yet.
 
 ## Control flow and patterns
 
@@ -1213,6 +1276,8 @@ beyond opaque equality.
   `own ~x` when the callee ends the lens.
 - **Assuming assignment returns unit:** `:=` returns the old contents, which are unit when a read
   consumed them first.
+- **Trying to put a lens in data:** a tuple, record or list cannot hold lenses. Make one lens on the larger
+  thing, such as `~(a, b)` or `~[a, ...rest]`; see [How to think about lenses](#how-to-think-about-lenses).
 - **Keeping borrowed views live too long:** finish their nested block before accessing the owner.
 - **Reading a vector as `v[i]`:** use a copying or borrowing lens form and handle checked errors.
 - **Using `[]` for a vector:** it is a list; vectors use `[: ... :]` and `[::]`.
