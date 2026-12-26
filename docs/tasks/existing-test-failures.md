@@ -1,7 +1,6 @@
 # Fix the tests that already fail
 
-**Status:** done, except that section 2 is a known gap rather than a fix. What was found, where it differs from the
-notes below:
+**Status:** done; section 2 is also fixed now (see the note there). What was found, where it differs from the notes below:
 
 - **1.** Any read of an opaque constant threw, in a single file too. Values are now marked before they are frozen,
   including opaque values nested in a constant, which would otherwise have been shown in reports.
@@ -13,8 +12,9 @@ notes below:
   keeps the reduced edit as a fixed case. To close the gap, stop the type rules of `laminar.cst` from overlapping
   (`effectful_type` with `dotted_type`, and `tuple_type` with `type_arguments`).
   Later, the priorities of the two `type_identifier`s were lowered so that the wrong reading is not ahead early. The
-  reduced edit now agrees, 2 of the 45,000 edits still differ, and the test allows 1 in 1,500. The rest is
-  [a task of its own](non-overlapping-type-grammar.md).
+  reduced edit now agrees, 2 of the 45,000 edits still differ, and the test allows 1 in 1,500. The rest was
+  [a task of its own](non-overlapping-type-grammar.md), which removed the overlapping type rules and the three
+  type priorities; now 0 of the 45,000 edits differ and the test allows none.
 - **8.** Evaluation was quadratic in the depth of a value: each step walked the whole value again, and keeping it copied
   the path to each part. Both are now linear, and the chain of 15,000 takes about 0.1 s instead of 4 s.
 

@@ -698,6 +698,19 @@ export type TypePart = { loc: Loc; end?: Loc } & (
     /** `!X` or `![...]`; `bare` is the first, which a dotted name may continue. */
     | { kind: 'effects'; effects: EffectTerm[]; bare?: true }
 );
+/** A segment of a dotted effect name after `!`. */
+export type TypeSegment = TypePart;
+/** The pieces of an effectful flat type, read right to left. */
+export type EffectfulRun = TypePart[];
+export type EffectfulName = TypePart;
+export type EffectfulSegmentName = TypePart;
+export type EffectfulAfterName = TypePart[];
+export type EffectfulAfterDotted = TypePart[];
+export type EffectfulContinuation = TypePart[];
+/** The wrapper types that a tight type list can hold. */
+export type TypeTuple = Type;
+export type TypeUnion = Type;
+export type TypeRecord = Type;
 /** A token of a dotted pattern such as `G.R.A(x)`, after its first two names. */
 export type PatPart = { loc: Loc; end?: Loc } & (
     | { kind: 'name'; name: Id }
