@@ -104,4 +104,6 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Measure async coloring in TypeScript](tasks/ts-async-coloring-measurement.md) — Find out whether mixing direct and generator code is worth a new plan.
 
+- [ ] [Spike: store owned lenses in data](tasks/owned-lenses-in-data.md) — Find out whether a tuple or list holding owned lenses can end them by itself, so tasks and connections can be collected. The main risk is generic code gaining hidden cleanup effects.
+
 - [ ] [Compatibility fixes](tasks/compat-fixes.md) — Function kinds on Wasm, tasks on C and Wasm, wider hot reload and `Option` at the boundary.
