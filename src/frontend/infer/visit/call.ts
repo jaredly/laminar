@@ -297,14 +297,12 @@ function readCallee(ctx: InferVisitContext, site: Site): Callee {
 
 /** A lens that the callee takes owned (`own ~`) leaves its holder. */
 function markMovableLenses(ctx: InferVisitContext, site: Site, signature: Ty): void {
-    for (const [i, { view }] of site.lenses) {
+    for (const [i, { source, view }] of site.lenses) {
         const parameter = signature.tag === 'fn' ? signature.args[i] : undefined;
-        if (
-            view.holder &&
-            parameter?.tag === 'flow' &&
-            ctx.solver.lensMode(parameter.lensMode) === 'own'
-        )
-            ctx.ownership.movable(view.holder, site.n.loc);
+        if (parameter?.tag !== 'flow' || ctx.solver.lensMode(parameter.lensMode) !== 'own')
+            continue;
+        for (const { view: part } of movedParts(source, view))
+            if (part.holder) ctx.ownership.movable(part.holder, site.n.loc);
     }
 }
 
@@ -860,28 +858,40 @@ function forwardTo(
     if (expected?.tag !== 'fn') passed.unstated = true;
     return passed;
 }
+/** The lenses that move when `view` does: itself, or what it is built from. */
+function movedParts(source: Lens, view: View): { source: Lens; view: View }[] {
+    return view.parts
+        ? view.parts.flatMap((part) => movedParts(part.source, part.view))
+        : [{ source, view }];
+}
 function moveLens(
     ctx: InferVisitContext,
     n: Linear | Lens,
     { source, view, replacement, effects }: LensArgument,
 ): void {
     const loc = (n as { loc: number }).loc;
-    if (!view.lensMode || ctx.solver.lensMode(view.lensMode) !== 'own')
-        ctx.error(
-            'borrowed-lens-move',
-            loc,
-            'This lens is borrowed, so it cannot move into an `own ~` parameter. A lens is owned when it comes from a function that borrows no lens, or is itself an `own ~` parameter',
-        );
-    if (view.holder) ctx.ownership.movable(view.holder, loc);
+    const parts = movedParts(source, view);
+    for (const part of parts) {
+        const { lensMode, holder } = part.view;
+        if (!lensMode || ctx.solver.lensMode(lensMode) !== 'own')
+            ctx.error(
+                'borrowed-lens-move',
+                part.view === view ? loc : part.source.loc,
+                'This lens is borrowed, so it cannot move into an `own ~` parameter. A lens is owned when it comes from a function that borrows no lens, or is itself an `own ~` parameter',
+            );
+        if (holder) ctx.ownership.movable(holder, loc);
+    }
     // Its new holder ends it, so nothing here performs what that does.
     ctx.effects.under(effects, () => view.put(replacement));
-    if (view.holder) {
-        ctx.solver.effects.include(view.holder.root.ownedLens!.effects, effects, loc);
-        view.holder.root.moved = true;
-        view.holder.root.movedAt = ctx.solver.at;
+    for (const part of parts) {
+        const { holder } = part.view;
+        if (!holder) continue;
+        ctx.solver.effects.include(holder.root.ownedLens!.effects, effects, loc);
+        holder.root.moved = true;
+        holder.root.movedAt = ctx.solver.at;
         ctx.builder.lensMoves.push({
-            node: ctx.builder.node(source),
-            binding: view.holder.id!,
+            node: ctx.builder.node(part.source),
+            binding: holder.id!,
         });
     }
 }

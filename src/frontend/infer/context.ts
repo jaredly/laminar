@@ -203,6 +203,8 @@ export type View = {
     readOnly?: ReadOnly | null;
     /** The binding that loses the lens if it moves; absent for a temporary. */
     holder?: Binding;
+    /** The lenses a tuple or constructor of lenses is built from, which move together. */
+    parts?: { source: Lens; view: View }[];
 };
 /** One lens argument of a call, from its setup until the call returns it or takes it. */
 export type LensArgument = {

@@ -2955,6 +2955,7 @@ export class Inferencer implements InferVisitContext {
             lensMode: readOnly ? READ_LENS : v.lensMode,
             readOnly,
             holder: v.holder,
+            parts: v.parts,
             get empty() {
                 return v.empty;
             },
@@ -3020,6 +3021,7 @@ export class Inferencer implements InferVisitContext {
                     targets,
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     readOnly: readOnlyPart(views),
+                    parts: views.map((view, i) => ({ source: n.items[i]!, view })),
                     put: (t) =>
                         this.annotations
                             .components(t, views.length, n.loc)
@@ -3060,6 +3062,7 @@ export class Inferencer implements InferVisitContext {
                     // The cases of a structural union are not all known here, so it is
                     // treated as having more than one.
                     replaceable: this.constructorCount(key) === 1 ? REPLACEABLE : FIXED,
+                    parts: views.map((view, i) => ({ source: n.args[i]!, view })),
                     put: (t) => {
                         this.solver.unify(t, write, n.loc);
                         views.forEach((v, i) => v.end(writeFields[i]!));
