@@ -10,6 +10,7 @@ export type LexicalBinding = Readonly<{
     scope: Readonly<Span>;
     fields?: readonly string[];
     shorthand?: true;
+    parameter?: true;
 }>;
 
 type Positioned = { loc?: number; end?: number };
@@ -26,6 +27,7 @@ function patternBindings(
     found: LexicalBinding[],
     fields?: readonly string[],
     shorthand = false,
+    parameter = false,
 ): void {
     switch (pat.type) {
         case 'id':
@@ -36,22 +38,34 @@ function patternBindings(
                     scope,
                     fields,
                     ...(shorthand && { shorthand: true }),
+                    ...(parameter && { parameter: true }),
                 });
             break;
         case 'lens':
         case 'others':
-            patternBindings(pat.inner, scope, found, fields, shorthand);
+            patternBindings(pat.inner, scope, found, fields, shorthand, parameter);
             break;
         case 'tuple':
-            pat.items.forEach((item) => patternBindings(item, scope, found));
+            pat.items.forEach((item) =>
+                patternBindings(item, scope, found, undefined, false, parameter),
+            );
             break;
         case 'constructor':
-            pat.args.forEach((item) => patternBindings(item, scope, found));
+            pat.args.forEach((item) =>
+                patternBindings(item, scope, found, undefined, false, parameter),
+            );
             break;
         case 'record':
             for (const field of pat.fields)
-                patternBindings(field.pat, scope, found, undefined, field.loc === field.pat.loc);
-            if (pat.rest) patternBindings(pat.rest, scope, found);
+                patternBindings(
+                    field.pat,
+                    scope,
+                    found,
+                    undefined,
+                    field.loc === field.pat.loc,
+                    parameter,
+                );
+            if (pat.rest) patternBindings(pat.rest, scope, found, undefined, false, parameter);
             break;
     }
 }
@@ -87,6 +101,8 @@ export function lexicalBindings(item: TopItem, span: Span): LexicalBinding[] {
                         scope,
                         result,
                         !mut && !own ? writtenFields(typ) : undefined,
+                        false,
+                        true,
                     );
         } else if (node.type === 'let' || node.type === 'aslens') {
             const value = node.value as Tree;

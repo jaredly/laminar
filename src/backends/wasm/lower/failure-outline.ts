@@ -1,5 +1,6 @@
 import { signed, unsigned } from '../encode.ts';
 import { drop, global, globalSet } from '../runtime.ts';
+import { child, key } from '@/src/keys.ts';
 import {
     call,
     func,
@@ -124,20 +125,27 @@ export function extractFailureCleanup(cleanup: readonly I[]): FailureCleanupOps 
         ops.push({ kind: 'callDrop', name: inner.immediate, args: specs });
     }
     if (!ops.length) return undefined;
-    const specKey = (spec: CleanupArgSpec): unknown =>
+    const specKey = (spec: CleanupArgSpec): string =>
         spec.kind === 'param'
-            ? ['p', spec.index]
+            ? key('param', spec.index)
             : spec.instruction.tableTarget !== undefined
-              ? ['t', spec.instruction.tableTarget]
-              : ['c', typeof spec.instruction.immediate, String(spec.instruction.immediate)];
-    const key = JSON.stringify(
-        ops.map((op) =>
-            op.kind === 'dropPlace'
-                ? ['dropPlace', specKey(op.pointer), specKey(op.table)]
-                : ['callDrop', op.name, op.args.map(specKey)],
+              ? key('table', spec.instruction.tableTarget)
+              : key('const', typeof spec.instruction.immediate, String(spec.instruction.immediate));
+    const cleanupKey = key(
+        'failure-cleanup',
+        ...ops.map((op) =>
+            child(
+                op.kind === 'dropPlace'
+                    ? key('drop-place', child(specKey(op.pointer)), child(specKey(op.table)))
+                    : key(
+                          'call-drop',
+                          op.name,
+                          child(key('args', ...op.args.map((arg) => child(specKey(arg))))),
+                      ),
+            ),
         ),
     );
-    return { ops, args, key };
+    return { ops, args, key: cleanupKey };
 }
 
 // ---- Outlining pass -----------------------------------------------------------------------
@@ -300,11 +308,11 @@ function collectGroups(module: WasmModule): SiteGroup[] {
                     span: array.slice(index, index + site.spanLength),
                     site,
                 };
-                const key = `${site.cleanup.key}\0${site.branchKey}`;
-                const group = groups.get(key);
+                const groupKey = key('failure-group', child(site.cleanup.key), site.branchKey);
+                const group = groups.get(groupKey);
                 if (group) group.sites.push(entry);
                 else
-                    groups.set(key, {
+                    groups.set(groupKey, {
                         cleanup: site.cleanup,
                         branchKey: site.branchKey,
                         sites: [entry],

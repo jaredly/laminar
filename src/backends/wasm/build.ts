@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 import { lowerWasm } from './lower.ts';
 import type { WasmOptions } from './lower/module.ts';
 import { encodeWasm } from './encode.ts';
@@ -30,7 +31,7 @@ export async function buildAndRunWasm(
         }
         const result = runWasm(bytes, options);
         stage = 'wasm-result';
-        if (options.expected && JSON.stringify(result.results) !== JSON.stringify(options.expected))
+        if (options.expected && !structuralEqual(result.results, options.expected))
             throw Error(
                 `Expected ${JSON.stringify(options.expected)}, got ${JSON.stringify(result.results)}`,
             );

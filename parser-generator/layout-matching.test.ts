@@ -300,11 +300,19 @@ test('source matching budgets include projection, malformed input, empty repetit
     const deep = source('('.repeat(80) + 'x' + ')'.repeat(80));
     expect(success(nest.parseSource('Deep', deep))).toBe(80);
     expect(() => nest.parseSource('Deep', deep, { maxDepth: 20 })).toThrow(MatchLimit);
+    expect(() => nest.parseSource('Deep', deep, { maxDepth: 20 })).toThrow(/nesting limit/);
     const syntheticDeep = Array.from({ length: 100 }).reduce<Node>(
         (node) => dsl.w('(', node),
         dsl.i('x'),
     );
     expect(() => g.parse('TopItem', syntheticDeep, { maxDepth: 20 })).toThrow(MatchLimit);
+    const beyondFixedDepth = Array.from({ length: 1_100 }).reduce<Node>(
+        (node) => dsl.w('(', node),
+        dsl.i('x'),
+    );
+    expect(() => nest.parseSource('Deep', beyondFixedDepth, { maxDepth: 2_000 })).toThrow(
+        /nesting limit/,
+    );
     expect(g.parseSource('TopItem', source('a.')).type).toBe('failure');
     g.add('TopItem', [option(b('same', 'TopItem'))]);
     expect(g.parseSource('TopItem', source('a.b')).type).toBe('failure');

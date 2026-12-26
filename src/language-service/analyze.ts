@@ -2,6 +2,7 @@ import type { CompileSession } from '../cache-types.ts';
 import { splitOptions } from '../check-options.ts';
 import { CompileError } from '../core/errors.ts';
 import type { Diagnostic } from '../diagnostics.ts';
+import { structureKey } from '../keys.ts';
 import { freezeTree } from '../frontend/elaborated.ts';
 import { analyzeEditorProgram, type CheckedProgram, type EditorProgram } from '../module-check.ts';
 import type { ModuleHost } from '../module-graph.ts';
@@ -67,7 +68,7 @@ export type AnalysisInput = {
 };
 
 const diagnosticKey = (diagnostic: Diagnostic) =>
-    JSON.stringify([diagnostic.stage, diagnostic.code, diagnostic.primary, diagnostic.message]);
+    structureKey([diagnostic.stage, diagnostic.code, diagnostic.primary, diagnostic.message]);
 
 /** Inspect compiler results without making an executable program or exposing checker state. */
 export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {

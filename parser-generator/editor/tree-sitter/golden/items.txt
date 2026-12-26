@@ -119,10 +119,10 @@ impl Stack {
       args: (parameter
         pat: (lower_identifier "x"))
       body: (block
-        (let_statement
+        items: (let_statement
           pat: (lower_identifier "t")
           value: (lower_identifier "s"))
-        (lower_identifier "t")))))
+        items: (lower_identifier "t")))))
 
 ===
 a derive
@@ -154,14 +154,14 @@ test "" True
   (test_declaration
     name: (string_content "adds")
     body: (block
-      (let_statement
+      items: (let_statement
         pat: (lower_identifier "x")
         value: (postfix_expression
           target: (lower_identifier "add")
           suffixes: (arguments
             args: (decimal "1")
             args: (decimal "2"))))
-      (infix_expression
+      items: (infix_expression
         left: (lower_identifier "x")
         op: (operator "==")
         right: (decimal "3"))))
@@ -183,7 +183,7 @@ rejects "unbound-name" "no such" {
       items: (function_declaration
         name: (lower_identifier "f")
         body: (block
-          (lower_identifier "x"))))))
+          items: (lower_identifier "x"))))))
 
 ===
 imports
@@ -233,7 +233,7 @@ fn main() { 1 }
   (function_declaration
     name: (lower_identifier "main")
     body: (block
-      (decimal "1"))))
+      items: (decimal "1"))))
 
 ===
 a platform header

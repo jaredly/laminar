@@ -12,7 +12,7 @@ fn f(p) {
     args: (parameter
       pat: (lower_identifier "p"))
     body: (block
-      (let_statement
+      items: (let_statement
         pat: (record_pattern
           fields: (field_pattern
             name: (lower_identifier "x"))
@@ -24,7 +24,7 @@ fn f(p) {
           fields: (rest_pattern
             rest: (lower_identifier "r")))
         value: (lower_identifier "p"))
-      (lower_identifier "a"))))
+      items: (lower_identifier "a"))))
 
 ===
 lists, literals and lenses

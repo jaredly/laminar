@@ -1,17 +1,32 @@
-import { stableHash } from '../stable-hash.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
 import { handleStorage, isScalarStorage, isScalarType, scalarTypes } from '../scalars.ts';
-import {
-    layoutDefinitionsKey,
-    layoutSchemaKey,
-    relevantDefinitions,
-} from './layout-definitions.ts';
+import { layoutDefinitionsKey, relevantDefinitions } from './layout-definitions.ts';
 import { mapSemantic } from '../typed-ir/typed-ir.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
-import { abiKey, concreteName, physicalLayoutKey, sumLensFields } from './concrete-layouts.ts';
-import { memberKey, representationKey } from '../representations/representation-key.ts';
+import {
+    abiKey,
+    callableKey,
+    codeKey,
+    concreteName,
+    contractKey,
+    disposeKey,
+    entryKey,
+    graphKeyOf,
+    memberGroupKey,
+    physicalLayoutKey,
+    sumLensFields,
+    typeGroupKey,
+    wrapperKey,
+} from './concrete-layouts.ts';
+import {
+    backingKey,
+    memberKey,
+    representationKey,
+    thinShapeKey,
+} from '../representations/representation-key.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
 import { nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
 import { borrowedParameters, lentArguments } from '../typed-ir/place-semantics.ts';
@@ -30,6 +45,7 @@ import type {
     CallableLayout,
     ConcreteWrapper,
     ConcreteInstruction,
+    LayoutOrigin,
 } from './concrete-ir.ts';
 import { nativeDefinition } from '../definition-names.ts';
 
@@ -42,16 +58,8 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const fail = (message: string): never => {
         throw new BackendDiagnostic('invalid-concrete-ir', message);
     };
-    const canonical = (v: unknown): string =>
-        JSON.stringify(v, (_k, x) =>
-            x && typeof x === 'object' && !Array.isArray(x)
-                ? Object.fromEntries(
-                      Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-                  )
-                : x,
-        );
     const eq = (a: unknown, b: unknown, message: string) => {
-        if (canonical(a) !== canonical(b)) fail(message);
+        if (!structuralEqual(a, b)) fail(message);
     };
     const unique = <T>(xs: readonly T[], id: (x: T) => string, label: string): Map<string, T> => {
         if (!Array.isArray(xs)) return fail(`Missing ${label} table`);
@@ -79,8 +87,8 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const layout = (id: string): ConcreteLayout => ls.get(id) ?? fail('Absent concrete layout');
     const abi = (id: string) => abis.get(id) ?? fail('Absent concrete ABI');
     const wrapper = (id: string) => ws.get(id) ?? fail('Absent concrete wrapper');
-    const physicalKey = (parts: unknown[]) => JSON.stringify(['physical-layout', target, ...parts]);
-    const lid = (parts: unknown[]) => concreteName('layout', physicalKey(parts));
+    const lid = (origin: LayoutOrigin) =>
+        concreteName('layout', physicalLayoutKey(target, origin, nominalSchemas));
     const aid = (args: string[], result: string, error?: string, borrowed: number[] = []) =>
         concreteName('abi', abiKey(target, args, result, error, borrowed));
     const concreteFields = (id: string, kind: ConcreteLayout['kind'], fields: ConcreteField[]) => {
@@ -148,7 +156,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             t.tag === 'fn' || (t.tag === 'tuple' && t.items.some(containsCallable));
         if (t.tag === 'tuple' && containsCallable(t)) {
             const items = t.items.map(data),
-                id = lid(['aggregate', items]);
+                id = lid({ kind: 'aggregate', items });
             concreteFields(
                 id,
                 'record',
@@ -156,8 +164,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             );
             return id;
         }
-        const schema = layoutSchemaKey(nominalSchemas, t);
-        const id = lid(['data', typeKey(t), ...(schema ? [schema] : [])]);
+        const id = lid({ kind: 'data', type: t });
         if (seenData.has(id)) return id;
         seenData.add(id);
         if (t.tag === 'tuple')
@@ -189,20 +196,17 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const unitLayout = data(unitType),
         shapes = new Map(p.analysis.shapes.map((s) => [s.id, s])),
         semanticLayouts = new Map(p.analysis.layouts.map((l) => [l.id, l]));
-    // Callable records: one per callable type (`['type', T]`) and one per member and
-    // type (`['member', T, member]`), keyed exactly as concrete lowering groups them.
+    // Callable records: one per callable type and one per member and type, keyed exactly as
+    // concrete lowering groups them.
     const groupKeyOf = (c: CallableLayout): string =>
         c.descriptor.kind === 'callable'
-            ? JSON.stringify(['type', c.type])
-            : JSON.stringify(['member', c.type, memberKey(c.descriptor as CallableMember)]);
-    const memberGroupKey = (m: CallableMember, type: string): string =>
-        JSON.stringify(['member', type, memberKey(m)]);
+            ? typeGroupKey(c.type)
+            : memberGroupKey(c.type, c.descriptor as CallableMember);
     const callableByGroup = unique(p.callables, groupKeyOf, 'callable descriptor');
     const typeRecord = (type: string): CallableLayout =>
-        callableByGroup.get(JSON.stringify(['type', type])) ??
-        fail('Missing concrete callable descriptor');
+        callableByGroup.get(typeGroupKey(type)) ?? fail('Missing concrete callable descriptor');
     const memberRecord = (m: CallableMember, type: string): CallableLayout =>
-        callableByGroup.get(memberGroupKey(m, type)) ?? fail('Missing concrete callable member');
+        callableByGroup.get(memberGroupKey(type, m)) ?? fail('Missing concrete callable member');
     const memberSets = new Map(p.analysis.callables.map((c) => [c.type, c.members]));
     const membersOf = (type: string): CallableMember[] => memberSets.get(type) ?? [];
     const fnTypeKey = (m: { unit: string; function: string }): string =>
@@ -215,7 +219,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     function storage(v: ValueRepresentation): string {
         if (v.kind === 'aggregate') {
             const items = v.items.map(storage);
-            const id = lid(['aggregate', items]);
+            const id = lid({ kind: 'aggregate', items });
             concreteFields(
                 id,
                 'record',
@@ -225,7 +229,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         }
         if (v.kind === 'data') return data(semanticLayouts.get(v.layout)!.type);
         if (v.kind === 'callable') return typeRecord(v.type).layout;
-        const id = lid(['lens', v.shape]);
+        const id = lid({ kind: 'lens', shape: v.shape });
         if (seenShapes.has(v.shape)) return id;
         seenShapes.add(v.shape);
         const s = shapes.get(v.shape) ?? fail('Absent logical lens shape');
@@ -266,18 +270,6 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         concreteFields(id, 'record', fields);
         return id;
     }
-    const contractKey = (c: {
-        target: string;
-        arguments: ValueRepresentation[];
-        result: ValueRepresentation;
-        borrowed: number[];
-    }) =>
-        JSON.stringify([
-            c.target,
-            c.arguments.map(representationKey),
-            representationKey(c.result),
-            ...(c.borrowed.length ? ['borrows', c.borrowed] : []),
-        ]);
     type EntryContract = {
         target: string;
         targets?: string[];
@@ -286,6 +278,20 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         borrowed: number[];
     };
     const contracts = new Map<string, Map<string, EntryContract>>();
+    const contractOrder = new Map<string, EntryContract[]>();
+    /** The contracts of a callable type in canonical key order, sorted once per type. */
+    const orderedContracts = (type: string): EntryContract[] => {
+        let ordered = contractOrder.get(type);
+        if (!ordered) {
+            ordered = [...(contracts.get(type)?.values() ?? [])].sort((a, b) => {
+                const left = contractKey(a),
+                    right = contractKey(b);
+                return left < right ? -1 : left > right ? 1 : 0;
+            });
+            contractOrder.set(type, ordered);
+        }
+        return ordered;
+    };
     /** What the code for `target` borrows of its arguments. A native owns them all. */
     const ownBorrows = (target: string): number[] => {
         const v = p.analysis.variants.find((v) => v.id === target);
@@ -297,15 +303,16 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const typeGroups = new Set<string>(),
         descriptors = new Set<string>();
     const discoverMember = (m: CallableMember, type: string): void => {
-        if (descriptors.has(memberGroupKey(m, type))) return;
-        descriptors.add(memberGroupKey(m, type));
+        const key = memberGroupKey(type, m);
+        if (descriptors.has(key)) return;
+        descriptors.add(key);
         if (m.kind === 'closure') m.captures.forEach(discover);
     };
     function discover(v: ValueRepresentation): void {
         if (v.kind === 'aggregate') v.items.forEach(discover);
         if (v.kind === 'callable' && !typeGroups.has(v.type)) {
             typeGroups.add(v.type);
-            descriptors.add(JSON.stringify(['type', v.type]));
+            descriptors.add(typeGroupKey(v.type));
             membersOf(v.type).forEach((m) => discoverMember(m, v.type));
         }
     }
@@ -332,7 +339,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             )!.id;
             return {
                 kind: 'lens',
-                shape: JSON.stringify(['thin', JSON.stringify(['backing', e, e])]),
+                shape: thinShapeKey(backingKey(e, e)),
             };
         }
         if (
@@ -346,10 +353,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             if (parent.kind !== 'thin') return fail('Invalid native slice argument');
             return {
                 kind: 'lens',
-                shape: JSON.stringify([
-                    'thin',
-                    JSON.stringify(['backing', parent.read, parent.read]),
-                ]),
+                shape: thinShapeKey(backingKey(parent.read, parent.read)),
             };
         }
         if (
@@ -368,7 +372,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             return fail('Invalid native fst endpoints');
         const r = p.analysis.layouts.find((l) => typeKey(l.type) === typeKey(read.items[0]!))!.id;
         const w = p.analysis.layouts.find((l) => typeKey(l.type) === typeKey(write.items[0]!))!.id;
-        return { kind: 'lens', shape: JSON.stringify(['thin', JSON.stringify(['backing', r, w])]) };
+        return { kind: 'lens', shape: thinShapeKey(backingKey(r, w)) };
     }
     function addContract(type: string, c: EntryContract): void {
         if (!contracts.has(type)) contracts.set(type, new Map());
@@ -413,26 +417,26 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         else if (t.tag === 'tuple') t.items.forEach(discoverType);
     };
     p.analysis.layouts.forEach((l) => discoverType(l.type));
-    const graphKey = stableHash(
-        JSON.stringify([
-            layoutDefinitionsKey(
-                relevantDefinitions(
-                    p.analysis.layoutDefinitions,
-                    p.analysis.layouts.map((l) => l.type),
-                ),
+    const graphKey = graphKeyOf(
+        layoutDefinitionsKey(
+            relevantDefinitions(
+                p.analysis.layoutDefinitions,
+                p.analysis.layouts.map((l) => l.type),
             ),
-            p.analysis.variants.map((v) => v.key).sort(),
-            [...typeGroups]
-                .map((t) => [
-                    JSON.stringify(['type', t]),
-                    [...(contracts.get(t)?.keys() ?? [])].sort(),
-                ])
-                .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
-        ]),
+        ),
+        p.analysis.variants.map((v) => v.key).sort(),
+        [...typeGroups]
+            .map(
+                (t) =>
+                    [typeGroupKey(t), [...(contracts.get(t)?.keys() ?? [])].sort()] as readonly [
+                        string,
+                        readonly string[],
+                    ],
+            )
+            .sort((a, b) => (a[0] < b[0] ? -1 : 1)),
     );
     if (p.graphKey !== graphKey) fail('Concrete graph cache identity mismatch');
-    const codeName = (variant: string) =>
-        concreteName('code', JSON.stringify([target, graphKey, variant]));
+    const codeName = (variant: string) => concreteName('code', codeKey(target, graphKey, variant));
     const usedWrappers = new Set<string>();
     const thrown = errorTypes(p.semantic.program);
     const errorLayout = (type: string): string | undefined => {
@@ -448,15 +452,14 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             errorLayout(c.type),
             contract.borrowed,
         );
-        const wk = JSON.stringify([
-            'wrapper',
+        const wk = wrapperKey(
             target,
             graphKey,
             k,
             contractKey(contract),
             expectedABI,
             c.environment,
-        ]);
+        );
         if (
             w.abi !== expectedABI ||
             w.environment !== c.environment ||
@@ -466,7 +469,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             fail('Invalid concrete wrapper contract');
         if (c.descriptor.kind === 'callable') return fail('Type entries cannot name code wrappers');
         const own = ownBorrows(contract.target);
-        if (JSON.stringify(own) !== JSON.stringify(contract.borrowed)) {
+        if (!structuralEqual(own, contract.borrowed)) {
             if (w.kind !== 'adapt-borrows')
                 return fail('A caller and what it calls disagree about a borrowed argument');
             const sourceContract = { ...contract, borrowed: own };
@@ -476,15 +479,14 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 errorLayout(c.type),
                 own,
             );
-            const sourceKey = JSON.stringify([
-                'wrapper',
+            const sourceKey = wrapperKey(
                 target,
                 graphKey,
                 k,
                 contractKey(sourceContract),
                 sourceABI,
                 c.environment,
-            ]);
+            );
             const source = wrapper(concreteName('wrapper', sourceKey));
             if (w.source !== source.id || w.ownership !== 'share-before-and-drop-after')
                 fail('Invalid borrow adapter');
@@ -518,15 +520,14 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 contract.borrowed,
             );
             const rawContract = { ...contract, result: raw };
-            const rawKey = JSON.stringify([
-                'wrapper',
+            const rawKey = wrapperKey(
                 target,
                 graphKey,
                 k,
                 contractKey(rawContract),
                 rawABI,
                 c.environment,
-            ]);
+            );
             const source = wrapper(concreteName('wrapper', rawKey));
             if (
                 !['invoke', 'native', 'host'].includes(source.kind) ||
@@ -574,9 +575,8 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     for (const c of cs.values()) {
         const k = groupKeyOf(c),
             caps = c.descriptor.kind === 'closure' ? c.descriptor.captures : [];
-        if (c.id !== concreteName('callable', JSON.stringify([k])))
-            fail('Noncanonical callable ID');
-        if (c.environment !== lid(['environment', caps.map(storage)]))
+        if (c.id !== concreteName('callable', callableKey(k))) fail('Noncanonical callable ID');
+        if (c.environment !== lid({ kind: 'environment', captures: caps.map(storage) }))
             fail('Incorrect environment identity');
         concreteFields(
             c.environment,
@@ -593,15 +593,13 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         )
             return fail('Invalid disposer contract');
         eq(dispose.captures, caps.map(storage), 'Disposer capture layout mismatch');
-        const dk = JSON.stringify(['dispose', target, k, c.environment, caps.map(storage)]);
+        const dk = disposeKey(target, k, c.environment, caps.map(storage));
         if (dispose.key !== dk || dispose.id !== concreteName('wrapper', dk))
             fail('Invalid disposer name');
         if (c.descriptor.kind === 'callable') {
             // A callable type's record declares one ABI per indirect-call contract.
             if (c.type !== c.descriptor.type) fail('Callable record type mismatch');
-            const expectedContracts = [...(contracts.get(c.type)?.values() ?? [])].sort((a, b) =>
-                contractKey(a) < contractKey(b) ? -1 : 1,
-            );
+            const expectedContracts = orderedContracts(c.type);
             if (c.entries.length !== expectedContracts.length)
                 fail('Callable entry coverage mismatch');
             eq(
@@ -617,7 +615,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 })),
                 'Callable entry coverage or ABI changed',
             );
-            const expectedLayout = lid(['callable', c.entries.map((e) => e.abi)]);
+            const expectedLayout = lid({ kind: 'callable', abis: c.entries.map((e) => e.abi) });
             if (c.layout !== expectedLayout) fail('Callable layout identity mismatch');
             concreteFields(c.layout, 'record', [
                 { name: 'environment', kind: 'pointer' },
@@ -639,24 +637,21 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 listed < 0
                     ? []
                     : owner.entries.map((entry, index) => {
-                          const contract = [...(contracts.get(c.type)?.values() ?? [])].sort(
-                              (a, b) => (contractKey(a) < contractKey(b) ? -1 : 1),
-                          )[index]!;
+                          const contract = orderedContracts(c.type)[index]!;
                           const memberContract = {
                               target: contract.targets![listed]!,
                               arguments: contract.arguments,
                               result: contract.result,
                               borrowed: contract.borrowed,
                           };
-                          const key = JSON.stringify([
-                              'wrapper',
+                          const key = wrapperKey(
                               target,
                               graphKey,
                               k,
                               contractKey(memberContract),
                               entry.abi,
                               c.environment,
-                          ]);
+                          );
                           const w = wrapper(concreteName('wrapper', key));
                           usedWrappers.add(w.id);
                           checkEntry(c, w, memberContract);
@@ -881,16 +876,15 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                         storage(contract.result),
                         errorLayout(typeKey(i.instance.type)),
                     );
-                    const wrapperKey = JSON.stringify([
-                        'wrapper',
+                    const key = wrapperKey(
                         target,
                         graphKey,
                         groupKeyOf(member),
                         contractKey(contract),
                         expectedABI,
                         member.environment,
-                    ]);
-                    const w = wrapper(concreteName('wrapper', wrapperKey));
+                    );
+                    const w = wrapper(concreteName('wrapper', key));
                     usedWrappers.add(w.id);
                     checkEntry(member, w, contract);
                     eq(
@@ -912,16 +906,15 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     if (contract.callee) {
                         // A direct call invokes its known member's exact wrapper.
                         const member = memberRecord(contract.callee, callee.type);
-                        const wrapperKey = JSON.stringify([
-                            'wrapper',
+                        const key = wrapperKey(
                             target,
                             graphKey,
                             groupKeyOf(member),
                             contractKey(contract),
                             expectedABI,
                             member.environment,
-                        ]);
-                        const w = wrapper(concreteName('wrapper', wrapperKey));
+                        );
+                        const w = wrapper(concreteName('wrapper', key));
                         usedWrappers.add(w.id);
                         checkEntry(member, w, contract);
                         eq(
@@ -1024,7 +1017,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             expectedEntries.push(codeName(exported.variant));
             return;
         }
-        const id = concreteName('entry', JSON.stringify([target, graphKey, e.unit, i])),
+        const id = concreteName('entry', entryKey(target, graphKey, e.unit, i)),
             c = code.get(id) ?? fail('Missing concrete entry');
         expectedCode.add(id);
         expectedEntries.push(id);

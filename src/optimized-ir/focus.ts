@@ -1,4 +1,5 @@
 import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import {
     focusPatternView,
     nestedBlocks,
@@ -23,11 +24,10 @@ export type FocusShape = {
 export function focusShape(arm: Pick<FocusArm, 'pattern' | 'written'>): FocusShape {
     const read = focusPatternView(arm.pattern),
         write = focusPatternView(arm.written);
-    const paths = (v: FocusPatternView) =>
-        JSON.stringify({
-            fields: v.fields.map((f) => [f.source, f.view, typeKey(f.type)]),
-            preserved: v.preserved,
-        });
+    const paths = (v: FocusPatternView) => ({
+        fields: v.fields.map((f) => [f.source, f.view, typeKey(f.type)]),
+        preserved: v.preserved,
+    });
     return {
         read,
         write,
@@ -35,7 +35,7 @@ export function focusShape(arm: Pick<FocusArm, 'pattern' | 'written'>): FocusSha
             read.complete &&
             write.complete &&
             typeKey(arm.pattern.type) === typeKey(arm.written.type) &&
-            paths(read) === paths(write),
+            structuralEqual(paths(read), paths(write)),
     };
 }
 export type Obligation =
@@ -114,9 +114,7 @@ const ordered = (parts: readonly Obligations[]): Obligations => {
  * alternatives. Different restoration bodies must remain selected at runtime. */
 export function joinViews(views: readonly ViewOwnership[]): ViewOwnership {
     const first = views[0];
-    return first && views.every((v) => JSON.stringify(v) === JSON.stringify(first))
-        ? first
-        : unknown();
+    return first && views.every((v) => structuralEqual(v, first)) ? first : unknown();
 }
 
 /** Ownership is separate from shape. Environments are lexical snapshots; joins and

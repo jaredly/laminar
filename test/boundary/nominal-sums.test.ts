@@ -15,6 +15,7 @@ import {
 } from '@/src/boundary/index.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
+import { child, key } from '@/src/keys.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
 
 type UnionShape = Extract<WireShape, { tag: 'union' }>;
@@ -134,7 +135,8 @@ describe('nominal sums: validation', () => {
             { name: 'Zed', discriminator: 3, payload: [] },
         ]);
         expect(node!.shape.nominalId).toContain('Msg');
-        expect(node!.id.startsWith('["nominal-union",')).toBe(true);
+        expect(node!.id.startsWith('k')).toBe(true);
+        expect(node!.id).toContain('s13:nominal-union');
         const [operation] = boundary.operations;
         expect(operation!.wire.parameters).toEqual([node!.id]);
         expect(operation!.wire.result).toBe(node!.id);
@@ -470,15 +472,18 @@ describe('nominal sums: wire identity and fingerprints', () => {
         expect(n!.shape.cases).toEqual(s!.shape.cases);
         expect(n!.id).not.toBe(s!.id);
         expect(nominal.abiFingerprint).not.toBe(structural.abiFingerprint);
-        // The structural id is exactly what it was before nominal sums existed.
+        // The structural id is the encoder's key for these cases.
         expect(s!.id).toBe(
-            JSON.stringify([
+            key(
                 'union',
-                [
-                    ['A', 1, ['int']],
-                    ['B', 2, []],
-                ],
-            ]),
+                child(
+                    key(
+                        'cases',
+                        child(key('case', 'A', 1, child(key('payload', 'int')))),
+                        child(key('case', 'B', 2, child(key('payload')))),
+                    ),
+                ),
+            ),
         );
         expect(s!.shape.nominalId).toBeUndefined();
     });

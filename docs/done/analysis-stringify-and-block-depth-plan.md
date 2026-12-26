@@ -88,9 +88,10 @@ passes, which may have recursion limits of their own.
 
 ## Phases
 
-Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
+Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup. Phase 8 records a follow-up
+found while testing Phase 4.
 
-### Phase 1: key encoder and type keys (complex)
+### Phase 1: key encoder and type keys (complex) [done]
 
 - Add the encoder, with tests that distinct inputs give distinct keys.
 - Move `typeKey`, `flowKey`, `positionKey`, `tyKey`, `representationKey`, `memberKey`, the
@@ -99,14 +100,14 @@ Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
 - Test that key length is linear in nesting depth, and that the depth-24 record program
   emits on TS. If Wasm still fails after this phase, leave its test to phase 2.
 
-### Phase 2: Wasm shape keys (simple)
+### Phase 2: Wasm shape keys (simple) [done]
 
 - Move the print, clone and other shape keys in `src/backends/wasm/lower/values.ts` onto
   the encoder.
 - Test that the depth-24 record program emits and runs on Wasm. If it still runs out of
   memory, trace the allocation before changing more.
 
-### Phase 3: `escapes` (simple)
+### Phase 3: `escapes` (simple) [done]
 
 - Replace the text search with one IR walk per function body that collects every value
   used other than as the callee of a call. Cover nested blocks and block results.
@@ -115,7 +116,7 @@ Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
 - Test each way a callable can escape, and compare emitted output before and after on the
   corpus programs.
 
-### Phase 4: long blocks (complex)
+### Phase 4: long blocks (complex) [done]
 
 - Change `BraceBlock` and any other statement-sequence rules as described above, then run
   `bun run laminar-parser` and check in both generated files. Changes under
@@ -128,24 +129,48 @@ Phases 1–4 fix the failures and come first. Phases 5–7 are cleanup.
 - Make any remaining depth limit a diagnostic, never an uncaught `Error`, and say
   "nesting" rather than "work" when depth is what ran out.
 
-### Phase 5: comparisons (simple)
+### Phase 5: comparisons (simple) [done]
 
 - Replace `JSON.stringify(a) === JSON.stringify(b)` and `!==` with the helper. Most are in
   `verify-ir.ts`; also `lens-joins.ts`, `optimized-ir/errors.ts`, `optimized-ir/focus.ts`,
   `verify-elaboration.ts`, `elaborated.ts`, `effects.ts`, `dev/swap-key.ts` and
   `module-check/metadata.ts`.
 
-### Phase 6: remaining analysis keys (simple)
+### Phase 6: remaining analysis keys (simple) [done]
 
 - Sweep `rg -n 'JSON\.stringify' src` for keys used in maps, sets and sorting: path keys,
   dedup keys and composite ids.
 - `places.ts` path keys and the contract sort inside the per-member loop in
   `verify-concrete.ts` also showed quadratic growth, though they cost only milliseconds.
 
-### Phase 7: guard (simple)
+### Phase 7: guard (simple) [done]
 
 - Add a test that fails when `JSON.stringify` appears in compiler analysis code outside an
   explicit allowlist of serialization files.
+
+### Phase 8: long block expressions in generated TypeScript (complex) [done]
+
+A block of 2,000 `let` statements works through parsing, checking, the reference evaluator and every
+backend when the block is a function body, but fails on the TypeScript backend when the block is an
+expression in a call argument (for example the `try {CorpusReturned({ ... })}` wrapper the backend
+tests put around an entry expression):
+
+- The TypeScript emitter lowers the block expression with one nested lexical `{ ... }` scope per
+  binding. The unformatted output is 56 MB with up to 8,004 spaces of indentation; after `oxfmt`
+  the runner is 64 MB. Node 24.13.1's built-in type stripping then overflows its stack parsing the
+  imported module (`ERR_INTERNAL_ASSERTION: Maximum call stack size exceeded` at
+  `parseTypeScript` in `node:internal/modules/typescript`). A bare block or a block passed to a
+  call has the same shape; a block as the function body or as a direct `try` body generates flat
+  code (330 kB for 2,000 `let` lines) and runs.
+- Phase 4 tested 2,000 statements as a function body, which reaches every backend. Fix the
+  TypeScript lowering/emission so a long block expression does not create one nested lexical scope
+  per binding (or flatten such scopes), and add a 2,000-statement block-expression case (as a call
+  argument) to `test/long-block.test.ts`.
+
+The Go lowering slowdown on the same program was also found and fixed in Phase 4: `fact` in
+`src/backend/imperative/locals.ts` copied its seen set at every link of a constant chain, making
+strictly nested bindings cubic (2,000 statements took about 180 s). A mutable fold-path set brings
+Go compilation of the test program to about 7 s.
 
 ## Verification
 

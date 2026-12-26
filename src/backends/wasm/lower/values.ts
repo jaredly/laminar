@@ -1,3 +1,4 @@
+import { child, key } from '@/src/keys.ts';
 import { layoutReportingDescriptor, reportingName } from '@/src/reporting.ts';
 import { maxCollectionBytes } from '@/src/resource-limits.ts';
 import { constructorArity, layoutTypeName } from '@/src/concrete-ir/layout-definitions.ts';
@@ -76,15 +77,18 @@ const shapeVisit = (key: string, active: Set<string>, cycle: string, run: () => 
 const printShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
     const l = layout(low, id);
     const opaque = layoutReportingDescriptor(l, low.descriptors);
-    if (opaque) return `opaque:${JSON.stringify(opaque.opaque)}`;
-    return shapeVisit(`print:${id}`, active, `cycle:print:${id}`, () => {
-        if (l.kind === 'unit') return 'unit';
+    if (opaque) return key('opaque', opaque.opaque);
+    return shapeVisit(`print:${id}`, active, key('cycle', 'print', id), () => {
+        if (l.kind === 'unit') return key('unit');
         if (['bool', 'i64', 'f64', 'u8', 'u32', 'u64', 'char', 'string'].includes(l.kind))
-            return `scalar:${l.kind}`;
+            return key('scalar', l.kind);
         if (l.kind === 'record') {
             if (callableLayout(low, id))
-                return `callable:${low.options.singleValue ? 'single' : 'multi'}`;
-            return `record:${JSON.stringify(children(low, id).map((c) => printShape(low, c, active)))}`;
+                return key('callable', low.options.singleValue ? 'single' : 'multi');
+            return key(
+                'record',
+                ...children(low, id).map((c) => child(printShape(low, c, active))),
+            );
         }
         if (l.kind === 'union') {
             const names = l.fields
@@ -93,7 +97,12 @@ const printShape = (low: WasmLowering, id: string, active = new Set<string>()): 
                 .join(',');
             if (names === 'cons,nil') {
                 const head = children(low, variantLayout(low, id, 'cons'))[0]!;
-                return `list:${tag(low, 'nil')}:${tag(low, 'cons')}:${printShape(low, head, active)}`;
+                return key(
+                    'list',
+                    tag(low, 'nil'),
+                    tag(low, 'cons'),
+                    child(printShape(low, head, active)),
+                );
             }
             const arms = l.fields.map((f) => {
                 const v = variantLayout(low, id, f.name);
@@ -105,21 +114,31 @@ const printShape = (low: WasmLowering, id: string, active = new Set<string>()): 
                     ) ?? (layout(low, v).kind === 'unit' ? 0 : 1);
                 const payload =
                     arity === 1
-                        ? printShape(low, v, active)
+                        ? child(printShape(low, v, active))
                         : arity > 1
-                          ? JSON.stringify(children(low, v).map((c) => printShape(low, c, active)))
-                          : '';
-                return [reportingName(f.name), tag(low, f.name), arity, payload];
+                          ? child(
+                                key(
+                                    'items',
+                                    ...children(low, v).map((c) =>
+                                        child(printShape(low, c, active)),
+                                    ),
+                                ),
+                            )
+                          : child(key('none'));
+                return child(key('arm', reportingName(f.name), tag(low, f.name), arity, payload));
             });
-            return `union:${JSON.stringify(arms)}`;
+            return key('union', ...arms);
         }
         if (l.kind === 'vector') {
             const plan = vectorPlan(low, id);
             if (plan)
-                return `vecplan:${plan.kind}:${plan.stride}:${JSON.stringify(
-                    plan.fields.map((f) => [f.kind, f.offset, f.loadOp]),
-                )}`;
-            return `vec:${printShape(low, element(low, id), active)}`;
+                return key(
+                    'vecplan',
+                    plan.kind,
+                    plan.stride,
+                    ...plan.fields.map((f) => child(key('field', f.kind, f.offset, f.loadOp))),
+                );
+            return key('vec', child(printShape(low, element(low, id), active)));
         }
         return unsupported(`Printing ${l.kind}`);
     });
@@ -127,52 +146,70 @@ const printShape = (low: WasmLowering, id: string, active = new Set<string>()): 
 
 const cloneShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
     const l = layout(low, id);
-    return shapeVisit(`clone:${id}`, active, `cycle:clone:${id}`, () => {
+    return shapeVisit(`clone:${id}`, active, key('cycle', 'clone', id), () => {
         if (l.kind === 'record') {
-            if (callableLayout(low, id)) return 'identity';
-            return `record:${JSON.stringify(children(low, id).map((c) => cloneShape(low, c, active)))}`;
+            if (callableLayout(low, id)) return key('identity');
+            return key(
+                'record',
+                ...children(low, id).map((c) => child(cloneShape(low, c, active))),
+            );
         }
         if (l.kind === 'union')
-            return `union:${JSON.stringify(
-                l.fields.map((f) => [
-                    tag(low, f.name),
-                    cloneShape(low, variantLayout(low, id, f.name), active),
-                ]),
-            )}`;
+            return key(
+                'union',
+                ...l.fields.map((f) =>
+                    child(
+                        key(
+                            'arm',
+                            tag(low, f.name),
+                            child(cloneShape(low, variantLayout(low, id, f.name), active)),
+                        ),
+                    ),
+                ),
+            );
         if (l.kind === 'vector') {
             const plan = vectorPlan(low, id);
-            if (plan) return `vec:${plan.stride}`;
-            return `vec:${cloneShape(low, element(low, id), active)}`;
+            if (plan) return key('vecplan', plan.stride);
+            return key('vec', child(cloneShape(low, element(low, id), active)));
         }
-        return 'identity';
+        return key('identity');
     });
 };
 
 const equalityShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
     const l = layout(low, id);
-    return shapeVisit(`equal:${id}`, active, `cycle:equal:${id}`, () => {
+    return shapeVisit(`equal:${id}`, active, key('cycle', 'equal', id), () => {
         if (l.kind === 'record')
-            return `record:${JSON.stringify(
-                children(low, id).map((c) => equalityShape(low, c, active)),
-            )}`;
+            return key(
+                'record',
+                ...children(low, id).map((c) => child(equalityShape(low, c, active))),
+            );
         if (l.kind === 'union')
-            return `union:${JSON.stringify(
-                l.fields.map((f) => [
-                    tag(low, f.name),
-                    equalityShape(low, variantLayout(low, id, f.name), active),
-                ]),
-            )}`;
+            return key(
+                'union',
+                ...l.fields.map((f) =>
+                    child(
+                        key(
+                            'arm',
+                            tag(low, f.name),
+                            child(equalityShape(low, variantLayout(low, id, f.name), active)),
+                        ),
+                    ),
+                ),
+            );
         if (l.kind === 'vector') {
             const plan = vectorPlan(low, id);
             if (plan)
-                return `vecplan:${plan.stride}:${JSON.stringify(
-                    plan.fields.map((f) => [f.type, f.offset, f.loadOp]),
-                )}`;
-            return `vec:${equalityShape(low, element(low, id), active)}`;
+                return key(
+                    'vecplan',
+                    plan.stride,
+                    ...plan.fields.map((f) => child(key('field', f.type, f.offset, f.loadOp))),
+                );
+            return key('vec', child(equalityShape(low, element(low, id), active)));
         }
-        if (l.kind === 'string') return 'string';
-        if (l.kind === 'unit') return 'unit';
-        return `scalar:${scalarType(low, id)}`;
+        if (l.kind === 'string') return key('string');
+        if (l.kind === 'unit') return key('unit');
+        return key('scalar', scalarType(low, id));
     });
 };
 
@@ -183,50 +220,64 @@ const displayShape = (
     active = new Set<string>(),
 ): string => {
     const l = layout(low, id);
-    return shapeVisit(`display:${id}:${nested}`, active, `cycle:display:${id}:${nested}`, () => {
-        if (l.kind === 'unit') return 'unit';
-        if (l.kind === 'string') return nested ? 'string:nested' : 'string';
-        if (l.kind === 'record')
-            return `record:${JSON.stringify(
-                children(low, id).map((c) => displayShape(low, c, true, active)),
-            )}`;
-        if (l.kind === 'bool') return 'bool';
-        if (l.kind === 'f64' || l.kind === 'i64' || l.kind === 'char') return `fmt:${l.kind}`;
-        if (l.kind === 'u8' || l.kind === 'u32') return 'fmt:word32';
-        if (l.kind === 'u64') return 'fmt:word64';
-        return unsupported(`String interpolation of ${l.kind}`);
-    });
+    return shapeVisit(
+        `display:${id}:${nested}`,
+        active,
+        key('cycle', 'display', id, nested),
+        () => {
+            if (l.kind === 'unit') return key('unit');
+            if (l.kind === 'string') return key('string', nested);
+            if (l.kind === 'record')
+                return key(
+                    'record',
+                    ...children(low, id).map((c) => child(displayShape(low, c, true, active))),
+                );
+            if (l.kind === 'bool') return key('bool');
+            if (l.kind === 'f64' || l.kind === 'i64' || l.kind === 'char')
+                return key('fmt', l.kind);
+            if (l.kind === 'u8' || l.kind === 'u32') return key('fmt', 'word32');
+            if (l.kind === 'u64') return key('fmt', 'word64');
+            return unsupported(`String interpolation of ${l.kind}`);
+        },
+    );
 };
 
 const disposerShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
-    if (lensLayout(low, id)) return 'lens';
+    if (lensLayout(low, id)) return key('lens');
     const l = layout(low, id);
-    return shapeVisit(`dispose:${id}`, active, `cycle:dispose:${id}`, () => {
+    return shapeVisit(`dispose:${id}`, active, key('cycle', 'dispose', id), () => {
         if (l.kind === 'record') {
             const callable = callableRecord(low, id);
             if (callable) {
                 const env = l.fields.findIndex((f) => f.name === 'environment'),
                     dispose = l.fields.findIndex((f) => f.name === 'dispose');
-                return `callable:${env}:${dispose}`;
+                return key('callable', env, dispose);
             }
-            return `record:${JSON.stringify(
-                children(low, id).map((c) => disposerShape(low, c, active)),
-            )}`;
+            return key(
+                'record',
+                ...children(low, id).map((c) => child(disposerShape(low, c, active))),
+            );
         }
         const head = consList(low, id);
-        if (head) return `list:${tag(low, 'cons')}:${disposerShape(low, head, active)}`;
+        if (head) return key('list', tag(low, 'cons'), child(disposerShape(low, head, active)));
         if (l.kind === 'union')
-            return `union:${JSON.stringify(
-                l.fields.map((f) => [
-                    tag(low, f.name),
-                    disposerShape(low, variantLayout(low, id, f.name), active),
-                ]),
-            )}`;
+            return key(
+                'union',
+                ...l.fields.map((f) =>
+                    child(
+                        key(
+                            'arm',
+                            tag(low, f.name),
+                            child(disposerShape(low, variantLayout(low, id, f.name), active)),
+                        ),
+                    ),
+                ),
+            );
         if (l.kind === 'vector') {
-            if (vectorPlan(low, id)) return 'noop';
-            return `vec:${disposerShape(low, element(low, id), active)}`;
+            if (vectorPlan(low, id)) return key('noop');
+            return key('vec', child(disposerShape(low, element(low, id), active)));
         }
-        return 'noop';
+        return key('noop');
     });
 };
 

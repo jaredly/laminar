@@ -21,6 +21,7 @@
  */
 import { scalarCopyType } from '@/src/typed-ir/place-semantics.ts';
 import { useIndex } from '@/src/optimized-ir/native.ts';
+import { child, key, pathKey } from '@/src/keys.ts';
 import {
     isEncodedInt,
     nestedBlocks,
@@ -112,12 +113,12 @@ const isZero = (instruction: Instruction): boolean =>
 
 const cleanupKey = (cleanup: Cleanup): string =>
     cleanup.kind === 'release'
-        ? `release:${cleanup.loan}`
+        ? key('release-cleanup', cleanup.loan)
         : cleanup.kind === 'restored'
-          ? `restored:${cleanup.slot.place}:${JSON.stringify(cleanup.slot.path)}`
+          ? key('restored-cleanup', cleanup.slot.place, child(pathKey(cleanup.slot.path)))
           : cleanup.kind === 'drop-place'
-            ? `drop:${cleanup.slot.place}:${JSON.stringify(cleanup.slot.path)}`
-            : `end:${cleanup.slot.place}:${JSON.stringify(cleanup.slot.path)}`;
+            ? key('drop-cleanup', cleanup.slot.place, child(pathKey(cleanup.slot.path)))
+            : key('end-cleanup', cleanup.slot.place, child(pathKey(cleanup.slot.path)));
 
 function sameCleanups(actual: readonly Cleanup[], expected: readonly Cleanup[]): boolean {
     if (actual.length !== expected.length) return false;

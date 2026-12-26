@@ -998,19 +998,28 @@ const readSourceSequence = (
             const gapStart = previous?.end ?? start;
             const separators = pendingSeparators;
             try {
-                if (
-                    state &&
-                    (++state.steps > state.options.maxSteps ||
-                        depth > state.options.maxDepth ||
-                        state.recoveries.length >= state.options.maxRepairs)
-                ) {
-                    state.complete = false;
-                    throw new LexError(
-                        i,
-                        'structural reading stopped at its work limit',
-                        text.length,
-                        'limit',
-                    );
+                if (state) {
+                    if (
+                        ++state.steps > state.options.maxSteps ||
+                        state.recoveries.length >= state.options.maxRepairs
+                    ) {
+                        state.complete = false;
+                        throw new LexError(
+                            i,
+                            'structural reading stopped at its work limit',
+                            text.length,
+                            'limit',
+                        );
+                    }
+                    if (depth > state.options.maxDepth) {
+                        state.complete = false;
+                        throw new LexError(
+                            i,
+                            'structural reading stopped at its nesting limit',
+                            text.length,
+                            'limit',
+                        );
+                    }
                 }
                 while (i < text.length && !(expected && text.startsWith(expected, i))) {
                     const comment = readComment(i, text, config);
@@ -1076,10 +1085,10 @@ const readSourceSequence = (
                     i += found.length;
                     continue;
                 }
-                if (depth > 128)
+                if (depth > (state?.options.maxDepth ?? 128))
                     throw new LexError(
                         i,
-                        'structural reading stopped at its depth limit',
+                        'structural reading stopped at its nesting limit',
                         text.length,
                         'limit',
                     );

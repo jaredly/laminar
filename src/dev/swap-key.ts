@@ -17,6 +17,7 @@ import { constructorDefinition } from '../definition-names.ts';
 import { effectsFingerprint } from '../runtime/fingerprint.ts';
 import { isScalarType } from '../scalars.ts';
 import { stableHash } from '../stable-hash.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import {
     constructorsOfType,
     findScheme,
@@ -121,7 +122,7 @@ class Layouts {
         const { imports } = this.#program;
         // An opaque type has its cases here too, as its own module sees them.
         const constructors = constructorsOfType(imports, name);
-        if (JSON.stringify(constructors) !== JSON.stringify(cases))
+        if (!structuralEqual(constructors, cases))
             throw new Error(`The program does not say what the cases of ${name} hold`);
         return [
             parameters,

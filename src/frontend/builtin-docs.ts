@@ -1,0 +1,130 @@
+// Shared descriptions for the builtins that source programs can name. Signatures come from the
+// existing scheme tables, so there is one typing authority and one place for prose.
+import { builtinSourceBindings } from './builtin-modules.ts';
+import { builtinTypes, preludeTypes } from './builtins.ts';
+import { decodeDeclarationIdentity } from './identity.ts';
+import { printType } from './types.ts';
+
+export type BuiltinInfo = Readonly<{
+    /** The source-visible spelling, such as `Bool.not` or `dup`. */
+    name: string;
+    kind: 'function' | 'type';
+    /** The runtime name for a function builtin, such as `not`. */
+    native?: string;
+    signature?: string;
+    description?: string;
+}>;
+
+const displayName = (name: string): string =>
+    decodeDeclarationIdentity(name)?.path.join('.') ?? name;
+
+/** Descriptions keyed by runtime name, shared by globals and their qualified member spellings. */
+const descriptions: Readonly<Record<string, string>> = {
+    // Globals.
+    dup: 'Deep copy of the focused data, restoring the original unchanged.',
+    fst: 'Focuses the first component of a pair, leaving the second untouched.',
+    panic: 'Never returns; throws `Panic` with the consumed string as its message.',
+    assert: 'Throws `AssertionFailed` unless the consumed condition is true.',
+    assertEqual: 'Throws `AssertionFailed` unless the two values are equal as `==` compares them.',
+    bitAnd: 'Bitwise AND of two words.',
+    bitOr: 'Bitwise OR of two words.',
+    bitXor: 'Bitwise exclusive OR of two words.',
+    bitNot: 'Bitwise complement of a word, within its width.',
+    bitShiftLeft: 'Shifts a word left, discarding high bits; a negative count throws.',
+    bitShiftRight: 'Shifts a word right, filling with zeros; a negative count throws.',
+    bitRotateLeft: 'Rotates a word left by a count modulo its width.',
+    bitRotateRight: 'Rotates a word right by a count modulo its width.',
+    // Qualified members.
+    array: 'Builds a vector of the given length, each element a copy of the consumed value.',
+    size: 'Number of elements in the focused vector, which is restored unchanged.',
+    swapElements: 'Exchanges two elements of a vector focus by moving them.',
+    slice: 'Focuses the elements in `[start, end)` of a vector without copying.',
+    charList: 'Consumes a string and returns its Unicode code points as a list.',
+    charCode: 'The Unicode scalar value of a `Char`.',
+    charFromCode: 'The `Char` with a Unicode scalar value; throws on an invalid scalar.',
+    toFloat: 'The nearest `Float` to an `Int`.',
+    round: 'The nearest `Int` to a `Float`, rounding halves toward positive infinity.',
+    floor: 'The greatest `Int` no greater than a `Float`.',
+    ceil: 'The least `Int` no less than a `Float`.',
+    trunc: 'The `Float` with its fraction removed, converted to `Int`.',
+    toInt: 'The `Int` equal to a whole number modulo its width.',
+    toU8: 'The `U8` equal to a whole number modulo its width.',
+    toU32: 'The `U32` equal to a whole number modulo its width.',
+    toU64: 'The `U64` equal to a whole number modulo its width.',
+    not: 'Boolean negation.',
+};
+
+const typeDescriptions: Readonly<Record<string, string>> = {
+    Bool: 'Boolean value: `true` or `false`.',
+    Int: 'Integer number.',
+    Float: 'Floating-point number.',
+    Char: 'One Unicode scalar value.',
+    String: 'Unicode text.',
+    U8: 'Unsigned 8-bit whole number.',
+    U32: 'Unsigned 32-bit whole number.',
+    U64: 'Unsigned 64-bit whole number.',
+    Vector: 'Contiguous sequence of elements.',
+    List: 'Singly linked list, with `nil` and `cons` cases.',
+    Option: 'Either `Some(value)` or `None`.',
+};
+
+const typeParameters: Readonly<Record<string, readonly string[]>> = {
+    Vector: ['a'],
+    List: ['a'],
+    Option: ['a'],
+};
+
+type BuiltinIndex = {
+    byName: ReadonlyMap<string, BuiltinInfo>;
+    byTarget: ReadonlyMap<string, BuiltinInfo>;
+    all: readonly BuiltinInfo[];
+};
+
+let index: BuiltinIndex | undefined;
+
+function build(): BuiltinIndex {
+    const byName = new Map<string, BuiltinInfo>();
+    const byTarget = new Map<string, BuiltinInfo>();
+    // The canonical scheme table owns every function signature.
+    const schemes = builtinTypes();
+    for (const [name, { scheme, definition }] of builtinSourceBindings()) {
+        const native = definition.startsWith('native/') ? definition.slice(7) : undefined;
+        const signature = scheme
+            ? printType(scheme.body, scheme, undefined, undefined, displayName)
+            : undefined;
+        const info: BuiltinInfo = {
+            name,
+            kind: 'function',
+            ...(native && { native }),
+            ...(signature && { signature }),
+            ...(native && descriptions[native] && { description: descriptions[native] }),
+        };
+        byName.set(name, info);
+        if (native && schemes.has(native)) byTarget.set(definition, info);
+    }
+    const prelude = preludeTypes();
+    for (const [name, description] of Object.entries(typeDescriptions)) {
+        const params = typeParameters[name] ?? prelude.get(name)?.params;
+        const signature = `type ${name}${params?.length ? `(${params.join(', ')})` : ''}`;
+        byName.set(name, { name, kind: 'type', signature, description });
+    }
+    return { byName, byTarget, all: [...byName.values()] };
+}
+
+function builtinIndex(): BuiltinIndex {
+    index ??= build();
+    return index;
+}
+
+export function builtinInfoByName(name: string): BuiltinInfo | undefined {
+    return builtinIndex().byName.get(name);
+}
+
+/** Look up a builtin by the compiler identity `native/...` recorded on occurrences. */
+export function builtinInfoByTarget(target: string): BuiltinInfo | undefined {
+    return builtinIndex().byTarget.get(target);
+}
+
+export function builtinInfos(): readonly BuiltinInfo[] {
+    return builtinIndex().all;
+}

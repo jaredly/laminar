@@ -655,7 +655,13 @@ export function run(): Report {
     );
 }
 
-function functionWorkspace() {
+const FUNCTION_TASK_APP =
+    FUNCTION_APP +
+    `startTask :: () ={!Async}> mut ()
+fn startTask() { Task.detach(~async (fn () { () })()) }
+`;
+
+function functionWorkspace({ tasks = false } = {}) {
     const root = tmp('retained-functions-');
     const platform = join(root, 'platform');
     const app = join(root, 'app');
@@ -676,15 +682,21 @@ function functionWorkspace() {
             modules: ['Host'],
             entries: [...FUNCTION_ENTRIES],
             adapters: {
-                'ts-node': { abiVersion: 3, product: 'embedded', entryPolicy: 'repeatable' },
-                'ts-browser': { abiVersion: 3 },
+                'ts-node': {
+                    abiVersion: 3,
+                    product: 'embedded',
+                    entryPolicy: 'repeatable',
+                },
+                'ts-browser': {
+                    abiVersion: 3,
+                },
             },
         }),
     );
     writeFileSync(join(platform, 'host/ts/driver.ts'), functionHostEntry('ts-node'));
     writeFileSync(join(platform, 'host/ts-browser/index.ts'), functionHostEntry('ts-browser'));
     const file = join(app, 'main.lm');
-    writeFileSync(file, FUNCTION_APP);
+    writeFileSync(file, tasks ? FUNCTION_TASK_APP : FUNCTION_APP);
     return { root, file };
 }
 
@@ -766,7 +778,7 @@ describe('functions across the retained-value platform', () => {
                     });
         });
 
-    it('rejects a program that uses tasks at compile time on both profiles', () => {
+    it('rejects a function type with a suspending effect on both profiles', () => {
         for (const target of ['ts', 'ts-browser'] as const) {
             const root = tmp('function-tasks-');
             const platform = join(root, 'platform');
@@ -806,7 +818,7 @@ describe('functions across the retained-value platform', () => {
             writeFileSync(
                 file,
                 `app { pf: platform "../platform" }
-apply :: ((Int) ={![]}> Int) => Int
+apply :: ((Int) ={!Async}> Int) => Int
 fn apply(f) { 1 }
 fn unused() { Task.detach(~async (fn () { () })()) }
 `,
@@ -820,7 +832,62 @@ fn unused() { Task.detach(~async (fn () { () })()) }
             }
             expect(error).toBeInstanceOf(CompileError);
             expect(String((error as Error).message)).toContain('boundary/async-function');
-            expect(String((error as Error).message)).toContain('that waits');
+            expect(String((error as Error).message)).toContain('!Async');
         }
     });
+
+    it('keeps the host entry sources identical between the non-task and task workspaces', () => {
+        const plain = functionWorkspace();
+        const withTasks = functionWorkspace({ tasks: true });
+        for (const path of ['platform/host/ts/driver.ts', 'platform/host/ts-browser/index.ts'])
+            expect(readFileSync(join(withTasks.root, path), 'utf8')).toBe(
+                readFileSync(join(plain.root, path), 'utf8'),
+            );
+    });
+});
+
+describe('functions across the retained-value platform in programs that use tasks', () => {
+    for (const target of ['ts', 'ts-browser'] as const)
+        describe(target, () => {
+            const workspace = functionWorkspace({ tasks: true });
+
+            it('emits the same function declarations for the host', () => {
+                const emitted = emitProject(prepareProject(request(workspace.file, target)), {
+                    optimize: true,
+                });
+                const bindings = text(emitted, 'laminar_generated/bindings.ts');
+                expect(emitted.abiVersion).toBe(3);
+                expect(bindings).toContain('export type LmOnce<F> = F;');
+                expect(bindings).toContain(
+                    'applyFn(a0: (a0: number) => number, a1: number): number;',
+                );
+                expect(bindings).toContain(
+                    'hostRepeatBack(a0: (a0: number) => number, a1: number, a2: number): number;',
+                );
+            });
+
+            for (const optimize of [false, true])
+                it(`runs the host scenarios (optimize: ${optimize})`, async () => {
+                    const destination = join(tmp('retained-functions-tasks-artifact-'), 'artifact');
+                    const artifact = buildArtifact(
+                        prepareProject(request(workspace.file, target)),
+                        { destination, optimize },
+                    );
+                    let report: FunctionReport;
+                    if (target === 'ts') {
+                        const run = spawnSync('node', ['dist/host/ts/driver.js'], {
+                            cwd: artifact.root,
+                            encoding: 'utf8',
+                        });
+                        expect(run.status, run.stderr).toBe(0);
+                        report = JSON.parse(run.stdout) as FunctionReport;
+                    } else {
+                        const module = (await import(
+                            pathToFileURL(join(artifact.root, 'dist/host/ts-browser/index.js')).href
+                        )) as { run(): FunctionReport };
+                        report = module.run();
+                    }
+                    expectFunctionReport(report, false);
+                });
+        });
 });

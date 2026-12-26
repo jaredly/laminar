@@ -1,10 +1,11 @@
 // Platform unions 04, stage 2: recursive nominal types in the wire graph, validation and ABI
 // fingerprints. Every cycle passes through a nominal record or sum; a cyclic nominal keeps the id
-// `["nominal", typeKey]` and every other node's id is unchanged. Acceptance stays behind the
+// `key('nominal', typeKey)`. Acceptance stays behind the
 // internal `BoundarySpec.allowNominalSums` flag, which defaults on for every profile (TypeScript
 // since stage 4, C since stage 7, Go since stage 8). Fixtures never alias `List(...)`.
 import { describe, expect, it } from 'bun:test';
 import { emitBoundary, type ValidatedBoundary, type WireShape } from '@/src/boundary/index.ts';
+import { child, key } from '@/src/keys.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { compareCodePoints, wireLabeler } from '@/src/boundary/fingerprint.ts';
 import { stronglyConnected, uninhabitedNodes, wireChildren } from '@/src/boundary/wire-graph.ts';
@@ -148,7 +149,8 @@ describe('recursive types: acceptance', () => {
         const tree = one(boundary, 'Tree');
         expect(tree.shape).toMatchObject({ tag: 'union' });
         // The sum keeps its provisional id, and the list node and the sum form one component.
-        expect(tree.id.startsWith('["nominal",')).toBe(true);
+        expect(tree.id.startsWith('k')).toBe(true);
+        expect(tree.id).toContain('s7:nominal');
         const list = nodes(boundary).find((node) => node.shape.tag === 'list')!;
         expect(list.shape).toEqual({ tag: 'list', element: tree.id });
         const branch = (tree.shape as Extract<WireShape, { tag: 'union' }>).cases[0]!;
@@ -273,7 +275,8 @@ describe('recursive types: acceptance', () => {
         expect(new Set(buttons)).toEqual(new Set(['int', one(boundary, 'Msg').id]));
         expect(isCyclic(boundary, one(boundary, 'Msg'))).toBe(false);
         // Nominal sum `Msg` and every acyclic node keep bottom-up ids.
-        expect(one(boundary, 'Msg').id.startsWith('["nominal-union",')).toBe(true);
+        expect(one(boundary, 'Msg').id.startsWith('k')).toBe(true);
+        expect(one(boundary, 'Msg').id).toContain('s13:nominal-union');
     });
 
     it('accepts a recursive value in a checked error payload', () => {
@@ -472,15 +475,16 @@ describe('recursive types: fingerprints', () => {
     fn at(mut p, mut m, mut u, mut l) { p }`;
         const a = validated(body);
         expect(a.wireTypes.cyclic.size).toBe(0);
-        // The graph ids are the bottom-up ids the earlier stages produced.
-        expect(one(a, 'Point').id).toBe(
-            JSON.stringify([
+        // The graph ids are the bottom-up keys the earlier stages produced.
+        const point = one(a, 'Point');
+        expect(point.id).toBe(
+            key(
                 'nominal',
-                one(a, 'Point').shape.tag === 'record'
-                    ? (one(a, 'Point').shape as { nominalId: string }).nominalId
+                point.shape.tag === 'record'
+                    ? (point.shape as { nominalId: string }).nominalId
                     : null,
-                [['x', 'int']],
-            ]),
+                child(key('fields', child(key('field', 'x', 'int')))),
+            ),
         );
         expect(label(a, one(a, 'Msg').id)).toBe(one(a, 'Msg').id);
     });

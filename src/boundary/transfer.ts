@@ -8,6 +8,7 @@ import { ASYNC, namedCases } from '../core/semantic.ts';
 import { onlyCancelled } from '../typed-ir/cancellation.ts';
 import { declaringPackage, decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { compareCodePoints } from '../core/text.ts';
+import { child, key } from '../keys.ts';
 import {
     boundaryTypeKey,
     closeEffects,
@@ -58,10 +59,13 @@ export type TransferPolicy = {
      */
     reference?: boolean;
     /**
-     * The program waits somewhere (`usesTasks`), so the backend compiles its functions to
-     * generators and none of them can be called directly by the host.
      */
-    usesTasks?: boolean;
+    unattributedTasks?: boolean;
+    /**
+     * The effects a function type may not carry: caller-declared suspending effects plus the
+     * program's attributed runtime service effects. Defaults to `suspendingEffects`.
+     */
+    functionSuspendingEffects?: ReadonlySet<string>;
 };
 
 /** Whether function types cross at all; only the reference interface has function values. */
@@ -142,39 +146,49 @@ const recordId = (
     nominalId: string | undefined,
     fields: readonly { name: string; type: WireTypeId }[],
 ): WireTypeId =>
-    JSON.stringify([
+    key(
         nominalId === undefined ? 'record' : 'nominal',
         nominalId ?? null,
-        fields.map((field) => [field.name, field.type]),
-    ]);
+        child(key('fields', ...fields.map((field) => child(key('field', field.name, field.type))))),
+    );
 
 const unionId = (cases: readonly WireCase[], nominalId: string | undefined): WireTypeId => {
-    const rows = cases.map((entry) => [entry.name, entry.discriminator, entry.payload]);
-    return JSON.stringify(
-        nominalId === undefined ? ['union', rows] : ['nominal-union', nominalId, rows],
+    const rows = cases.map((entry) =>
+        child(
+            key('case', entry.name, entry.discriminator, child(key('payload', ...entry.payload))),
+        ),
     );
+    return nominalId === undefined
+        ? key('union', child(key('cases', ...rows)))
+        : key('nominal-union', nominalId, child(key('cases', ...rows)));
 };
 
-const listId = (element: WireTypeId): WireTypeId => JSON.stringify(['list', element]);
-const vectorId = (element: WireTypeId): WireTypeId => JSON.stringify(['vector', element]);
-const tupleId = (items: readonly WireTypeId[]): WireTypeId => JSON.stringify(['tuple', items]);
-const opaqueId = (nominalId: string): WireTypeId => JSON.stringify(['opaque', nominalId]);
+const listId = (element: WireTypeId): WireTypeId => key('list', element);
+const vectorId = (element: WireTypeId): WireTypeId => key('vector', element);
+const tupleId = (items: readonly WireTypeId[]): WireTypeId => key('tuple', ...items);
+const opaqueId = (nominalId: string): WireTypeId => key('opaque', nominalId);
+const functionPosition = (position: WireFunctionPosition): string =>
+    key('position', position.ownership, position.type);
 const functionId = (shape: WireFunctionShape): WireTypeId =>
-    JSON.stringify([
+    key(
         'fn',
         shape.kind,
-        shape.effects,
-        shape.parameters.map((parameter) => [parameter.ownership, parameter.type]),
-        [shape.result.ownership, shape.result.type],
-    ]);
+        child(key('effects', ...shape.effects)),
+        child(
+            key(
+                'parameters',
+                ...shape.parameters.map((parameter) => child(functionPosition(parameter))),
+            ),
+        ),
+        child(functionPosition(shape.result)),
+    );
 
 /**
  * The id a nominal gets while it is being resolved, before its children exist: its name and
  * concrete type arguments (`Node(Msg)` and `Node(Int)` differ). Only a nominal on a cycle keeps
- * it as its final id; every other node's id is built from its children (see `finish`), exactly
- * as before recursion was accepted, so no acyclic id or fingerprint moves.
+ * it as its final id; every other node's id is built from its children (see `finish`).
  */
-const provisionalId = (key: string): WireTypeId => JSON.stringify(['nominal', key]);
+const provisionalId = (identity: string): WireTypeId => key('nominal', identity);
 
 /**
  * Collects wire nodes dependency-first and deduplicates by canonical shape. Nominal nodes are
@@ -204,7 +218,7 @@ class WireGraphBuilder {
     }
 
     resource(ownerId: string, identity: string) {
-        return this.add(JSON.stringify(['resource', ownerId, identity]), {
+        return this.add(key('resource', ownerId, identity), {
             tag: 'resource',
             ownerId,
             identity,
@@ -721,10 +735,10 @@ function resolveFunction(
         failed = true;
     };
     const effects = functionEffects(type, state.variance);
-    if (policy.usesTasks || effects?.includes(ASYNC))
+    if (effects?.includes(ASYNC))
         fail(
             'boundary/async-function',
-            'a program that waits (`!Async`) cannot pass functions to or from the host yet: its functions run on a scheduler and cannot be called directly',
+            'a function that may wait (`!Async`) cannot be passed to or from the host yet: it runs on a scheduler and cannot be called directly',
         );
     if (type.capture === 'linear')
         fail(

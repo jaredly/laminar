@@ -1,4 +1,4 @@
-import { executionBehavior, usesTasks } from '../execution-behavior.ts';
+import { executionBehavior } from '../execution-behavior.ts';
 // The internal boundary API's validation entrypoint. It is synchronous, deterministic and has
 // no filesystem/network/subprocess access: unsupported shapes, incomplete maps, invalid foreign
 // symbols, ABI/profile mismatches and programs that wait where nothing schedules them all fail
@@ -386,7 +386,6 @@ export function validateBoundary(
         // wait for task 07.
         allowOption: spec.profile === 'ts-node' || spec.profile === 'ts-browser',
         reference: referenceInterface,
-        usesTasks: referenceInterface && usesTasks(program),
     };
 
     // The checked declaration table is independent of adapter bindings, so omitting an

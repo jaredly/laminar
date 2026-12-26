@@ -2,7 +2,7 @@
 
 Status: done (all six phases). Implements step 6 of [tech-debt spike §10.4](../spikes/tech-debt.md)
 (findings in §3.3 and §3.4). Prerequisite for [phase-owned-caches.md](../done/phase-owned-caches.md)
-(step 7) and for the checker/lowering split the [language server plan](../plans/language-server-plan.md)
+(step 7) and for the checker/lowering split the [language server plan](language-server-plan.md)
 needs.
 
 ## Problem

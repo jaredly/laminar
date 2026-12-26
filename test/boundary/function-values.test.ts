@@ -568,7 +568,7 @@ runMain()`,
             }),
         ),
         host: new MemoryModuleHost({
-            '/pf/Host.lm': `type Host = {}\nimpl Host {\n effect Draw\n hosted use :: ${host}\n}`,
+            '/pf/Host.lm': `import Clock\ntype Host = {}\nimpl Host {\n effect Draw\n hosted use :: ${host}\n}`,
             '/pf/Channel.lm': `type Channel = {}
 impl Channel {
  effect Transfer
@@ -630,17 +630,25 @@ describe('programs that use tasks or channels', () => {
                 });
                 expect(code.includes('suspending:true')).toBe(tasks);
             }
-            expect(platformProblems(main, FN)).toEqual(
-                tasks
-                    ? ['boundary/async-function @ parameter 0', 'boundary/async-function @ result']
-                    : [],
-            );
+            expect(platformProblems(main, FN)).toEqual([]);
         });
 
     it('cross as before when no function does', () => {
         expect(
             platformProblems('Task.detach(~async (fn () { () })())', '(Int) ={!Draw}> Int'),
         ).toEqual([]);
+    });
+
+    it('reject a function whose effects include `!Async`', () => {
+        const { program, spec } = platform(
+            'Task.detach(~async (fn () { () })())',
+            '(() ={!Draw}> ()) ={!Draw}> (Int) ={!Clock.Pause, !Async}> Int',
+        );
+        const result = validateBoundary(program, spec);
+        expect(result.ok).toBe(false);
+        if (result.ok) return;
+        expect(result.diagnostics.map(problem)).toEqual(['boundary/async-function @ result']);
+        expect(result.diagnostics[0]!.message).toContain('!Async');
     });
 });
 

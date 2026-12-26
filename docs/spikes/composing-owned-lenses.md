@@ -106,5 +106,5 @@ natural next step, but it would also stop `a` and `b` being used after `p` ends.
 3. Constructor lenses over boxed cases in Go and C. (complex)
 4. Tree-sitter and guide support for list lenses. (simple)
 
-Seen on the way, and not caused by this: replacing a tail with `rest := End` in real storage does not
-build on Go (`undefined: v8`), on main as well.
+Seen on the way, and not caused by this: replacing a tail in real storage does not build on Go. See
+[the task](../tasks/go-boxed-payload-write.md).

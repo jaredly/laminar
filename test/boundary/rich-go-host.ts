@@ -13,7 +13,7 @@ import (
 	"host/laminar_generated/bindings"
 )
 
-type Payload = bindings.Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5
+type Payload = bindings.Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef
 type Inner = bindings.Lm_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c
 type Empty = bindings.Lm_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773
 type BadRecord = bindings.Lm_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65

@@ -1,6 +1,7 @@
 import type { Elaboration } from './elaborated.ts';
 import type { PlaceState, SemanticFlow, SemanticType, Step } from '../core/semantic.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
+import { structuralEqual } from '../structural-equal.ts';
 
 /** Validate retained metadata without depending on solver objects or JavaScript identity. */
 export function verifyElaboration(e: Elaboration): void {
@@ -79,7 +80,7 @@ export function verifyElaboration(e: Elaboration): void {
             // A read-only lens is canonical: it writes what it reads and is never replaced whole.
             if (f.lensMode === 'read') {
                 if (f.replaceable !== false) fail('A read-only lens is replaceable');
-                if (JSON.stringify(f.write) !== JSON.stringify(f.read))
+                if (!structuralEqual(f.write, f.read))
                     fail('A read-only lens writes a type other than its read type');
             }
         } else fail('Unknown semantic mode');

@@ -35,8 +35,9 @@ export function bind(f: FunctionState, p: IRPattern, data: Data, body: Statement
 }
 
 /** An lvalue for the storage behind a leaf's address. */
-export const through = (low: GoLowering, leaf: Leaf): Expr =>
-    leaf.lvalue ?? low.code.star(leaf.address!);
+export function through(low: GoLowering, leaf: Leaf): Expr {
+    return leaf.place ?? low.code.go`*${leaf.address!}`;
+}
 
 /** A copy of what `data` holds now, which later writes to its storage leave alone. */
 export const copied = (f: FunctionState, data: Data, body: Statement[]): Data =>

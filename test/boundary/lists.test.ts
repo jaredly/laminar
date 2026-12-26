@@ -10,6 +10,7 @@ import {
     type WireShape,
 } from '@/src/boundary/index.ts';
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
+import { child, key } from '@/src/keys.ts';
 import { buildFixture, validateFixture } from './helpers.ts';
 
 const unitType = (): SemanticType => ({ tag: 'tuple', items: [] });
@@ -336,7 +337,7 @@ describe('lists: wire identity and fingerprints', () => {
     it('identifies a list by its element only, with the element first in dependency order', () => {
         const boundary = result(list(item));
         const [node] = listNodes(boundary);
-        expect(node!.id).toBe(JSON.stringify(['list', node!.shape.element]));
+        expect(node!.id).toBe(key('list', node!.shape.element));
         const order = boundary.wireTypes.order;
         expect(order.indexOf(node!.shape.element)).toBeLessThan(order.indexOf(node!.id));
     });
@@ -379,7 +380,17 @@ describe('lists: wire identity and fingerprints', () => {
         expect([...boundary.wireTypes.nodes.keys()]).toEqual([
             'string',
             'u32',
-            '["record",null,[["a","string"],["b","u32"]]]',
+            key(
+                'record',
+                null,
+                child(
+                    key(
+                        'fields',
+                        child(key('field', 'a', 'string')),
+                        child(key('field', 'b', 'u32')),
+                    ),
+                ),
+            ),
             'bytes',
             'int',
         ]);

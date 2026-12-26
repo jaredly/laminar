@@ -66,6 +66,31 @@ test('structured matches preserve guarded order, branch effects and deferred len
     );
 }, 180_000);
 
+test('block expressions flatten without changing shadowing, mutation or closure capture', () => {
+    gate(
+        [
+            {
+                name: 'shadowed bindings and mutation',
+                source: 'fn f(x) {let a = 1\nlet mut m = 10\nlet r = {let a = 100\nlet mut m = 20\nm := m + x\na + m}\nlet s = {let m = 5\nm + a}\nlet t = {let b = a + 1\nlet a = 50\n(b, a)}\nm := m + 2\n(a, m, r, s, t)}\nf(3)',
+            },
+            {
+                name: 'sequential call-argument blocks',
+                source: 'fn id(v) {v}\nfn f(x) {let a = id({let y = x + 1\ny * 2})\nlet b = id({let y = x + 3\ny * 4})\n(a, b)}\nf(2)',
+            },
+            {
+                name: 'closures capture shadowed bindings',
+                source: 'fn f() {let a = 1\nlet inner = {let a = 2\nfn () {a + 10}}\nlet outer = fn () {a}\n(inner(), outer())}\nf()',
+            },
+            {
+                name: 'try and case inside a call argument',
+                source: 'fn id(v) {v}\nfn f(i) {id({let v = [:10, 20:]\nlet a = try {v[i]} catch {IndexOutOfBounds(_) -> -1}\nif a < 0 {a} else {a + 1}})}\n(f(0), f(5))',
+            },
+        ],
+        'block_expression_scoping',
+        [false, true],
+    );
+}, 180_000);
+
 test('expression parentheses preserve member, call and binary binding', () => {
     const name = (name: string): Expression => ({ kind: 'name', name });
     const binary = (

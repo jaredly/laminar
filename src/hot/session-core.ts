@@ -28,6 +28,7 @@ import {
 } from '../repl.ts';
 import type { SourceRegistry } from '../sources.ts';
 import { locate } from '../diagnostics.ts';
+import { structureKey } from '../keys.ts';
 import { matchDocumentCells, type DocumentCell } from '../document-cells.ts';
 import type { IRUnit, IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 import {
@@ -399,7 +400,7 @@ export function definitionDisagreement(
 /** Disagreements without those that would read the same as an earlier one. */
 export const distinct = (found: HotDisagreement[]): HotDisagreement[] => [
     ...new Map(
-        found.map((one) => [JSON.stringify([one.kind, one.name, one.oldType, one.newType]), one]),
+        found.map((one) => [structureKey([one.kind, one.name, one.oldType, one.newType]), one]),
     ).values(),
 ];
 

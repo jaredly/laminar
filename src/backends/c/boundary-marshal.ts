@@ -1111,6 +1111,8 @@ export function addHostWrapper(
             'lm_arena inputs = {0};',
         ];
         const args: Statement[] = [];
+        /** Concrete arguments the host owns, which are dropped once it has returned. */
+        const owned: { value: string; layout: string }[] = [];
         plan.signature.parameters.forEach((parameter, index) => {
             const wire = cWireType(parameter);
             const value = wireVar(marshal, 'wire');
@@ -1127,6 +1129,9 @@ export function addHostWrapper(
                     ],
                 },
             );
+            // A borrowed argument (`mut ~Resource`) is lent, not owned, so the wrapper must not drop it.
+            if (plan.ownership?.[index] !== 'borrowed')
+                owned.push({ value: `arg${index}`, layout: abi.arguments[index]! });
             if (parameter.kind === 'unit') {
                 // A unit parameter carries no payload at all.
             } else if (parameter.kind === 'record' || parameter.kind === 'union')
@@ -1140,6 +1145,8 @@ export function addHostWrapper(
             cc`lm_status ${status} = instance->host.${plan.symbol}(instance->host.context${joinCode(args, '')}, &${outcome});`,
             'lm_arena_reset(&inputs);',
         );
+        for (const argument of owned)
+            drop(low, { expression: argument.value, layout: argument.layout }, body);
         const resultType = type(abi.result);
         const result = wireVar(marshal, 'result');
         const releaseOutcome: Statement = cc`if (${outcome}.owner.release) ${outcome}.owner.release(${outcome}.owner.context);`;
@@ -1401,6 +1408,11 @@ export function addBoundaryExport(
         // The entry only borrows its shared arguments, which were made for this call.
         for (const n of abi.borrowed ?? [])
             drop(low, { expression: callArgs[n]!, layout: abi.arguments[n]! }, releaseBorrows);
+        const dropResult = (expression: string): Statement[] => {
+            const statements: Statement[] = [];
+            drop(low, { expression, layout: abi.result }, statements);
+            return statements;
+        };
         if (abi.error) {
             const err = wireVar(marshal, 'error');
             body.push(cc`${returns(abi)} ${raised} = ${call};`, ...releaseBorrows);
@@ -1450,7 +1462,10 @@ export function addBoundaryExport(
                         },
                     );
                 });
+                const droppedError: Statement[] = [];
+                drop(low, { expression: `${raised}.as.error`, layout: abi.error! }, droppedError);
                 arm.push(
+                    ...droppedError,
                     `out->status = LM_STATUS_DECLARED_ERROR;`,
                     `out->owner.context = ${arena};`,
                     `out->owner.release = lm_release_arena;`,
@@ -1483,6 +1498,7 @@ export function addBoundaryExport(
                         cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid entry result");`,
                     ],
                 },
+                ...dropResult(err),
                 `out->status = LM_STATUS_OK;`,
                 `out->owner.context = ${arena};`,
                 `out->owner.release = lm_release_arena;`,
@@ -1505,6 +1521,7 @@ export function addBoundaryExport(
                         cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid entry result");`,
                     ],
                 },
+                ...dropResult(raised),
                 `out->status = LM_STATUS_OK;`,
                 `out->owner.context = ${arena};`,
                 `out->owner.release = lm_release_arena;`,

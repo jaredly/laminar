@@ -8,6 +8,7 @@
 import type { ConcreteCode, ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
 import { ownershipKey, typeKey } from '../typed-ir/typed-ir.ts';
 import type { IRUnit } from '../typed-ir/typed-ir.ts';
+import { child, key } from '../keys.ts';
 
 /** One replaceable function of one version. */
 export type HotSlot = {
@@ -95,17 +96,30 @@ function hotKeys(program: ConcreteProgram): [code: string, Omit<HotSlot, 'index'
     const keyed = hotRootCodes(program).flatMap((code) => {
         const made = instances.get(code.unit);
         if (!made) return [];
-        const instance = [made.source, made.arguments.map(typeKey), ownershipKey(made.type)];
-        return [{ code, definition: made.source, instance, parts: [...instance, code.abi] }];
+        const instance = key(
+            'hot-instance',
+            made.source,
+            child(key('arguments', ...made.arguments.map((arg) => child(typeKey(arg))))),
+            ownershipKey(made.type),
+        );
+        return [
+            {
+                code,
+                definition: made.source,
+                instance,
+                parts: key('hot-slot', child(instance), code.abi),
+            },
+        ];
     });
     const uses = new Map<string, number>();
-    for (const { parts } of keyed) {
-        const key = JSON.stringify(parts);
-        uses.set(key, (uses.get(key) ?? 0) + 1);
-    }
-    return keyed.map(({ code, definition, instance, parts }) => {
-        const shared = JSON.stringify(parts);
-        const key = uses.get(shared) === 1 ? shared : JSON.stringify([...parts, code.id]);
-        return [code.id, { key, definition, instance: JSON.stringify(instance) }];
-    });
+    for (const { parts } of keyed) uses.set(parts, (uses.get(parts) ?? 0) + 1);
+    return keyed.map(({ code, definition, instance, parts }) => [
+        code.id,
+        {
+            key:
+                uses.get(parts) === 1 ? parts : key('hot-slot', child(instance), code.abi, code.id),
+            definition,
+            instance,
+        },
+    ]);
 }

@@ -478,7 +478,8 @@ fn size(xs) {match xs {[_, ...r] -> 1 + size(r); [] -> 0}}
         change(program);
         return () => verifyConcreteProgram(program);
     };
-    const lending = (program: ConcreteProgram) => program.abis.find((a) => a.borrowed?.length)!;
+    const lending = (program: ConcreteProgram) =>
+        program.abis.find((a) => a.borrowed?.length && program.code.some((c) => c.abi === a.id))!;
     /** The contract of `abi`, but lending `borrowed`, which `program` may have already. */
     const other = (program: ConcreteProgram, abi: ConcreteABI, borrowed?: number[]) => {
         const key = abiKey(

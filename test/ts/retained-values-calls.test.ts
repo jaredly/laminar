@@ -25,6 +25,7 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import {
     emitBoundary,
+    type BoundaryDiagnostic,
     type EmittedBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
@@ -1500,8 +1501,8 @@ for (const profile of ['ts-node', 'ts-browser'] as const)
             });
         });
 
-/** A program that starts a task, and has an entry that takes a function. */
-function tasksDiagnostics(): string[] {
+/** A program that starts a task, with an entry that takes a function, and perhaps one that may wait. */
+function tasksDiagnostics(withSuspending = false): BoundaryDiagnostic[] {
     const unit = (path: string, text: string) => ({ id: path, path, text });
     const prepared = preparePlatformProject({
         root: unit(
@@ -1509,7 +1510,13 @@ function tasksDiagnostics(): string[] {
             `app { pf: platform "../pf" }
 apply :: ((Int) ={![]}> Int) => Int
 fn apply(f) { 1 }
-fn unused() { Task.detach(~async (fn () { () })()) }
+${
+    withSuspending
+        ? `applySuspending :: ((Int) ={!Async}> Int) => Int
+fn applySuspending(f) { 1 }
+`
+        : ''
+}fn unused() { Task.detach(~async (fn () { () })()) }
 `,
         ),
         contract: unit(
@@ -1522,7 +1529,7 @@ fn unused() { Task.detach(~async (fn () { () })()) }
                 schemaVersion: 2,
                 id: 'test:function-tasks',
                 modules: [],
-                entries: ['apply'],
+                entries: withSuspending ? ['apply', 'applySuspending'] : ['apply'],
                 adapters: {
                     'ts-node': {
                         abiVersion: 3,
@@ -1536,13 +1543,20 @@ fn unused() { Task.detach(~async (fn () { () })()) }
         typeErrors: 'strict',
     });
     const result = prepared.validate();
-    return result.ok
-        ? []
-        : result.diagnostics.map((entry) => `${entry.code} @ ${entry.path?.join(' / ') ?? ''}`);
+    return result.ok ? [] : [...result.diagnostics];
 }
 
-describe('programs that use tasks cannot cross with functions', () => {
-    it('rejects a program that uses tasks at compile time', () => {
-        expect(tasksDiagnostics()).toEqual(['boundary/async-function @ parameter 0']);
+const problem = (entry: BoundaryDiagnostic): string =>
+    `${entry.code} @ ${entry.path?.join(' / ') ?? ''}`;
+
+describe('programs that use tasks can cross with non-suspending functions', () => {
+    it('admits a function whose effect row has no suspending effect', () => {
+        expect(tasksDiagnostics().map(problem)).toEqual([]);
+    });
+
+    it('rejects a function whose effect includes `!Async`, naming it', () => {
+        const diagnostics = tasksDiagnostics(true);
+        expect(diagnostics.map(problem)).toEqual(['boundary/async-function @ parameter 0']);
+        expect(diagnostics[0]!.message).toContain('!Async');
     });
 });

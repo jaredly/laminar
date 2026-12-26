@@ -5,6 +5,7 @@
  */
 import { semanticRecord, type SemanticType, type Step } from '../core/semantic.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
+import { child, key, pathKey } from '../keys.ts';
 import {
     eraseRecords,
     irPlain,
@@ -44,25 +45,29 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
     // This traversal is required even when assertion-only IR verification is disabled.
     // Which position a name has depends on the record a place holds at that point, which the
     // verifier tracks. One path object is one use; the key serves the declarations of a use.
-    const byUse = new Map<Step[], string>();
-    const byKey = new Map<string, Set<string>>();
-    const key = (unit: string, place: string, path: Step[]) => JSON.stringify([unit, place, path]);
+    const byUse = new Map<Step[], { key: string; positions: number[] }>();
+    const byKey = new Map<string, Map<string, number[]>>();
+    const positionKey = (unit: string, place: string, path: Step[]) =>
+        key('record-position', unit, place, child(pathKey(path)));
+    const positionsKey = (positions: readonly number[]) => key('positions', ...positions);
     const observe: PositionObserver = (unit, place, path, positions) => {
         if (!named(path)) return;
-        const found = JSON.stringify(positions);
-        if (byUse.has(path) && byUse.get(path) !== found)
-            fail(`One use of a field path in ${unit} has two layouts`);
-        byUse.set(path, found);
-        const k = key(unit, place, path);
-        byKey.set(k, (byKey.get(k) ?? new Set()).add(found));
+        const found = positionsKey(positions);
+        const held = byUse.get(path);
+        if (held && held.key !== found) fail(`One use of a field path in ${unit} has two layouts`);
+        byUse.set(path, { key: found, positions: [...positions] });
+        const k = positionKey(unit, place, path);
+        const layouts = byKey.get(k) ?? new Map<string, number[]>();
+        layouts.set(found, [...positions]);
+        byKey.set(k, layouts);
     };
     verifyTypedProgram(program, { observe });
     const positionsOf = (unit: string, place: string, path: Step[]): number[] | undefined => {
         if (!named(path)) return path as number[];
         const use = byUse.get(path);
-        if (use) return JSON.parse(use);
-        const all = byKey.get(key(unit, place, path));
-        return all?.size === 1 ? JSON.parse([...all][0]!) : undefined;
+        if (use) return use.positions;
+        const all = byKey.get(positionKey(unit, place, path));
+        return all?.size === 1 ? [...all.values()][0] : undefined;
     };
 
     const eraseUnit = (unit: IRUnit): IRUnit => {

@@ -3,6 +3,7 @@ import type { InstructionFacts } from './optimized-ir.ts';
 import type { Obligations } from './focus.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import {
     nestedBlocks,
     type Instruction,
@@ -364,7 +365,7 @@ export function forwardingErrorRoutes(
                         failed = true;
                         break;
                     }
-                    if (JSON.stringify(values.get(i.value)) !== JSON.stringify(original)) {
+                    if (!structuralEqual(values.get(i.value), original)) {
                         failed = true;
                         break;
                     }
@@ -433,7 +434,7 @@ export function forwardedErrorCleanup(
 ): readonly UnwindStep[] | undefined {
     const selected = source.map((name) => routes.find((r) => r.name === name));
     return selected.length &&
-        selected.every((r) => r && JSON.stringify(r.unwind) === JSON.stringify(selected[0]!.unwind))
+        selected.every((r) => r && structuralEqual(r.unwind, selected[0]!.unwind))
         ? selected[0]!.unwind
         : undefined;
 }

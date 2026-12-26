@@ -19,50 +19,61 @@ import type { Linear, Pat, Type } from '../ast.ts';
 import { Throws, type Later, type Sink, type ThrowSighting, type Variable } from '../../throws.ts';
 import { EffectTrace, type FunctionValue } from '../../effect-sightings.ts';
 import { freshEffect } from '../../effects.ts';
+import { structuralEqual } from '../../structural-equal.ts';
 import { unwind, type Handler, type Hazard, type Pending } from '../../unwind.ts';
 import type { DiagnosticExplainer } from './explain.ts';
 import type { InferContext, InferOptions, Root, RootEnds } from './context.ts';
+import { child, key } from '../../keys.ts';
 
 /**
  * A structural key for solver types, for comparing two resolved types without unifying them.
  * Metas that are still unknown compare by identity, so attempting a comparison commits nothing.
  * Effects are not part of type identity, as in `typeKey`.
  */
-const tyKey = (t: Ty): string => {
+export const tyKey = (t: Ty): string => {
     switch (t.tag) {
         case 'meta':
-            return `m${t.id}`;
+            return key('meta', t.id);
         case 'rigid':
-            return `r${t.id}`;
+            return key('rigid', t.id);
         case 'con':
-            return `c${JSON.stringify([t.name, t.args.map(tyKey)])}`;
+            return key('con', t.name, ...t.args.map((arg) => child(tyKey(arg))));
         case 'tuple':
-            return `t${JSON.stringify(t.items.map(tyKey))}`;
+            return key('tuple', ...t.items.map((item) => child(tyKey(item))));
         case 'record':
-            return `o${JSON.stringify([
-                t.fields.map((f) => [f.name, tyKey(f.type)]),
-                t.rest ? tyKey(t.rest) : null,
-            ])}`;
+            return key(
+                'record',
+                ...t.fields.flatMap((field) => [field.name, child(tyKey(field.type))]),
+                t.rest ? child(tyKey(t.rest)) : null,
+            );
         case 'union':
-            return `u${tyKey(t.row)}`;
+            return key('union', child(tyKey(t.row)));
         case 'needs':
-            return `n${JSON.stringify([
-                t.entries.map((e) => [e.name, tyKey(e.type)]),
-                t.rest ? tyKey(t.rest) : null,
-            ])}`;
+            return key(
+                'needs',
+                ...t.entries.flatMap((entry) => [entry.name, child(tyKey(entry.type))]),
+                t.rest ? child(tyKey(t.rest)) : null,
+            );
         case 'fn':
-            return `f${JSON.stringify([
-                t.args.map(flowTyKey),
-                flowTyKey(t.result),
-                t.needs ? tyKey(t.needs) : null,
-                t.throws ? tyKey(t.throws) : null,
-            ])}`;
+            return key(
+                'fn',
+                ...t.args.map((arg) => child(flowTyKey(arg))),
+                child(flowTyKey(t.result)),
+                t.needs ? child(tyKey(t.needs)) : null,
+                t.throws ? child(tyKey(t.throws)) : null,
+            );
     }
 };
 const flowTyKey = (f: FlowTy): string =>
     f.tag === 'plain'
-        ? `p:${tyKey(f.value)}:${tyKey(f.mode)}`
-        : `l:${tyKey(f.read)}:${tyKey(f.write)}:${tyKey(f.replaceable)}:${tyKey(f.lensMode)}`;
+        ? key('plain', child(tyKey(f.value)), child(tyKey(f.mode)))
+        : key(
+              'lens',
+              child(tyKey(f.read)),
+              child(tyKey(f.write)),
+              child(tyKey(f.replaceable)),
+              child(tyKey(f.lensMode)),
+          );
 /** What to do about a linear value that a call which waits would lose. */
 const HOLD_IN_LENS =
     'Finish with it first, or hold it in an owned lens, whose cleanup runs on the way out';
@@ -165,9 +176,7 @@ export class EffectAndThrowChecker {
         run();
         end.restores = before.flatMap(([root, empty]) =>
             empty
-                .filter(
-                    (path) => !root.empty.some((p) => JSON.stringify(p) === JSON.stringify(path)),
-                )
+                .filter((path) => !root.empty.some((p) => structuralEqual(p, path)))
                 .map((path) => ({
                     root,
                     path,
@@ -270,8 +279,7 @@ export class EffectAndThrowChecker {
                 ]);
             } else if (hazard.kind === 'retyped') {
                 const same = (a: Ty, b: Ty) =>
-                    JSON.stringify(this.solver.resolve(a)) ===
-                    JSON.stringify(this.solver.resolve(b));
+                    structuralEqual(this.solver.resolve(a), this.solver.resolve(b));
                 if (same(hazard.found, hazard.expected)) continue;
                 // A row not yet known gives way before the types do: a lens that may change
                 // type stays able to, and what it is given has to throw nothing.

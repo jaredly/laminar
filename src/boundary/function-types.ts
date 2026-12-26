@@ -6,6 +6,7 @@
 // and an identity that tells apart any two function types with different calling conventions.
 import type { SemanticEffects, SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import { typeKey } from '../typed-ir/typed-ir.ts';
+import { child, key, type KeyPart } from '../keys.ts';
 import { compareCodePoints } from '../core/text.ts';
 
 type FunctionType = SemanticType & { tag: 'fn' };
@@ -191,37 +192,40 @@ export function mentionsFunction(type: SemanticType): boolean {
  */
 export function boundaryTypeKey(type: SemanticType): string {
     if (!mentionsFunction(type)) return typeKey(type);
-    const position = (flow: SemanticFlow): unknown =>
+    const position = (flow: SemanticFlow): KeyPart =>
         flow.tag === 'plain'
-            ? [flow.mode ?? 'owned', boundaryTypeKey(flow.value)]
-            : [
-                  `lens-${flow.lensMode ?? 'write'}`,
-                  boundaryTypeKey(flow.read),
-                  boundaryTypeKey(flow.write),
-              ];
+            ? child(key('plain', flow.mode ?? 'owned', child(boundaryTypeKey(flow.value))))
+            : child(
+                  key(
+                      'lens',
+                      `lens-${flow.lensMode ?? 'write'}`,
+                      child(boundaryTypeKey(flow.read)),
+                      child(boundaryTypeKey(flow.write)),
+                  ),
+              );
     switch (type.tag) {
         case 'con':
-            return JSON.stringify(['con', type.name, type.args.map(boundaryTypeKey)]);
+            return key('con', type.name, ...type.args.map((arg) => child(boundaryTypeKey(arg))));
         case 'tuple':
-            return JSON.stringify(['tuple', type.items.map(boundaryTypeKey)]);
+            return key('tuple', ...type.items.map((item) => child(boundaryTypeKey(item))));
         case 'record':
-            return JSON.stringify([
+            return key(
                 'record',
-                type.fields.map((field) => [field.name, boundaryTypeKey(field.type)]),
-                type.rest ? boundaryTypeKey(type.rest) : null,
-            ]);
+                ...type.fields.flatMap((field) => [field.name, child(boundaryTypeKey(field.type))]),
+                type.rest ? child(boundaryTypeKey(type.rest)) : null,
+            );
         case 'union':
-            return JSON.stringify(['union', boundaryTypeKey(type.row)]);
+            return key('union', child(boundaryTypeKey(type.row)));
         case 'fn':
-            return JSON.stringify([
+            return key(
                 'fn',
                 type.capture ?? null,
-                sortedNames(type.effects?.names ?? []),
-                type.args.map(position),
+                child(key('effects', ...sortedNames(type.effects?.names ?? []))),
+                child(key('args', ...type.args.map(position))),
                 position(type.result),
-                type.needs ? boundaryTypeKey(type.needs) : null,
-                type.throws ? boundaryTypeKey(type.throws) : null,
-            ]);
+                type.needs ? child(boundaryTypeKey(type.needs)) : null,
+                type.throws ? child(boundaryTypeKey(type.throws)) : null,
+            );
         default:
             return typeKey(type);
     }

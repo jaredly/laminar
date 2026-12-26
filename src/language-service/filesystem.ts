@@ -16,6 +16,11 @@ import type { SourceUnit } from '../sources.ts';
 import { analyzeDocument, type DocumentAnalysis, type ProjectCheck } from './analyze.ts';
 import type { DocumentSnapshot } from './documents.ts';
 
+export type InlayHintsConfiguration = Readonly<{
+    bindings?: boolean;
+    parameters?: boolean;
+}>;
+
 export type WorkspaceConfiguration = Readonly<{
     revision?: number;
     workspaceRoot?: string;
@@ -25,6 +30,8 @@ export type WorkspaceConfiguration = Readonly<{
     sourceRoot?: string;
     profile?: BoundaryProfile;
     defaultPlatform?: boolean;
+    /** Inlay hint groups; `false` disables all hints. */
+    inlayHints?: false | InlayHintsConfiguration;
 }>;
 
 function within(root: string, path: string): boolean {

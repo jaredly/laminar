@@ -1,4 +1,5 @@
 import { freezeTree } from './frontend/elaborated.ts';
+import { child, key, structureKey } from './keys.ts';
 import { parseSource, type Parse, type ParseReport } from './parse.ts';
 import { verifyIR } from './verification.ts';
 
@@ -23,20 +24,21 @@ export class ParseMemo {
     }
 
     readonly parse: Parse = (source, options = {}) => {
-        const key = `${JSON.stringify(options)}\0${source}`;
-        const held = this.#reports.get(key);
+        const memoKey = key('parse-memo', child(structureKey(options)), source);
+        const held = this.#reports.get(memoKey);
         if (held) {
             this.stats.hits++;
-            this.#reports.delete(key);
-            this.#reports.set(key, held);
+            this.#reports.delete(memoKey);
+            this.#reports.set(memoKey, held);
             return held.report;
         }
         this.stats.misses++;
         const report = parseSource(source, options);
         if (verifyIR) freezeTree(report);
-        if (key.length > this.#maxCharacters) return report;
-        this.#reports.set(key, { report, size: key.length });
-        this.#size += key.length;
+        const size = source.length;
+        if (size > this.#maxCharacters) return report;
+        this.#reports.set(memoKey, { report, size });
+        this.#size += size;
         for (const [oldest, { size }] of this.#reports) {
             if (this.#size <= this.#maxCharacters) break;
             this.#reports.delete(oldest);

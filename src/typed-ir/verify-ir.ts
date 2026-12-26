@@ -2,6 +2,8 @@ import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import { cancelledIn } from './cancellation.ts';
 import { CANCELLED } from '../core/semantic.ts';
+import { structuralEqual } from '../structural-equal.ts';
+import { child, key, pathKey, structureKey } from '../keys.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
 import {
     borrowedArguments,
@@ -77,7 +79,8 @@ import {
 const NATIVE_SLICE = nativeDefinition('slice');
 const NATIVE_DUP = nativeDefinition('dup');
 
-type Revisions = Map<string, number>;
+type Revision = { readonly path: Step[]; readonly count: number };
+type Revisions = Map<string, Revision>;
 type Slot = {
     type: SemanticType;
     empty: Step[][];
@@ -539,7 +542,7 @@ export function verifyTypedProgram(
             // Canonical, as in `verifyElaboration`: a read-only lens writes what it reads.
             if (t.lensMode === 'read') {
                 if (t.replaceable !== false) fail('A read-only lens is replaceable');
-                if (JSON.stringify(t.write) !== JSON.stringify(t.read))
+                if (!structuralEqual(t.write, t.read))
                     fail('A read-only lens writes a type other than its read type');
             }
         } else fail('Invalid semantic mode');
@@ -612,26 +615,38 @@ export function verifyTypedProgram(
     // descendants, and ancestors, but not disjoint siblings of the same root.
     const revision = (versions: Revisions | undefined, path: Step[]): number =>
         versions
-            ? [...versions].reduce(
-                  (n, [key, count]) => n + (overlap(JSON.parse(key), path) ? count : 0),
+            ? [...versions.values()].reduce(
+                  (n, entry) => n + (overlap(entry.path, path) ? entry.count : 0),
                   0,
               )
             : -1;
-    const joinVersions = (versions: Revisions[]): Revisions =>
-        new Map(
-            [...new Set(versions.flatMap((v) => [...v.keys()]))].map((key) => [
-                key,
-                Math.max(...versions.map((v) => v.get(key) ?? 0)),
-            ]),
-        );
+    const joinVersions = (versions: Revisions[]): Revisions => {
+        const joined = new Map<string, Revision>();
+        for (const version of versions)
+            for (const [key, entry] of version) {
+                const held = joined.get(key);
+                if (!held) joined.set(key, entry);
+                else if (entry.count > held.count)
+                    joined.set(key, { path: held.path, count: entry.count });
+            }
+        return joined;
+    };
     // Transfer writes since a branch join while retaining that arm's own history.
-    const advance = (original: Revisions, current: Revisions, base: Revisions): Revisions =>
-        new Map(
-            [...new Set([...original.keys(), ...current.keys(), ...base.keys()])].map((key) => [
-                key,
-                (original.get(key) ?? 0) + (current.get(key) ?? 0) - (base.get(key) ?? 0),
-            ]),
-        );
+    const advance = (original: Revisions, current: Revisions, base: Revisions): Revisions => {
+        const advanced = new Map<string, Revision>();
+        for (const key of new Set([...original.keys(), ...current.keys(), ...base.keys()])) {
+            const before = original.get(key),
+                now = current.get(key),
+                from = base.get(key);
+            advanced.set(key, {
+                path: (before ?? now ?? from)!.path,
+                count: (before?.count ?? 0) + (now?.count ?? 0) - (from?.count ?? 0),
+            });
+        }
+        return advanced;
+    };
+    /** The paths of a set, in canonical order, as keys for comparison. */
+    const pathSet = (paths: Step[][]): string[] => [...new Set(paths.map(pathKey))].sort();
     if (program.schemaVersion !== 1) fail('Unknown IR version');
     const closedScheme = (scheme: IRUnit['signature'], definition: string): void => {
         validType(scheme.type);
@@ -711,7 +726,7 @@ export function verifyTypedProgram(
         if (!Number.isInteger(declared.parameters) || declared.parameters < 0)
             fail('Invalid nominal type arity');
         const tags = constructorsOfType(program.imports, declared.name);
-        if (JSON.stringify(tags) !== JSON.stringify(declared.cases))
+        if (!structuralEqual(tags, declared.cases))
             fail('Nominal constructor metadata disagrees with imports');
         if (declared.linear) linear.add(declared.name);
         if (
@@ -810,7 +825,7 @@ export function verifyTypedProgram(
     if (!verified) program.units.forEach(verifyUnit);
     else {
         // What `verifyUnit` reads of the program, but for the definitions `instantiate` looks up.
-        const context = JSON.stringify([
+        const context = structureKey([
             program.phase,
             program.effectsErased ?? false,
             program.imports,
@@ -821,11 +836,16 @@ export function verifyTypedProgram(
         const read = (u: IRUnit, definition: string): string => {
             let signature = signatures.get(definition);
             if (signature === undefined) {
-                signature = JSON.stringify(definitions.get(definition)) ?? '';
+                const scheme = definitions.get(definition);
+                signature = scheme === undefined ? '' : structureKey(scheme);
                 signatures.set(definition, signature);
             }
             const type = groupType(u, definition);
-            return type ? `${signature}\n${JSON.stringify(type)}` : signature;
+            return key(
+                'definition-read',
+                signature === '' ? null : child(signature),
+                type ? child(structureKey(type)) : null,
+            );
         };
         for (const u of program.units) {
             if (verified.holds(u, context, (definition) => read(u, definition))) continue;
@@ -1042,8 +1062,12 @@ export function verifyTypedProgram(
             observe?.(u.id, r.place, r.path, positions);
             slot.empty = slot.empty.filter((p) => !overlap(p, r.path));
             if (empty) slot.empty.push(r.path);
-            const key = JSON.stringify(r.path);
-            slot.version.set(key, (slot.version.get(key) ?? 0) + 1);
+            const path = pathKey(r.path);
+            const prior = slot.version.get(path);
+            slot.version.set(path, {
+                path: prior?.path ?? [...r.path],
+                count: (prior?.count ?? 0) + 1,
+            });
         };
         const normalized = (refs: SlotRef[]): SlotRef[] =>
             refs.filter(
@@ -1126,9 +1150,7 @@ export function verifyTypedProgram(
                 for (const other of branches.slice(1)) {
                     const slot = other.slots.get(place) ?? fail('Branch retired outer storage');
                     eq(first.type, slot.type);
-                    const paths = (ps: Step[][]) =>
-                        [...new Set(ps.map((p) => JSON.stringify(p)))].sort().join(';');
-                    if (paths(first.empty) !== paths(slot.empty))
+                    if (!structuralEqual(pathSet(first.empty), pathSet(slot.empty)))
                         fail('Branch availability was not normalized with edge drops');
                 }
                 into.slots.set(place, {
@@ -1248,8 +1270,10 @@ export function verifyTypedProgram(
                                 branch.slots.delete(place);
                             }
                         if (
-                            JSON.stringify([...branch.loans.keys()].sort()) !==
-                            JSON.stringify([...s.loans.keys()].sort())
+                            !structuralEqual(
+                                [...branch.loans.keys()].sort(),
+                                [...s.loans.keys()].sort(),
+                            )
                         )
                             fail('Branch restoration leaks a lexical loan');
                         return branch;
@@ -1431,8 +1455,10 @@ export function verifyTypedProgram(
             for (const other of others) {
                 for (const key of ['loans', 'held', 'values', 'borrows'] as const)
                     if (
-                        JSON.stringify([...first[key].keys()].sort()) !==
-                        JSON.stringify([...other[key].keys()].sort())
+                        !structuralEqual(
+                            [...first[key].keys()].sort(),
+                            [...other[key].keys()].sort(),
+                        )
                     )
                         fail(`Joined paths disagree about their ${key}`);
                 for (const id of places) {
@@ -1440,9 +1466,7 @@ export function verifyTypedProgram(
                         b = other.slots.get(id) ?? fail('A path retired outer storage');
                     eq(a.type, b.type);
                     a.version = joinVersions([a.version, b.version]);
-                    const paths = (ps: Step[][]) =>
-                        [...new Set(ps.map((p) => JSON.stringify(p)))].sort().join(';');
-                    if (paths(a.empty) !== paths(b.empty))
+                    if (!structuralEqual(pathSet(a.empty), pathSet(b.empty)))
                         fail('Joined paths were not normalized with edge drops');
                 }
             }
@@ -1546,10 +1570,7 @@ export function verifyTypedProgram(
             switch (p.kind) {
                 case 'bind':
                     if (alias) {
-                        if (
-                            p.slot.place !== alias ||
-                            JSON.stringify(p.slot.path) !== JSON.stringify(path)
-                        )
+                        if (p.slot.place !== alias || !structuralEqual(p.slot.path, path))
                             fail('Lens parameter binding has an invalid projection');
                         observe?.(u.id, p.slot.place, p.slot.path, at);
                     } else {
@@ -1648,18 +1669,16 @@ export function verifyTypedProgram(
             }
         };
         /** Everything about a pattern but the types it is matched at. */
-        const shapeKey = (p: IRPattern): string =>
-            JSON.stringify(
-                p.kind === 'literal'
-                    ? [p.kind, p.value]
-                    : p.kind === 'tuple'
-                      ? [p.kind, p.items.map(shapeKey)]
-                      : p.kind === 'constructor' || p.kind === 'variant'
-                        ? [p.kind, p.name, p.items.map(shapeKey)]
-                        : p.kind === 'record'
-                          ? [p.kind, p.fields.map((f) => [f.name, shapeKey(f.pattern)])]
-                          : [p.kind],
-            );
+        const shape = (p: IRPattern): unknown =>
+            p.kind === 'literal'
+                ? [p.kind, p.value]
+                : p.kind === 'tuple'
+                  ? [p.kind, p.items.map(shape)]
+                  : p.kind === 'constructor' || p.kind === 'variant'
+                    ? [p.kind, p.name, p.items.map(shape)]
+                    : p.kind === 'record'
+                      ? [p.kind, p.fields.map((f) => [f.name, shape(f.pattern)])]
+                      : [p.kind];
         /** Lend an arm its view: a computed loan whose ending writes the owner back. */
         const enterFocus = (
             s: State,
@@ -1671,7 +1690,7 @@ export function verifyTypedProgram(
             if (type.tag !== 'flow') return fail('A focus needs an owner lens');
             focusPattern(arm.pattern);
             focusPattern(arm.written);
-            if (shapeKey(arm.pattern) !== shapeKey(arm.written))
+            if (!structuralEqual(shape(arm.pattern), shape(arm.written)))
                 fail('A focus changes the shape of what it matched');
             // Binding nothing, these only check the two trees' types.
             pattern(s, arm.pattern, type.read);
@@ -1686,8 +1705,8 @@ export function verifyTypedProgram(
             )
                 fail('Invalid focus loan');
             const refs = targets(owner);
-            const key = (r: SlotRef) => JSON.stringify([r.place, r.path, r.permit ?? null]);
-            if (JSON.stringify(refs.map(key)) !== JSON.stringify(loan.owners!.map(key)))
+            const key = (r: SlotRef) => [r.place, r.path, r.permit ?? null];
+            if (!structuralEqual(refs.map(key), loan.owners!.map(key)))
                 fail('Focus owner protection mismatch');
             refs.forEach((r) => access(s, r));
             checkSharedFocus(arm.place, lens, refs);
@@ -1824,9 +1843,8 @@ export function verifyTypedProgram(
                         if (s.loans.has(i.loan) || loan.path.length || loan.parent)
                             fail('Invalid computed loan acquisition');
                         const refs = targets(c);
-                        const key = (r: SlotRef) =>
-                            JSON.stringify([r.place, r.path, r.permit ?? null]);
-                        if (JSON.stringify(refs.map(key)) !== JSON.stringify(loan.owners.map(key)))
+                        const key = (r: SlotRef) => [r.place, r.path, r.permit ?? null];
+                        if (!structuralEqual(refs.map(key), loan.owners.map(key)))
                             fail('Computed loan owner protection mismatch');
                         refs.forEach((r) => access(s, r));
                         checkSharedFocus(loan.place, i.lens, refs);
@@ -1844,7 +1862,7 @@ export function verifyTypedProgram(
                         s.loans.has(i.loan) ||
                         c.kind !== 'place' ||
                         loan.place !== c.slot.place ||
-                        JSON.stringify(loan.path) !== JSON.stringify(c.slot.path) ||
+                        !structuralEqual(loan.path, c.slot.path) ||
                         loan.parent !== c.slot.permit
                     )
                         fail('Invalid lexical loan acquisition');
@@ -2215,7 +2233,7 @@ export function verifyTypedProgram(
                     case 'call': {
                         const f = functionType(plain(take(s, i.callee)));
                         const handed = handing.get(i.callee) ?? [];
-                        if (JSON.stringify(i.handed ?? []) !== JSON.stringify(handed))
+                        if (!structuralEqual(i.handed ?? [], handed))
                             fail(
                                 'A call and the function it names disagree about what is handed over',
                                 i.origin,
@@ -2644,8 +2662,10 @@ export function verifyTypedProgram(
                         if (i.out.type.tag === 'flow') {
                             for (const branch of branches.slice(1))
                                 if (
-                                    JSON.stringify([...branch.state.values.keys()]) !==
-                                    JSON.stringify([...branches[0].state.values.keys()])
+                                    !structuralEqual(
+                                        [...branch.state.values.keys()],
+                                        [...branches[0].state.values.keys()],
+                                    )
                                 )
                                     fail('Branch temporary consumption mismatch');
                             s.values = new Map(branches[0].state.values);
@@ -2695,8 +2715,10 @@ export function verifyTypedProgram(
                         const first = joining[0]!.state;
                         for (const other of joining.slice(1)) {
                             if (
-                                JSON.stringify([...first.loans.keys()]) !==
-                                JSON.stringify([...other.state.loans.keys()])
+                                !structuralEqual(
+                                    [...first.loans.keys()],
+                                    [...other.state.loans.keys()],
+                                )
                             )
                                 fail('Branch borrow-state mismatch');
                             for (const id of s.slots.keys()) {
@@ -2704,21 +2726,23 @@ export function verifyTypedProgram(
                                     b = other.state.slots.get(id)!;
                                 eq(a.type, b.type);
                                 a.version = joinVersions([a.version, b.version]);
-                                const paths = (ps: Step[][]) =>
-                                    [...new Set(ps.map((p) => JSON.stringify(p)))].sort().join(';');
-                                if (paths(a.empty) !== paths(b.empty))
+                                if (!structuralEqual(pathSet(a.empty), pathSet(b.empty)))
                                     fail('Branch availability was not normalized with edge drops');
                             }
                             if (
-                                JSON.stringify([...first.values.keys()]) !==
-                                JSON.stringify([...other.state.values.keys()])
+                                !structuralEqual(
+                                    [...first.values.keys()],
+                                    [...other.state.values.keys()],
+                                )
                             )
                                 fail('Branch temporary consumption mismatch');
                         }
                         for (const other of joining.slice(1))
                             if (
-                                JSON.stringify([...first.held.keys()]) !==
-                                JSON.stringify([...other.state.held.keys()])
+                                !structuralEqual(
+                                    [...first.held.keys()],
+                                    [...other.state.held.keys()],
+                                )
                             )
                                 fail('Branch owned-lens state mismatch');
                         s.slots = first.slots;

@@ -100,13 +100,28 @@ export function serviceScheme(service: string, effects: readonly string[]): Sche
     const entry = runtimeImports.find((e) => e.name === name)!;
     return nativeScheme(entry, new Solver(), effects);
 }
+/** A copy of a type with `mode` cleared on plain empty-tuple positions. */
 function ownership(type: SemanticType): SemanticType {
-    const normalized = JSON.parse(JSON.stringify(type), (_key, value) => {
-        if (value?.tag === 'plain' && value.value?.tag === 'tuple' && !value.value.items.length)
-            delete value.mode;
-        return value;
-    });
-    return normalized;
+    const copy = structuredClone(type);
+    const clear = (value: unknown): void => {
+        if (Array.isArray(value)) {
+            value.forEach(clear);
+            return;
+        }
+        if (!value || typeof value !== 'object') return;
+        const record = value as Record<string, unknown>;
+        const inner = record.value as { tag?: unknown; items?: unknown[] } | undefined;
+        if (
+            record.tag === 'plain' &&
+            inner?.tag === 'tuple' &&
+            Array.isArray(inner.items) &&
+            !inner.items.length
+        )
+            delete record.mode;
+        Object.values(record).forEach(clear);
+    };
+    clear(copy);
+    return copy;
 }
 function normalized(type: SemanticType): SemanticType {
     const ids = new Map<string, string>();
@@ -144,6 +159,9 @@ export function validateServiceBinding(
     };
     if (binding.effects.some(foreign))
         throw Error('Runtime service effect belongs to another platform');
+    const semantics = nativeSemantics(nativeDefinition(name))!;
+    if ((semantics.suspends || semantics.category === 'task') && binding.effects.length === 0)
+        throw Error(`Runtime service ${binding.service} suspends but declares no effect`);
     const expected = importScheme(
         binding.operation,
         serviceScheme(binding.service, binding.effects),
@@ -163,7 +181,6 @@ export function validateServiceBinding(
         throw Error(
             `Runtime service ${binding.service} signature/ownership does not match its template`,
         );
-    const semantics = nativeSemantics(nativeDefinition(name))!;
     if (
         canonicalJson(binding.behavior) !==
         canonicalJson({ ...semantics, scheduler: semantics.category === 'task' })

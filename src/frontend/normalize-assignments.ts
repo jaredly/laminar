@@ -1,4 +1,5 @@
 import type { Lens, Linear } from './ast.ts';
+import { key } from '../keys.ts';
 
 /**
  * Read-before-write indexed assignment. An index lens borrows its vector for as long as it is
@@ -88,7 +89,10 @@ function place(n: any): Place | undefined {
         return { ...target, indexed: true, indexes: [...target.indexes, n.index] };
     return target.indexed
         ? target
-        : { ...target, fields: [...target.fields, JSON.stringify(n.name?.text ?? n.name)] };
+        : {
+              ...target,
+              fields: [...target.fields, key('field', String(n.name?.text ?? n.name))],
+          };
 }
 
 /** Whether one path of fields leads to, or passes through, what the other does. */

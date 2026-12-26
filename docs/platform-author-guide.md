@@ -1461,8 +1461,11 @@ As everywhere on ABI 3, nothing is checked at run time; the generated types and 
 - **Direct calls skip the entry guard.** Call a function either from inside a hosted operation or when no entry
   is running, and never start an entry from inside a function call. The guard still rejects a hosted operation
   that calls back into an entry of the same instance.
-- **Programs that perform `!Async` are rejected** with `boundary/async-function` at the function type, because
-  their functions compile to generators and cannot be called directly.
+- **Functions in programs that wait cross when their own effects do not include `!Async`.** Such a function
+  is called directly by the host; the call runs it to completion and traps with `LaminarTrap` code
+  `unexpected-suspend` if it yields. A function type that names `!Async` is rejected with
+  `boundary/async-function`. A JavaScript function supplied by the host is called through the call bridge and
+  works the same: Laminar calls it with `yield*` through the runtime, which accepts a plain return.
 - **Functions that can throw checked errors are rejected** with `boundary/function-throws`; return the failure
   as data.
 - **Effect rows must be closed and visible.** A function parameter must state its effects (`={![]}>` for
@@ -1491,8 +1494,8 @@ host cannot hold them without a lifetime manager); it is possible follow-up work
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
 functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
-unresolved generics and dependency rows, and a program that uses tasks or channels when its boundary holds a
-function (`boundary/async-function`). `Option(t)` crosses on the TypeScript profiles only, as before.
+unresolved generics and dependency rows, and a function whose effects include `!Async`
+(`boundary/async-function`). `Option(t)` crosses on the TypeScript profiles only, as before.
 
 ### Migrating an ABI 1/2 TypeScript adapter
 

@@ -8,6 +8,7 @@ import type { HotVersion } from '@/src/backend/hot.ts';
 import { constructorDefinition } from '@/src/definition-names.ts';
 import type { EmittedBoundary, EmittedFile } from '@/src/boundary/emit/types.ts';
 import type { PreparedPlatformProject } from '@/src/platform-project.ts';
+import { child, key, structureKey } from '@/src/keys.ts';
 import {
     definitionDisplayName,
     programDefinitionFingerprints,
@@ -80,15 +81,16 @@ const constructorScheme = (
 
 /** What a value of a nominal type can be: its constructors in order, and what each holds. */
 const nominalFingerprint = (program: TypedProgram, type: IRNominalType): string =>
-    JSON.stringify([
+    key(
+        'nominal-fingerprint',
         type.parameters,
         type.linear ?? false,
         type.resource ?? false,
-        type.cases.map((tag) => {
+        ...type.cases.map((tag) => {
             const scheme = constructorScheme(program, type.name, tag);
-            return [tag, scheme && schemeFingerprint(scheme)];
+            return child(key('case', tag, scheme ? schemeFingerprint(scheme) : null));
         }),
-    ]);
+    );
 
 /** A constructor and its payload as they are declared, or only what a `:=` type wraps. */
 function readableCase(program: TypedProgram, type: IRNominalType, tag: string): string {
@@ -199,7 +201,7 @@ export function abiDisagreements(old: HotBuild, next: HotBuild): HotDisagreement
 
 /** A unit without the positions of its source, which an edit above it moves. */
 const unitText = (unit: IRUnit): string =>
-    JSON.stringify(unit, (key, value) => (key === 'origin' || key === 'loc' ? undefined : value));
+    structureKey(unit, (name) => name === 'origin' || name === 'loc');
 
 /** The names of the definitions that are new or have another body, for the message of a reload. */
 export function changedDefinitions(old: TypedProgram, next: TypedProgram): string[] {

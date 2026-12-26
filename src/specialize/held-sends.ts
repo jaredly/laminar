@@ -11,6 +11,7 @@
  * As for a `where` clause (`resolveMethodEvidence`), nothing else is instantiated, and the id
  * of an instance says what it was made for and not what its body is.
  */
+import { key } from '../keys.ts';
 import type { LoweringMemo } from '../cache-types.ts';
 import { nativeDefinition } from '../definition-names.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
@@ -157,7 +158,7 @@ function renamed(use: Instance, of: IRUnit['signature'], definition: string): In
 
 /** All that settling a unit changes: its own name, and those of what it uses. */
 const usesKey = (unit: IRUnit): string =>
-    JSON.stringify(['sends', unit.definition, instancesIn(unit).map((i) => i.definition)]);
+    key('sends', unit.definition ?? null, ...instancesIn(unit).map((i) => i.definition));
 
 /** Every use of a definition in `unit`. */
 function instancesIn(unit: IRUnit): Instance[] {

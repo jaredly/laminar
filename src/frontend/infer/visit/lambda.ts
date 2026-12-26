@@ -256,18 +256,15 @@ function captureLenses(
     n: Linear & { type: 'fn' },
     env: Env,
     sub: Env,
-    { lenses: borrowed, firstUses }: Uses,
+    { lenses: borrowed, firstUses, firstScopes }: Uses,
     captureRoots: Root[],
 ): { lensCaptures: Map<string, Binding>; lensEnds: LensEnd[] } {
     const lensCaptures = new Map<string, Binding>();
     for (const name of borrowed) {
-        found(
-            ctx,
-            env,
-            name,
-            firstUses,
-            n.args.flatMap((a) => names(a.pat)),
-        );
+        found(ctx, env, name, firstUses, [
+            ...n.args.flatMap((a) => names(a.pat)),
+            ...(firstScopes.get(name) ?? []),
+        ]);
         const b = ctx.lookup(env, name, n.loc);
         if (b.scheme) continue;
         if (!ctx.ownership.isOwnedLens(b))
@@ -321,7 +318,7 @@ function captureValues(
     n: Linear & { type: 'fn' },
     env: Env,
     sub: Env,
-    { values: captures, firstUses }: Uses,
+    { values: captures, firstUses, firstScopes }: Uses,
     lensCaptures: ReadonlyMap<string, Binding>,
     captureRoots: Root[],
 ): { captureTypes: Ty[]; stateTypes: Ty[] } {
@@ -330,13 +327,10 @@ function captureValues(
     const stateTypes: Ty[] = [];
     for (const name of captures) {
         if (lensCaptures.has(name)) continue;
-        found(
-            ctx,
-            env,
-            name,
-            firstUses,
-            n.args.flatMap((a) => names(a.pat)),
-        );
+        found(ctx, env, name, firstUses, [
+            ...n.args.flatMap((a) => names(a.pat)),
+            ...(firstScopes.get(name) ?? []),
+        ]);
         const b = ctx.lookup(env, name, n.loc);
         if (!b.scheme) {
             if (b.root.readOnly)

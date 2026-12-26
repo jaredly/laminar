@@ -5,11 +5,16 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { splitOptions } from '../../src/check-options.ts';
 import { CompileError } from '../../src/core/errors.ts';
+import { builtinInfoByName, builtinInfoByTarget } from '../../src/frontend/builtin-docs.ts';
+import { builtinSourceBindings } from '../../src/frontend/builtin-modules.ts';
 import { ItemCache, sessionOf } from '../../src/item-cache.ts';
 import { analyzeDocument } from '../../src/language-service/analyze.ts';
 import { documentSnapshot, LineIndex } from '../../src/language-service/documents.ts';
 import { analyzeFileDocument } from '../../src/language-service/filesystem.ts';
+import { formatDocument } from '../../src/language-service/format.ts';
+import { inlayHints } from '../../src/language-service/inlay-hints.ts';
 import {
+    builtinAt,
     completionAt,
     prepareRename,
     referencesAt,
@@ -17,8 +22,10 @@ import {
     signatureAt,
     symbolAt,
 } from '../../src/language-service/queries.ts';
+import { semanticTokens } from '../../src/language-service/semantic-tokens.ts';
 import { MemoryModuleHost } from '../../src/module-graph.ts';
 import { analyzeProgram, checkProgram } from '../../src/module-check.ts';
+import { parseSource } from '../../src/parse.ts';
 
 const source = { id: '/workspace/main.lm', path: '/workspace/main.lm' };
 const standalone = (text: string, version = 1) =>
@@ -466,4 +473,331 @@ test('indexes borrowed pattern bindings without exposing normalization temporari
     expect(
         renameAt(analysis, analysis.units[0]!, use, 'left', 4).map(({ span }) => span.start),
     ).toEqual([selection, use]);
+});
+
+test('overlays resolved semantic tokens and splits multiline lexical spans', () => {
+    const text = [
+        '/// A picker',
+        'type Choice = [Yes(Int), No]',
+        'type Point = {alpha: Int}',
+        'fn pick(first, second: Int) {',
+        '    let total = first + second',
+        '    /* multi',
+        '       line */',
+        '    let label = "a\n  🙂 b"',
+        '    let record = {alpha: total}',
+        '    (Bool.not(false), Choice.Yes(total), String.charList(label), record)',
+        '}',
+        '',
+    ].join('\n');
+    const analysis = standalone(text);
+    expect(analysis.diagnostics).toEqual([]);
+    const tokens = semanticTokens(analysis, analysis.units[0]!);
+    const tokenAt = (offset: number) =>
+        tokens.find((one) => one.span.start <= offset && offset < one.span.end);
+    expect(tokenAt(text.indexOf('pick('))).toMatchObject({ type: 'function' });
+    expect(tokenAt(text.indexOf('pick('))?.modifiers).toContain('declaration');
+    expect(tokenAt(text.indexOf('first'))).toMatchObject({ type: 'parameter' });
+    expect(tokenAt(text.indexOf('first'))?.modifiers).toContain('declaration');
+    expect(tokenAt(text.indexOf('total'))).toMatchObject({ type: 'variable' });
+    expect(tokenAt(text.indexOf('total'))?.modifiers).toContain('declaration');
+    expect(tokenAt(text.indexOf('Choice ='))).toMatchObject({ type: 'type' });
+    expect(tokenAt(text.indexOf('Choice ='))?.modifiers).toContain('declaration');
+    expect(tokenAt(text.indexOf('Yes(Int)'))).toMatchObject({ type: 'enumMember' });
+    expect(tokenAt(text.indexOf('Yes(total)'))).toMatchObject({ type: 'enumMember' });
+    expect(tokenAt(text.indexOf('not'))).toMatchObject({
+        type: 'function',
+        modifiers: ['defaultLibrary'],
+    });
+    expect(tokenAt(text.indexOf('charList'))).toMatchObject({
+        type: 'function',
+        modifiers: ['defaultLibrary'],
+    });
+    expect(tokenAt(text.indexOf('alpha: Int'))).toMatchObject({ type: 'property' });
+    expect(tokenAt(text.indexOf('/// A picker'))).toMatchObject({
+        type: 'comment',
+        modifiers: ['documentation'],
+    });
+    expect(tokenAt(text.indexOf('Bool'))).toMatchObject({
+        type: 'type',
+        modifiers: ['defaultLibrary'],
+    });
+    for (const token of tokens)
+        expect(text.slice(token.span.start, token.span.end)).not.toMatch(/[\r\n]/);
+    for (let index = 1; index < tokens.length; index++)
+        expect(tokens[index - 1]!.span.end).toBeLessThanOrEqual(tokens[index]!.span.start);
+    const blockStart = text.indexOf('/* multi');
+    const blockEnd = text.indexOf('line */') + 'line */'.length;
+    expect(
+        tokens
+            .filter((token) => token.span.start >= blockStart && token.span.end <= blockEnd)
+            .map((token) => text.slice(token.span.start, token.span.end)),
+    ).toEqual(['/* multi', '       line */']);
+
+    const damaged = 'fn intact(x: Int) { x }\nfn unfinished(\n';
+    const broken = standalone(damaged);
+    const brokenTokens = semanticTokens(broken, broken.units[0]!);
+    const brokenTokenAt = (offset: number) =>
+        brokenTokens.find((one) => one.span.start <= offset && offset < one.span.end);
+    expect(brokenTokenAt(damaged.indexOf('intact'))).toMatchObject({ type: 'function' });
+    expect(brokenTokenAt(damaged.indexOf('x'))).toMatchObject({ type: 'parameter' });
+    expect(brokenTokenAt(damaged.indexOf('Int'))).toMatchObject({
+        type: 'type',
+        modifiers: ['defaultLibrary'],
+    });
+    for (let index = 1; index < brokenTokens.length; index++)
+        expect(brokenTokens[index - 1]!.span.end).toBeLessThanOrEqual(
+            brokenTokens[index]!.span.start,
+        );
+});
+
+test('offers checked inlay hints for bindings and selected call parameters', () => {
+    const text = [
+        'fn add(first, second: Int) { first + second }',
+        'fn pair(left, right) { (left, right) }',
+        'fn same(left, right) { (left, right) }',
+        'fn caller(left: Int) { same(left, 2) }',
+        'fn main(value: Int) {',
+        '    let total = add(value, 2)',
+        '    let (a, b) = (1, 2)',
+        '    let {alpha} = {alpha: 3}',
+        '    let record = {alpha: 1}',
+        '    pair(value, total)',
+        '    (total, a, b, alpha, record)',
+        '}',
+        '',
+    ].join('\n');
+    const analysis = standalone(text);
+    expect(analysis.diagnostics).toEqual([]);
+    const unit = analysis.units[0]!;
+    const hints = inlayHints(analysis, unit);
+    const hintAt = (offset: number, kind?: string) =>
+        hints.find((hint) => hint.offset === offset && (!kind || hint.kind === kind));
+    const endOf = (needle: string) => text.indexOf(needle) + needle.length;
+    expect(hintAt(endOf('first'), 'type')).toMatchObject({ label: ': Int', kind: 'type' });
+    expect(hintAt(endOf('second'), 'type')).toBeUndefined();
+    expect(hintAt(endOf('total'), 'type')).toMatchObject({ label: ': Int', kind: 'type' });
+    expect(hintAt(endOf('value'), 'type')).toBeUndefined();
+    expect(hintAt(text.indexOf('(a, b)') + 2, 'type')).toBeUndefined();
+    expect(hintAt(text.indexOf('(a, b)') + 5, 'type')).toBeUndefined();
+    const shorthand = text.indexOf('{alpha} =') + 1 + 'alpha'.length;
+    expect(hintAt(shorthand, 'type')).toBeUndefined();
+
+    const addCall = text.indexOf('add(value, 2)');
+    expect(hintAt(addCall + 'add('.length, 'parameter')).toMatchObject({
+        label: 'first:',
+        kind: 'parameter',
+        paddingRight: true,
+    });
+    expect(hintAt(addCall + 'add(value, '.length, 'parameter')).toMatchObject({
+        label: 'second:',
+        paddingRight: true,
+    });
+    const pairCall = text.indexOf('pair(value, total)');
+    expect(hintAt(pairCall + 'pair('.length, 'parameter')).toMatchObject({ label: 'left:' });
+    expect(hintAt(pairCall + 'pair(value, '.length, 'parameter')).toMatchObject({
+        label: 'right:',
+    });
+    const sameCall = text.indexOf('same(left, 2)');
+    // An argument already written with the parameter's name needs no label.
+    expect(hintAt(sameCall + 'same('.length, 'parameter')).toBeUndefined();
+    expect(hintAt(sameCall + 'same(left, '.length, 'parameter')).toMatchObject({
+        label: 'right:',
+    });
+
+    expect(inlayHints(analysis, unit, false)).toEqual([]);
+    expect(
+        inlayHints(analysis, unit, { bindings: false }).every((hint) => hint.kind === 'parameter'),
+    ).toBe(true);
+    expect(
+        inlayHints(analysis, unit, { parameters: false }).every((hint) => hint.kind === 'type'),
+    ).toBe(true);
+});
+
+test('keeps inlay hints out of unchecked regions and incomplete calls, and shares parameter names across modules', () => {
+    const text = [
+        'fn two(first, second) { (first, second) }',
+        'fn broken() { let lost = missing }',
+        'fn unresolved() { missing(1, 2) }',
+        'fn fine() { let kept = 1',
+        '    kept',
+        '}',
+        '',
+    ].join('\n');
+    const analysis = standalone(text);
+    const hints = inlayHints(analysis, analysis.units[0]!);
+    expect(hints.some((hint) => hint.offset === text.indexOf('lost') + 'lost'.length)).toBe(false);
+    expect(
+        hints.find((hint) => hint.offset === text.indexOf('kept') + 'kept'.length),
+    ).toMatchObject({ label: ': Int', kind: 'type' });
+    const missingCall = text.indexOf('missing(');
+    expect(
+        hints.some(
+            (hint) =>
+                hint.kind === 'parameter' &&
+                hint.offset >= missingCall &&
+                hint.offset <= missingCall + 'missing(1, 2)'.length,
+        ),
+    ).toBe(false);
+
+    const damaged = 'fn two(first, second) { (first, second) }\nfn main() {\n    two(1, \n';
+    const broken = standalone(damaged);
+    expect(
+        inlayHints(broken, broken.units[0]!).filter((hint) => hint.kind === 'parameter'),
+    ).toEqual([]);
+
+    const moduleText = 'import Good\nfn main() { let r = Good.pair(1, 2)\n r }\n';
+    const modules = analyzeDocument({
+        document: documentSnapshot('untitled:main.lm', 1, moduleText),
+        source,
+        host: new MemoryModuleHost({
+            '/workspace/Good.lm':
+                'type Good = {}\nimpl Good { fn pair(left: Int, right: Int) { (left, right) } }\n',
+        }),
+    });
+    expect(modules.diagnostics).toEqual([]);
+    const mainUnit = modules.units.find((unit) => unit.id === source.id)!;
+    const moduleHints = inlayHints(modules, mainUnit);
+    const call = moduleText.indexOf('Good.pair(') + 'Good.pair('.length;
+    expect(moduleHints.find((hint) => hint.offset === call)).toMatchObject({
+        label: 'left:',
+        kind: 'parameter',
+    });
+    expect(moduleHints.find((hint) => hint.offset === moduleText.indexOf('2)'))).toMatchObject({
+        label: 'right:',
+        kind: 'parameter',
+    });
+});
+
+test('shares builtin signatures and descriptions for hover, completion and lookup', () => {
+    const dup = builtinInfoByName('dup');
+    expect(dup?.description).toContain('Deep copy');
+    expect(dup?.signature).toContain('Copyable');
+    const not = builtinInfoByTarget('native/not');
+    expect(not).toMatchObject({ name: 'Bool.not', description: 'Boolean negation.' });
+    expect(not?.signature).toContain('Bool');
+    expect(builtinInfoByName('Vector.size')?.description).toContain('elements');
+    expect(builtinInfoByName('String.charList')?.description).toContain('code points');
+    expect(builtinInfoByName('List')?.kind).toBe('type');
+    expect(builtinInfoByName('List')?.description).toContain('linked list');
+    for (const name of builtinSourceBindings().keys())
+        if (/^[A-Za-z_][\w.]*$/.test(name))
+            expect(builtinInfoByName(name)?.description).toBeTruthy();
+
+    const globalText = 'fn work() {\n    let copy = du\n}\n';
+    const globalAnalysis = standalone(globalText);
+    expect(
+        completionAt(globalAnalysis, globalAnalysis.units[0]!, globalText.indexOf('du') + 2).find(
+            ({ name }) => name === 'dup',
+        ),
+    ).toMatchObject({
+        type: expect.stringContaining('Copyable'),
+        documentation: expect.stringContaining('Deep copy'),
+    });
+    const qualifiedText = 'fn work() {\n    Bool.\n}\n';
+    const qualifiedAnalysis = standalone(qualifiedText);
+    expect(
+        completionAt(
+            qualifiedAnalysis,
+            qualifiedAnalysis.units[0]!,
+            qualifiedText.indexOf('Bool.') + 5,
+        ).find(({ name }) => name === 'not'),
+    ).toMatchObject({
+        type: expect.stringContaining('Bool'),
+        documentation: 'Boolean negation.',
+    });
+
+    const sourceText = 'fn work() { Bool.not(true) }\n';
+    const sourceAnalysis = standalone(sourceText);
+    const unit = sourceAnalysis.units[0]!;
+    expect(builtinAt(unit, sourceText.indexOf('Bool') + 1)?.info).toMatchObject({
+        name: 'Bool',
+        kind: 'type',
+    });
+    expect(builtinAt(unit, sourceText.indexOf('not') + 1)?.info).toMatchObject({
+        name: 'Bool.not',
+        kind: 'function',
+    });
+});
+
+test('formats while preserving comments, meaning and idempotence', () => {
+    const sourceText = [
+        '// leading note',
+        'fn  add( x, y ) {',
+        '    x + y // trailing note',
+        '}',
+        '/* block',
+        '   comment */',
+        'fn use() { add(1, 2) }',
+        '',
+    ].join('\n');
+    const formatted = formatDocument(sourceText);
+    expect(formatted).toBeTruthy();
+    for (const comment of ['// leading note', '// trailing note', '/* block', '   comment */'])
+        expect(formatted).toContain(comment);
+    expect(formatDocument(formatted!)).toBe(formatted);
+    expect(formatDocument('fn broken(x) {')).toBeNull();
+    expect(formatDocument('')).toBe('');
+
+    const before = standalone(sourceText);
+    const after = standalone(formatted!);
+    expect(before.diagnostics).toEqual([]);
+    expect(after.diagnostics).toEqual([]);
+    expect(parseSource(formatted!).diagnostics).toEqual([]);
+    const outline = (analysis: ReturnType<typeof standalone>) =>
+        analysis.declarations
+            .filter((declaration) => declaration.kind !== 'binding')
+            .map((declaration) => ({
+                name: declaration.name,
+                kind: declaration.kind,
+                type: declaration.type,
+            }))
+            .sort((left, right) => left.name.localeCompare(right.name));
+    expect(outline(after)).toEqual(outline(before));
+});
+
+test('carries structured fixes only for proven local corrections', () => {
+    const text = 'fn work() {\n    let count = 1\n    cuont\n}\n';
+    const analysis = standalone(text);
+    const diagnostic = analysis.diagnostics.find(({ code }) => code === 'unbound-name');
+    const misspelled = text.indexOf('cuont');
+    expect(diagnostic?.primary?.span).toEqual({ start: misspelled, end: misspelled + 5 });
+    expect(diagnostic?.fixes).toEqual([
+        {
+            title: 'Change to `count`',
+            code: 'unbound-name',
+            edits: [
+                {
+                    span: { start: misspelled, end: misspelled + 5 },
+                    text: 'count',
+                    sourceId: source.id,
+                },
+            ],
+        },
+    ]);
+
+    const movedText = 'fn work() { size }\n';
+    const moved = standalone(movedText);
+    expect(moved.diagnostics[0]?.fixes).toEqual([
+        {
+            title: 'Write `Vector.size`',
+            code: 'unbound-name',
+            edits: [
+                {
+                    span: { start: 12, end: 16 },
+                    text: 'Vector.size',
+                    sourceId: source.id,
+                },
+            ],
+        },
+    ]);
+
+    const ambiguous = standalone('fn work() { let bat = 1\n let cot = 2\n cat }\n');
+    expect(ambiguous.diagnostics[0]?.code).toBe('unbound-name');
+    expect(ambiguous.diagnostics[0]?.fixes).toBeUndefined();
+
+    const explained = standalone('fn work() { 1 = 2 }\n');
+    const help = explained.diagnostics.find(({ help }) => help.length > 0);
+    expect(help).toBeDefined();
+    expect(help?.fixes).toBeUndefined();
 });

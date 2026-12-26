@@ -32,6 +32,7 @@ import {
     type GroupDelta,
 } from './check.ts';
 import { buildItemGraph, type ItemChecking } from './item-graph.ts';
+import { structureKey } from '../keys.ts';
 import type { GroupMemo } from '../cache-types.ts';
 import { UnitItems } from '../item-cache.ts';
 import type { CheckOptions, PlatformAuthority } from '../check-options.ts';
@@ -124,6 +125,12 @@ export function typeDiagnostic(source: string, error: TypeDiagnostic): Diagnosti
                 : [];
         }),
         help: error.help.length ? error.help : helpFor(error.code),
+        ...(error.fixes?.length && {
+            fixes: error.fixes.map((fix) => ({
+                ...fix,
+                edits: fix.edits.map((edit) => ({ ...edit, span: { ...edit.span } })),
+            })),
+        }),
     };
 }
 
@@ -493,6 +500,15 @@ export function analyzeUnit(
                 ...r,
                 sourceId: r.sourceId ?? source.id,
             })),
+            ...(d.fixes && {
+                fixes: d.fixes.map((fix) => ({
+                    ...fix,
+                    edits: fix.edits.map((edit) => ({
+                        ...edit,
+                        sourceId: edit.sourceId ?? source.id,
+                    })),
+                })),
+            }),
         });
         const qualifyRecovery = <R extends RecoveredDefinition | TrappedExpression>(
             recovered: R,
@@ -540,6 +556,15 @@ export function analyzeUnit(
                     ...r,
                     sourceId: r.sourceId ?? source.id,
                 })),
+                ...(d.fixes && {
+                    fixes: d.fixes.map((fix) => ({
+                        ...fix,
+                        edits: fix.edits.map((edit) => ({
+                            ...edit,
+                            sourceId: edit.sourceId ?? source.id,
+                        })),
+                    })),
+                }),
             })),
             error.omitted,
         );
@@ -802,9 +827,9 @@ export function analyze(source: string, options: UnitCheckOptions) {
         const reported = new Map<string, Diagnostic>();
         const report = (found: TypeDiagnostic) => {
             const diagnostic = typeDiagnostic(source, found);
-            const key = JSON.stringify([diagnostic.code, diagnostic.primary?.span]);
-            if (!reported.has(key)) reported.set(key, diagnostic);
-            return reported.get(key)!;
+            const reportKey = structureKey([diagnostic.code, diagnostic.primary?.span]);
+            if (!reported.has(reportKey)) reported.set(reportKey, diagnostic);
+            return reported.get(reportKey)!;
         };
         report(error);
         results.forEach((result, i) => {

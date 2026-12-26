@@ -54,7 +54,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [GLSL backend](plans/glsl-backend-proposal.md) — Revised 2026-12-22: a shader's interface is a platform contract and the target is a boundary profile. Stage 0 checks whether contracts can state shader inputs.
 
-- [ ] [Language server for Zed and Vim](plans/language-server-plan.md) — Shared stdio server for diagnostics, hover and navigation. [Playground editor integration](tasks/playground-language-server.md) follows separately.
+- [x] [Language server for Zed and Vim](done/language-server-plan.md) — Completed phases 1–4: shared stdio server with diagnostics, navigation, completion, rename, semantic tokens, inlay hints, quick fixes, and formatting. [Playground editor integration](tasks/playground-language-server.md) follows separately.
 
 - [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its resource assertions.
 

@@ -360,19 +360,25 @@ export class Locals {
             )
                 substitutions.set(d.name, r);
         }
-        const fact = (
-            r: Recipe,
-            seen = new Set<string>(),
-        ): { value: number | bigint | boolean } | undefined => {
+        // Refs on the current fold path; added and removed around the call so a long chain
+        // folds in linear time instead of copying the set once per link.
+        const folding = new Set<string>();
+        const fact = (r: Recipe): { value: number | bigint | boolean } | undefined => {
             if (r.kind === 'scalar') return r;
-            if (r.kind === 'ref' && !blocked.has(r.name) && !seen.has(r.name)) {
+            if (r.kind === 'ref' && !blocked.has(r.name) && !folding.has(r.name)) {
                 const d = defs.get(r.name);
-                if (d?.value !== undefined)
-                    return fact(this.recipe(d.value), new Set([...seen, r.name]));
+                if (d?.value !== undefined) {
+                    folding.add(r.name);
+                    try {
+                        return fact(this.recipe(d.value));
+                    } finally {
+                        folding.delete(r.name);
+                    }
+                }
             }
             if (r.kind === 'binary') {
-                const a = fact(r.left, seen),
-                    b = fact(r.right, seen);
+                const a = fact(r.left),
+                    b = fact(r.right);
                 if (typeof a?.value === 'number' && typeof b?.value === 'number')
                     return { value: numeric(r.op, a.value, b.value) };
                 if (typeof a?.value === 'bigint' && typeof b?.value === 'bigint')

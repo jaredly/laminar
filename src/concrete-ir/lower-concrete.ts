@@ -1,5 +1,5 @@
-import { stableHash } from '../stable-hash.ts';
 import { verifyIR } from '../verification.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
@@ -17,8 +17,26 @@ import {
     type CallableMember,
 } from '../representations/infer-representations.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
-import { memberKey, representationKey } from '../representations/representation-key.ts';
-import { ConcreteLayoutTable, concreteName, sumLensFields } from './concrete-layouts.ts';
+import {
+    backingKey,
+    memberKey,
+    representationKey,
+    thinShapeKey,
+} from '../representations/representation-key.ts';
+import {
+    callableKey,
+    codeKey,
+    ConcreteLayoutTable,
+    concreteName,
+    contractKey,
+    disposeKey,
+    entryKey,
+    graphKeyOf,
+    memberGroupKey,
+    sumLensFields,
+    typeGroupKey,
+    wrapperKey,
+} from './concrete-layouts.ts';
 import {
     specializeOptimizedProgram,
     type SpecializedProgram,
@@ -103,7 +121,7 @@ export function lowerConcreteProgram(
     // order, so a member's value already is a value of its type.
     const members = new Map(analysis.callables.map((c) => [c.type, c.members]));
     const typeGroup = (type: string): Group => {
-        const key = JSON.stringify(['type', type]);
+        const key = typeGroupKey(type);
         let g = groups.get(key);
         if (!g) {
             g = { descriptor: { kind: 'callable', type }, type, key, contracts: new Map() };
@@ -113,7 +131,7 @@ export function lowerConcreteProgram(
         return g;
     };
     const memberGroup = (m: CallableMember, type: string): Group => {
-        const key = JSON.stringify(['member', type, memberKey(m)]);
+        const key = memberGroupKey(type, m);
         let g = groups.get(key);
         if (!g) {
             g = { descriptor: m, type, key, contracts: new Map() };
@@ -128,13 +146,6 @@ export function lowerConcreteProgram(
         if (v.kind === 'aggregate') v.items.forEach(discover);
         if (v.kind === 'callable') typeGroup(v.type);
     }
-    const contractKey = (c: Contract): string =>
-        JSON.stringify([
-            c.target,
-            c.arguments.map(representationKey),
-            representationKey(c.result),
-            ...(c.borrowed.length ? ['borrows', c.borrowed] : []),
-        ]);
     /** What the code for `target` borrows of its arguments, whoever calls it. */
     const ownBorrows = (target: string): number[] => {
         const v = variants.get(target);
@@ -162,7 +173,7 @@ export function lowerConcreteProgram(
             )!.id;
             return {
                 kind: 'lens',
-                shape: JSON.stringify(['thin', JSON.stringify(['backing', e, e])]),
+                shape: thinShapeKey(backingKey(e, e)),
             };
         }
         if (
@@ -176,10 +187,7 @@ export function lowerConcreteProgram(
             if (shape.kind !== 'thin') return fail('Invalid native slice argument');
             return {
                 kind: 'lens',
-                shape: JSON.stringify([
-                    'thin',
-                    JSON.stringify(['backing', shape.read, shape.read]),
-                ]),
+                shape: thinShapeKey(backingKey(shape.read, shape.read)),
             };
         }
         if (g.descriptor.kind !== 'native' || c.target !== NATIVE_FST || c.result.kind !== 'lens')
@@ -193,7 +201,7 @@ export function lowerConcreteProgram(
         if (read.tag !== 'tuple' || write.tag !== 'tuple') return fail('Invalid native projection');
         const r = analysis.layouts.find((l) => typeKey(l.type) === typeKey(read.items[0]!))!.id;
         const w = analysis.layouts.find((l) => typeKey(l.type) === typeKey(write.items[0]!))!.id;
-        return { kind: 'lens', shape: JSON.stringify(['thin', JSON.stringify(['backing', r, w])]) };
+        return { kind: 'lens', shape: thinShapeKey(backingKey(r, w)) };
     }
     function addContract(g: Group, call: Contract): void {
         g.contracts.set(contractKey(call), call);
@@ -245,23 +253,24 @@ export function lowerConcreteProgram(
     analysis.layouts.forEach((l) => discoverType(l.type));
     // Names the whole program. Every code and wrapper key holds it, so it is hashed: with the full
     // description in each key, lowering would cost references times program size.
-    const graphKey = stableHash(
-        JSON.stringify([
-            layoutDefinitionsKey(
-                relevantDefinitions(
-                    analysis.layoutDefinitions,
-                    analysis.layouts.map((l) => l.type),
-                ),
+    const graphKey = graphKeyOf(
+        layoutDefinitionsKey(
+            relevantDefinitions(
+                analysis.layoutDefinitions,
+                analysis.layouts.map((l) => l.type),
             ),
-            analysis.variants.map((v) => v.key).sort(),
-            [...groups.values()]
-                .filter((g) => g.descriptor.kind === 'callable')
-                .map((g) => [g.key, [...g.contracts.keys()].sort()])
-                .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
-        ]),
+        ),
+        analysis.variants.map((v) => v.key).sort(),
+        [...groups.values()]
+            .filter((g) => g.descriptor.kind === 'callable')
+            .map(
+                (g) =>
+                    [g.key, [...g.contracts.keys()].sort()] as readonly [string, readonly string[]],
+            )
+            .sort((a, b) => (a[0] < b[0] ? -1 : 1)),
     );
     const codeName = (variant: string) =>
-        concreteName('code', JSON.stringify([targetKey(semantic.target), graphKey, variant]));
+        concreteName('code', codeKey(targetKey(semantic.target), graphKey, variant));
     // Each discovered invocation belongs to the same concrete environment group wherever reified.
     const shapeLayouts = new Map<string, string>();
     const layout = (v: ValueRepresentation): string => {
@@ -326,21 +335,20 @@ export function lowerConcreteProgram(
         table.abi(c.arguments.map(layout), layout(c.result), errorLayout(g.type), c.borrowed);
     function wrapper(g: Group, c: Contract, environment: string): ConcreteWrapper {
         const abi = contractAbi(g, c);
-        const key = JSON.stringify([
-            'wrapper',
+        const key = wrapperKey(
             targetKey(semantic.target),
             graphKey,
             g.key,
             contractKey(c),
             abi,
             environment,
-        ]);
+        );
         const id = concreteName('wrapper', key);
         const prior = wrappers.get(id);
         if (prior) return prior;
         if (g.descriptor.kind === 'callable') return fail('Type entries have no code wrapper');
         const borrows = ownBorrows(c.target);
-        if (JSON.stringify(borrows) !== JSON.stringify(c.borrowed)) {
+        if (!structuralEqual(borrows, c.borrowed)) {
             const source = wrapper(g, { ...c, borrowed: borrows }, environment);
             const w: ConcreteWrapper = {
                 id,
@@ -422,17 +430,16 @@ export function lowerConcreteProgram(
             'record',
             captures.map((v, i) => ({ name: `capture${i}`, kind: 'value', layout: layout(v) })),
         );
-        const disposeKey = JSON.stringify([
-            'dispose',
+        const disposeKeyValue = disposeKey(
             targetKey(semantic.target),
             g.key,
             environment,
             captures.map(layout),
-        ]);
-        const dispose = concreteName('wrapper', disposeKey);
+        );
+        const dispose = concreteName('wrapper', disposeKeyValue);
         wrappers.set(dispose, {
             id: dispose,
-            key: disposeKey,
+            key: disposeKeyValue,
             kind: 'dispose',
             abi: table.abi([], unitLayout),
             environment,
@@ -462,7 +469,7 @@ export function lowerConcreteProgram(
         return physical;
     }
     // Group keys are unique, so record identities need not wait for layouts.
-    const callableId = (g: Group): string => concreteName('callable', JSON.stringify([g.key]));
+    const callableId = (g: Group): string => concreteName('callable', callableKey(g.key));
     function callable(g: Group): CallableLayout {
         if (g.record) return g.record;
         if (g.building) return fail('Recursive callable ABI needs an explicit recursive signature');
@@ -726,10 +733,7 @@ export function lowerConcreteProgram(
             entries.push(codeName(exported.variant));
             return;
         }
-        const id = concreteName(
-            'entry',
-            JSON.stringify([targetKey(semantic.target), graphKey, e.unit, i]),
-        );
+        const id = concreteName('entry', entryKey(targetKey(semantic.target), graphKey, e.unit, i));
         entries.push(id);
         code.push({
             id,
