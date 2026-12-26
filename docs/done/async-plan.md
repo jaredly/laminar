@@ -373,7 +373,7 @@ Notes from doing it:
   for the one that sleeps long), with one output. Timeouts with real requests are in `test/platforms/async-host.test.ts`, and in
   `examples/platforms/async-demo/requests.lm`.
 
-### 8. Documentation and editor support (simple) ✅ Done, except Tree-sitter generation
+### 8. Documentation and editor support (simple) ✅ Done
 
 - Language guide and cheatsheet: async calls, `async`, `Task.cancel` and leaving scope, unused tasks, what cannot be live across an async call,
   detach and groups. Fix the lens effect spelling: `~Int![]` parses and `~Int ![]` does not.
@@ -399,18 +399,15 @@ Notes from doing it:
   footnotes 12 and 14 no longer say that lists of tasks are refused.
 - **The C green threads plan** now describes `async`, `taskStart`, `taskEnd` and `taskDetach`, cancellation with the reserved
   case, and the `!Async` operation contract that C must match. Its phases say `task` where they said `spawn`.
-- **Tree-sitter is not fixed.** `async` was already a keyword of the highlighter (`parser-generator/highlight-metadata.ts`,
-  since phase 3). Generation still fails on the base commit, because the declared conflicts name rules that no longer exist.
-  Regenerating the list with `bun run tree-sitter -- --print-conflicts` (47 sets, 10 of them new with `async`) makes
-  generation succeed, but three tests in `parser-generator/editor/tree-sitter/` then fail, for two reasons:
-  - The refusal alternatives of `Linear` (the bare `async` and `~async` in a value, `Linear#24` and `#25`) are
-    unreachable by any text the strict parser accepts, so the coverage test cannot see them.
-  - The statement pass takes `~async` inside an expression (`Term#3`, `Term#4`) for a statement list, because those
-    refusal alternatives are lists with the same head. The labelled-node matcher then fails on `~async f()` in a
-    `let` or an argument (`at.children.at(-2)` is undefined). Fixing that means making the refusal alternatives
-    non-list fields in `laminar.cst`, which needs the strict parser regenerated, and then the conflict list again.
-  Neither the conflict list nor the grammar was changed here, so the editor grammar stays as it was. Tree-sitter generation
-  needs its own change, after this phase.
+- **Tree-sitter** generates again and reads `async`, with no conflict that `async` adds. Three things were wrong:
+  - *Older than this work.* Lists of lenses (e2657d20) renamed a rule that the declared conflicts name, and had no snippets
+    in the coverage test. Both fail at 82273e68 too.
+  - The statement pass took the `~async` of `["" "~" "async"]` for a statement and the call for the rest of a block. A
+    head that is only literal tokens is now a prefix, as one token was (`isStatement` in `lower.ts`).
+  - The alternatives of `Linear` that only refuse `async` in a value match nothing that the strict parser accepts. The editor
+    metadata names them (`refused` in `src/frontend/laminar-editor.ts`), and the generated parser leaves them out. The
+    strict grammar and its messages are unchanged.
+  - Known gap: the editor reads a bare `async f()` in a value as two names, as it does `foo f()`, and not as an error.
 
 ## Main risks
 

@@ -55,6 +55,24 @@ describe('accept parity', () => {
         }
     });
 
+    test('`async` where a value belongs is refused by the strict parser, and makes no node', () => {
+        // The strict parser reads these with the alternatives that `refused` in the metadata names,
+        // only to say what to write instead.
+        for (const text of [
+            'fn f() { async g(1) }',
+            'fn f() { g(async g(1)) }',
+            'fn f() { let t = async g(1)\n1 }',
+            'fn f() {\n    ~async g(1)\n    1\n}',
+        ]) {
+            const [first] = parseSource(text).diagnostics;
+            expect({ text, message: first?.message }).toEqual({
+                text,
+                message: expect.stringMatching(/^`~?async` gives a lens on a task/),
+            });
+            expect(shape(parser.parse(text)!)).not.toContain('async_expression');
+        }
+    });
+
     test('random files drawn from the grammar', () => {
         const texts = sampleFiles(400, 11);
         expect(texts.length).toBeGreaterThan(1000);

@@ -39,8 +39,8 @@ export function walkNodes(form: Form, visit: (node: Form & { k: 'node' }) => voi
 }
 
 /**
- * Throw if a label of the source grammar is on an alternative that no parse can take. `simplified`
- * is the result of `dropSubsumed`, whose report of what covers what explains the error. Returns the
+ * Throw if a label of the source grammar is on an alternative that no parse can take, unless the
+ * metadata left it out as refused (`EditorMetadata.refused`), where the label names it. `simplified` is the result of `dropSubsumed`, whose report of what covers what explains the error. Returns the
  * alternatives that a parse can take, as `Rule#rank`.
  */
 export function checkLabelsReachable(
@@ -60,6 +60,7 @@ export function checkLabelsReachable(
             if (label === null || alive.has(`${rule}#${rank}`)) return;
             const by = subsumed.find((s) => ruleOf.get(s.rule) === rule && s.rank === rank)?.by;
             const drop = simplified.dropped.find((d) => d.rule === rule && d.alternative === rank);
+            if (drop?.reason === 'refused') return;
             const why =
                 by !== undefined
                     ? `alternative ${by}${labels[by] ? ` (@${labels[by]})` : ''} matches everything that it does and comes first`

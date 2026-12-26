@@ -39,6 +39,27 @@ describe('a label that can never appear is an error', () => {
     });
 });
 
+describe('an alternative that the metadata calls refused', () => {
+    const rules = { Top: ['x:id', '@bad [" " "no" x:id]', '@good [" " "yes" x:id]'] };
+
+    test('is left out of the parser, and its label is no error', () => {
+        const all = emit(rules);
+        expect(all.nodes.map((node) => node.label)).toEqual(['bad', 'good']);
+        const { nodes, alternatives, grammarJs } = emit(rules, { refused: ['Top#bad'] });
+        expect(nodes.map((node) => node.label)).toEqual(['good']);
+        // The others keep their positions.
+        expect([...alternatives]).toEqual(['Top#0', 'Top#2']);
+        expect(grammarJs).not.toContain('"no"');
+    });
+
+    test('has to exist, and to be named by its label', () => {
+        for (const key of ['Top#gone', 'None#bad', 'Top#1', 'Top'])
+            expect(() => emit(rules, { refused: [key] })).toThrow(
+                `refused ${key} names no labelled alternative of the grammar`,
+            );
+    });
+});
+
 describe('alternatives that share a label agree on their fields', () => {
     const rules = (second: string): Record<string, string[]> => ({
         Top: ['e:E', 'p:P'],

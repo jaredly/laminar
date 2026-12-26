@@ -60,6 +60,13 @@ export type EditorMetadata = {
      */
     priorities?: Readonly<Record<string, number>>;
     /**
+     * Alternatives that only exist to explain a mistake, as `Rule#label` (every alternative of the
+     * rule with that label): the action refuses each text that they match, so the strict parser
+     * accepts none of them. The generated parser leaves them out, and reads such a text as it reads
+     * any other that the strict parser refuses: with another alternative, or as an ERROR.
+     */
+    refused?: readonly string[];
+    /**
      * Rules that are the same kind of thing, by a name for the kind. Alternatives that share a label
      * have to agree on what each field holds, and a field agrees if it holds rules of one kind.
      */

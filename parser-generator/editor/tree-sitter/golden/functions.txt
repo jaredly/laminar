@@ -363,3 +363,73 @@ else { 2 }
     parts: "else"
     parts: (block
       (decimal "2"))))
+
+===
+a task bound to a name, and tasks as arguments
+===
+fn f(n) {
+    let t = ~async g(n)
+    let u = { ~async C.wait(1) }
+    h(~async g(n), ~[async g(1), async g(2)])
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "n"))
+    body: (block
+      (let_statement
+        pat: (lower_identifier "t")
+        value: (async_expression
+          call: (postfix_expression
+            target: (lower_identifier "g")
+            suffixes: (arguments
+              args: (lower_identifier "n")))))
+      (let_statement
+        pat: (lower_identifier "u")
+        value: (block
+          call: (postfix_expression
+            target: (upper_identifier "C")
+            suffixes: "."
+            suffixes: (lower_identifier "wait")
+            suffixes: (arguments
+              args: (decimal "1")))))
+      (postfix_expression
+        target: (lower_identifier "h")
+        suffixes: (arguments
+          args: (async_expression
+            call: (postfix_expression
+              target: (lower_identifier "g")
+              suffixes: (arguments
+                args: (lower_identifier "n"))))
+          args: (lens_expression
+            lens: (list_expression
+              items: (async_expression
+                call: (postfix_expression
+                  target: (lower_identifier "g")
+                  suffixes: (arguments
+                    args: (decimal "1"))))
+              items: (async_expression
+                call: (postfix_expression
+                  target: (lower_identifier "g")
+                  suffixes: (arguments
+                    args: (decimal "2")))))))))))
+
+===
+a function whose lens result is a task
+===
+fn f(n) ~{ async g(n) }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "n"))
+    body: (lens_expression
+      lens: (block
+        (async_expression
+          call: (postfix_expression
+            target: (lower_identifier "g")
+            suffixes: (arguments
+              args: (lower_identifier "n"))))))))

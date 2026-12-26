@@ -130,4 +130,15 @@ export const snippets: readonly string[] = [
     'try [1, 2]',
     'try [1, ...xs]',
     'try [:1, 2:]',
+    // Lists of lenses.
+    'fn () ~[]',
+    'f(~[a, b])',
+    'f(~[a, ...rest])',
+    // Tasks: `~async` starts a call where a lens may be, and `async` where only a lens may be.
+    'fn s(n) ~{ async f(n) }',
+    'fn s(n) ~{let u = ~async f(n)\nu}',
+    'fn s(n) {let t = ~async f(n)\nlet u = {~async g(1)}\n1}',
+    'fn s(n) { ~async f(n) }',
+    'f(~async g(1), ~async r.m(2))',
+    'f(~[async g(1), async g(2)])',
 ];

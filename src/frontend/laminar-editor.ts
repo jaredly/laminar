@@ -26,20 +26,21 @@ import type { EditorMetadata } from '@/parser-generator/editor/tree-sitter/emit.
 export const laminarConflicts: readonly (readonly string[])[] = [
     // Lens and Linear both start with a name, a call or a dotted name, so after `name` the parser
     // cannot tell a lens (the left side of `:=`) from an expression until it sees `:=` or not.
-    ['Lens__with_tuple_expression', 'Linear__with_boolean'],
-    ['Lens__with_tuple_expression', 'Lens_call_expression', 'Linear__with_boolean'],
-    ['FileItem_signature_declaration', 'Lens__with_tuple_expression', 'Linear__with_boolean'],
-    // The same after a whole part that both rules have: `Some(a)`, `(a, b)`, a `match`, or a `let`
-    // in braces.
+    ['Lens__with_list_expression', 'Linear__with_boolean'],
+    ['Lens__with_list_expression', 'Lens_call_expression', 'Linear__with_boolean'],
+    ['FileItem_signature_declaration', 'Lens__with_list_expression', 'Linear__with_boolean'],
+    // The same after a whole part that both rules have: `Some(a)`, `(a, b)`, `[a, b]`, a `match`, or
+    // a `let` in braces.
     ['Lens_constructor_expression', 'Linear_constructor_expression'],
     ['Lens_tuple_expression', 'Linear_tuple_expression'],
+    ['Lens_list_expression', 'Linear_list_expression'],
     ['Lens_match_expression', 'Linear_match_expression'],
     // Inside a prefixed match, the same ambiguity recurs at each segment before the arm block.
     ['LensPrefixedMatch__colon_tight', 'LinearPrefixedMatch__colon_tight'],
     ['Lens_let_statement', 'Linear_let_statement'],
     // `A` starts a constructor call, a dotted name or a wrapper in a lens, and stands alone in both.
     [
-        'Lens__with_tuple_expression',
+        'Lens__with_list_expression',
         'Lens_call_expression',
         'Lens_constructor_expression',
         'Lens_dotted_expression',
@@ -47,7 +48,7 @@ export const laminarConflicts: readonly (readonly string[])[] = [
         'Linear__with_boolean',
     ],
     [
-        'Lens__with_tuple_expression',
+        'Lens__with_list_expression',
         'Lens_call_expression',
         'Lens_constructor_expression',
         'Lens_dotted_expression',
@@ -142,6 +143,12 @@ export const laminarPriorities: Readonly<Record<string, number>> = {
     'Lens#postfix_expression': 100,
 };
 
+/**
+ * `async f(x)` and `~async f(x)` in the place of a value, which `Linear` reads only to say what to write
+ * instead. Where `async` is allowed, `Lens` and `Term` read it.
+ */
+const laminarRefused: readonly string[] = ['Linear#async_expression'];
+
 export const laminarEditor: EditorMetadata = {
     name: 'laminar',
     entry: 'File',
@@ -149,6 +156,7 @@ export const laminarEditor: EditorMetadata = {
     docComment: { prefix: '///', notFollowedBy: '/' },
     conflicts: laminarConflicts,
     priorities: laminarPriorities,
+    refused: laminarRefused,
     // `Lens` reads an expression where a place is expected, `Term` one that may borrow it, and
     // `TightOperand` the primary form of one that a short `try` takes.
     kinds: {

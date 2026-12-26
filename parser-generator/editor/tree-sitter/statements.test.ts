@@ -133,6 +133,20 @@ describe('flattenStatements', () => {
         expect(grammar).toEqual(before);
     });
 
+    test('so does a tail after several literals in one tight list, alone or in a wrapper', () => {
+        const { grammar, before, statements } = prepare({
+            Top: [
+                '@task [" " ["" "~" "async"] ...call:*Top]',
+                '@block ["{" [" " ["" "~" "async"] ...call:*Top]]',
+                '@other ["{" [" " ["" "~" "other"] ...call:*Atom]]',
+                'x:id',
+            ],
+            Atom: ['@plain [" " "do" x:id]', 'x:id'],
+        });
+        expect(statements).toEqual([]);
+        expect(grammar).toEqual(before);
+    });
+
     test('labels that contradict each other are refused', () => {
         expect(() =>
             prepare({
