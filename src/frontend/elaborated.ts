@@ -369,10 +369,16 @@ export class ElaborationBuilder {
         if (previous) return previous;
         const id = `${this.context.id}/n${this.nodes.length}`;
         this.ids.set(value, id);
-        const n = value as { type?: string; loc?: number; sourceName?: WrittenName };
+        const n = value as {
+            type?: string;
+            lent?: true;
+            loc?: number;
+            sourceName?: WrittenName;
+        };
         const record = {
             id,
-            kind: n.type ?? 'generated',
+            // A `_` that is lent drops nothing.
+            kind: n.lent ? 'lent' : (n.type ?? 'generated'),
             loc: n.loc,
             ...(n.sourceName && { sourceName: n.sourceName }),
         };

@@ -27,7 +27,8 @@ export type Pat =
      * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.
      */
     | { type: 'number'; value: number; int?: string; loc: Loc }
-    | { type: 'drop'; loc: Loc }
+    /** `lent` is set by `normalizeBorrowed`: a borrowed match puts back what `_` passes over. */
+    | { type: 'drop'; lent?: true; loc: Loc }
     | { type: 'tuple'; items: Pat[]; loc: Loc }
     /**
      * `of` names the type of a qualified constructor, as in `Color.Red`. `wrapper` marks

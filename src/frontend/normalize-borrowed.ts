@@ -66,10 +66,11 @@ export function normalizeBorrowed(source: Linear): Linear {
                 p.loc,
                 'Nested lens patterns are not allowed in borrowed matching',
             );
+        if (p.type === 'drop') return { ...p, lent: true };
         return withParts(p, prepare);
     };
     const unbound = (p: Pat): Pat =>
-        p.type === 'id' ? { type: 'drop', loc: p.loc } : withParts(p, unbound);
+        p.type === 'id' ? { type: 'drop', lent: true, loc: p.loc } : withParts(p, unbound);
     const borrow = (p: Pat, body: Linear | Lens) => {
         const pat = prepare(p);
         return { pat, body, focus: { written: unbound(pat) } };

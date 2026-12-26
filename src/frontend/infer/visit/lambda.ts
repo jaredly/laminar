@@ -262,6 +262,8 @@ function captureLenses(
         b.root.moved = true;
         b.root.movedAt = ctx.solver.at;
         captured.root.ownedLens = { effects: b.root.ownedLens!.effects };
+        // The focus is the lens's, which its end deals with, also when a throw ends it.
+        ctx.ownership.places.set(captured.root, { name: `\`${name}\``, kept: true });
         ctx.ownership.declare(captured, name, n, 'capture');
         ctx.builder.captures.push({
             node: ctx.builder.node(n),
