@@ -1,0 +1,5 @@
+platform "local:go-chat-browser"
+requires {
+    main :: (Int) ={!Socket.Use, !Page.Ui, !Clock.Wait, !Json.Codec, !Async}> ()
+}
+exposes [Socket, Page, Clock, Json]

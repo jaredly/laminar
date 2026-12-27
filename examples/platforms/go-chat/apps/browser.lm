@@ -1,0 +1,128 @@
+app { pf: platform "../client/platform" }
+import pf.Clock
+import pf.Json
+import pf.Page
+import pf.Socket
+import ./Command
+import ./Event
+import ./Wire
+import ./BrowserInput
+
+fn timeout(milliseconds: Int) {
+    Clock.delay(milliseconds)
+    throw ConnectTimeout
+}
+
+fn open(milliseconds: Int): () {
+    Task.race(~[async Socket.connect(), async timeout(milliseconds)])
+}
+
+fn names(items: List(String)): String {
+    match items {
+        [] -> ""
+        [one] -> one
+        [first, ...rest] -> "${first}, ${names(rest)}"
+    }
+}
+
+fn show(event: Event): () {
+    match event {
+        Event.LoggedIn(user) -> Page.line("Logged in as ${user}.", false)
+        Event.Joined(room, user) -> Page.line("${user} joined ${room}.", false)
+        Event.Left(room, user) -> Page.line("${user} left ${room}.", false)
+        Event.Rooms(rooms) -> Page.line("Rooms: ${names(rooms)}", false)
+        Event.Present(users) -> Page.line("Here: ${names(users)}", false)
+        Event.Message(_, room, user, body) -> Page.line("[${room}] ${user}: ${body}", false)
+        Event.Ok -> Page.line("OK", false)
+        Event.Failed(why) -> Page.line(why, true)
+    }
+}
+
+fn invalidEvent(): () { Page.line("Invalid chat event from the server.", true) }
+
+fn display(text: String): () {
+    try {
+        match Schema.decode(Event.schema(), Wire.input(Json.parse(text))) {
+            Schema.Result.Ok(event) -> show(event)
+            Schema.Result.Err(_) -> invalidEvent()
+        }
+    } catch {
+        InvalidJson -> invalidEvent()
+    }
+}
+
+fn read(): () {
+    match Socket.receive() {
+        Text(text) -> {
+            display(text)
+            read()
+        }
+        Binary -> {
+            invalidEvent()
+            read()
+        }
+        Closed -> Page.line("Server closed the connection.", false)
+    }
+}
+
+fn byteCount(chars: List(Char), total: Int): Int {
+    match chars {
+        [] -> total
+        [char, ...rest] -> {
+            let code = Char.code(char)
+            let bytes = if code < 128 { 1 } else if code < 2048 { 2 } else if code < 65536 { 3 } else { 4 }
+            byteCount(rest, total + bytes)
+        }
+    }
+}
+
+fn transmit(command: Command): Bool {
+    match Schema.encode(Command.schema(), command) {
+        Schema.Result.Ok(value) -> {
+            let frame = Json.print(Wire.json(value))
+            if byteCount(String.charList(frame), 0) > 4096 {
+                throw InvalidCommand("Command exceeds the server’s 4096-byte limit.")
+            } else {
+                Socket.send(frame)
+                match command {
+                    Command.Quit -> false
+                    _ -> true
+                }
+            }
+        }
+        Schema.Result.Err(_) -> throw InvalidCommand("Could not encode the chat command.")
+    }
+}
+
+fn send(line: String): Bool {
+    try { transmit(BrowserInput.parse(line)) } catch {
+        InvalidJson -> {
+            Page.line("Could not encode the chat command.", true)
+            true
+        }
+        InvalidCommand(why) -> {
+            Page.line(why, true)
+            true
+        }
+    }
+}
+
+fn write(): () {
+    if send(Page.command()) { write() } else { () }
+}
+
+fn session(connectMillis: Int): () {
+    open(connectMillis)
+    Page.ready()
+    // The first loop to finish cancels the other's pending read or form wait.
+    Task.race(~[async read(), async write()])
+}
+
+fn main(connectMillis: Int): () {
+    try {
+        Task.race(~[async session(connectMillis), async Page.disconnect()])
+    } catch {
+        ConnectTimeout -> Page.line("Connection timed out.", true)
+        ConnectionFailed(why) -> Page.line(why, true)
+    }
+}

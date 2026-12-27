@@ -27,6 +27,35 @@ page turns what is typed into a [`Command`](apps/Command.lm). Over the socket th
 
 `bun test ./test/platforms/go-chat.test.ts` builds the server and drives it with real clients.
 
+## The Laminar browser client
+
+Build the client and start the Go executable with its `dist` directory. This serves the client and
+`/ws` from the same origin.
+
+```sh
+bun run laminar build examples/platforms/go-chat/apps/browser.lm --target ts-browser --type-errors strict -o /tmp/go-chat-browser
+/tmp/go-chat/bin/program -addr 127.0.0.1:8080 -db chat.db -client-dir /tmp/go-chat-browser/dist
+```
+
+Open [the chat client](http://127.0.0.1:8080/chat), click **Connect**, then use `/register name password`
+or `/login name password`. Use `/join lobby` and type a message. Open a second tab with another account
+to see messages arrive while the first client waits for input.
+
+- [`apps/browser.lm`](apps/browser.lm) races the WebSocket handshake against an eight-second deadline.
+  **Disconnect** cancels the handshake or both live session tasks. `/quit` sends `Quit` and cancels the
+  read. A server close cancels the pending form input.
+- [`BrowserInput.lm`](apps/BrowserInput.lm) parses slash commands. The browser app uses the server's
+  [`Command`](apps/Command.lm), [`Event`](apps/Event.lm), and [`Wire`](apps/Wire.lm) modules to encode
+  commands and validate incoming events. It enforces the server's UTF-8 frame limit before sending
+  and formats messages, checked errors, and server rejections for the transcript.
+- The [custom browser platform](client/platform/platform.lm) supplies raw WebSocket frames, generic
+  JSON conversion, page events, and timers. Its waits use the scheduler's `AbortSignal` to remove
+  listeners and clear timers.
+- Click **Connect** again to start a fresh session. The original page is available at `/`.
+
+`bun test ./test/platforms/go-chat-browser.test.ts` compiles the client and exercises the task races
+with scripted WebSocket events.
+
 ## How it is put together
 
 - **One program instance per connection.** `session` runs for as long as the socket is open.

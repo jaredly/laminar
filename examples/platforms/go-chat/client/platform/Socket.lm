@@ -1,0 +1,11 @@
+// One text WebSocket per browser session.
+type Socket = []
+impl Socket {
+    effect Use
+    alias Error = [ConnectionFailed(String)]
+    alias Incoming = [Text(String), Binary, Closed]
+
+    hosted connect :: () ={Error, !Use, !Async}> ()
+    hosted receive :: () ={Error, !Use, !Async}> Incoming
+    hosted send :: (String) ={Error, !Use}> ()
+}

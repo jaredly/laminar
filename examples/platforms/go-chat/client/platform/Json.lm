@@ -1,0 +1,20 @@
+// A JSON document as plain data. The host only parses and prints it; what it means is up to the
+// program.
+type Json = [
+    Null,
+    Bool(Bool),
+    Number(String), // the digits as written, so no precision is lost
+    Text(String),
+    Array(List(Json)),
+    Object(List(Json.Member)),
+]
+
+impl Json {
+    type Member = {key: String, value: Json}
+
+    effect Codec
+    alias Error = [InvalidJson]
+
+    hosted parse :: (String) ={Error, !Codec}> Json
+    hosted print :: (Json) ={Error, !Codec}> String
+}
