@@ -86,6 +86,25 @@ describe('accept parity', () => {
         ).toEqual([]);
     });
 
+    test('binary expressions continue across line breaks', () => {
+        for (const text of [
+            'fn f(a, b) { a ||\n b }',
+            'fn f(a, b) { a\n || b }',
+            'fn f(a, b) { a +\n b * 2 }',
+            'fn f(a, b) { let x = a &&\n not b\n x }',
+            'fn f(a, b) { a || // comment\n b }',
+            'fn f(a, b) { a ||\n\n b }',
+            'fn f(a, b) { a\n +\n b }',
+            'fn f(a, b) { a -\n b }',
+        ]) {
+            expect({ text, diagnostics: parseSource(text).diagnostics }).toEqual({
+                text,
+                diagnostics: [],
+            });
+            expect(problem(text, text)).toBeNull();
+        }
+    });
+
     test('the corpus and the snippets exercise every alternative that can be reached', () => {
         const used = new Set<string>();
         const visit = (choice: Choice) => {

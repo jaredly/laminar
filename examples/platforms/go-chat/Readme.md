@@ -13,12 +13,21 @@ SQLite, clients over WebSockets. The platform `local:go-chat` has one adapter, `
 
 ## Running it
 
-The build is offline and uses vendored modules, so fetch them once (about 140 MB, not checked in):
+The build is offline and uses vendored modules, so fetch them once (about 140 MB, not checked in).
+`laminar deps` is the explicit network step: it downloads the module cache and runs `go mod vendor`,
+and leaves the vendor tree alone when it is already current:
 
 ```sh
-(cd examples/platforms/go-chat/platform/host/go && go mod vendor)
+bun run laminar deps examples/platforms/go-chat/apps/chat.lm --target go
 bun run laminar build examples/platforms/go-chat/apps/chat.lm --target go --type-errors strict -o /tmp/go-chat
 /tmp/go-chat/bin/program -addr 127.0.0.1:8080 -db chat.db
+```
+
+`check` and pure test blocks need no Go toolchain or vendor tree:
+
+```sh
+bun run laminar check examples/platforms/go-chat/apps/chat.lm
+bun run laminar test examples/platforms/go-chat/apps/chat.lm
 ```
 
 Open `http://127.0.0.1:8080` in two tabs and type `/register ada secret`, then `/join lobby`. The
@@ -93,8 +102,9 @@ anything else with no parsing code here. The gap is between `Schema.Input` and a
 7. **Few string operations.** `String` has only `charList`: no length, split or join. The typed
    protocol removed most of the need here; `go-http` still writes its own.
 8. **Character classes.** `validName` is a chain of range comparisons.
-9. **No line breaks around binary operators.** An expression cannot continue after a trailing `||`,
-   nor start a line with one.
+9. **No line breaks around binary operators.** An expression could not continue after a trailing
+   `||`, nor start a line with one; now it can (`nameChars` uses leading `||` breaks and
+   `test/operator-line-breaks.test.ts` covers the rule).
 10. **Effect rows are repeated.** `setup` and `session` list their effects in `platform.lm`, and the
     driver lists them again on the callback parameter and on itself.
 11. **Checked errors are caught case by case.** The driver spells out `Constraint` and `Failed` even
@@ -104,14 +114,16 @@ anything else with no parsing code here. The gap is between `Schema.Input` and a
 
 ### Platforms and tooling
 
-13. **`laminar test` cannot test this application.** It picks `c-native` even with `--target go`, and
-    stops because the platform has no C adapter, so not even a `Command` round trip can have a `test`
-    block. Testing handlers would also need a way to supply fake hosted operations.
-14. **`check` needs `--target go`** for the same reason.
+13. **`laminar test` cannot test this application.** It picked `c-native` even with `--target go`,
+    and stopped because the platform has no C adapter, so not even a `Command` round trip could have
+    a `test` block. It now infers the single Go adapter (or takes `--target reference`) and runs pure
+    tests in-process. Testing handlers still needs a way to supply fake hosted operations.
+14. **`check` needs `--target go`** for the same reason; it now infers the single adapter.
 15. **Nested types have no Go name.** Readable aliases exist only when a union is a whole parameter or
     result, so [`names.go`](platform/host/go/names.go) spells content hashes for `Db.Value` and
     `Json.Member`.
 16. **No shared state between instances.** Fan-out had to be written in Go. A Laminar version would
     need one long-running entry that owns the rooms and talks to per-connection tasks over channels
     (`demo-net` has channel services); that was not tried here.
-17. **Third-party Go modules** must be vendored by hand before the first build.
+17. **Third-party Go modules** had to be vendored by hand before the first build; `laminar deps`
+    now prepares them (and `build` names that command when the vendor tree is missing).

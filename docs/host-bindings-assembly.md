@@ -178,6 +178,18 @@ the build. Builds force `GOWORK=off`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUM
 `CGO_ENABLED=0` and an empty `GOFLAGS`, using `-mod=vendor` when vendored and `-mod=readonly`
 otherwise. Assembly never fetches modules or toolchains.
 
+Preparing a Go platform's third-party modules is the explicit network step before assembly:
+`laminar deps <application.lm> [--target go]` locates the selected Go adapter's module, probes
+`go version` with `GOWORK=off`, `GOTOOLCHAIN=local`, `CGO_ENABLED=0` and an empty `GOFLAGS` (while
+keeping the caller's `GOPROXY`/`GOSUMDB`), downloads the required modules with `go mod download <module>@<version>` and runs `go mod vendor`, and is
+idempotent: an existing `vendor/` tree that passes the offline `go list -mod=vendor ./...` check is
+left untouched. Because `go mod vendor` scans host imports of `laminar_generated/bindings` that may
+not exist on a fresh checkout, preparation places a temporary placeholder package there and removes
+it afterwards when it created it. A missing vendor tree fails assembly with
+`assembly/go-vendor-required` and names the exact `laminar deps <app.lm> --target go` command;
+vendor contents are fingerprinted inputs, so a dependency version change changes the build cache
+key.
+
 The default `localToolchainResolver` delegates to the selected driver's `toolchain` hook: C probes
 `clang`/`gcc --version` (and the Apple SDK on macOS), Go probes `go version` and supplies its
 environment defaults, TypeScript probes the pinned `tsc` through `process.execPath`, and direct

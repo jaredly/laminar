@@ -27,7 +27,11 @@ fn nameChars(chars: List(Char), count: Int): Bool {
     match chars {
         [] -> count > 0 && count <= 32
         [char, ...rest] -> {
-            let ok = (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char == '-' || char == '_'
+            let ok = (char >= 'a' && char <= 'z')
+                || (char >= 'A' && char <= 'Z')
+                || (char >= '0' && char <= '9')
+                || char == '-'
+                || char == '_'
             ok && nameChars(rest, count + 1)
         }
     }
@@ -242,3 +246,22 @@ fn chat(state: State): () {
 }
 
 fn session() { chat(Guest) }
+
+test "validName accepts 1 to 32 of a-z, A-Z, 0-9, - and _" {
+    assert(validName("ada"))
+    assert(validName("Ada-1_x"))
+    assert(validName("") == false)
+    assert(validName("bad name") == false)
+    assert(validName("Zoë") == false)
+}
+
+test "a Command round trips through the schema" {
+    let command = Command.Join("lobby")
+    match Schema.encode(Command.schema(), command) {
+        Schema.Result.Ok(input) -> match Schema.decode(Command.schema(), input) {
+            Schema.Result.Ok(decoded) -> assertEqual(decoded, command)
+            Schema.Result.Err(_) -> panic("decode failed")
+        }
+        Schema.Result.Err(_) -> panic("encode failed")
+    }
+}

@@ -157,6 +157,15 @@ write parentheses when mixing them. `not a == b && c` means `(not (a == b)) && c
 additional operators from another language: use the global `bitAnd`, `bitOr`, `bitXor`,
 `bitNot`, `bitShiftLeft`, `bitShiftRight`, `bitRotateLeft`, and `bitRotateRight` for word operations.
 
+A binary expression may continue across a line break when the break is directly after a binary
+operator (`a ||` then the next line `b`) or directly before an unambiguous binary operator (`a`
+then the next line `|| b`). Precedence and associativity are unchanged, and blank lines or comments
+between the operator and its operand do not end the continuation. A line-ending `-` continues the
+expression (`a -` then the next line `b`), while a line-leading `-` or `not` starts its own
+statement (so `-b` stays unary negation and `not b` stays a negation statement). `not` may follow a
+trailing `&&` or `||` on the next line. A trailing operator with no operand is a syntax error
+naming the missing operand.
+
 Integer arithmetic wraps at its fixed width; integer division and remainder can raise
 `DivisionByZero`. String
 interpolation reads its inputs like any other value expression, so an owned `mut` value is consumed
