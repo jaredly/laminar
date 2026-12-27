@@ -1504,7 +1504,11 @@ evaluator, TypeScript and Go run tasks. Channels (`Channel.new`, `send`, `recv`)
 [runnable platforms](../examples/platforms), [platform author guide](platform-author-guide.md),
 and [host bindings API](host-bindings-api.md) for contracts and examples. Schema/wire derivation
 is another specialized facility; see the schema examples and tests before using `derive` forms
-beyond opaque equality.
+beyond opaque equality. The compiler-supplied `Schema` module carries the portable `Schema.Input`
+algebra (ordered `Schema.InputField` records), the typed `decode`/`encode` bridge, and the canonical
+byte codec `Schema.encodeBytes` / `Schema.decodeBytes`; the
+[platform author guide](platform-author-guide.md#the-snapshot-and-transport-byte-format) documents
+the byte format and limits.
 
 ## Common mistakes
 

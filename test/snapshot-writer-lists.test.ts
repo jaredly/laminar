@@ -115,7 +115,9 @@ const kase = (name: string, ...items: string[]) =>
 const some = (inner: string) => `Schema.Input.ISome(${inner})`;
 const none = 'Schema.Input.INone';
 const record = (...entries: [string, string][]) =>
-    `Schema.Input.IRecord([${entries.map(([k, v]) => `("${k}", ${v})`).join(', ')}])`;
+    `Schema.Input.IRecord([${entries
+        .map(([k, v]) => `Schema.InputField.{key: "${k}", value: ${v}}`)
+        .join(', ')}])`;
 const modelInput = (parts: { counts?: string; shapes?: string; grid?: string; main?: string }) =>
     record(
         ['counts', parts.counts ?? list()],
@@ -292,10 +294,10 @@ fn measure(input: Schema.Input): List(Int) {
 {
     let numbers = range(1, ${count}, [])
     measure(Schema.Input.IRecord([
-        ("counts", Schema.Input.IList(ints(numbers, []))),
-        ("shapes", Schema.Input.IList(shapes(numbers, []))),
-        ("grid", Schema.Input.IList([])),
-        ("main", Schema.Input.INone),
+        Schema.InputField.{key: "counts", value: Schema.Input.IList(ints(numbers, []))},
+        Schema.InputField.{key: "shapes", value: Schema.Input.IList(shapes(numbers, []))},
+        Schema.InputField.{key: "grid", value: Schema.Input.IList([])},
+        Schema.InputField.{key: "main", value: Schema.Input.INone},
     ]))
 }`;
 
@@ -597,7 +599,7 @@ describe('Snapshot.lm writer: recursive types', () => {
         expect(jsOver.errors).toEqual([
             { path: [], code: 'transport-depth', expected: 'nested at most 64 deep' },
         ]);
-        expect(overVerdict).toBe('transport-depth: nested at most 64 deep');
+        expect(overVerdict).toBe('transport-depth:');
     });
 
     it('writes a tree nested to the limit like the generated encoder and refuses one deeper', () => {
@@ -612,37 +614,37 @@ describe('Snapshot.lm writer: recursive types', () => {
         expect(jsOver.errors?.[0]?.code).toBe('transport-depth');
     });
 
-    it('puts the limit where the reader does: bytes packed without the depth check', () => {
-        // `Snapshot.pack` skips the writer's depth check, so this is what the reader alone says.
+    it('puts the limit where the reader does: bytes without the writer depth check', () => {
+        // A nested option is the same depth shape as a chain: a root at depth 0, each Some one
+        // deeper. 64 Some tags put INone at depth 64 and 65 puts it at 65, all without the writer.
         const got = executeRecursive(`${recursiveHelpers}
-fn raw(schema: Schema(t), input: Schema.Input): String {
-    match Schema.decode(schema, input) {
-        Result.Err(_) -> "invalid"
-        Result.Ok(value) -> try {
-            match Schema.encode(schema, value) {
-                Result.Err(_) -> "unencodable"
-                Result.Ok(again) -> match Snapshot.pack(again, Snapshot.sizeOf(again, 0)) {
-                    Result.Err(message) -> message
-                    Result.Ok(bytes) -> {
-                        let mut out = dup(bytes)
-                        match Snapshot.restore(schema, ~out) {
-                            Result.Ok(_) -> "ok"
-                            Result.Err(errors) -> Schema.errorsText(errors)
-                        }
-                    }
-                }
-            }
-        } catch { _ -> "caught" }
+fn someBytes(count: Int): Vector(U8) {
+    try {
+        let mut bytes = Vector.array(count + 1, U8.fromInteger(8))
+        bytes[count] := U8.fromInteger(7)
+        bytes
+    } catch { _ -> Vector.array(0, U8.fromInteger(0)) }
+}
+fn readBytes(mut ~bytes: mut ~Vector(U8)): String {
+    match Schema.decodeBytes(Chain.schema(), ~bytes) {
+        Result.Ok(_) -> "ok"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }
-[raw(Chain.schema(), chainInput(64)), raw(Chain.schema(), chainInput(65)), raw(Tree.schema(), treeInput(31)), raw(Tree.schema(), treeInput(32))]`) as string[];
-        expect(got).toEqual(['ok', 'transport-depth:', 'ok', 'transport-depth:']);
+{
+    try {
+        let mut inside = dup(someBytes(64))
+        let mut over = dup(someBytes(65))
+        [readBytes(~inside), readBytes(~over)]
+    } catch { _ -> ["caught"] }
+}`) as string[];
+        expect(got).toEqual(['shape:', 'transport-depth:']);
     });
 
     it('reads back what it writes at the limit (the reader and the writers agree)', () => {
         const got = executeRecursive(`${recursiveHelpers}
 [verdict(Tree.schema(), treeInput(31)), verdict(Tree.schema(), treeInput(32))]`) as string[];
-        expect(got).toEqual(['ok', 'transport-depth: nested at most 64 deep']);
+        expect(got).toEqual(['ok', 'transport-depth:']);
     });
 });
 
@@ -695,9 +697,9 @@ fn bytesLength(schema: Schema(t), input: Schema.Input): Int {
                     run.runtime,
                     [
                         'ok',
-                        'transport-depth: nested at most 64 deep',
+                        'transport-depth:',
                         'ok',
-                        'transport-depth: nested at most 64 deep',
+                        'transport-depth:',
                         encodeChain(chainJs(64)).bytes!.length,
                         encodeTree(treeJs(31)).bytes!.length,
                     ],

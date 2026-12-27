@@ -442,7 +442,7 @@ impl Json {
     ): Result(Schema.Input, List(Schema.ValidationError)) {
         let (mapped, mappingErrors) = mapFields(fields, path, entries)
         let errors = Schema.concat(
-            Schema.unknownErrors(fields, path, entries),
+            unknownValueErrors(fields, path, entries),
             mappingErrors,
         )
         if Schema.isEmpty(errors) {
@@ -452,16 +452,49 @@ impl Json {
         }
     }
 
+    fn lookupValue(key: String, entries: List((String, Value))): Schema.Lookup(Value) {
+        match entries {
+            [] -> Schema.Lookup.Missing
+            [(k, value), ...rest] -> {
+                if k == key {
+                    match lookupValue(key, rest) {
+                        Schema.Lookup.Missing -> Schema.Lookup.Found(value)
+                        Schema.Lookup.Found(_) -> Schema.Lookup.Duplicated
+                        Schema.Lookup.Duplicated -> Schema.Lookup.Duplicated
+                    }
+                } else { lookupValue(key, rest) }
+            }
+        }
+    }
+
+    fn unknownValueErrors(
+        fields: List(Schema.Field),
+        path: List(String),
+        entries: List((String, Value)),
+    ): List(Schema.ValidationError) {
+        match entries {
+            [] -> []
+            [(key, _), ...rest] -> {
+                if Schema.knownKey(key, fields) { unknownValueErrors(fields, path, rest) } else {
+                    [
+                        Schema.error(Schema.child(path, key), "unknown", "no such field"),
+                        ...unknownValueErrors(fields, path, rest),
+                    ]
+                }
+            }
+        }
+    }
+
     fn mapFields(
         fields: List(Schema.Field),
         path: List(String),
         entries: List((String, Value)),
-    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+    ): (List(Schema.InputField), List(Schema.ValidationError)) {
         match fields {
             [] -> ([], [])
             [field, ...rest] -> {
                 let (tailEntries, tailErrors) = mapFields(rest, path, entries)
-                match Schema.lookup(field.key, entries) {
+                match lookupValue(field.key, entries) {
                     Schema.Lookup.Missing -> (tailEntries, tailErrors)
                     Schema.Lookup.Duplicated -> (
                         tailEntries,
@@ -478,7 +511,7 @@ impl Json {
                         let mapped = toInput(field.schema, Schema.child(path, field.key), value)
                         match mapped {
                             Result.Ok(input) -> (
-                                [(field.key, input), ...tailEntries],
+                                [Schema.inputField(field.key, input), ...tailEntries],
                                 tailErrors,
                             )
                             Result.Err(errors) -> (
@@ -587,7 +620,7 @@ impl Json {
     fn toJsonRecord(
         fields: List(Schema.Field),
         path: List(String),
-        entries: List((String, Schema.Input)),
+        entries: List(Schema.InputField),
     ): Result(Value, List(Schema.ValidationError)) {
         let (mapped, mappingErrors) = jsonFields(fields, path, entries)
         let errors = Schema.concat(
@@ -604,7 +637,7 @@ impl Json {
     fn jsonFields(
         fields: List(Schema.Field),
         path: List(String),
-        entries: List((String, Schema.Input)),
+        entries: List(Schema.InputField),
     ): (List((String, Value)), List(Schema.ValidationError)) {
         match fields {
             [] -> ([], [])

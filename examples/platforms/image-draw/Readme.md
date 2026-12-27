@@ -48,9 +48,9 @@ result and releases the resource exactly once:
 runEntry :: ((t, mut ~Canvas) ={!Canvas.Draw}> (), t) => Int
 ```
 
-`Cli` tokenizes flags into the portable `Schema.Input` algebra and calls the same
-`Schema.decode` / `Schema.decodeBytes` decoder a browser host uses. It never names an
-application field.
+`Cli` tokenizes flags into the portable `Schema.Input` algebra (records are ordered
+`Schema.InputField` lists) and calls the same `Schema.decode` / `Schema.decodeBytes` decoder a browser
+host uses. It never names an application field.
 
 ## Native host entries
 

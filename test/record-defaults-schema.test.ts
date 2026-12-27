@@ -86,7 +86,9 @@ const show = (entries: string) => `import Settings
 describe('record defaults: schema decoding', () => {
     it('fills every omitted field from its canonical default', () => {
         const result = execute(
-            show(`show(Schema.Input.IRecord([("title", Schema.Input.IString("Hi"))]))`),
+            show(
+                `show(Schema.Input.IRecord([Schema.InputField.{key: "title", value: Schema.Input.IString("Hi")}]))`,
+            ),
             { '/app/Settings.lm': defaultsModule },
         );
         expect(result).toBe('Hi/800/0/c/auto/7/3/true/4/true');
@@ -94,20 +96,20 @@ describe('record defaults: schema decoding', () => {
 
     it('lets an explicit value win, including an explicit None', () => {
         const entries = `[
-            ("title", Schema.Input.IString("Hi")),
-            ("width", Schema.Input.IInteger("1")),
-            ("ratio", Schema.Input.IFloat(2.5)),
-            ("mode", Schema.Input.IEnum("Full")),
-            ("note", Schema.Input.INone),
-            ("id", Schema.Input.IInteger("9")),
-            ("inner", Schema.Input.IRecord([
-                ("level", Schema.Input.IInteger("5")),
-                ("enabled", Schema.Input.IBool(false)),
-            ])),
-            ("coord", Schema.Input.IRecord([
-                ("level", Schema.Input.IInteger("6")),
-                ("enabled", Schema.Input.IBool(false)),
-            ])),
+            Schema.InputField.{key: "title", value: Schema.Input.IString("Hi")},
+            Schema.InputField.{key: "width", value: Schema.Input.IInteger("1")},
+            Schema.InputField.{key: "ratio", value: Schema.Input.IFloat(2.5)},
+            Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Full")},
+            Schema.InputField.{key: "note", value: Schema.Input.INone},
+            Schema.InputField.{key: "id", value: Schema.Input.IInteger("9")},
+            Schema.InputField.{key: "inner", value: Schema.Input.IRecord([
+                Schema.InputField.{key: "level", value: Schema.Input.IInteger("5")},
+                Schema.InputField.{key: "enabled", value: Schema.Input.IBool(false)},
+            ])},
+            Schema.InputField.{key: "coord", value: Schema.Input.IRecord([
+                Schema.InputField.{key: "level", value: Schema.Input.IInteger("6")},
+                Schema.InputField.{key: "enabled", value: Schema.Input.IBool(false)},
+            ])},
         ]`;
         const result = execute(show(`show(Schema.Input.IRecord(${entries}))`), {
             '/app/Settings.lm': defaultsModule,
@@ -117,7 +119,9 @@ describe('record defaults: schema decoding', () => {
 
     it('fails an explicit bad value without falling back to the default', () => {
         const result = execute(
-            show(`show(Schema.Input.IRecord([("title", Schema.Input.IBool(true))]))`),
+            show(
+                `show(Schema.Input.IRecord([Schema.InputField.{key: "title", value: Schema.Input.IBool(true)}]))`,
+            ),
             { '/app/Settings.lm': defaultsModule },
         );
         expect(result).toBe('type:title');
@@ -137,7 +141,7 @@ describe('record defaults: schema decoding', () => {
         expect(
             execute(
                 show(`match Schema.decode(Settings.schema(), Schema.Input.IRecord([
-                    ("note", Schema.Input.INone),
+                    Schema.InputField.{key: "note", value: Schema.Input.INone},
                 ])) {
                     Result.Ok(value) -> Settings.show(value)
                     Result.Err(errors) -> Schema.errorsText(errors)

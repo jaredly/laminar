@@ -28,10 +28,10 @@ describe('derive schema stage 3: integer range checks', () => {
     it('accepts boundary values and a finite float', () => {
         const result = execute(
             show(`[
-            ("a", Schema.Input.IInteger("255")),
-            ("b", Schema.Input.IInteger("4294967295")),
-            ("c", Schema.Input.IInteger("18446744073709551615")),
-            ("f", Schema.Input.IFloat(1.5)),
+            Schema.InputField.{key: "a", value: Schema.Input.IInteger("255")},
+            Schema.InputField.{key: "b", value: Schema.Input.IInteger("4294967295")},
+            Schema.InputField.{key: "c", value: Schema.Input.IInteger("18446744073709551615")},
+            Schema.InputField.{key: "f", value: Schema.Input.IFloat(1.5)},
         ]`),
             { '/app/Num.lm': numModule },
         );
@@ -40,10 +40,10 @@ describe('derive schema stage 3: integer range checks', () => {
     it('rejects out-of-range integer text for U8, U32 and U64', () => {
         const result = execute(
             show(`[
-            ("a", Schema.Input.IInteger("256")),
-            ("b", Schema.Input.IInteger("4294967296")),
-            ("c", Schema.Input.IInteger("18446744073709551616")),
-            ("f", Schema.Input.IFloat(1.5)),
+            Schema.InputField.{key: "a", value: Schema.Input.IInteger("256")},
+            Schema.InputField.{key: "b", value: Schema.Input.IInteger("4294967296")},
+            Schema.InputField.{key: "c", value: Schema.Input.IInteger("18446744073709551616")},
+            Schema.InputField.{key: "f", value: Schema.Input.IFloat(1.5)},
         ]`),
             { '/app/Num.lm': numModule },
         );
@@ -52,10 +52,10 @@ describe('derive schema stage 3: integer range checks', () => {
     it('keeps rejecting non-canonical integer text', () => {
         const result = execute(
             show(`[
-            ("a", Schema.Input.IInteger("01")),
-            ("b", Schema.Input.IInteger("1")),
-            ("c", Schema.Input.IInteger("1")),
-            ("f", Schema.Input.IFloat(1.5)),
+            Schema.InputField.{key: "a", value: Schema.Input.IInteger("01")},
+            Schema.InputField.{key: "b", value: Schema.Input.IInteger("1")},
+            Schema.InputField.{key: "c", value: Schema.Input.IInteger("1")},
+            Schema.InputField.{key: "f", value: Schema.Input.IFloat(1.5)},
         ]`),
             { '/app/Num.lm': numModule },
         );
@@ -67,10 +67,10 @@ describe('derive schema stage 3: unknown keys sorted by key', () => {
     it('sorts unknown errors by key after field errors', () => {
         const result = execute(
             show(`[
-            ("zeta", Schema.Input.IBool(true)),
-            ("alpha", Schema.Input.IBool(false)),
-            ("mid", Schema.Input.IBool(true)),
-            ("f", Schema.Input.IFloat(1.5)),
+            Schema.InputField.{key: "zeta", value: Schema.Input.IBool(true)},
+            Schema.InputField.{key: "alpha", value: Schema.Input.IBool(false)},
+            Schema.InputField.{key: "mid", value: Schema.Input.IBool(true)},
+            Schema.InputField.{key: "f", value: Schema.Input.IFloat(1.5)},
         ]`),
             { '/app/Num.lm': numModule },
         );

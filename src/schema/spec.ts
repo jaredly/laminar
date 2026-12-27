@@ -141,7 +141,7 @@ export const schemaEncodingVersion = 4;
  * stage 2). It is not carried in the byte stream; it participates in `schemaFingerprint`, so a
  * format change invalidates every generated parser, form and bundle artifact. Version 2 adds
  * the list and case tags (9 and 10); every version-1 byte string is still valid version 2. Version
- * 3 adds the nesting limit to the writers (`Snapshot.encodeInput` and the generated `encodeInput`
+ * 3 adds the nesting limit to the writers (`Schema.encodeBytes` and the generated `encodeInput`
  * refuse a value nested deeper than the reader accepts, which recursive types can reach); the bytes
  * are unchanged, so every version-2 byte string is still valid version 3.
  */

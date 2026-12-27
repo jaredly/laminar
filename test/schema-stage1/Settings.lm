@@ -56,8 +56,8 @@ impl Settings {
             let Settings.{title, preview} = value
             Result.Ok(
                 Schema.Input.IRecord([
-                    ("title", Schema.Input.IString(title)),
-                    ("preview", Schema.Input.IBool(preview)),
+                    Schema.InputField.{key: "title", value: Schema.Input.IString(title)},
+                    Schema.InputField.{key: "preview", value: Schema.Input.IBool(preview)},
                 ]),
             )
         }

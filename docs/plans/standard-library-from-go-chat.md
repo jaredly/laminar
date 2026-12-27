@@ -86,7 +86,7 @@ initial API probes. The JSON migration can then remove that module.
   and non-BMP characters across targets. Measure large input allocation and traversal costs
   against the existing hand-written helpers.
 
-## Phase 4 — Generalize the binary schema codec (complex)
+## Phase 4 — Generalize the binary schema codec (complex) — complete
 
 - Replace the `IRecord` entry tuples in the
   [Laminar schema library](../../src/frontend/schema-library.ts) with `InputField`.

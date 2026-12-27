@@ -114,10 +114,10 @@ fn showAll(items: List(Schema.Input)): String {
         [x, ...rest] -> "\${showInput(x)},\${showAll(rest)}"
     }
 }
-fn showEntries(entries: List((String, Schema.Input))): String {
+fn showEntries(entries: List(Schema.InputField)): String {
     match entries {
         [] -> ""
-        [(k, v), ...rest] -> "\${k}=\${showInput(v)},\${showEntries(rest)}"
+        [Schema.InputField.{key: k, value: v}, ...rest] -> "\${k}=\${showInput(v)},\${showEntries(rest)}"
     }
 }
 fn showInput(input: Schema.Input): String {
@@ -159,16 +159,16 @@ const ints = (values: number[]) =>
 
 describe('derive schema lists: record fields', () => {
     const modelInput = `Schema.Input.IRecord([
-        ("counts", ${ints([1, 2, 3])}),
-        ("items", Schema.Input.IList([
-            Schema.Input.IRecord([("name", Schema.Input.IString("a")), ("tag", Schema.Input.IEnum("Red"))]),
-            Schema.Input.IRecord([("name", Schema.Input.IString("b")), ("tag", Schema.Input.IEnum("Blue"))]),
-        ])),
-        ("notes", Schema.Input.ISome(Schema.Input.IList([Schema.Input.IString("x"), Schema.Input.IString("y")]))),
-        ("grid", Schema.Input.IList([${ints([1])}, ${ints([])}, ${ints([2, 3])}])),
-        ("rows", Schema.Input.IList([
-            Schema.Input.IRecord([("id", Schema.Input.IInteger("7")), ("label", Schema.Input.IString("seven"))]),
-        ])),
+        Schema.InputField.{key: "counts", value: ${ints([1, 2, 3])}},
+        Schema.InputField.{key: "items", value: Schema.Input.IList([
+            Schema.Input.IRecord([Schema.InputField.{key: "name", value: Schema.Input.IString("a")}, Schema.InputField.{key: "tag", value: Schema.Input.IEnum("Red")}]),
+            Schema.Input.IRecord([Schema.InputField.{key: "name", value: Schema.Input.IString("b")}, Schema.InputField.{key: "tag", value: Schema.Input.IEnum("Blue")}]),
+        ])},
+        Schema.InputField.{key: "notes", value: Schema.Input.ISome(Schema.Input.IList([Schema.Input.IString("x"), Schema.Input.IString("y")]))},
+        Schema.InputField.{key: "grid", value: Schema.Input.IList([${ints([1])}, ${ints([])}, ${ints([2, 3])}])},
+        Schema.InputField.{key: "rows", value: Schema.Input.IList([
+            Schema.Input.IRecord([Schema.InputField.{key: "id", value: Schema.Input.IInteger("7")}, Schema.InputField.{key: "label", value: Schema.Input.IString("seven")}]),
+        ])},
     ])`;
 
     it('decodes List(Int), List(Nominal), Option(List(String)), nested lists and record lists', () => {
@@ -228,10 +228,10 @@ ${prelude}
 {
     let show = fn (counts, items, grid) {
         match Schema.decode(Model.schema(), Schema.Input.IRecord([
-            ("counts", counts),
-            ("items", items),
-            ("grid", grid),
-            ("rows", Schema.Input.IList([])),
+            Schema.InputField.{key: "counts", value: counts},
+            Schema.InputField.{key: "items", value: items},
+            Schema.InputField.{key: "grid", value: grid},
+            Schema.InputField.{key: "rows", value: Schema.Input.IList([])},
         ])) {
             Result.Ok(_) -> "ok"
             Result.Err(errors) -> Schema.errorsText(errors)
@@ -240,8 +240,8 @@ ${prelude}
     (show(Schema.Input.IList([Schema.Input.IInteger("1"), Schema.Input.IBool(true), Schema.Input.IString("x")]),
           Schema.Input.IList([]), Schema.Input.IList([])),
      show(${ints([1])}, Schema.Input.IList([
-            Schema.Input.IRecord([("name", Schema.Input.IString("a")), ("tag", Schema.Input.IEnum("Green"))]),
-            Schema.Input.IRecord([("name", Schema.Input.IString("a")), ("tag", Schema.Input.IEnum("Red")), ("extra", Schema.Input.IBool(true))]),
+            Schema.Input.IRecord([Schema.InputField.{key: "name", value: Schema.Input.IString("a")}, Schema.InputField.{key: "tag", value: Schema.Input.IEnum("Green")}]),
+            Schema.Input.IRecord([Schema.InputField.{key: "name", value: Schema.Input.IString("a")}, Schema.InputField.{key: "tag", value: Schema.Input.IEnum("Red")}, Schema.InputField.{key: "extra", value: Schema.Input.IBool(true)}]),
          ]), Schema.Input.IList([])),
      show(${ints([1])}, Schema.Input.IList([]), Schema.Input.IList([${ints([1])}, Schema.Input.IList([Schema.Input.IBool(false)])])),
      show(Schema.Input.IString("no"), Schema.Input.IList([]), Schema.Input.IList([])))
@@ -261,7 +261,7 @@ ${prelude}
             `import Model
 ${prelude}
 {
-    match Schema.decode(Model.schema(), Schema.Input.IRecord([("counts", ${ints([])})])) {
+    match Schema.decode(Model.schema(), Schema.Input.IRecord([Schema.InputField.{key: "counts", value: ${ints([])}}])) {
         Result.Ok(_) -> "ok"
         Result.Err(errors) -> Schema.errorsText(errors)
     }
@@ -325,10 +325,10 @@ fn build(n: Int, acc: List(Schema.Input)): List(Schema.Input) {
 }
 {
     match Schema.decode(Model.schema(), Schema.Input.IRecord([
-        ("counts", Schema.Input.IList(build(${count}, []))),
-        ("items", Schema.Input.IList([])),
-        ("grid", Schema.Input.IList([])),
-        ("rows", Schema.Input.IList([])),
+        Schema.InputField.{key: "counts", value: Schema.Input.IList(build(${count}, []))},
+        Schema.InputField.{key: "items", value: Schema.Input.IList([])},
+        Schema.InputField.{key: "grid", value: Schema.Input.IList([])},
+        Schema.InputField.{key: "rows", value: Schema.Input.IList([])},
     ])) {
         Result.Ok(value) -> Schema.itemCount(Model.countsOf(value))
         Result.Err(errors) -> -1
@@ -486,8 +486,8 @@ impl Scene {
 {
     let schema = Scene.schema()
     let input = Schema.Input.IRecord([
-        ("shapes", Schema.Input.IList([${case_('Circle', int(1))}, ${case_('Zed')}, ${case_('Circle', 'Schema.Input.IBool(true)')}])),
-        ("main", Schema.Input.ISome(${case_('Rect', int(1))})),
+        Schema.InputField.{key: "shapes", value: Schema.Input.IList([${case_('Circle', int(1))}, ${case_('Zed')}, ${case_('Circle', 'Schema.Input.IBool(true)')}])},
+        Schema.InputField.{key: "main", value: Schema.Input.ISome(${case_('Rect', int(1))})},
     ])
     match Schema.decode(schema, input) {
         Result.Ok(value) -> "\${Scene.size(value)}"
@@ -657,14 +657,14 @@ ${prelude}
         same(
             roundTrip(
                 'A',
-                `Schema.Input.ICase("AMore", [Schema.Input.IRecord([("items", Schema.Input.IList([Schema.Input.ICase("AEnd", []), Schema.Input.ICase("AMore", [Schema.Input.IRecord([("items", Schema.Input.IList([])), ("n", Schema.Input.IInteger("2"))])])])), ("n", Schema.Input.IInteger("1"))])])`,
+                `Schema.Input.ICase("AMore", [Schema.Input.IRecord([Schema.InputField.{key: "items", value: Schema.Input.IList([Schema.Input.ICase("AEnd", []), Schema.Input.ICase("AMore", [Schema.Input.IRecord([Schema.InputField.{key: "items", value: Schema.Input.IList([])}, Schema.InputField.{key: "n", value: Schema.Input.IInteger("2")}])])])}, Schema.InputField.{key: "n", value: Schema.Input.IInteger("1")}])])`,
             ),
         );
     });
 
     it('round trips a recursive record field, an option of itself and a list of itself', () => {
         const doc = (title: string, body: string, kids: string[], tree = leaf(0)) =>
-            `Schema.Input.IRecord([("title", Schema.Input.IString("${title}")), ("body", ${body}), ("kids", Schema.Input.IList([${kids.join(', ')}])), ("tree", ${tree})])`;
+            `Schema.Input.IRecord([Schema.InputField.{key: "title", value: Schema.Input.IString("${title}")}, Schema.InputField.{key: "body", value: ${body}}, Schema.InputField.{key: "kids", value: Schema.Input.IList([${kids.join(', ')}])}, Schema.InputField.{key: "tree", value: ${tree}}])`;
         const inner = doc('inner', 'Schema.Input.INone', []);
         same(
             roundTrip(

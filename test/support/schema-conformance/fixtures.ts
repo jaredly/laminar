@@ -359,7 +359,7 @@ export const fixtures: readonly SchemaFixture[] = [
                 name: 'u32-input-canonical-text',
                 input: {
                     kind: 'input',
-                    source: 'Schema.Input.IRecord([("b", Schema.Input.IBool(true)), ("s", Schema.Input.IString("")), ("u8", Schema.Input.IInteger("0")), ("u32", Schema.Input.IInteger("01")), ("i", Schema.Input.IInteger("0")), ("u64", Schema.Input.IInteger("0")), ("f", Schema.Input.IFloat(1.5))])',
+                    source: 'Schema.Input.IRecord([Schema.InputField.{key: "b", value: Schema.Input.IBool(true)}, Schema.InputField.{key: "s", value: Schema.Input.IString("")}, Schema.InputField.{key: "u8", value: Schema.Input.IInteger("0")}, Schema.InputField.{key: "u32", value: Schema.Input.IInteger("01")}, Schema.InputField.{key: "i", value: Schema.Input.IInteger("0")}, Schema.InputField.{key: "u64", value: Schema.Input.IInteger("0")}, Schema.InputField.{key: "f", value: Schema.Input.IFloat(1.5)}])',
                 },
                 codecs: ['laminar'],
                 errors: [{ code: 'canonical-integer', path: ['u32'] }],
@@ -911,7 +911,7 @@ export const fixtures: readonly SchemaFixture[] = [
                 name: 'duplicate-title',
                 input: {
                     kind: 'input',
-                    source: 'Schema.Input.IRecord([("title", Schema.Input.IString("a")), ("title", Schema.Input.IString("b")), ("width", Schema.Input.IInteger("1")), ("mode", Schema.Input.IEnum("Compact"))])',
+                    source: 'Schema.Input.IRecord([Schema.InputField.{key: "title", value: Schema.Input.IString("a")}, Schema.InputField.{key: "title", value: Schema.Input.IString("b")}, Schema.InputField.{key: "width", value: Schema.Input.IInteger("1")}, Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Compact")}])',
                 },
                 codecs: ['laminar'],
                 errors: [{ code: 'duplicate', path: ['title'] }],
@@ -932,7 +932,7 @@ export const fixtures: readonly SchemaFixture[] = [
                 name: 'canonical-width',
                 input: {
                     kind: 'input',
-                    source: 'Schema.Input.IRecord([("title", Schema.Input.IString("a")), ("width", Schema.Input.IInteger("01")), ("mode", Schema.Input.IEnum("Compact"))])',
+                    source: 'Schema.Input.IRecord([Schema.InputField.{key: "title", value: Schema.Input.IString("a")}, Schema.InputField.{key: "width", value: Schema.Input.IInteger("01")}, Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Compact")}])',
                 },
                 codecs: ['laminar'],
                 errors: [{ code: 'canonical-integer', path: ['width'] }],

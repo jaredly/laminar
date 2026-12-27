@@ -163,7 +163,10 @@ const inputOf = (value: PortableSchemaDefault): string => {
                 : `Schema.Input.ISome(${inputOf(value.value)})`;
         case 'record':
             return `Schema.Input.IRecord([${value.fields
-                .map((field) => `(${q(field.key)}, ${inputOf(field.value)})`)
+                .map(
+                    (field) =>
+                        `Schema.InputField.{key: ${q(field.key)}, value: ${inputOf(field.value)}}`,
+                )
                 .join(', ')}])`;
         case 'enum':
             return `Schema.Input.IEnum(${q(value.name)})`;
@@ -1205,7 +1208,7 @@ function decodeRecord(
     const body = [...bound.map((one) => one.text), resultText].join('\n');
     return `Schema.decodeRecordValue(${value}, ${pathSource(
         path,
-    )}, ${descriptorExpr}, fn (${entries}: List((String, Schema.Input)), ${fields}: Schema.Descriptor, ${at}: List(String)) {
+    )}, ${descriptorExpr}, fn (${entries}: List(Schema.InputField), ${fields}: Schema.Descriptor, ${at}: List(String)) {
 ${indent(body, 4)}
 })`;
 }

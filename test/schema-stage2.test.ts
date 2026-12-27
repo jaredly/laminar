@@ -53,9 +53,9 @@ describe('derive schema stage 2: derivation and reference evaluation', () => {
 {
     let schema = Settings.schema()
     let decoded = Schema.decode(schema, Schema.Input.IRecord([
-        ("title", Schema.Input.IString("Hi")),
-        ("width", Schema.Input.IInteger("3840")),
-        ("mode", Schema.Input.IEnum("Compact")),
+        Schema.InputField.{key: "title", value: Schema.Input.IString("Hi")},
+        Schema.InputField.{key: "width", value: Schema.Input.IInteger("3840")},
+        Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Compact")},
     ]))
     match decoded {
         Result.Ok(value) -> {
@@ -84,17 +84,17 @@ describe('derive schema stage 2: derivation and reference evaluation', () => {
             Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
-    (show([("title", Schema.Input.IString("a"))]),
-     show([("title", Schema.Input.IString("a")), ("width", Schema.Input.IInteger("1")),
-           ("mode", Schema.Input.IEnum("Compact")), ("extra", Schema.Input.IBool(true))]),
-     show([("title", Schema.Input.IString("a")), ("title", Schema.Input.IString("b")),
-           ("width", Schema.Input.IInteger("1")), ("mode", Schema.Input.IEnum("Compact"))]),
-     show([("title", Schema.Input.IBool(true)), ("width", Schema.Input.IInteger("1")),
-           ("mode", Schema.Input.IEnum("Compact"))]),
-     show([("title", Schema.Input.IString("a")), ("width", Schema.Input.IInteger("01")),
-           ("mode", Schema.Input.IEnum("Compact"))]),
-     show([("title", Schema.Input.IString("a")), ("width", Schema.Input.IInteger("1")),
-           ("mode", Schema.Input.IEnum("Wide"))]))
+    (show([Schema.InputField.{key: "title", value: Schema.Input.IString("a")}]),
+     show([Schema.InputField.{key: "title", value: Schema.Input.IString("a")}, Schema.InputField.{key: "width", value: Schema.Input.IInteger("1")},
+           Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Compact")}, Schema.InputField.{key: "extra", value: Schema.Input.IBool(true)}]),
+     show([Schema.InputField.{key: "title", value: Schema.Input.IString("a")}, Schema.InputField.{key: "title", value: Schema.Input.IString("b")},
+           Schema.InputField.{key: "width", value: Schema.Input.IInteger("1")}, Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Compact")}]),
+     show([Schema.InputField.{key: "title", value: Schema.Input.IBool(true)}, Schema.InputField.{key: "width", value: Schema.Input.IInteger("1")},
+           Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Compact")}]),
+     show([Schema.InputField.{key: "title", value: Schema.Input.IString("a")}, Schema.InputField.{key: "width", value: Schema.Input.IInteger("01")},
+           Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Compact")}]),
+     show([Schema.InputField.{key: "title", value: Schema.Input.IString("a")}, Schema.InputField.{key: "width", value: Schema.Input.IInteger("1")},
+           Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Wide")}]))
 }`,
             { '/app/Settings.lm': settingsModule },
         );
@@ -127,9 +127,9 @@ impl Settings {
 {
     let schema = Settings.schema()
     let input = Schema.Input.IRecord([
-        ("title", Schema.Input.IString("Hi")),
-        ("count", Schema.Input.IInteger("18446744073709551615")),
-        ("maybe", Schema.Input.ISome(Schema.Input.ISome(Schema.Input.IInteger("42")))),
+        Schema.InputField.{key: "title", value: Schema.Input.IString("Hi")},
+        Schema.InputField.{key: "count", value: Schema.Input.IInteger("18446744073709551615")},
+        Schema.InputField.{key: "maybe", value: Schema.Input.ISome(Schema.Input.ISome(Schema.Input.IInteger("42")))},
     ])
     match Schema.decode(schema, input) {
         Result.Ok(value) -> match Schema.encode(schema, value) {
@@ -215,7 +215,7 @@ impl Settings {
                 `import Settings
 {
     match Schema.decode(Settings.schema(), Schema.Input.IRecord([
-        ("mode", Schema.Input.IEnum("Full")),
+        Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Full")},
     ])) {
         Result.Ok(value) -> if Settings.compact(value) { "compact" } else { "full" }
         Result.Err(errors) -> Schema.errorsText(errors)
@@ -241,9 +241,9 @@ impl Settings {
 {
     let schema = Settings.schema()
     match Schema.decode(schema, Schema.Input.IRecord([
-        ("inner", Schema.Input.IRecord([
-            ("n", Schema.Input.IRecord([("deep", Schema.Input.IInteger("3"))])),
-        ])),
+        Schema.InputField.{key: "inner", value: Schema.Input.IRecord([
+            Schema.InputField.{key: "n", value: Schema.Input.IRecord([Schema.InputField.{key: "deep", value: Schema.Input.IInteger("3")}])},
+        ])},
     ])) {
         Result.Ok(value) -> "\${Settings.nOf(value)}"
         Result.Err(errors) -> Schema.errorsText(errors)
@@ -277,7 +277,7 @@ impl Settings {
                 `import Settings
 {
     match Schema.decode(Settings.schema(), Schema.Input.IRecord([
-        ("inner", Schema.Input.IRecord([("n", Schema.Input.IInteger("9"))])),
+        Schema.InputField.{key: "inner", value: Schema.Input.IRecord([Schema.InputField.{key: "n", value: Schema.Input.IInteger("9")}])},
     ])) {
         Result.Ok(value) -> "\${Settings.nOf(value)}"
         Result.Err(errors) -> Schema.errorsText(errors)
@@ -304,7 +304,7 @@ impl Settings {
                 `import Settings as Config
 {
     match Schema.decode(Config.schema(), Schema.Input.IRecord([
-        ("title", Schema.Input.IString("Aliased")),
+        Schema.InputField.{key: "title", value: Schema.Input.IString("Aliased")},
     ])) {
         Result.Ok(value) -> Config.titleOf(value)
         Result.Err(errors) -> Schema.errorsText(errors)
@@ -335,7 +335,7 @@ impl Settings {
                 `import Settings
 {
     match Schema.decode(Settings.schema(), Schema.Input.IRecord([
-        ("inner", Schema.Input.IRecord([("n", Schema.Input.IInteger("4"))])),
+        Schema.InputField.{key: "inner", value: Schema.Input.IRecord([Schema.InputField.{key: "n", value: Schema.Input.IInteger("4")}])},
     ])) {
         Result.Ok(value) -> "\${Settings.nOf(value)}"
         Result.Err(errors) -> Schema.errorsText(errors)
@@ -434,11 +434,11 @@ impl Token {
             Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
-    let input = fn (text) { Schema.Input.IRecord([("n", Schema.Input.IInteger(text))]) }
+    let input = fn (text) { Schema.Input.IRecord([Schema.InputField.{key: "n", value: Schema.Input.IInteger(text)}]) }
     let encoded = match Schema.decode(schema, input("6")) {
         Result.Ok(value) -> match Schema.encode(schema, value) {
             Result.Ok(wire) -> match wire {
-                Schema.Input.IRecord([(_, Schema.Input.IInteger(text))]) -> text
+                Schema.Input.IRecord([Schema.InputField.{key: _, value: Schema.Input.IInteger(text)}]) -> text
                 _ -> "?"
             }
             Result.Err(_) -> "encode"

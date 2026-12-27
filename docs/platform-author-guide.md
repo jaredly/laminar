@@ -1111,11 +1111,12 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   bytes of the model's derived schema (`status` 4 when it cannot be encoded, for example an infinite `Float`) and
   `platformLoad(bytes)` returns a `Step` for a saved model (`status` 1 with the schema errors for bad bytes, because
   they are untrusted file contents, not a typed value). `Model.schema()` in `entry.lm` hands the driver a
-  `Schema(model)`; `Schema.decodeBytes` reads the canonical bytes and a small Laminar writer (`Snapshot.lm`)
-  produces them. The generated TypeScript codec writes the same bytes, and the tests assert the two agree on every
-  frame, including frames that hold lists and payload unions (the `todo` app and
-  `test/snapshot-writer-lists.test.ts`). The writer sizes the output first and fills one vector, so its stack depth
-  is the nesting of the value, not its length. The host's own snapshot reader (`decodeSnapshot` in
+  `Schema(model)`; `Schema.encodeBytes(schema, value)` writes the canonical bytes and `Schema.decodeBytes(schema,
+  bytes)` reads them, and the tea-ui `Snapshot.lm` module is a small persistence façade over those two calls. The
+  generated TypeScript codec writes the same bytes, and the tests assert the two agree on every frame, including
+  frames that hold lists and payload unions (the `todo` app and `test/snapshot-writer-lists.test.ts`). The Laminar
+  writer checks the byte, depth, entry and list limits and sizes the output before allocating one vector, so stack
+  depth is the nesting of the value, not its length. The host's own snapshot reader (`decodeSnapshot` in
   `host/*/view.ts`, which turns bytes into the generated JSON form for the dev trace) is a third reader of the
   format and must learn any new tag.
 - **A tree is a tree.** `Node(Msg)` is a recursive union, and recursive types cross. There is no JSON string and no
@@ -1180,9 +1181,9 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   a `RefKind` arm). In the generated TypeScript artifact the expansion a back-edge names carries `rec`, the back-edge
   is a `{kind: "nominal", identity, name}` node, and the declaration names it (`export type TreeInput = ... readonly
   TreeInput[] ...`). The nesting limit of the byte format applies (below): a recursive value deeper than 64 levels
-  of `Schema.Input` cannot be saved or restored (`transport-depth`), in the Laminar writer (`Snapshot.encodeInput`
-  returns `Err("transport-depth: nested at most 64 deep")`), the generated `encodeInput` and `Schema.decodeBytes`
-  alike. A recursive type that uses a `wire` conversion is `schema-cycle`. A structural union, an open union, a union with no cases and a case that carries an effect
+  of `Schema.Input` cannot be saved or restored (`transport-depth`): `Schema.encodeBytes` returns a structured
+  `transport-depth` error with expected text `nested at most 64 deep` (the tea-ui `Snapshot` façade formats it as
+  `transport-depth:`), the generated `encodeInput` refuses it, and `Schema.decodeBytes` reports it alike. A recursive type that uses a `wire` conversion is `schema-cycle`. A structural union, an open union, a union with no cases and a case that carries an effect
   reference stay `schema-unsupported`; so do `Vector(t)`, tuples and maps.
 - **Size.** The generated code is linear in the data, and a read of a plain value aliases it instead of copying.
   A list's length therefore does not consume stack or make a loop quadratic; the writer walks a list with self
@@ -1192,9 +1193,12 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 
 ### The snapshot and transport byte format
 
-The canonical `Schema.Input` encoding (`schemaTransportVersion` 3; the bytes are those of version 2) is the one format that `Schema.decodeBytes`,
-the generated `encodeInput` and `Snapshot.lm` share. Every integer is little-endian; a "text" is a u32 byte
-length and then UTF-8.
+The canonical `Schema.Input` encoding (`schemaTransportVersion` 3; the bytes are those of version 2) is the one
+format that `Schema.encodeBytes` and `Schema.decodeBytes`, the generated `encodeInput`, and the tea-ui `Snapshot.lm`
+façade share. In memory a record is an ordered `List(Schema.InputField)`, where
+`Schema.InputField = {key: String, value: Schema.Input}`, so entry order and duplicate keys survive the codec (the
+wire layout is unchanged). Every integer is little-endian; a "text" is a u32 byte length and then UTF-8; a Float is
+a finite IEEE-754 binary64 including signed zero.
 
 | Tag | Meaning | Payload |
 | --- | --- | --- |
@@ -1211,9 +1215,11 @@ length and then UTF-8.
 
 The version is not in the byte stream: it only feeds the schema fingerprint. Version 2 added tags 9 and 10
 and nothing else, so every version-1 snapshot still decodes; the bump makes generated artifacts and bundle caches
-rebuild. The decoder is total for bounded input (1 MiB, nesting depth 64; a list's length does not count towards
-depth) and reports `transport-truncated`, `transport-trailing`, `transport-tag` (expected "1 through 10"),
-`transport-depth`, `transport-malformed` and `transport-too-large` instead of trapping.
+rebuild. `Schema.decodeBytes` and `Schema.encodeBytes` enforce bounded input (1 MiB, nesting depth 64, and 1,048,576 record
+entries, list elements or case payload values; a list's length does not count towards depth), with the writer
+checking the limits before allocating its output vector; the generated `encodeInput` enforces the same byte and
+depth bounds. Failures are structured errors, not traps: `transport-truncated`, `transport-trailing`,
+`transport-tag` (expected "1 through 10"), `transport-depth`, `transport-malformed` and `transport-too-large`.
 
 ## Passing values by reference on TypeScript (ABI 3)
 

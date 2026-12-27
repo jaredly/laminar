@@ -170,7 +170,10 @@ const looseInput = (value: any): string => {
     if (Array.isArray(value)) return `Schema.Input.IList([${value.map(looseInput).join(', ')}])`;
     if (value && typeof value === 'object')
         return `Schema.Input.IRecord([${Object.entries(value)
-            .map(([key, one]) => `(${JSON.stringify(key)}, ${looseInput(one)})`)
+            .map(
+                ([key, one]) =>
+                    `Schema.InputField.{key: ${JSON.stringify(key)}, value: ${looseInput(one)}}`,
+            )
             .join(', ')}])`;
     return 'Schema.Input.INone';
 };
@@ -215,9 +218,9 @@ const toInput = (value: any, at: Shape): string => {
                 return looseInput(value);
             const entries = Object.entries(value).map(([key, one]) => {
                 const field = at.fields.find((f: any) => f.key === key);
-                return `(${JSON.stringify(key)}, ${
+                return `Schema.InputField.{key: ${JSON.stringify(key)}, value: ${
                     field ? toInput(one, field.shape) : looseInput(one)
-                })`;
+                }}`;
             });
             return `Schema.Input.IRecord([${entries.join(', ')}])`;
         }
@@ -232,10 +235,10 @@ fn showAll(items: List(Schema.Input)): String {
         [x, ...rest] -> "\${showInput(x)},\${showAll(rest)}"
     }
 }
-fn showEntries(entries: List((String, Schema.Input))): String {
+fn showEntries(entries: List(Schema.InputField)): String {
     match entries {
         [] -> ""
-        [(k, v), ...rest] -> "\${k}=\${showInput(v)},\${showEntries(rest)}"
+        [Schema.InputField.{key: k, value: v}, ...rest] -> "\${k}=\${showInput(v)},\${showEntries(rest)}"
     }
 }
 fn showInput(input: Schema.Input): String {

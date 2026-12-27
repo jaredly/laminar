@@ -93,14 +93,16 @@ impl Schema {
     type ValidationError = {path: List(String), code: String, expected: String}
 
     // Portable data. Nominal wrappers add no node: their backing shape is described directly
-    // and the Schema(T) value supplies the nominal identity. IRecord is an ordered list so
-    // duplicate keys survive for rejection; INone/ISome keep nested options distinct.
+    // and the Schema(T) value supplies the nominal identity. A record is an ordered list of
+    // InputField entries, so duplicate keys survive for rejection; INone/ISome keep nested
+    // options distinct.
+    type InputField = {key: String, value: Input}
     type Input = [
         IBool(Bool),
         IString(String),
         IInteger(String),
         IFloat(Float),
-        IRecord(List((String, Input))),
+        IRecord(List(InputField)),
         IEnum(String),
         INone,
         ISome(Input),
@@ -189,6 +191,9 @@ impl Schema {
     fn unionCase(key: String, description: Option(String), payload: List(Descriptor)): UnionCase {
         UnionCase.{key: key, description: description, payload: payload}
     }
+    fn inputField(key: String, value: Input): InputField {
+        InputField.{key: key, value: value}
+    }
 
     // Validation helpers shared by generated codecs and descriptor-directed consumers.
     fn error(path: List(String), code: String, expected: String): ValidationError {
@@ -249,13 +254,13 @@ impl Schema {
     }
 
     // The one entry for \`key\`, or why there is not exactly one.
-    fn lookup(key: String, entries: List((String, t))): Lookup(t) {
+    fn lookup(key: String, entries: List(InputField)): Lookup(Input) {
         match entries {
             [] -> Lookup.Missing
-            [(k, value), ...rest] -> {
-                if k == key {
+            [field, ...rest] -> {
+                if field.key == key {
                     match lookup(key, rest) {
-                        Lookup.Missing -> Lookup.Found(value)
+                        Lookup.Missing -> Lookup.Found(field.value)
                         Lookup.Found(_) -> Lookup.Duplicated
                         Lookup.Duplicated -> Lookup.Duplicated
                     }
@@ -282,14 +287,14 @@ impl Schema {
 
     fn collectUnknownKeys(
         fields: List(Field),
-        entries: List((String, t)),
+        entries: List(InputField),
         keys: List(String),
     ): List(String) {
         match entries {
             [] -> keys
-            [(key, _), ...rest] -> {
-                if knownKey(key, fields) { collectUnknownKeys(fields, rest, keys) } else {
-                    collectUnknownKeys(fields, rest, append(keys, key))
+            [field, ...rest] -> {
+                if knownKey(field.key, fields) { collectUnknownKeys(fields, rest, keys) } else {
+                    collectUnknownKeys(fields, rest, append(keys, field.key))
                 }
             }
         }
@@ -345,7 +350,7 @@ impl Schema {
     fn unknownErrors(
         fields: List(Field),
         path: List(String),
-        entries: List((String, t)),
+        entries: List(InputField),
     ): List(ValidationError) {
         let keys = collectUnknownKeys(fields, entries, [])
         let sorted = sortKeys(keys, [])
@@ -549,7 +554,7 @@ impl Schema {
     // its type rather than its inlined kind).
     fn fieldInput(
         key: String,
-        entries: List((String, Input)),
+        entries: List(InputField),
         path: List(String),
         descriptor: Descriptor,
         expected: String,
@@ -574,7 +579,7 @@ impl Schema {
     // Decode one field: lookup/default/missing/duplicate handling, then the typed closure.
     fn decodeField(
         key: String,
-        entries: List((String, Input)),
+        entries: List(InputField),
         path: List(String),
         descriptor: Descriptor,
         expected: String,
@@ -591,7 +596,7 @@ impl Schema {
         input: Input,
         path: List(String),
         descriptor: Descriptor,
-        decodeFields: (List((String, Input)), Descriptor, List(String)) ={![]}> Result(t, List(ValidationError)),
+        decodeFields: (List(InputField), Descriptor, List(String)) ={![]}> Result(t, List(ValidationError)),
     ): Result(t, List(ValidationError)) {
         match input {
             Input.IRecord(entries) -> {
@@ -719,7 +724,7 @@ impl Schema {
 
     fn encodeRecordInto(
         fields: List((String, Result(Input, List(ValidationError)))),
-        outputs: List((String, Input)),
+        outputs: List(InputField),
         failures: List(ValidationError),
     ): Result(Input, List(ValidationError)) {
         match fields {
@@ -728,7 +733,11 @@ impl Schema {
                 _ -> Result.Err(reverse(failures))
             }
             [(key, result), ...rest] -> match result {
-                Result.Ok(input) -> encodeRecordInto(rest, [(key, input), ...outputs], failures)
+                Result.Ok(input) -> encodeRecordInto(
+                    rest,
+                    [InputField.{key: key, value: input}, ...outputs],
+                    failures,
+                )
                 Result.Err(errors) -> encodeRecordInto(rest, outputs, reverseInto(errors, failures))
             }
         }
@@ -781,6 +790,10 @@ impl Schema {
     fn transportLimit(): Int { ${schemaLimits.maxTransportBytes} }
 
     fn transportDepthLimit(): Int { ${schemaLimits.maxTransportDepth} }
+
+    fn transportEntryLimit(): Int { ${schemaLimits.maxTransportEntries} }
+
+    fn listLimit(): Int { ${schemaLimits.maxListLength} }
 
     fn transportError(code: String, expected: String): List(ValidationError) {
         [error([], code, expected)]
@@ -1055,7 +1068,7 @@ impl Schema {
     fn parseEntries(
         count: Int,
         at: Int,
-        acc: List((String, Input)),
+        acc: List(InputField),
         depth: Int,
         mut ~bytes: mut ~Vector(U8),
     ): Parse {
@@ -1069,7 +1082,7 @@ impl Schema {
                         Parse.ParseOk(value, after) -> parseEntries(
                             count - 1,
                             after,
-                            [(key, value), ...acc],
+                            [InputField.{key: key, value: value}, ...acc],
                             depth,
                             ~bytes,
                         )
@@ -1193,6 +1206,336 @@ impl Schema {
         } catch {
             _ -> Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.wellFormedBytes}"))
         }
+    }
+
+    // ---- Canonical binary writer (schemaTransportVersion ${schemaTransportVersion}) ----
+    //
+    // \`encodeBytes\` is the inverse of \`decodeBytes\`: it encodes a typed value to its canonical
+    // Input and writes the same little-endian tag layout the parser and generated codecs read.
+    // The depth, finiteness, count and byte limits are checked by a sizing pass before the output
+    // vector is allocated. Integer and enum text is written as given (generated encoders produce
+    // canonical base-10 integer text), and floats are finite binary64 written bit for bit.
+
+    fn encodeBytes(schema: Schema(a), value: a): Result(Vector(U8), List(ValidationError)) {
+        match encode(schema, value) {
+            Result.Err(errors) -> Result.Err(errors)
+            Result.Ok(input) -> encodeInputBytes(input)
+        }
+    }
+
+    // Encode one portable Input value as the canonical bytes. This is also the writer behind the
+    // tea-ui snapshot module.
+    fn encodeInputBytes(input: Input): Result(Vector(U8), List(ValidationError)) {
+        match measureInput(input, 0, 0) {
+            Result.Err(errors) -> Result.Err(errors)
+            Result.Ok(size) -> packInput(input, size)
+        }
+    }
+
+    fn nonFiniteError(): List(ValidationError) {
+        [error([], "${schemaErrorCodes.nonFinite}", "${schemaExpectedText.nonFinite}")]
+    }
+
+    fn tooLargeError(expected: String): List(ValidationError) {
+        transportError("${schemaErrorCodes.transportTooLarge}", expected)
+    }
+
+    fn bytesTooLargeError(): List(ValidationError) {
+        tooLargeError("${schemaExpectedText.transport.bytes}")
+    }
+
+    fn addBytes(total: Int, amount: Int): Result(Int, List(ValidationError)) {
+        let next = total + amount
+        if next > transportLimit() { Result.Err(bytesTooLargeError()) } else { Result.Ok(next) }
+    }
+
+    // ---- Size and limit pass: nothing is allocated here. ----
+
+    fn measureInput(input: Input, depth: Int, total: Int): Result(Int, List(ValidationError)) {
+        if depth > transportDepthLimit() {
+            Result.Err(transportError("${schemaErrorCodes.transportDepth}", "${schemaExpectedText.transport.depth}"))
+        } else {
+            match input {
+                Input.IBool(_) -> addBytes(total, 2)
+                Input.IString(text) -> addBytes(total, 5 + String.byteCount(text))
+                Input.IInteger(text) -> addBytes(total, 5 + String.byteCount(text))
+                Input.IFloat(value) -> {
+                    if value - value == 0.0 { addBytes(total, 9) } else {
+                        Result.Err(nonFiniteError())
+                    }
+                }
+                Input.IRecord(entries) -> {
+                    let count = itemCount(entries)
+                    if count > transportEntryLimit() {
+                        Result.Err(tooLargeError("${schemaExpectedText.transport.boundedRecord}"))
+                    } else {
+                        match addBytes(total, 5) {
+                            Result.Err(errors) -> Result.Err(errors)
+                            Result.Ok(base) -> measureEntries(entries, depth, base)
+                        }
+                    }
+                }
+                Input.IEnum(text) -> addBytes(total, 5 + String.byteCount(text))
+                Input.INone -> addBytes(total, 1)
+                Input.ISome(inner) -> match addBytes(total, 1) {
+                    Result.Err(errors) -> Result.Err(errors)
+                    Result.Ok(base) -> measureInput(inner, depth + 1, base)
+                }
+                Input.IList(items) -> {
+                    let count = itemCount(items)
+                    if count > listLimit() || count > transportEntryLimit() {
+                        Result.Err(tooLargeError("${schemaExpectedText.transport.boundedList}"))
+                    } else {
+                        match addBytes(total, 5) {
+                            Result.Err(errors) -> Result.Err(errors)
+                            Result.Ok(base) -> measureItems(items, depth, base)
+                        }
+                    }
+                }
+                Input.ICase(name, items) -> {
+                    let count = itemCount(items)
+                    if count > transportEntryLimit() {
+                        Result.Err(tooLargeError("${schemaExpectedText.transport.boundedPayload}"))
+                    } else {
+                        match addBytes(total, 9 + String.byteCount(name)) {
+                            Result.Err(errors) -> Result.Err(errors)
+                            Result.Ok(base) -> measureItems(items, depth, base)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn measureEntries(
+        entries: List(InputField),
+        depth: Int,
+        total: Int,
+    ): Result(Int, List(ValidationError)) {
+        match entries {
+            [] -> Result.Ok(total)
+            [field, ...rest] -> match addBytes(total, 4 + String.byteCount(field.key)) {
+                Result.Err(errors) -> Result.Err(errors)
+                Result.Ok(withKey) -> match measureInput(field.value, depth + 1, withKey) {
+                    Result.Err(errors) -> Result.Err(errors)
+                    Result.Ok(next) -> measureEntries(rest, depth, next)
+                }
+            }
+        }
+    }
+
+    fn measureItems(
+        items: List(Input),
+        depth: Int,
+        total: Int,
+    ): Result(Int, List(ValidationError)) {
+        match items {
+            [] -> Result.Ok(total)
+            [item, ...rest] -> match measureInput(item, depth + 1, total) {
+                Result.Err(errors) -> Result.Err(errors)
+                Result.Ok(next) -> measureItems(rest, depth, next)
+            }
+        }
+    }
+
+    // ---- Write pass: the measured size is already known and within the transport limit. ----
+
+    fn packInput(input: Input, size: Int): Result(Vector(U8), List(ValidationError)) {
+        if size > transportLimit() {
+            Result.Err(bytesTooLargeError())
+        } else {
+            try {
+                let mut out = Vector.array(size, U8.fromInteger(0))
+                let end = writeInput(input, 0, ~out)
+                if end == size { Result.Ok(out) } else {
+                    Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.canonicalValue}"))
+                }
+            } catch {
+                _ -> Result.Err(transportError("${schemaErrorCodes.transportMalformed}", "${schemaExpectedText.transport.canonicalValue}"))
+            }
+        }
+    }
+
+    fn putByte(byte: Int, at: Int, mut ~out: mut ~Vector(U8)): Int {
+        out[at] := U8.fromInteger(byte)
+        at + 1
+    }
+
+    fn writeInput(input: Input, at: Int, mut ~out: mut ~Vector(U8)): Int {
+        match input {
+            Input.IBool(flag) -> {
+                let next = putByte(${schemaInputTags.bool.tag}, at, ~out)
+                putByte(if flag { 1 } else { 0 }, next, ~out)
+            }
+            Input.IString(text) -> {
+                let next = putByte(${schemaInputTags.string.tag}, at, ~out)
+                putText(text, next, ~out)
+            }
+            Input.IInteger(text) -> {
+                let next = putByte(${schemaInputTags.integer.tag}, at, ~out)
+                putText(text, next, ~out)
+            }
+            Input.IFloat(value) -> {
+                let next = putByte(${schemaInputTags.float.tag}, at, ~out)
+                putFloat(value, next, ~out)
+            }
+            Input.IRecord(entries) -> {
+                let next = putByte(${schemaInputTags.record.tag}, at, ~out)
+                let counted = putU32(itemCount(entries), next, ~out)
+                writeEntries(entries, counted, ~out)
+            }
+            Input.IEnum(text) -> {
+                let next = putByte(${schemaInputTags.enum.tag}, at, ~out)
+                putText(text, next, ~out)
+            }
+            Input.INone -> putByte(${schemaInputTags.none.tag}, at, ~out)
+            Input.ISome(inner) -> {
+                let next = putByte(${schemaInputTags.some.tag}, at, ~out)
+                writeInput(inner, next, ~out)
+            }
+            Input.IList(items) -> {
+                let next = putByte(${schemaInputTags.list.tag}, at, ~out)
+                let counted = putU32(itemCount(items), next, ~out)
+                writeItems(items, counted, ~out)
+            }
+            Input.ICase(name, items) -> {
+                let next = putByte(${schemaInputTags.case.tag}, at, ~out)
+                let named = putText(name, next, ~out)
+                let counted = putU32(itemCount(items), named, ~out)
+                writeItems(items, counted, ~out)
+            }
+        }
+    }
+
+    fn writeItems(items: List(Input), at: Int, mut ~out: mut ~Vector(U8)): Int {
+        match items {
+            [] -> at
+            [item, ...rest] -> {
+                let next = writeInput(item, at, ~out)
+                writeItems(rest, next, ~out)
+            }
+        }
+    }
+
+    fn writeEntries(entries: List(InputField), at: Int, mut ~out: mut ~Vector(U8)): Int {
+        match entries {
+            [] -> at
+            [field, ...rest] -> {
+                let named = putText(field.key, at, ~out)
+                let next = writeInput(field.value, named, ~out)
+                writeEntries(rest, next, ~out)
+            }
+        }
+    }
+
+    // \`%\` binds more loosely than \`+\` and \`/\` tighter, so every remainder is parenthesized.
+    fn putU32(n: Int, at: Int, mut ~out: mut ~Vector(U8)): Int {
+        let a = putByte((n % 256), at, ~out)
+        let b = putByte(((n / 256) % 256), a, ~out)
+        let c = putByte(((n / 65536) % 256), b, ~out)
+        putByte(((n / 16777216) % 256), c, ~out)
+    }
+
+    fn putText(text: String, at: Int, mut ~out: mut ~Vector(U8)): Int {
+        let chars = String.charList(text)
+        let next = putU32(String.byteCount(text), at, ~out)
+        putChars(chars, next, ~out)
+    }
+
+    fn putChars(chars: List(Char), at: Int, mut ~out: mut ~Vector(U8)): Int {
+        match chars {
+            [] -> at
+            [char, ...rest] -> {
+                let next = putChar(Char.code(char), at, ~out)
+                putChars(rest, next, ~out)
+            }
+        }
+    }
+
+    fn putChar(code: Int, at: Int, mut ~out: mut ~Vector(U8)): Int {
+        if code < 128 { putByte(code, at, ~out) } else if code < 2048 {
+            let a = putByte(192 + code / 64, at, ~out)
+            putByte(128 + (code % 64), a, ~out)
+        } else if code < 65536 {
+            let a = putByte(224 + code / 4096, at, ~out)
+            let b = putByte(128 + (code / 64 % 64), a, ~out)
+            putByte(128 + (code % 64), b, ~out)
+        } else {
+            let a = putByte(240 + code / 262144, at, ~out)
+            let b = putByte(128 + (code / 4096 % 64), a, ~out)
+            let c = putByte(128 + (code / 64 % 64), b, ~out)
+            putByte(128 + (code % 64), c, ~out)
+        }
+    }
+
+    // Negative zero compares equal to zero, so its sign is read from the reciprocal: a Float
+    // division by zero is IEEE-754 infinity (never a checked failure), so 1.0 / -0.0 is negative.
+    fn negativeFloat(value: Float): Bool {
+        value < 0.0 || 1.0 / value < 0.0
+    }
+
+    // A finite binary64 as eight little-endian bytes. There is no bit cast, so the value is taken
+    // apart arithmetically: scaling by a power of two is exact, the exponent is found by
+    // normalizing into [1, 2), and the significand (below 2^53) is read into an Int with
+    // \`Float.floor\`. The size pass has already refused non-finite values.
+    fn putFloat(value: Float, at: Int, mut ~out: mut ~Vector(U8)): Int {
+        let negative = negativeFloat(value)
+        let magnitude = if value < 0.0 { 0.0 - value } else { value }
+        if magnitude == 0.0 { putFloatBits(0, 0, negative, at, ~out) } else {
+            normalizeFloat(magnitude, 0, negative, at, ~out)
+        }
+    }
+
+    fn normalizeFloat(
+        m: Float,
+        e: Int,
+        negative: Bool,
+        at: Int,
+        mut ~out: mut ~Vector(U8),
+    ): Int {
+        if m >= 2.0 { normalizeFloat(m / 2.0, e + 1, negative, at, ~out) } else if m < 1.0 {
+            normalizeFloat(m * 2.0, e - 1, negative, at, ~out)
+        } else if e < 0 - 1022 {
+            // Subnormal: exponent field 0, significand = value * 2^1074 (m * 2^(e + 1074)).
+            putFloatBits(0, wholeFloat(scaleFloat(m, e + 1074)), negative, at, ~out)
+        } else {
+            putFloatBits(e + 1023, wholeFloat((m - 1.0) * 4503599627370496.0), negative, at, ~out)
+        }
+    }
+
+    fn scaleFloat(m: Float, power: Int): Float {
+        if power == 0 { m } else { scaleFloat(m * 2.0, power - 1) }
+    }
+
+    // The integer value of a non-negative whole Float below 2^53 (the conversion is exact there,
+    // so the checked failure cannot happen).
+    fn wholeFloat(m: Float): Int {
+        try {
+            Float.floor(m)
+        } catch {
+            _ -> 0
+        }
+    }
+
+    fn putFloatBits(
+        exponent: Int,
+        significand: Int,
+        negative: Bool,
+        at: Int,
+        mut ~out: mut ~Vector(U8),
+    ): Int {
+        let b0 = putByte((significand % 256), at, ~out)
+        let b1 = putByte(((significand / 256) % 256), b0, ~out)
+        let b2 = putByte(((significand / 65536) % 256), b1, ~out)
+        let b3 = putByte(((significand / 16777216) % 256), b2, ~out)
+        let b4 = putByte(((significand / 4294967296) % 256), b3, ~out)
+        let b5 = putByte(((significand / 1099511627776) % 256), b4, ~out)
+        let b6 = putByte(
+            ((significand / 281474976710656) % 16) + (exponent % 16) * 16,
+            b5,
+            ~out,
+        )
+        putByte((exponent / 16) + (if negative { 128 } else { 0 }), b6, ~out)
     }
 
     fn decodeString(found: Lookup(Input), path: List(String)): Result(String, List(ValidationError)) {

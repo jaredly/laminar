@@ -142,7 +142,7 @@ generated `bindings.ts` differs between checkouts; the hosts here never spell it
 guards), and a path-independent tag is a follow-up.
 
 **Snapshot** = the canonical `Schema.Input` byte encoding (`schemaTransportVersion` 3, the version-2 bytes; tags 1 through 10, listed in the [platform author guide](../../../docs/platform-author-guide.md#the-snapshot-and-transport-byte-format)) of the model, written by
-`Snapshot.lm` and read by `Schema.decodeBytes`. It is canonical: equal models give equal bytes, and restoring a
+`Schema.encodeBytes` (through the `Snapshot.lm` façade) and read by `Schema.decodeBytes`. It is canonical: equal models give equal bytes, and restoring a
 snapshot and saving it again returns the same bytes. The generated TypeScript `encodeInput` writes identical bytes
 (the test compares them on every frame of every trace). Limit 1 MiB.
 
@@ -211,8 +211,9 @@ larger than a step. Reproduce: `bun bench/tea-ui-reference-compare.ts --out benc
 - **Lists and unions.** The `todo` trace (46 commands) runs on both hosts and covers clicks on list items, payload
   messages, rejections, and the boundary's refusals of a malformed message (unknown case, arity, payload type, a
   non-integer number, a non-object). Its frames are
-  checked byte for byte: the program's `Snapshot.lm` writer against the generated TypeScript `encodeInput` on every
-  frame, with `test/snapshot-writer-lists.test.ts` pinning tags 9 and 10 and a 2000-element model.
+  checked byte for byte: the program's `Schema.encodeBytes` writer (through `Snapshot.lm`) against the generated
+  TypeScript `encodeInput` on every frame, with `test/snapshot-writer-lists.test.ts` pinning tags 9 and 10 and a
+  2000-element model.
 - **Runtime values.** The model is the program's value (read in place: `Int` a number, `U64` a bigint past 2^53, an option
   tagged), the view is its own list cells and tagged nodes, a click sends the `Msg` object the node holds (the same
   object, tested), the model goes back as the very object the step returned, a rejected message returns the model given,
@@ -236,12 +237,12 @@ larger than a step. Reproduce: `bun bench/tea-ui-reference-compare.ts --out benc
   for the counter only; the other applications are not run in a browser.
 - **Entry re-entry guard.** The ts-browser/ts-node re-entry guard (stage 4) cannot be exercised here: the platform has
   no hosted operation, so a program has no way to call back into an entry.
-- **Negative zero** is saved as positive zero: the language cannot read the sign of zero (`1.0 / -0.0` is a checked
-  division by zero), so the writer cannot tell. Every other finite `Float` round-trips bit for bit.
+- **Negative zero** is preserved bit for bit by the shared `Schema.encodeBytes` writer (its sign is read through
+  the IEEE-754 reciprocal), so every finite `Float` including `-0.0` round-trips.
 - **Effects and commands.** `update` is pure; there is no `Cmd`, no subscription and no host effect. A platform that
   wants them would add hosted operations and widen `update`'s row.
-- **Large models.** The writer sizes the output and fills one vector, and every loop over a string, a record or a list
-  is a tail call, so its stack depth is the nesting of the value. The language runtime is the limit: the TypeScript
+- **Large models.** `Schema.encodeBytes` sizes the output and fills one vector, and every loop over a string, a
+  record or a list is a tail call, so its stack depth is the nesting of the value. The language runtime is the limit: the TypeScript
   backend copies a list each time a function receives it, so a model or message list of several thousand elements
   can overflow the host stack and costs more than linear time per call (`todo` stays small for this reason).
   Snapshots are for application state, not bulk data; the 1 MiB transport limit applies.

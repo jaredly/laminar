@@ -300,8 +300,8 @@ impl Item { derive schema }
 {
     let schema = Item.schema()
     let inputs = [
-        Schema.Input.IRecord([("name", Schema.Input.IString("hello"))]),
-        Schema.Input.IRecord([("name", Schema.Input.IString("world"))]),
+        Schema.Input.IRecord([Schema.InputField.{key: "name", value: Schema.Input.IString("hello")}]),
+        Schema.Input.IRecord([Schema.InputField.{key: "name", value: Schema.Input.IString("world")}]),
     ]
     let mut decoded = List.tryMap(inputs, fn (input) { Schema.decode(schema, input) })
     match decoded {

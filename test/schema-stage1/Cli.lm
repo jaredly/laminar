@@ -39,7 +39,7 @@ impl Cli {
     fn collect(
         fields: List(Schema.Field),
         args: List(String),
-    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+    ): (List(Schema.InputField), List(Schema.ValidationError)) {
         match args {
             [] -> ([], [])
             [argument, ...rest] -> {
@@ -69,13 +69,13 @@ impl Cli {
     fn missingValue(
         key: String,
         fields: List(Schema.Field),
-    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+    ): (List(Schema.InputField), List(Schema.ValidationError)) {
         match Schema.findField(key, fields) {
             Some(field) -> (
-                [(key, placeholder(field.schema))],
+                [Schema.inputField(key, placeholder(field.schema))],
                 [Schema.error([key], "missing-value", "a value after the flag")],
             )
-            None -> ([(key, Schema.Input.IString(""))], [])
+            None -> ([Schema.inputField(key, Schema.Input.IString(""))], [])
         }
     }
 
@@ -83,14 +83,14 @@ impl Cli {
         key: String,
         text: String,
         field: Option(Schema.Field),
-    ): ((String, Schema.Input), List(Schema.ValidationError)) {
+    ): (Schema.InputField, List(Schema.ValidationError)) {
         match field {
-            None -> ((key, Schema.Input.IString("")), [])
+            None -> (Schema.inputField(key, Schema.Input.IString("")), [])
             Some(found) -> {
                 let parsed = parseLeaf(found.schema, [key], text)
                 match parsed {
-                    Ok(input) -> ((key, input), [])
-                    Err(errors) -> ((key, placeholder(found.schema)), errors)
+                    Ok(input) -> (Schema.inputField(key, input), [])
+                    Err(errors) -> (Schema.inputField(key, placeholder(found.schema)), errors)
                 }
             }
         }

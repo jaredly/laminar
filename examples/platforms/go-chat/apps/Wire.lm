@@ -25,8 +25,10 @@ impl Wire {
         result
     }
 
-    fn entries(members: List(Json.Member)): List((String, Schema.Input)) {
-        let result = List.map(members, fn (member) { (member.key, input(member.value)) })
+    fn entries(members: List(Json.Member)): List(Schema.InputField) {
+        let result = List.map(members, fn (member) {
+            Schema.InputField.{key: member.key, value: input(member.value)}
+        })
         result
     }
 
@@ -55,10 +57,10 @@ impl Wire {
         result
     }
 
-    fn members(entries: List((String, Schema.Input))): List(Json.Member) {
+    fn members(entries: List(Schema.InputField)): List(Json.Member) {
         let result = List.map(entries, fn (entry) {
             match entry {
-                (key, value) -> Json.Member.{key: dup(key), value: json(value)}
+                Schema.InputField.{key: key, value: value} -> Json.Member.{key: dup(key), value: json(value)}
             }
         })
         result
