@@ -112,21 +112,21 @@ test('Lean rejects a reachable Linear IR trap at its origin', () => {
 });
 
 test('Lean distinguishes a closed error row from same-named source constructors', () => {
-    const source = `type Result = [Ok(Bool), Raised]
-fn choose(fail: Bool, first: Bool): Result {
+    const source = `type Outcome = [Ok(Bool), Raised]
+fn choose(fail: Bool, first: Bool): Outcome {
     if fail {
         if first { throw First(true) } else { throw Second }
-    } else { Result.Ok(false) }
+    } else { Outcome.Ok(false) }
 }
-fn detect(fail: Bool, first: Bool): Result {
+fn detect(fail: Bool, first: Bool): Outcome {
     try { choose(fail, first) } catch {
-        First(value) -> Result.Ok(value)
-        Second -> Result.Raised
+        First(value) -> Outcome.Ok(value)
+        Second -> Outcome.Raised
     }
 }`;
     const code = compileLeanSource(source, 'detect');
-    expect(code).toContain('Generated.«Result».«Ok»');
-    expect(code).toContain('Generated.«Result».«Raised»');
+    expect(code).toContain('Generated.«Outcome».«Ok»');
+    expect(code).toContain('Generated.«Outcome».«Raised»');
     expect(code).toContain('Generated.«$Outcome».ok');
     expect(code).toContain('Generated.«$Outcome».raised');
     expect(code).toContain('«First»');

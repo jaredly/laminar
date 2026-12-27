@@ -83,13 +83,11 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
 
 type Schema(a) = {
     descriptor: Schema.Descriptor,
-    runDecode: (Schema.Input) ={![]}> Schema.Result(a, List(Schema.ValidationError)),
-    runEncode: (a) ={![]}> Schema.Result(Schema.Input, List(Schema.ValidationError)),
+    runDecode: (Schema.Input) ={![]}> Result(a, List(Schema.ValidationError)),
+    runEncode: (a) ={![]}> Result(Schema.Input, List(Schema.ValidationError)),
 }
 
 impl Schema {
-    type Result(a, e) = [Ok(a), Err(e)]
-
     // One validation failure. \`path\` is the field/case path from the root, \`code\` is a stable
     // identifier, and \`expected\` describes the admitted shape for presentation layers.
     type ValidationError = {path: List(String), code: String, expected: String}

@@ -58,8 +58,8 @@ const paritySource = (far: string) => `import Settings
 fn repeat(schema, n) {
     if n == 0 { "done" } else {
         let _ = match Schema.decode(schema, Schema.Input.IRecord([])) {
-            Schema.Result.Ok(_) -> "ok"
-            Schema.Result.Err(_) -> "bad"
+            Result.Ok(_) -> "ok"
+            Result.Err(_) -> "bad"
         }
         repeat(schema, n - 1)
     }
@@ -79,14 +79,14 @@ fn repeat(schema, n) {
     ] }
     let show = fn (entries) {
         match Schema.decode(schema, Schema.Input.IRecord(entries)) {
-            Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-                Schema.Result.Ok(encoded) -> match Schema.decode(schema, encoded) {
-                    Schema.Result.Ok(again) -> Settings.summary(again)
-                    Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Ok(value) -> match Schema.encode(schema, value) {
+                Result.Ok(encoded) -> match Schema.decode(schema, encoded) {
+                    Result.Ok(again) -> Settings.summary(again)
+                    Result.Err(errors) -> Schema.errorsText(errors)
                 }
-                Schema.Result.Err(errors) -> Schema.errorsText(errors)
+                Result.Err(errors) -> Schema.errorsText(errors)
             }
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     let none = Schema.Input.INone
@@ -101,8 +101,8 @@ fn repeat(schema, n) {
                  ("mode", Schema.Input.IEnum("Compact")), ("note", Schema.Input.INone),
                  ("zzz", Schema.Input.IBool(true)), ("aaa", Schema.Input.IBool(true))]
     let ratio = match Schema.decode(schema, Schema.Input.IRecord(good)) {
-        Schema.Result.Ok(value) -> Settings.ratioOf(value)
-        Schema.Result.Err(_) -> 1.0
+        Result.Ok(value) -> Settings.ratioOf(value)
+        Result.Err(_) -> 1.0
     }
     ([show(good),
       show(omitted),
@@ -121,11 +121,11 @@ const intSource = (cases: readonly string[]) => `import Num
     let schema = Num.schema()
     let show = fn (text) {
         match Schema.decode(schema, Schema.Input.IRecord([("i", Schema.Input.IInteger(text))])) {
-            Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-                Schema.Result.Ok(Schema.Input.IRecord([(_, Schema.Input.IInteger(again))])) -> again
+            Result.Ok(value) -> match Schema.encode(schema, value) {
+                Result.Ok(Schema.Input.IRecord([(_, Schema.Input.IInteger(again))])) -> again
                 _ -> "encode"
             }
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     [${cases.map((text) => `show(${JSON.stringify(text)})`).join(', ')}]

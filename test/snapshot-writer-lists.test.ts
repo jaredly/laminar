@@ -87,13 +87,13 @@ fn listOf(i: Int, mut ~bytes: mut ~Vector(U8), acc: List(Int)): List(Int) {
         listOf(i - 1, ~bytes, [byte, ...acc])
     }
 }
-fn bytesOf(result: Schema.Result(Vector(U8), String)): List(Int) {
+fn bytesOf(result: Result(Vector(U8), String)): List(Int) {
     match result {
-        Schema.Result.Ok(bytes) -> {
+        Result.Ok(bytes) -> {
             let mut out = dup(bytes)
             listOf(Vector.size(~out) - 1, ~out, [])
         }
-        Schema.Result.Err(_) -> [0 - 1]
+        Result.Err(_) -> [0 - 1]
     }
 }
 // The writer's internal arithmetic is flagged as possibly dividing by zero, so each call is caught.
@@ -102,8 +102,8 @@ fn written(input: Schema.Input): List(Int) {
 }
 fn saved(schema: Schema(t), input: Schema.Input): List(Int) {
     match Schema.decode(schema, input) {
-        Schema.Result.Ok(value) -> try { bytesOf(Snapshot.save(schema, value)) } catch { _ -> [0 - 4] }
-        Schema.Result.Err(_) -> [0 - 2]
+        Result.Ok(value) -> try { bytesOf(Snapshot.save(schema, value)) } catch { _ -> [0 - 4] }
+        Result.Err(_) -> [0 - 2]
     }
 }
 `;
@@ -218,8 +218,8 @@ describe('Snapshot.lm writer: lists and payload unions', () => {
 fn failure(input: Schema.Input): String {
     try {
         match Snapshot.encodeInput(input) {
-            Schema.Result.Err(message) -> message
-            Schema.Result.Ok(_) -> "ok"
+            Result.Err(message) -> message
+            Result.Ok(_) -> "ok"
         }
     } catch { _ -> "caught" }
 }
@@ -281,8 +281,8 @@ fn checksum(i: Int, mut ~bytes: mut ~Vector(U8), sum: Int): Int {
 fn measure(input: Schema.Input): List(Int) {
     try {
         match Snapshot.encodeInput(input) {
-            Schema.Result.Err(_) -> [0 - 1]
-            Schema.Result.Ok(bytes) -> {
+            Result.Err(_) -> [0 - 1]
+            Result.Ok(bytes) -> {
                 let mut out = dup(bytes)
                 [Vector.size(~out), checksum(0, ~out, 7)]
             }
@@ -442,15 +442,15 @@ fn treeInput(n: Int): Schema.Input {
 // The writer's verdict as text, and whether what it wrote is read back by the reader.
 fn verdict(schema: Schema(t), input: Schema.Input): String {
     match Schema.decode(schema, input) {
-        Schema.Result.Err(_) -> "invalid"
-        Schema.Result.Ok(value) -> try {
+        Result.Err(_) -> "invalid"
+        Result.Ok(value) -> try {
             match Snapshot.save(schema, value) {
-                Schema.Result.Err(message) -> message
-                Schema.Result.Ok(bytes) -> {
+                Result.Err(message) -> message
+                Result.Ok(bytes) -> {
                     let mut out = dup(bytes)
                     match Snapshot.restore(schema, ~out) {
-                        Schema.Result.Ok(_) -> "ok"
-                        Schema.Result.Err(errors) -> "restore:\${Schema.errorsText(errors)}"
+                        Result.Ok(_) -> "ok"
+                        Result.Err(errors) -> "restore:\${Schema.errorsText(errors)}"
                     }
                 }
             }
@@ -617,17 +617,17 @@ describe('Snapshot.lm writer: recursive types', () => {
         const got = executeRecursive(`${recursiveHelpers}
 fn raw(schema: Schema(t), input: Schema.Input): String {
     match Schema.decode(schema, input) {
-        Schema.Result.Err(_) -> "invalid"
-        Schema.Result.Ok(value) -> try {
+        Result.Err(_) -> "invalid"
+        Result.Ok(value) -> try {
             match Schema.encode(schema, value) {
-                Schema.Result.Err(_) -> "unencodable"
-                Schema.Result.Ok(again) -> match Snapshot.pack(again, Snapshot.sizeOf(again, 0)) {
-                    Schema.Result.Err(message) -> message
-                    Schema.Result.Ok(bytes) -> {
+                Result.Err(_) -> "unencodable"
+                Result.Ok(again) -> match Snapshot.pack(again, Snapshot.sizeOf(again, 0)) {
+                    Result.Err(message) -> message
+                    Result.Ok(bytes) -> {
                         let mut out = dup(bytes)
                         match Snapshot.restore(schema, ~out) {
-                            Schema.Result.Ok(_) -> "ok"
-                            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+                            Result.Ok(_) -> "ok"
+                            Result.Err(errors) -> Schema.errorsText(errors)
                         }
                     }
                 }
@@ -654,11 +654,11 @@ describe('Snapshot.lm writer: recursive types on the compiled TypeScript backend
             root(`${recursiveHelpers}
 fn bytesLength(schema: Schema(t), input: Schema.Input): Int {
     match Schema.decode(schema, input) {
-        Schema.Result.Err(_) -> 0 - 1
-        Schema.Result.Ok(value) -> try {
+        Result.Err(_) -> 0 - 1
+        Result.Ok(value) -> try {
             match Snapshot.save(schema, value) {
-                Schema.Result.Err(_) -> 0 - 2
-                Schema.Result.Ok(bytes) -> {
+                Result.Err(_) -> 0 - 2
+                Result.Ok(bytes) -> {
                     let mut out = dup(bytes)
                     Vector.size(~out)
                 }

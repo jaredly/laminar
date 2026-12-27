@@ -14,8 +14,8 @@ const show = (entries: string) => `import Num
     let schema = Num.schema()
     let show = fn (entries) {
         match Schema.decode(schema, Schema.Input.IRecord(entries)) {
-            Schema.Result.Ok(_) -> "ok"
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Ok(_) -> "ok"
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     (show(${entries}))

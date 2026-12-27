@@ -45,7 +45,7 @@ and tea-ui to prove binary compatibility.
 - Record which cases reproduce on the implementation branch. Use the small fixtures even when
   the go-chat integration test skips because its Go modules are unavailable.
 
-## Phase 2 — Add list operations (complex)
+## Phase 2 — Add list operations (complex) — complete
 
 1. Extend [builtin member resolution](../../src/frontend/builtin-modules.ts) to resolve bundled
    Laminar definitions alongside native members. Use [compiler-supplied modules](../../src/module-graph.ts)

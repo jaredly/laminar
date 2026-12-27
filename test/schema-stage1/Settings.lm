@@ -20,7 +20,7 @@ impl Settings {
         ]
         let decode = fn (
             input: Schema.Input,
-        ): Schema.Result(Settings, List(Schema.ValidationError)) {
+        ): Result(Settings, List(Schema.ValidationError)) {
             match input {
                 Schema.Input.IRecord(entries) -> {
                     let title = Schema.decodeString(
@@ -37,24 +37,24 @@ impl Settings {
                         Schema.concat(Schema.errorsOf(preview), unknown),
                     )
                     match (title, preview) {
-                        (Schema.Result.Ok(title), Schema.Result.Ok(preview)) -> {
+                        (Result.Ok(title), Result.Ok(preview)) -> {
                             if Schema.isEmpty(errors) {
-                                Schema.Result.Ok(Settings.{title: title, preview: preview})
+                                Result.Ok(Settings.{title: title, preview: preview})
                             } else {
-                                Schema.Result.Err(errors)
+                                Result.Err(errors)
                             }
                         }
-                        _ -> Schema.Result.Err(errors)
+                        _ -> Result.Err(errors)
                     }
                 }
-                _ -> Schema.Result.Err([Schema.error([], "shape", "record")])
+                _ -> Result.Err([Schema.error([], "shape", "record")])
             }
         }
         let encode = fn (
             value: Settings,
-        ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+        ): Result(Schema.Input, List(Schema.ValidationError)) {
             let Settings.{title, preview} = value
-            Schema.Result.Ok(
+            Result.Ok(
                 Schema.Input.IRecord([
                     ("title", Schema.Input.IString(title)),
                     ("preview", Schema.Input.IBool(preview)),

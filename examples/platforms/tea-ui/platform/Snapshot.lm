@@ -32,28 +32,28 @@ impl Snapshot {
     fn restore(
         schema: Schema(t),
         mut ~bytes: mut ~Vector(U8),
-    ): Schema.Result(t, List(Schema.ValidationError)) {
+    ): Result(t, List(Schema.ValidationError)) {
         Schema.decodeBytes(schema, ~bytes)
     }
 
     // Save: `Err` carries the error text (a value the schema cannot encode, or a snapshot over the
     // transport limit).
-    fn save(schema: Schema(t), value: t): Schema.Result(Vector(U8), String) {
+    fn save(schema: Schema(t), value: t): Result(Vector(U8), String) {
         match Schema.encode(schema, value) {
-            Schema.Result.Err(errors) -> Schema.Result.Err(Schema.errorsText(errors))
-            Schema.Result.Ok(input) -> encodeInput(input)
+            Result.Err(errors) -> Result.Err(Schema.errorsText(errors))
+            Result.Ok(input) -> encodeInput(input)
         }
     }
 
     // The canonical bytes of one portable value, as a vector. The format has no non-finite float
     // (`Schema.decodeBytes` rejects one), and `Schema.encode` does not, so it is refused here.
-    fn encodeInput(input: Schema.Input): Schema.Result(Vector(U8), String) {
+    fn encodeInput(input: Schema.Input): Result(Vector(U8), String) {
         if withinDepth(input, 0) {
             if finite(input) { pack(input, sizeOf(input, 0)) } else {
-                Schema.Result.Err("non-finite: a float is infinite or not a number")
+                Result.Err("non-finite: a float is infinite or not a number")
             }
         } else {
-            Schema.Result.Err("transport-depth: nested at most 64 deep")
+            Result.Err("transport-depth: nested at most 64 deep")
         }
     }
 
@@ -115,18 +115,18 @@ impl Snapshot {
         }
     }
 
-    fn pack(input: Schema.Input, size: Int): Schema.Result(Vector(U8), String) {
+    fn pack(input: Schema.Input, size: Int): Result(Vector(U8), String) {
         if size > Schema.transportLimit() {
-            Schema.Result.Err("transport-too-large: at most 1048576 bytes")
+            Result.Err("transport-too-large: at most 1048576 bytes")
         } else {
             try {
                 let mut out = Vector.array(size, U8.fromInteger(0))
                 let end = write(input, 0, ~out)
-                if end == size { Schema.Result.Ok(out) } else {
-                    Schema.Result.Err("snapshot size mismatch")
+                if end == size { Result.Ok(out) } else {
+                    Result.Err("snapshot size mismatch")
                 }
             } catch {
-                _ -> Schema.Result.Err("snapshot cannot be allocated")
+                _ -> Result.Err("snapshot cannot be allocated")
             }
         }
     }

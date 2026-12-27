@@ -76,8 +76,8 @@ const show = (entries: string) => `import Settings
     let schema = Settings.schema()
     let show = fn (input: Schema.Input) {
         match Schema.decode(schema, input) {
-            Schema.Result.Ok(value) -> Settings.show(value)
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Ok(value) -> Settings.show(value)
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     (${entries})
@@ -128,8 +128,8 @@ describe('record defaults: schema decoding', () => {
         expect(
             execute(
                 show(`match Schema.decode(Settings.schema(), Schema.Input.IRecord([])) {
-                    Schema.Result.Ok(value) -> Settings.show(value)
-                    Schema.Result.Err(errors) -> Schema.errorsText(errors)
+                    Result.Ok(value) -> Settings.show(value)
+                    Result.Err(errors) -> Schema.errorsText(errors)
                 }`),
                 files,
             ),
@@ -139,8 +139,8 @@ describe('record defaults: schema decoding', () => {
                 show(`match Schema.decode(Settings.schema(), Schema.Input.IRecord([
                     ("note", Schema.Input.INone),
                 ])) {
-                    Schema.Result.Ok(value) -> Settings.show(value)
-                    Schema.Result.Err(errors) -> Schema.errorsText(errors)
+                    Result.Ok(value) -> Settings.show(value)
+                    Result.Err(errors) -> Schema.errorsText(errors)
                 }`),
                 files,
             ),
@@ -259,8 +259,8 @@ impl Nums {
             `import Nums
 {
     match Schema.decode(Nums.schema(), Schema.Input.IRecord([])) {
-        Schema.Result.Ok(value) -> Nums.show(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Nums.show(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
             { '/app/Nums.lm': module },
@@ -290,8 +290,8 @@ impl X { derive schema }
             `import X
 {
     match Schema.decode(X.schema(), Schema.Input.IRecord([])) {
-        Schema.Result.Ok(value) -> if X.isNone(value) { "none" } else { "some" }
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> if X.isNone(value) { "none" } else { "some" }
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
             {

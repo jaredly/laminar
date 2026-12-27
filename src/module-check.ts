@@ -31,14 +31,25 @@ import {
     reporter,
     type Reporter,
 } from './module-check/report.ts';
-import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
+import {
+    declarationIdentity,
+    decodeDeclarationIdentity,
+    unitIdentity,
+} from './frontend/identity.ts';
+import { bundledMemberInterface, bundledMembers } from './bundled-members.ts';
+import { listModuleId } from './frontend/list-library.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import { resolveMethodEvidence } from './specialize/method-evidence.ts';
 import { settleSends } from './specialize/held-sends.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
-import type { AnalysisDefinition } from './frontend/elaborated.ts';
+import {
+    isElaboration,
+    type AnalysisDefinition,
+    type MethodEvidence,
+    type SemanticType,
+} from './frontend/elaborated.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
 import type { ItemChecking } from './frontend/item-graph.ts';
 import type { LoweringMemo, OptimizationMemo } from './cache-types.ts';
@@ -159,7 +170,48 @@ function checkGraph(root: SourceUnit, split: SplitOptions, editor: boolean): Pro
         else if (program.graph.unavailable.has(unit.source.id)) continue;
         else addOutcome(program, unit, checkModule(program, unit));
     }
+    addBundledMembers(program);
     return program;
+}
+
+/**
+ * Adds the compiler-supplied List definitions to a program that refers to one. A program that
+ * never uses them keeps its existing units and imports.
+ */
+function addBundledMembers(program: ProgramState): void {
+    const prefix = `${unitIdentity(listModuleId)}/definition/`;
+    const usedDefinition = (definition: string | undefined): boolean =>
+        definition !== undefined && definition.startsWith(prefix);
+    const evidence = (entries: readonly MethodEvidence<SemanticType>[] | undefined): boolean =>
+        !!entries &&
+        entries.some((entry) => usedDefinition(entry.definition) || evidence(entry.evidence));
+    const usesBundled = (definition: AnalysisDefinition): boolean => {
+        if (!isElaboration(definition)) return false;
+        if (definition.bindings.some((binding) => usedDefinition(binding.definition))) return true;
+        return definition.instantiations.some(
+            (instance) => usedDefinition(instance.definition) || evidence(instance.evidence),
+        );
+    };
+    let found = false;
+    for (const analysis of program.analyses.values()) {
+        if (analysis.executable.some(usesBundled)) {
+            found = true;
+            break;
+        }
+        for (const test of analysis.tests) {
+            if ('rejects' in test) continue;
+            if (test.elaborations.some(usesBundled)) {
+                found = true;
+                break;
+            }
+        }
+        if (found) break;
+    }
+    if (!found) return;
+    const bundled = bundledMembers();
+    program.graph.sources.add(bundled.source);
+    program.elaborations.unshift(...bundled.elaborations);
+    mergeImports(program.imports, bundled.imports, 'IR');
 }
 
 /** Loads the graph of `root`, with nothing in it checked yet. */
@@ -321,6 +373,7 @@ function analyzeFile(
         interfaces: [
             program.metadata,
             { values: importedValues, types: new Map(), constructors: new Map() },
+            bundledMemberInterface(),
         ],
         outer,
         scope: { values, types },

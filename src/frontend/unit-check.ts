@@ -451,6 +451,8 @@ export type UnitCheckOptions = CheckOptions &
         itemChecking?: ItemChecking;
         /** Check the unit group by group against a cache of earlier checks. */
         groupMemo?: GroupMemo;
+        /** Allow top-level `impl` on a prelude type, for the compiler's bundled library source. */
+        preludeImpl?: boolean;
     };
 
 /** Explicit, synchronous boundary for a future coordinator. It never resolves or loads a file.
@@ -593,6 +595,7 @@ export function analyze(source: string, options: UnitCheckOptions) {
         options.schemaImports !== undefined,
         docs,
         checker.methodClauses,
+        options.preludeImpl === true,
     );
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],

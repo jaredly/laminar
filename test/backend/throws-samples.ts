@@ -713,13 +713,13 @@ fn run(n) {
     {
         name: 'short try returns a result for success and each failure case',
         source: dual(`alias InputError = [Negative(Int), Zero, Bad(String)]
-alias Result(a, e) = [Ok(a), Err(e)]
+alias Outcome(a, e) = [Ok(a), Err(e)]
 checked :: (Int) ={InputError}> Int
 fn checked(n) {
     if n < 0 { throw Negative(n) } else if n == 0 { throw Zero } else if n > 10 { throw Bad("too big \${n}") } else { n }
 }
-fn parse(n): Result(Int, InputError) { try checked(n) }
-fn plain(n): Result(Int, []) { try { n + 1 } }
+fn parse(n): Outcome(Int, InputError) { try checked(n) }
+fn plain(n): Outcome(Int, []) { try { n + 1 } }
 fn show(r) {
     match r {
         Ok(n) -> "ok \${n}"

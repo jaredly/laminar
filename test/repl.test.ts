@@ -786,9 +786,24 @@ describe('prelude listing', () => {
             'Vector',
             'List',
             'Option',
+            'Result',
         ]);
-        // Operators, retained globals, qualified members and the Option constructors.
-        for (const term of ['dup', 'panic', 'bitNot', 'Vector.array', 'Bool.not', 'Some', 'None'])
+        // Operators, retained globals, qualified members and the Option/Result constructors.
+        for (const term of [
+            'dup',
+            'panic',
+            'bitNot',
+            'Vector.array',
+            'Bool.not',
+            'List.map',
+            'List.filterMap',
+            'List.all',
+            'List.tryMap',
+            'Some',
+            'None',
+            'Result.Ok',
+            'Result.Err',
+        ])
             expect(names(prelude.terms)).toContain(term);
         // Host services need a platform the REPL does not select.
         for (const absent of ['print', 'getInput', 'spawn', 'heapsize', 'chanNew'])
@@ -806,6 +821,8 @@ describe('prelude listing', () => {
         expect(value(s.submit('None'))).toBe('None : Option(a)');
         expect(value(s.submit('String.charList("abc")'))).toBe("['a', 'b', 'c'] : List(Char)");
         expect(value(s.submit('Bool.not(false)'))).toBe('true : Bool');
+        expect(value(s.submit('List.map([1, 2], fn (n) { n + 1 })'))).toBe('[2, 3] : List(Int)');
+        expect(value(s.submit('Result.Ok(1)'))).toBe('Ok(1) : Result(Int, a)');
     });
 });
 

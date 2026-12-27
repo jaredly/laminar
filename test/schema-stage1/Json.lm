@@ -25,20 +25,20 @@ impl Json {
     // Parsing
     // ------------------------------------------------------------------------------------
 
-    fn parse(text: String): Schema.Result(Value, String) {
+    fn parse(text: String): Result(Value, String) {
         try {
             parseRoot(Text.chars(text))
         } catch {
-            InvalidCharCode(_) -> Schema.Result.Err("invalid Unicode escape")
+            InvalidCharCode(_) -> Result.Err("invalid Unicode escape")
         }
     }
 
-    fn parseRoot(chars: List(Char)): Schema.Result(Value, String) {
+    fn parseRoot(chars: List(Char)): Result(Value, String) {
         match parseValue(skip(chars)) {
-            Reply.Failed(message) -> Schema.Result.Err(message)
+            Reply.Failed(message) -> Result.Err(message)
             Reply.Done(value, rest) -> match skip(rest) {
-                [] -> Schema.Result.Ok(value)
-                _ -> Schema.Result.Err("trailing input")
+                [] -> Result.Ok(value)
+                _ -> Result.Err("trailing input")
             }
         }
     }
@@ -391,44 +391,44 @@ impl Json {
         descriptor: Schema.Descriptor,
         path: List(String),
         value: Value,
-    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+    ): Result(Schema.Input, List(Schema.ValidationError)) {
         match descriptor {
             Schema.Descriptor.BoolKind(_) -> match value {
-                Value.JBool(flag) -> Schema.Result.Ok(Schema.Input.IBool(flag))
-                _ -> Schema.Result.Err([Schema.error(path, "type", "Bool")])
+                Value.JBool(flag) -> Result.Ok(Schema.Input.IBool(flag))
+                _ -> Result.Err([Schema.error(path, "type", "Bool")])
             }
             Schema.Descriptor.StringKind(_) -> match value {
-                Value.JString(text) -> Schema.Result.Ok(Schema.Input.IString(text))
-                _ -> Schema.Result.Err([Schema.error(path, "type", "String")])
+                Value.JString(text) -> Result.Ok(Schema.Input.IString(text))
+                _ -> Result.Err([Schema.error(path, "type", "String")])
             }
             Schema.Descriptor.IntegerKind(_) -> match value {
                 Value.JNumber(token) -> {
                     if Text.canonicalInteger(token) {
-                        Schema.Result.Ok(Schema.Input.IInteger(token))
+                        Result.Ok(Schema.Input.IInteger(token))
                     } else {
-                        Schema.Result.Err([
+                        Result.Err([
                             Schema.error(path, "canonical-integer", "canonical base-10 text"),
                         ])
                     }
                 }
-                _ -> Schema.Result.Err([Schema.error(path, "type", "Integer")])
+                _ -> Result.Err([Schema.error(path, "type", "Integer")])
             }
-            Schema.Descriptor.FloatKind(_) -> Schema.Result.Err([
+            Schema.Descriptor.FloatKind(_) -> Result.Err([
                 Schema.error(path, "unsupported", "Float mapping is deferred in stage 1"),
             ])
             Schema.Descriptor.RecordKind(fields) -> match value {
                 Value.JObject(entries) -> toInputRecord(fields, path, entries)
-                _ -> Schema.Result.Err([Schema.error(path, "type", "Record")])
+                _ -> Result.Err([Schema.error(path, "type", "Record")])
             }
             Schema.Descriptor.EnumKind(cases) -> match value {
                 Value.JString(name) -> {
                     if caseKnown(cases, name) {
-                        Schema.Result.Ok(Schema.Input.IEnum(name))
+                        Result.Ok(Schema.Input.IEnum(name))
                     } else {
-                        Schema.Result.Err([Schema.error(path, "enum-case", "a declared case")])
+                        Result.Err([Schema.error(path, "enum-case", "a declared case")])
                     }
                 }
-                _ -> Schema.Result.Err([Schema.error(path, "type", "Enum")])
+                _ -> Result.Err([Schema.error(path, "type", "Enum")])
             }
             Schema.Descriptor.OptionKind(inner) -> toInputOption(inner, path, value)
             Schema.Descriptor.NominalKind(_, _, inner) -> toInput(inner, path, value)
@@ -439,16 +439,16 @@ impl Json {
         fields: List(Schema.Field),
         path: List(String),
         entries: List((String, Value)),
-    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+    ): Result(Schema.Input, List(Schema.ValidationError)) {
         let (mapped, mappingErrors) = mapFields(fields, path, entries)
         let errors = Schema.concat(
             Schema.unknownErrors(fields, path, entries),
             mappingErrors,
         )
         if Schema.isEmpty(errors) {
-            Schema.Result.Ok(Schema.Input.IRecord(mapped))
+            Result.Ok(Schema.Input.IRecord(mapped))
         } else {
-            Schema.Result.Err(errors)
+            Result.Err(errors)
         }
     }
 
@@ -477,11 +477,11 @@ impl Json {
                     Schema.Lookup.Found(value) -> {
                         let mapped = toInput(field.schema, Schema.child(path, field.key), value)
                         match mapped {
-                            Schema.Result.Ok(input) -> (
+                            Result.Ok(input) -> (
                                 [(field.key, input), ...tailEntries],
                                 tailErrors,
                             )
-                            Schema.Result.Err(errors) -> (
+                            Result.Err(errors) -> (
                                 tailEntries,
                                 Schema.concat(errors, tailErrors),
                             )
@@ -496,19 +496,19 @@ impl Json {
         inner: Schema.Descriptor,
         path: List(String),
         value: Value,
-    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+    ): Result(Schema.Input, List(Schema.ValidationError)) {
         match value {
             Value.JObject([("tag", Value.JString("None"))]) -> {
-                Schema.Result.Ok(Schema.Input.INone)
+                Result.Ok(Schema.Input.INone)
             }
             Value.JObject([
                 ("tag", Value.JString("Some")),
                 ("value", innerValue),
             ]) -> match toInput(inner, path, innerValue) {
-                Schema.Result.Ok(input) -> Schema.Result.Ok(Schema.Input.ISome(input))
-                Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+                Result.Ok(input) -> Result.Ok(Schema.Input.ISome(input))
+                Result.Err(errors) -> Result.Err(errors)
             }
-            _ -> Schema.Result.Err([
+            _ -> Result.Err([
                 Schema.error(
                     path,
                     "option-tag",
@@ -522,47 +522,47 @@ impl Json {
         descriptor: Schema.Descriptor,
         path: List(String),
         input: Schema.Input,
-    ): Schema.Result(Value, List(Schema.ValidationError)) {
+    ): Result(Value, List(Schema.ValidationError)) {
         match descriptor {
             Schema.Descriptor.BoolKind(_) -> match input {
-                Schema.Input.IBool(flag) -> Schema.Result.Ok(Value.JBool(flag))
-                _ -> Schema.Result.Err([Schema.error(path, "type", "Bool input")])
+                Schema.Input.IBool(flag) -> Result.Ok(Value.JBool(flag))
+                _ -> Result.Err([Schema.error(path, "type", "Bool input")])
             }
             Schema.Descriptor.StringKind(_) -> match input {
-                Schema.Input.IString(text) -> Schema.Result.Ok(Value.JString(text))
-                _ -> Schema.Result.Err([Schema.error(path, "type", "String input")])
+                Schema.Input.IString(text) -> Result.Ok(Value.JString(text))
+                _ -> Result.Err([Schema.error(path, "type", "String input")])
             }
             Schema.Descriptor.IntegerKind(_) -> match input {
                 Schema.Input.IInteger(token) -> {
                     if Text.canonicalInteger(token) {
-                        Schema.Result.Ok(Value.JNumber(token))
+                        Result.Ok(Value.JNumber(token))
                     } else {
-                        Schema.Result.Err([
+                        Result.Err([
                             Schema.error(path, "canonical-integer", "canonical base-10 text"),
                         ])
                     }
                 }
-                _ -> Schema.Result.Err([Schema.error(path, "type", "Integer input")])
+                _ -> Result.Err([Schema.error(path, "type", "Integer input")])
             }
-            Schema.Descriptor.FloatKind(_) -> Schema.Result.Err([
+            Schema.Descriptor.FloatKind(_) -> Result.Err([
                 Schema.error(path, "unsupported", "Float mapping is deferred in stage 1"),
             ])
             Schema.Descriptor.RecordKind(fields) -> match input {
                 Schema.Input.IRecord(entries) -> toJsonRecord(fields, path, entries)
-                _ -> Schema.Result.Err([Schema.error(path, "type", "Record input")])
+                _ -> Result.Err([Schema.error(path, "type", "Record input")])
             }
             Schema.Descriptor.EnumKind(cases) -> match input {
                 Schema.Input.IEnum(name) -> {
                     if caseKnown(cases, name) {
-                        Schema.Result.Ok(Value.JString(name))
+                        Result.Ok(Value.JString(name))
                     } else {
-                        Schema.Result.Err([Schema.error(path, "enum-case", "a declared case")])
+                        Result.Err([Schema.error(path, "enum-case", "a declared case")])
                     }
                 }
-                _ -> Schema.Result.Err([Schema.error(path, "type", "Enum input")])
+                _ -> Result.Err([Schema.error(path, "type", "Enum input")])
             }
             Schema.Descriptor.OptionKind(inner) -> match input {
-                Schema.Input.INone -> Schema.Result.Ok(
+                Schema.Input.INone -> Result.Ok(
                     Value.JObject([("tag", Value.JString("None"))]),
                 )
                 Schema.Input.ISome(value) -> match toJson(
@@ -570,15 +570,15 @@ impl Json {
                     path,
                     value,
                 ) {
-                    Schema.Result.Ok(json) -> Schema.Result.Ok(
+                    Result.Ok(json) -> Result.Ok(
                         Value.JObject([
                             ("tag", Value.JString("Some")),
                             ("value", json),
                         ]),
                     )
-                    Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+                    Result.Err(errors) -> Result.Err(errors)
                 }
-                _ -> Schema.Result.Err([Schema.error(path, "type", "Option input")])
+                _ -> Result.Err([Schema.error(path, "type", "Option input")])
             }
             Schema.Descriptor.NominalKind(_, _, inner) -> toJson(inner, path, input)
         }
@@ -588,16 +588,16 @@ impl Json {
         fields: List(Schema.Field),
         path: List(String),
         entries: List((String, Schema.Input)),
-    ): Schema.Result(Value, List(Schema.ValidationError)) {
+    ): Result(Value, List(Schema.ValidationError)) {
         let (mapped, mappingErrors) = jsonFields(fields, path, entries)
         let errors = Schema.concat(
             Schema.unknownErrors(fields, path, entries),
             mappingErrors,
         )
         if Schema.isEmpty(errors) {
-            Schema.Result.Ok(Value.JObject(mapped))
+            Result.Ok(Value.JObject(mapped))
         } else {
-            Schema.Result.Err(errors)
+            Result.Err(errors)
         }
     }
 
@@ -632,11 +632,11 @@ impl Json {
                     Schema.Lookup.Found(input) -> {
                         let mapped = toJson(field.schema, Schema.child(path, field.key), input)
                         match mapped {
-                            Schema.Result.Ok(json) -> (
+                            Result.Ok(json) -> (
                                 [(field.key, json), ...tailEntries],
                                 tailErrors,
                             )
-                            Schema.Result.Err(errors) -> (
+                            Result.Err(errors) -> (
                                 tailEntries,
                                 Schema.concat(errors, tailErrors),
                             )

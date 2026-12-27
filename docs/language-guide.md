@@ -640,8 +640,13 @@ Lists and vectors are different types with different literal and access syntax.
 | Access | `match` / recursion | Index lens `~v[i]` |
 
 Lists are homogeneous, nominal prelude data. `[x, ...xs]` constructs a prefix with a tail; it
-is not an arbitrary JavaScript-style array spread. Use recursive functions to map or fold.
-`String.charList(text)` produces `List(Char)`.
+is not an arbitrary JavaScript-style array spread. `List.map`, `List.filterMap`, `List.all` and
+`List.tryMap` traverse a list in order with a pure callback; they also work as method calls
+(`xs.map(f)`). Callbacks are effect-free functions and may throw checked errors, which propagate.
+`List.map` and `List.filterMap` return owned lists; `List.all` stops at the first false
+predicate; `List.tryMap` stops at the first `Result.Err` and returns a `Result` value. Use
+recursive functions for other folds or traversals. `String.charList(text)` produces
+`List(Char)`.
 
 Vector indexing is **lens-only**. A bare `v[i]` in value position is rejected. Copy with
 `dup(~v[i])` or `!v[i]`, update with `v[i] := value`, pass `~v[i]`, or bind `let element = ~v[i]`.
@@ -932,10 +937,13 @@ These are available without imports:
 | `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` |
 | `Int`, `U8`, `U32`, `U64` | `fromInteger` |
 | `Bool` | `not` |
+| `List` | `map`, `filterMap`, `all`, `tryMap` |
 
 The old global spellings (`size`, `array`, `charList`, `toFloat`, etc.) have been removed.
-`List` and `Option` have their constructors but no collection member library. Do not invent
-`List.map` or `Vector.push`. See [builtin modules](builtin-modules.md) for the inventory.
+`List` collection members are bundled Laminar definitions checked as part of the prelude, so they
+need no import and have the same tooltips and member lookup as native members. `Option` has its
+constructors; `Result(a, e)` is the prelude nominal union `[Ok(a), Err(e)]`. See
+[builtin modules](builtin-modules.md) for the inventory.
 
 ## Dependencies, errors, and effects
 
@@ -1042,7 +1050,6 @@ form instead.
 
 ```laminar
 alias InputError = [Negative(Int)]
-alias Result(a, e) = [Ok(a), Err(e)]
 
 checked :: (Int) ={InputError}> Int
 fn checked(n) {
@@ -1058,20 +1065,20 @@ fn parse(n): Result(Int, InputError) {
 }
 
 match parse(-2) {
-    Ok(n) -> n
-    Err(Negative(k)) -> 0 - k
+    Result.Ok(n) -> n
+    Result.Err(Negative(k)) -> 0 - k
 }
 ```
 
 `try e` is the same as `try { Ok(e) } catch { error -> Err(error) }`; the catch binding is owned,
 so a linear payload moves into `Err` (write `mut error` in the explicit form when a payload is
 linear). With no expected type the result is the structural union
-`[Ok(T), Err(E)]`, where `T` is the body's value and `E` is the escaping checked-error union.
-Name it with a local `alias` as above; there is no prelude `Result`. When the expected type is a
-nominal result with `Ok` and `Err` cases, such as `Schema.Result`, the ordinary constructor rules
-may infer that type instead. The error is one value of the whole escaping union, so match it with
-nested patterns such as `Err(Negative(k))`. If the body cannot throw, `E` is the empty union `[]`
-and `Err` is uninhabited, as in `fn plain(n): Result(Int, []) { try { n + 1 } }`; an exhaustive
+`[Ok(T), Err(E)]`, where `T` is the body's value and `E` is the escaping checked-error union;
+name it with a local `alias` if needed. The prelude `Result(a, e)` is the nominal union
+`[Ok(a), Err(e)]`. When the expected type is nominal `Result`, the ordinary constructor rules
+use that type. The error is one value of the whole escaping union, so match it with nested
+patterns such as `Err(Negative(k))`. If the body cannot throw, `E` is the empty union `[]` and
+`Err` is uninhabited, as in `fn plain(n): Result(Int, []) { try { n + 1 } }`; an exhaustive
 match still needs an `Err(_)` arm.
 
 `try` takes a tight operand: a unary, postfix, or primary expression, a parenthesized expression,

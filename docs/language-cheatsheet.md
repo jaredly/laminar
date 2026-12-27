@@ -138,7 +138,9 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `Float.fromInt(i)`, `Float.round/floor/ceil/trunc(f)` → Int.
 - `Int.fromInteger(n)`, `U8/U32/U64.fromInteger(n)` truncate to width.
 - `Bool.not(b)`; globals `dup`, `fst`, `assert`, `assertEqual`, `panic`.
-- No old globals `size`, `array`, `charList`, `toFloat`, `toU8`, etc. No invented `List.map`.
+- `List.map(xs, f)`, `List.filterMap(xs, f)`, `List.all(xs, p)`, `List.tryMap(xs, f)`; pure
+  callbacks; method forms `xs.map(f)`. `tryMap` returns the prelude `Result(List(b), e)`.
+- No old globals `size`, `array`, `charList`, `toFloat`, `toU8`, etc.
 - `Int` arithmetic can throw; unsigned arithmetic wraps. Default TS Int has safe-number limits;
   `--ints exact` where supported. Interpolation accepts supported display scalars/strings,
   not arbitrary container/opaque values.
@@ -172,8 +174,10 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `try { work() } catch { Bad(x) -> fallback(x); ...rest -> throw rest }`.
   Unmatched errors propagate. Catching impossible cases fails (`unreachable-catch`).
 - Short `try e` turns escaping checked errors into a value: `Ok(e)` or `Err(error)`.
-  Desugars to `try { Ok(e) } catch { error -> Err(error) }`; type is structural
-  `[Ok(T), Err(E)]` (alias `alias Result(a, e) = [Ok(a), Err(e)]`; no prelude `Result`).
+  Desugars to `try { Ok(e) } catch { error -> Err(error) }`; with no expected type the type is
+  structural `[Ok(T), Err(E)]` (name it with a local `alias` if needed). The prelude
+  `Result(a, e)` is the nominal union `[Ok(a), Err(e)]`; an expected `Result` type makes the
+  constructors nominal `Result.Ok`/`Result.Err`.
   Match nested `Err(Negative(n))`; `E = []` is empty and uninhabited when nothing can throw.
   `try` takes a tight operand (unary/postfix/primary, `(...)`, `{...}`) and binds tighter
   than infix: `try f() + g()` = `(try f()) + g()`. No lens or borrowed results. Catches

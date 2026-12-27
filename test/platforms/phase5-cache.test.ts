@@ -186,15 +186,15 @@ type opaque Token = Int
 
 impl Token {
     derive schema { wire PublicWire }
-    fn decodeWire(wire: PublicWire): Schema.Result(Token, List(Schema.ValidationError)) {
+    fn decodeWire(wire: PublicWire): Result(Token, List(Schema.ValidationError)) {
         let PublicWire.{n} = wire
-        if n > ${guard} { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
-            Schema.Result.Err([Schema.error([], "small-token", "a larger token")])
+        if n > ${guard} { Result.Ok(Token.(Int.fromInteger(n))) } else {
+            Result.Err([Schema.error([], "small-token", "a larger token")])
         }
     }
-    fn encodeWire(token: Token): Schema.Result(PublicWire, List(Schema.ValidationError)) {
+    fn encodeWire(token: Token): Result(PublicWire, List(Schema.ValidationError)) {
         let Token.(value) = token
-        Schema.Result.Ok(PublicWire.{n: U8.fromInteger(Int.fromInteger(value))})
+        Result.Ok(PublicWire.{n: U8.fromInteger(Int.fromInteger(value))})
     }
 }
 `,

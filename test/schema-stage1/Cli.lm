@@ -11,18 +11,18 @@ impl Cli {
     fn parse(
         schema: Schema(a),
         args: List(String),
-    ): Schema.Result(a, List(Schema.ValidationError)) {
+    ): Result(a, List(Schema.ValidationError)) {
         let fields = fieldsOf(Schema.describe(schema))
         let (entries, parseErrors) = collect(fields, args)
         let decoded = Schema.decode(schema, Schema.Input.IRecord(entries))
         let errors = Schema.concat(parseErrors, Schema.errorsOf(decoded))
         match decoded {
             Ok(value) -> {
-                if Schema.isEmpty(errors) { Schema.Result.Ok(value) } else {
-                    Schema.Result.Err(errors)
+                if Schema.isEmpty(errors) { Result.Ok(value) } else {
+                    Result.Err(errors)
                 }
             }
-            Err(_) -> Schema.Result.Err(errors)
+            Err(_) -> Result.Err(errors)
         }
     }
 
@@ -102,24 +102,24 @@ impl Cli {
         descriptor: Schema.Descriptor,
         path: List(String),
         text: String,
-    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+    ): Result(Schema.Input, List(Schema.ValidationError)) {
         match descriptor {
             BoolKind(_) -> match text {
-                "true" -> Schema.Result.Ok(Schema.Input.IBool(true))
-                "false" -> Schema.Result.Ok(Schema.Input.IBool(false))
-                _ -> Schema.Result.Err([Schema.error(path, "bool-token", "true or false")])
+                "true" -> Result.Ok(Schema.Input.IBool(true))
+                "false" -> Result.Ok(Schema.Input.IBool(false))
+                _ -> Result.Err([Schema.error(path, "bool-token", "true or false")])
             }
-            StringKind(_) -> Schema.Result.Ok(Schema.Input.IString(text))
+            StringKind(_) -> Result.Ok(Schema.Input.IString(text))
             IntegerKind(_) -> {
                 if Text.canonicalInteger(text) {
-                    Schema.Result.Ok(Schema.Input.IInteger(text))
+                    Result.Ok(Schema.Input.IInteger(text))
                 } else {
-                    Schema.Result.Err([
+                    Result.Err([
                         Schema.error(path, "canonical-integer", "canonical base-10 text"),
                     ])
                 }
             }
-            _ -> Schema.Result.Err([Schema.error(path, "unsupported", "a CLI flag type")])
+            _ -> Result.Err([Schema.error(path, "unsupported", "a CLI flag type")])
         }
     }
 

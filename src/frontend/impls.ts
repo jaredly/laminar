@@ -209,6 +209,8 @@ export function expandImpls(
     schemaModule = true,
     /** The file's documentation index, for descriptions in generated schemas. */
     docs?: DocIndex,
+    /** A compiler-supplied bundled module may add members to a prelude type. */
+    preludeImpl = false,
 ): Expansion {
     const source = raw.map((item) => {
         if (
@@ -307,6 +309,8 @@ export function expandImpls(
             full = block.prefix + name,
             declared = block.types.get(name);
         if (!declared) {
+            // Only the bundled standard-library source may attach members to a prelude type.
+            if (preludeImpl && block.prefix === '' && isPreludeTypeName(name)) return undefined;
             const meant = similarName(name, block.types.keys());
             const why = imported.types.has(name)
                 ? `\`${name}\` is imported; an imported type can only be implemented in its declaring file`

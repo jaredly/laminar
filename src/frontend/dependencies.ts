@@ -198,8 +198,10 @@ export function prepareFile(
     docs?: DocIndex,
     /** The members that the `where` clauses of values from outside the file require. */
     importedClauses: ReadonlyMap<string, readonly string[]> = new Map(),
+    /** A compiler-supplied bundled module may add members to a prelude type. */
+    preludeImpl = false,
 ): Prepared {
-    const raw = expandImpls(source, outer, scope, schemaImports, schemaModule, docs);
+    const raw = expandImpls(source, outer, scope, schemaImports, schemaModule, docs, preludeImpl);
     const expanded = transform ? transform(raw) : raw;
     const { items, orphan } = attachSignatures(expanded.items);
     // A name is its first declaration. A later one is refused when it is checked.

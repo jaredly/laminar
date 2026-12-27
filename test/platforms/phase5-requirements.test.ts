@@ -29,13 +29,13 @@ const wireSettings = `import Wire
 type opaque Settings = U8
 impl Settings {
     derive schema { wire Wire }
-    fn decodeWire(wire: Wire): Schema.Result(Settings, List(Schema.ValidationError)) {
+    fn decodeWire(wire: Wire): Result(Settings, List(Schema.ValidationError)) {
         let Wire.{n} = wire
-        Schema.Result.Ok(Settings.(n))
+        Result.Ok(Settings.(n))
     }
-    fn encodeWire(value: Settings): Schema.Result(Wire, List(Schema.ValidationError)) {
+    fn encodeWire(value: Settings): Result(Wire, List(Schema.ValidationError)) {
         let Settings.(n) = value
-        Schema.Result.Ok(Wire.make(n))
+        Result.Ok(Wire.make(n))
     }
 }
 `;

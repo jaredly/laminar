@@ -190,15 +190,15 @@ export const TOKEN_WIRE_MODULE = `import PublicWire
 type opaque Token = Int
 impl Token {
     derive schema { wire PublicWire }
-    fn decodeWire(wire: PublicWire): Schema.Result(Token, List(Schema.ValidationError)) {
+    fn decodeWire(wire: PublicWire): Result(Token, List(Schema.ValidationError)) {
         let PublicWire.{n} = wire
-        if n > 0 { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
-            Schema.Result.Err([Schema.error([], "zero-token", "a positive token")])
+        if n > 0 { Result.Ok(Token.(Int.fromInteger(n))) } else {
+            Result.Err([Schema.error([], "zero-token", "a positive token")])
         }
     }
-    fn encodeWire(token: Token): Schema.Result(PublicWire, List(Schema.ValidationError)) {
+    fn encodeWire(token: Token): Result(PublicWire, List(Schema.ValidationError)) {
         let Token.(value) = token
-        Schema.Result.Ok(PublicWire.make(U8.fromInteger(Int.fromInteger(value))))
+        Result.Ok(PublicWire.make(U8.fromInteger(Int.fromInteger(value))))
     }
     fn valueOf(token: Token): Int { let Token.(value) = token
  value }

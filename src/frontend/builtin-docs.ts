@@ -1,8 +1,10 @@
 // Shared descriptions for the builtins that source programs can name. Signatures come from the
 // existing scheme tables, so there is one typing authority and one place for prose.
 import { builtinSourceBindings } from './builtin-modules.ts';
+import { bundledMembers } from '../bundled-members.ts';
 import { builtinTypes, preludeTypes } from './builtins.ts';
-import { decodeDeclarationIdentity } from './identity.ts';
+import { declarationIdentity, decodeDeclarationIdentity } from './identity.ts';
+import { listModuleId } from './list-library.ts';
 import { printType } from './types.ts';
 
 export type BuiltinInfo = Readonly<{
@@ -52,6 +54,11 @@ const descriptions: Readonly<Record<string, string>> = {
     toU32: 'The `U32` equal to a whole number modulo its width.',
     toU64: 'The `U64` equal to a whole number modulo its width.',
     not: 'Boolean negation.',
+    'List.map': 'Applies a pure callback to every element in order, returning owned results.',
+    'List.filterMap': 'Keeps the payload of each `Some` result and skips `None`, in order.',
+    'List.all':
+        'Whether a pure predicate holds for every element, stopping at the first false one.',
+    'List.tryMap': 'Applies a pure fallible callback in order, stopping at the first `Err`.',
 };
 
 const typeDescriptions: Readonly<Record<string, string>> = {
@@ -66,6 +73,7 @@ const typeDescriptions: Readonly<Record<string, string>> = {
     Vector: 'Contiguous sequence of elements.',
     List: 'Singly linked list, with `nil` and `cons` cases.',
     Option: 'Either `Some(value)` or `None`.',
+    Result: 'Either `Ok(value)` or `Err(error)`.',
 };
 
 const typeParameters: Readonly<Record<string, readonly string[]>> = {
@@ -101,6 +109,18 @@ function build(): BuiltinIndex {
         };
         byName.set(name, info);
         if (native && schemes.has(native)) byTarget.set(definition, info);
+    }
+    for (const [name, { scheme, definition }] of bundledMembers().bindings) {
+        const signature = printType(scheme.body, scheme, undefined, undefined, displayName);
+        const info: BuiltinInfo = {
+            name,
+            kind: 'function',
+            signature,
+            ...(descriptions[name] && { description: descriptions[name] }),
+        };
+        byName.set(name, info);
+        byTarget.set(definition, info);
+        byTarget.set(declarationIdentity(listModuleId, name.split('.')), info);
     }
     const prelude = preludeTypes();
     for (const [name, description] of Object.entries(typeDescriptions)) {

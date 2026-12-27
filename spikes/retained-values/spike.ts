@@ -55,16 +55,16 @@ class Retained {
 const extra = `
 fn spikeRestore(mut snapshot) {
     match Snapshot.restore(Model.schema(), ~snapshot) {
-        Schema.Result.Ok(model) -> model
-        Schema.Result.Err(_) -> init()
+        Result.Ok(model) -> model
+        Result.Err(_) -> init()
     }
 }
-fn spikeSave(model: Model) { try { Snapshot.save(Model.schema(), model) } catch { _ -> Schema.Result.Err("internal") } }
+fn spikeSave(model: Model) { try { Snapshot.save(Model.schema(), model) } catch { _ -> Result.Err("internal") } }
 fn spikeRender(model: Model) { try { Render.view(Msg.schema(), view(model)) } catch { _ -> "internal" } }
 fn spikeStep(model: Model, mut message) {
     match Snapshot.restore(Msg.schema(), ~message) {
-        Schema.Result.Err(errors) -> {model: model, status: 2, message: Schema.errorsText(errors)}
-        Schema.Result.Ok(msg) -> {
+        Result.Err(errors) -> {model: model, status: 2, message: Schema.errorsText(errors)}
+        Result.Ok(msg) -> {
             try {
                 {model: update(model, msg), status: 0, message: ""}
             } catch {

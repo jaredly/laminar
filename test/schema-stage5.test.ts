@@ -80,15 +80,15 @@ import Form
         "--mode", "Full", "--note", "hi",
     ])
     let summary = match parsed {
-        Schema.Result.Ok(value) -> Config.summary(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Config.summary(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
     let rejected = match Cli.parse(schema, [
         "--title", "x", "--width", "1", "--height", "1", "--count", "1",
         "--preview", "yes", "--mode", "Wide",
     ]) {
-        Schema.Result.Ok(value) -> Config.summary(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Config.summary(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
     (summary, rejected, Form.render(Form.controls(schema)))
 }`;

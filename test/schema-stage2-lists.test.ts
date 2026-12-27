@@ -177,7 +177,7 @@ describe('derive schema lists: record fields', () => {
 ${prelude}
 {
     match Schema.decode(Model.schema(), ${modelInput}) {
-        Schema.Result.Ok(value) -> {
+        Result.Ok(value) -> {
             let notes = match Model.notesOf(value) {
                 Option.None -> 0
                 Option.Some(items) -> Schema.itemCount(items)
@@ -185,7 +185,7 @@ ${prelude}
             let shown = Model.itemTexts(value)
             (Schema.itemCount(Model.countsOf(value)), shown, notes, Schema.itemCount(Model.gridOf(value)), Model.rowLabels(value))
         }
-        Schema.Result.Err(errors) -> (-1, [Schema.errorsText(errors)], 0, 0, [])
+        Result.Err(errors) -> (-1, [Schema.errorsText(errors)], 0, 0, [])
     }
 }`,
             { '/app/Model.lm': modelModule },
@@ -200,20 +200,20 @@ ${prelude}
 {
     let schema = Model.schema()
     match Schema.decode(schema, ${modelInput}) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(encoded) -> {
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(encoded) -> {
                 let again = match Schema.decode(schema, encoded) {
-                    Schema.Result.Ok(second) -> match Schema.encode(schema, second) {
-                        Schema.Result.Ok(final) -> showInput(final) == showInput(encoded)
-                        Schema.Result.Err(_) -> false
+                    Result.Ok(second) -> match Schema.encode(schema, second) {
+                        Result.Ok(final) -> showInput(final) == showInput(encoded)
+                        Result.Err(_) -> false
                     }
-                    Schema.Result.Err(_) -> false
+                    Result.Err(_) -> false
                 }
                 (again, showInput(encoded) == showInput(${modelInput}))
             }
-            Schema.Result.Err(errors) -> (false, false)
+            Result.Err(errors) -> (false, false)
         }
-        Schema.Result.Err(_) -> (false, false)
+        Result.Err(_) -> (false, false)
     }
 }`,
             { '/app/Model.lm': modelModule },
@@ -233,8 +233,8 @@ ${prelude}
             ("grid", grid),
             ("rows", Schema.Input.IList([])),
         ])) {
-            Schema.Result.Ok(_) -> "ok"
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Ok(_) -> "ok"
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     (show(Schema.Input.IList([Schema.Input.IInteger("1"), Schema.Input.IBool(true), Schema.Input.IString("x")]),
@@ -262,8 +262,8 @@ ${prelude}
 ${prelude}
 {
     match Schema.decode(Model.schema(), Schema.Input.IRecord([("counts", ${ints([])})])) {
-        Schema.Result.Ok(_) -> "ok"
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(_) -> "ok"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
             { '/app/Model.lm': modelModule },
@@ -304,11 +304,11 @@ impl Names {
 {
     let schema = Names.schema()
     match Schema.decode(schema, Schema.Input.IList([Schema.Input.IString("a"), Schema.Input.IString("b")])) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(encoded) -> "\${Names.size(value)}:\${showInput(encoded)}"
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(encoded) -> "\${Names.size(value)}:\${showInput(encoded)}"
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
         );
@@ -330,8 +330,8 @@ fn build(n: Int, acc: List(Schema.Input)): List(Schema.Input) {
         ("grid", Schema.Input.IList([])),
         ("rows", Schema.Input.IList([])),
     ])) {
-        Schema.Result.Ok(value) -> Schema.itemCount(Model.countsOf(value))
-        Schema.Result.Err(errors) -> -1
+        Result.Ok(value) -> Schema.itemCount(Model.countsOf(value))
+        Result.Err(errors) -> -1
     }
 }`,
             { '/app/Model.lm': modelModule },
@@ -350,8 +350,8 @@ describe('derive schema unions: payload cases', () => {
 ${prelude}
 {
     match Schema.decode(Shape.schema(), ${input}) {
-        Schema.Result.Ok(value) -> Shape.describe(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Shape.describe(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
             { '/app/Shape.lm': shapeModule },
@@ -391,11 +391,11 @@ ${prelude}
     let schema = Shape.schema()
     let trip = fn (input) {
         match Schema.decode(schema, input) {
-            Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-                Schema.Result.Ok(encoded) -> showInput(encoded) == showInput(input)
-                Schema.Result.Err(_) -> false
+            Result.Ok(value) -> match Schema.encode(schema, value) {
+                Result.Ok(encoded) -> showInput(encoded) == showInput(input)
+                Result.Err(_) -> false
             }
-            Schema.Result.Err(_) -> false
+            Result.Err(_) -> false
         }
     }
     [${inputs.map((input) => `trip(${input})`).join(', ')}]
@@ -436,8 +436,8 @@ ${prelude}
 {
     let expected = fn (input) {
         match Schema.decode(Shape.schema(), input) {
-            Schema.Result.Ok(_) -> []
-            Schema.Result.Err(errors) -> texts(errors)
+            Result.Ok(_) -> []
+            Result.Err(errors) -> texts(errors)
         }
     }
     (expected(${case_('Nope')}), expected(${case_('Rect')}), expected(Schema.Input.IBool(true)))
@@ -490,8 +490,8 @@ impl Scene {
         ("main", Schema.Input.ISome(${case_('Rect', int(1))})),
     ])
     match Schema.decode(schema, input) {
-        Schema.Result.Ok(value) -> "\${Scene.size(value)}"
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> "\${Scene.size(value)}"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
             { '/app/Shape.lm': shapeModule },
@@ -631,11 +631,11 @@ ${prelude}
 {
     let input = ${input}
     match Schema.decode(${rootType}.schema(), input) {
-        Schema.Result.Ok(value) -> match Schema.encode(${rootType}.schema(), value) {
-            Schema.Result.Ok(back) -> "\${showInput(back)}|\${showInput(input)}"
-            Schema.Result.Err(errors) -> "encode:\${Schema.errorsText(errors)}"
+        Result.Ok(value) -> match Schema.encode(${rootType}.schema(), value) {
+            Result.Ok(back) -> "\${showInput(back)}|\${showInput(input)}"
+            Result.Err(errors) -> "encode:\${Schema.errorsText(errors)}"
         }
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
         ) as string;
@@ -723,11 +723,11 @@ fn deepTree(n: Int): Schema.Input {
 {
     let input = deepTree(150)
     match Schema.decode(Tree.schema(), input) {
-        Schema.Result.Ok(value) -> match Schema.encode(Tree.schema(), value) {
-            Schema.Result.Ok(back) -> showInput(back) == showInput(input)
-            Schema.Result.Err(_) -> false
+        Result.Ok(value) -> match Schema.encode(Tree.schema(), value) {
+            Result.Ok(back) -> showInput(back) == showInput(input)
+            Result.Err(_) -> false
         }
-        Schema.Result.Err(_) -> false
+        Result.Err(_) -> false
     }
 }`,
             {},

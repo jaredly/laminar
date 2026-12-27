@@ -266,12 +266,12 @@ describe('short try syntax', () => {
 
 const program = (parseBody: string) => `
 alias InputError = [Negative(Int)]
-alias Result(a, e) = [Ok(a), Err(e)]
+alias Outcome(a, e) = [Ok(a), Err(e)]
 checked :: (Int) ={InputError}> Int
 fn checked(n) {
     if n < 0 { throw Negative(n) } else { n }
 }
-fn parse(n): Result(Int, InputError) { ${parseBody} }
+fn parse(n): Outcome(Int, InputError) { ${parseBody} }
 (match parse(-2) {
     Err(Negative(n)) -> 0 - n
     Ok(n) -> n
@@ -396,12 +396,12 @@ describe('short try semantics', () => {
     it('returns Ok on success and Err for each failure case of a multi-case union', () => {
         const source = `
 alias InputError = [Negative(Int), Zero, Bad(String)]
-alias Result(a, e) = [Ok(a), Err(e)]
+alias Outcome(a, e) = [Ok(a), Err(e)]
 checked :: (Int) ={InputError}> Int
 fn checked(n) {
     if n < 0 { throw Negative(n) } else if n == 0 { throw Zero } else if n > 10 { throw Bad("too big \${n}") } else { n }
 }
-fn parse(n): Result(Int, InputError) { try checked(n) }
+fn parse(n): Outcome(Int, InputError) { try checked(n) }
 fn show(r) {
     match r {
         Ok(n) -> "ok \${n}"
@@ -427,8 +427,8 @@ fn show(r) {
             'non-exhaustive-match',
         );
         const source = `
-alias Result(a, e) = [Ok(a), Err(e)]
-fn plain(n): Result(Int, []) { try { n + 1 } }
+alias Outcome(a, e) = [Ok(a), Err(e)]
+fn plain(n): Outcome(Int, []) { try { n + 1 } }
 fn show(r) { match r { Ok(n) -> n\n Err(_) -> 0 - 1 } }
 (show(plain(3)), show(plain(-1)))
 `;
@@ -451,7 +451,7 @@ fn show(r) { match r { Ok(n) -> n\n Err(_) -> 0 - 1 } }
         ).toBe('accepted');
         expect(
             scheme(
-                'alias Result(a, e) = [Ok(a), Err(e)]\nwrap :: (() ={[A, ...e]}> Int) ={[A, ...e]}> Result(Int, [A, ...e])\nfn wrap(g) { try g() }',
+                'alias Outcome(a, e) = [Ok(a), Err(e)]\nwrap :: (() ={[A, ...e]}> Int) ={[A, ...e]}> Outcome(Int, [A, ...e])\nfn wrap(g) { try g() }',
             ),
         ).toBe(
             '(() ={[A, ...a], !e}> Int) ={[A, ...a], !e}> [Err([A, ...a]), Ok(Int)] where Copyable(a)',
@@ -712,9 +712,9 @@ describe('short try result types', () => {
         ).toBe(1);
         expect(
             run(`type Api = Int
-impl Api { type Result = [Ok(Int), Err([A])] }
-fn f(): Api.Result { try { throw A\n 1 } }
-match f() { Api.Result.Ok(n) -> n\n Api.Result.Err(A) -> 0 }`),
+impl Api { type Outcome = [Ok(Int), Err([A])] }
+fn f(): Api.Outcome { try { throw A\n 1 } }
+match f() { Api.Outcome.Ok(n) -> n\n Api.Outcome.Err(A) -> 0 }`),
         ).toBe(0);
     });
 });

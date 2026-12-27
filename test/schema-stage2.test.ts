@@ -58,14 +58,14 @@ describe('derive schema stage 2: derivation and reference evaluation', () => {
         ("mode", Schema.Input.IEnum("Compact")),
     ]))
     match decoded {
-        Schema.Result.Ok(value) -> {
+        Result.Ok(value) -> {
             let note = match Settings.noteOf(value) {
                 Option.None -> "none"
                 Option.Some(_) -> "some"
             }
             "\${Settings.titleOf(value)}/\${Settings.widthOf(value)}/\${Settings.compactOf(value)}/\${note}"
         }
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
             { '/app/Settings.lm': settingsModule },
@@ -80,8 +80,8 @@ describe('derive schema stage 2: derivation and reference evaluation', () => {
     let schema = Settings.schema()
     let show = fn (entries) {
         match Schema.decode(schema, Schema.Input.IRecord(entries)) {
-            Schema.Result.Ok(_) -> "ok"
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Ok(_) -> "ok"
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     (show([("title", Schema.Input.IString("a"))]),
@@ -132,9 +132,9 @@ impl Settings {
         ("maybe", Schema.Input.ISome(Schema.Input.ISome(Schema.Input.IInteger("42")))),
     ])
     match Schema.decode(schema, input) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(round) -> match Schema.decode(schema, round) {
-                Schema.Result.Ok(again) -> {
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(round) -> match Schema.decode(schema, round) {
+                Result.Ok(again) -> {
                     let nested = match Settings.maybeOf(again) {
                         Option.None -> "none"
                         Option.Some(Option.None) -> "some-none"
@@ -142,11 +142,11 @@ impl Settings {
                     }
                     "\${Settings.titleOf(again)}/\${Settings.countOf(again)}/\${nested}"
                 }
-                Schema.Result.Err(errors) -> Schema.errorsText(errors)
+                Result.Err(errors) -> Schema.errorsText(errors)
             }
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
             files,
@@ -172,8 +172,8 @@ impl UserId {
         _ -> "node"
     }
     let decoded = match Schema.decode(schema, Schema.Input.IInteger("7")) {
-        Schema.Result.Ok(value) -> "\${UserId.valueOf(value)}"
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> "\${UserId.valueOf(value)}"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
     (described, decoded)
 }`,
@@ -189,8 +189,8 @@ impl Empty {
 }
 {
     match Schema.decode(Empty.schema(), Schema.Input.IRecord([])) {
-        Schema.Result.Ok(_) -> "ok"
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(_) -> "ok"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
         );
@@ -217,8 +217,8 @@ impl Settings {
     match Schema.decode(Settings.schema(), Schema.Input.IRecord([
         ("mode", Schema.Input.IEnum("Full")),
     ])) {
-        Schema.Result.Ok(value) -> if Settings.compact(value) { "compact" } else { "full" }
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> if Settings.compact(value) { "compact" } else { "full" }
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
                 { '/app/Settings.lm': settings },
@@ -245,8 +245,8 @@ impl Settings {
             ("n", Schema.Input.IRecord([("deep", Schema.Input.IInteger("3"))])),
         ])),
     ])) {
-        Schema.Result.Ok(value) -> "\${Settings.nOf(value)}"
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> "\${Settings.nOf(value)}"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
         );
@@ -279,8 +279,8 @@ impl Settings {
     match Schema.decode(Settings.schema(), Schema.Input.IRecord([
         ("inner", Schema.Input.IRecord([("n", Schema.Input.IInteger("9"))])),
     ])) {
-        Schema.Result.Ok(value) -> "\${Settings.nOf(value)}"
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> "\${Settings.nOf(value)}"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
                 files,
@@ -306,8 +306,8 @@ impl Settings {
     match Schema.decode(Config.schema(), Schema.Input.IRecord([
         ("title", Schema.Input.IString("Aliased")),
     ])) {
-        Schema.Result.Ok(value) -> Config.titleOf(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Config.titleOf(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
                 { '/app/Settings.lm': settings },
@@ -337,8 +337,8 @@ impl Settings {
     match Schema.decode(Settings.schema(), Schema.Input.IRecord([
         ("inner", Schema.Input.IRecord([("n", Schema.Input.IInteger("4"))])),
     ])) {
-        Schema.Result.Ok(value) -> "\${Settings.nOf(value)}"
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> "\${Settings.nOf(value)}"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
                 { '/app/Settings.lm': settings },
@@ -392,8 +392,8 @@ impl Token {
 }
 {
     let decoded = match Schema.decode(Token.schema(), Schema.Input.IInteger("5")) {
-        Schema.Result.Ok(value) -> value
-        Schema.Result.Err(_) -> Token.make(0)
+        Result.Ok(value) -> value
+        Result.Err(_) -> Token.make(0)
     }
     (Token.same(decoded, Token.make(5)), Token.valueOf(decoded))
 }`,
@@ -413,15 +413,15 @@ impl PublicWire {
 type opaque Token = Int
 impl Token {
     derive schema { wire PublicWire }
-    fn decodeWire(wire: PublicWire): Schema.Result(Token, List(Schema.ValidationError)) {
+    fn decodeWire(wire: PublicWire): Result(Token, List(Schema.ValidationError)) {
         let PublicWire.{n} = wire
-        if n > 0 { Schema.Result.Ok(Token.(Int.fromInteger(n))) } else {
-            Schema.Result.Err([Schema.error([], "zero-token", "a positive token")])
+        if n > 0 { Result.Ok(Token.(Int.fromInteger(n))) } else {
+            Result.Err([Schema.error([], "zero-token", "a positive token")])
         }
     }
-    fn encodeWire(token: Token): Schema.Result(PublicWire, List(Schema.ValidationError)) {
+    fn encodeWire(token: Token): Result(PublicWire, List(Schema.ValidationError)) {
         let Token.(value) = token
-        Schema.Result.Ok(PublicWire.make(U8.fromInteger(Int.fromInteger(value))))
+        Result.Ok(PublicWire.make(U8.fromInteger(Int.fromInteger(value))))
     }
     fn valueOf(token: Token): Int { let Token.(value) = token
  value }
@@ -430,20 +430,20 @@ impl Token {
     let schema = Token.schema()
     let show = fn (result) {
         match result {
-            Schema.Result.Ok(value) -> "\${Token.valueOf(value)}"
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Ok(value) -> "\${Token.valueOf(value)}"
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     let input = fn (text) { Schema.Input.IRecord([("n", Schema.Input.IInteger(text))]) }
     let encoded = match Schema.decode(schema, input("6")) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(wire) -> match wire {
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(wire) -> match wire {
                 Schema.Input.IRecord([(_, Schema.Input.IInteger(text))]) -> text
                 _ -> "?"
             }
-            Schema.Result.Err(_) -> "encode"
+            Result.Err(_) -> "encode"
         }
-        Schema.Result.Err(_) -> "decode"
+        Result.Err(_) -> "decode"
     }
     (show(Schema.decode(schema, input("6"))),
      show(Schema.decode(schema, input("0"))),

@@ -279,8 +279,8 @@ ${prelude}
     let schema = ${name}.schema()
     let run = fn (input) {
         match Schema.decode(schema, input) {
-            Schema.Result.Ok(value) -> "ok:\${${summaryOf(name)}(value)}"
-            Schema.Result.Err(errors) -> detail(errors)
+            Result.Ok(value) -> "ok:\${${summaryOf(name)}(value)}"
+            Result.Err(errors) -> detail(errors)
         }
     }
     [${literals.map((literal) => `run(${literal})`).join(',\n     ')}]
@@ -301,20 +301,20 @@ import Shape
 ${prelude}
 fn viaBytes(mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(${name}.schema(), ~bytes) {
-        Schema.Result.Ok(value) -> match Schema.encode(${name}.schema(), value) {
-            Schema.Result.Ok(encoded) -> "\${${summaryOf(name)}(value)}#\${showInput(encoded)}"
-            Schema.Result.Err(errors) -> detail(errors)
+        Result.Ok(value) -> match Schema.encode(${name}.schema(), value) {
+            Result.Ok(encoded) -> "\${${summaryOf(name)}(value)}#\${showInput(encoded)}"
+            Result.Err(errors) -> detail(errors)
         }
-        Schema.Result.Err(errors) -> detail(errors)
+        Result.Err(errors) -> detail(errors)
     }
 }
 fn viaInput(input: Schema.Input): String {
     match Schema.decode(${name}.schema(), input) {
-        Schema.Result.Ok(value) -> match Schema.encode(${name}.schema(), value) {
-            Schema.Result.Ok(encoded) -> "\${${summaryOf(name)}(value)}#\${showInput(encoded)}"
-            Schema.Result.Err(errors) -> detail(errors)
+        Result.Ok(value) -> match Schema.encode(${name}.schema(), value) {
+            Result.Ok(encoded) -> "\${${summaryOf(name)}(value)}#\${showInput(encoded)}"
+            Result.Err(errors) -> detail(errors)
         }
-        Schema.Result.Err(errors) -> detail(errors)
+        Result.Err(errors) -> detail(errors)
     }
 }
 {
@@ -685,8 +685,8 @@ import Shape
 {
     let mut bytes = ${literal(encoded.bytes!)}
     match Schema.decodeBytes(Model.schema(), ~bytes) {
-        Schema.Result.Ok(value) -> Model.summary(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Model.summary(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
         ) as string;
@@ -1075,8 +1075,8 @@ export const c: ChainInput = { tag: 'Link', items: ['1'] };
         .map(
             (one, index) =>
                 `match Schema.decode(${names[index]}.schema(), ${one.input}) {
-        Schema.Result.Ok(_) -> "ok"
-        Schema.Result.Err(errors) -> detail(errors)
+        Result.Ok(_) -> "ok"
+        Result.Err(errors) -> detail(errors)
     }`,
         )
         .join(',\n    ')}]
@@ -1118,11 +1118,11 @@ export const c: ChainInput = { tag: 'Link', items: ['1'] };
         const got = executeRecursive(`${recursiveImports}${prelude}
 fn back(schema: Schema(t), mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(schema, ~bytes) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(again) -> showInput(again)
-            Schema.Result.Err(errors) -> detail(errors)
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(again) -> showInput(again)
+            Result.Err(errors) -> detail(errors)
         }
-        Schema.Result.Err(errors) -> detail(errors)
+        Result.Err(errors) -> detail(errors)
     }
 }
 fn chainText(n: Int): String { if n == 0 { "End()" } else { "Link(1,\${chainText(n - 1)},)" } }

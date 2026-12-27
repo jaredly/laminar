@@ -1,9 +1,10 @@
 # Builtin type modules
 
 Builtin type members are available in every file, including single-file and browser APIs,
-without an import or loader. They use the existing primitive types and prelude `List` and
-`Option` identities. Builtin imports and user `impl` blocks for these types are not supported.
-`List` and `Option` keep their existing constructors and have no new collection members.
+without an import or loader. They use the existing primitive types and prelude `List`, `Option`
+and `Result` identities. Builtin imports and user `impl` blocks for these types are not
+supported. `List` keeps its existing constructors and adds collection members supplied as
+bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a), Err(e)]`.
 
 | Type | Members | Previous global names |
 | --- | --- | --- |
@@ -14,6 +15,7 @@ without an import or loader. They use the existing primitive types and prelude `
 | `Int` | `fromInteger` | `toInt` |
 | `U8`, `U32`, `U64` | `fromInteger` | `toU8`, `toU32`, `toU64`, respectively |
 | `Bool` | `not` | `not` (operator keyword) |
+| `List` | `map`, `filterMap`, `all`, `tryMap` | none (`List` collection members are new) |
 
 For example:
 
@@ -38,6 +40,19 @@ Members can be used as values: `let measure = Vector.size`. Each use of the top-
 instantiates its existing generic scheme. A stored local function value follows the usual
 local ownership and polymorphism rules.
 
+`List.map(xs, f)` applies a pure callback to each element in order and returns an owned
+`List(b)`; `List.filterMap(xs, f)` keeps the values inside `Option.Some` and skips `None`;
+`List.all(xs, p)` short-circuits on the first false predicate; `List.tryMap(xs, f)` stops at the
+first `Result.Err` in input order and returns `Result(List(b), e)`. All four also resolve as
+method calls (`xs.map(f)`). Callbacks take shared elements as values and must be effect-free and
+dependency-free; checked errors thrown by a callback propagate. The bundled definitions
+(`src/frontend/list-library.ts`, stable module identity `laminar:list`) are checked with the
+compiler-supplied module pipeline, so single-file checking, imports, first-class references,
+tooltips and unused-code elimination work without a file loader. Only reachable bundled
+definitions are lowered into a program; programs that do not use these members are unchanged.
+`tryMap` and the schema API share the prelude `Result` identity, so `Schema.Result` is no longer
+a separate type spelling.
+
 The previous global spellings have been removed. An unbound `size` suggests `Vector.size`;
 a user declaration or exposed source import named `size` works normally. `not false` remains
 operator syntax alongside `Bool.not(false)`. Arithmetic, comparisons, indexing and vector
@@ -51,8 +66,12 @@ compatibility globals; a platformless program cannot resolve them. A platform ad
 still route a declared operation to a compiler runtime service such as `runtime.print` or
 `runtime.getInput`. This change does not add host-service namespaces or backend support.
 
-The compiler's exhaustive inventory is in `src/frontend/builtin-modules.ts`. Public schemes are
-derived from `src/runtime-imports.ts` through `builtinTypes`; a member resolves directly to the
-existing native identity, such as `Vector.size` to `native/size`. Qualification introduces no
-runtime records, forwarding functions, synthetic source files or exports in the current file.
-The [completed plan](done/builtins-as-type-modules-plan.md) records migration and execution checks.
+The compiler's exhaustive inventory is in `src/frontend/builtin-modules.ts`. Native public
+schemes are derived from `src/runtime-imports.ts` through `builtinTypes`; a native member
+resolves directly to the existing native identity, such as `Vector.size` to `native/size`. The
+`List` members resolve to the bundled Laminar definitions with the same lookup and tooltips.
+Qualification introduces no runtime records, forwarding functions, synthetic source files or
+exports in the current file; bundled definitions are only added to programs that reference
+them. The [completed plan](done/builtins-as-type-modules-plan.md) records native migration and
+execution checks, and [the standard-library plan](plans/standard-library-from-go-chat.md)
+records the `List` and `Result` additions.

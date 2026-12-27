@@ -8,6 +8,7 @@ import { CompileError, checkSourceWithItems } from './frontend.ts';
 import { defaultPlatformSelection } from './default-platform.ts';
 import type { ReferenceOptions } from './eval-typed.ts';
 import { builtinSourceBindings } from './frontend/builtin-modules.ts';
+import { bundledMembers } from './bundled-members.ts';
 import { preludeConstructors, preludeTypes } from './frontend/builtins.ts';
 import { displayChar, sourceEscapes } from './frontend/display.ts';
 import type { TopItem } from './frontend/ast.ts';
@@ -50,17 +51,26 @@ export function describeReplPrelude(): ReplPrelude {
             name,
             type: arity > 0 ? `${name}(a)` : name,
         })),
-        ...[...preludeTypes().keys()].map((name) => ({ name, type: `${name}(a)` })),
+        ...[...preludeTypes()].map(([name, { params }]) => ({
+            name,
+            type: params.length
+                ? `${name}(${params.map((_, index) => String.fromCharCode(97 + index)).join(', ')})`
+                : name,
+        })),
     ];
     const terms: ReplPreludeEntry[] = [
         ...[...builtinSourceBindings()].map(([name, { scheme }]) => ({
             name,
             type: printSchemeSpans(scheme).type,
         })),
+        ...[...bundledMembers().bindings].map(([name, { scheme }]) => ({
+            name,
+            type: printSchemeSpans(scheme).type,
+        })),
         ...[...preludeConstructors()]
-            .filter(([key]) => typeOf(key) === 'Option')
+            .filter(([key]) => typeOf(key) === 'Option' || typeOf(key) === 'Result')
             .map(([key, scheme]) => ({
-                name: tagOf(key),
+                name: typeOf(key) === 'Option' ? tagOf(key) : key.replace('/', '.'),
                 type: printSchemeSpans(scheme).type,
             })),
     ];

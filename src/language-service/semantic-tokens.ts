@@ -91,7 +91,11 @@ function occurrenceToken(
     if (declaration) {
         const modifiers = new Set<Modifier>();
         if (declaration.kind === 'constant') modifiers.add('readonly');
-        if (occurrence.target.startsWith('native/')) modifiers.add('defaultLibrary');
+        if (
+            occurrence.target.startsWith('native/') ||
+            builtinInfoByTarget(occurrence.target) !== undefined
+        )
+            modifiers.add('defaultLibrary');
         return { type: declarationType(declaration), modifiers: orderedModifiers(modifiers) };
     }
     const builtin: BuiltinInfo | undefined = builtinInfoByTarget(occurrence.target);

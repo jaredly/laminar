@@ -44,18 +44,18 @@ import Form
     let schema = Settings.schema()
     let parsed = Cli.parse(schema, ["--title", "Hello", "--preview", "true"])
     let decoded = match parsed {
-        Schema.Result.Ok(value) -> "\${Settings.titleOf(value)}:\${Settings.previewOf(value)}"
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> "\${Settings.titleOf(value)}:\${Settings.previewOf(value)}"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
     let roundTripped = match parsed {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(input) -> match Schema.decode(schema, input) {
-                Schema.Result.Ok(again) -> "\${Settings.titleOf(again)}:\${Settings.previewOf(again)}"
-                Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(input) -> match Schema.decode(schema, input) {
+                Result.Ok(again) -> "\${Settings.titleOf(again)}:\${Settings.previewOf(again)}"
+                Result.Err(errors) -> Schema.errorsText(errors)
             }
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
     let firstKey = match Schema.describe(schema) {
         Schema.Descriptor.RecordKind(fields) -> match fields {
@@ -110,8 +110,8 @@ import Cli
     let schema = Settings.schema()
     let show = fn (result) {
         match result {
-            Schema.Result.Ok(_) -> "ok"
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Ok(_) -> "ok"
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     (show(Cli.parse(schema, ["--preview", "true"])),
@@ -175,28 +175,28 @@ import Json
 {
     let duplicate = Json.parse("{\\"a\\":1,\\"a\\":2}")
     let duplicateText = match duplicate {
-        Schema.Result.Ok(value) -> Json.show(value)
-        Schema.Result.Err(message) -> message
+        Result.Ok(value) -> Json.show(value)
+        Result.Err(message) -> message
     }
     let exact = Json.parse("9007199254740993")
     let exactText = match exact {
-        Schema.Result.Ok(value) -> Json.show(value)
-        Schema.Result.Err(message) -> message
+        Result.Ok(value) -> Json.show(value)
+        Result.Err(message) -> message
     }
     let descriptor = Schema.optionKind(Schema.optionKind(
         Schema.integerKind("N")))
     let parsed = Json.parse(
         "{\\"tag\\":\\"Some\\",\\"value\\":{\\"tag\\":\\"Some\\",\\"value\\":42}}")
     let mapped = match parsed {
-        Schema.Result.Ok(json) -> Json.toInput(descriptor, [], json)
-        Schema.Result.Err(message) -> Schema.Result.Err([Schema.error([], "parse", message)])
+        Result.Ok(json) -> Json.toInput(descriptor, [], json)
+        Result.Err(message) -> Result.Err([Schema.error([], "parse", message)])
     }
     let roundTrip = match mapped {
-        Schema.Result.Ok(input) -> match Json.toJson(descriptor, [], input) {
-            Schema.Result.Ok(value) -> Json.show(value)
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(input) -> match Json.toJson(descriptor, [], input) {
+            Result.Ok(value) -> Json.show(value)
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
     (duplicateText, exactText, roundTrip)
 }`;
@@ -218,24 +218,24 @@ import Json
     let descriptor = Schema.describe(schema)
     let parsed = Cli.parse(schema, ["--title", "Hi", "--preview", "true"])
     let serialized = match parsed {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(input) -> match Json.toJson(descriptor, [], input) {
-                Schema.Result.Ok(json) -> Json.show(json)
-                Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(input) -> match Json.toJson(descriptor, [], input) {
+                Result.Ok(json) -> Json.show(json)
+                Result.Err(errors) -> Schema.errorsText(errors)
             }
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
     let fromJson = fn (text) {
         match Json.parse(text) {
-            Schema.Result.Err(_) -> "parse-failed"
-            Schema.Result.Ok(json) -> match Json.toInput(descriptor, [], json) {
-                Schema.Result.Ok(input) -> match Schema.decode(schema, input) {
-                    Schema.Result.Ok(value) -> "\${Settings.titleOf(value)}/\${Settings.previewOf(value)}"
-                    Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Err(_) -> "parse-failed"
+            Result.Ok(json) -> match Json.toInput(descriptor, [], json) {
+                Result.Ok(input) -> match Schema.decode(schema, input) {
+                    Result.Ok(value) -> "\${Settings.titleOf(value)}/\${Settings.previewOf(value)}"
+                    Result.Err(errors) -> Schema.errorsText(errors)
                 }
-                Schema.Result.Err(errors) -> Schema.errorsText(errors)
+                Result.Err(errors) -> Schema.errorsText(errors)
             }
         }
     }

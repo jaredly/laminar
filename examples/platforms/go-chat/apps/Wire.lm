@@ -21,17 +21,13 @@ impl Wire {
     }
 
     fn inputs(items: List(Json)): List(Schema.Input) {
-        match items {
-            [] -> []
-            [item, ...rest] -> [input(item), ...inputs(rest)]
-        }
+        let result = List.map(items, input)
+        result
     }
 
     fn entries(members: List(Json.Member)): List((String, Schema.Input)) {
-        match members {
-            [] -> []
-            [member, ...rest] -> [(member.key, input(member.value)), ...entries(rest)]
-        }
+        let result = List.map(members, fn (member) { (member.key, input(member.value)) })
+        result
     }
 
     // Each `dup` copies the shared bound value into owned storage before placing it in `Json`.
@@ -55,16 +51,16 @@ impl Wire {
     }
 
     fn jsons(items: List(Schema.Input)): List(Json) {
-        match items {
-            [] -> []
-            [item, ...rest] -> [json(item), ...jsons(rest)]
-        }
+        let result = List.map(items, json)
+        result
     }
 
     fn members(entries: List((String, Schema.Input))): List(Json.Member) {
-        match entries {
-            [] -> []
-            [(key, value), ...rest] -> [{key: dup(key), value: json(value)}, ...members(rest)]
-        }
+        let result = List.map(entries, fn (entry) {
+            match entry {
+                (key, value) -> Json.Member.{key: dup(key), value: json(value)}
+            }
+        })
+        result
     }
 }

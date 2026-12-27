@@ -38,8 +38,8 @@ fn nameChars(chars: List(Char), count: Int): Bool {
 // An `Event` holds only text and integers, which always encode.
 fn encode(event: Event): Json {
     match Schema.encode(Event.schema(), event) {
-        Schema.Result.Ok(input) -> Wire.json(input)
-        Schema.Result.Err(_) -> Json.Null
+        Result.Ok(input) -> Wire.json(input)
+        Result.Err(_) -> Json.Null
     }
 }
 
@@ -215,8 +215,8 @@ fn step(state: State, command: Command): State {
 
 fn handle(state: State, json: Json): State {
     match Schema.decode(Command.schema(), Wire.input(json)) {
-        Schema.Result.Ok(command) -> step(state, command)
-        Schema.Result.Err(_) -> reply(state, Event.Failed("not a command"))
+        Result.Ok(command) -> step(state, command)
+        Result.Err(_) -> reply(state, Event.Failed("not a command"))
     }
 }
 

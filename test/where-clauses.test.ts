@@ -79,15 +79,15 @@ fn f(a) a.show()
         const file = prepareFile(
             parsed(`type N = Int
 impl N {
-    type Result = String
-    show :: (a) => Result where [a.show : (a) => Result]
-    fn show(a) Result.(a.show())
+    type Answer = String
+    show :: (a) => Answer where [a.show : (a) => Answer]
+    fn show(a) Answer.(a.show())
 }`),
         );
         expect(file.errors).toEqual([]);
         const decl = [...file.functions.values()].find((f) => f.name === 'N.show')!.declaration!;
         expect(decl.name.text).toBe('N.show');
-        expect(decl.constraints![0]!.ann).toMatchObject({ type: 'fn', body: { text: 'N.Result' } });
+        expect(decl.constraints![0]!.ann).toMatchObject({ type: 'fn', body: { text: 'N.Answer' } });
         expect(decl.constraints![0]!.receiver).toMatchObject({ text: 'a' });
     });
     it('checks valid clauses against their stated types', () => {
@@ -125,7 +125,7 @@ impl N {
     });
     it('orders concrete types used only in clauses before their signatures', () => {
         expect(
-            code('f :: (a) => a where [a.show : (a) => Result]\nfn f(a) a\ntype Result = String'),
+            code('f :: (a) => a where [a.show : (a) => Answer]\nfn f(a) a\ntype Answer = String'),
         ).toEqual([]);
     });
     it('rejects unsupported placements and applied receivers in syntax', () => {

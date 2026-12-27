@@ -58,8 +58,8 @@ impl Driver {
     // A model as the canonical `Schema.Input` snapshot bytes.
     fn save(modelSchema: Schema(model), model: model): Saved {
         match Snapshot.save(modelSchema, model) {
-            Schema.Result.Ok(bytes) -> {status: 0, bytes: bytes, message: ""}
-            Schema.Result.Err(why) -> {status: 4, bytes: [::], message: why}
+            Result.Ok(bytes) -> {status: 0, bytes: bytes, message: ""}
+            Result.Err(why) -> {status: 4, bytes: [::], message: why}
         }
     }
 
@@ -78,8 +78,8 @@ impl Driver {
         mut ~bytes: mut ~Vector(U8),
     ): Step(model, msg) {
         match Snapshot.restore(modelSchema, ~bytes) {
-            Schema.Result.Ok(model) -> {status: 0, model: model, view: view(model), message: ""}
-            Schema.Result.Err(errors) -> {
+            Result.Ok(model) -> {status: 0, model: model, view: view(model), message: ""}
+            Result.Err(errors) -> {
                 let model = init()
                 {status: 1, model: model, view: view(model), message: Schema.errorsText(errors)}
             }
