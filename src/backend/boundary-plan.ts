@@ -526,6 +526,22 @@ export type ReferenceBoundaryPlan = {
 };
 
 /**
+ * How an argument reaches an entry by reference (ABI 3): given for good, lent as a value that only
+ * its holder counts, as a lens on the host's variable, or as the handle of a resource, on which
+ * the program has a lens for the call.
+ */
+export type ReferenceArgument = 'given' | 'lent' | 'lens' | 'handle';
+
+/** An entry whose values cross by reference (ABI 3). Its code says which layouts they have. */
+export type ReferenceEntry = {
+    /** The public symbol of the entry. */
+    readonly symbol: string;
+    readonly parameters: readonly ReferenceArgument[];
+    /** The result is `mut`: nothing else holds any of it. */
+    readonly alone: boolean;
+};
+
+/**
  * What crosses a boundary by reference (ABI 3): each type of its signatures with the layout that
  * the program gives it, once each. It names every declared operation and entry, so it does not
  * depend on which operations the program calls. Resources are not here: they cross as handles.

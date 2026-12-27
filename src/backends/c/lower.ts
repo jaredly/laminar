@@ -16,6 +16,7 @@ import {
 } from './lower/wrappers.ts';
 import { stringRuntime } from './strings.ts';
 import { declarePublished, publishedHelpers } from './lower/published.ts';
+import { referenceEntries } from './lower/reference-entries.ts';
 import type { PublishedDeclaration, TranslationUnit } from './syntax.ts';
 
 /**
@@ -57,11 +58,10 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
         for (const entry of marshal.boundary.exports) addBoundaryExport(low, marshal, entry);
         functions.push(...helpers.slice(emittedHelpers), ...marshal.functions);
     } else if (low.published) {
-        // Entries are not generated yet: their code is kept for a host that is compiled with it.
-        for (const entry of program.entries) low.names.use(low.names.codes.get(entry)!);
         const shared = publishedHelpers(low, low.published);
-        published = [...declarePublished(low, low.published), ...shared.header];
-        functions.push(...helpers.slice(emittedHelpers), ...shared.functions);
+        const entries = referenceEntries(low, options.reference!.entries);
+        published = [...declarePublished(low, low.published), ...shared.header, ...entries.header];
+        functions.push(...helpers.slice(emittedHelpers), ...shared.functions, ...entries.functions);
     } else if (options.exports) {
         const library = libraryExports(low, options.exports, constants);
         header = library.header;

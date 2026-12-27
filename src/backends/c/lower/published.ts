@@ -10,7 +10,7 @@
  * A type that crosses inside an opaque one is declared, because its size matters, but has no
  * constructors: a Laminar program could not make one either.
  */
-import type { CrossingTypes } from '@/src/backend/boundary-plan.ts';
+import type { CrossingTypes, ReferenceEntry } from '@/src/backend/boundary-plan.ts';
 import { commentSafe } from '@/src/backend/boundary-wire.ts';
 import { concreteOrder } from '@/src/boundary/emit/wire-plan.ts';
 import type { ErrorRow, WireShape, WireTypeId } from '@/src/boundary/types.ts';
@@ -60,6 +60,8 @@ type View =
     | { kind: 'opaque' };
 
 export type Published = PublishedNames & {
+    /** Names of the header that are not of a type or its helpers. */
+    readonly fixed: readonly string[];
     /** Every layout that is declared in the header, each after what it holds by value. */
     readonly layouts: readonly ConcreteLayout[];
     /** The types of values that cross, by layout. The rest are only parts of these. */
@@ -114,7 +116,16 @@ function nameTypes(
     );
 }
 
-export function publish(layouts: Layouts, crossing: CrossingTypes): Published {
+/** The outcome type of the entry with this symbol. */
+export const outcomeName = (symbol: string): string => `lm_${symbol}_outcome`;
+
+export function publish(
+    layouts: Layouts,
+    {
+        crossing,
+        entries,
+    }: { crossing: CrossingTypes; entries: readonly Pick<ReferenceEntry, 'symbol'>[] },
+): Published {
     const { layout, variant } = layouts;
     const views = new Map<string, View>();
     /** Structural records, by the id of their type. */
@@ -239,7 +250,11 @@ export function publish(layouts: Layouts, crossing: CrossingTypes): Published {
         })),
     ]);
     // Names from different types and members can still meet, as those of a type `A_B` and of `A(B)`.
-    const api = new CNames(fixedNames);
+    const fixed = [
+        ...fixedNames,
+        ...entries.flatMap(({ symbol }) => [symbol, outcomeName(symbol)]),
+    ];
+    const api = new CNames(fixed);
     const claimed = new Map([...names].map(([id, name]) => [id, api.source(name)]));
     // By name, so that a type more or less leaves the rest of the header as it was.
     const declared: ConcreteLayout[] = [];
@@ -273,6 +288,7 @@ export function publish(layouts: Layouts, crossing: CrossingTypes): Published {
     // The type names of the program itself: a string is `String` there.
     const strings = declared.filter((l) => l.kind === 'string').map((l) => l.id);
     return {
+        fixed,
         layouts: declared,
         views,
         records: [...structural.values()].sort((a, b) => (a.name < b.name ? -1 : 1)),
@@ -378,7 +394,7 @@ function describeUnion(published: Published, id: string): string {
 }
 
 /** A type as the header spells it. */
-const hostType =
+export const hostType =
     (low: CLowering) =>
     (id: string): string =>
         low.layouts.layout(id).kind === 'string' ? 'lm_String' : low.names.type(id);
@@ -407,7 +423,11 @@ export function publishedHelpers(low: CLowering, published: Published): Publishe
         first = false;
     };
     /** Every function's name, which a field or a case may spell like another's. */
-    const names = new CNames([...published.types.values(), ...[...published.tags.values()].flat()]);
+    const names = new CNames([
+        ...published.fixed,
+        ...published.types.values(),
+        ...[...published.tags.values()].flat(),
+    ]);
     const spaced = (t: string) => (t.endsWith('*') ? t : `${t} `);
     const define = (
         result: string,

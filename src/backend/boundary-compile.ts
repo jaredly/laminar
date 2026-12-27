@@ -17,15 +17,18 @@ import type {
     GoBoundaryExportPlan,
     GoBoundaryHostPlan,
     GoBoundaryOptions,
+    ReferenceArgument,
+    ReferenceEntry,
     WireRecordPlan,
     WireUnionPlan,
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
 import { cUnionTypeName, goUnionTypeName, mapConcreteCase } from '@/src/backend/boundary-wire.ts';
 import { BackendDiagnostic } from '@/src/core/errors.ts';
-import { isReferenceAbi, REFERENCE_ABI_VERSION } from '@/src/boundary/types.ts';
+import { isCProfile, isReferenceAbi, REFERENCE_ABI_VERSION } from '@/src/boundary/types.ts';
 import type {
     ErrorRow,
+    ParameterOwnership,
     ValidatedBoundary,
     ValidatedOperation,
     ValidatedWrapper,
@@ -185,7 +188,10 @@ export function lowerConcreteBoundary(
 export function compileReferenceBoundary(
     boundary: ValidatedBoundary,
     options: Pick<EmitOptions, 'optimization' | 'optimizationMemo'>,
-): LoweredConcreteBoundary & { readonly crossing: CrossingTypes } {
+): LoweredConcreteBoundary & {
+    readonly crossing: CrossingTypes;
+    readonly entries: readonly ReferenceEntry[];
+} {
     // Lowering finds one that an opaque type hides, which the graph does not have.
     if ([...boundary.wireTypes.nodes.values()].some((node) => node.shape.tag === 'fn'))
         throw new BackendDiagnostic(
@@ -216,8 +222,21 @@ export function compileReferenceBoundary(
     const once = <T extends { layout: string }>(entries: T[], key: (entry: T) => unknown): T[] => [
         ...new Map(entries.map((entry) => [JSON.stringify(key(entry)), entry])).values(),
     ];
+    const argument = (type: WireTypeId, ownership: ParameterOwnership): ReferenceArgument =>
+        ownership !== 'borrowed'
+            ? ownership === 'owned'
+                ? 'given'
+                : 'lent'
+            : boundary.wireTypes.nodes.get(type)!.shape.tag === 'resource'
+              ? 'handle'
+              : 'lens';
     return {
         ...lowered,
+        entries: boundary.roots.map(({ binding, wire, ownership }) => ({
+            symbol: binding.symbol,
+            parameters: wire.parameters.map((type, n) => argument(type, ownership.parameters[n]!)),
+            alone: ownership.result === 'owned',
+        })),
         crossing: {
             types: boundary.wireTypes,
             values: once(
@@ -240,6 +259,8 @@ export function compileBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions,
 ): CompiledBoundary {
+    if (isReferenceAbi(boundary.abiVersion) && isCProfile(boundary.profile))
+        throw Error('Values cross unchanged on this boundary: use compileReferenceBoundary');
     if (isReferenceAbi(boundary.abiVersion))
         throw new BackendDiagnostic(
             'unsupported-boundary-abi',
@@ -433,3 +454,12 @@ export function compileBoundary(
         },
     };
 }
+
+/** The concrete program of a boundary, however its values cross. */
+export const compileConcreteBoundary = (
+    boundary: ValidatedBoundary,
+    options: Pick<EmitOptions, 'optimization' | 'optimizationMemo'>,
+): ConcreteProgram =>
+    isReferenceAbi(boundary.abiVersion) && isCProfile(boundary.profile)
+        ? compileReferenceBoundary(boundary, options).concrete
+        : compileBoundary(boundary, options).concrete;

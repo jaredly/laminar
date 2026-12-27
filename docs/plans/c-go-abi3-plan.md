@@ -119,7 +119,7 @@ Status: done.
 Left for later phases:
 
 - **4 (done):** compile the C host against the published header and replace its struct and helper names, `begin` and `end`. `_dup` recurses along lists (the stack overflowed between 100,000 and 200,000 cells on an 8 MB stack), so it should loop as `_drop` does. An export symbol that equals a function's own name, such as `step`, gives C that does not compile, because the package's names do not avoid it.
-- **5:** replace `ENTER` with real entries. An entry must not drop plain arguments, which its ABI 1 and 2 glue does because it made them.
+- **5 (done):** replace `ENTER` with real entries. An entry must not drop plain arguments, which its ABI 1 and 2 glue does because it made them.
 - **6:** lend through the real entries, and add a value whose lens is made of parts: a lens on a tuple is a struct of one pointer for each item.
 - **7:** test the hosted column of the contract. The pieces of a `mut ~(A, B)` argument may lie apart (`~(a, b)`), so the glue has to put them together for the host and write them back. Running out of memory in a helper that a hosted operation calls would jump across the host's frames.
 - **8:** move the Go probe to a host in another package.
@@ -140,7 +140,7 @@ Status: done.
 Left for later phases:
 
 - **4 (done):** the interface fingerprint is made at validation, before layouts exist, so putting layouts into it needs a second step after lowering. An opaque type crosses with no shape in the graph, but a C host needs its struct to hold it by value. The graph has one node for `Vector(U8)` (`bytes`), which on C is a vector.
-- **5:** the graph is no wire plan: `signaturePlan` and `WirePlans` have no tuple, vector, opaque or function, so the ABI 3 path should part from the copying one before them.
+- **5 (done):** the graph is no wire plan: `signaturePlan` and `WirePlans` have no tuple, vector, opaque or function, so the ABI 3 path should part from the copying one before them.
 - **6 and 8:** ownership is `borrowed` for data and for resources alike; the parameter's node (`resource` or not) tells them apart. `wrapperParameters` makes every lens thin, which is wrong for one on a tuple.
 - **8:** an adapter with `"scheduler": true` is accepted under ABI 3, but its tasks call the host at the same time, while the contract lets one goroutine at a time use the values.
 
@@ -164,7 +164,7 @@ Status: done.
 
 Left for later phases:
 
-- **5:** `lm_host` has only the context, and `lowerC` keeps the code of the entries without entries around it (`low.published` in `src/backends/c/lower.ts`). The target has to return `abiFingerprint` and put the same one into its recipe.
+- **5 (done):** `lm_host` has only the context, and `lowerC` keeps the code of the entries without entries around it (`low.published` in `src/backends/c/lower.ts`). The target has to return `abiFingerprint` and put the same one into its recipe.
 - **7:** a hosted operation that the program calls is a stand-in that faults (`addMissingHost`). `bindings.c` has no `lm_boundary_host_fail` under ABI 3 yet. If the glue clears `jump` while the host runs, a helper that runs out of memory ends the process there too, instead of jumping across the host's frames.
 - **8:** `compileReferenceBoundary` (`src/backend/boundary-compile.ts`) knows nothing of C, so Go can use it.
 - **9:** a type that holds functions is refused, also one inside an opaque type.
@@ -175,6 +175,24 @@ Move the type declarations into the shared header, with stable readable names, f
 Verify: a host that reads every shape, recursive ones included, compiles with warnings as errors. ABI 1 and 2 output is unchanged.
 
 ### 5. C entries pass values unchanged (complex)
+
+Status: done.
+
+- The entries are in `src/backends/c/lower/reference-entries.ts`. A C platform of ABI 3 builds and runs through the CLI if it has no hosted operation and no entry lends data. Tested by `test/boundary/c-reference-entries.test.ts`, and `test/boundary/host-invariants.test.ts` now calls real entries where they exist.
+- **Arguments by value**, not in a struct and not by pointer as sketched above: `step(instance, state, msg, &out)`. A pointer then only ever means that the host's variable is lent. Entries with parameters under ABI 1 and 2 keep their argument struct.
+- **The outcome** is that of ABI 2 without an owner. A result or a declared error is one hold for the host. The text of a failure lasts until `lm_destroy`.
+- **Refused entries take nothing.** `LM_STATUS_LIFECYCLE_ERROR` means that the program did not run, also for a `NULL` instance or outcome, so `mut` arguments are still the host's. This is part of the contract now.
+- **Outcome types and prototypes** are published declarations, so they are in the interface fingerprint, and `emit` and the recipe have that fingerprint.
+- **Resources:** an entry can only borrow one, and takes the handle. The program's lens is on a cell in the entry's own frame, where ABI 2 allocates one.
+- **What is refused** (`unsupported-boundary-abi`): a platform that declares a hosted operation, even one that is never called, since its host table would lack it; an entry that lends data; a type that holds functions; hot reload; and all of Go.
+- **Measured once**, on a list of 1,000 strings that comes straight back: about 40 ns for the call and the drop of the result. Nothing in it depends on the length.
+
+Left for later phases:
+
+- **6:** `ReferenceEntry.parameters` says `lens` where an entry lends data. `referenceEntries` skips such an entry and only keeps its code, and `emitReferenceProduct` (`src/backends/c/boundary.ts`) refuses it. The rest of the glue does not change.
+- **7:** the check on `boundary.operations` in `emitReferenceProduct`, and the stand-in `addMissingHost`. An entry copies `instance->pending`, so the text of a host's failure has to stay with the instance.
+- **8:** `compileBoundary` now refuses only Go.
+- **Hot reload** of a C program of ABI 3 needs a check of the published layouts first.
 
 Arguments and results are the program's structs, with no converters. `boundary-compile.ts` stops any ABI 3 boundary today.
 

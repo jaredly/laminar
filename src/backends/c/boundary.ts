@@ -4,6 +4,7 @@ import { executablePathForTriple, stageHostPath } from '@/src/boundary/assemble/
 import { textFile } from '@/src/boundary/emit/files.ts';
 import { compileBoundary, compileReferenceBoundary } from '@/src/backend/boundary-compile.ts';
 import type { HotVersion } from '@/src/backend/hot.ts';
+import { BackendDiagnostic } from '@/src/core/errors.ts';
 import type {
     AssemblyRecipe,
     EmitOptions,
@@ -13,6 +14,7 @@ import type {
 import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
 import {
     isCProfile,
+    isReferenceAbi,
     type AssemblyCNativeSection,
     type ValidatedBoundary,
 } from '@/src/boundary/types.ts';
@@ -51,7 +53,11 @@ export const cBoundaryTarget: BoundaryTarget = {
         const { options, sharedRecipe: shared } = ctx;
         const assembly = boundary.assemblySection;
         const executable = executablePathForTriple(boundary.target.triple);
-        const generated = emitCBoundarySource(boundary, options);
+        const reference = isReferenceAbi(boundary.abiVersion)
+            ? emitReferenceProduct(boundary, options)
+            : undefined;
+        const generated = reference ?? emitCBoundarySource(boundary, options);
+        const abiFingerprint = reference?.abiFingerprint ?? shared.abiFingerprint;
         const files = [
             textFile('generated/bindings.h', 'binding', generated.header),
             textFile('generated/bindings_internal.h', 'binding', generated.internalHeader),
@@ -67,7 +73,7 @@ export const cBoundaryTarget: BoundaryTarget = {
             targetKey: shared.targetKey,
             abiVersion: shared.abiVersion,
             generatorVersion: shared.generatorVersion,
-            abiFingerprint: shared.abiFingerprint,
+            abiFingerprint,
             loweringFingerprint: shared.loweringFingerprint,
             output: 'executable',
             bindings: 'generated/bindings.json',
@@ -89,9 +95,25 @@ export const cBoundaryTarget: BoundaryTarget = {
             generated: ctx.generatedInputs(files),
             additionalFingerprints: shared.additionalFingerprints,
         };
-        return { files, recipe };
+        return { files, recipe, abiFingerprint };
     },
 };
+
+/** The source of a whole program of ABI 3. What has no glue yet is refused, not left to fault. */
+function emitReferenceProduct(boundary: ValidatedBoundary, options: SourceOptions) {
+    const refuse = (what: string): never => {
+        throw new BackendDiagnostic(
+            'unsupported-boundary-abi',
+            `${what} cannot be built yet on ${boundary.profile} with boundary ABI ${boundary.abiVersion} (runtime values by reference)`,
+        );
+    };
+    if (options.hot) refuse('Hot reload');
+    if (boundary.operations.length) refuse('A hosted operation');
+    const source = emitCReferenceSource(boundary, options);
+    if (source.entries.some((entry) => entry.parameters.includes('lens')))
+        refuse('An entry that borrows data (`mut ~`)');
+    return source;
+}
 
 /** Emit C for the native C boundary profile. */
 export function emitCBoundarySource(
@@ -113,8 +135,8 @@ export function emitCBoundarySource(
 
 /**
  * Emit C for a boundary that passes the program's own values (ABI 3): the published layouts, the
- * helpers for them and the instance. Entries and hosted operations are not generated yet, so
- * `compileBoundary` still refuses to build one.
+ * helpers for them, the instance and the entries. An entry that lends data and a hosted operation
+ * have no glue yet, so the target refuses to build a boundary with one.
  */
 export function emitCReferenceSource(
     boundary: ValidatedBoundary,
@@ -123,11 +145,11 @@ export function emitCReferenceSource(
 ) {
     if (!isCProfile(boundary.profile))
         throw Error(`Cannot emit C boundary source for profile ${boundary.profile}`);
-    const { optimized, concrete, crossing } = compileReferenceBoundary(boundary, options);
+    const { optimized, concrete, crossing, entries } = compileReferenceBoundary(boundary, options);
     const unit = lowerC(concrete, {
         reference: {
             headers: ['bindings.h', 'bindings_internal.h'],
-            exports: boundary.roots.map((root) => root.binding.symbol),
+            entries,
             crossing,
         },
         counters: options.counters,
@@ -142,6 +164,7 @@ export function emitCReferenceSource(
         program: printC(unit),
         /** The fingerprint of the whole interface. The boundary's own has no layouts. */
         abiFingerprint,
+        entries,
         optimized,
         concrete,
     };

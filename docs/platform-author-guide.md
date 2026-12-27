@@ -89,7 +89,7 @@ Each adapter:
 
 | Field | Default | State it when |
 | --- | --- | --- |
-| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node` and `ts-browser` only). |
+| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node`, `ts-browser` and in part for `c-native`; see [what stays out](#availability-and-what-stays-out)). |
 | `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
 | `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once; see [Operations that wait](#operations-that-wait-async). |
@@ -98,8 +98,8 @@ Each adapter:
 
 An adapter that needs no setting is written as an empty object: `"ts-node": {}`. An `abiVersion`
 that the profile does not have fails with `platform/abi-version`, so `abiVersion: 3` on
-`wasm-direct-node` is refused. On `c-native` and `go-native` it can be checked but not built yet
-(`unsupported-boundary-abi`).
+`wasm-direct-node` is refused. On `go-native` it can be checked but not built yet, and on `c-native`
+only [some platforms](#availability-and-what-stays-out) can be built (`unsupported-boundary-abi`).
 
 ### Assembly defaults
 
@@ -1546,9 +1546,11 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 
 ### Availability and what stays out
 
-ABI 3 is built for `ts-node` and `ts-browser` only. `c-native` and `go-native` accept it when a program is
-checked, but building fails with `unsupported-boundary-abi` until the [C and Go plan](plans/c-go-abi3-plan.md) is further
-along. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
+ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native` and `go-native` accept it when a program is
+checked. `c-native` builds a platform without hosted operations whose entries take plain and `mut` arguments: the host
+works on the program's own structs, by the rules in [what a native host must keep true](host-invariants.md). Everything
+else on C, and any build for Go, fails with `unsupported-boundary-abi` until the
+[C and Go plan](plans/c-go-abi3-plan.md) is further along. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
 functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),

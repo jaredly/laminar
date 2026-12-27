@@ -2,7 +2,7 @@
 
 Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
 
-Status: ABI 3 can be checked for C and Go and is not built yet ([plan](plans/c-go-abi3-plan.md)). The C types, helpers, `lm_begin` and `lm_end` exist; entries, hosted operations and Go do not. The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+Status: a C program of ABI 3 can be built if its entries take plain and `mut` arguments and its platform has no hosted operation. Lending with `mut ~T`, hosted operations, functions and Go are not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
 
 ## Words
 
@@ -39,6 +39,22 @@ A declared error's payload is like a result `T`, in both directions.
 
 For each type `T` that a host can hold there are `T_share`, `T_dup`, `T_drop`, and constructors that start with `T_make`.
 
+An entry is a function of the instance, its arguments by value, and an outcome to fill in:
+
+```c
+lm_step_outcome stepped;
+if (step(instance, state, msg, &stepped) == LM_STATUS_OK) state = stepped.as.ok.value;
+```
+
+| Status | The outcome has | Arguments given as `mut` |
+| --- | --- | --- |
+| `LM_STATUS_OK` | `as.ok.value`, a hold for the host to end | Gone |
+| `LM_STATUS_DECLARED_ERROR` | `as.declared.error`, a union of the errors and also a hold | Gone |
+| `LM_STATUS_FATAL` | `as.failure`, whose text lasts until `lm_destroy` | Gone: see rule 5 |
+| `LM_STATUS_LIFECYCLE_ERROR` | `as.failure`. The entry did not run, because the instance was busy, finished or failed, or an argument it needs was `NULL` | Still the host's |
+
+The header says of each entry which arguments it takes from the host, and whether the result is alone. An entry is called outside `lm_begin` and `lm_end` of its instance. A resource is passed as the host's handle, a `uint64_t`.
+
 `LM_ABI_FINGERPRINT` names the interface: the signatures and all these declarations. It differs when an opaque type holds something else, and not when only the code of the program does.
 
 ## The rules on C
@@ -74,7 +90,7 @@ It frees every box of the instance, whatever its count. Dropping values first is
 
 ### 5. After a fault, only destroy
 
-A fault (`LM_STATUS_FATAL`) jumps out of the program wherever it was. What was lent or given may be half written or freed: do not read or drop it. A value the host held apart from it can still be read. Nothing can begin on a failed instance, so nothing can be dropped, and `lm_destroy` frees it all.
+A fault (`LM_STATUS_FATAL`) jumps out of the program wherever it was. What was lent as `mut ~T` or given may be half written or freed: do not read or drop it. A value the host held apart from it can still be read. Nothing can begin on a failed instance, so nothing can be dropped, and `lm_destroy` frees it all.
 
 A **declared error** is not a fault. The lent variable is whole and alone, and keeps what the program had written, since nothing is rolled back.
 

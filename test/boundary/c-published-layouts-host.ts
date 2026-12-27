@@ -9,7 +9,7 @@ export const C_HOST = String.raw`
 #include <stdlib.h>
 #include <string.h>
 
-/* The program's functions, until entries are generated. */
+/* The program's functions, called between lm_begin and lm_end, where no entry can run. */
 lm_String show(void *environment, lm_Probe_Model model);
 lm_Probe_Model sample(void *environment);
 int64_t sizeOf(void *environment, lm_Probe_View_Probe_Msg view);

@@ -1,6 +1,6 @@
-// A C host that works on the program's own values through the published types and helpers. Entries
-// are not generated yet, so this one is compiled with `program.c` and calls its functions: `ENTER`
-// does what a generated entry has to.
+// A C host that works on the program's own values through the published types, helpers and entries.
+// Entries cannot lend data or give functions yet, so this one is compiled with `program.c` and calls
+// the functions that do: `ENTER` does what a generated entry has to.
 export const C_HOST = String.raw`
 #include "program.c"
 #include <assert.h>
@@ -19,6 +19,13 @@ static void begin(lm_instance *instance) {
 static void end(lm_instance *instance) {
     assert(lm_end(instance) == LM_STATUS_OK);
 }
+/* Calls the entry NAME, with the instance first, and sets VARIABLE to its result. */
+#define ENTRY(variable, name, ...) \
+    do { \
+        lm_##name##_outcome out; \
+        assert(name(__VA_ARGS__, &out) == LM_STATUS_OK); \
+        variable = out.as.ok.value; \
+    } while (0)
 /* Runs CALL as an entry, and sets STATUS to whether a fault stopped it. */
 #define ENTER(instance, status, CALL) \
     do { \
@@ -71,9 +78,9 @@ static void put(lm_State s) {
 static void holds(void) {
     lm_instance *instance = create();
     lm_State a, b, c;
-    ENTERED(instance, a = made(NULL, 3));
+    ENTRY(a, made, instance, 3);
     /* A shared argument is only lent, and what comes back is a hold of its own. */
-    ENTERED(instance, b = sameState(NULL, a));
+    ENTRY(b, same_state, instance, a);
     begin(instance);
     c = lm_State_share(a);
     lm_State_drop(a);
@@ -91,9 +98,9 @@ static void holds(void) {
 static void gives(void) {
     lm_instance *instance = create();
     lm_State s;
-    ENTERED(instance, s = fresh(NULL, 3));
+    ENTRY(s, fresh, instance, 3);
     /* The argument is gone, and the result is alone. */
-    ENTERED(instance, s = prepend(NULL, s, 10));
+    ENTRY(s, prepend, instance, s, 10);
     put(s);
     begin(instance);
     lm_State_drop(s);
@@ -104,7 +111,7 @@ static void gives(void) {
 static void writes(void) {
     lm_instance *instance = create();
     lm_State before, s;
-    ENTERED(instance, before = made(NULL, 3));
+    ENTRY(before, made, instance, 3);
     begin(instance);
     s = lm_State_dup(before);
     end(instance);
@@ -124,7 +131,7 @@ static void writes(void) {
 static void constants(void) {
     lm_instance *instance = create();
     lm_List_Int shared, xs;
-    ENTERED(instance, shared = constant(NULL));
+    ENTRY(shared, constant, instance);
     begin(instance);
     assert(!unique_context(shared.as.cons));
     xs = lm_List_Int_dup(shared);
@@ -141,7 +148,7 @@ static void constants(void) {
 static void replaces(void) {
     lm_instance *instance = create();
     lm_State s;
-    ENTERED(instance, s = fresh(NULL, 3));
+    ENTRY(s, fresh, instance, 3);
     ENTERED(instance, renew(NULL, (Lens_State){.read = &s}, 20));
     /* Read again from the variable: the old boxes are gone. */
     ENTERED(instance, step(NULL, (Lens_State){.read = &s}, 1));
@@ -156,7 +163,7 @@ static void throws(void) {
     lm_instance *instance = create();
     lm_State s;
     Outcome0 outcome;
-    ENTERED(instance, s = fresh(NULL, 3));
+    ENTRY(s, fresh, instance, 3);
     ENTERED(instance, outcome = stop(NULL, (Lens_State){.read = &s}, 5));
     assert(outcome.failed);
     printf("%lld ", (long long)outcome.as.error.as.v0);
@@ -171,7 +178,7 @@ static void throws(void) {
 typedef struct { lm_instance *instance; lm_State state; } Job;
 static void *elsewhere(void *context) {
     Job *job = context;
-    ENTERED(job->instance, job->state = made(NULL, 2));
+    ENTRY(job->state, made, job->instance, 2);
     return NULL;
 }
 static void instances(void) {
@@ -179,7 +186,7 @@ static void instances(void) {
     /* An instance and its values may move to another thread, one at a time. */
     Job two = {.instance = create()};
     lm_State s;
-    ENTERED(one, s = made(NULL, 1));
+    ENTRY(s, made, one, 1);
     pthread_t thread;
     assert(!pthread_create(&thread, NULL, elsewhere, &two));
     assert(!pthread_join(thread, NULL));
@@ -199,7 +206,7 @@ static void instances(void) {
 static void faults(void) {
     lm_instance *instance = create();
     lm_State kept, s;
-    ENTERED(instance, kept = made(NULL, 3));
+    ENTRY(kept, made, instance, 3);
     begin(instance);
     s = lm_State_dup(kept);
     end(instance);
@@ -215,7 +222,7 @@ static void faults(void) {
 static void ends(void) {
     lm_instance *instance = create();
     lm_State s;
-    ENTERED(instance, s = made(NULL, 6));
+    ENTRY(s, made, instance, 6);
     lm_String name = *lm_State_at_name(&s);
     size_t length = lm_String_length(name);
     char *copy = malloc(length);
@@ -230,7 +237,7 @@ static void ends(void) {
 static void functions(void) {
     lm_instance *instance = create();
     lm_State s;
-    ENTERED(instance, s = made(NULL, 3));
+    ENTRY(s, made, instance, 3);
     __typeof__(adder(NULL, s)) f, held;
     __typeof__(once(NULL, 1)) g, unused;
     ENTERED(instance, f = adder(NULL, s));
@@ -259,7 +266,7 @@ static void functions(void) {
 static void lends_shared(void) {
     lm_instance *instance = create();
     lm_State s, other;
-    ENTERED(instance, s = fresh(NULL, 3));
+    ENTRY(s, fresh, instance, 3);
     begin(instance);
     other = lm_State_share(s);
     end(instance);
@@ -277,11 +284,13 @@ static void lends_shared(void) {
 static void gives_shared(void) {
     lm_instance *instance = create();
     lm_List_Int xs, other;
+    ENTRY(other, constant, instance);
     begin(instance);
-    xs = lm_List_Int_dup(constant(NULL));
+    xs = lm_List_Int_dup(other);
+    lm_List_Int_drop(other);
     other = lm_List_Int_share(xs);
     end(instance);
-    ENTERED(instance, xs = rest(NULL, xs));
+    ENTRY(xs, rest, instance, xs);
     begin(instance);
     lm_List_Int_drop(xs);
     end(instance);
@@ -292,7 +301,7 @@ static void gives_shared(void) {
 static void drops_outside(void) {
     lm_instance *instance = create();
     lm_State s;
-    ENTERED(instance, s = fresh(NULL, 3));
+    ENTRY(s, fresh, instance, 3);
     lm_State_drop(s);
     printf("dropped");
     assert(lm_destroy(instance) == LM_STATUS_OK);

@@ -1,12 +1,11 @@
 // Phase 3 of docs/plans/c-go-abi3-plan.md: `c-native` and `go-native` accept the reference
-// interface (ABI 3). Validation, conventions and fingerprints only: no code is emitted yet.
+// interface (ABI 3). Validation, conventions and fingerprints only.
 //
 //   1. shared rules   C and Go describe a signature exactly as TypeScript does, and refuse the same
 //   2. own rules      what only a TypeScript entry, or only a copying Go entry, cannot do
 //   3. conventions    one meaning of "by reference", with versions for each language
-//   4. emission       a clear diagnostic, and nothing generated
+//   4. emission       a clear diagnostic for what is not generated
 import { describe, expect, it } from 'bun:test';
-import { emitCBoundarySource } from '@/src/backends/c/boundary.ts';
 import { emitGoBoundarySource } from '@/src/backends/go/boundary.ts';
 import { planReferenceBoundary } from '@/src/backends/ts/boundary-plan.ts';
 import { tsTarget, type TargetConfig } from '@/src/backend/target.ts';
@@ -277,20 +276,26 @@ describe('emission is refused until it exists', () => {
         return 'emitted';
     };
 
-    for (const profile of NATIVE)
-        it(`says so on ${profile}, from every way in`, () => {
-            const boundary = accepted(RICH, profile);
-            const direct = profile === 'c-native' ? emitCBoundarySource : emitGoBoundarySource;
-            for (const run of [
-                () => emitBoundary(boundary, defaultBoundaryTargets),
-                () => compileBoundary(boundary, {}),
-                () => direct(boundary),
-            ])
-                expect(message(run)).toMatch(
-                    new RegExp(
-                        `^unsupported-boundary-abi: Boundary ABI 3 .* checked on ${profile}, but no code is generated`,
-                    ),
-                );
-            expect(() => planReferenceBoundary(boundary)).toThrow(profile);
-        });
+    it('says so on go-native, from every way in', () => {
+        const boundary = accepted(RICH, 'go-native');
+        for (const run of [
+            () => emitBoundary(boundary, defaultBoundaryTargets),
+            () => compileBoundary(boundary, {}),
+            () => emitGoBoundarySource(boundary),
+        ])
+            expect(message(run)).toMatch(
+                /^unsupported-boundary-abi: Boundary ABI 3 .* checked on go-native, but no code is generated/,
+            );
+        expect(() => planReferenceBoundary(boundary)).toThrow('go-native');
+    });
+
+    // What C builds, and the rest of what it refuses, is in `c-reference-entries.test.ts`.
+    it('says so on c-native for a type that holds functions', () => {
+        const boundary = accepted(entry('((Int) ={![]}> Int) => Int'), 'c-native');
+        expect(message(() => emitBoundary(boundary, defaultBoundaryTargets))).toBe(
+            'unsupported-boundary-abi: A type that holds functions cannot be published yet on c-native',
+        );
+        expect(() => compileBoundary(boundary, {})).toThrow('compileReferenceBoundary');
+        expect(() => planReferenceBoundary(boundary)).toThrow('c-native');
+    });
 });

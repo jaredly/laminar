@@ -1,6 +1,10 @@
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
-import type { CBoundaryOptions, CrossingTypes } from '@/src/backend/boundary-plan.ts';
+import type {
+    CBoundaryOptions,
+    CrossingTypes,
+    ReferenceEntry,
+} from '@/src/backend/boundary-plan.ts';
 import type { HotVersion } from '@/src/backend/hot.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
@@ -21,8 +25,8 @@ export type CExport = { symbol: string; entry: number };
 export type CReferenceOptions = {
     /** The generated headers. The first has what `TranslationUnit.published` declares. */
     headers: readonly string[];
-    /** The public symbol of each entry, in the order of the program's entries. */
-    exports: readonly string[];
+    /** In the order of the program's entries. */
+    entries: readonly ReferenceEntry[];
     crossing: CrossingTypes;
 };
 
@@ -73,12 +77,12 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
         imports.push(definition);
     }
     const layouts = new Layouts(program);
-    const published = options.reference && publish(layouts, options.reference.crossing);
+    const published = options.reference && publish(layouts, options.reference);
     const names = new Names(
         layouts,
         [
             ...(options.exports ?? options.boundary?.exports ?? []).map((e) => e.symbol),
-            ...(options.reference?.exports ?? []),
+            ...(options.reference?.entries ?? []).map((e) => e.symbol),
             ...(options.hot ? hotReserved : []),
             ...imports.flatMap((d) => importReserved[withoutNativePrefix(d)] ?? []),
         ],

@@ -42,7 +42,7 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `bindings`              | Version-1 binding input: parsed file, raw value or text. Omitted means both maps are empty.                                                                                                                                |
 | `profile`               | `c-native` or `go-native`.                                                                                                                                                                                                 |
 | `target`                | Resolved `TargetConfig`. Validation checks it belongs to the profile; callers cannot override it during emission.                                                                                                          |
-| `abiVersion`            | Boundary ABI version: 1 (data), 2 (adds resource handles), or 3 (runtime values by reference, see [ABI 3](#abi-3-the-typescript-reference-interface); emitted for TypeScript only, and `boundary/unsupported-abi` on direct Wasm). |
+| `abiVersion`            | Boundary ABI version: 1 (data), 2 (adds resource handles), or 3 (runtime values by reference, see [ABI 3](#abi-3-the-typescript-reference-interface); emitted for TypeScript and in part for C, and `boundary/unsupported-abi` on direct Wasm). |
 | `assembly`              | Assembly inputs: `{ root, profile, declaration?, bindings?, files?, assets? }`. The validator structurally validates `declaration` during validation (paths only, no I/O); `bindings` is the coordinator-assigned generated file; see [host-bindings-assembly.md](host-bindings-assembly.md). |
 | `languagePolicy`        | Carries `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
@@ -122,9 +122,10 @@ Plan: [platform values by reference](done/platform-retained-value-bindings.md); 
 [platform author guide](platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3).
 
 Validation accepts `abiVersion: 3` on every profile but the direct Wasm ones (`abiAvailableOnProfile`), where the
-validator reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`. Only TypeScript emits
-it so far. On `c-native` and `go-native` a boundary validates by the same rules, except that an exported wrapper may
-throw, and emission fails with `unsupported-boundary-abi`; see the [plan](plans/c-go-abi3-plan.md) and
+validator reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`. On `c-native` and
+`go-native` a boundary validates by the same rules, except that an exported wrapper may throw. C emits entries with
+plain and `mut` arguments; a data lens, a hosted operation or a function on C, and all of Go, fail at emission with
+`unsupported-boundary-abi`; see the [plan](plans/c-go-abi3-plan.md) and
 [what a native host must keep true](host-invariants.md). The rest of this section is about TypeScript.
 
 | Stage | API | What it does |
