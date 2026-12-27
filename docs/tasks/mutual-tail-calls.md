@@ -82,3 +82,7 @@ run.
   stack; a focused fixture reproduces it.
 - If C is included, the same fixture runs on C under the existing tail-call tests; otherwise the
   task records why C remains a follow-up.
+
+## Plan
+
+[Lower mutual tail calls to loops in Go](../plans/mutual-tail-calls-plan.md).
