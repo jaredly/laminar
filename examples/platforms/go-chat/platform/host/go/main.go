@@ -50,7 +50,10 @@ type client struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	outbox chan string
-	room   string // guarded by server.hub.mu
+	// Messages from the peer, closed when there will be no more. A reader of its own lets a
+	// cancelled `receive` give up without touching the connection.
+	incoming chan bindings.LmSocketReceiveResult
+	room     string // guarded by server.hub.mu
 }
 
 var (
@@ -69,27 +72,41 @@ func (c *client) LogLine(text string) bindings.LmLogLineOutcome {
 	return unit
 }
 
-func (c *client) SocketReceive() bindings.LmSocketReceiveOutcome {
-	incoming := func(value bindings.LmSocketReceiveResult) bindings.LmSocketReceiveOutcome {
-		return bindings.LmSocketReceiveOutcome{Status: bindings.StatusOk, Value: value}
+// SocketReceive is `!Async`: ctx is cancelled when the program's task is.
+func (c *client) SocketReceive(ctx context.Context) bindings.LmSocketReceiveOutcome {
+	select {
+	case message, open := <-c.incoming:
+		if !open {
+			message = bindings.LmSocketReceiveResult_Closed()
+		}
+		return bindings.LmSocketReceiveOutcome{Status: bindings.StatusOk, Value: message}
+	case <-ctx.Done():
+		return bindings.LmSocketReceiveOutcome{Status: bindings.StatusCancelled}
 	}
-	closed := incoming(bindings.LmSocketReceiveResult_Closed())
-	if c.conn == nil {
-		return closed
+}
+
+// read turns the peer's messages into `Socket.Incoming` values, one ahead of the program.
+func (c *client) read() {
+	defer close(c.incoming)
+	for {
+		kind, data, err := c.conn.Read(c.ctx)
+		if err != nil {
+			return
+		}
+		if kind != websocket.MessageText || !utf8.Valid(data) {
+			c.conn.Close(websocket.StatusUnsupportedData, "text messages only")
+			return
+		}
+		message := bindings.LmSocketReceiveResult_Invalid()
+		if document, err := parseJSON(data); err == nil {
+			message = bindings.LmSocketReceiveResult_Message(document)
+		}
+		select {
+		case c.incoming <- message:
+		case <-c.ctx.Done():
+			return
+		}
 	}
-	kind, data, err := c.conn.Read(c.ctx)
-	if err != nil {
-		return closed
-	}
-	if kind != websocket.MessageText || !utf8.Valid(data) {
-		c.conn.Close(websocket.StatusUnsupportedData, "text messages only")
-		return closed
-	}
-	document, err := parseJSON(data)
-	if err != nil {
-		return incoming(bindings.LmSocketReceiveResult_Invalid())
-	}
-	return incoming(bindings.LmSocketReceiveResult_Message(document))
 }
 
 func (c *client) SocketSend(document bindings.LmSocketSendArg0) bindings.LmSocketSendOutcome {
@@ -190,9 +207,11 @@ func (s *server) serveSocket(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(maxMessage)
 
 	ctx, cancel := context.WithCancel(s.ctx)
-	c := &client{server: s, conn: conn, ctx: ctx, cancel: cancel, outbox: make(chan string, outboxSize)}
+	c := &client{server: s, conn: conn, ctx: ctx, cancel: cancel, outbox: make(chan string, outboxSize),
+		incoming: make(chan bindings.LmSocketReceiveResult)}
 	written := make(chan struct{})
 	go c.write(written)
+	go c.read()
 	defer func() {
 		s.hub.leave(c)
 		cancel()

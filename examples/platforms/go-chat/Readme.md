@@ -29,8 +29,8 @@ page turns what is typed into a [`Command`](apps/Command.lm). Over the socket th
 
 ## How it is put together
 
-- **One program instance per connection.** `session` runs for as long as the socket is open, and
-  `Socket.receive` blocks its goroutine.
+- **One program instance per connection.** `session` runs for as long as the socket is open.
+  `Socket.receive` is `!Async`, so a program can start tasks beside it or cancel it.
 - **Session state is a value**, `[Guest, Member(user), InRoom(user, room), Done]`, passed to the next
   turn of a self tail call. The Go backend turns that into a loop. A connection cannot post without
   having reached `InRoom`.
