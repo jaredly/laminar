@@ -42,7 +42,7 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `bindings`              | Version-1 binding input: parsed file, raw value or text. Omitted means both maps are empty.                                                                                                                                |
 | `profile`               | `c-native` or `go-native`.                                                                                                                                                                                                 |
 | `target`                | Resolved `TargetConfig`. Validation checks it belongs to the profile; callers cannot override it during emission.                                                                                                          |
-| `abiVersion`            | Boundary ABI version: 1 (data), 2 (adds resource handles), or 3 (TypeScript profiles only: runtime values by reference, see [ABI 3](#abi-3-the-typescript-reference-interface)). ABI 3 on another profile is `boundary/unsupported-abi`. |
+| `abiVersion`            | Boundary ABI version: 1 (data), 2 (adds resource handles), or 3 (runtime values by reference, see [ABI 3](#abi-3-the-typescript-reference-interface); emitted for TypeScript only, and `boundary/unsupported-abi` on direct Wasm). |
 | `assembly`              | Assembly inputs: `{ root, profile, declaration?, bindings?, files?, assets? }`. The validator structurally validates `declaration` during validation (paths only, no I/O); `bindings` is the coordinator-assigned generated file; see [host-bindings-assembly.md](host-bindings-assembly.md). |
 | `languagePolicy`        | Carries `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
@@ -121,9 +121,11 @@ Plan: [platform values by reference](done/platform-retained-value-bindings.md); 
 [stage 6 note](done/platform-retained-value-bindings-stage6.md); the platform author's view in the
 [platform author guide](platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3).
 
-`abiVersion: 3` is accepted on `ts-node` and `ts-browser` only (`abiAvailableOnProfile`). Anywhere else the validator
-reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`, naming the profile. C, Go and
-Wasm (the `c-native`, `go-native` and direct Wasm profiles) have no reference interface, and none is implied.
+Validation accepts `abiVersion: 3` on every profile but the direct Wasm ones (`abiAvailableOnProfile`), where the
+validator reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`. Only TypeScript emits
+it so far. On `c-native` and `go-native` a boundary validates by the same rules, except that an exported wrapper may
+throw, and emission fails with `unsupported-boundary-abi`; see the [plan](plans/c-go-abi3-plan.md) and
+[what a native host must keep true](host-invariants.md). The rest of this section is about TypeScript.
 
 | Stage | API | What it does |
 | --- | --- | --- |
@@ -133,8 +135,9 @@ Wasm (the `c-native`, `go-native` and direct Wasm profiles) have no reference in
 
 Conventions (`REFERENCE_CONVENTIONS`): `inputs` and `outputs` are `runtime-reference`, `copies` is `none`,
 `representation` is `runtime-reference` and `ownedArguments` is `transfer` (ABI 1 and 2: `wire-copy` and
-`defensive-copy`). They and the `reference.layoutVersion` / `reference.helperApiVersion` pair are part of the
-fingerprint. The generated declarations describe the real runtime layout, so a layout change is a layout version
+`defensive-copy`). They mean the same on every profile. `conventionsFor` adds the `reference.layoutVersion` /
+`reference.helperApiVersion` pair of the profile's language (`TS_REFERENCE_VERSIONS`, `C_REFERENCE_VERSIONS`,
+`GO_REFERENCE_VERSIONS`), and all of it is part of the fingerprint. The generated declarations describe the real runtime layout, so a layout change is a layout version
 change and host code is regenerated and typechecked with the program. Snapshot formats and schema fingerprints are
 unaffected by the call representation.
 

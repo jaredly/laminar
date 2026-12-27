@@ -354,7 +354,7 @@ export function planWasmBoundary(
 } {
     if (isReferenceAbi(boundary.abiVersion))
         throw Error(
-            'Boundary ABI 3 exists only on the TypeScript profiles; the direct Wasm bridge uses ABI 1',
+            'The direct Wasm bridge encodes values and uses ABI 1; it has no reference interface',
         );
     const { concrete } = lowerConcreteBoundary(
         boundary,

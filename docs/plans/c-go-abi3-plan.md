@@ -129,6 +129,21 @@ Verify: a hand-written host program per rule that follows it runs clean under Ad
 
 ### 3. Accept ABI 3 on `c-native` and `go-native` (complex)
 
+Status: done.
+
+- C and Go get the type graph, ownership, errors and effects that `ts-node` gets for the same signatures, tuples, `Option`, opaque types and functions included. Tested in `test/boundary/native-reference.test.ts`.
+- **Only TypeScript:** an exported wrapper that throws is refused there alone. A native entry has an outcome that carries a declared error, as ABI 1 and 2 do.
+- **Only copying Go:** ABI 1 and 2 still refuse to lend a resource to a Go entry. ABI 3 accepts it, for phase 8 to build.
+- **Versions:** `REFERENCE_CONVENTIONS` says what "by reference" means everywhere. Each language has its own layout and helper versions (`TS_`, `C_` and `GO_REFERENCE_VERSIONS`), so a C change does not move a TypeScript fingerprint. C and Go stay at 1 until something is published.
+- **Emission** is refused in one place, `compileBoundary`, with `unsupported-boundary-abi`. `check` passes. Direct Wasm still refuses ABI 3 itself.
+
+Left for later phases:
+
+- **4:** the interface fingerprint is made at validation, before layouts exist, so putting layouts into it needs a second step after lowering. An opaque type crosses with no shape in the graph, but a C host needs its struct to hold it by value. The graph has one node for `Vector(U8)` (`bytes`), which on C is a vector.
+- **5:** the graph is no wire plan: `signaturePlan` and `WirePlans` have no tuple, vector, opaque or function, so the ABI 3 path should part from the copying one before them.
+- **6 and 8:** ownership is `borrowed` for data and for resources alike; the parameter's node (`resource` or not) tells them apart. `wrapperParameters` makes every lens thin, which is wrong for one on a tuple.
+- **8:** an adapter with `"scheduler": true` is accepted under ABI 3, but its tasks call the host at the same time, while the contract lets one goroutine at a time use the values.
+
 Change the profile rules, validation, transfer rules and conventions (`abi-profiles.ts`, `boundary/validate.ts`, `boundary/transfer.ts`, `boundary/types.ts`). Separate what "by reference" means from what only TypeScript does. Refuse emission until phase 4.
 
 Verify: fingerprints and golden output for ABI 1, ABI 2 and TypeScript ABI 3 don't move. Update the tests that expect C and Go to refuse ABI 3.

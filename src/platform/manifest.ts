@@ -421,7 +421,7 @@ export function selectPlatformAdapter(
         fail(
             source,
             'abi-version',
-            `Adapter ${adapter.id} selects host ABI ${adapter.abiVersion} (runtime values by reference), which exists only on the ts-node and ts-browser profiles, not ${adapter.profile}`,
+            `Adapter ${adapter.id} selects host ABI ${adapter.abiVersion} (runtime values by reference), which the ${adapter.profile} profile does not have`,
         );
     return adapter;
 }

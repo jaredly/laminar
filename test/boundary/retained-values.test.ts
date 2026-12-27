@@ -1,6 +1,6 @@
 // Stage 1 of docs/plans/platform-retained-value-bindings.md: versioned reference interface
-// planning. ABI 3 (TypeScript profiles only) is accepted by validation, keeps the semantic
-// argument modes and the nominal identity and runtime container of every type, and yields a
+// planning. ABI 3 is accepted by validation (C and Go: test/boundary/native-reference.test.ts), keeps
+// the semantic argument modes and the nominal identity and runtime container of every type, and yields a
 // deterministic `ReferenceBoundaryPlan` that is not forced through the structural wire copy. ABI 1
 // and 2 are unchanged. Emission is stage 2 (test/ts/retained-values.test.ts); the program factory and ownership bridging are later.
 //
@@ -8,7 +8,7 @@
 //                     values, lists, vectors, bytes, tuples and every argument mode
 //   2. determinism    repeated and reordered planning give identical plans; no positional state
 //   3. conventions    ABI 3 conventions, fingerprints and the generator version
-//   4. negative       unavailable profiles, unsupported signatures and the ABI 1/2 refusals
+//   4. negative       unknown ABIs, unsupported signatures and the ABI 1/2 refusals
 //   5. legacy ABIs    ABI 1/2 validation and planning are unchanged by the reference shapes
 import { describe, expect, it } from 'bun:test';
 import { MemoryModuleHost } from '@/src/modules.ts';
@@ -19,10 +19,8 @@ import {
     conventionsFor,
     DEFAULT_GENERATOR_VERSION,
     emitBoundary,
-    REFERENCE_CONVENTIONS,
-    REFERENCE_HELPER_API_VERSION,
-    REFERENCE_LAYOUT_VERSION,
     SUPPORTED_ABI_VERSIONS,
+    TS_REFERENCE_VERSIONS,
     validateBoundary,
     type BoundaryProfile,
     type ValidatedBoundary,
@@ -288,8 +286,7 @@ describe('reference interface planning', () => {
 
     it('plans every wrapper and operation in validated order, tagged with the layout versions', () => {
         expect(plan.abiVersion).toBe(3);
-        expect(plan.layoutVersion).toBe(REFERENCE_LAYOUT_VERSION);
-        expect(plan.helperApiVersion).toBe(REFERENCE_HELPER_API_VERSION);
+        expect(plan).toMatchObject(TS_REFERENCE_VERSIONS);
         expect(plan.exports.map((entry) => entry.symbol)).toEqual(EXPORTS);
         expect(plan.hosts.map((entry) => entry.symbol)).toEqual(HOSTED.map((n) => `host_${n}`));
     });
@@ -538,10 +535,7 @@ describe('reference interface conventions and fingerprints', () => {
             ownedArguments: 'transfer',
             inputs: 'runtime-reference',
             outputs: 'runtime-reference',
-            reference: {
-                layoutVersion: REFERENCE_LAYOUT_VERSION,
-                helperApiVersion: REFERENCE_HELPER_API_VERSION,
-            },
+            reference: TS_REFERENCE_VERSIONS,
         });
         const legacy = validated({ ...SMALL, abi: 1 }).conventions;
         expect(legacy).toMatchObject({
@@ -599,9 +593,8 @@ describe('reference interface conventions and fingerprints', () => {
             abiFingerprint({
                 ...input,
                 conventions: {
-                    ...REFERENCE_CONVENTIONS,
-                    entryPolicy: boundary.conventions.entryPolicy,
-                    reference: { ...REFERENCE_CONVENTIONS.reference!, [key]: 99 },
+                    ...boundary.conventions,
+                    reference: { ...TS_REFERENCE_VERSIONS, [key]: 99 },
                 },
             });
         expect(bump('layoutVersion')).not.toBe(boundary.abiFingerprint);
@@ -662,18 +655,6 @@ fn g(x) { Probe.f(x) }
 // ---------------------------------------------------------------------------------------------
 
 describe('reference interface is unavailable where it cannot exist', () => {
-    for (const profile of ['c-native', 'go-native'] as const)
-        it(`refuses ABI 3 on ${profile}`, () => {
-            const result = fixture({ ...SMALL, profile }).validate();
-            expect(result.ok).toBe(false);
-            if (result.ok) return;
-            const refusal = result.diagnostics.find(
-                (entry) => entry.code === 'boundary/unsupported-abi',
-            );
-            expect(refusal?.message).toContain('ts-node and ts-browser');
-            expect(refusal?.message).toContain(profile);
-        });
-
     it('refuses an ABI number that does not exist', () => {
         expect(codes({ ...SMALL, abi: 4 })).toContain('boundary/unsupported-abi');
         expect(codes({ ...SMALL, abi: 0 })).toContain('boundary/unsupported-abi');
@@ -689,7 +670,7 @@ describe('reference interface is unavailable where it cannot exist', () => {
             );
     });
 
-    it('refuses a platform adapter that selects ABI 3 on a non-TypeScript profile', () => {
+    it('refuses a platform adapter that selects ABI 3 on a direct Wasm profile', () => {
         const source: SourceUnit = {
             id: '/pf/platform.json',
             path: '/pf/platform.json',
@@ -700,14 +681,10 @@ describe('reference interface is unavailable where it cannot exist', () => {
             const platform = { id: 'local:x', root: '/pf', adapters } as unknown as LocalPlatform;
             return selectPlatformAdapter(platform, source, profile);
         };
-        expect(() => select('c-native', 3)).toThrow(
-            'only on the ts-node and ts-browser profiles, not c-native',
-        );
-        expect(() => select('go-native', 3)).toThrow(
-            'only on the ts-node and ts-browser profiles, not go-native',
-        );
-        expect(select('ts-node', 3).abiVersion).toBe(3);
-        expect(select('ts-browser', 3).abiVersion).toBe(3);
+        for (const profile of ['wasm-direct-node', 'wasm-direct-browser'] as const)
+            expect(() => select(profile, 3)).toThrow(`which the ${profile} profile does not have`);
+        for (const profile of ['ts-node', 'ts-browser', 'c-native', 'go-native'] as const)
+            expect(select(profile, 3).abiVersion).toBe(3);
         expect(select('c-native', 2).abiVersion).toBe(2);
         expect(() => select('ts-node', 4)).toThrow('Unsupported host ABI');
     });

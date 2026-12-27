@@ -2,7 +2,7 @@
 
 Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
 
-Status: ABI 3 is planned for C and Go and not emitted yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The names `lm_begin`, `lm_end`, `_share`, `_dup` and `_drop` are the plan's. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+Status: ABI 3 can be checked for C and Go and is not emitted yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The names `lm_begin`, `lm_end`, `_share`, `_dup` and `_drop` are the plan's. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
 
 ## Words
 

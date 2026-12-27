@@ -89,7 +89,7 @@ Each adapter:
 
 | Field | Default | State it when |
 | --- | --- | --- |
-| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, `ts-node` and `ts-browser` only). |
+| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node` and `ts-browser` only). |
 | `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
 | `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once; see [Operations that wait](#operations-that-wait-async). |
@@ -97,8 +97,9 @@ Each adapter:
 | `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig`, `includeRoots`, `maxMemoryPages`, or a browser `page`). |
 
 An adapter that needs no setting is written as an empty object: `"ts-node": {}`. An `abiVersion`
-that the profile does not have fails with `platform/abi-version`, so `abiVersion: 3` on `c-native`
-is refused.
+that the profile does not have fails with `platform/abi-version`, so `abiVersion: 3` on
+`wasm-direct-node` is refused. On `c-native` and `go-native` it can be checked but not built yet
+(`unsupported-boundary-abi`).
 
 ### Assembly defaults
 
@@ -1531,8 +1532,8 @@ As everywhere on ABI 3, nothing is checked at run time; the generated types and 
   effects to inference. A hosted operation receiving a function must declare that function's effects among its
   own, or it is rejected with `boundary/hidden-effects`. Dependency rows (`boundary/unsupported-needs`) and
   unresolved type variables (`boundary/unresolved-parameter`) are rejected as elsewhere at the boundary.
-- **Only ABI 3 changes.** ABI 1 and 2, C, Go and Wasm still reject a function type with
-  `boundary/function-field`.
+- **Only ABI 3 changes.** ABI 1 and 2 still reject a function type with `boundary/function-field` on
+  every profile.
 
 ### Independent of schemas
 
@@ -1545,15 +1546,14 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 
 ### Availability and what stays out
 
-ABI 3 exists on `ts-node` and `ts-browser` only. Selecting it for any other
-profile fails with `boundary/unsupported-abi` at validation and `abi-version` at adapter selection, naming the
-profile. Reference ABIs for C, Go and Wasm would need their own backend work (their values are not JS objects, and a
-host cannot hold them without a lifetime manager); it is possible follow-up work, and nothing here implies that it is planned or that parity exists.
+ABI 3 is built for `ts-node` and `ts-browser` only. `c-native` and `go-native` accept it when a program is
+checked, but building fails with `unsupported-boundary-abi` until the [C and Go plan](plans/c-go-abi3-plan.md) is further
+along. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
 functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
 unresolved generics and dependency rows, and a function whose effects include `!Async`
-(`boundary/async-function`). `Option(t)` crosses on the TypeScript profiles only, as before.
+(`boundary/async-function`). Under ABI 1 and 2, `Option(t)` crosses on the TypeScript profiles only.
 
 ### Migrating an ABI 1/2 TypeScript adapter
 

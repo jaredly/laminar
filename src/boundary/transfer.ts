@@ -47,15 +47,16 @@ export type TransferPolicy = {
     allowNominalSums?: boolean;
     /**
      * Let the prelude `Option` cross as the nominal sum `[None, Some(t)]` (public form `{tag: 'None'}`
-     * and `{tag: 'Some', items: [value]}`). Only the TypeScript profiles, which share the program's
-     * tagged representation; the other profiles keep refusing it (task 07).
+     * and `{tag: 'Some', items: [value]}`). The reference interface and the TypeScript profiles
+     * allow it; the copying C, Go and Wasm boundaries keep refusing it (task 07).
      */
     allowOption?: boolean;
     /**
      * The reference interface (ABI 3): runtime values cross unchanged, so the validator admits what
      * the structural wire format cannot express (non-empty tuples, `Vector(t)` as its own
-     * container, declared opaque nominals) and keeps a value's container and nominal identity in
-     * the graph. Only the TypeScript profiles set it.
+     * container, declared opaque nominals, functions) and keeps a value's container and nominal
+     * identity in the graph. It means the same on every profile that has the interface; what one
+     * language's entries cannot do is `validateBoundary`'s to refuse.
      */
     reference?: boolean;
     /**
@@ -444,8 +445,8 @@ function resolveValue(
                     'boundary/unsupported-tuple',
                     'tuples are not transferable; use a closed record',
                 );
-            // The reference interface passes the program's own tuple (a JavaScript array), so each
-            // item is just another value; every independent item problem is reported.
+            // The reference interface passes the program's own tuple, so each item is just another
+            // value; every independent item problem is reported.
             const items: WireTypeId[] = [];
             let complete = true;
             for (const [index, item] of type.items.entries()) {

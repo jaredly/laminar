@@ -514,9 +514,9 @@ export type ReferenceCallPlan = {
 /** The whole TypeScript reference interface of a validated ABI 3 boundary. */
 export type ReferenceBoundaryPlan = {
     readonly abiVersion: number;
-    /** Runtime layout contract version the declarations commit to (`REFERENCE_LAYOUT_VERSION`). */
+    /** Runtime layout contract version the declarations commit to (`TS_REFERENCE_VERSIONS`). */
     readonly layoutVersion: number;
-    /** Optional generated helper API version (`REFERENCE_HELPER_API_VERSION`). */
+    /** Optional generated helper API version (`TS_REFERENCE_VERSIONS`). */
     readonly helperApiVersion: number;
     readonly declarations: readonly ReferenceDeclarationPlan[];
     /** In validated wrapper order. */

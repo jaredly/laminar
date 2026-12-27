@@ -21,7 +21,8 @@ import type {
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
 import { cUnionTypeName, goUnionTypeName, mapConcreteCase } from '@/src/backend/boundary-wire.ts';
-import { isReferenceAbi } from '@/src/boundary/types.ts';
+import { BackendDiagnostic } from '@/src/core/errors.ts';
+import { isReferenceAbi, REFERENCE_ABI_VERSION } from '@/src/boundary/types.ts';
 import type {
     ValidatedBoundary,
     ValidatedOperation,
@@ -180,8 +181,9 @@ export function compileBoundary(
     options: EmitOptions,
 ): CompiledBoundary {
     if (isReferenceAbi(boundary.abiVersion))
-        throw Error(
-            'Boundary ABI 3 exists only on the TypeScript profiles; there is no concrete lowering',
+        throw new BackendDiagnostic(
+            'unsupported-boundary-abi',
+            `Boundary ABI ${boundary.abiVersion} (runtime values by reference) is checked on ${boundary.profile}, but no code is generated for it yet; use ABI ${REFERENCE_ABI_VERSION - 1} or lower to build`,
         );
     const { optimized, concrete } = lowerConcreteBoundary(
         boundary,
