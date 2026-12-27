@@ -1,7 +1,7 @@
 # Triage: go-chat tasks that need a plan vs. direct implementation
 
 From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar).
-The tasks themselves are in `docs/tasks/`; the [standard-library plan](../plans/standard-library-from-go-chat.md)
+The tasks themselves are in `docs/tasks/`; the [standard-library plan](../done/standard-library-from-go-chat.md)
 covers the earlier items (compiler bugs, standard library, codecs and typed rows).
 
 ## Needs a plan (or a short design note first)

@@ -1,7 +1,7 @@
 # Name and reuse effect rows across a platform contract and driver
 
 Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 10); listed in the [standard-library plan](../plans/standard-library-from-go-chat.md).
+(item 10); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
 
 ## Problem
 

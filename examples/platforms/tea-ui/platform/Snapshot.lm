@@ -1,6 +1,6 @@
 // Snapshots: a model (or a message) as the canonical `Schema.Input` byte encoding, version 2.
 // `Schema.encodeBytes` writes it and `Schema.decodeBytes` reads it; this module is the tea-ui
-// persistence facade (docs/plans/platforms-plan-phase6.md, stage 6; docs/plans/standard-library-from-go-chat.md,
+// persistence facade (docs/plans/platforms-plan-phase6.md, stage 6; docs/done/standard-library-from-go-chat.md,
 // phase 4).
 //
 // The format is the one the generated TypeScript codecs (`encodeInput`) and `Schema.decodeBytes`

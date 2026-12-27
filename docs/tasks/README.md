@@ -75,7 +75,7 @@ It splits into six tasks:
 
 From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar).
 The compiler-bug, standard-library, codec and typed-row items (1–8) are covered by the
-[standard-library plan](../plans/standard-library-from-go-chat.md). The rest:
+[standard-library plan](../done/standard-library-from-go-chat.md). The rest:
 
 - [Line breaks around binary operators](operator-line-breaks.md) (9)
 - [Name and reuse effect rows across a platform contract and driver](effect-row-reuse.md) (10)

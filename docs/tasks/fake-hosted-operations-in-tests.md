@@ -1,7 +1,7 @@
 # Supply fake hosted operations to platform test blocks
 
 Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 13, second half); listed in the [standard-library plan](../plans/standard-library-from-go-chat.md).
+(item 13, second half); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
 
 ## Problem
 

@@ -1,5 +1,5 @@
 // The compiler-supplied `Json` module: a pure JSON syntax tree, parser and printer
-// (docs/plans/standard-library-from-go-chat.md, Phase 5).
+// (docs/done/standard-library-from-go-chat.md, Phase 5).
 //
 // It is ordinary Laminar source, checked like any dependency under the stable identity
 // `laminar:json`. A program imports it with a bare `import Json`; the module graph resolves

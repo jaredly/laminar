@@ -1,7 +1,7 @@
 # Or-patterns in match and catch arms
 
 Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 11); listed in the [standard-library plan](../plans/standard-library-from-go-chat.md).
+(item 11); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
 
 ## Problem
 

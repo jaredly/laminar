@@ -29,7 +29,7 @@ import {
 
 export { schemaTransportVersion };
 
-const jsonCodecMethods = `    // ---- JSON codec (docs/plans/standard-library-from-go-chat.md, Phase 5) ----
+const jsonCodecMethods = `    // ---- JSON codec (docs/done/standard-library-from-go-chat.md, Phase 5) ----
     //
     // \`Json.Value\` maps to \`Schema.Input\` by the descriptor, then the same typed decoder
     // validates and constructs the value. JSON syntax/limit failures stay separate from schema

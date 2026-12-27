@@ -92,7 +92,7 @@ tooltips.
 Qualification introduces no runtime records, forwarding functions, synthetic source files or
 exports in the current file; bundled definitions are only added to programs that reference
 them. The [completed plan](done/builtins-as-type-modules-plan.md) records native migration and
-execution checks, and [the standard-library plan](plans/standard-library-from-go-chat.md)
+execution checks, and [the standard-library plan](done/standard-library-from-go-chat.md)
 records the `List`, `Result`, text and character additions.
 
 ## Compiler-supplied modules

@@ -1,7 +1,7 @@
 # Check and test explicit platform applications without a forced C target
 
 Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(items 13 and 14); listed in the [standard-library plan](../plans/standard-library-from-go-chat.md).
+(items 13 and 14); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
 
 ## Problem
 
