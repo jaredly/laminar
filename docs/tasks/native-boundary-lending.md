@@ -81,3 +81,5 @@ trusting the host. Revise it before implementing:
 - The type table in the [platform author guide](../platform-author-guide.md#the-wire-subset-what-an-operation-may-mention)
   and the [feature matrix](../backend-feature-matrix.md#host-boundary-and-platform-profiles) say what each
   backend accepts.
+
+Plan: [ABI 3 for C and Go](../plans/c-go-abi3-plan.md).
