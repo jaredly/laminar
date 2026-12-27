@@ -9,8 +9,10 @@ impl Db {
     // `Constraint` is a violated UNIQUE, CHECK or FOREIGN KEY; `Failed` is everything else.
     alias Error = [Constraint(String), Failed(String)]
 
+    // Both wait for the database. A task cancelled while waiting has not run its statement.
+
     // One statement that returns no rows. The result is the number of rows changed.
-    hosted exec :: (String, List(Value)) ={Error, !Access}> Int
+    hosted exec :: (String, List(Value)) ={Error, !Access, !Async}> Int
     // Every row of one statement. Keep the result small (use LIMIT): it is copied whole.
-    hosted query :: (String, List(Value)) ={Error, !Access}> List(List(Value))
+    hosted query :: (String, List(Value)) ={Error, !Access, !Async}> List(List(Value))
 }

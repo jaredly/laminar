@@ -8,7 +8,7 @@ type Driver = []
 
 impl Driver {
     // Startup, run once before the server listens. `false` stops the process.
-    start :: (() ={Db.Error, !Db.Access, !Log.Write}> ()) ={!Db.Access, !Log.Write}> Bool
+    start :: (() ={Db.Error, !Db.Access, !Log.Write, !Async}> ()) ={!Db.Access, !Log.Write, !Async}> Bool
     fn start(setup) {
         try {
             setup()
