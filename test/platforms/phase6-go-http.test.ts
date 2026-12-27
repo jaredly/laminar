@@ -772,6 +772,38 @@ execution('go-http execution: a host that fails or overlaps', () => {
     });
 });
 
+execution('go-http execution: the header helpers', () => {
+    it('uses String.split and String.stripPrefix, including trailing empty lines', async () => {
+        const w = workspace();
+        const file = w.app(
+            'headers',
+            `app { pf: platform "../platform" }
+import pf.Http
+import pf.Log
+
+fn show(option: Option(String)): String {
+    match option {
+        Option.Some(value) -> "Some(\${value})"
+        Option.None -> "None"
+    }
+}
+
+handle :: (mut Http.Request) ={Http.Error, !Log.Write}> Http.Response
+fn handle(mut request) {
+    let body = "\${show(Http.stripPrefix("", ""))}|\${show(Http.stripPrefix("abc", ""))}|\${show(Http.stripPrefix("abc", "a"))}|\${show(Http.stripPrefix("abc", "z"))}|\${show(Http.header("a: 1\\nb: 2\\n", "b"))}|\${show(Http.header("a: 1\\n", "x"))}|\${show(Http.header("", "a"))}|\${show(Http.header("a: 1\\n\\n", "a"))}"
+    Http.text(200, body)
+}`,
+        );
+        const server = await start(build(file, { optimize: false, typeErrors: 'strict' }));
+        const reply = await get(server.port, '/');
+        expect([reply.status, reply.text()]).toEqual([
+            200,
+            'Some()|Some(abc)|Some(bc)|None|Some(2)|None|None|Some(1)',
+        ]);
+        expect((await server.stop()).code).toBe(0);
+    });
+});
+
 /** Copies the shipped application into a patched workspace and returns its path. */
 function copyApp(w: Workspace, name: string): string {
     return w.app(name.replace(/\.lm$/, ''), readFileSync(join(appsDir, name), 'utf8'));

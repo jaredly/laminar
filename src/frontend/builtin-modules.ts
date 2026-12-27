@@ -8,6 +8,7 @@ import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import type { Scheme } from './types.ts';
 import { nativeDefinition } from '../definition-names.ts';
 import { listMemberSpellings } from './list-library.ts';
+import { charMemberSpellings } from './char-library.ts';
 
 /** The inventory data lives in `builtin-table.ts`; re-exported here for existing import sites. */
 export { builtinSourceInventory, movedBuiltinNames } from './builtin-table.ts';
@@ -111,6 +112,7 @@ let sourceNames: ReadonlySet<string> | undefined;
 export function builtinSourceNames(): ReadonlySet<string> {
     sourceNames ??= new Set([
         ...listMemberSpellings,
+        ...charMemberSpellings,
         ...builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member'
                 ? [`${entry.owner}.${entry.member}`]

@@ -60,6 +60,222 @@ function charList(low: CLowering, result: string): string {
     );
 }
 
+/** `String.split`: fields separated by literal, non-overlapping delimiter matches. */
+function stringSplit(low: CLowering, result: string, parameters: readonly string[]): string {
+    const { tagOf, variant } = low.layouts;
+    const { type, use, tagValue } = low.names;
+    const { cc } = low.code;
+    const stringId = parameters[0]!;
+    const nil = tagOf(result, 'nil'),
+        cons = tagOf(result, 'cons');
+    const cell = variant(result, cons);
+    if (!cell.boxed) return unsupported('List cells must be boxed');
+    return low.registry.nativeHelper(
+        'string_split',
+        result,
+        () => type(result),
+        () => `${type(stringId)} text, ${type(stringId)} separator`,
+        (body) => {
+            const stringNew = use('string_new');
+            const allocate = use('allocate_context');
+            const oom = use('laminar_out_of_memory');
+            const nilZero = low.code.zero(variant(result, nil).layout);
+            body.push(
+                'size_t n = text ? text->length : 0;',
+                'size_t m = separator ? separator->length : 0;',
+                'const char *base = text ? (const char *)text->bytes : "";',
+                'const char *sep = separator ? (const char *)separator->bytes : "";',
+                'size_t count = 0;',
+                {
+                    head: 'if (m == 0)',
+                    body: [
+                        {
+                            head: 'for (size_t i = 0; i < n;)',
+                            body: [
+                                'unsigned char lead = (unsigned char)base[i];',
+                                'size_t width = lead < 128 ? 1 : lead < 224 ? 2 : lead < 240 ? 3 : 4;',
+                                'if (width > n - i) width = n - i;',
+                                'i += width;',
+                                'count++;',
+                            ],
+                        },
+                    ],
+                },
+                {
+                    head: 'else',
+                    body: [
+                        'count = 1;',
+                        {
+                            head: 'for (size_t i = 0; i + m <= n;)',
+                            body: [
+                                {
+                                    head: 'if (memcmp(base + i, sep, m) == 0)',
+                                    body: ['count++;', 'i += m;'],
+                                },
+                                { head: 'else', body: ['i++;'] },
+                            ],
+                        },
+                    ],
+                },
+                cc`${type(stringId)} *pieces = NULL;`,
+                `if (count > SIZE_MAX / sizeof *pieces) ${oom}("string split");`,
+                cc`pieces = malloc(count ? count * sizeof *pieces : 1);`,
+                `if (!pieces) ${oom}("string split");`,
+                'size_t filled = 0;',
+                {
+                    head: 'if (m == 0)',
+                    body: [
+                        {
+                            head: 'for (size_t i = 0; i < n;)',
+                            body: [
+                                'unsigned char lead = (unsigned char)base[i];',
+                                'size_t width = lead < 128 ? 1 : lead < 224 ? 2 : lead < 240 ? 3 : 4;',
+                                'if (width > n - i) width = n - i;',
+                                cc`pieces[filled++] = ${stringNew}(base + i, width);`,
+                                'i += width;',
+                            ],
+                        },
+                    ],
+                },
+                {
+                    head: 'else',
+                    body: [
+                        'size_t start = 0;',
+                        {
+                            head: 'for (size_t i = 0; i + m <= n;)',
+                            body: [
+                                {
+                                    head: 'if (memcmp(base + i, sep, m) == 0)',
+                                    body: [
+                                        cc`pieces[filled++] = ${stringNew}(base + start, i - start);`,
+                                        'i += m;',
+                                        'start = i;',
+                                    ],
+                                },
+                                { head: 'else', body: ['i++;'] },
+                            ],
+                        },
+                        cc`pieces[filled++] = ${stringNew}(base + start, n - start);`,
+                    ],
+                },
+                cc`${type(result)} out = (${type(result)}){.tag = ${tagValue(result, nil)}, .as.v${nil} = ${nilZero}};`,
+                {
+                    head: 'for (size_t k = filled; k > 0; k--)',
+                    body: [
+                        cc`${type(cell.layout)} *cell = ${allocate}(sizeof *cell);`,
+                        cc`*cell = (${type(cell.layout)}){pieces[k - 1], out};`,
+                        cc`out = (${type(result)}){.tag = ${tagValue(result, cons)}, .as.v${cons} = cell};`,
+                    ],
+                },
+                'free(pieces);',
+            );
+            drop(low, { expression: 'text', layout: stringId }, body);
+            drop(low, { expression: 'separator', layout: stringId }, body);
+            body.push('return out;');
+        },
+    );
+}
+
+/** `String.join`: append every part and separator into one builder. */
+function stringJoin(low: CLowering, parameters: readonly string[]): string {
+    const { layout, tagOf, variant } = low.layouts;
+    const { type, use, tagValue } = low.names;
+    const { cc } = low.code;
+    const listId = parameters[0]!,
+        stringId = parameters[1]!;
+    const cons = tagOf(listId, 'cons');
+    const cell = variant(listId, cons);
+    if (!cell.boxed) return unsupported('List cells must be boxed');
+    const fields = layout(cell.layout).fields;
+    if (fields.length !== 2) return unsupported('List cons payload must be a pair');
+    const headField = fields[0]!.name,
+        tailField = fields[1]!.name;
+    return low.registry.nativeHelper(
+        'string_join',
+        listId,
+        () => type(stringId),
+        () => `${type(listId)} parts, ${type(stringId)} separator`,
+        (body) => {
+            const bytes = use('builder_bytes');
+            const finish = use('builder_finish');
+            body.push(
+                'string_builder builder = {0};',
+                'int first = 1;',
+                cc`${type(listId)} cursor = parts;`,
+                {
+                    head: cc`while (cursor.tag == ${tagValue(listId, cons)})`,
+                    body: [
+                        cc`${type(cell.layout)} *cell = cursor.as.v${cons};`,
+                        `if (!first) ${bytes}(&builder, separator ? (const char *)separator->bytes : "", separator ? separator->length : 0);`,
+                        cc`${type(stringId)} piece = cell->${headField};`,
+                        `if (piece) ${bytes}(&builder, (const char *)piece->bytes, piece->length);`,
+                        'first = 0;',
+                        cc`cursor = cell->${tailField};`,
+                    ],
+                },
+                cc`${type(stringId)} out = ${finish}(&builder);`,
+            );
+            drop(low, { expression: 'parts', layout: listId }, body);
+            drop(low, { expression: 'separator', layout: stringId }, body);
+            body.push('return out;');
+        },
+    );
+}
+
+/** `String.stripPrefix`: `Some` of the suffix after a matching prefix, else `None`. */
+function stringStripPrefix(low: CLowering, result: string, parameters: readonly string[]): string {
+    const { tagOf, variant } = low.layouts;
+    const { type, use, tagValue } = low.names;
+    const { cc, zero } = low.code;
+    const stringId = parameters[0]!;
+    const someN = tagOf(result, 'Some'),
+        noneN = tagOf(result, 'None');
+    const some = variant(result, someN),
+        none = variant(result, noneN);
+    return low.registry.nativeHelper(
+        'string_strip_prefix',
+        result,
+        () => type(result),
+        () => `${type(stringId)} text, ${type(stringId)} prefix`,
+        (body) => {
+            const stringNew = use('string_new');
+            const allocate = use('allocate_context');
+            body.push(
+                'size_t n = text ? text->length : 0;',
+                'size_t p = prefix ? prefix->length : 0;',
+                'const char *base = text ? (const char *)text->bytes : "";',
+                'const char *pre = prefix ? (const char *)prefix->bytes : "";',
+                '_Bool matches = n >= p && (p == 0 || memcmp(base, pre, p) == 0);',
+                cc`${type(result)} out;`,
+                {
+                    head: 'if (matches)',
+                    body: [
+                        cc`${type(some.layout)} rest = ${stringNew}(base + p, n - p);`,
+                        ...(some.boxed
+                            ? [
+                                  cc`${type(some.layout)} *box = ${allocate}(sizeof *box);`,
+                                  '*box = rest;',
+                                  cc`out = (${type(result)}){.tag = ${tagValue(result, someN)}, .as.v${someN} = box};`,
+                              ]
+                            : [
+                                  cc`out = (${type(result)}){.tag = ${tagValue(result, someN)}, .as.v${someN} = rest};`,
+                              ]),
+                    ],
+                },
+                {
+                    head: 'else',
+                    body: [
+                        cc`out = (${type(result)}){.tag = ${tagValue(result, noneN)}, .as.v${noneN} = ${zero(none.layout)}};`,
+                    ],
+                },
+            );
+            drop(low, { expression: 'text', layout: stringId }, body);
+            drop(low, { expression: 'prefix', layout: stringId }, body);
+            body.push('return out;');
+        },
+    );
+}
+
 /** Natives that take and return plain data, by registered name. Lens natives are separate. */
 export function simpleNative(
     low: CLowering,
@@ -122,6 +338,13 @@ export function simpleNative(
     if (op === 'not') return cc`(!${args[0]})`;
     if (op === '%') return cc`fmod(${args[0]}, ${args[1]})`;
     if (op === 'charList') return cc`${charList(low, result)}(${args[0]})`;
+    if (op === 'stringCharCount') return cc`${use('string_char_count')}(${args[0]})`;
+    if (op === 'stringByteCount') return cc`${use('string_byte_count')}(${args[0]})`;
+    if (op === 'stringSplit')
+        return cc`${stringSplit(low, result, parameters)}(${args[0]}, ${args[1]})`;
+    if (op === 'stringJoin') return cc`${stringJoin(low, parameters)}(${args[0]}, ${args[1]})`;
+    if (op === 'stringStripPrefix')
+        return cc`${stringStripPrefix(low, result, parameters)}(${args[0]}, ${args[1]})`;
     if (op === 'heapsize') return constant(0n);
     if (op === '[::]') return zero(result);
     if (op === '[:push:]') return cc`${vectorPush(low, result)}(${args[0]}, ${args[1]})`;

@@ -100,6 +100,35 @@ export function stringRuntime(counters: boolean): StringRuntime {
             ],
         },
         {
+            name: 'string_byte_count',
+            uses: ['string_drop'],
+            signature: `int64_t string_byte_count(${stringType} *s)`,
+            body: [
+                'int64_t count = s ? (int64_t)s->length : 0;',
+                'string_drop(s);',
+                'return count;',
+            ],
+        },
+        {
+            name: 'string_char_count',
+            uses: ['string_drop'],
+            signature: `int64_t string_char_count(${stringType} *s)`,
+            body: [
+                'int64_t count = 0;',
+                {
+                    head: 'for (size_t i = 0; s && i < s->length; i++)',
+                    body: [
+                        {
+                            head: 'if ((s->bytes[i] & 0xC0) != 0x80)',
+                            body: ['count++;'],
+                        },
+                    ],
+                },
+                'string_drop(s);',
+                'return count;',
+            ],
+        },
+        {
             name: 'builder_bytes',
             uses: ['laminar_out_of_memory'],
             signature: 'void builder_bytes(string_builder *b, const char *bytes, size_t length)',

@@ -5,9 +5,10 @@
 // the host and an invalid one is a 500. Bodies are bytes.
 //
 // The helpers below are ordinary Laminar code over those records (UTF-8 encoding and decoding,
-// header lookup, failure responses). They are quadratic in the length of the text they build, which
-// is fine for the small bodies a handler shapes as text; a handler that moves large bodies passes
-// the bytes through untouched.
+// header lookup, failure responses). UTF-8 decoding copies its accumulated string, which is fine
+// for the small bodies a handler shapes as text; a handler that moves large bodies passes the
+// bytes through untouched. Header lookup splits and strips prefixes with the built-in text
+// operations.
 type Http = []
 
 impl Http {
@@ -147,24 +148,13 @@ impl Http {
 
     // The first value of a request header, `name` in lower case; `None` if it is absent.
     fn header(headers: String, name: String): Option(String) {
-        findHeader(lines(String.charList(headers), ""), "${name}: ")
-    }
-
-    fn lines(chars: List(Char), line: String): List(String) {
-        match chars {
-            [] -> if line == "" { [] } else { [line] }
-            [char, ...rest] -> {
-                if char == '\n' { [line, ...lines(rest, "")] } else {
-                    lines(rest, "${line}${char}")
-                }
-            }
-        }
+        findHeader(String.split(headers, "\n"), "${name}: ")
     }
 
     fn findHeader(lines: List(String), prefix: String): Option(String) {
         match lines {
             [] -> Option.None
-            [line, ...rest] -> match dropPrefix(String.charList(line), String.charList(prefix)) {
+            [line, ...rest] -> match String.stripPrefix(line, prefix) {
                 Option.Some(value) -> Option.Some(value)
                 Option.None -> findHeader(rest, prefix)
             }
@@ -173,23 +163,6 @@ impl Http {
 
     // The rest of `text` after `prefix`, or `None` if it does not start with it.
     fn stripPrefix(text: String, prefix: String): Option(String) {
-        dropPrefix(String.charList(text), String.charList(prefix))
-    }
-
-    fn dropPrefix(chars: List(Char), prefix: List(Char)): Option(String) {
-        match prefix {
-            [] -> Option.Some(join(chars, ""))
-            [wanted, ...more] -> match chars {
-                [] -> Option.None
-                [char, ...rest] -> if char == wanted { dropPrefix(rest, more) } else { Option.None }
-            }
-        }
-    }
-
-    fn join(chars: List(Char), acc: String): String {
-        match chars {
-            [] -> acc
-            [char, ...rest] -> join(rest, "${acc}${char}")
-        }
+        String.stripPrefix(text, prefix)
     }
 }

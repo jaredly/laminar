@@ -9,8 +9,8 @@ bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a)
 | Type | Members | Previous global names |
 | --- | --- | --- |
 | `Vector` | `array`, `size`, `swapElements`, `slice` | same member names |
-| `String` | `charList` | `charList` |
-| `Char` | `code`, `fromCode` | `charCode`, `charFromCode` |
+| `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` | `charList` |
+| `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` | `charCode`, `charFromCode` |
 | `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` | `toFloat`, `round`, `floor`, `ceil`, `trunc` |
 | `Int` | `fromInteger` | `toInt` |
 | `U8`, `U32`, `U64` | `fromInteger` | `toU8`, `toU32`, `toU64`, respectively |
@@ -53,6 +53,24 @@ definitions are lowered into a program; programs that do not use these members a
 `tryMap` and the schema API share the prelude `Result` identity, so `Schema.Result` is no longer
 a separate type spelling.
 
+`String.charCount(text)` counts Unicode scalar values and `String.byteCount(text)` counts UTF-8
+bytes; combining marks are separate scalars and NUL is one scalar and one byte.
+`String.split(text, separator)` splits on literal, non-overlapping delimiter matches. Empty fields,
+including leading, consecutive and trailing ones, are preserved; an empty separator splits into
+one string per Unicode scalar (`String.split("", "")` is `[]` while `String.split("", ",")` is
+`[""]`). `String.join(parts, separator)` puts the separator between neighbouring parts and builds
+the result in one buffered pass, so appending many parts does not copy the accumulated prefix.
+`String.stripPrefix(text, prefix)` returns `Option(String)`: `Some` of the suffix when the text
+starts with `prefix`, `None` otherwise, and `Some(text)` for an empty prefix. `Char.isAsciiAlpha`,
+`Char.isAsciiDigit` and `Char.isAsciiAlnum` use exact ASCII ranges (`A-Z`, `a-z`, `0-9`) and are
+false for every other scalar. The string members resolve to runtime primitives because accessing
+UTF-8 bytes and allocating results needs the representation; their scans and builder reuse each
+target's string runtime machinery. The character predicates are ordinary bundled Laminar
+definitions (`src/frontend/char-library.ts`, stable module identity `laminar:char`) over
+`Char.code`, with the same loader-free checking, tooltips and reachability pruning as the `List`
+library. All are also method calls where the owner is the first argument (`text.charCount()`,
+`text.split(",")`, `text.stripPrefix("pre-")`, `ch.isAsciiAlpha()`).
+
 The previous global spellings have been removed. An unbound `size` suggests `Vector.size`;
 a user declaration or exposed source import named `size` works normally. `not false` remains
 operator syntax alongside `Bool.not(false)`. Arithmetic, comparisons, indexing and vector
@@ -69,9 +87,10 @@ still route a declared operation to a compiler runtime service such as `runtime.
 The compiler's exhaustive inventory is in `src/frontend/builtin-modules.ts`. Native public
 schemes are derived from `src/runtime-imports.ts` through `builtinTypes`; a native member
 resolves directly to the existing native identity, such as `Vector.size` to `native/size`. The
-`List` members resolve to the bundled Laminar definitions with the same lookup and tooltips.
+`List` and `Char` members resolve to the bundled Laminar definitions with the same lookup and
+tooltips.
 Qualification introduces no runtime records, forwarding functions, synthetic source files or
 exports in the current file; bundled definitions are only added to programs that reference
 them. The [completed plan](done/builtins-as-type-modules-plan.md) records native migration and
 execution checks, and [the standard-library plan](plans/standard-library-from-go-chat.md)
-records the `List` and `Result` additions.
+records the `List`, `Result`, text and character additions.

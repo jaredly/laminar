@@ -1661,6 +1661,46 @@ export function stringChars(text: string): RuntimeList<Char> {
         value = { tag: 'cons', items: [new Char(points[k]!.codePointAt(0)!), value] };
     return value;
 }
+/** The number of Unicode scalar values in a string. */
+export function stringCharCount(text: string): number {
+    let count = 0;
+    for (const _ of text) count++;
+    return count;
+}
+/** The number of UTF-8 bytes in a string. */
+export function stringByteCount(text: string): number {
+    let count = 0;
+    for (const character of text) {
+        const code = character.codePointAt(0)!;
+        count += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    }
+    return count;
+}
+/** Split on literal non-overlapping separator matches; an empty separator gives scalars. */
+export function stringSplit(text: string, separator: string): RuntimeList<string> {
+    const parts = separator === '' ? Array.from(text) : text.split(separator);
+    let value: RuntimeList<string> = { tag: 'nil', items: [] };
+    for (let k = parts.length - 1; k >= 0; k--) value = { tag: 'cons', items: [parts[k]!, value] };
+    return value;
+}
+/** Join strings with a separator between neighbours. */
+export function stringJoin(parts: RuntimeList<string>, separator: string): string {
+    const out: string[] = [];
+    while (parts.tag === 'cons') {
+        out.push(parts.items[0]);
+        parts = parts.items[1];
+    }
+    return out.join(separator);
+}
+/** The rest after a prefix, or None when the text does not start with it. */
+export function stringStripPrefix(
+    text: string,
+    prefix: string,
+): Tagged<'Some', readonly [string]> | Tagged<'None', readonly []> {
+    return text.startsWith(prefix)
+        ? { tag: 'Some', items: [text.slice(prefix.length)] }
+        : { tag: 'None', items: [] };
+}
 
 /** Metadata is copied with values; result formatting stops before the payload. */
 export function markReported<T>(value: T, descriptor?: { opaque: string }): T {

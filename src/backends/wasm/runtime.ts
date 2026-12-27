@@ -244,6 +244,113 @@ export function runtime(module: WasmModule): void {
         store(get('result'), get('length'), 4),
         get('result'),
     ];
+    // A new string holding `p2` bytes copied from `p0 + p1`.
+    const slice = func('string_slice', 3);
+    slice.locals = ['data', 'box'].map((name) => ({ name, type: 'i32' }));
+    slice.body = [
+        set('data', call('allocate', get('p2'))),
+        iff(get('p2'), [ins('memory.copy', [get('data'), add(get('p0'), get('p1')), get('p2')])]),
+        set('box', call('allocate', i32(8))),
+        store(get('box'), get('data')),
+        store(get('box'), get('p2'), 4),
+        get('box'),
+    ];
+    // Whether the `p1` bytes at `p0` start with the `p3` bytes at `p2`.
+    const hasPrefix = func('string_has_prefix', 4);
+    hasPrefix.locals = [{ name: 'i', type: 'i32' }];
+    hasPrefix.body = [
+        iff(op('i32.gt_u', get('p3'), get('p1')), [ret(i32(0))]),
+        set('i', i32(0)),
+        {
+            op: 'block',
+            immediate: 'prefixDone',
+            args: [],
+            then: [
+                {
+                    op: 'loop',
+                    immediate: 'prefixAgain',
+                    args: [],
+                    then: [
+                        ins('br_if', [op('i32.ge_u', get('i'), get('p3'))], 'prefixDone'),
+                        iff(
+                            op(
+                                'i32.ne',
+                                ins('i32.load8_u', [add(get('p0'), get('i'))]),
+                                ins('i32.load8_u', [add(get('p2'), get('i'))]),
+                            ),
+                            [ret(i32(0))],
+                        ),
+                        set('i', add(get('i'), i32(1))),
+                        ins('br', [], 'prefixAgain'),
+                    ],
+                },
+            ],
+        },
+        i32(1),
+    ];
+    // The first index at or after `p4` where the `p3` bytes at `p2` occur in the `p1` bytes
+    // at `p0`, or -1.
+    const find = func('string_find', 5);
+    find.locals = ['i', 'j', 'limit', 'same', 'result'].map((name) => ({ name, type: 'i32' }));
+    find.body = [
+        iff(op('i32.lt_u', get('p1'), get('p3')), [ret(i32(-1))]),
+        set('limit', op('i32.sub', get('p1'), get('p3'))),
+        set('i', get('p4')),
+        set('result', i32(-1)),
+        iff(op('i32.gt_u', get('i'), get('limit')), [ret(i32(-1))]),
+        {
+            op: 'block',
+            immediate: 'findDone',
+            args: [],
+            then: [
+                {
+                    op: 'loop',
+                    immediate: 'findAgain',
+                    args: [],
+                    then: [
+                        ins('br_if', [op('i32.gt_u', get('i'), get('limit'))], 'findDone'),
+                        set('j', i32(0)),
+                        set('same', i32(1)),
+                        {
+                            op: 'block',
+                            immediate: 'matchDone',
+                            args: [],
+                            then: [
+                                {
+                                    op: 'loop',
+                                    immediate: 'matchAgain',
+                                    args: [],
+                                    then: [
+                                        ins(
+                                            'br_if',
+                                            [op('i32.ge_u', get('j'), get('p3'))],
+                                            'matchDone',
+                                        ),
+                                        iff(
+                                            op(
+                                                'i32.ne',
+                                                ins('i32.load8_u', [
+                                                    add(get('p0'), add(get('i'), get('j'))),
+                                                ]),
+                                                ins('i32.load8_u', [add(get('p2'), get('j'))]),
+                                            ),
+                                            [set('same', i32(0)), ins('br', [], 'matchDone')],
+                                        ),
+                                        set('j', add(get('j'), i32(1))),
+                                        ins('br', [], 'matchAgain'),
+                                    ],
+                                },
+                            ],
+                        },
+                        iff(get('same'), [set('result', get('i')), ins('br', [], 'findDone')]),
+                        set('i', add(get('i'), i32(1))),
+                        ins('br', [], 'findAgain'),
+                    ],
+                },
+            ],
+        },
+        get('result'),
+    ];
     const union = func('make_union', 2);
     union.locals = [{ name: 'value', type: 'i32' }];
     union.body = [
@@ -262,7 +369,18 @@ export function runtime(module: WasmModule): void {
         iff(get('entry'), [drop(ins('call_indirect', [get('p0'), get('entry')], 1))]),
         i32(0),
     ];
-    module.functions.push(allocate, lensGet, lensSet, lensFinish, concat, union, dispose);
+    module.functions.push(
+        allocate,
+        lensGet,
+        lensSet,
+        lensFinish,
+        concat,
+        slice,
+        hasPrefix,
+        find,
+        union,
+        dispose,
+    );
 }
 /**
  * Canonicalize a transparent borrow's target in one hop. Reads and writes through a

@@ -450,6 +450,7 @@ kind of lens above (lens results, computed loans, lens-valued scopes and matches
 constructor lenses and temporary lenses), closures and named local functions, calls of any
 function value, owned lenses (in the typed IR; see above), and these natives: the scalar ones
 (`scalarNativeNames` in [`runtime-values.ts`](../src/runtime-values.ts)), `dup`, `charList`,
+`stringCharCount`, `stringByteCount`, `stringSplit`, `stringJoin`, `stringStripPrefix`,
 `panic`, `assert`, `print`, `write`, `fst`, and the vector ones: `[::]`, `[:push:]`, `[]`,
 `array`, `size`, `swapElements` and `slice`. Also `throw` and `try`, and so every error
 that these natives throw.
@@ -484,7 +485,8 @@ vectors inside aggregates, so a write through one copy leaves the other intact. 
 is a vector of its own, whose elements `back`
 writes into the whole. Values are the reference evaluator's, and what they mean is shared with it in
 [`runtime-values.ts`](../src/runtime-values.ts): records, equality, construction, results,
-interpolation, `charList` and the scalar natives. Deep recursion uses the JavaScript stack;
+interpolation, `charList`, the text natives and the scalar natives. Deep recursion uses the
+JavaScript stack;
 no corpus sample that lowers exceeds it.
 
 ## Lean

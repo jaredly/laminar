@@ -6,6 +6,9 @@ import type { Names } from './names.ts';
 export type UnionHelperKind =
     | 'print'
     | 'char_list'
+    | 'string_split'
+    | 'string_join'
+    | 'string_strip_prefix'
     | 'rewrap'
     | 'hostPrint'
     | 'hostWrite'

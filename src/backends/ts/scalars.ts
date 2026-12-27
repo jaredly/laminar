@@ -137,6 +137,13 @@ export function scalarLowering(
             }
         } else if (n === 'fst' || n === 'snd') e = `rt.part(${a},[${n === 'fst' ? 0 : 1}])`;
         else if (n === 'charList') e = `stringChars(${a})`;
+        else if (n === 'stringCharCount')
+            e = exact ? `BigInt(stringCharCount(${a}))` : `stringCharCount(${a})`;
+        else if (n === 'stringByteCount')
+            e = exact ? `BigInt(stringByteCount(${a}))` : `stringByteCount(${a})`;
+        else if (n === 'stringSplit') e = `stringSplit(${a},${b})`;
+        else if (n === 'stringJoin') e = `stringJoin(${a},${b})`;
+        else if (n === 'stringStripPrefix') e = `stringStripPrefix(${a},${b})`;
         else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (n === '[::]') e = 'new Vector([])';
         else if (n === '[:push:]') e = `rt.push(${a},${b})`;

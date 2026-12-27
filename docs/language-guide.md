@@ -133,6 +133,15 @@ There is no implicit conversion between established numeric types. Use `Float.fr
 result width; they are not checked range conversions. `Char.code` returns a character's code,
 and `Char.fromCode` validates a Unicode scalar.
 
+`String.charCount(text)` counts Unicode scalar values and `String.byteCount(text)` counts UTF-8
+bytes. `String.split(text, separator)` splits on literal, non-overlapping separators and keeps
+empty fields, including leading and trailing ones; an empty separator splits into scalar strings.
+`String.join(parts, separator)` joins a `List(String)` with buffered linear assembly and
+`String.stripPrefix(text, prefix)` returns `Option(String)` (`Some(text)` for an empty prefix).
+`Char.isAsciiAlpha`, `Char.isAsciiDigit` and `Char.isAsciiAlnum` use the exact ASCII ranges
+`A-Z`, `a-z` and `0-9`. The string members also work as methods (`text.charCount()`,
+`text.split(",")`, `text.stripPrefix("pre-")`) and the character predicates as `ch.isAsciiAlpha()`.
+
 ### Operators
 
 Arithmetic uses `+`, `-`, `*`, `/`, `%`, and unary `-`. Operands must have a common compatible
@@ -646,7 +655,8 @@ is not an arbitrary JavaScript-style array spread. `List.map`, `List.filterMap`,
 `List.map` and `List.filterMap` return owned lists; `List.all` stops at the first false
 predicate; `List.tryMap` stops at the first `Result.Err` and returns a `Result` value. Use
 recursive functions for other folds or traversals. `String.charList(text)` produces
-`List(Char)`.
+`List(Char)`, and `String.split(text, separator)` produces `List(String)`; `String.join` and the
+character predicates are described under [scalar types](#scalar-types).
 
 Vector indexing is **lens-only**. A bare `v[i]` in value position is rejected. Copy with
 `dup(~v[i])` or `!v[i]`, update with `v[i] := value`, pass `~v[i]`, or bind `let element = ~v[i]`.
@@ -932,16 +942,17 @@ These are available without imports:
 | Owner | Members |
 | --- | --- |
 | `Vector` | `array`, `size`, `swapElements`, `slice` |
-| `String` | `charList` |
-| `Char` | `code`, `fromCode` |
+| `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` |
+| `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` |
 | `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` |
 | `Int`, `U8`, `U32`, `U64` | `fromInteger` |
 | `Bool` | `not` |
 | `List` | `map`, `filterMap`, `all`, `tryMap` |
 
 The old global spellings (`size`, `array`, `charList`, `toFloat`, etc.) have been removed.
-`List` collection members are bundled Laminar definitions checked as part of the prelude, so they
-need no import and have the same tooltips and member lookup as native members. `Option` has its
+`List` collection members and `Char` predicates are bundled Laminar definitions checked as part
+of the prelude, so they need no import and have the same tooltips and member lookup as native
+members. `Option` has its
 constructors; `Result(a, e)` is the prelude nominal union `[Ok(a), Err(e)]`. See
 [builtin modules](builtin-modules.md) for the inventory.
 

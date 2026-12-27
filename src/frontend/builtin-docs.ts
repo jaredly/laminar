@@ -3,8 +3,11 @@
 import { builtinSourceBindings } from './builtin-modules.ts';
 import { bundledMembers } from '../bundled-members.ts';
 import { builtinTypes, preludeTypes } from './builtins.ts';
-import { declarationIdentity, decodeDeclarationIdentity } from './identity.ts';
-import { listModuleId } from './list-library.ts';
+import {
+    declarationIdentity,
+    decodeDeclarationIdentity,
+    decodeDefinitionIdentity,
+} from './identity.ts';
 import { printType } from './types.ts';
 
 export type BuiltinInfo = Readonly<{
@@ -42,6 +45,17 @@ const descriptions: Readonly<Record<string, string>> = {
     swapElements: 'Exchanges two elements of a vector focus by moving them.',
     slice: 'Focuses the elements in `[start, end)` of a vector without copying.',
     charList: 'Consumes a string and returns its Unicode code points as a list.',
+    stringCharCount: 'Number of Unicode scalar values in a string.',
+    stringByteCount: 'Number of UTF-8 bytes in a string.',
+    stringSplit:
+        'Splits a string on literal, non-overlapping separator matches, preserving empty fields including leading and trailing ones; an empty separator splits into one string per Unicode scalar.',
+    stringJoin:
+        'Joins a list of strings with a separator between neighbours, in one buffered pass.',
+    stringStripPrefix:
+        'The rest of a string after a prefix it starts with, in `Some`; `None` otherwise; an empty prefix gives the whole string.',
+    'Char.isAsciiAlpha': 'Whether a `Char` is an ASCII letter: `A`-`Z` or `a`-`z`.',
+    'Char.isAsciiDigit': 'Whether a `Char` is an ASCII digit: `0`-`9`.',
+    'Char.isAsciiAlnum': 'Whether a `Char` is an ASCII letter or digit.',
     charCode: 'The Unicode scalar value of a `Char`.',
     charFromCode: 'The `Char` with a Unicode scalar value; throws on an invalid scalar.',
     toFloat: 'The nearest `Float` to an `Int`.',
@@ -120,7 +134,8 @@ function build(): BuiltinIndex {
         };
         byName.set(name, info);
         byTarget.set(definition, info);
-        byTarget.set(declarationIdentity(listModuleId, name.split('.')), info);
+        const declared = decodeDefinitionIdentity(definition);
+        if (declared) byTarget.set(declarationIdentity(declared.sourceId, declared.path), info);
     }
     const prelude = preludeTypes();
     for (const [name, description] of Object.entries(typeDescriptions)) {

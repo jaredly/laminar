@@ -230,6 +230,11 @@ const cleanup = (
 
 const PURE_NATIVES = new Set([
     'charList',
+    'stringByteCount',
+    'stringCharCount',
+    'stringSplit',
+    'stringJoin',
+    'stringStripPrefix',
     '[::]',
     '[:push:]',
     'array',
@@ -276,10 +281,20 @@ const PURE_NATIVES = new Set([
     'bitRotateLeft',
     'bitRotateRight',
 ]);
-const FRESH_OUTPUT_NATIVES = new Set(['charList', '[::]', 'array', '[:push:]']);
+const FRESH_OUTPUT_NATIVES = new Set([
+    'charList',
+    'stringSplit',
+    'stringJoin',
+    'stringStripPrefix',
+    '[::]',
+    'array',
+    '[:push:]',
+]);
 const READ_LENS_NATIVES = new Set(['[]', 'slice', 'fst']);
 const SCALAR_RESULT_NATIVES = new Set([
     'size',
+    'stringByteCount',
+    'stringCharCount',
     'heapsize',
     '+',
     '-',

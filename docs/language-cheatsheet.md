@@ -134,7 +134,9 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(i, j, ~v)`,
   `Vector.slice(start, end, ~v)`; initializer copyable; slice fixed. `Vector.slice`,
   `Vector.swapElements` and `fst` need `mut ~v`; read-only code uses `~v[i]` or destructuring.
-- `String.charList(s)`, `Char.code(c)`, `Char.fromCode(i)`.
+- `String.charList(s)`, `String.charCount(s)`, `String.byteCount(s)`, `String.split(s, sep)`,
+  `String.join(parts, sep)`, `String.stripPrefix(s, prefix)`; `Char.code(c)`, `Char.fromCode(i)`,
+  `Char.isAsciiAlpha(c)`, `Char.isAsciiDigit(c)`, `Char.isAsciiAlnum(c)`.
 - `Float.fromInt(i)`, `Float.round/floor/ceil/trunc(f)` → Int.
 - `Int.fromInteger(n)`, `U8/U32/U64.fromInteger(n)` truncate to width.
 - `Bool.not(b)`; globals `dup`, `fst`, `assert`, `assertEqual`, `panic`.

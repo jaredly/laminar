@@ -18,7 +18,7 @@ import {
     type ValueType,
 } from '../syntax.ts';
 import { add, at, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
-import { Builder, blockLoop, each } from './builder.ts';
+import { Builder, blockLoop, each, eachCons } from './builder.ts';
 import { endpoint } from './patterns.ts';
 import {
     loadStorageField,
@@ -296,6 +296,182 @@ function charList({ low, b, a }: NativeCall): I {
     });
     blockLoop(b, 'charsEnd', 'chars', body);
     return load(root);
+}
+
+/** `String.byteCount`: the UTF-8 byte length of a string box. */
+function stringByteCount({ a, box }: NativeCall): I {
+    return box(op('i64.extend_i32_u', load(a, 4)));
+}
+
+/** `String.charCount`: count bytes that begin a scalar value. */
+function stringCharCount({ b, a, box }: NativeCall): I {
+    const bytes = b.save(load(a)),
+        length = b.save(load(a, 4)),
+        count = b.local();
+    b.emit(set(count, i32(0)));
+    each(b, length, (k) => {
+        b.emit(
+            iff(
+                op(
+                    'i32.ne',
+                    op('i32.and', ins('i32.load8_u', [add(bytes, k)]), i32(0xc0)),
+                    i32(0x80),
+                ),
+                [set(count, add(get(count), i32(1)))],
+            ),
+        );
+    });
+    return box(op('i64.extend_i32_u', get(count)));
+}
+
+/** `String.stripPrefix`: the suffix after a matching prefix in Some, else None. */
+function stringStripPrefix({ low, b, a, c }: NativeCall): I {
+    const bytes = b.save(load(a)),
+        length = b.save(load(a, 4)),
+        prefixBytes = b.save(load(c)),
+        prefixLength = b.save(load(c, 4));
+    const matches = b.save(call('string_has_prefix', bytes, length, prefixBytes, prefixLength));
+    const result = b.local();
+    const some = tag(low, 'Some'),
+        none = tag(low, 'None');
+    b.emit(set(result, call('make_union', i32(none), unit)));
+    b.emit(
+        iff(matches, [
+            set(
+                result,
+                call(
+                    'make_union',
+                    i32(some),
+                    call('string_slice', bytes, prefixLength, op('i32.sub', length, prefixLength)),
+                ),
+            ),
+        ]),
+    );
+    return get(result);
+}
+
+/** `String.split`: literal non-overlapping fields, or scalar fields for an empty separator. */
+function stringSplit({ low, b, a, c }: NativeCall): I {
+    const cons = tag(low, 'cons'),
+        nil = tag(low, 'nil');
+    const bytes = b.save(load(a)),
+        length = b.save(load(a, 4));
+    const separator = b.save(load(c)),
+        separatorLength = b.save(load(c, 4));
+    const empty = b.save(call('make_union', i32(nil), unit));
+    const head = b.local(),
+        tail = b.local();
+    b.emit(set(head, empty));
+    b.emit(set(tail, i32(0)));
+    const append = (piece: I): void => {
+        const pair = b.words([piece, empty]);
+        const node = b.save(call('make_union', i32(cons), pair));
+        b.emit(iff(get(tail), [store(get(tail), node)], [set(head, node)]));
+        b.emit(set(tail, add(pair, i32(4))));
+    };
+    const splitScalars = b.into(() => {
+        const at = b.local();
+        b.emit(set(at, i32(0)));
+        const label = `scalarSplit${b.fn.locals.length}`;
+        const body = b.into(() => {
+            b.emit(ins('br_if', [op('i32.ge_u', get(at), length)], label + 'End'));
+            const lead = b.save(ins('i32.load8_u', [add(bytes, get(at))]));
+            const width = b.local();
+            b.emit(set(width, i32(1)));
+            b.emit(
+                iff(op('i32.ge_u', lead, i32(128)), [
+                    set(width, i32(2)),
+                    iff(op('i32.ge_u', lead, i32(224)), [
+                        set(width, i32(3)),
+                        iff(op('i32.ge_u', lead, i32(240)), [set(width, i32(4))]),
+                    ]),
+                ]),
+            );
+            b.emit(
+                iff(op('i32.gt_u', get(width), op('i32.sub', length, get(at))), [
+                    set(width, op('i32.sub', length, get(at))),
+                ]),
+            );
+            append(call('string_slice', bytes, get(at), get(width)));
+            b.emit(set(at, add(get(at), get(width))));
+            b.emit(ins('br', [], label));
+        });
+        blockLoop(b, label + 'End', label, body);
+    });
+    const splitLiteral = b.into(() => {
+        const position = b.local(),
+            start = b.local(),
+            found = b.local();
+        b.emit(set(position, i32(0)));
+        b.emit(set(start, i32(0)));
+        const label = `literalSplit${b.fn.locals.length}`;
+        const body = b.into(() => {
+            b.emit(
+                set(
+                    found,
+                    call('string_find', bytes, length, separator, separatorLength, get(position)),
+                ),
+            );
+            b.emit(ins('br_if', [op('i32.lt_s', get(found), i32(0))], label + 'End'));
+            append(call('string_slice', bytes, get(start), op('i32.sub', get(found), get(start))));
+            b.emit(set(start, add(get(found), separatorLength)));
+            b.emit(set(position, get(start)));
+            b.emit(ins('br', [], label));
+        });
+        blockLoop(b, label + 'End', label, body);
+        append(call('string_slice', bytes, get(start), op('i32.sub', length, get(start))));
+    });
+    b.emit(iff(op('i32.eqz', separatorLength), splitScalars, splitLiteral));
+    return get(head);
+}
+
+/** `String.join`: one allocation sized to the result, filled in two linear passes. */
+function stringJoin({ low, b, a, c }: NativeCall): I {
+    const cons = tag(low, 'cons');
+    const separator = b.save(load(c)),
+        separatorLength = b.save(load(c, 4));
+    const total = b.local(),
+        count = b.local();
+    b.emit(set(total, i32(0)));
+    b.emit(set(count, i32(0)));
+    eachCons(b, cons, a, (pair) => {
+        const piece = b.save(load(pair));
+        b.emit(set(total, add(get(total), load(piece, 4))));
+        b.emit(set(count, add(get(count), i32(1))));
+    });
+    b.emit(
+        iff(op('i32.gt_u', get(count), i32(0)), [
+            set(
+                total,
+                add(get(total), op('i32.mul', op('i32.sub', get(count), i32(1)), separatorLength)),
+            ),
+        ]),
+    );
+    const data = b.save(call('allocate', get(total)));
+    const offset = b.local(),
+        first = b.local();
+    b.emit(set(offset, i32(0)));
+    b.emit(set(first, i32(1)));
+    eachCons(b, cons, a, (pair) => {
+        b.emit(
+            iff(op('i32.eqz', get(first)), [
+                iff(op('i32.gt_u', separatorLength, i32(0)), [
+                    ins('memory.copy', [add(data, get(offset)), separator, separatorLength]),
+                    set(offset, add(get(offset), separatorLength)),
+                ]),
+            ]),
+        );
+        b.emit(set(first, i32(0)));
+        const piece = b.save(load(pair));
+        const pieceLength = b.save(load(piece, 4));
+        b.emit(
+            iff(op('i32.gt_u', pieceLength, i32(0)), [
+                ins('memory.copy', [add(data, get(offset)), load(piece), pieceLength]),
+                set(offset, add(get(offset), pieceLength)),
+            ]),
+        );
+    });
+    return b.words([data, get(total)]);
 }
 
 /** Writes a standard boxed element value into inline element storage. */
@@ -837,6 +1013,11 @@ function panic({ low, b, a }: NativeCall): I {
  */
 export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeEntry>([
     ['charList', boxed(charList)],
+    ['stringByteCount', boxed(stringByteCount)],
+    ['stringCharCount', boxed(stringCharCount)],
+    ['stringSplit', boxed(stringSplit)],
+    ['stringJoin', boxed(stringJoin)],
+    ['stringStripPrefix', boxed(stringStripPrefix)],
     ['[::]', boxed(({ b }) => b.words([i32(0), i32(0)]))],
     ['[:push:]', boxed(push)],
     ['array', boxed(array)],

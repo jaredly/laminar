@@ -309,8 +309,14 @@ export function expandImpls(
             full = block.prefix + name,
             declared = block.types.get(name);
         if (!declared) {
-            // Only the bundled standard-library source may attach members to a prelude type.
-            if (preludeImpl && block.prefix === '' && isPreludeTypeName(name)) return undefined;
+            // Only the bundled standard-library source may attach members to a prelude or
+            // built-in type.
+            if (
+                preludeImpl &&
+                block.prefix === '' &&
+                (isPreludeTypeName(name) || isBuiltinTypeName(name))
+            )
+                return undefined;
             const meant = similarName(name, block.types.keys());
             const why = imported.types.has(name)
                 ? `\`${name}\` is imported; an imported type can only be implemented in its declaring file`

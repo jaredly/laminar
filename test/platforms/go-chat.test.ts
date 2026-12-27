@@ -111,6 +111,19 @@ async function connect(url: string) {
     });
 
     it('authenticates, keeps rooms apart and replays history after a restart', async () => {
+        const invalid = await connect(url);
+        expect(await invalid.ask(wire('Register', 'bad name', 'x'))).toBe(failed('invalid name'));
+        expect(await invalid.ask(wire('Register', 'é', 'x'))).toBe(failed('invalid name'));
+        expect(await invalid.ask(wire('Register', 'x'.repeat(33), 'x'))).toBe(
+            failed('invalid name'),
+        );
+        expect(await invalid.ask(wire('Register', 'x'.repeat(32), 'x'))).toBe(
+            wire('LoggedIn', 'x'.repeat(32)),
+        );
+        invalid.close();
+        const allowed = await connect(url);
+        expect(await allowed.ask(wire('Register', 'a_b-9', 'x'))).toBe(wire('LoggedIn', 'a_b-9'));
+        allowed.close();
         const ada = await connect(url);
         expect(await ada.ask(say('hello'))).toBe(failed('log in first'));
         expect(await ada.ask('hello')).toBe(failed('not JSON'));

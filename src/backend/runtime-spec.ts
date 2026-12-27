@@ -30,11 +30,13 @@ export type Layout =
     | { kind: 'word' }
     | { kind: 'vector'; element: Layout }
     | { kind: 'list'; element: Layout }
+    | { kind: 'option'; element: Layout }
     | { kind: 'element' };
 
 export const scalar = (type: ScalarLayout): Layout => ({ kind: 'scalar', type });
 export const vector = (element: Layout): Layout => ({ kind: 'vector', element });
 export const list = (element: Layout): Layout => ({ kind: 'list', element });
+export const option = (element: Layout): Layout => ({ kind: 'option', element });
 export const word: Layout = { kind: 'word' };
 export const element: Layout = { kind: 'element' };
 
@@ -267,6 +269,119 @@ export const runtimeHelpers: readonly HelperSpec[] = [
         vectors: [
             ok('code points in order', 'String.charList("aé😀")', ['a', 'é', '😀']),
             ok('empty string', 'String.charList("")', []),
+        ],
+    },
+    {
+        name: 'string-char-count',
+        native: 'stringCharCount',
+        arguments: [scalar('String')],
+        result: scalar('Int'),
+        vectors: [
+            ok('empty string', 'String.charCount("")', 0),
+            ok('ASCII', 'String.charCount("abc")', 3),
+            ok('two-, three- and four-byte scalars', 'String.charCount("aé€😀")', 4),
+            ok('a combining mark is a separate scalar', 'String.charCount("e\u0301")', 2),
+            ok('NUL is a scalar', 'String.charCount("${Char.fromCode(0)}")', 1),
+        ],
+    },
+    {
+        name: 'string-byte-count',
+        native: 'stringByteCount',
+        arguments: [scalar('String')],
+        result: scalar('Int'),
+        vectors: [
+            ok('empty string', 'String.byteCount("")', 0),
+            ok('ASCII', 'String.byteCount("abc")', 3),
+            ok('UTF-8 widths', 'String.byteCount("aé€😀")', 10),
+            ok('a combining mark adds a second character', 'String.byteCount("e\u0301")', 3),
+            ok('NUL is one byte', 'String.byteCount("${Char.fromCode(0)}")', 1),
+        ],
+    },
+    {
+        name: 'string-split',
+        native: 'stringSplit',
+        arguments: [scalar('String'), scalar('String')],
+        result: list(scalar('String')),
+        vectors: [
+            ok('empty text is one empty field', 'String.split("", ",")', ['']),
+            ok('empty separator on empty text', 'String.split("", "")', []),
+            ok('empty separator splits scalars', 'String.split("aé😀", "")', ['a', 'é', '😀']),
+            ok('leading, consecutive and trailing empties', 'String.split(",a,,b,", ",")', [
+                '',
+                'a',
+                '',
+                'b',
+                '',
+            ]),
+            ok('a multiscalar separator', 'String.split("x::y::z", "::")', ['x', 'y', 'z']),
+            ok('non-overlapping matches', 'String.split("aaaa", "aa")', ['', '', '']),
+            ok('a Unicode separator', 'String.split("a😀b😀c", "😀")', ['a', 'b', 'c']),
+            ok('a NUL separator', 'String.split("a${Char.fromCode(0)}b", "${Char.fromCode(0)}")', [
+                'a',
+                'b',
+            ]),
+        ],
+    },
+    {
+        name: 'string-join',
+        native: 'stringJoin',
+        arguments: [list(scalar('String')), scalar('String')],
+        result: scalar('String'),
+        vectors: [
+            ok('empty list', 'String.join([], ",")', ''),
+            ok('empty parts keep separators', 'String.join(["", "a", "", "b", ""], ",")', ',a,,b,'),
+            ok('empty separator', 'String.join(["a", "b"], "")', 'ab'),
+            ok('multiscalar separator', 'String.join(["a", "b"], "::")', 'a::b'),
+            ok('Unicode parts', 'String.join(["é", "😀"], "|")', 'é|😀'),
+            ok('NUL separator', 'String.join(["a", "b"], "${Char.fromCode(0)}")', 'a\0b'),
+        ],
+    },
+    {
+        name: 'string-strip-prefix',
+        native: 'stringStripPrefix',
+        arguments: [scalar('String'), scalar('String')],
+        result: option(scalar('String')),
+        vectors: [
+            ok('matching prefix', 'String.stripPrefix("hello", "he")', {
+                kind: 'variant',
+                name: 'Some',
+                items: ['llo'],
+            }),
+            ok('missing prefix', 'String.stripPrefix("hello", "lo")', {
+                kind: 'variant',
+                name: 'None',
+                items: [],
+            }),
+            ok('an empty prefix keeps the whole text', 'String.stripPrefix("abc", "")', {
+                kind: 'variant',
+                name: 'Some',
+                items: ['abc'],
+            }),
+            ok('the whole text is the prefix', 'String.stripPrefix("abc", "abc")', {
+                kind: 'variant',
+                name: 'Some',
+                items: [''],
+            }),
+            ok('empty text and empty prefix', 'String.stripPrefix("", "")', {
+                kind: 'variant',
+                name: 'Some',
+                items: [''],
+            }),
+            ok('empty text and a non-empty prefix', 'String.stripPrefix("", "a")', {
+                kind: 'variant',
+                name: 'None',
+                items: [],
+            }),
+            ok('Unicode prefix', 'String.stripPrefix("é😀!", "é😀")', {
+                kind: 'variant',
+                name: 'Some',
+                items: ['!'],
+            }),
+            ok(
+                'NUL in the prefix',
+                'String.stripPrefix("a${Char.fromCode(0)}b", "a${Char.fromCode(0)}")',
+                { kind: 'variant', name: 'Some', items: ['b'] },
+            ),
         ],
     },
     {

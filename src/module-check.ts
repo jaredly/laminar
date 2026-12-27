@@ -36,8 +36,11 @@ import {
     decodeDeclarationIdentity,
     unitIdentity,
 } from './frontend/identity.ts';
-import { bundledMemberInterface, bundledMembers } from './bundled-members.ts';
-import { listModuleId } from './frontend/list-library.ts';
+import {
+    bundledMemberInterface,
+    bundledMembers,
+    type BundledLibraryMembers,
+} from './bundled-members.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
@@ -175,43 +178,48 @@ function checkGraph(root: SourceUnit, split: SplitOptions, editor: boolean): Pro
 }
 
 /**
- * Adds the compiler-supplied List definitions to a program that refers to one. A program that
+ * Adds the compiler-supplied bundled definitions to a program that refers to one. A program that
  * never uses them keeps its existing units and imports.
  */
 function addBundledMembers(program: ProgramState): void {
-    const prefix = `${unitIdentity(listModuleId)}/definition/`;
-    const usedDefinition = (definition: string | undefined): boolean =>
-        definition !== undefined && definition.startsWith(prefix);
-    const evidence = (entries: readonly MethodEvidence<SemanticType>[] | undefined): boolean =>
-        !!entries &&
-        entries.some((entry) => usedDefinition(entry.definition) || evidence(entry.evidence));
-    const usesBundled = (definition: AnalysisDefinition): boolean => {
-        if (!isElaboration(definition)) return false;
-        if (definition.bindings.some((binding) => usedDefinition(binding.definition))) return true;
-        return definition.instantiations.some(
-            (instance) => usedDefinition(instance.definition) || evidence(instance.evidence),
-        );
+    const bundled = bundledMembers();
+    const libraries = bundled.libraries.map((library) => ({
+        library,
+        prefix: `${unitIdentity(library.moduleId)}/definition/`,
+    }));
+    const used = new Set<BundledLibraryMembers>();
+    const note = (definition: string | undefined): void => {
+        if (definition === undefined) return;
+        for (const { library, prefix } of libraries)
+            if (definition.startsWith(prefix)) used.add(library);
     };
-    let found = false;
-    for (const analysis of program.analyses.values()) {
-        if (analysis.executable.some(usesBundled)) {
-            found = true;
-            break;
+    const evidence = (entries: readonly MethodEvidence<SemanticType>[] | undefined): void => {
+        if (!entries) return;
+        for (const entry of entries) {
+            note(entry.definition);
+            evidence(entry.evidence);
         }
+    };
+    const usesBundled = (definition: AnalysisDefinition): void => {
+        if (!isElaboration(definition)) return;
+        for (const binding of definition.bindings) note(binding.definition);
+        for (const instance of definition.instantiations) {
+            note(instance.definition);
+            evidence(instance.evidence);
+        }
+    };
+    for (const analysis of program.analyses.values()) {
+        for (const executable of analysis.executable) usesBundled(executable);
         for (const test of analysis.tests) {
             if ('rejects' in test) continue;
-            if (test.elaborations.some(usesBundled)) {
-                found = true;
-                break;
-            }
+            for (const elaboration of test.elaborations) usesBundled(elaboration);
         }
-        if (found) break;
     }
-    if (!found) return;
-    const bundled = bundledMembers();
-    program.graph.sources.add(bundled.source);
-    program.elaborations.unshift(...bundled.elaborations);
-    mergeImports(program.imports, bundled.imports, 'IR');
+    if (!used.size) return;
+    const included = bundled.libraries.filter((library) => used.has(library));
+    for (const library of included) program.graph.sources.add(library.source);
+    program.elaborations.unshift(...included.flatMap((library) => library.elaborations));
+    for (const library of included) mergeImports(program.imports, library.imports, 'IR');
 }
 
 /** Loads the graph of `root`, with nothing in it checked yet. */

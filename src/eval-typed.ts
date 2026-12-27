@@ -77,6 +77,11 @@ import {
     report,
     scalarFailure,
     scalarNative,
+    stringByteCount,
+    stringCharCount,
+    stringJoin,
+    stringSplit,
+    stringStripPrefix,
 } from './runtime-values.ts';
 import { nativeDefinition, isNative } from './definition-names.ts';
 
@@ -1494,6 +1499,44 @@ function* runTypedProgram(
             case 'charList': {
                 const s = data(args[0]);
                 return typeof s === 'string' ? charList(s) : error('charList requires a string');
+            }
+            case 'stringCharCount': {
+                const s = data(args[0]);
+                return typeof s === 'string'
+                    ? BigInt(stringCharCount(s))
+                    : error('stringCharCount requires a string');
+            }
+            case 'stringByteCount': {
+                const s = data(args[0]);
+                return typeof s === 'string'
+                    ? BigInt(stringByteCount(s))
+                    : error('stringByteCount requires a string');
+            }
+            case 'stringSplit': {
+                const text = data(args[0]),
+                    separator = data(args[1]);
+                if (typeof text !== 'string' || typeof separator !== 'string')
+                    return error('stringSplit requires two strings');
+                return list(stringSplit(text, separator));
+            }
+            case 'stringJoin': {
+                const parts = data(args[0]),
+                    separator = data(args[1]);
+                if (
+                    !Array.isArray(parts) ||
+                    typeof separator !== 'string' ||
+                    parts.some((part) => typeof part !== 'string')
+                )
+                    return error('stringJoin requires a list of strings and a string');
+                return stringJoin(parts as string[], separator);
+            }
+            case 'stringStripPrefix': {
+                const text = data(args[0]),
+                    prefix = data(args[1]);
+                if (typeof text !== 'string' || typeof prefix !== 'string')
+                    return error('stringStripPrefix requires two strings');
+                const rest = stringStripPrefix(text, prefix);
+                return rest === undefined ? construct('None', []) : construct('Some', [rest]);
             }
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':

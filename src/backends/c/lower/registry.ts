@@ -75,6 +75,14 @@ export class Registry {
                 markUnusedParameters(body, ['value']);
             },
         );
+    /** A helper generated for a native, keyed by a layout id, once per program. */
+    readonly nativeHelper = (
+        kind: string,
+        key: string,
+        result: () => string,
+        parameters: () => string,
+        generate: (body: Statement[]) => void,
+    ): string => this.helper(kind, key, result, parameters, (body) => generate(body));
     /** Two-argument helpers (structural equality), generated once per layout on first use. */
     readonly pairHelper = (
         kind: string,

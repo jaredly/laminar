@@ -22,11 +22,17 @@ import {
     equal,
     fieldNames,
     interpolated,
+    list,
     mapItems,
     named,
     scalarFailure,
     scalarNative,
     scalarNativeNames,
+    stringByteCount,
+    stringCharCount,
+    stringJoin,
+    stringSplit,
+    stringStripPrefix,
     type ScalarNativeName,
 } from '@/src/runtime-values.ts';
 import { nativeDefinition } from '@/src/definition-names.ts';
@@ -132,6 +138,14 @@ export function createRuntime(host: JsHost = {}) {
         >),
         dup: (focus) => [copy(focus), focus],
         charList: (text) => charList(text as string),
+        stringCharCount: (text) => BigInt(stringCharCount(text as string)),
+        stringByteCount: (text) => BigInt(stringByteCount(text as string)),
+        stringSplit: (text, separator) => list(stringSplit(text as string, separator as string)),
+        stringJoin: (parts, separator) => stringJoin(parts as string[], separator as string),
+        stringStripPrefix: (text, prefix) => {
+            const rest = stringStripPrefix(text as string, prefix as string);
+            return rest === undefined ? construct('None', []) : construct('Some', [rest]);
+        },
         panic: (message) => raised('Panic', [message]),
         assert: (condition) =>
             condition ? ok(null) : raised('AssertionFailed', ['The condition is false']),

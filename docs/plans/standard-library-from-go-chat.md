@@ -67,7 +67,7 @@ and tea-ui to prove binary compatibility.
 Use the four conversions in [Wire.lm](../../examples/platforms/go-chat/apps/Wire.lm) as the
 initial API probes. The JSON migration can then remove that module.
 
-## Phase 3 — Add text and character operations (complex)
+## Phase 3 — Add text and character operations (complex) — complete
 
 - Ship `String.charCount(text)`, `String.byteCount(text)`,
   `String.split(text, separator)`, `String.join(parts, separator)` and

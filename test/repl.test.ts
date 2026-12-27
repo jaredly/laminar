@@ -799,6 +799,14 @@ describe('prelude listing', () => {
             'List.filterMap',
             'List.all',
             'List.tryMap',
+            'String.charCount',
+            'String.byteCount',
+            'String.split',
+            'String.join',
+            'String.stripPrefix',
+            'Char.isAsciiAlpha',
+            'Char.isAsciiDigit',
+            'Char.isAsciiAlnum',
             'Some',
             'None',
             'Result.Ok',
@@ -822,6 +830,9 @@ describe('prelude listing', () => {
         expect(value(s.submit('String.charList("abc")'))).toBe("['a', 'b', 'c'] : List(Char)");
         expect(value(s.submit('Bool.not(false)'))).toBe('true : Bool');
         expect(value(s.submit('List.map([1, 2], fn (n) { n + 1 })'))).toBe('[2, 3] : List(Int)');
+        expect(value(s.submit('String.split("a,b", ",")'))).toBe('["a", "b"] : List(String)');
+        expect(value(s.submit('String.join(["a", "b"], ",")'))).toBe('"a,b" : String');
+        expect(value(s.submit("Char.isAsciiAlpha('a')"))).toBe('true : Bool');
         expect(value(s.submit('Result.Ok(1)'))).toBe('Ok(1) : Result(Int, a)');
     });
 });
