@@ -74,7 +74,7 @@ export function isPlatformApplication(text: string, parse: Parse = parseSource):
     }
 }
 
-export { contractCheckTarget, profileForTarget } from './platform-target.ts';
+export { contractCheckTarget, profileForTarget, targetForProfile } from './platform-target.ts';
 
 /**
  * The compiler platform parameter of a local platform package: its identity and empty compiler
@@ -577,6 +577,30 @@ export function readLocalPlatformApplication(
     return { packageRoot, contract, config, configured, linkSource };
 }
 
+/**
+ * The adapter profiles an explicit platform application declares, before any target or
+ * toolchain probing. `undefined` when the source uses the bundled platform or its manifest
+ * cannot be read; callers then let project preparation report the platform error.
+ */
+export function platformApplicationAdapters(
+    file: string,
+    text: string,
+    parse: Parse = parseSource,
+): { id: string; profiles: BoundaryProfile[] } | undefined {
+    try {
+        const canonical = realpathSync(resolve(file));
+        if (usesDefaultPlatform(text, false, parse)) return undefined;
+        const application: SourceUnit = { id: canonical, path: canonical, text };
+        const { configured } = readLocalPlatformApplication(application, undefined, parse);
+        return {
+            id: configured.id,
+            profiles: configured.adapters.map((adapter) => adapter.profile),
+        };
+    } catch {
+        return undefined;
+    }
+}
+
 function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
     switch (profile) {
         case 'ts-node':
@@ -839,6 +863,8 @@ export type PlatformArtifactOptions = {
     hot?: HotVersion;
     cache?: CachePolicy;
     resolver?: ToolchainResolver;
+    /** Command that prepares missing dependencies for this application, for diagnostics. */
+    prepareCommand?: string;
 };
 
 /** `emit`: stage the complete inventory. No foreign tool is invoked. */
@@ -897,6 +923,7 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
             resolver: options.resolver ?? cachingToolchainResolver,
             optimization: options.optimize ? 2 : 0,
             cache: options.cache ?? assemblyCachePolicy(),
+            ...(options.prepareCommand ? { prepareCommand: options.prepareCommand } : {}),
         },
         defaultAssemblyDrivers,
     );

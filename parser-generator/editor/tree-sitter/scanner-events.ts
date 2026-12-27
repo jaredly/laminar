@@ -1,5 +1,6 @@
 import type { Node as TsNode } from 'web-tree-sitter';
 import { type Node, readSourceLayout } from '../../lexer.ts';
+import { gapContinues } from '../../line-continuation.ts';
 
 /**
  * A flat view of the source that both the reader (`readSourceLayout`) and the tree-sitter scanner
@@ -42,16 +43,21 @@ export function readerEvents(text: string): Event[] {
                 emit(`${close}@${node.end! - 1}`, node.end!);
                 return;
             }
-            case 'sequence':
+            case 'sequence': {
+                let previous: Node = node.head;
                 walk(node.head);
                 for (const { gap: g, atom } of node.tail) {
-                    // A newline directly before `else` is layout space (see layout-cursor gapRank).
+                    // A newline directly before `else`, or next to a binary operator, is layout
+                    // space (see layout-cursor gapRank).
                     const newlineElse =
                         g.kind === '\n' && atom.type === 'id' && atom.text === 'else';
-                    gap(newlineElse ? ' ' : g.kind);
+                    const continuation = gapContinues(previous, atom, g);
+                    gap(newlineElse || continuation ? ' ' : g.kind);
                     walk(atom);
+                    previous = atom;
                 }
                 return;
+            }
             case 'list':
                 if (node.kind === '"') {
                     emit(`"@${node.loc}`, node.loc + 1);

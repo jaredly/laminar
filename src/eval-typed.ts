@@ -1785,13 +1785,23 @@ function* runTypedProgram(
                                 : undefined;
                             result = entry
                                 ? (entry.value as FunctionValue)
-                                : error('Unavailable definition', i.origin);
+                                : error(
+                                      `Unavailable definition \`${constantName(
+                                          i.instance.definition,
+                                      )}\`: no implementation is loaded in this run`,
+                                      i.origin,
+                                  );
                         } else
                             result =
                                 definitions.get(i.instance.definition) ??
                                 (constants
                                     ? failHost(i.instance.definition, i.origin)
-                                    : error('Unavailable definition', i.origin));
+                                    : error(
+                                          `Unavailable definition \`${constantName(
+                                              i.instance.definition,
+                                          )}\`: no implementation is loaded in this run`,
+                                          i.origin,
+                                      ));
                     }
                     break;
                 }

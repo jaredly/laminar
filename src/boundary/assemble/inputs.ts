@@ -400,6 +400,101 @@ const moduleOf = (path: string, root: string): string | undefined => {
     return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : undefined;
 };
 
+export type GoModInfo = {
+    readonly modulePath: string;
+    readonly requires: readonly GoRequirement[];
+    readonly hasReplace: boolean;
+    readonly hasToolchain: boolean;
+};
+
+/**
+ * Parse a `go.mod` without a toolchain: module path, requirements and the directives assembly
+ * forbids. Shared by assembly inspection and dependency preparation.
+ */
+export function parseGoModText(
+    text: string,
+    moduleRoot: string,
+): { info: GoModInfo; problems: InputProblem[] } {
+    const problems: InputProblem[] = [];
+    let modulePath = '';
+    const requires: GoRequirement[] = [];
+    let hasReplace = false;
+    let hasToolchain = false;
+    let block: 'require' | 'replace' | undefined;
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.replace(/\/\/.*$/, '').trim();
+        if (!line) continue;
+        if (block) {
+            if (line === ')') {
+                block = undefined;
+                continue;
+            }
+            if (block === 'replace') {
+                hasReplace = true;
+                continue;
+            }
+            const parts = line.split(/\s+/);
+            if (parts.length >= 2)
+                requires.push({
+                    path: parts[0]!,
+                    version: parts[1]!,
+                    indirect: /\/\/\s*indirect/.test(raw),
+                });
+            continue;
+        }
+        const requireBlock = /^require\s*\(\s*$/.exec(line);
+        if (requireBlock) {
+            block = 'require';
+            continue;
+        }
+        const replaceBlock = /^replace\s*\(\s*$/.exec(line);
+        if (replaceBlock) {
+            hasReplace = true;
+            block = 'replace';
+            continue;
+        }
+        const module = /^module\s+(\S+)\s*$/.exec(line);
+        if (module) {
+            modulePath = module[1]!;
+            continue;
+        }
+        if (/^require\s+/.test(line)) {
+            const parts = line
+                .replace(/^require\s+/, '')
+                .trim()
+                .split(/\s+/);
+            if (parts.length >= 2)
+                requires.push({
+                    path: parts[0]!,
+                    version: parts[1]!,
+                    indirect: /\/\/\s*indirect/.test(raw),
+                });
+            continue;
+        }
+        if (/^replace\s+/.test(line)) {
+            hasReplace = true;
+            continue;
+        }
+        if (/^toolchain\s+/.test(line)) hasToolchain = true;
+    }
+    if (!modulePath)
+        problems.push({
+            code: 'assembly/go-module-missing',
+            message: `go.mod in ${JSON.stringify(moduleRoot)} needs a module directive`,
+        });
+    if (hasReplace)
+        problems.push({
+            code: 'assembly/go-replace',
+            message: 'replace directives are not supported in version 1',
+        });
+    if (hasToolchain)
+        problems.push({
+            code: 'assembly/go-toolchain-directive',
+            message: 'toolchain directives are not supported; use the selected local Go toolchain',
+        });
+    return { info: { modulePath, requires, hasReplace, hasToolchain }, problems };
+}
+
 /**
  * Inspect a materialized Go module without a toolchain: required files, `package main` at the
  * module root, forbidden directives and vendoring policy. The selected Go toolchain verifies
@@ -408,6 +503,7 @@ const moduleOf = (path: string, root: string): string | undefined => {
 export function inspectGoModule(
     moduleRoot: string,
     files: ReadonlyMap<string, Uint8Array>,
+    options: { readonly prepareCommand?: string } = {},
 ): InputResult<GoModuleInfo> {
     const problems: InputProblem[] = [];
     const required = (path: string): boolean => files.has(path);
@@ -429,70 +525,14 @@ export function inspectGoModule(
         });
 
     const goMod = files.get(goModPath);
-    let modulePath = '';
-    const requires: GoRequirement[] = [];
-    let hasReplace = false;
-    let hasToolchain = false;
-    if (goMod) {
-        const text = decoder.decode(goMod);
-        let block: 'require' | 'replace' | undefined;
-        for (const raw of text.split(/\r?\n/)) {
-            const line = raw.replace(/\/\/.*$/, '').trim();
-            if (!line) continue;
-            if (block) {
-                if (line === ')') {
-                    block = undefined;
-                    continue;
-                }
-                if (block === 'replace') {
-                    hasReplace = true;
-                    continue;
-                }
-                const parts = line.split(/\s+/);
-                if (parts.length >= 2)
-                    requires.push({
-                        path: parts[0]!,
-                        version: parts[1]!,
-                        indirect: /\/\/\s*indirect/.test(raw),
-                    });
-                continue;
-            }
-            const requireBlock = /^require\s*\(\s*$/.exec(line);
-            if (requireBlock) {
-                block = 'require';
-                continue;
-            }
-            const replaceBlock = /^replace\s*\(\s*$/.exec(line);
-            if (replaceBlock) {
-                hasReplace = true;
-                block = 'replace';
-                continue;
-            }
-            const module = /^module\s+(\S+)\s*$/.exec(line);
-            if (module) {
-                modulePath = module[1]!;
-                continue;
-            }
-            if (/^require\s+/.test(line)) {
-                const parts = line
-                    .replace(/^require\s+/, '')
-                    .trim()
-                    .split(/\s+/);
-                if (parts.length >= 2)
-                    requires.push({
-                        path: parts[0]!,
-                        version: parts[1]!,
-                        indirect: /\/\/\s*indirect/.test(raw),
-                    });
-                continue;
-            }
-            if (/^replace\s+/.test(line)) {
-                hasReplace = true;
-                continue;
-            }
-            if (/^toolchain\s+/.test(line)) hasToolchain = true;
-        }
-    }
+    const parsed = goMod
+        ? parseGoModText(decoder.decode(goMod), moduleRoot)
+        : {
+              info: { modulePath: '', requires: [], hasReplace: false, hasToolchain: false },
+              problems: [],
+          };
+    if (goMod) problems.push(...parsed.problems);
+    const { modulePath, requires, hasReplace, hasToolchain } = parsed.info;
 
     // `package main` in at least one Go file directly at the module root.
     let hasMain = false;
@@ -506,21 +546,6 @@ export function inspectGoModule(
         }
     }
 
-    if (goMod && !modulePath)
-        problems.push({
-            code: 'assembly/go-module-missing',
-            message: `go.mod in ${JSON.stringify(moduleRoot)} needs a module directive`,
-        });
-    if (hasReplace)
-        problems.push({
-            code: 'assembly/go-replace',
-            message: 'replace directives are not supported in version 1',
-        });
-    if (hasToolchain)
-        problems.push({
-            code: 'assembly/go-toolchain-directive',
-            message: 'toolchain directives are not supported; use the selected local Go toolchain',
-        });
     if (!hasMain)
         problems.push({
             code: 'assembly/go-main-missing',
@@ -530,9 +555,11 @@ export function inspectGoModule(
     if (requires.length > 0 && !hasVendor)
         problems.push({
             code: 'assembly/go-vendor-required',
-            message: `Go module ${JSON.stringify(
-                moduleRoot,
-            )} has external requirements; vendor the module tree (vendor/modules.txt) before assembling`,
+            message: `Go module ${JSON.stringify(moduleRoot)} has external requirements; ${
+                options.prepareCommand
+                    ? `run \`${options.prepareCommand}\` to vendor the module tree (vendor/modules.txt)`
+                    : 'vendor the module tree (vendor/modules.txt) with `laminar deps <app.lm> --target go`'
+            } before assembling`,
         });
 
     if (problems.length) return { ok: false, problems };

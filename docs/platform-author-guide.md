@@ -1037,6 +1037,32 @@ The compiler work this took (`src/boundary/transfer.ts`, the C and TypeScript lo
 loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler rejects the platform with
 `boundary/lens`, which the test pins.
 
+## CLI target selection and dependency preparation
+
+| `--target` | Boundary profile | Default host directory |
+| --- | --- | --- |
+| `native` | `c-native` | `host/c` |
+| `go` | `go-native` | `host/go` |
+| `ts` | `ts-node` | `host/ts` |
+| `ts-browser` | `ts-browser` | `host/ts-browser` |
+| `wasm` | `wasm-direct-node` | `host/wasm` |
+| `wasm-direct-browser` | `wasm-direct-browser` | `host/wasm` |
+
+- For an explicit platform application, leaving out `--target` uses the platform's adapter when
+  `platform.json` declares exactly one. On a multi-adapter platform, `check` checks every declared
+  profile and prefixes each failure with `profile <profile>:`, `test` defaults to the in-process
+  reference evaluator (preferring the `ts-node` adapter when declared, else the first adapter), and
+  `run`, `build` and `emit` require `--target`, naming the declared targets when it is missing.
+- An explicit platform's `test` command runs test blocks on the reference evaluator with the
+  platform's contract and modules selected; a named `--target` selects the adapter profile that is
+  checked, and a pure test block needs no target toolchain. Hosted operations reached by a test
+  fail naming the missing operation unless the host supplies fakes; the CLI does not assemble a
+  compiled platform test binary.
+- `laminar deps <app.lm> [--target go]` prepares a Go platform's third-party modules (network
+  allowed) by downloading the required modules and running `go mod vendor`. Assembly remains offline and
+  fingerprint-driven, and its `assembly/go-vendor-required` diagnostic names the exact preparation
+  command for the application.
+
 ## A single-backend request handler
 
 [`examples/platforms/go-http`](../examples/platforms/go-http/Readme.md) (stage 5, tested by

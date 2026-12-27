@@ -1,6 +1,6 @@
 # Line breaks around binary operators
 
-Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+Status: done. binary expressions continue across line breaks next to operators in the strict parser, tree-sitter scanner and formatter; blank lines/comments do not end a continuation, and a line-leading `-`/`not` remains a statement. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
 (item 9); listed as follow-up work at the end of the
 [standard-library plan](../plans/standard-library-from-go-chat.md).
 
