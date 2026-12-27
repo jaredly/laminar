@@ -400,7 +400,8 @@ scheduler: TypeScript has one, Go has one if the adapter says `"scheduler": true
   interrupted, because the value would be lost. It is performed even if its task is cancelled, and its signal or context
   only ends with the program. Neither is an operation interrupted that a cleanup calls.
 - **A host in Go is called by several tasks at once**, so protect what they share. In TypeScript only one task runs at a time.
-- When the entry ends, so do the operations that detached tasks are still in.
+- When the entry ends, so do the operations that detached tasks are still in. On Go they end with the process instead,
+  so under `"entryPolicy": "repeatable"` a detached task goes on between entries and may call the host then.
 - The browser playground and `run --hot-reload` run TypeScript in simulated time, and stop with `host-promise` if an
   operation gives a promise.
 - **On Go, a cancelled task starts no `!Async` operation.** The wrapper checks the context first. An operation already
@@ -1003,9 +1004,8 @@ entry* (what a host may pass in, how often it may enter) is the compiler's.
 - **Set the entry policy on the adapter.** The wrapper (`entries`) is exported per adapter as usual. The
   adapter declares `"product": "embedded"` (so `laminar run` refuses it; use `build`) and
   `"entryPolicy": "repeatable"`: after an entry ends normally, the instance is ready for another.
-  `single` stays the default. A `c-native` executable can also be repeatable: its linked host owns
-  `main` and decides when to enter. Repeatable Go products and other repeatable executables are
-  rejected with `platform/entry-policy`. A fatal outcome still poisons a native instance.
+  `single` stays the default. A `c-native` or `go-native` executable can also be repeatable: its linked host owns
+  `main` and decides when to enter. Other repeatable executables are rejected with `platform/entry-policy`. A fatal outcome still poisons a native instance.
 - **The wrapper takes a borrowed handle, not a resource.** `fn platformHandle(mut ~db, request) { ... }`
   accepts a `~R` parameter at the top level and nothing else resource-shaped: `mut R` parameters, resources
   in records or error payloads and resource results stay `boundary/resource-placement`. The host passes
@@ -1078,7 +1078,7 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
   represent before the program runs (a header that is not UTF-8 is a 400) or after (a bad status is a 500).
 - **The driver turns checked errors into data.** `Driver.respond` catches the contract's error union and returns a
   response, so the wrapper never throws and one signature works for any adapter that might join later.
-- **A Go instance serves one entry, so make one per request.** Create, enter and destroy an instance per request
+- **A `single` instance serves one entry, so make one per request.** Create, enter and destroy an instance per request
   (in a slot, see the next section); nothing carries over, so an unexpected failure (a trap, a host panic) is a
   `500` and the next request is unaffected. It costs about 0.05 ms. Stage 7 made the number of slots the host
   option `-concurrency` (default 1).

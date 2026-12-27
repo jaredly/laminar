@@ -361,6 +361,7 @@ export function compileBoundary(
         },
         go: {
             packageName: 'bindings',
+            entryPolicy: boundary.conventions.entryPolicy,
             exports: goExports,
             hosts: goHosts,
             aggregates,

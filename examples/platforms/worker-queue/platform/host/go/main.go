@@ -4,8 +4,8 @@
 //
 // Concurrency model (the concurrency contract, decisions 1 to 4):
 //
-//   - One event is one entry on one fresh instance. A Go instance serves one entry and is then
-//     finished, so the host creates an instance per event and destroys it afterwards. Nothing
+//   - One event is one entry on one fresh instance. Under the `single` policy an instance serves
+//     one entry and is then finished, so the host creates an instance per event and destroys it afterwards. Nothing
 //     survives an event: no program state, no handle, no borrow (the platform lends no resource).
 //   - `-workers N` is the opt-in to concurrency: up to N events run at once, each on its own
 //     instance. The default, 1, runs events one at a time in arrival order.

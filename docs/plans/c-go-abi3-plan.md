@@ -38,7 +38,7 @@ The two hardest parts are stating the host's invariants exactly, and functions.
 | `mut ~Resource` | Works | Rejected |
 | Functions | Rejected | Rejected |
 | Tuples and `Option` | Rejected | Rejected |
-| Repeated entries on one instance | Yes | No |
+| Repeated entries on one instance | Yes | Yes, since phase 1 |
 | Memory | Reference counts, per-instance pool with no lock | Garbage collected |
 | Layouts visible to the host | No, only separate copy types | No, fields are unexported |
 
@@ -97,6 +97,13 @@ A call has to work between entries and from inside a hosted operation. A trap in
 ## Order of work
 
 ### 1. Repeatable entries on Go (simple)
+
+Status: done.
+
+- Go follows the adapter's `entryPolicy`, as C does. `single` stays the default and its output is unchanged. `repeatable` is accepted on executable and embedded `go-native` adapters.
+- A result or a declared error leaves the instance ready. A panic, a host fault or an invalid value leaves it failed.
+- Tested in `test/boundary/go-repeatable-entries.test.ts`.
+- Not changed: a detached task on Go is not stopped when an entry ends, so it can run between entries. Channels stay in a process-wide table until the process ends, so a program that makes them in each entry grows.
 
 A Go instance serves one successful entry today, so a host has nothing to come back to. Change `src/backends/go/boundary-bindings.ts`.
 

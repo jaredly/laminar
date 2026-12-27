@@ -9,9 +9,9 @@ import type { HostedOperation } from './bindings.ts';
 
 function checkEntryPolicy(config: SourceUnit, adapter: PlatformAdapter): void {
     if (adapter.entryPolicy !== 'repeatable') return;
-    // A C executable links the adapter's own main, which can drive multiple entries just
+    // A C or Go executable links the adapter's own main, which can drive multiple entries just
     // like an embedding host. Other executable profiles retain their single-entry policy.
-    if (adapter.profile === 'c-native') return;
+    if (adapter.profile === 'c-native' || adapter.profile === 'go-native') return;
     const embedded =
         adapter.product === 'embedded' ||
         (adapter.product === undefined && isBrowserProfile(adapter.profile));
@@ -20,12 +20,6 @@ function checkEntryPolicy(config: SourceUnit, adapter: PlatformAdapter): void {
             config,
             'entry-policy',
             `Adapter ${adapter.id} declares entryPolicy "repeatable", which the ${adapter.profile} profile does not support for an executable product`,
-        );
-    if (adapter.profile === 'go-native')
-        fail(
-            config,
-            'entry-policy',
-            `Adapter ${adapter.id} declares entryPolicy "repeatable", which the go-native profile does not implement`,
         );
 }
 

@@ -152,8 +152,8 @@ describe('the go-http platform: layout and contract', () => {
         expect(resolvedAdapters(join(platformDir, 'platform.json'))['go-native']!.product).toBe(
             'executable',
         );
-        // No `entryPolicy`: the Go lifecycle serves one entry per instance, and the host makes a
-        // new instance per request instead (see the Readme); `repeatable` is not needed. Concurrent
+        // No `entryPolicy`: an instance serves one entry, and the host makes a new one per
+        // request (see the Readme); `repeatable` is not needed. Concurrent
         // entries are a host option (`-concurrency`), not a manifest field: no compiler support.
         expect(adapter.entryPolicy).toBeUndefined();
         expect(manifest.entries).toEqual(['platformHandle']);

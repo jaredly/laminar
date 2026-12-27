@@ -3,6 +3,8 @@
 // generate conversions. They carry only plain data and generated type spellings, never file or
 // process state.
 
+import type { EntryPolicy } from '@/src/boundary/types.ts';
+
 export type WireValueKind =
     | 'unit'
     | 'bool'
@@ -239,6 +241,8 @@ export type GoBoundaryHostPlan = GoBoundaryCallPlan & {
 
 export type GoBoundaryOptions = {
     readonly packageName: string;
+    /** Whether a successful entry leaves the instance ready for another or finished. */
+    readonly entryPolicy: EntryPolicy;
     readonly exports: readonly GoBoundaryExportPlan[];
     readonly hosts: readonly GoBoundaryHostPlan[];
     /** Wire record, union and list declarations in one dependency order: each follows its contents. */

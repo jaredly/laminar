@@ -44,8 +44,8 @@ export type PlatformAdapter = {
     /**
      * `single` (the default for native and node products): an instance serves one entry.
      * `repeatable`: a successful entry returns the instance to Ready so the host can enter
-     * again. Supported on C executables (whose host supplies `main`) and embedded products,
-     * except on Go, which does not implement the repeatable lifecycle.
+     * again. Supported on C and Go executables (whose host supplies `main`) and embedded
+     * products.
      */
     entryPolicy?: 'single' | 'repeatable';
     /**

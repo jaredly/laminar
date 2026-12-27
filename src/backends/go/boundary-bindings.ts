@@ -332,7 +332,7 @@ export function generateGo(plan: GoBoundaryOptions): string {
         'func (i *Instance) complete(completed bool) {',
         '\tstate := lmStateFailed',
         '\tif completed {',
-        '\t\tstate = lmStateFinished',
+        `\t\tstate = ${plan.entryPolicy === 'repeatable' ? 'lmStateReady' : 'lmStateFinished'}`,
         '\t}',
         '\tatomic.StoreInt32(&i.state, int32(state))',
         '}',

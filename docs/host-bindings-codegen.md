@@ -143,10 +143,11 @@ lm_status app_run(lm_instance *instance, const lm_app_run_args *args, lm_app_run
 
 ### Lifecycle and entry guard
 
-Each instance has `Ready -> Running -> Finished | Failed` and may run one selected exported
-entry exactly once. `lm_enter` uses an atomic compare-and-exchange; no lock is held across host
-callbacks. Nested, concurrent, repeated or post-failure entry returns `LifecycleError` without
-executing user code. Fatal outcomes poison the instance (`Failed`).
+Under the `single` entry policy each instance has `Ready -> Running -> Finished | Failed` and may
+run one selected exported entry exactly once. Under `repeatable`, an entry that returns or ends in
+a declared error leaves the instance `Ready` for another. `lm_enter` (`enter` on Go) uses an atomic
+compare-and-exchange; no lock is held across host callbacks. Nested, concurrent or post-failure
+entry, and a second `single` entry, returns `LifecycleError` without executing user code. Fatal outcomes poison the instance (`Failed`).
 
 C generated glue uses a `jmp_buf` stored in the instance so protocol failures detected deep in
 conversion or host glue (invalid values, invalid statuses, traps, allocation failures) become

@@ -66,8 +66,8 @@ so headers are one string of `name: value` lines separated by `\n`:
 
 ## The host
 
-- **One request, one entry, one fresh instance.** A Go instance serves one entry and is then
-  finished (the `single` policy; Go has no lender or `repeatable` lifecycle, stage 4), so the server calls
+- **One request, one entry, one fresh instance.** The adapter keeps the default `single`
+  policy, under which an instance serves one entry and is then finished, so the server calls
   `bindings.New`, `Handle`, `Destroy` per request. Nothing survives a request, so an unexpected failure
   cannot poison the next one. Setup is cheap: about 0.05 ms per request including HTTP on loopback with
   keep-alive (optimized build, macOS/arm64).

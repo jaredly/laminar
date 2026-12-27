@@ -110,7 +110,7 @@ The validated model encodes the version-1 protocol before code generation:
 - error-case discriminators are one-based in canonical case-name order; zero is invalid;
 - inputs are borrowed only for the call, outputs are producer-owned, transfers are
   deep copies, a fatal outcome poisons the instance, a lifecycle error executes no user code,
-  and one entry may run once per instance.
+  and an instance serves one entry under `single` or one at a time, any number of times, under `repeatable`.
 
 These are exported as `OUTCOME_STATUS`, `FATAL_CODES`, `LIFECYCLE_STATES`,
 `ERROR_CASE_DISCRIMINATOR_BASE` and `BOUNDARY_CONVENTIONS`.
