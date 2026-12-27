@@ -6,12 +6,22 @@ import { cScalars } from './names.ts';
 import { intOperators } from './numbers.ts';
 import type { WordType } from '@/src/scalars.ts';
 
+/** One declaration of a shared header, with what is only said to its reader kept apart. */
+export type PublishedDeclaration = {
+    readonly comment?: string;
+    readonly text: string;
+    /** Whether a blank line comes first. */
+    readonly apart?: true;
+};
+
 export type { Statement } from '@/src/backend/imperative/statements.ts';
 export type TranslationUnit = {
     declarations: string[];
     functions: { name?: string; signature: string; body: Statement[] }[];
     /** Library mode: the host-facing header for the exported functions. */
     header?: string[];
+    /** What a host shares with the program (ABI 3), for the header that the unit includes. */
+    published?: PublishedDeclaration[];
 };
 export function identifier(name: string): string {
     if (!/^[A-Za-z_][A-Za-z_0-9]*$/.test(name)) throw Error(`Invalid C identifier: ${name}`);

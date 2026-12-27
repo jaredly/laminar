@@ -37,13 +37,15 @@ export function bind(
         if (v.boxed) {
             const taken =
                 dynamic && reaches(low.layouts, v.layout)
-                    ? cc`(${use('unique_context')}(${variantField(data.expression, n)}) ? ${contents.expression} : ${shareValue(low, contents.expression, v.layout)})`
+                    ? cc`(${use('unique_context')}(${variantField(data.expression, data.layout, n)}) ? ${contents.expression} : ${shareValue(low, contents.expression, v.layout)})`
                     : contents.expression;
             contents = {
                 expression: declare(f, v.layout, taken, body),
                 layout: v.layout,
             };
-            body.push(cc`${use('release_context')}(${variantField(data.expression, n)});`);
+            body.push(
+                cc`${use('release_context')}(${variantField(data.expression, data.layout, n)});`,
+            );
         }
         if (p.items.length === 1) bind(f, p.items[0]!, contents, body, dynamic);
         else
@@ -64,7 +66,7 @@ export function bindInPlace(f: FunctionState, p: IRPattern, data: Data, body: St
         if (Array.isArray(data)) return unsupported('Constructor pattern over a tuple');
         const n = low.layouts.tagOf(data.layout, p.name),
             { boxed, layout } = low.layouts.variant(data.layout, n);
-        let expression = low.code.variantField(data.expression, n);
+        let expression = low.code.variantField(data.expression, data.layout, n);
         if (boxed) {
             const box = fresh(f),
                 type = low.code.cc`${low.names.type(layout)} *`;

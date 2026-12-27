@@ -1,39 +1,30 @@
-// A C host that works on the program's own values, as a host of ABI 3 will. The generated header
-// does not declare them yet, so this one is compiled with `program.c` and stands in for the glue:
-// `begin`, `end` and `ENTER` do what `lm_begin`, `lm_end` and a generated entry have to.
+// A C host that works on the program's own values through the published types and helpers. Entries
+// are not generated yet, so this one is compiled with `program.c` and calls its functions: `ENTER`
+// does what a generated entry has to.
 export const C_HOST = String.raw`
 #include "program.c"
 #include <assert.h>
 #include <pthread.h>
 
-static lm_status check(void *context, int64_t by, lm_probe_check_outcome *out) {
-    (void)context;
-    (void)by;
-    out->status = LM_STATUS_FATAL;
-    out->as.failure = (lm_failure){"host-fault", "the host gave up"};
-    return out->status;
-}
 static lm_instance *create(void) {
-    lm_host host = {.probe_check = check};
+    lm_host host = {0};
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     assert(lm_create(&host, &instance, &failure) == LM_STATUS_OK);
     return instance;
 }
 static void begin(lm_instance *instance) {
-    assert(!lm_current());
-    assert(lm_enter(instance));
-    lm_set_current(instance);
+    assert(lm_begin(instance) == LM_STATUS_OK);
 }
 static void end(lm_instance *instance) {
-    lm_set_current(NULL);
-    lm_complete(instance, 0);
+    assert(lm_end(instance) == LM_STATUS_OK);
 }
 /* Runs CALL as an entry, and sets STATUS to whether a fault stopped it. */
 #define ENTER(instance, status, CALL) \
     do { \
         jmp_buf jump; \
-        begin(instance); \
+        assert(!lm_current() && lm_enter(instance)); \
+        lm_set_current(instance); \
         (instance)->jump = &jump; \
         if (setjmp(jump)) { \
             lm_set_current(NULL); \
@@ -61,109 +52,109 @@ static void finish(lm_instance *instance) {
 }
 
 /* Reading needs no hold of its own and no instance. */
-static int64_t total_of(List_Int list) {
+static int64_t total_of(lm_List_Int list) {
     int64_t sum = 0;
-    for (; list.tag == List_Int_cons; list = list.as.v1->item1) sum += list.as.v1->item0;
+    for (; list.tag == LM_List_Int_cons; list = list.as.cons->item1) sum += list.as.cons->item0;
     return sum;
 }
-static int64_t sum_of(Tree tree) {
-    if (tree.tag == Tree_Leaf) return 0;
-    return sum_of(tree.as.v1->item0) + tree.as.v1->item1 + sum_of(tree.as.v1->item2);
+static int64_t sum_of(lm_Tree tree) {
+    if (tree.tag == LM_Tree_Leaf) return 0;
+    return sum_of(tree.as.Node->item0) + tree.as.Node->item1 + sum_of(tree.as.Node->item2);
 }
-static void put(State s) {
-    String name = s.as.v0->item3;
-    printf("%lld %lld %.*s %lld", (long long)s.as.v0->item1, (long long)total_of(s.as.v0->item2),
-        name ? (int)name->length : 0, name ? (const char *)name->bytes : "",
-        (long long)sum_of(s.as.v0->item4));
+static void put(lm_State s) {
+    lm_String name = *lm_State_at_name(&s);
+    printf("%lld %lld %.*s %lld", (long long)*lm_State_at_count(&s),
+        (long long)total_of(*lm_State_at_items(&s)), (int)lm_String_length(name),
+        lm_String_bytes(name), (long long)sum_of(*lm_State_at_tree(&s)));
 }
 
 static void holds(void) {
     lm_instance *instance = create();
-    State a, b, c;
+    lm_State a, b, c;
     ENTERED(instance, a = made(NULL, 3));
     /* A shared argument is only lent, and what comes back is a hold of its own. */
     ENTERED(instance, b = sameState(NULL, a));
     begin(instance);
-    c = share_State(a);
-    drop_State(a);
+    c = lm_State_share(a);
+    lm_State_drop(a);
     end(instance);
     put(c);
     printf(", ");
     put(b);
     begin(instance);
-    drop_State(b);
-    drop_State(c);
+    lm_State_drop(b);
+    lm_State_drop(c);
     end(instance);
     finish(instance);
 }
 
 static void gives(void) {
     lm_instance *instance = create();
-    State s;
+    lm_State s;
     ENTERED(instance, s = fresh(NULL, 3));
     /* The argument is gone, and the result is alone. */
     ENTERED(instance, s = prepend(NULL, s, 10));
     put(s);
     begin(instance);
-    drop_State(s);
+    lm_State_drop(s);
     end(instance);
     finish(instance);
 }
 
 static void writes(void) {
     lm_instance *instance = create();
-    State before, s;
+    lm_State before, s;
     ENTERED(instance, before = made(NULL, 3));
     begin(instance);
-    s = dup_State(before);
+    s = lm_State_dup(before);
     end(instance);
     /* The host is the only holder of what it copied, so it may write it too. */
-    s.as.v0->item1 = 100;
+    *lm_State_at_count(&s) = 100;
     for (int i = 0; i < 2; i++) ENTERED(instance, step(NULL, (Lens_State){.read = &s}, 5));
     put(before);
     printf(", ");
     put(s);
     begin(instance);
-    drop_State(before);
-    drop_State(s);
+    lm_State_drop(before);
+    lm_State_drop(s);
     end(instance);
     finish(instance);
 }
 
 static void constants(void) {
     lm_instance *instance = create();
-    List_Int shared, xs;
+    lm_List_Int shared, xs;
     ENTERED(instance, shared = constant(NULL));
     begin(instance);
-    assert(!unique_context(shared.as.v1));
-    xs = dup_List_Int(shared);
+    assert(!unique_context(shared.as.cons));
+    xs = lm_List_Int_dup(shared);
     end(instance);
     ENTERED(instance, bumpList(NULL, (Lens_List_Int){.read = &xs}));
     printf("%lld %lld", (long long)total_of(shared), (long long)total_of(xs));
     begin(instance);
-    drop_List_Int(shared);
-    drop_List_Int(xs);
+    lm_List_Int_drop(shared);
+    lm_List_Int_drop(xs);
     end(instance);
     finish(instance);
 }
 
 static void replaces(void) {
     lm_instance *instance = create();
-    State s;
+    lm_State s;
     ENTERED(instance, s = fresh(NULL, 3));
     ENTERED(instance, renew(NULL, (Lens_State){.read = &s}, 20));
     /* Read again from the variable: the old boxes are gone. */
     ENTERED(instance, step(NULL, (Lens_State){.read = &s}, 1));
     put(s);
     begin(instance);
-    drop_State(s);
+    lm_State_drop(s);
     end(instance);
     finish(instance);
 }
 
 static void throws(void) {
     lm_instance *instance = create();
-    State s;
+    lm_State s;
     Outcome0 outcome;
     ENTERED(instance, s = fresh(NULL, 3));
     ENTERED(instance, outcome = stop(NULL, (Lens_State){.read = &s}, 5));
@@ -172,12 +163,12 @@ static void throws(void) {
     ENTERED(instance, step(NULL, (Lens_State){.read = &s}, 1));
     put(s);
     begin(instance);
-    drop_State(s);
+    lm_State_drop(s);
     end(instance);
     finish(instance);
 }
 
-typedef struct { lm_instance *instance; State state; } Job;
+typedef struct { lm_instance *instance; lm_State state; } Job;
 static void *elsewhere(void *context) {
     Job *job = context;
     ENTERED(job->instance, job->state = made(NULL, 2));
@@ -187,7 +178,7 @@ static void instances(void) {
     lm_instance *one = create();
     /* An instance and its values may move to another thread, one at a time. */
     Job two = {.instance = create()};
-    State s;
+    lm_State s;
     ENTERED(one, s = made(NULL, 1));
     pthread_t thread;
     assert(!pthread_create(&thread, NULL, elsewhere, &two));
@@ -196,10 +187,10 @@ static void instances(void) {
     printf(", ");
     put(two.state);
     begin(two.instance);
-    drop_State(two.state);
+    lm_State_drop(two.state);
     end(two.instance);
     begin(one);
-    drop_State(s);
+    lm_State_drop(s);
     end(one);
     finish(two.instance);
     finish(one);
@@ -207,31 +198,29 @@ static void instances(void) {
 
 static void faults(void) {
     lm_instance *instance = create();
-    State kept, s;
+    lm_State kept, s;
     ENTERED(instance, kept = made(NULL, 3));
     begin(instance);
-    s = dup_State(kept);
+    s = lm_State_dup(kept);
     end(instance);
     lm_status status;
     ENTER(instance, status, fault(NULL, (Lens_State){.read = &s}, 5));
     assert(status == LM_STATUS_FATAL);
-    free(instance->failure_message);
-    instance->failure_message = NULL;
     /* Nothing more can begin, so nothing is dropped: the instance frees all of it. */
-    assert(!lm_enter(instance));
+    assert(lm_begin(instance) == LM_STATUS_LIFECYCLE_ERROR);
     put(kept);
     assert(lm_destroy(instance) == LM_STATUS_OK);
 }
 
 static void ends(void) {
     lm_instance *instance = create();
-    State s;
+    lm_State s;
     ENTERED(instance, s = made(NULL, 6));
-    String name = s.as.v0->item3;
-    size_t length = name->length;
+    lm_String name = *lm_State_at_name(&s);
+    size_t length = lm_String_length(name);
     char *copy = malloc(length);
     assert(copy);
-    memcpy(copy, name->bytes, length);
+    memcpy(copy, lm_String_bytes(name), length);
     /* Dropping what is left first is allowed, and not needed. */
     assert(lm_destroy(instance) == LM_STATUS_OK);
     printf("%.*s", (int)length, copy);
@@ -240,7 +229,7 @@ static void ends(void) {
 
 static void functions(void) {
     lm_instance *instance = create();
-    State s;
+    lm_State s;
     ENTERED(instance, s = made(NULL, 3));
     __typeof__(adder(NULL, s)) f, held;
     __typeof__(once(NULL, 1)) g, unused;
@@ -251,15 +240,15 @@ static void functions(void) {
     ENTERED(instance, n[1] = f.invoke0(f.environment, 2));
     ENTERED(instance, g = once(NULL, 4));
     ENTERED(instance, unused = once(NULL, 5));
-    String text;
+    lm_String text;
     ENTERED(instance, text = g.invoke0(g.environment));
-    printf("%lld %lld %.*s", (long long)n[0], (long long)n[1], (int)text->length,
-        (const char *)text->bytes);
+    printf("%lld %lld %.*s", (long long)n[0], (long long)n[1], (int)lm_String_length(text),
+        lm_String_bytes(text));
     begin(instance);
-    string_drop(text);
+    lm_String_drop(text);
     /* One that is never called is released instead. */
     unused.dispose(unused.environment);
-    drop_State(s);
+    lm_State_drop(s);
     end(instance);
     finish(instance);
 }
@@ -269,17 +258,17 @@ static void functions(void) {
 /* Lends a value that something else holds: the write reaches that holder too. */
 static void lends_shared(void) {
     lm_instance *instance = create();
-    State s, other;
+    lm_State s, other;
     ENTERED(instance, s = fresh(NULL, 3));
     begin(instance);
-    other = share_State(s);
+    other = lm_State_share(s);
     end(instance);
-    assert(!unique_context(s.as.v0));
+    assert(!unique_context(s.as.State));
     ENTERED(instance, step(NULL, (Lens_State){.read = &s}, 5));
     put(other);
     begin(instance);
-    drop_State(s);
-    drop_State(other);
+    lm_State_drop(s);
+    lm_State_drop(other);
     end(instance);
     finish(instance);
 }
@@ -287,14 +276,14 @@ static void lends_shared(void) {
 /* Gives away an owned argument that something else holds: its tail is freed under that holder. */
 static void gives_shared(void) {
     lm_instance *instance = create();
-    List_Int xs, other;
+    lm_List_Int xs, other;
     begin(instance);
-    xs = dup_List_Int(constant(NULL));
-    other = share_List_Int(xs);
+    xs = lm_List_Int_dup(constant(NULL));
+    other = lm_List_Int_share(xs);
     end(instance);
     ENTERED(instance, xs = rest(NULL, xs));
     begin(instance);
-    drop_List_Int(xs);
+    lm_List_Int_drop(xs);
     end(instance);
     printf("%lld", (long long)total_of(other));
 }
@@ -302,9 +291,9 @@ static void gives_shared(void) {
 /* Drops with no instance begun. */
 static void drops_outside(void) {
     lm_instance *instance = create();
-    State s;
+    lm_State s;
     ENTERED(instance, s = fresh(NULL, 3));
-    drop_State(s);
+    lm_State_drop(s);
     printf("dropped");
     assert(lm_destroy(instance) == LM_STATUS_OK);
 }

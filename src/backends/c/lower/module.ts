@@ -1,6 +1,6 @@
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
-import type { CBoundaryOptions } from '@/src/backend/boundary-plan.ts';
+import type { CBoundaryOptions, CrossingTypes } from '@/src/backend/boundary-plan.ts';
 import type { HotVersion } from '@/src/backend/hot.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
@@ -11,11 +11,20 @@ import { Code } from './code.ts';
 import { hotReserved } from './hot.ts';
 import { Layouts } from './layouts.ts';
 import { Names } from './names.ts';
+import { publish, type Published } from './published.ts';
 import { Registry } from './registry.ts';
 import { isNative, withoutNativePrefix } from '@/src/definition-names.ts';
 
 /** A host export: the program entry at `entry` becomes the public C function `symbol`. */
 export type CExport = { symbol: string; entry: number };
+
+export type CReferenceOptions = {
+    /** The generated headers. The first has what `TranslationUnit.published` declares. */
+    headers: readonly string[];
+    /** The public symbol of each entry, in the order of the program's entries. */
+    exports: readonly string[];
+    crossing: CrossingTypes;
+};
 
 export type COptions = {
     exports?: readonly CExport[];
@@ -23,6 +32,8 @@ export type COptions = {
     dispatch?: boolean;
     /** Stage-2 synchronous host boundary: generated wire marshalling and entry guards. */
     boundary?: CBoundaryOptions;
+    /** A host boundary that passes the program's own values (ABI 3). Never with `boundary`. */
+    reference?: CReferenceOptions;
     /** Count allocations, reference counts and copies, for tests (`counters.ts`). */
     counters?: boolean;
     /** Lets a running program replace functions. The boundary's headers must have `hot.h`. */
@@ -41,6 +52,8 @@ export type CLowering = {
     readonly registry: Registry;
     /** Whether the unit counts what it does (`COptions.counters`). */
     readonly counters: boolean;
+    /** What a host compiles against, if values cross to it unchanged. */
+    readonly published?: Published;
 };
 
 /** The unit before anything is declared. Refuses imports that C does not have. */
@@ -60,16 +73,23 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
         imports.push(definition);
     }
     const layouts = new Layouts(program);
-    const names = new Names(layouts, [
-        ...(options.exports ?? []).map((e) => e.symbol),
-        ...(options.hot ? hotReserved : []),
-        ...imports.flatMap((d) => importReserved[withoutNativePrefix(d)] ?? []),
-    ]);
+    const published = options.reference && publish(layouts, options.reference.crossing);
+    const names = new Names(
+        layouts,
+        [
+            ...(options.exports ?? options.boundary?.exports ?? []).map((e) => e.symbol),
+            ...(options.reference?.exports ?? []),
+            ...(options.hot ? hotReserved : []),
+            ...imports.flatMap((d) => importReserved[withoutNativePrefix(d)] ?? []),
+        ],
+        published,
+    );
     return {
         layouts,
         names,
         code: new Code(names, layouts),
         registry: new Registry(names, imports),
         counters: !!options.counters,
+        ...(published ? { published } : {}),
     };
 }

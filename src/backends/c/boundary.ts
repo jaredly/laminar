@@ -2,7 +2,7 @@
 // program/bindings source emitter.
 import { executablePathForTriple, stageHostPath } from '@/src/boundary/assemble/path.ts';
 import { textFile } from '@/src/boundary/emit/files.ts';
-import { compileBoundary } from '@/src/backend/boundary-compile.ts';
+import { compileBoundary, compileReferenceBoundary } from '@/src/backend/boundary-compile.ts';
 import type { HotVersion } from '@/src/backend/hot.ts';
 import type {
     AssemblyRecipe,
@@ -16,7 +16,8 @@ import {
     type AssemblyCNativeSection,
     type ValidatedBoundary,
 } from '@/src/boundary/types.ts';
-import { generateC } from './boundary-bindings.ts';
+import { publishedFingerprint } from '@/src/boundary/fingerprint.ts';
+import { generateC, generateReferenceC } from './boundary-bindings.ts';
 import { hotHeader, hotSource } from './hot-runtime.ts';
 import { lowerC } from './lower.ts';
 import type { COptions } from './lower/module.ts';
@@ -108,4 +109,40 @@ export function emitCBoundarySource(
             : { boundary: c, counters },
     );
     return { ...generateC(boundary, c), program: printC(unit), optimized, concrete };
+}
+
+/**
+ * Emit C for a boundary that passes the program's own values (ABI 3): the published layouts, the
+ * helpers for them and the instance. Entries and hosted operations are not generated yet, so
+ * `compileBoundary` still refuses to build one.
+ */
+export function emitCReferenceSource(
+    boundary: ValidatedBoundary,
+    options: Pick<SourceOptions, 'optimization' | 'optimizationMemo'> &
+        Pick<COptions, 'counters'> = {},
+) {
+    if (!isCProfile(boundary.profile))
+        throw Error(`Cannot emit C boundary source for profile ${boundary.profile}`);
+    const { optimized, concrete, crossing } = compileReferenceBoundary(boundary, options);
+    const unit = lowerC(concrete, {
+        reference: {
+            headers: ['bindings.h', 'bindings_internal.h'],
+            exports: boundary.roots.map((root) => root.binding.symbol),
+            crossing,
+        },
+        counters: options.counters,
+    });
+    const published = unit.published!;
+    const abiFingerprint = publishedFingerprint(
+        boundary.abiFingerprint,
+        published.map((declaration) => declaration.text),
+    );
+    return {
+        ...generateReferenceC(boundary.conventions.entryPolicy, published, abiFingerprint),
+        program: printC(unit),
+        /** The fingerprint of the whole interface. The boundary's own has no layouts. */
+        abiFingerprint,
+        optimized,
+        concrete,
+    };
 }

@@ -209,7 +209,7 @@ function openPayload(
     let contents: Leaf = { expression: payload(whole, from, n), layout: v.layout };
     let box: OpenedBox | undefined;
     if (v.boxed) {
-        const name = cell(f, fresh(f), `${type(v.layout)} *`, variantField(whole, n), body);
+        const name = cell(f, fresh(f), `${type(v.layout)} *`, variantField(whole, from, n), body);
         box = { name, layout: v.layout };
         contents = {
             expression: cc`(*${name})`,
@@ -217,7 +217,7 @@ function openPayload(
             ...(inPlace ? { address: name, heap: true } : {}),
         };
     } else if (inPlace && !Array.isArray(data) && data.address) {
-        const place = variantField(star(data.address), n);
+        const place = variantField(star(data.address), from, n);
         contents = {
             expression: place,
             layout: v.layout,
@@ -245,7 +245,7 @@ function rebuild(
 ): Data {
     const { tagOf, variant } = f.low.layouts;
     const { tagValue, type, use } = f.low.names;
-    const { cc } = f.low.code;
+    const { caseMember, cc } = f.low.code;
     const m = tagOf(to, name),
         w = variant(to, m);
     // The view is made of copies, so the new payload may go in the old
@@ -258,7 +258,7 @@ function rebuild(
     const result = declare(
         f,
         to,
-        cc`(${type(to)}){.tag=${tagValue(to, m)}, .as.v${m}=${held}}`,
+        cc`(${type(to)}){.tag=${tagValue(to, m)}, .as.${caseMember(to, m)}=${held}}`,
         output,
     );
     if (box && !w.boxed) output.push(cc`${use('release_context')}(${box.name});`);

@@ -47,6 +47,7 @@ import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.t
 import { borrowedParameters, lentArguments } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import {
+    holdsFunction,
     layoutDefinitionsKey,
     relevantDefinitions,
     type NominalLayoutDefinition,
@@ -746,6 +747,14 @@ export function lowerConcreteProgram(
         });
     });
     groups.forEach(callable);
+    const published = semantic.published?.map((type) => {
+        if (holdsFunction(analysis.layoutDefinitions, type))
+            throw new BackendDiagnostic(
+                'unsupported-layout',
+                'A type that holds functions cannot be published yet',
+            );
+        return table.data(type);
+    });
     const finished = table.finish();
     const output: ConcreteProgram = {
         schemaVersion: 1,
@@ -764,6 +773,7 @@ export function lowerConcreteProgram(
             abis: finished.abis.map((a) => a.id).sort(),
             code: code.map((c) => c.id).sort(),
         },
+        ...(published ? { published } : {}),
         ...(hostOperations.size ? { hostOperations: [...hostOperations].sort() } : {}),
     };
     if (verifyIR) verifyConcreteProgram(output);
@@ -777,6 +787,8 @@ export type ConcreteCompileOptions = {
     maxInstances?: number;
     /** See `specializeOptimizedProgram`. */
     lendsAlways?: boolean;
+    /** See `specializeOptimizedProgram`. Their layouts are `ConcreteProgram.published`. */
+    published?: readonly SemanticType[];
     maxVariants?: number;
     maxWorkItems?: number;
     layoutDefinitions?: readonly NominalLayoutDefinition[];
@@ -810,6 +822,7 @@ export function compileOptimizedConcreteProgram(
     const semantic = specializeOptimizedProgram(optimized, target, roots, {
         maxInstances: options.maxInstances,
         lendsAlways: options.lendsAlways,
+        published: options.published,
     });
     const analysis = inferRepresentations(semantic, {
         specializeLenses: options.specializeLenses,

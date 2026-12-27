@@ -47,6 +47,11 @@ export type TargetEmission = {
     readonly files: readonly EmittedFile[];
     /** The complete recipe, including the shared fields from `ctx.sharedRecipe`. */
     readonly recipe: TargetRecipe;
+    /**
+     * The boundary's ABI fingerprint with the layouts that emission published, where a host shares
+     * the program's own values. The recipe has it too. Absent: the boundary's own.
+     */
+    readonly abiFingerprint?: string;
 };
 
 export interface BoundaryTarget {

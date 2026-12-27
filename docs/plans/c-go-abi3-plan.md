@@ -118,7 +118,7 @@ Status: done.
 
 Left for later phases:
 
-- **4:** compile the C host against the published header and replace its struct and helper names, `begin` and `end`. `_dup` recurses along lists (the stack overflowed between 100,000 and 200,000 cells on an 8 MB stack), so it should loop as `_drop` does. An export symbol that equals a function's own name, such as `step`, gives C that does not compile, because the package's names do not avoid it.
+- **4 (done):** compile the C host against the published header and replace its struct and helper names, `begin` and `end`. `_dup` recurses along lists (the stack overflowed between 100,000 and 200,000 cells on an 8 MB stack), so it should loop as `_drop` does. An export symbol that equals a function's own name, such as `step`, gives C that does not compile, because the package's names do not avoid it.
 - **5:** replace `ENTER` with real entries. An entry must not drop plain arguments, which its ABI 1 and 2 glue does because it made them.
 - **6:** lend through the real entries, and add a value whose lens is made of parts: a lens on a tuple is a struct of one pointer for each item.
 - **7:** test the hosted column of the contract. The pieces of a `mut ~(A, B)` argument may lie apart (`~(a, b)`), so the glue has to put them together for the host and write them back. Running out of memory in a helper that a hosted operation calls would jump across the host's frames.
@@ -139,7 +139,7 @@ Status: done.
 
 Left for later phases:
 
-- **4:** the interface fingerprint is made at validation, before layouts exist, so putting layouts into it needs a second step after lowering. An opaque type crosses with no shape in the graph, but a C host needs its struct to hold it by value. The graph has one node for `Vector(U8)` (`bytes`), which on C is a vector.
+- **4 (done):** the interface fingerprint is made at validation, before layouts exist, so putting layouts into it needs a second step after lowering. An opaque type crosses with no shape in the graph, but a C host needs its struct to hold it by value. The graph has one node for `Vector(U8)` (`bytes`), which on C is a vector.
 - **5:** the graph is no wire plan: `signaturePlan` and `WirePlans` have no tuple, vector, opaque or function, so the ABI 3 path should part from the copying one before them.
 - **6 and 8:** ownership is `borrowed` for data and for resources alike; the parameter's node (`resource` or not) tells them apart. `wrapperParameters` makes every lens thin, which is wrong for one on a tuple.
 - **8:** an adapter with `"scheduler": true` is accepted under ABI 3, but its tasks call the host at the same time, while the contract lets one goroutine at a time use the values.
@@ -149,6 +149,26 @@ Change the profile rules, validation, transfer rules and conventions (`abi-profi
 Verify: fingerprints and golden output for ABI 1, ABI 2 and TypeScript ABI 3 don't move. Update the tests that expect C and Go to refuse ABI 3.
 
 ### 4. Publish the C layouts (complex)
+
+Status: done.
+
+- `emitCReferenceSource` (`src/backends/c/boundary.ts`) gives the four generated files. `src/backends/c/lower/published.ts` makes the declarations and helpers. Building is still refused, in `compileBoundary`. Tested by `test/boundary/c-published-layouts.test.ts`, whose host has only the header, and `test/boundary/host-invariants.test.ts` now uses the published names. What the header has is in [the contract](../host-invariants.md#what-the-c-header-has).
+- **What is published:** every type of every signature, also of operations that the program never calls. Specialization and concrete lowering take these types beside the roots (`published`), so their layouts exist whatever is compiled. The layouts do not depend on optimization.
+- **Records have no struct of their own.** Lowering erases a record to the tuple of its fields, so two records with the same field types share a struct, and its members stay `item0`, `item1`. The names of the fields are functions, `lm_State_at_count(&state)`, which also hide whether the record is in a box. Unions do have members named after their cases, in `program.c` too.
+- **Names** come from types alone. Types that would share one all get a digest, so which came first does not matter. In `program.c` a name that starts with `lm_` is never the program's own.
+- **Opaque types** are declared with all that they hold, and have `_share`, `_dup` and `_drop` but no constructors.
+- **Fingerprint:** validation's fingerprint stays as it was. `publishedFingerprint` hashes it with all the declarations once they exist. A target can return it from `emit` as `abiFingerprint`, and it is `LM_ABI_FINGERPRINT` in the header.
+- **`_dup`** loops along lists under ABI 3, in the program as well. ABI 1 and 2 keep the recursive copy, since their output may not move. `_drop` already looped, and `_share` never recurses.
+- **Out of memory** between `lm_begin` and `lm_end` ends the process with a message.
+- **Fixed on ABI 1 and 2 as well:** an export symbol that equals a function's own name now compiles.
+
+Left for later phases:
+
+- **5:** `lm_host` has only the context, and `lowerC` keeps the code of the entries without entries around it (`low.published` in `src/backends/c/lower.ts`). The target has to return `abiFingerprint` and put the same one into its recipe.
+- **7:** a hosted operation that the program calls is a stand-in that faults (`addMissingHost`). `bindings.c` has no `lm_boundary_host_fail` under ABI 3 yet. If the glue clears `jump` while the host runs, a helper that runs out of memory ends the process there too, instead of jumping across the host's frames.
+- **8:** `compileReferenceBoundary` (`src/backend/boundary-compile.ts`) knows nothing of C, so Go can use it.
+- **9:** a type that holds functions is refused, also one inside an opaque type.
+- **Hot reload:** nothing compares `LM_ABI_FINGERPRINT` yet.
 
 Move the type declarations into the shared header, with stable readable names, for ABI 3 only. Emit and keep the helpers for every type that crosses. Add `lm_begin` and `lm_end`, and put the layouts into the interface fingerprint.
 

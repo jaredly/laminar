@@ -2,7 +2,7 @@
 
 Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
 
-Status: ABI 3 can be checked for C and Go and is not emitted yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The names `lm_begin`, `lm_end`, `_share`, `_dup` and `_drop` are the plan's. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+Status: ABI 3 can be checked for C and Go and is not built yet ([plan](plans/c-go-abi3-plan.md)). The C types, helpers, `lm_begin` and `lm_end` exist; entries, hosted operations and Go do not. The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
 
 ## Words
 
@@ -23,6 +23,23 @@ The Laminar signature says which values are alone. `mut` is a promise that the c
 | Result `mut T` | One hold, and alone | One hold, given to the program. It must be alone |
 
 A declared error's payload is like a result `T`, in both directions.
+
+## What the C header has
+
+`bindings.h` declares every type in the signatures of the entries and the hosted operations, with all that it holds. The program is compiled against the same declarations. Names follow from the types alone, with `lm_` in front: `State` is `lm_State`, `List(Int)` is `lm_List_Int`, and `Probe.Model` is `lm_Probe_Model`. Two types that would share a name both get a digest at the end.
+
+| Laminar | C |
+| --- | --- |
+| `String` | `lm_String`, a pointer to a length and bytes. `lm_String_length` and `lm_String_bytes` also take the empty string, which is `NULL` |
+| A union | `tag`, a constant such as `LM_Tree_Node`, and `as`, with a member for each case. It is a pointer if the payload is in a box. Several payload items are `item0`, `item1` and so on |
+| A tuple | `item0`, `item1` and so on |
+| A record | The struct of the tuple of its fields in name order, and `lm_State_at_count(&state)` for where each field is. Use the function: it stays right when a field is added or a box appears |
+| `Vector(T)` | `elements`, `length` and `capacity` |
+| An opaque type | Its struct, to hold it by value. The host has no constructor for it and should not look inside |
+
+For each type `T` that a host can hold there are `T_share`, `T_dup`, `T_drop`, and constructors that start with `T_make`.
+
+`LM_ABI_FINGERPRINT` names the interface: the signatures and all these declarations. It differs when an opaque type holds something else, and not when only the code of the program does.
 
 ## The rules on C
 
@@ -47,7 +64,9 @@ The host must own the only path to what it writes, lends as `mut ~T` or gives as
 - Values never move between instances. A small block dropped in another instance joins that instance's pool and is used after its own instance is destroyed.
 - Dropping a small block with no instance current crashes, because the pool is found through the current instance. **AddressSanitizer hides this**, since it turns the pool off. Test a host with `-DLM_POOLED=1` as well.
 - One thread at a time may use an instance and its values, and handing them to another thread needs the usual synchronization. Reading fields between entries needs no `lm_begin`.
-- Between `lm_begin` and `lm_end` there is no entry to stop, so running out of memory ends the process.
+- `lm_begin` returns `LM_STATUS_LIFECYCLE_ERROR` while an entry of the instance runs, in a second `lm_begin`, and after a fault. A hosted operation needs neither call. Inside the span of one instance a host may begin another, and must end it first.
+- **Running out of memory between `lm_begin` and `lm_end` ends the process**, with a message on stderr. There is no entry to stop, and jumping out of a helper would skip the host's own frames. The other choice was a status from every helper, which a host would have to test at each step of building a value.
+- `_dup` and `_drop` go along a list in one stack frame, and along whatever is last in a recursive case, such as the right side of a tree. Other nesting uses the stack for each level, also a chain through a second type such as `Option(Node)`.
 
 ### 4. Nothing outlives `lm_destroy`
 
@@ -72,7 +91,7 @@ A function's environment is counted, and calling an entry of its record gives up
 
 ### Building valid values
 
-Constructors take care of these. A host that fills in the structs itself must keep them:
+Constructors take care of these, except that `lm_String_make` trusts the host to give it valid UTF-8. A host that fills in the structs itself must keep them:
 
 - The tag is one of the type's cases, and a boxed case has a box.
 - An empty string is `NULL`. Other strings are valid UTF-8, and are not written after they are made.

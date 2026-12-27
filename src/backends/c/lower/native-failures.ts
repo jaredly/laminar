@@ -20,7 +20,7 @@ export type NativeFunction = {
 export function failure({ low, abi }: NativeFunction, label: string, payload?: Expr): Statement[] {
     const { tagOf, variant } = low.layouts;
     const { returns, tagValue, type, use } = low.names;
-    const { cc, zero } = low.code;
+    const { caseMember, cc, zero } = low.code;
     if (!abi.error) return unsupported('A checked native requires an error ABI');
     const statements: Statement[] = [];
     const n = tagOf(abi.error, label);
@@ -34,7 +34,7 @@ export function failure({ low, abi }: NativeFunction, label: string, payload?: E
         contents = 'failurePayload';
     }
     statements.push(
-        cc`return (${returns(abi)}){.failed=true, .as.error=(${type(abi.error)}){.tag=${tagValue(abi.error, n)}, .as.v${n}=${contents}}};`,
+        cc`return (${returns(abi)}){.failed=true, .as.error=(${type(abi.error)}){.tag=${tagValue(abi.error, n)}, .as.${caseMember(abi.error, n)}=${contents}}};`,
     );
     return statements;
 }

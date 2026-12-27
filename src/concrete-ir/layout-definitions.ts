@@ -246,6 +246,20 @@ export function relevantDefinitions(
     types.forEach(visit);
     return definitions.filter((d) => reached.has(d.name));
 }
+/** Whether a value of `type` can hold a function, however deep and whatever hides it. */
+export function holdsFunction(
+    definitions: readonly NominalLayoutDefinition[],
+    type: SemanticType,
+): boolean {
+    const mentions = (t: SemanticType): boolean =>
+        t.tag === 'fn' ||
+        (t.tag === 'con' && t.args.some(mentions)) ||
+        (t.tag === 'tuple' && t.items.some(mentions));
+    return (
+        mentions(type) ||
+        relevantDefinitions(definitions, [type]).some((d) => d.fields.some((f) => mentions(f.type)))
+    );
+}
 /**
  * Schema identity of one type's layout: only the definitions it reaches, so adding
  * an unrelated union (or the always-derived builtins) leaves other layouts unchanged.

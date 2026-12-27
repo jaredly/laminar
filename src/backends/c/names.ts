@@ -32,8 +32,17 @@ export const cNameRules = {
 
 /** C's ordinary-identifier namespace: functions, typedefs and file-scope objects. */
 export class CNames extends NameAllocator {
-    constructor(reserved: Iterable<string> = []) {
-        super(cNameRules, reserved);
+    /** `generated` is what more of the generated names look like. */
+    constructor(reserved: Iterable<string> = [], generated?: RegExp) {
+        super(
+            generated
+                ? {
+                      ...cNameRules,
+                      generated: RegExp(`${cNameRules.generated.source}|${generated.source}`),
+                  }
+                : cNameRules,
+            reserved,
+        );
     }
 }
 

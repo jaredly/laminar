@@ -13,7 +13,7 @@ import type { CLowering } from './module.ts';
 export function converted(low: CLowering, error: Expr, from: string, to: string): Expr {
     const { layout } = low.layouts;
     const { refs, tagValue, type, use } = low.names;
-    const { cc, dot } = low.code;
+    const { caseMember, cc, variantField } = low.code;
     const { conversions, declarations, helpers } = low.registry;
     if (from === to) return error;
     // Singleton injections carry no tag choice. Transfer the original payload
@@ -25,7 +25,7 @@ export function converted(low: CLowering, error: Expr, from: string, to: string)
         );
         const at = mapping.cases[0]!.to;
         if (at < 0) return unsupported('An error its handler does not expect');
-        return cc`(${type(to)}){.tag = ${tagValue(to, at)}, .as.v${at} = ${dot(dot(error, 'as'), 'v0')}}`;
+        return cc`(${type(to)}){.tag = ${tagValue(to, at)}, .as.${caseMember(to, at)} = ${variantField(error, from, 0)}}`;
     }
     const key = cText`${from}>${to}`;
     let name = conversions.get(key);
@@ -50,7 +50,7 @@ export function converted(low: CLowering, error: Expr, from: string, to: string)
                         return {
                             head: cText`if (from.tag == ${tagValue(from, n)})`,
                             body: [
-                                cText`return (${type(to)}){.tag = ${tagValue(to, at)}, .as.v${at} = from.as.v${n}};`,
+                                cText`return (${type(to)}){.tag = ${tagValue(to, at)}, .as.${caseMember(to, at)} = from.as.${caseMember(from, n)}};`,
                             ],
                         };
                     }),

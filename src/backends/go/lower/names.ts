@@ -37,7 +37,7 @@ export class Names {
     readonly dependencies: ReadonlyMap<string, readonly string[]>;
     readonly refs = new References();
     private readonly types: ReadonlyMap<string, string>;
-    private readonly tags: ReadonlyMap<string, string[]>;
+    private readonly tags: ReadonlyMap<string, readonly string[]>;
 
     constructor(
         private readonly layouts: Layouts,

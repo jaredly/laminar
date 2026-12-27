@@ -342,7 +342,11 @@ export type ReferenceVersions = {
  * `values` into the `createProgram(hostOperations)` factory, one runtime per instance.
  */
 export const TS_REFERENCE_VERSIONS: ReferenceVersions = { layoutVersion: 1, helperApiVersion: 3 };
-/** C and Go. Neither is emitted yet, so version 1 is whatever is first published. */
+/**
+ * C. Layouts and helpers are the declarations of the generated header, which are in the fingerprint
+ * themselves (`publishedFingerprint`): these versions are for a change of meaning that leaves the
+ * declarations as they were. Go publishes nothing yet, so its version 1 is whatever comes first.
+ */
 export const C_REFERENCE_VERSIONS: ReferenceVersions = { layoutVersion: 1, helperApiVersion: 1 };
 export const GO_REFERENCE_VERSIONS: ReferenceVersions = { layoutVersion: 1, helperApiVersion: 1 };
 

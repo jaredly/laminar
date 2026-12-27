@@ -45,13 +45,16 @@ export class Code {
         this.activeLocals ? this.activeLocals.deref(operand) : derefText(operand);
     readonly zero = (id: string): Expr => this.cc`(${this.names.type(id)}){0}`;
     readonly field = (expr: Expr, n: number): Expr => this.dot(expr, `item${n}`);
-    readonly variantField = (expr: Expr, n: number): Expr =>
-        this.dot(this.dot(expr, 'as'), `v${n}`);
+    /** The member of a union's `as` that holds what case `n` does. */
+    readonly caseMember = (id: string, n: number): Expr =>
+        this.member(this.names.caseMember(id, n));
+    readonly variantField = (expr: Expr, id: string, n: number): Expr =>
+        this.dot(this.dot(expr, 'as'), this.names.caseMember(id, n));
     /** Payload of variant `n`, read through its box when the variant is boxed. */
     readonly payload = (expr: Expr, id: string, n: number): Expr =>
         this.layouts.variant(id, n).boxed
-            ? this.star(this.variantField(expr, n))
-            : this.variantField(expr, n);
+            ? this.star(this.variantField(expr, id, n))
+            : this.variantField(expr, id, n);
     /** What a function with this ABI returns when it does not throw. */
     readonly returning = (abi: { result: string; error?: string }, value: Expr): Expr =>
         abi.error ? this.cc`(${this.names.returns(abi)}){.as.ok = ${value}}` : value;

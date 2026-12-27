@@ -54,7 +54,7 @@ function splitWrapper(low: CLowering, s: Leaf, held: Variant): Data[] {
         if (pointers.length)
             return [pointers[0]!.name.includes('_') ? pointers.map(leaf) : leaf(pointers[0]!)];
     }
-    const slot = variantField(s.expression, 0);
+    const slot = variantField(s.expression, s.layout, 0);
     if (held.boxed)
         return [
             {
@@ -65,7 +65,7 @@ function splitWrapper(low: CLowering, s: Leaf, held: Variant): Data[] {
             },
             { expression: slot, layout: boxLayout(s.layout) },
         ];
-    const place = s.address ? variantField(star(s.address), 0) : undefined;
+    const place = s.address ? variantField(star(s.address), s.layout, 0) : undefined;
     return [
         {
             expression: slot,
@@ -85,11 +85,12 @@ function splitWrapper(low: CLowering, s: Leaf, held: Variant): Data[] {
 function rewrap(low: CLowering, data: Data[], id: string): Expr {
     const { onlyCase } = low.layouts;
     const { tagValue, type } = low.names;
-    const { cc } = low.code;
+    const { caseMember, cc } = low.code;
     const held = onlyCase(id)!;
     const contents = read(low, data[0]!, held.layout);
     const box = boxPart(data);
-    if (!box) return cc`(${type(id)}){.tag=${tagValue(id, 0)}, .as.v0=${contents}}`;
+    if (!box)
+        return cc`(${type(id)}){.tag=${tagValue(id, 0)}, .as.${caseMember(id, 0)}=${contents}}`;
     // A helper, so that what is held is all read before any of it is overwritten.
     const name = low.registry.unionHelper(
         'rewrap',
@@ -98,7 +99,7 @@ function rewrap(low: CLowering, data: Data[], id: string): Expr {
         (body) =>
             body.push(
                 '*box = value;',
-                cText`return (${type(id)}){.tag=${tagValue(id, 0)}, .as.v0=box};`,
+                cText`return (${type(id)}){.tag=${tagValue(id, 0)}, .as.${caseMember(id, 0)}=box};`,
             ),
         () => cText`${type(boxLayout(id))}box, ${type(held.layout)}`,
     );
@@ -131,7 +132,7 @@ export const noFinish = (_body: Statement[]): void => {};
 export function sumValue(low: CLowering, expression: Expr, id: string): Expr {
     const { layout, sumParts, variant } = low.layouts;
     const { tagValue, type } = low.names;
-    const { cc, dot, joinCode, star, zero } = low.code;
+    const { caseMember, cc, dot, joinCode, star, zero } = low.code;
     const parts = sumParts(id)!;
     const arms = layout(parts.union).fields.map((_, k) => {
         const v = variant(parts.union, k);
@@ -145,7 +146,7 @@ export function sumValue(low: CLowering, expression: Expr, id: string): Expr {
                         ', ',
                     )}}`
                   : star(dot(expression, pointers[0]!.name));
-        return cc`(${type(parts.union)}){.tag=${tagValue(parts.union, k)}, .as.v${k}=${contents}}`;
+        return cc`(${type(parts.union)}){.tag=${tagValue(parts.union, k)}, .as.${caseMember(parts.union, k)}=${contents}}`;
     });
     return arms.reduceRight((rest, arm, k) =>
         k === arms.length - 1

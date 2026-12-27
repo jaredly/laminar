@@ -24,6 +24,8 @@ export function layoutNames(
     program: ConcreteProgram,
     allocator: NameAllocator,
     scalars: ScalarNames,
+    /** Names already settled, which are not allocated here. */
+    given: ReadonlyMap<string, string> = new Map(),
 ) {
     const layouts = new Map(program.layouts.map((l) => [l.id, l]));
     const names = new Map<string, string>();
@@ -55,11 +57,12 @@ export function layoutNames(
         const base = label(l.id);
         names.set(
             l.id,
-            isScalarStorage(l.kind)
-                ? base
-                : allocator.source(
-                      base.length > 90 ? `${base.slice(0, 70)}_${fingerprint(l.key)}` : base,
-                  ),
+            given.get(l.id) ??
+                (isScalarStorage(l.kind)
+                    ? base
+                    : allocator.source(
+                          base.length > 90 ? `${base.slice(0, 70)}_${fingerprint(l.key)}` : base,
+                      )),
         );
     }
     const abis = new Map(
@@ -80,13 +83,15 @@ export function unionTagNames(
     program: ConcreteProgram,
     names: ReadonlyMap<string, string>,
     allocator: NameAllocator,
-) {
+    given: ReadonlyMap<string, readonly string[]> = new Map(),
+): Map<string, readonly string[]> {
     return new Map(
         program.layouts
             .filter((l) => l.kind === 'union')
             .map((l) => [
                 l.id,
-                l.fields.map((f) => allocator.source(`${names.get(l.id)}_${f.name}`)),
+                given.get(l.id) ??
+                    l.fields.map((f) => allocator.source(`${names.get(l.id)}_${f.name}`)),
             ]),
     );
 }

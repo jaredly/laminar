@@ -133,7 +133,7 @@ export function emitBoundary(
         targetKey: boundary.targetKey,
         abiVersion: boundary.abiVersion,
         generatorVersion: boundary.generatorVersion,
-        abiFingerprint: boundary.abiFingerprint,
+        abiFingerprint: emission.abiFingerprint ?? boundary.abiFingerprint,
         loweringFingerprint,
         ownerId: boundary.ownerId ?? 'unknown',
         adapterId: boundary.adapterId ?? boundary.profile,

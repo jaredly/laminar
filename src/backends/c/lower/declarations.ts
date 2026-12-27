@@ -1,4 +1,3 @@
-import type { CBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
 import type { ConcreteLayout, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
@@ -7,10 +6,14 @@ import { stringType, type StringRuntime } from '../strings.ts';
 import { cText } from './code.ts';
 import { counterDeclaration } from './counters.ts';
 import { unsupported } from './layouts.ts';
-import type { CLowering } from './module.ts';
+import type { CLowering, COptions } from './module.ts';
+import { publishedAliases } from './published.ts';
 
 /** The headers, and what every platform boundary shares. */
-export function declareHeaders(low: CLowering, boundary: CBoundaryOptions | undefined): void {
+export function declareHeaders(
+    low: CLowering,
+    { boundary, reference }: Pick<COptions, 'boundary' | 'reference'>,
+): void {
     const { declarations, usesImport } = low.registry;
     declarations.push(
         // waitKey and random need POSIX headers, which -std=c11 hides unless asked for.
@@ -47,6 +50,9 @@ export function declareHeaders(low: CLowering, boundary: CBoundaryOptions | unde
                       : []),
               ]
             : []),
+        ...(reference
+            ? [...reference.headers.map((header) => `#include "${header}"`), '#include <string.h>']
+            : []),
         '#include <stdio.h>',
         '#include <stdlib.h>',
         '#include <math.h>',
@@ -62,11 +68,19 @@ export function declareHeaders(low: CLowering, boundary: CBoundaryOptions | unde
 
 /** Every type, each after what it holds by value, with the string runtime's own types first. */
 export function declareTypes(low: CLowering, strings: StringRuntime | undefined): void {
-    const { program } = low.layouts;
-    if (strings) low.registry.declarations.push('#include <string.h>', ...strings.types);
-    for (const l of program.layouts) declareTypeName(low, l);
+    // The header has what is published, except for the program's own names for it.
+    const inHeader = new Set(low.published?.layouts);
+    const layouts = low.layouts.program.layouts.filter((l) => !inHeader.has(l));
+    if (strings)
+        low.registry.declarations.push(
+            '#include <string.h>',
+            ...(layouts.some((l) => l.kind === 'string') ? [strings.string] : []),
+            ...strings.types,
+        );
+    if (low.published) low.registry.declarations.push(...publishedAliases(low.published));
+    for (const l of layouts) declareTypeName(low, l);
     declareFunctionTypes(low);
-    for (const l of program.layouts) declareLayout(low, l);
+    for (const l of layouts) declareLayout(low, l);
     declareOutcomes(low);
 }
 

@@ -3,9 +3,9 @@
 // pin down what the program checks: a lens write and an owned match test no reference count, and
 // AddressSanitizer turns off the pool that catches a drop outside an instance.
 //
-// ABI 3 is not emitted for C and Go yet, so the C host is compiled with `program.c` and the Go one
-// is put into `program.go`. Both call the program's functions directly. Later phases move them to
-// the published layouts, helpers and entries.
+// The C host uses the published types and helpers. ABI 3 has no entries on C yet, and is not emitted
+// for Go at all, so the C host is compiled with `program.c` and the Go one is put into
+// `program.go`. Both call the program's functions directly. Later phases move them to entries.
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { preparePlatformProject } from '@/src/platform/prepare.ts';
+import { emitCReferenceSource } from '@/src/backends/c/boundary.ts';
 import { emitBoundary } from '@/src/boundary/index.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { backendAvailable } from '../backend/backends.ts';
@@ -48,7 +49,7 @@ function stage(profile: 'c-native' | 'go-native', optimize: boolean): string {
                 id: 'local:invariants',
                 adapters: {
                     [profile]: {
-                        abiVersion: 2,
+                        abiVersion: profile === 'c-native' ? 3 : 2,
                         product: 'executable',
                         entryPolicy: 'repeatable',
                     },
@@ -65,16 +66,23 @@ function stage(profile: 'c-native' | 'go-native', optimize: boolean): string {
     });
     const boundary = prepared.validate();
     if (!boundary.ok) throw Error(JSON.stringify(boundary.diagnostics));
-    const emitted = emitBoundary(boundary.value, defaultBoundaryTargets, {
-        optimization: { optimize },
-    });
     const root = mkdtempSync(join(tmpdir(), 'host-invariants-'));
     roots.push(root);
-    for (const file of emitted.files) {
-        const path = join(root, file.path);
+    const write = (name: string, text: string) => {
+        const path = join(root, name);
         mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, file.bytes);
-    }
+        writeFileSync(path, text);
+    };
+    const options = { optimization: { optimize } };
+    if (profile === 'c-native') {
+        const emitted = emitCReferenceSource(boundary.value, options);
+        write('generated/bindings.h', emitted.header);
+        write('generated/bindings_internal.h', emitted.internalHeader);
+        write('generated/bindings.c', emitted.bindings);
+        write('generated/program.c', emitted.program);
+    } else
+        for (const file of emitBoundary(boundary.value, defaultBoundaryTargets, options).files)
+            write(file.path, file.text);
     return root;
 }
 

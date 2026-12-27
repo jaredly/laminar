@@ -102,7 +102,7 @@ function boxed(f: FunctionState, id: string, contents: Expr, body: Statement[]):
 export function lowerConstruct(f: FunctionState, i: Of<'construct'>, body: Statement[]): Lowered {
     const { tagOf, variant } = f.low.layouts;
     const { tagValue, type } = f.low.names;
-    const { cc, joinCode, zero } = f.low.code;
+    const { caseMember, cc, joinCode, zero } = f.low.code;
     const id = i.out.layout,
         n = tagOf(id, i.name),
         v = variant(id, n);
@@ -117,7 +117,7 @@ export function lowerConstruct(f: FunctionState, i: Of<'construct'>, body: State
                 )}}`;
     if (v.boxed) contents = boxed(f, v.layout, contents, body);
     return {
-        expr: cc`(${type(id)}){.tag=${tagValue(id, n)}, .as.v${n}=${contents}}`,
+        expr: cc`(${type(id)}){.tag=${tagValue(id, n)}, .as.${caseMember(id, n)}=${contents}}`,
         // A by-value union nothing reads builds no side effect.
         removable: !v.boxed,
     };
@@ -221,7 +221,7 @@ export function lowerLensConstruct(
     const { low, storage } = f;
     const { endpoint, tagOf, variant } = low.layouts;
     const { tagValue, type, use } = low.names;
-    const { cc, dot, payload, variantField } = low.code;
+    const { caseMember, cc, dot, payload, variantField } = low.code;
     const union = endpoint(i.out.layout, 'read');
     const n = tagOf(union, i.name),
         v = variant(union, n);
@@ -231,7 +231,7 @@ export function lowerLensConstruct(
     // copies, so nothing else ever holds the box.
     if (v.boxed) contents = boxed(f, v.layout, contents, body);
     const view = storage.own({
-        expression: cc`(${type(union)}){.tag=${tagValue(union, n)}, .as.v${n}=${contents}}`,
+        expression: cc`(${type(union)}){.tag=${tagValue(union, n)}, .as.${caseMember(union, n)}=${contents}}`,
         layout: union,
     });
     const direct = scatteredLens(f, i, fields, tagValue(union, n), n, body);
@@ -258,7 +258,7 @@ export function lowerLensConstruct(
             let expression = payload(replacement.expression, union, n);
             if (v.boxed) {
                 expression = declare(f, v.layout, expression, output);
-                const box = variantField(replacement.expression, n);
+                const box = variantField(replacement.expression, union, n);
                 output.push(cc`${use('release_context')}(${box});`);
             }
             const inner: Data = { expression, layout: v.layout };

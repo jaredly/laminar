@@ -48,7 +48,7 @@ function shareCallable(low: CLowering, expr: Expr, id: string): Expr {
 export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
     const { element, layout, variant } = low.layouts;
     const { tagValue, type, use } = low.names;
-    const { cc, field, joinCode, payload } = low.code;
+    const { caseMember, cc, field, joinCode, payload } = low.code;
     const { unionHelper, vectorHelper } = low.registry;
     const l = layout(id);
     if (isCallable(low.layouts, id)) return shareCallable(low, expr, id);
@@ -58,6 +58,8 @@ export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
             id,
             () => type(id),
             (body) => {
+                if (low.published && lastSelf(low.layouts, id, id))
+                    return void body.push(...duplicateByLooping(low, id));
                 body.push(cc`${type(id)} copy = value;`);
                 l.fields.forEach((_, n) => {
                     const v = variant(id, n);
@@ -66,11 +68,11 @@ export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
                         head: cc`${n ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,
                         body: v.boxed
                             ? [
-                                  cc`copy.as.v${n} = ${use('allocate_context')}(sizeof *copy.as.v${n});`,
-                                  cc`*copy.as.v${n} = ${copied};`,
-                                  ...countCopy(low, cc`sizeof *copy.as.v${n}`),
+                                  cc`copy.as.${caseMember(id, n)} = ${use('allocate_context')}(sizeof *copy.as.${caseMember(id, n)});`,
+                                  cc`*copy.as.${caseMember(id, n)} = ${copied};`,
+                                  ...countCopy(low, cc`sizeof *copy.as.${caseMember(id, n)}`),
                               ]
-                            : [cc`copy.as.v${n} = ${copied};`],
+                            : [cc`copy.as.${caseMember(id, n)} = ${copied};`],
                     });
                 });
                 body.push('return copy;');
@@ -110,6 +112,91 @@ export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
 }
 
 /**
+ * Where the last value of layout `id` is in the layout `within`, as a path of fields held by
+ * value: the rest of a list, in a cell. For a union, whether a box of any case has one.
+ */
+function lastSelf(layouts: Layouts, id: string, within: string): number[] | undefined {
+    const l = layouts.layout(within);
+    if (l.kind === 'union') {
+        if (within !== id) return undefined;
+        return l.fields.some((_, n) => {
+            const v = layouts.variant(id, n);
+            return v.boxed && (v.layout === id || lastSelf(layouts, id, v.layout));
+        })
+            ? []
+            : undefined;
+    }
+    if (l.kind !== 'record' || isCallable(layouts, within)) return undefined;
+    for (let n = l.fields.length - 1; n >= 0; n--) {
+        const f = l.fields[n]!;
+        if (f.kind !== 'value') continue;
+        if (f.layout === id) return [n];
+        if (layouts.layout(f.layout).kind !== 'record') continue;
+        const path = lastSelf(layouts, id, f.layout);
+        if (path) return [n, ...path];
+    }
+    return undefined;
+}
+
+/**
+ * The body of a deep copy of the union `value`, which goes along a list instead of calling itself
+ * for the rest, so a list of any length is copied in one frame. A host copies values whose size it
+ * does not choose. As when dropping, any other such value (the left of a tree) takes a call.
+ */
+function duplicateByLooping(low: CLowering, id: string): Statement[] {
+    const { layout, variant } = low.layouts;
+    const { tagValue, type, use } = low.names;
+    const { cc, field, joinCode, payload, star, variantField } = low.code;
+    const T = type(id);
+    /** A copy of `expr` with what is at `path` left as it is. */
+    const except = (expr: Expr, at: string, path: readonly number[]): Expr =>
+        path.length
+            ? cc`(${type(at)}){${joinCode(
+                  layout(at).fields.map((f, n) => {
+                      const held = (f as { layout: string }).layout;
+                      return n === path[0]
+                          ? except(field(expr, n), held, path.slice(1))
+                          : duplicate(low, field(expr, n), held);
+                  }),
+                  ', ',
+              )}}`
+            : expr;
+    const hole = star('hole');
+    const arms = layout(id).fields.flatMap((_, n): Statement[] => {
+        const v = variant(id, n);
+        const held = payload(hole, id, n);
+        const place = variantField(hole, id, n);
+        const head = cc`if (hole->tag == ${tagValue(id, n)})`;
+        if (!v.boxed)
+            return reaches(low.layouts, v.layout)
+                ? [{ head, body: [cc`${place} = ${duplicate(low, held, v.layout)};`, 'break;'] }]
+                : [];
+        const path = v.layout === id ? [] : lastSelf(low.layouts, id, v.layout);
+        return [
+            {
+                head,
+                body: [
+                    cc`${type(v.layout)} *box = ${use('allocate_context')}(sizeof *box);`,
+                    cc`*box = ${path ? except(held, v.layout, path) : duplicate(low, held, v.layout)};`,
+                    ...countCopy(low, 'sizeof *box'),
+                    cc`${place} = box;`,
+                    ...(path
+                        ? [cc`hole = &${path.reduce(field, star('box'))};`, 'continue;']
+                        : ['break;']),
+                ],
+            },
+        ];
+    });
+    return [
+        cc`${T} copy = value;`,
+        '/* What is still to copy: the copy so far points at the original from here on. */',
+        cc`${T} *hole = &copy;`,
+        { head: 'for (;;)', body: [...arms, 'break;'] },
+        'return copy;',
+    ];
+}
+
+/**
  * A shared read: one more reference to the same allocations, which nothing writes. A boxed
  * payload, vector buffer or string is retained, not copied; the holders' drops balance it.
  */
@@ -127,7 +214,7 @@ export function reaches(layouts: Layouts, id: string): boolean {
 export function shareValue(low: CLowering, expr: Expr, id: string): Expr {
     const { layout, variant } = low.layouts;
     const { tagValue, type, use } = low.names;
-    const { cc, field, joinCode, payload } = low.code;
+    const { caseMember, cc, field, joinCode, payload } = low.code;
     const { unionHelper, vectorHelper } = low.registry;
     const l = layout(id);
     if (!reaches(low.layouts, id)) return expr;
@@ -141,10 +228,10 @@ export function shareValue(low: CLowering, expr: Expr, id: string): Expr {
                 l.fields.forEach((_, n) => {
                     const v = variant(id, n);
                     const arm: Statement[] = v.boxed
-                        ? [cc`${use('retain_context')}(value.as.v${n});`]
+                        ? [cc`${use('retain_context')}(value.as.${caseMember(id, n)});`]
                         : reaches(low.layouts, v.layout)
                           ? [
-                                cc`value.as.v${n} = ${shareValue(low, payload('value', id, n), v.layout)};`,
+                                cc`value.as.${caseMember(id, n)} = ${shareValue(low, payload('value', id, n), v.layout)};`,
                             ]
                           : [];
                     if (arm.length)
@@ -211,7 +298,7 @@ function dropLastByLooping(
 export function drop(low: CLowering, data: Data, body: Statement[]): void {
     const { element, layout, unit, variant } = low.layouts;
     const { tagValue, type, use } = low.names;
-    const { cc, dot, field, payload, zero } = low.code;
+    const { caseMember, cc, dot, field, payload, zero } = low.code;
     const { unionHelper, usesImport, vectorHelper } = low.registry;
     if (Array.isArray(data)) {
         const box = boxPart(data);
@@ -248,15 +335,16 @@ export function drop(low: CLowering, data: Data, body: Statement[]): void {
                             inner,
                             self,
                             type(id),
-                            `value.as.v${n}`,
+                            `value.as.${caseMember(id, n)}`,
                         );
                         loops ||= looping !== undefined;
                         arm.push({
-                            head: cc`if (${use('unique_context')}(value.as.v${n}))`,
+                            head: cc`if (${use('unique_context')}(value.as.${caseMember(id, n)}))`,
                             body: looping ?? inner,
                         });
                     } else arm.push(...inner);
-                    if (v.boxed) arm.push(cc`${use('release_context')}(value.as.v${n});`);
+                    if (v.boxed)
+                        arm.push(cc`${use('release_context')}(value.as.${caseMember(id, n)});`);
                     if (arm.length)
                         body.push({
                             head: cc`${body.length > 1 ? 'else if' : 'if'} (value.tag == ${tagValue(id, n)})`,

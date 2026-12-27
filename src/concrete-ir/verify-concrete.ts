@@ -1043,6 +1043,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         verifyBody(e.unit, units.get(e.unit)!.entry, c.body, e, p.analysis.roots[i]!.result);
     });
     eq(p.entries, expectedEntries, 'Entry code coverage mismatch');
+    eq(p.published, p.semantic.published?.map(data), 'Published layout mismatch');
     eq(
         [...callableByGroup.keys()].sort(),
         [...descriptors].sort(),

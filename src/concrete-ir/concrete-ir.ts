@@ -269,4 +269,6 @@ export type ConcreteProgram = {
      * programs, where only runtime natives exist.
      */
     hostOperations?: readonly string[];
+    /** The layout of each type of `semantic.published`, in its order. */
+    published?: readonly string[];
 };

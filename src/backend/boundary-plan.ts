@@ -3,7 +3,7 @@
 // generate conversions. They carry only plain data and generated type spellings, never file or
 // process state.
 
-import type { EntryPolicy } from '@/src/boundary/types.ts';
+import type { EntryPolicy, ErrorRow, WireTypeGraph, WireTypeId } from '@/src/boundary/types.ts';
 
 export type WireValueKind =
     | 'unit'
@@ -523,4 +523,17 @@ export type ReferenceBoundaryPlan = {
     readonly exports: readonly ReferenceCallPlan[];
     /** In validated operation order. */
     readonly hosts: readonly ReferenceCallPlan[];
+};
+
+/**
+ * What crosses a boundary by reference (ABI 3): each type of its signatures with the layout that
+ * the program gives it, once each. It names every declared operation and entry, so it does not
+ * depend on which operations the program calls. Resources are not here: they cross as handles.
+ */
+export type CrossingTypes = {
+    /** What the types are, with the field and case names that layouts do not have. */
+    readonly types: WireTypeGraph;
+    readonly values: readonly { readonly type: WireTypeId; readonly layout: string }[];
+    /** What entries and operations throw. A row's cases are those of a union. */
+    readonly errors: readonly { readonly row: ErrorRow; readonly layout: string }[];
 };

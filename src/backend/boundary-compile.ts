@@ -13,6 +13,7 @@ import type {
     CBoundaryExportPlan,
     CBoundaryHostPlan,
     CBoundaryOptions,
+    CrossingTypes,
     GoBoundaryExportPlan,
     GoBoundaryHostPlan,
     GoBoundaryOptions,
@@ -24,9 +25,11 @@ import { cUnionTypeName, goUnionTypeName, mapConcreteCase } from '@/src/backend/
 import { BackendDiagnostic } from '@/src/core/errors.ts';
 import { isReferenceAbi, REFERENCE_ABI_VERSION } from '@/src/boundary/types.ts';
 import type {
+    ErrorRow,
     ValidatedBoundary,
     ValidatedOperation,
     ValidatedWrapper,
+    WireTypeId,
 } from '@/src/boundary/types.ts';
 import type { EmitOptions } from '@/src/boundary/emit/types.ts';
 import {
@@ -157,6 +160,7 @@ export function lowerConcreteBoundary(
     optimization: EmitOptions['optimization'],
     optimizationMemo: EmitOptions['optimizationMemo'],
     hot = false,
+    published?: readonly SemanticType[],
 ): LoweredConcreteBoundary {
     const optimized = prepareProgram(boundary.program, optimization, optimizationMemo);
     const roots = boundary.roots.map((root) => ({
@@ -168,8 +172,64 @@ export function lowerConcreteBoundary(
         hostOperations: boundary.operations.map((operation) => operation.id),
         // A function's slot goes with how it is called, which editing its body must not change.
         lendsAlways: hot,
+        published,
     });
     return { optimized, concrete };
+}
+
+/**
+ * Lowers a boundary whose values cross by reference (ABI 3), with the layout of every type that
+ * crosses. The copying path below parts from this one first: a wire plan has no tuple, vector,
+ * opaque type or function.
+ */
+export function compileReferenceBoundary(
+    boundary: ValidatedBoundary,
+    options: Pick<EmitOptions, 'optimization' | 'optimizationMemo'>,
+): LoweredConcreteBoundary & { readonly crossing: CrossingTypes } {
+    // Lowering finds one that an opaque type hides, which the graph does not have.
+    if ([...boundary.wireTypes.nodes.values()].some((node) => node.shape.tag === 'fn'))
+        throw new BackendDiagnostic(
+            'unsupported-boundary-abi',
+            `A type that holds functions cannot be published yet on ${boundary.profile}`,
+        );
+    const values: { type: WireTypeId; semantic: SemanticType }[] = [];
+    const errors: { row: ErrorRow; semantic: SemanticType }[] = [];
+    for (const { signature, wire, errors: row } of [...boundary.roots, ...boundary.operations]) {
+        if (signature.tag !== 'fn') throw Error('A boundary signature must be a function');
+        [...signature.args, signature.result].forEach((flow, index) => {
+            const type = wire.parameters[index] ?? wire.result;
+            if (boundary.wireTypes.nodes.get(type)!.shape.tag === 'resource') return;
+            // What a host lends is a variable of the type that the lens reads.
+            values.push({ type, semantic: flow.tag === 'flow' ? flow.read : flow.value });
+        });
+        if (row.cases.length)
+            errors.push({ row, semantic: { tag: 'union', row: signature.throws! } });
+    }
+    const lowered = lowerConcreteBoundary(
+        boundary,
+        options.optimization,
+        options.optimizationMemo,
+        false,
+        [...values, ...errors].map((entry) => entry.semantic),
+    );
+    const layouts = lowered.concrete.published!;
+    const once = <T extends { layout: string }>(entries: T[], key: (entry: T) => unknown): T[] => [
+        ...new Map(entries.map((entry) => [JSON.stringify(key(entry)), entry])).values(),
+    ];
+    return {
+        ...lowered,
+        crossing: {
+            types: boundary.wireTypes,
+            values: once(
+                values.map(({ type }, n) => ({ type, layout: layouts[n]! })),
+                (entry) => [entry.type, entry.layout],
+            ),
+            errors: once(
+                errors.map(({ row }, n) => ({ row, layout: layouts[values.length + n]! })),
+                (entry) => [entry.row, entry.layout],
+            ),
+        },
+    };
 }
 
 /**

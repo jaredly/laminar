@@ -63,6 +63,25 @@ export function addNativeWrappers(low: CLowering, marshal: BoundaryMarshal | und
     for (const w of program.wrappers)
         if (w.kind === 'native' && entries.has(w.id)) addNativeWrapper(low, w);
         else if (w.kind === 'host' && marshal) addHostWrapper(low, marshal, w);
+        else if (w.kind === 'host' && low.published) addMissingHost(low, w);
+}
+
+/** Stands in for a hosted operation that takes values unchanged, whose glue is not made yet. */
+function addMissingHost(low: CLowering, w: Extract<ConcreteWrapper, { kind: 'host' }>): void {
+    const { natives, refs, returns, type } = low.names;
+    const abi = low.layouts.abi(w.abi);
+    const name = `native${natives.size}`;
+    natives.set(w.id, name);
+    refs.within(name, () => {
+        const signature = cText`${returns(abi)} ${name}(void *environment${abi.arguments.map((id, i) => cText`, ${type(id)} arg${i}`).join('')})`;
+        low.registry.declarations.push(new Declaration(name, signature + ';'));
+        const body: Statement[] = [
+            '(void)environment;',
+            ...abi.arguments.map((_, i) => `(void)arg${i};`),
+            'lm_boundary_fail("host-fault", "hosted operations are not generated for this ABI yet");',
+        ];
+        low.registry.helpers.push({ name, signature, body });
+    });
 }
 
 /**
