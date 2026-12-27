@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -61,12 +62,28 @@ func classify(err error) (constraint bool, message string) {
 	return constraint, err.Error()
 }
 
-func (c *client) DbExec(statement string, params []value) (out bindings.LmDbExecOutcome) {
-	args, err := arguments(params)
+// connection waits for the one database connection, which is where a statement queues. Giving up is
+// possible only here: a statement that has started runs to its end, so that "cancelled" always means
+// it did not happen. (With a context that could interrupt it, a write might commit and still report
+// an error.)
+func (c *client) connection(task context.Context) (*sql.Conn, error) {
+	return c.server.db.Conn(task)
+}
+
+func (c *client) DbExec(task context.Context, statement string, params []value) (out bindings.LmDbExecOutcome) {
+	conn, err := c.connection(task)
+	if err != nil && task.Err() != nil {
+		out.Status = bindings.StatusCancelled
+		return out
+	}
 	if err == nil {
+		defer conn.Close()
+		var args []any
 		var result sql.Result
-		if result, err = c.server.db.Exec(statement, args...); err == nil {
-			out.Value, err = result.RowsAffected()
+		if args, err = arguments(params); err == nil {
+			if result, err = conn.ExecContext(context.Background(), statement, args...); err == nil {
+				out.Value, err = result.RowsAffected()
+			}
 		}
 	}
 	out.Status = bindings.StatusOk
@@ -81,12 +98,12 @@ func (c *client) DbExec(statement string, params []value) (out bindings.LmDbExec
 	return out
 }
 
-func (c *client) query(statement string, params []value) ([][]value, error) {
+func query(conn *sql.Conn, statement string, params []value) ([][]value, error) {
 	args, err := arguments(params)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.server.db.Query(statement, args...)
+	rows, err := conn.QueryContext(context.Background(), statement, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -116,8 +133,17 @@ func (c *client) query(statement string, params []value) ([][]value, error) {
 	return result, rows.Err()
 }
 
-func (c *client) DbQuery(statement string, params []value) (out bindings.LmDbQueryOutcome) {
-	rows, err := c.query(statement, params)
+func (c *client) DbQuery(task context.Context, statement string, params []value) (out bindings.LmDbQueryOutcome) {
+	conn, err := c.connection(task)
+	if err != nil && task.Err() != nil {
+		out.Status = bindings.StatusCancelled
+		return out
+	}
+	var rows [][]value
+	if err == nil {
+		defer conn.Close()
+		rows, err = query(conn, statement, params)
+	}
 	out.Status, out.Value = bindings.StatusOk, rows
 	if err != nil {
 		out.Status, out.Value = bindings.StatusDeclaredError, nil

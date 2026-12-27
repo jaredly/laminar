@@ -48,6 +48,8 @@ This is a basic server, not a hardened one.
 - Rooms are public to every account. Passwords are per account, not per room.
 - A password over 72 bytes ends the connection with no reply.
 - SQLite runs on one connection, so database work is serialized.
+- `Db.exec` and `Db.query` are `!Async`, so a command can be cancelled between its statements and
+  left half done (joined to a room, say, with no history replayed). Nothing cancels a session today.
 
 ## What was awkward or missing in Laminar
 
