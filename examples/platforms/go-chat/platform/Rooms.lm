@@ -1,7 +1,5 @@
 // Which connections are in which room. This is the one thing connections share, so it lives in the
 // host. A connection is in at most one room; closing the connection leaves it.
-import Json
-
 type Rooms = []
 
 impl Rooms {
@@ -11,8 +9,8 @@ impl Rooms {
     hosted join :: (String, String) ={!Use}> ()
     // Leaves the current room, if any.
     hosted leave :: () ={!Use}> ()
-    // Sends to every connection in a room, including this one if it is in it.
-    hosted broadcast :: (String, Json) ={!Use}> ()
+    // Sends text to every connection in a room, including this one if it is in it.
+    hosted broadcast :: (String, String) ={!Use}> ()
     // The display names in a room, sorted, one per connection.
     hosted members :: (String) ={!Use}> List(String)
 }

@@ -1505,10 +1505,58 @@ evaluator, TypeScript and Go run tasks. Channels (`Channel.new`, `send`, `recv`)
 and [host bindings API](host-bindings-api.md) for contracts and examples. Schema/wire derivation
 is another specialized facility; see the schema examples and tests before using `derive` forms
 beyond opaque equality. The compiler-supplied `Schema` module carries the portable `Schema.Input`
-algebra (ordered `Schema.InputField` records), the typed `decode`/`encode` bridge, and the canonical
-byte codec `Schema.encodeBytes` / `Schema.decodeBytes`; the
+algebra (ordered `Schema.InputField` records), the typed `decode`/`encode` bridge, the canonical
+byte codec `Schema.encodeBytes` / `Schema.decodeBytes`, and the typed JSON codec
+`Schema.decodeJson` / `Schema.encodeJson`; the
 [platform author guide](platform-author-guide.md#the-snapshot-and-transport-byte-format) documents
 the byte format and limits.
+
+### JSON
+
+The compiler-supplied `Json` module is imported explicitly (`import Json`) and needs no file
+loader; a local file named `Json.lm` is imported with `./Json`. It provides a pure syntax tree
+and parser/printer, independent of `Schema.Input`:
+
+```laminar
+import Json
+let text = match Json.parse("{\"tag\":\"Add\",\"items\":[1,2]}") {
+    Result.Ok(value) -> match Json.stringify(value) {
+        Result.Ok(out) -> out
+        Result.Err(_) -> "bad JSON"
+    }
+    Result.Err(_) -> "bad JSON"
+}
+```
+
+`Json.Value` has cases `Null`, `Bool(Bool)`, `Number(String)`, `String(String)`,
+`Array(List(Json.Value))` and `Object(List(Json.Member))`, where
+`Json.Member = {key: String, value: Json.Value}` keeps object order and duplicate keys and
+`Number` keeps the validated JSON number lexeme rather than a rounded binary float.
+`Json.parse(text): Result(Json.Value, Json.Error)` accepts one complete document; whitespace may
+surround it. Strings accept JSON escapes and valid Unicode scalars (a high/low surrogate pair
+combines to one scalar; a lone surrogate and an unescaped control character are errors), and
+numbers follow the strict JSON grammar. `Json.Error` is `Syntax({offset: Int, message: String})`
+with a zero-based Unicode scalar offset, `InvalidNumber(String)`, `TooDeep` or `TooLarge`.
+`Json.stringify(value): Result(String, Json.Error)` prints compact JSON and reports a non-JSON
+number lexeme, or a document over the limits. A parsed or printed document is at most 1,048,576
+UTF-8 bytes and nests at most 64 arrays/objects; `Json.maxBytes()` and `Json.maxDepth()` return
+those bounds.
+
+`Schema.decodeJson(schema, text)` parses JSON, maps `Json.Value` to `Schema.Input` using the
+descriptor, then calls the same typed decoder as `Schema.decode`; `Schema.encodeJson(schema,
+value)` encodes through `Schema.encode`, maps to `Json.Value`, then prints. Both return a
+`Result` whose error is `Schema.JsonError`: `JsonFailure(Json.Error)` for JSON syntax, limit or
+print failures, and `ValidationFailure(List(Schema.ValidationError))` for schema mapping and
+validation failures. Records, options (`{tag: "None"}` / `{tag: "Some", value: ...}`, including
+nested options), enums and lists use the schema's external conventions. Unions are
+`{tag: "Case", items: [payload...]}`: keys may appear in any order, payloads are positional, a
+nullary case may omit `items` (an empty list is also accepted), and an omitted `items` on a case
+with payloads reports `case-arity`. Unknown, duplicate and missing keys are rejected; record
+fields may be named `tag` or `items` without being mistaken for a union. Integer tokens stay
+exact text through the range check. Float tokens, including integer-shaped ones such as `42`,
+are converted by a checked decimal-to-binary64 conversion; overflowing/non-finite tokens report
+`non-finite`, and signed zero is preserved. See
+[builtin modules](builtin-modules.md#compiler-supplied-modules) for the full mapping and limits.
 
 ## Common mistakes
 

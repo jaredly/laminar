@@ -1191,6 +1191,25 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   (1 MiB, nesting depth 64) and by any non-tail recursion in the code that builds or walks it. Keep a hosted
   model small; collections that need to be large are a job for a platform operation, not for a snapshot.
 
+### JSON and the typed codec
+
+For text transports such as WebSockets, the compiler-supplied `Json` module supplies a strict
+pure parser/printer, and `Schema.encodeJson(schema, value)` / `Schema.decodeJson(schema, text)`
+map between JSON and `Schema.Input` before running the same typed encoder/decoder (never bypassing
+it). The external JSON conventions match the JavaScript form above: records are objects in
+declaration order, options are `{tag: "None"}` or `{tag: "Some", value: ...}` (so nested options
+stay distinct), enums are case-name strings, lists are arrays, and payload unions are
+`{tag: "Case", items: [payload...]}`. Union keys are accepted in any order and `items` may be
+omitted for a nullary case; payloads remain positional. Record fields named `tag` or `items` are
+ordinary fields because the descriptor chooses record versus union. Integer tokens remain exact
+lexemes through the range check, Float tokens use a checked decimal-to-binary64 conversion
+(overflow is `non-finite`; signed zero is preserved), and duplicate/unknown/missing keys are
+rejected with the ordinary validation codes and paths. Errors are `Schema.JsonError`: a JSON
+parse/limit/write failure (`JsonFailure`) is kept distinct from schema validation
+(`ValidationFailure`). A JSON document is limited to 1 MiB and 64 nested arrays/objects. Platforms
+should transport text and leave framing, UTF-8 validation and message size limits at the host
+edge; [go-chat](../examples/platforms/go-chat/Readme.md) is the reference example.
+
 ### The snapshot and transport byte format
 
 The canonical `Schema.Input` encoding (`schemaTransportVersion` 3; the bytes are those of version 2) is the one

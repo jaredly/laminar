@@ -1,0 +1,61 @@
+// laminar: ints exact
+// Platformless command/event codec fixtures for the real go-chat protocol schemas: both member
+// orders, malformed JSON and commands, errors, non-BMP text and the exact wire strings.
+import Command
+import Event
+
+fn decodeCommand(text: String): String {
+    match Schema.decodeJson(Command.schema(), text) {
+        Result.Ok(command) -> match command {
+            Command.Register(name, password) -> "register:${name}:${password}"
+            Command.Login(name, password) -> "login:${name}:${password}"
+            Command.ListRooms -> "rooms"
+            Command.Create(room) -> "create:${room}"
+            Command.Join(room) -> "join:${room}"
+            Command.Leave -> "leave"
+            Command.Who -> "who"
+            Command.Say(body) -> "say:${body}"
+            Command.Quit -> "quit"
+        }
+        Result.Err(Schema.JsonError.JsonFailure(_)) -> "not JSON"
+        Result.Err(Schema.JsonError.ValidationFailure(errors)) -> Schema.errorsText(errors)
+    }
+}
+
+fn showErrors(errors: List(Schema.ValidationError)): String { Schema.errorsText(errors) }
+
+fn encodeEvent(event: Event): String {
+    match Schema.encodeJson(Event.schema(), event) {
+        Result.Ok(text) -> text
+        Result.Err(Schema.JsonError.JsonFailure(_)) -> "json-failure"
+        Result.Err(Schema.JsonError.ValidationFailure(errors)) -> "validation:${showErrors(errors)}"
+    }
+}
+
+{
+    [
+    // Bytes
+    decodeCommand("{\"items\":[\"ada\",\"secret\"],\"tag\":\"Register\"}"),
+    decodeCommand("{\"tag\":\"Register\",\"items\":[\"ada\",\"secret\"]}"),
+    decodeCommand("{\"tag\":\"ListRooms\"}"),
+    decodeCommand("{\"tag\":\"ListRooms\",\"items\":[]}"),
+    decodeCommand("{\"tag\":\"Say\",\"items\":[\"hi 😀\"]}"),
+    decodeCommand("hello"),
+    decodeCommand("{\"tag\":\"Register\",\"items\":[1,2]}"),
+    decodeCommand("{\"tag\":\"Say\",\"items\":[]}"),
+    decodeCommand("{\"tag\":\"Say\",\"items\":[\"a\",\"b\"]}"),
+    decodeCommand("{\"tag\":\"Nope\"}"),
+    decodeCommand("{\"tag\":\"Quit\",\"extra\":1}"),
+    decodeCommand("{\"tag\":\"Quit\",\"tag\":\"Who\"}"),
+    decodeCommand("{\"tag\":\"Unknown\",\"items\":[1]}"),
+    // Events, encoded once in the text protocol shape: items before tag, absent for nullary.
+    encodeEvent(Event.LoggedIn("ada")),
+    encodeEvent(Event.Rooms(["lobby", "side"])),
+    encodeEvent(Event.Joined("lobby", "ada")),
+    encodeEvent(Event.Left("lobby", "bob")),
+    encodeEvent(Event.Present(["ada", "bob"])),
+    encodeEvent(Event.Message(1, "lobby", "ada", "Zoë says 'hi'; -- 😀")),
+    encodeEvent(Event.Ok),
+    encodeEvent(Event.Failed("not a command")),
+    ]
+}

@@ -290,8 +290,8 @@ fn wrapped() {
 
 it('checks a platform app without re-elaborating dependencies for the requirement check', () => {
     // Requirements are compared on the checked root against the real pass's interfaces. Before
-    // that, every
-    // value requirement re-elaborated all dependencies (292 elaborations for draw.lm, now ~153).
+    // that, every value requirement re-elaborated all dependencies (292 elaborations for draw.lm,
+    // now ~153, plus the compiler-supplied Json library that Schema imports: ~320).
     const source = readFileSync(
         join(import.meta.dir, '../examples/platforms/hello-cli/draw.lm'),
         'utf8',
@@ -303,7 +303,7 @@ it('checks a platform app without re-elaborating dependencies for the requiremen
         }),
     );
     expect(value.diagnostics).toEqual([]);
-    expect(elaborations).toBeLessThan(200);
+    expect(elaborations).toBeLessThan(400);
 });
 
 const drawPath = '/playground/platforms/hello-cli/draw.lm';

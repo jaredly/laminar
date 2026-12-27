@@ -1,16 +1,15 @@
 app { pf: platform "../platform" }
 import ./Command
 import ./Event
-import ./Wire
 import pf.Db
-import pf.Json
 import pf.Log
 import pf.Password
 import pf.Rooms
 import pf.Socket
 
 // A chat server with accounts and rooms. One WebSocket message is one JSON `Command` from the
-// client or one `Event` from the server (see Command.lm and Event.lm).
+// client or one `Event` from the server (see Command.lm and Event.lm). The built-in `Json`
+// module and the typed schema JSON codec handle the wire text.
 
 // What this connection has proven so far. It is only ever held by this connection's own loop.
 alias State = [
@@ -31,10 +30,10 @@ fn validName(name: String): Bool {
 // ---- the wire ---------------------------------------------------------------------------------
 
 // An `Event` holds only text and integers, which always encode.
-fn encode(event: Event): Json {
-    match Schema.encode(Event.schema(), event) {
-        Result.Ok(input) -> Wire.json(input)
-        Result.Err(_) -> Json.Null
+fn encode(event: Event): String {
+    match Schema.encodeJson(Event.schema(), event) {
+        Result.Ok(text) -> text
+        Result.Err(_) -> "null"
     }
 }
 
@@ -208,10 +207,11 @@ fn step(state: State, command: Command): State {
     }
 }
 
-fn handle(state: State, json: Json): State {
-    match Schema.decode(Command.schema(), Wire.input(json)) {
+fn handle(state: State, text: String): State {
+    match Schema.decodeJson(Command.schema(), text) {
         Result.Ok(command) -> step(state, command)
-        Result.Err(_) -> reply(state, Event.Failed("not a command"))
+        Result.Err(Schema.JsonError.JsonFailure(_)) -> reply(state, Event.Failed("not JSON"))
+        Result.Err(Schema.JsonError.ValidationFailure(_)) -> reply(state, Event.Failed("not a command"))
     }
 }
 
@@ -223,11 +223,8 @@ fn chat(state: State): () {
             leaveRoom(state)
             ()
         }
-        other -> {
-            let next = match other {
-                Message(json) -> handle(state, json)
-                _ -> reply(state, Event.Failed("not JSON"))
-            }
+        Message(text) -> {
+            let next = handle(state, text)
             match next {
                 Done -> ()
                 state -> chat(state)

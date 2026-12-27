@@ -7,9 +7,9 @@ SQLite, clients over WebSockets. The platform `local:go-chat` has one adapter, `
 | --- | --- | --- |
 | Application | `apps/chat.lm` | The schema and SQL, authorization, session state |
 | Protocol | `apps/{Command,Event}.lm` | What a client may send and receive, as types with `derive schema` |
-| Wire shape | `apps/Wire.lm` | Between `Json` and `Schema.Input`: a union case is `{"tag": ..., "items": [...]}` |
-| Contract | `platform/*.lm` | `Json`, `Socket`, `Rooms`, `Db`, `Password`, `Log` |
-| Host | `platform/host/go` | HTTP and WebSocket, JSON parsing and printing, room fan-out, bcrypt, SQLite (`modernc.org/sqlite`, no cgo) |
+| Wire shape | built-in `Json` and `Schema.encodeJson` / `Schema.decodeJson` | JSON text; a union case is `{"items": [...], "tag": "..."}` |
+| Contract | `platform/*.lm` | `Socket`, `Rooms`, `Db`, `Password`, `Log` |
+| Host | `platform/host/go` | HTTP and WebSocket, text frames with UTF-8 validation and size limits, room fan-out, bcrypt, SQLite (`modernc.org/sqlite`, no cgo) |
 
 ## Running it
 
@@ -54,25 +54,30 @@ This is a basic server, not a hardened one.
 ### Serialization
 
 `derive schema` does the typed half well: `Command` and `Event` are plain types, and decoding rejects
-anything else with no parsing code here. The gap is between `Schema.Input` and a host:
+anything else with no parsing code here.
 
-1. **No text or JSON codec.** `Schema.decodeBytes` reads the binary form, but there is no
-   `encodeBytes` (`tea-ui` carries its own writer) and nothing for JSON. This platform passes its own
-   `Json` type across the boundary and converts it in `Wire.lm`, which any other platform would have
-   to repeat.
-2. **`Schema.Input` cannot cross a host boundary**, because its record case holds tuples
-   (`boundary/unsupported-tuple`). If it could, the host could convert it directly.
+1. **The JSON wire is built in.** The compiler-supplied `Json` module is imported explicitly and
+   needs no file loader. `Schema.decodeJson` turns a received text frame into a `Command` through
+   the same typed decoder, and `Schema.encodeJson` turns an `Event` into text once for a send or a
+   broadcast. Syntax failures and schema failures are distinct (`Failed("not JSON")` versus
+   `Failed("not a command")`). The app has no `Wire.lm` and the platform has no `Json` module; the
+   host only carries text and keeps UTF-8 frame validation and the transport size limit at the
+   WebSocket edge.
+2. **The binary codec is also available.** `Schema.encodeBytes` and `Schema.decodeBytes` share the
+   canonical layout with the JavaScript codecs, and record entries are named `Schema.InputField`
+   records, so ordered and duplicate keys survive in memory. This platform uses JSON text instead.
 3. **Database rows** are still matched by shape (`roomNames`, `replay`), with a `_` arm that silently
    skips a surprise. Decoding rows through a derived schema looks possible if `Db.query` also returned
    column names; not tried.
 
 ### Language and libraries
 
-4. **No `List.map` or `filterMap`**, so each list conversion is its own recursive function (four in
-   `Wire.lm` alone).
-5. **Few string operations.** `String` has only `charList`: no length, split or join. The typed
-   protocol removed most of the need here; `go-http` still writes its own.
-6. **Character classes.** `validName` is a chain of range comparisons.
+4. **List operations** are built in (`List.map`, `filterMap`, `all`, `tryMap`), so list conversions
+   no longer need their own recursive functions.
+5. **String operations** are built in (`charCount`, `byteCount`, `split`, `join`, `stripPrefix`),
+   replacing the hand-written scans and splits.
+6. **Character classes** are built in (`Char.isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum`), so
+   `validName` uses `String.charCount` and `List.all`.
 7. **No line breaks around binary operators.** An expression cannot continue after a trailing `||`,
    nor start a line with one.
 8. **Effect rows are repeated.** `setup` and `session` list their effects in `platform.lm`, and the
@@ -89,8 +94,7 @@ anything else with no parsing code here. The gap is between `Schema.Input` and a
     block. Testing handlers would also need a way to supply fake hosted operations.
 12. **`check` needs `--target go`** for the same reason.
 13. **Nested types have no Go name.** Readable aliases exist only when a union is a whole parameter or
-    result, so [`names.go`](platform/host/go/names.go) spells content hashes for `Db.Value` and
-    `Json.Member`.
+    result, so [`names.go`](platform/host/go/names.go) spells a content hash for `Db.Value`.
 14. **No shared state between instances.** Fan-out had to be written in Go. A Laminar version would
     need one long-running entry that owns the rooms and talks to per-connection tasks over channels
     (`demo-net` has channel services); that was not tried here.

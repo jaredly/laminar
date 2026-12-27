@@ -26,6 +26,7 @@ import {
     schemaModuleId,
     schemaModulePath,
 } from './frontend/schema-library.ts';
+import { jsonLibrarySource, jsonModuleId, jsonModulePath } from './frontend/json-library.ts';
 import {
     taskLibrarySource,
     taskModuleId,
@@ -67,6 +68,11 @@ export type ModuleUnit = {
     damaged?: { values: Map<string, Diagnostic>; types: Map<string, Diagnostic> };
     interruptedSignatures?: Decl[];
 };
+
+/** Whether a unit is one of the compiler's own supplied modules. */
+function isCompilerModule(id: string): boolean {
+    return id === taskModuleId || id === schemaModuleId || id === jsonModuleId;
+}
 
 /** Where the first `derive schema` is written, if the file has one anywhere. */
 function findSchemaDerive(items: readonly unknown[]): { loc: number } | undefined {
@@ -252,10 +258,12 @@ export function loadModuleGraph(
                 incoming.source,
                 incoming.item.loc,
             );
-        // The schema library is one large `impl` item; give its parse more work than user code.
+        // The schema and JSON libraries are large `impl` items; give their parse more work than user code.
         const parsed = parse(
             source.text,
-            source.id === schemaModuleId ? { grammarLimits: { maxSteps: 1_000_000 } } : {},
+            source.id === schemaModuleId || source.id === jsonModuleId
+                ? { grammarLimits: { maxSteps: 5_000_000 } }
+                : {},
         );
         const unit: ModuleUnit = {
             source,
@@ -484,6 +492,30 @@ export function loadModuleGraph(
                     source,
                     item.loc,
                 );
+            // A bare `import Json` names the compiler-supplied JSON module, with no loader.
+            // A local file named `Json.lm` is imported with `./Json` instead.
+            if (item.path === 'Json') {
+                if (item.alias && !typeIdentifier.test(item.alias.text))
+                    fail(
+                        'import-path',
+                        'Import aliases must be capitalized type identifiers',
+                        source,
+                        item.loc,
+                    );
+                else {
+                    let librarySource = resolved.get(jsonModuleId);
+                    if (!librarySource) {
+                        librarySource = {
+                            id: jsonModuleId,
+                            path: jsonModulePath,
+                            text: jsonLibrarySource,
+                        };
+                        resolved.set(jsonModuleId, librarySource);
+                    }
+                    unit.imports.push({ item, target: visit(librarySource) });
+                }
+                continue;
+            }
             try {
                 const found = options.resolveImport?.({
                     path: item.path,
@@ -568,11 +600,10 @@ export function loadModuleGraph(
         });
     }
     // A library is an ordinary type module, injected only for programs that use its feature and
-    // imported by every other module of such a program.
+    // imported by every other user module of such a program. Compiler-supplied modules themselves
+    // import only what they name, so supplying them never creates a cycle.
     const supply = (source: SourceUnit, typeName: string, implicit?: true) => {
         const library = visit(source);
-        order.splice(order.indexOf(library), 1);
-        order.unshift(library);
         const item: ImportItem = {
             type: 'import',
             path: typeName,
@@ -580,7 +611,8 @@ export function loadModuleGraph(
             ...(implicit ? { implicit } : {}),
         };
         for (const unit of units.values())
-            if (unit !== library) unit.imports.push({ item, target: library });
+            if (unit !== library && !isCompilerModule(unit.source.id))
+                unit.imports.push({ item, target: library });
     };
     if (tasks) {
         const text = taskLibrarySource;
@@ -591,6 +623,15 @@ export function loadModuleGraph(
             { id: schemaModuleId, path: schemaModulePath, text: schemaLibrarySource(ints) },
             'Schema',
         );
+    // Compiler-supplied modules are checked first, dependencies before dependents. Their relative
+    // visitation order already puts a library after everything it imports.
+    const libraryIds = new Set([taskModuleId, schemaModuleId, jsonModuleId]);
+    const libraries = order.filter((unit) => libraryIds.has(unit.source.id));
+    if (libraries.length) {
+        const rest = order.filter((unit) => !libraryIds.has(unit.source.id));
+        order.length = 0;
+        order.push(...libraries, ...rest);
+    }
     for (const diagnostic of options.validateGraph?.(sources) ?? []) {
         unavailable.add(diagnostic.primary?.sourceId ?? rootSource.id);
         diagnostics.push(diagnostic);

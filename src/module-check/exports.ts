@@ -10,6 +10,7 @@ import { Group, Inferencer, type TypeDefinition } from '../frontend/infer.ts';
 import type { Names } from '../frontend/impls.ts';
 import { schemaModuleId } from '../frontend/schema-library.ts';
 import { taskModuleId } from '../frontend/task-library.ts';
+import { jsonModuleId } from '../frontend/json-library.ts';
 import { mapFlow, mapType, type Ty } from '../frontend/types.ts';
 import type { ModuleExport, ModuleInterface } from '../module-interface.ts';
 import type { ModuleUnit } from '../module-graph.ts';
@@ -17,7 +18,7 @@ import { inferredExports } from '../published.ts';
 import type { KnownMetadata } from './metadata.ts';
 import type { Reporter } from './report.ts';
 
-const compilerModules: ReadonlySet<string> = new Set([schemaModuleId, taskModuleId]);
+const compilerModules: ReadonlySet<string> = new Set([schemaModuleId, taskModuleId, jsonModuleId]);
 
 /** What a leak is judged against: the declarations of the unit and the aliases they may expand. */
 export type LeakScope = Pick<CheckedInterface, 'values' | 'types'> & { aliases: Inferencer };

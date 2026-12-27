@@ -1,7 +1,7 @@
 {
     "schemaVersion": 2,
     "id": "local:go-chat",
-    "modules": ["Log", "Json", "Socket", "Rooms", "Db", "Password", "Driver"],
+    "modules": ["Log", "Socket", "Rooms", "Db", "Password", "Driver"],
     "entries": ["platformSetup", "platformSession"],
     "linkImports": ["Driver"],
     "adapters": {

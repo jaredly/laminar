@@ -29,6 +29,1077 @@ import {
 
 export { schemaTransportVersion };
 
+const jsonCodecMethods = `    // ---- JSON codec (docs/plans/standard-library-from-go-chat.md, Phase 5) ----
+    //
+    // \`Json.Value\` maps to \`Schema.Input\` by the descriptor, then the same typed decoder
+    // validates and constructs the value. JSON syntax/limit failures stay separate from schema
+    // validation failures. Union objects match \`tag\`/\`items\` in any order; payloads stay
+    // positional; options use the tagged \`None\`/\`Some\` forms, including nested options.
+
+    type JsonError = [
+        JsonFailure(Json.Error),
+        ValidationFailure(List(ValidationError)),
+    ]
+
+    fn decodeJson(schema: Schema(a), text: String): Result(a, JsonError) {
+        match Json.parse(text) {
+            Result.Err(error) -> Result.Err(JsonError.JsonFailure(error))
+            Result.Ok(json) -> {
+                let descriptor = describe(schema)
+                let mapped = jsonMapInput(descriptor, [], [], json)
+                let (input, mappingErrors) = mapped
+                match decode(schema, input) {
+                    Result.Ok(value) -> if isEmpty(mappingErrors) {
+                        Result.Ok(value)
+                    } else {
+                        Result.Err(JsonError.ValidationFailure(mappingErrors))
+                    }
+                    Result.Err(errors) -> Result.Err(JsonError.ValidationFailure(concat(errors, mappingErrors)))
+                }
+            }
+        }
+    }
+
+    fn encodeJson(schema: Schema(a), value: a): Result(String, JsonError) {
+        match encode(schema, value) {
+            Result.Err(errors) -> Result.Err(JsonError.ValidationFailure(errors))
+            Result.Ok(input) -> {
+                let descriptor = describe(schema)
+                let mapped = jsonToJson(descriptor, [], [], input)
+                let (json, mappingErrors) = mapped
+                if isEmpty(mappingErrors) {
+                    match Json.stringify(json) {
+                        Result.Ok(text) -> Result.Ok(text)
+                        Result.Err(error) -> Result.Err(JsonError.JsonFailure(error))
+                    }
+                } else {
+                    Result.Err(JsonError.ValidationFailure(mappingErrors))
+                }
+            }
+        }
+    }
+
+    // ---- Json to Input mapping ----
+
+    fn jsonEnvFind(name: String, env: List((String, Descriptor))): Option(Descriptor) {
+        match env {
+            [] -> Option.None
+            [entry, ...rest] -> {
+                let (key, descriptor) = entry
+                if key == name { Option.Some(descriptor) } else { jsonEnvFind(name, rest) }
+            }
+        }
+    }
+
+    fn jsonSlotExpected(descriptor: Descriptor): String {
+        match descriptor {
+            Descriptor.BoolKind(name) -> name
+            Descriptor.StringKind(name) -> name
+            Descriptor.IntegerKind(name) -> name
+            Descriptor.FloatKind(name) -> name
+            Descriptor.RecordKind(_) -> "${schemaKindExpected.record}"
+            Descriptor.EnumKind(_) -> "${schemaKindExpected.enum}"
+            Descriptor.OptionKind(_) -> "${schemaKindExpected.option}"
+            Descriptor.ListKind(_) -> "${schemaKindExpected.list}"
+            Descriptor.UnionKind(_) -> "${schemaKindExpected.union}"
+            Descriptor.NominalKind(name, _, _) -> name
+            Descriptor.RefKind(name) -> name
+        }
+    }
+
+    fn jsonLookupCount(key: String, members: List(Json.Member)): Int {
+        match members {
+            [] -> 0
+            [member, ...rest] -> {
+                let here = if member.key == key { 1 } else { 0 }
+                here + jsonLookupCount(key, rest)
+            }
+        }
+    }
+
+    fn jsonLookupValue(key: String, members: List(Json.Member)): Option(Json.Value) {
+        match members {
+            [] -> Option.None
+            [member, ...rest] -> {
+                if member.key == key { Option.Some(member.value) } else { jsonLookupValue(key, rest) }
+            }
+        }
+    }
+
+    fn jsonKeyAllowed(key: String, allowed: List(String)): Bool {
+        match allowed {
+            [] -> false
+            [one, ...rest] -> if one == key { true } else { jsonKeyAllowed(key, rest) }
+        }
+    }
+
+    fn jsonUnknownKeys(members: List(Json.Member), allowed: List(String), acc: List(String)): List(String) {
+        match members {
+            [] -> acc
+            [member, ...rest] -> {
+                if jsonKeyAllowed(member.key, allowed) {
+                    jsonUnknownKeys(rest, allowed, acc)
+                } else {
+                    jsonUnknownKeys(rest, allowed, append(acc, member.key))
+                }
+            }
+        }
+    }
+
+    fn jsonUnknownFor(members: List(Json.Member), allowed: List(String), path: List(String)): List(ValidationError) {
+        let keys = jsonUnknownKeys(members, allowed, [])
+        let sorted = sortKeys(keys, [])
+        unknownErrorsFor(sorted, path)
+    }
+
+    fn jsonJoinCaseKeys(cases: List(Case)): String {
+        match cases {
+            [] -> ""
+            [first, ...rest] -> match rest {
+                [] -> first.key
+                _ -> "\${first.key}|\${jsonJoinCaseKeys(rest)}"
+            }
+        }
+    }
+
+    fn jsonJoinUnionKeys(cases: List(UnionCase)): String {
+        match cases {
+            [] -> ""
+            [first, ...rest] -> match rest {
+                [] -> first.key
+                _ -> "\${first.key}|\${jsonJoinUnionKeys(rest)}"
+            }
+        }
+    }
+
+    fn jsonCaseAllowed(cases: List(Case), name: String): Bool {
+        match cases {
+            [] -> false
+            [one, ...rest] -> if one.key == name { true } else { jsonCaseAllowed(rest, name) }
+        }
+    }
+
+    fn jsonMapInput(descriptor: Descriptor, env: List((String, Descriptor)), path: List(String), value: Json.Value): (Input, List(ValidationError)) {
+        match descriptor {
+            Descriptor.BoolKind(_) -> match value {
+                Json.Value.Bool(flag) -> (Input.IBool(flag), [])
+                _ -> (Input.INone, [])
+            }
+            Descriptor.StringKind(_) -> match value {
+                Json.Value.String(text) -> (Input.IString(text), [])
+                _ -> (Input.INone, [])
+            }
+            Descriptor.IntegerKind(_) -> match value {
+                Json.Value.Number(token) -> (Input.IInteger(token), [])
+                _ -> (Input.INone, [])
+            }
+            Descriptor.FloatKind(_) -> match value {
+                Json.Value.Number(token) -> match jsonDecimalToFloat(token) {
+                    Option.Some(number) -> (Input.IFloat(number), [])
+                    Option.None -> (Input.IFloat(0.0), [error(path, "${schemaErrorCodes.nonFinite}", "${schemaExpectedText.nonFinite}")])
+                }
+                _ -> (Input.INone, [])
+            }
+            Descriptor.RecordKind(fields) -> match value {
+                Json.Value.Object(members) -> jsonMapRecord(fields, env, path, members)
+                _ -> (Input.INone, [])
+            }
+            Descriptor.EnumKind(_) -> match value {
+                Json.Value.String(name) -> (Input.IEnum(name), [])
+                _ -> (Input.INone, [])
+            }
+            Descriptor.OptionKind(inner) -> jsonMapOption(inner, env, path, value)
+            Descriptor.NominalKind(name, _, inner) -> jsonMapInput(inner, [(name, inner), ...env], path, value)
+            Descriptor.ListKind(item) -> match value {
+                Json.Value.Array(items) -> jsonMapList(item, env, path, items, 0, [], [])
+                _ -> (Input.INone, [])
+            }
+            Descriptor.UnionKind(cases) -> match value {
+                Json.Value.Object(members) -> jsonMapUnion(cases, env, path, members)
+                _ -> (Input.INone, [])
+            }
+            Descriptor.RefKind(name) -> match jsonEnvFind(name, env) {
+                Option.None -> (Input.INone, [])
+                Option.Some(inner) -> jsonMapInput(inner, env, path, value)
+            }
+        }
+    }
+
+    fn jsonMapRecord(fields: List(Field), env: List((String, Descriptor)), path: List(String), members: List(Json.Member)): (Input, List(ValidationError)) {
+        jsonMapRecordFields(fields, fields, env, path, members, [], [])
+    }
+
+    fn jsonMapRecordFields(allFields: List(Field), fields: List(Field), env: List((String, Descriptor)), path: List(String), members: List(Json.Member), entries: List(InputField), errors: List(ValidationError)): (Input, List(ValidationError)) {
+        match fields {
+            [] -> {
+                let withUnknown = jsonAppendUnknownMembers(members, allFields, entries)
+                (Input.IRecord(withUnknown), errors)
+            }
+            [field, ...rest] -> {
+                let count = jsonLookupCount(field.key, members)
+                if count == 0 {
+                    jsonMapRecordFields(allFields, rest, env, path, members, entries, errors)
+                } else if count > 1 {
+                    let first = append(entries, InputField.{key: field.key, value: Input.INone})
+                    let second = append(first, InputField.{key: field.key, value: Input.INone})
+                    jsonMapRecordFields(allFields, rest, env, path, members, second, errors)
+                } else {
+                    match jsonLookupValue(field.key, members) {
+                        Option.None -> jsonMapRecordFields(allFields, rest, env, path, members, entries, errors)
+                        Option.Some(value) -> {
+                            let mapped = jsonMapInput(field.schema, env, child(path, field.key), value)
+                            let (mappedInput, mappedErrors) = mapped
+                            let nextEntries = append(entries, InputField.{key: field.key, value: mappedInput})
+                            jsonMapRecordFields(allFields, rest, env, path, members, nextEntries, concat(errors, mappedErrors))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn jsonAppendUnknownMembers(members: List(Json.Member), fields: List(Field), entries: List(InputField)): List(InputField) {
+        match members {
+            [] -> entries
+            [member, ...rest] -> {
+                if knownKey(member.key, fields) {
+                    jsonAppendUnknownMembers(rest, fields, entries)
+                } else {
+                    jsonAppendUnknownMembers(rest, fields, append(entries, InputField.{key: member.key, value: Input.INone}))
+                }
+            }
+        }
+    }
+
+    fn jsonMapList(item: Descriptor, env: List((String, Descriptor)), path: List(String), items: List(Json.Value), index: Int, inputs: List(Input), errors: List(ValidationError)): (Input, List(ValidationError)) {
+        match items {
+            [] -> (Input.IList(reverse(inputs)), reverse(errors))
+            [value, ...rest] -> {
+                let mapped = jsonMapInput(item, env, indexPath(path, index), value)
+                let (mappedInput, mappedErrors) = mapped
+                jsonMapList(item, env, path, rest, index + 1, [mappedInput, ...inputs], reverseInto(mappedErrors, errors))
+            }
+        }
+    }
+
+    fn jsonMapOption(inner: Descriptor, env: List((String, Descriptor)), path: List(String), value: Json.Value): (Input, List(ValidationError)) {
+        match value {
+            Json.Value.Object(members) -> jsonMapOptionObject(inner, env, path, members)
+            _ -> (Input.IBool(false), [])
+        }
+    }
+
+    fn jsonMapOptionObject(inner: Descriptor, env: List((String, Descriptor)), path: List(String), members: List(Json.Member)): (Input, List(ValidationError)) {
+        let tagCount = jsonLookupCount("tag", members)
+        if tagCount == 0 {
+            (Input.IBool(false), [])
+        } else if tagCount > 1 {
+            (Input.INone, [error(child(path, "tag"), "${schemaErrorCodes.duplicate}", "one value")])
+        } else {
+            match jsonLookupValue("tag", members) {
+                Option.None -> (Input.IBool(false), [])
+                Option.Some(tagValue) -> match tagValue {
+                    Json.Value.String(tag) -> {
+                        if tag == "None" {
+                            (Input.INone, jsonUnknownFor(members, ["tag"], path))
+                        } else if tag == "Some" {
+                            let unknown = jsonUnknownFor(members, ["tag", "value"], path)
+                            let valueCount = jsonLookupCount("value", members)
+                            if valueCount == 0 {
+                                (Input.INone, concat(unknown, [error(path, "${schemaErrorCodes.missing}", jsonSlotExpected(inner))]))
+                            } else if valueCount > 1 {
+                                (Input.INone, concat(unknown, [error(child(path, "value"), "${schemaErrorCodes.duplicate}", jsonSlotExpected(inner))]))
+                            } else {
+                                match jsonLookupValue("value", members) {
+                                    Option.None -> (Input.INone, concat(unknown, [error(path, "${schemaErrorCodes.missing}", jsonSlotExpected(inner))]))
+                                    Option.Some(innerValue) -> {
+                                        let mapped = jsonMapInput(inner, env, path, innerValue)
+                                        let (mappedInput, mappedErrors) = mapped
+                                        (Input.ISome(mappedInput), concat(unknown, mappedErrors))
+                                    }
+                                }
+                            }
+                        } else {
+                            (Input.IBool(false), [])
+                        }
+                    }
+                    _ -> (Input.IBool(false), [])
+                }
+            }
+        }
+    }
+
+    fn jsonMapUnion(cases: List(UnionCase), env: List((String, Descriptor)), path: List(String), members: List(Json.Member)): (Input, List(ValidationError)) {
+        let tagCount = jsonLookupCount("tag", members)
+        if tagCount == 0 {
+            (Input.ICase("", []), [])
+        } else if tagCount > 1 {
+            let duplicate = [error(child(path, "tag"), "${schemaErrorCodes.duplicate}", "one value")]
+            match jsonLookupValue("tag", members) {
+                Option.Some(Json.Value.String(tag)) -> jsonMapUnionTagged(cases, env, path, members, tag, duplicate)
+                _ -> (Input.ICase("", []), duplicate)
+            }
+        } else {
+            match jsonLookupValue("tag", members) {
+                Option.Some(Json.Value.String(tag)) -> jsonMapUnionTagged(cases, env, path, members, tag, [])
+                _ -> (Input.ICase("", []), [])
+            }
+        }
+    }
+
+    fn jsonMapUnionTagged(cases: List(UnionCase), env: List((String, Descriptor)), path: List(String), members: List(Json.Member), tag: String, baseErrors: List(ValidationError)): (Input, List(ValidationError)) {
+        match unionCaseOf(tag, cases) {
+            Option.None -> (Input.ICase("", []), baseErrors)
+            Option.Some(chosen) -> {
+                let arity = itemCount(chosen.payload)
+                let unknown = jsonUnknownFor(members, ["tag", "items"], path)
+                let extras = concat(baseErrors, unknown)
+                let itemsCount = jsonLookupCount("items", members)
+                if itemsCount > 1 {
+                    let duplicate = concat(extras, [error(child(path, "items"), "${schemaErrorCodes.duplicate}", "one value")])
+                    match jsonLookupValue("items", members) {
+                        Option.Some(Json.Value.Array(items)) -> {
+                            if itemCount(items) == arity {
+                                jsonMapUnionPayloads(chosen, env, path, tag, items, duplicate)
+                            } else {
+                                (jsonArityPlaceholder(tag, arity), duplicate)
+                            }
+                        }
+                        _ -> (jsonInhabitantCase(chosen, env), concat(duplicate, [error(child(path, "items"), "${schemaErrorCodes.shape}", "${schemaKindExpected.list}")]))
+                    }
+                } else if itemsCount == 0 {
+                    (Input.ICase(tag, []), extras)
+                } else {
+                    match jsonLookupValue("items", members) {
+                        Option.Some(Json.Value.Array(items)) -> {
+                            if itemCount(items) == arity {
+                                jsonMapUnionPayloads(chosen, env, path, tag, items, extras)
+                            } else {
+                                (jsonArityPlaceholder(tag, arity), extras)
+                            }
+                        }
+                        _ -> (jsonInhabitantCase(chosen, env), concat(extras, [error(child(path, "items"), "${schemaErrorCodes.shape}", "${schemaKindExpected.list}")]))
+                    }
+                }
+            }
+        }
+    }
+
+    fn jsonArityPlaceholder(tag: String, arity: Int): Input {
+        if arity == 0 { Input.ICase(tag, [Input.INone]) } else { Input.ICase(tag, []) }
+    }
+
+    fn jsonMapUnionPayloads(chosen: UnionCase, env: List((String, Descriptor)), path: List(String), tag: String, values: List(Json.Value), errors: List(ValidationError)): (Input, List(ValidationError)) {
+        let mapped = jsonMapPayloads(chosen.payload, values, env, path, 0, [], [])
+        let (inputs, payloadErrors) = mapped
+        (Input.ICase(tag, inputs), concat(errors, payloadErrors))
+    }
+
+    fn jsonMapPayloads(descriptors: List(Descriptor), values: List(Json.Value), env: List((String, Descriptor)), path: List(String), index: Int, inputs: List(Input), errors: List(ValidationError)): (List(Input), List(ValidationError)) {
+        match descriptors {
+            [] -> (reverse(inputs), reverse(errors))
+            [descriptor, ...restDescriptors] -> match values {
+                [] -> (reverse(inputs), reverse(errors))
+                [value, ...restValues] -> {
+                    let mapped = jsonMapInput(descriptor, env, indexPath(path, index), value)
+                    let (mappedInput, mappedErrors) = mapped
+                    jsonMapPayloads(restDescriptors, restValues, env, path, index + 1, [mappedInput, ...inputs], reverseInto(mappedErrors, errors))
+                }
+            }
+        }
+    }
+
+    // A valid Input for a descriptor, used only to let the decoder report another error without
+    // this node adding a second one.
+    fn jsonInhabitantCase(chosen: UnionCase, env: List((String, Descriptor))): Input {
+        match jsonInhabitantPayloads(chosen.payload, env, [], []) {
+            Option.Some(inputs) -> Input.ICase(chosen.key, reverse(inputs))
+            Option.None -> Input.ICase(chosen.key, [])
+        }
+    }
+
+    fn jsonInList(name: String, names: List(String)): Bool {
+        match names {
+            [] -> false
+            [one, ...rest] -> if one == name { true } else { jsonInList(name, rest) }
+        }
+    }
+
+    fn jsonInhabitant(descriptor: Descriptor, env: List((String, Descriptor)), guard: List(String)): Option(Input) {
+        match descriptor {
+            Descriptor.BoolKind(_) -> Option.Some(Input.IBool(false))
+            Descriptor.StringKind(_) -> Option.Some(Input.IString(""))
+            Descriptor.IntegerKind(_) -> Option.Some(Input.IInteger("0"))
+            Descriptor.FloatKind(_) -> Option.Some(Input.IFloat(0.0))
+            Descriptor.EnumKind(cases) -> match cases {
+                [] -> Option.None
+                [first, ..._] -> Option.Some(Input.IEnum(first.key))
+            }
+            Descriptor.OptionKind(_) -> Option.Some(Input.INone)
+            Descriptor.ListKind(_) -> Option.Some(Input.IList([]))
+            Descriptor.RecordKind(fields) -> match jsonInhabitantFields(fields, env, guard, []) {
+                Option.Some(entries) -> Option.Some(Input.IRecord(reverse(entries)))
+                Option.None -> Option.None
+            }
+            Descriptor.UnionKind(cases) -> jsonInhabitantUnion(cases, env, guard)
+            Descriptor.NominalKind(name, _, inner) -> {
+                if jsonInList(name, guard) {
+                    Option.None
+                } else {
+                    jsonInhabitant(inner, [(name, inner), ...env], [name, ...guard])
+                }
+            }
+            Descriptor.RefKind(name) -> {
+                if jsonInList(name, guard) {
+                    Option.None
+                } else {
+                    match jsonEnvFind(name, env) {
+                        Option.None -> Option.None
+                        Option.Some(inner) -> jsonInhabitant(inner, env, [name, ...guard])
+                    }
+                }
+            }
+        }
+    }
+
+    fn jsonInhabitantFields(fields: List(Field), env: List((String, Descriptor)), guard: List(String), acc: List(InputField)): Option(List(InputField)) {
+        match fields {
+            [] -> Option.Some(acc)
+            [field, ...rest] -> match field.default {
+                Option.Some(input) -> jsonInhabitantFields(rest, env, guard, [InputField.{key: field.key, value: input}, ...acc])
+                Option.None -> match jsonInhabitant(field.schema, env, guard) {
+                    Option.None -> Option.None
+                    Option.Some(input) -> jsonInhabitantFields(rest, env, guard, [InputField.{key: field.key, value: input}, ...acc])
+                }
+            }
+        }
+    }
+
+    fn jsonInhabitantUnion(cases: List(UnionCase), env: List((String, Descriptor)), guard: List(String)): Option(Input) {
+        match cases {
+            [] -> Option.None
+            [chosen, ...rest] -> match chosen.payload {
+                [] -> Option.Some(Input.ICase(chosen.key, []))
+                _ -> match jsonInhabitantPayloads(chosen.payload, env, guard, []) {
+                    Option.Some(inputs) -> Option.Some(Input.ICase(chosen.key, reverse(inputs)))
+                    Option.None -> jsonInhabitantUnion(rest, env, guard)
+                }
+            }
+        }
+    }
+
+    fn jsonInhabitantPayloads(descriptors: List(Descriptor), env: List((String, Descriptor)), guard: List(String), acc: List(Input)): Option(List(Input)) {
+        match descriptors {
+            [] -> Option.Some(acc)
+            [descriptor, ...rest] -> match jsonInhabitant(descriptor, env, guard) {
+                Option.None -> Option.None
+                Option.Some(input) -> jsonInhabitantPayloads(rest, env, guard, [input, ...acc])
+            }
+        }
+    }
+
+    // ---- Input to Json mapping ----
+
+    fn jsonFloatToken(value: Float): String {
+        try {
+            if value == 0.0 {
+                if negativeFloat(value) { "-0" } else { "0" }
+            } else {
+                "\${value}"
+            }
+        } catch {
+            _ -> "0"
+        }
+    }
+
+    fn jsonToJson(descriptor: Descriptor, env: List((String, Descriptor)), path: List(String), input: Input): (Json.Value, List(ValidationError)) {
+        match descriptor {
+            Descriptor.BoolKind(name) -> match input {
+                Input.IBool(flag) -> (Json.Value.Bool(flag), [])
+                _ -> (Json.Value.Null, [error(path, "${schemaErrorCodes.type}", name)])
+            }
+            Descriptor.StringKind(name) -> match input {
+                Input.IString(text) -> (Json.Value.String(text), [])
+                _ -> (Json.Value.Null, [error(path, "${schemaErrorCodes.type}", name)])
+            }
+            Descriptor.IntegerKind(name) -> match input {
+                Input.IInteger(text) -> {
+                    if admittedInteger(text, name != "Int") {
+                        (Json.Value.Number(text), [])
+                    } else {
+                        (Json.Value.Number("0"), [error(path, "${schemaErrorCodes.canonicalInteger}", "${schemaExpectedText.canonicalInteger}")])
+                    }
+                }
+                _ -> (Json.Value.Null, [error(path, "${schemaErrorCodes.type}", name)])
+            }
+            Descriptor.FloatKind(name) -> match input {
+                Input.IFloat(value) -> {
+                    if value - value == 0.0 {
+                        (Json.Value.Number(jsonFloatToken(value)), [])
+                    } else {
+                        (Json.Value.Number("0"), [error(path, "${schemaErrorCodes.nonFinite}", "${schemaExpectedText.nonFinite}")])
+                    }
+                }
+                _ -> (Json.Value.Null, [error(path, "${schemaErrorCodes.type}", name)])
+            }
+            Descriptor.RecordKind(fields) -> match input {
+                Input.IRecord(entries) -> jsonToJsonRecord(fields, fields, env, path, entries, [], [])
+                _ -> (Json.Value.Null, [error(path, "${schemaErrorCodes.shape}", "${schemaKindExpected.record}")])
+            }
+            Descriptor.EnumKind(cases) -> match input {
+                Input.IEnum(name) -> {
+                    if jsonCaseAllowed(cases, name) {
+                        (Json.Value.String(name), [])
+                    } else {
+                        (Json.Value.Null, [error(path, "${schemaErrorCodes.enumCase}", jsonJoinCaseKeys(cases))])
+                    }
+                }
+                _ -> (Json.Value.Null, [error(path, "${schemaErrorCodes.shape}", "${schemaKindExpected.enum}")])
+            }
+            Descriptor.OptionKind(inner) -> match input {
+                Input.INone -> (Json.Value.Object([Json.Member.{key: "tag", value: Json.Value.String("None")}]), [])
+                Input.ISome(innerInput) -> {
+                    let mapped = jsonToJson(inner, env, path, innerInput)
+                    let (innerJson, errors) = mapped
+                    (Json.Value.Object([
+                        Json.Member.{key: "tag", value: Json.Value.String("Some")},
+                        Json.Member.{key: "value", value: innerJson},
+                    ]), errors)
+                }
+                _ -> (Json.Value.Null, [error(path, "${schemaErrorCodes.optionTag}", "${schemaExpectedText.optionTag}")])
+            }
+            Descriptor.NominalKind(name, _, inner) -> jsonToJson(inner, [(name, inner), ...env], path, input)
+            Descriptor.ListKind(item) -> match input {
+                Input.IList(items) -> jsonToJsonList(item, env, path, items, 0, [], [])
+                _ -> (Json.Value.Null, [error(path, "${schemaErrorCodes.shape}", "${schemaKindExpected.list}")])
+            }
+            Descriptor.UnionKind(cases) -> jsonToJsonUnion(cases, env, path, input)
+            Descriptor.RefKind(name) -> match jsonEnvFind(name, env) {
+                Option.None -> (Json.Value.Null, [error(path, "${schemaErrorCodes.shape}", "resolved descriptor")])
+                Option.Some(inner) -> jsonToJson(inner, env, path, input)
+            }
+        }
+    }
+
+    fn jsonToJsonRecord(allFields: List(Field), fields: List(Field), env: List((String, Descriptor)), path: List(String), entries: List(InputField), members: List(Json.Member), errors: List(ValidationError)): (Json.Value, List(ValidationError)) {
+        match fields {
+            [] -> {
+                let unknown = unknownErrors(allFields, path, entries)
+                (Json.Value.Object(reverse(members)), concat(errors, unknown))
+            }
+            [field, ...rest] -> {
+                let fieldPath = child(path, field.key)
+                match lookup(field.key, entries) {
+                    Lookup.Missing -> jsonToJsonRecord(
+                        allFields,
+                        rest,
+                        env,
+                        path,
+                        entries,
+                        members,
+                        concat(errors, [error(fieldPath, "${schemaErrorCodes.missing}", jsonSlotExpected(field.schema))]),
+                    )
+                    Lookup.Duplicated -> jsonToJsonRecord(
+                        allFields,
+                        rest,
+                        env,
+                        path,
+                        entries,
+                        members,
+                        concat(errors, [error(fieldPath, "${schemaErrorCodes.duplicate}", jsonSlotExpected(field.schema))]),
+                    )
+                    Lookup.Found(value) -> {
+                        let mapped = jsonToJson(field.schema, env, fieldPath, value)
+                        let (json, mappedErrors) = mapped
+                        jsonToJsonRecord(
+                            allFields,
+                            rest,
+                            env,
+                            path,
+                            entries,
+                            [Json.Member.{key: field.key, value: json}, ...members],
+                            concat(errors, mappedErrors),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fn jsonToJsonList(item: Descriptor, env: List((String, Descriptor)), path: List(String), items: List(Input), index: Int, outputs: List(Json.Value), errors: List(ValidationError)): (Json.Value, List(ValidationError)) {
+        match items {
+            [] -> (Json.Value.Array(reverse(outputs)), reverse(errors))
+            [value, ...rest] -> {
+                let mapped = jsonToJson(item, env, indexPath(path, index), value)
+                let (json, mappedErrors) = mapped
+                jsonToJsonList(item, env, path, rest, index + 1, [json, ...outputs], reverseInto(mappedErrors, errors))
+            }
+        }
+    }
+
+    fn jsonToJsonUnion(cases: List(UnionCase), env: List((String, Descriptor)), path: List(String), input: Input): (Json.Value, List(ValidationError)) {
+        match input {
+            Input.ICase(tag, items) -> match unionCaseOf(tag, cases) {
+                Option.None -> (Json.Value.Null, [error(path, "${schemaErrorCodes.unionTag}", jsonJoinUnionKeys(cases))])
+                Option.Some(chosen) -> {
+                    let arity = itemCount(chosen.payload)
+                    if hasArity(items, arity) {
+                        let mapped = jsonToJsonPayloads(chosen.payload, items, env, path, 0, [], [])
+                        let (payloads, payloadErrors) = mapped
+                        let tagMember = Json.Member.{key: "tag", value: Json.Value.String(tag)}
+                        if arity == 0 {
+                            (Json.Value.Object([tagMember]), payloadErrors)
+                        } else {
+                            let itemsMember = Json.Member.{key: "items", value: Json.Value.Array(payloads)}
+                            (Json.Value.Object([itemsMember, tagMember]), payloadErrors)
+                        }
+                    } else {
+                        (Json.Value.Null, [arityError(path, arity)])
+                    }
+                }
+            }
+            _ -> (Json.Value.Null, [error(path, "${schemaErrorCodes.shape}", "${schemaKindExpected.union}")])
+        }
+    }
+
+    fn jsonToJsonPayloads(descriptors: List(Descriptor), items: List(Input), env: List((String, Descriptor)), path: List(String), index: Int, outputs: List(Json.Value), errors: List(ValidationError)): (List(Json.Value), List(ValidationError)) {
+        match descriptors {
+            [] -> (reverse(outputs), reverse(errors))
+            [descriptor, ...restDescriptors] -> match items {
+                [] -> (reverse(outputs), reverse(errors))
+                [item, ...restItems] -> {
+                    let mapped = jsonToJson(descriptor, env, indexPath(path, index), item)
+                    let (json, mappedErrors) = mapped
+                    jsonToJsonPayloads(restDescriptors, restItems, env, path, index + 1, [json, ...outputs], reverseInto(mappedErrors, errors))
+                }
+            }
+        }
+    }
+
+    // ---- Exact decimal to binary64 conversion for JSON Float tokens ----
+    //
+    // A JSON number token is converted through exact base-2^30 integer arithmetic: the decimal
+    // significand times a power of five (or its reciprocal) is scaled to a 53-bit significand
+    // and rounded once, ties to even. Up to 1100 significant digits are kept; any dropped digit
+    // sets a sticky bit, which is enough to decide every binary64 rounding boundary exactly.
+
+    fn jsonDecimalToFloat(token: String): Option(Float) {
+        try {
+            jsonDecimalConvert(token)
+        } catch {
+            _ -> Option.None
+        }
+    }
+
+    fn jsonDecimalConvert(token: String): Option(Float) {
+        let chars = String.charList(token)
+        match chars {
+            ['-', ...rest] -> jsonDecimalParts(rest, true)
+            _ -> jsonDecimalParts(chars, false)
+        }
+    }
+
+    fn jsonDecimalTakeDigits(chars: List(Char), acc: List(Char)): (List(Char), List(Char)) {
+        match chars {
+            [] -> (reverse(acc), [])
+            [char, ...rest] -> {
+                if isDigit(char) {
+                    jsonDecimalTakeDigits(rest, [char, ...acc])
+                } else {
+                    (reverse(acc), chars)
+                }
+            }
+        }
+    }
+
+    fn jsonDecimalParts(chars: List(Char), negative: Bool): Option(Float) {
+        let integers = jsonDecimalTakeDigits(chars, [])
+        let (intDigits, afterInt) = integers
+        match afterInt {
+            ['.', ...fracStart] -> {
+                let fractions = jsonDecimalTakeDigits(fracStart, [])
+                let (fracDigits, afterFrac) = fractions
+                let allDigits = concat(intDigits, fracDigits)
+                let fracCount = charCount(fracDigits)
+                jsonDecimalExponent(allDigits, fracCount, afterFrac, negative)
+            }
+            _ -> jsonDecimalExponent(intDigits, 0, afterInt, negative)
+        }
+    }
+
+    fn jsonDecimalExponent(digits: List(Char), fracCount: Int, rest: List(Char), negative: Bool): Option(Float) {
+        match rest {
+            [] -> jsonDecimalValue(digits, fracCount, 0, negative)
+            ['e', ...expChars] -> jsonDecimalExponentTail(digits, fracCount, expChars, negative)
+            ['E', ...expChars] -> jsonDecimalExponentTail(digits, fracCount, expChars, negative)
+            _ -> Option.None
+        }
+    }
+
+    fn jsonDecimalExponentTail(digits: List(Char), fracCount: Int, expChars: List(Char), negative: Bool): Option(Float) {
+        match jsonDecimalParseExponent(expChars) {
+            Option.None -> Option.None
+            Option.Some(value) -> jsonDecimalValue(digits, fracCount, value, negative)
+        }
+    }
+
+    fn jsonDecimalClampExponent(value: Int): Int {
+        if value > 100000 { 100000 } else if value < -100000 { 0 - 100000 } else { value }
+    }
+
+    fn jsonDecimalParseExponent(chars: List(Char)): Option(Int) {
+        match chars {
+            ['+', ...rest] -> jsonDecimalExponentDigits(rest, 0)
+            ['-', ...rest] -> match jsonDecimalExponentDigits(rest, 0) {
+                Option.None -> Option.None
+                Option.Some(value) -> Option.Some(0 - value)
+            }
+            _ -> jsonDecimalExponentDigits(chars, 0)
+        }
+    }
+
+    fn jsonDecimalExponentDigits(chars: List(Char), acc: Int): Option(Int) {
+        match chars {
+            [] -> Option.Some(acc)
+            [char, ...rest] -> {
+                if isDigit(char) {
+                    jsonDecimalExponentDigits(rest, jsonDecimalClampExponent(acc * 10 + digitValue(char)))
+                } else {
+                    Option.None
+                }
+            }
+        }
+    }
+
+    fn jsonDecimalStripLeading(chars: List(Char)): List(Char) {
+        match chars {
+            [] -> []
+            ['0', ...rest] -> jsonDecimalStripLeading(rest)
+            _ -> chars
+        }
+    }
+
+    fn jsonDecimalStripTrailingCount(chars: List(Char), count: Int): (List(Char), Int) {
+        match chars {
+            [] -> ([], count)
+            ['0', ...rest] -> jsonDecimalStripTrailingCount(rest, count + 1)
+            _ -> (chars, count)
+        }
+    }
+
+    fn jsonDecimalSignificant(digits: List(Char)): (List(Char), Int) {
+        let trimmed = jsonDecimalStripLeading(digits)
+        if isEmpty(trimmed) {
+            ([], 0)
+        } else {
+            let reversed = reverse(trimmed)
+            let stripped = jsonDecimalStripTrailingCount(reversed, 0)
+            let (rest, count) = stripped
+            (reverse(rest), count)
+        }
+    }
+
+    fn jsonDecimalZero(negative: Bool): Float {
+        if negative { 0.0 * (0.0 - 1.0) } else { 0.0 }
+    }
+
+    fn jsonDecimalValue(digits: List(Char), fracCount: Int, expPart: Int, negative: Bool): Option(Float) {
+        let significant = jsonDecimalSignificant(digits)
+        let (keptBase, trailingZeros) = significant
+        if isEmpty(keptBase) {
+            Option.Some(jsonDecimalZero(negative))
+        } else {
+            let total = charCount(keptBase)
+            let split = jsonDecimalSplit(keptBase, 1100)
+            let (kept, droppedChars) = split
+            let droppedCount = total - charCount(kept)
+            let sticky = jsonDecimalNonZero(droppedChars)
+            let keptCount = total - droppedCount
+            let e10 = expPart - fracCount + trailingZeros + droppedCount
+            let sci = e10 + keptCount
+            if sci >= 310 {
+                Option.None
+            } else if sci <= -324 {
+                Option.Some(jsonDecimalZero(negative))
+            } else {
+                jsonDecimalExact(kept, e10, sticky, negative)
+            }
+        }
+    }
+
+    fn jsonDecimalNonZero(chars: List(Char)): Bool {
+        match chars {
+            [] -> false
+            ['0', ...rest] -> jsonDecimalNonZero(rest)
+            _ -> true
+        }
+    }
+
+    fn jsonDecimalSplit(chars: List(Char), keep: Int): (List(Char), List(Char)) {
+        if keep == 0 {
+            (chars, [])
+        } else {
+            match chars {
+                [] -> ([], [])
+                [char, ...rest] -> {
+                    let split = jsonDecimalSplit(rest, keep - 1)
+                    let (first, second) = split
+                    ([char, ...first], second)
+                }
+            }
+        }
+    }
+
+    fn jsonDecimalExact(digits: List(Char), e10: Int, sticky: Bool, negative: Bool): Option(Float) {
+        let mantissa = bigFromDigits(digits, [])
+        let p = if e10 >= 0 { bigMulPow5(mantissa, e10) } else { mantissa }
+        let q = if e10 >= 0 { [1] } else { bigMulPow5([1], 0 - e10) }
+        let e2 = e10
+        let bP = bigBitLength(p)
+        let bQ = bigBitLength(q)
+        let eEst = bP - bQ + e2
+        let delta = e2 - eEst
+        let cmp = if delta >= 0 {
+            bigCompare(bigShiftLeft(p, delta), q)
+        } else {
+            bigCompare(p, bigShiftLeft(q, 0 - delta))
+        }
+        let floorLog = if cmp >= 0 { eEst } else { eEst - 1 }
+        let candidate = floorLog - 52
+        let e = if candidate < -1074 { -1074 } else { candidate }
+        let scale = e2 - e
+        let n = if scale >= 0 { bigShiftLeft(p, scale) } else { p }
+        let d = if scale >= 0 { q } else { bigShiftLeft(q, 0 - scale) }
+        let division = bigDivMod(n, d)
+        let (quotient, remainder) = division
+        let twiceRem = bigCompare(bigShiftLeft(remainder, 1), d)
+        let roundUp = if twiceRem > 0 {
+            true
+        } else if twiceRem == 0 {
+            if sticky { true } else { quotient % 2 == 1 }
+        } else {
+            false
+        }
+        let rounded = if roundUp { quotient + 1 } else { quotient }
+        jsonDecimalBits(e, rounded, negative)
+    }
+
+    fn jsonDecimalBits(e: Int, rounded: Int, negative: Bool): Option(Float) {
+        if e == -1074 && rounded < 4503599627370496 {
+            Option.Some(jsonDecimalFloatBits(negative, 0, rounded))
+        } else {
+            let expField = e + 1075
+            if rounded >= 9007199254740992 {
+                let nextExp = expField + 1
+                if nextExp >= 2047 {
+                    Option.None
+                } else {
+                    Option.Some(jsonDecimalFloatBits(negative, nextExp, 0))
+                }
+            } else if expField >= 2047 {
+                Option.None
+            } else {
+                Option.Some(jsonDecimalFloatBits(negative, expField, rounded - 4503599627370496))
+            }
+        }
+    }
+
+    fn jsonDecimalFloatBits(negative: Bool, exponent: Int, mantissa: Int): Float {
+        let mant = U64.fromInteger(mantissa)
+        let exp = bitShiftLeft(U64.fromInteger(exponent), 52)
+        let combined = bitOr(mant, exp)
+        if negative {
+            floatFromBits(bitOr(combined, bitShiftLeft(U64.fromInteger(1), 63)))
+        } else {
+            floatFromBits(combined)
+        }
+    }
+
+    // ---- Exact non-negative big integers in little-endian base 2^30 ----
+
+    fn bigBase(): Int { 1073741824 }
+
+    fn bigHalfBase(): Int { 536870912 }
+
+    fn bigLen(a: List(Int), count: Int): Int {
+        match a {
+            [] -> count
+            [_, ...rest] -> bigLen(rest, count + 1)
+        }
+    }
+
+    fn bigTop(a: List(Int)): Int {
+        match a {
+            [] -> 0
+            [one] -> one
+            [_, ...rest] -> bigTop(rest)
+        }
+    }
+
+    fn bigBitCount(value: Int): Int {
+        if value <= 0 { 0 } else { 1 + bigBitCount(value / 2) }
+    }
+
+    fn bigBitLength(a: List(Int)): Int {
+        let n = bigLen(a, 0)
+        if n == 0 { 0 } else { (n - 1) * 30 + bigBitCount(bigTop(a)) }
+    }
+
+    fn bigPow2Int(n: Int): Int {
+        if n <= 0 { 1 } else { 2 * bigPow2Int(n - 1) }
+    }
+
+    fn bigMulSmallLoop(a: List(Int), m: Int, carry: Int, acc: List(Int)): List(Int) {
+        match a {
+            [] -> if carry == 0 { reverse(acc) } else { reverse([carry, ...acc]) }
+            [x, ...rest] -> {
+                let v = x * m + carry
+                bigMulSmallLoop(rest, m, v / bigBase(), [v % bigBase(), ...acc])
+            }
+        }
+    }
+
+    fn bigMulSmall(a: List(Int), m: Int): List(Int) {
+        bigMulSmallLoop(a, m, 0, [])
+    }
+
+    fn bigAddSmall(a: List(Int), c: Int): List(Int) {
+        if c == 0 { a } else {
+            match a {
+                [] -> [c]
+                [x, ...rest] -> {
+                    let v = x + c
+                    if v < bigBase() { [v, ...rest] } else { [v - bigBase(), ...bigAddSmall(rest, 1)] }
+                }
+            }
+        }
+    }
+
+    fn bigFromDigits(chars: List(Char), acc: List(Int)): List(Int) {
+        match chars {
+            [] -> acc
+            [char, ...rest] -> bigFromDigits(rest, bigAddSmall(bigMulSmall(acc, 10), digitValue(char)))
+        }
+    }
+
+    fn bigMulPow5(a: List(Int), k: Int): List(Int) {
+        if k <= 0 { a } else if k >= 12 { bigMulPow5(bigMulSmall(a, 244140625), k - 12) } else { bigMulPow5(bigMulSmall(a, 5), k - 1) }
+    }
+
+    fn bigCmpSame(a: List(Int), b: List(Int)): Int {
+        match a {
+            [] -> 0
+            [x, ...ra] -> match b {
+                [] -> 1
+                [y, ...rb] -> {
+                    let lower = bigCmpSame(ra, rb)
+                    if lower != 0 { lower } else if x < y { 0 - 1 } else if x > y { 1 } else { 0 }
+                }
+            }
+        }
+    }
+
+    fn bigCompare(a: List(Int), b: List(Int)): Int {
+        let la = bigLen(a, 0)
+        let lb = bigLen(b, 0)
+        if la < lb { 0 - 1 } else if la > lb { 1 } else { bigCmpSame(a, b) }
+    }
+
+    fn bigStripLeadingReversed(rev: List(Int)): List(Int) {
+        match rev {
+            [] -> []
+            [x, ...rest] -> if x == 0 { bigStripLeadingReversed(rest) } else { rev }
+        }
+    }
+
+    fn bigTrimHigh(a: List(Int)): List(Int) {
+        reverse(bigStripLeadingReversed(reverse(a)))
+    }
+
+    fn bigSubLoop(a: List(Int), b: List(Int), borrow: Int, acc: List(Int)): List(Int) {
+        match a {
+            [] -> reverse(acc)
+            [x, ...ra] -> match b {
+                [] -> {
+                    let v = x - borrow
+                    if v < 0 { bigSubLoop(ra, [], 1, [v + bigBase(), ...acc]) } else { bigSubLoop(ra, [], 0, [v, ...acc]) }
+                }
+                [y, ...rb] -> {
+                    let v = x - y - borrow
+                    if v < 0 { bigSubLoop(ra, rb, 1, [v + bigBase(), ...acc]) } else { bigSubLoop(ra, rb, 0, [v, ...acc]) }
+                }
+            }
+        }
+    }
+
+    fn bigSub(a: List(Int), b: List(Int)): List(Int) {
+        bigTrimHigh(bigSubLoop(a, b, 0, []))
+    }
+
+    fn bigLowestBit(rest: List(Int)): Int {
+        match rest {
+            [] -> 0
+            [x, ..._] -> x % 2
+        }
+    }
+
+    fn bigShrLoop(a: List(Int), acc: List(Int)): List(Int) {
+        match a {
+            [] -> reverse(acc)
+            [low, ...rest] -> {
+                let next = bigLowestBit(rest)
+                let v = low / 2 + next * bigHalfBase()
+                bigShrLoop(rest, [v, ...acc])
+            }
+        }
+    }
+
+    fn bigShiftRight1(a: List(Int)): List(Int) {
+        bigTrimHigh(bigShrLoop(a, []))
+    }
+
+    fn bigPrependZeros(n: Int, a: List(Int)): List(Int) {
+        if n <= 0 { a } else { bigPrependZeros(n - 1, [0, ...a]) }
+    }
+
+    fn bigShiftBits(a: List(Int), r: Int, carry: Int, acc: List(Int)): List(Int) {
+        match a {
+            [] -> if carry == 0 { reverse(acc) } else { reverse([carry, ...acc]) }
+            [x, ...rest] -> {
+                let v = x * bigPow2Int(r) + carry
+                bigShiftBits(rest, r, v / bigBase(), [v % bigBase(), ...acc])
+            }
+        }
+    }
+
+    fn bigShiftLeft(a: List(Int), bits: Int): List(Int) {
+        if bits <= 0 { a } else {
+            let chunks = bits / 30
+            let rem = bits % 30
+            if rem == 0 { bigPrependZeros(chunks, a) } else {
+                bigPrependZeros(chunks, bigShiftBits(a, rem, 0, []))
+            }
+        }
+    }
+
+    fn bigDivMod(n: List(Int), d: List(Int)): (Int, List(Int)) {
+        let qbits = bigBitLength(n) - bigBitLength(d)
+        if qbits < 0 { (0, n) } else { bigDivLoop(n, bigShiftLeft(d, qbits), qbits, 0) }
+    }
+
+    fn bigDivLoop(rem: List(Int), shifted: List(Int), i: Int, q: Int): (Int, List(Int)) {
+        if i < 0 {
+            (q, rem)
+        } else {
+            if bigCompare(rem, shifted) >= 0 {
+                bigDivLoop(bigSub(rem, shifted), bigShiftRight1(shifted), i - 1, q + bigPow2Int(i))
+            } else {
+                bigDivLoop(rem, bigShiftRight1(shifted), i - 1, q)
+            }
+        }
+    }
+`;
+
 /**
  * The library source for a program's integer representation. With default integers a
  * JavaScript number holds Int exactly only to 2^53, so the schema's admitted Int domain is
@@ -80,6 +1151,8 @@ export function schemaLibrarySource(ints: 'default' | 'exact' = 'default'): stri
     }`;
     return `// The schema capability: descriptor algebra, portable Input algebra, structured validation
 // errors and the typed decode/encode bridge.
+
+import Json
 
 type Schema(a) = {
     descriptor: Schema.Descriptor,
@@ -1775,6 +2848,7 @@ ${decodeInt}
             _ -> "0"
         }
     }
+${jsonCodecMethods}
 }
 `;
 }

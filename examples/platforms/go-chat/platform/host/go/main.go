@@ -85,15 +85,11 @@ func (c *client) SocketReceive() bindings.LmSocketReceiveOutcome {
 		c.conn.Close(websocket.StatusUnsupportedData, "text messages only")
 		return closed
 	}
-	document, err := parseJSON(data)
-	if err != nil {
-		return incoming(bindings.LmSocketReceiveResult_Invalid())
-	}
-	return incoming(bindings.LmSocketReceiveResult_Message(document))
+	return incoming(bindings.LmSocketReceiveResult_Message(string(data)))
 }
 
-func (c *client) SocketSend(document bindings.LmSocketSendArg0) bindings.LmSocketSendOutcome {
-	c.deliver(printJSON(document))
+func (c *client) SocketSend(text string) bindings.LmSocketSendOutcome {
+	c.deliver(text)
 	return unit
 }
 
@@ -107,8 +103,8 @@ func (c *client) RoomsLeave() bindings.LmRoomsLeaveOutcome {
 	return unit
 }
 
-func (c *client) RoomsBroadcast(room string, document bindings.LmRoomsBroadcastArg1) bindings.LmRoomsBroadcastOutcome {
-	c.server.hub.broadcast(room, printJSON(document))
+func (c *client) RoomsBroadcast(room, text string) bindings.LmRoomsBroadcastOutcome {
+	c.server.hub.broadcast(room, text)
 	return unit
 }
 

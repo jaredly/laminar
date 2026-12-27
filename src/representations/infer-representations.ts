@@ -152,7 +152,10 @@ export function inferRepresentations(
             'Lens specialization selectors must name source definitions, function IDs, or *',
         );
     const specializeLenses = [...new Set(selected)].sort();
-    const limit = options.maxVariants ?? 256;
+    // A schema-bearing program reaches the compiler-supplied `Schema` and `Json` libraries as
+    // well as the generated codec; ordinary recursion still reuses one variant. The budget is a
+    // guard against nonconvergence, not a reachability limit.
+    const limit = options.maxVariants ?? 1024;
     if (!Number.isSafeInteger(limit) || limit < 1)
         throw new BackendDiagnostic(
             'invalid-representation-budget',

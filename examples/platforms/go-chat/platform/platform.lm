@@ -3,4 +3,4 @@ requires {
     setup :: () ={Db.Error, !Db.Access, !Log.Write}> ()
     session :: () ={Db.Error, Password.Error, !Db.Access, !Log.Write, !Password.Use, !Rooms.Use, !Socket.Use}> ()
 }
-exposes [Json, Socket, Rooms, Db, Password, Log, Driver]
+exposes [Socket, Rooms, Db, Password, Log, Driver]

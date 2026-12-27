@@ -1,0 +1,88 @@
+// laminar: ints exact
+// Platformless schema JSON shape fixtures: records with tag/items fields, nested options,
+// duplicate and unknown keys, payload unions, exact integers, U64 and Floats.
+type Tagged = {tag: String, items: List(Int), note: Option(Option(String))}
+impl Tagged { derive schema }
+
+type Payload = [Ping, Say(String, Int)]
+impl Payload { derive schema }
+
+type Numbers = {ratio: Float, big: U64, maybe: Option(Int)}
+impl Numbers { derive schema }
+
+type Exact = {n: Int}
+impl Exact { derive schema }
+
+type Defaulted = {label: String = "hi", count: Int = 3}
+impl Defaulted { derive schema }
+
+fn showErrors(errors: List(Schema.ValidationError)): String { Schema.errorsText(errors) }
+
+fn roundTrip(schema: Schema(a), text: String): String {
+    match Schema.decodeJson(schema, text) {
+        Result.Ok(value) -> match Schema.encodeJson(schema, value) {
+            Result.Ok(out) -> "ok:${out}"
+            Result.Err(Schema.JsonError.JsonFailure(_)) -> "write-json-failure"
+            Result.Err(Schema.JsonError.ValidationFailure(errors)) -> "write-invalid:${showErrors(errors)}"
+        }
+        Result.Err(Schema.JsonError.JsonFailure(_)) -> "not JSON"
+        Result.Err(Schema.JsonError.ValidationFailure(errors)) -> showErrors(errors)
+    }
+}
+
+fn tagged(text: String): String { roundTrip(Tagged.schema(), text) }
+fn payload(text: String): String { roundTrip(Payload.schema(), text) }
+fn numbers(text: String): String { roundTrip(Numbers.schema(), text) }
+fn exact(text: String): String { roundTrip(Exact.schema(), text) }
+fn defaulted(text: String): String { roundTrip(Defaulted.schema(), text) }
+
+{
+    [
+    // Records with fields named tag and items, nested options, unknown/duplicate keys.
+    tagged("{\"tag\":\"😀 Zoë\",\"items\":[1,2],\"note\":{\"tag\":\"Some\",\"value\":{\"tag\":\"Some\",\"value\":\"x\"}}}"),
+    tagged("{\"items\":[3],\"tag\":\"t\\u00e9st\"}"),
+    tagged("{\"tag\":\"a\",\"items\":[],\"note\":{\"tag\":\"Some\",\"value\":{\"tag\":\"None\"}}}"),
+    tagged("{\"tag\":\"a\",\"items\":[],\"note\":{\"tag\":\"None\"}}"),
+    tagged("{\"tag\":\"a\",\"tag\":\"b\",\"items\":[1]}"),
+    tagged("{\"tag\":\"a\",\"items\":[1],\"items\":[2]}"),
+    tagged("{\"tag\":\"a\",\"items\":[1],\"zzz\":true,\"aaa\":false}"),
+    tagged("{\"tag\":\"a\"}"),
+    tagged("{\"tag\":\"a\",\"items\":[1],\"note\":null}"),
+    // Union member orders, missing/extra payloads, record-shaped objects stay records.
+    payload("{\"tag\":\"Ping\"}"),
+    payload("{\"tag\":\"Ping\",\"items\":[]}"),
+    payload("{\"tag\":\"Ping\",\"items\":[1]}"),
+    payload("{\"items\":[\"hi\",7],\"tag\":\"Say\"}"),
+    payload("{\"tag\":\"Say\",\"items\":[\"hi\",7]}"),
+    payload("{\"tag\":\"Say\"}"),
+    payload("{\"tag\":\"Say\",\"items\":[\"hi\"]}"),
+    payload("{\"tag\":\"Say\",\"items\":[\"hi\",7,8]}"),
+    payload("{\"tag\":\"Nope\"}"),
+    payload("{\"tag\":\"Ping\",\"extra\":1}"),
+    // Floats: integer-shaped token, overflow, signed zero, finite extremes, U64 exact text.
+    numbers("{\"ratio\":42,\"big\":18446744073709551615}"),
+    numbers("{\"ratio\":1e400,\"big\":1}"),
+    numbers("{\"ratio\":-0,\"big\":1,\"maybe\":{\"tag\":\"Some\",\"value\":-9223372036854775808}}"),
+    numbers("{\"ratio\":1.7976931348623157e308,\"big\":0}"),
+    numbers("{\"ratio\":1e309,\"big\":0}"),
+    numbers("{\"ratio\":5e-324,\"big\":0}"),
+    numbers("{\"ratio\":0.1,\"big\":18446744073709551616}"),
+    numbers("{\"ratio\":\"1\",\"big\":1}"),
+    // Exact integers keep the lexeme through the schema and its range check.
+    exact("{\"n\":9007199254740993}"),
+    exact("{\"n\":9223372036854775807}"),
+    exact("{\"n\":-9223372036854775808}"),
+    exact("{\"n\":9223372036854775808}"),
+    exact("{\"n\":1.0}"),
+    // Option key rules and a record with every field missing.
+    tagged("{\"tag\":\"a\",\"items\":[1],\"note\":{\"tag\":\"Some\",\"tag\":\"None\"}}"),
+    tagged("{\"tag\":\"a\",\"items\":[1],\"note\":{\"tag\":\"Some\",\"value\":{\"tag\":\"Some\",\"value\":\"x\"},\"extra\":1}}"),
+    tagged("{\"tag\":\"a\",\"items\":[1],\"note\":{\"tag\":\"Some\"}}"),
+    tagged("{\"tag\":\"a\",\"items\":[1],\"note\":{\"tag\":\"Some\",\"value\":{\"tag\":\"Some\",\"value\":\"x\"},\"value\":{\"tag\":\"None\"}}}"),
+    tagged("{}"),
+    tagged("{\"tag\":\"a\",\"items\":[1],\"note\":{\"tag\":\"Some\",\"value\":null}}"),
+    // Omitted fields use the declared defaults through the same decoder and encode back.
+    defaulted("{}"),
+    defaulted("{\"count\":5}"),
+    ]
+}

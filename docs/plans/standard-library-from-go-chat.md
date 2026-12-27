@@ -106,7 +106,7 @@ initial API probes. The JSON migration can then remove that module.
   migration uses the general transfer machinery. Check that record entry order and duplicates
   arrive intact. Broader adapter parity belongs in the shared boundary tests.
 
-## Phase 5 — Ship JSON and migrate go-chat (complex)
+## Phase 5 — Ship JSON and migrate go-chat (complex) — complete
 
 1. Implement a reusable `Json.Value` with ordered `Json.Member` records and number lexemes
    stored as strings. Add `Json.parse(text)` and `Json.stringify(value)` with result types.

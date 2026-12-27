@@ -171,7 +171,7 @@ describe('derive schema stage 1: userland JSON codec', () => {
     it('round trips exact integer tokens, duplicate keys and nested options', () => {
         const source = `
 import Schema
-import Json
+import ./Json
 {
     let duplicate = Json.parse("{\\"a\\":1,\\"a\\":2}")
     let duplicateText = match duplicate {
@@ -212,7 +212,7 @@ import Json
 import Schema
 import Settings
 import Cli
-import Json
+import ./Json
 {
     let schema = Settings.schema()
     let descriptor = Schema.describe(schema)

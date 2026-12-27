@@ -94,3 +94,49 @@ exports in the current file; bundled definitions are only added to programs that
 them. The [completed plan](done/builtins-as-type-modules-plan.md) records native migration and
 execution checks, and [the standard-library plan](plans/standard-library-from-go-chat.md)
 records the `List`, `Result`, text and character additions.
+
+## Compiler-supplied modules
+
+`Schema` and `Json` are ordinary Laminar type modules supplied by the compiler rather than loaded
+from disk. `Schema` joins a program that writes `derive schema`; `Json` is imported explicitly with
+a bare `import Json` (a local module named `Json.lm` is imported with `./Json`). Both are
+available in single-file checking, the compiler APIs, the CLI and the playground with no module
+loader.
+
+`Json` is a pure parser and printer over its own syntax tree, separate from `Schema.Input`:
+
+- `Json.Value` is `Null | Bool(Bool) | Number(String) | String(String) | Array(List(Value)) |
+  Object(List(Member))`; numbers keep their validated JSON lexeme text (never rounded through a
+  machine float) and `Json.Member = {key: String, value: Value}` preserves object order and
+  duplicate keys.
+- `Json.parse(text)` returns `Result(Json.Value, Json.Error)` and accepts exactly one complete
+  JSON document. Leading and trailing JSON whitespace is allowed; strings enforce JSON escapes
+  and valid Unicode scalar values (surrogate pairs combine, lone surrogates are refused), numbers
+  enforce the JSON number grammar, and unescaped control characters are refused. `Json.Error` is
+  `Syntax({offset: Int, message: String})` with a zero-based Unicode scalar offset, `TooDeep`,
+  `TooLarge`, or `InvalidNumber(String)`.
+- `Json.stringify(value)` returns `Result(String, Json.Error)` and prints compact JSON with only
+  the required string escapes and each `Number` lexeme exactly as stored. A non-JSON `Number`
+  lexeme is `InvalidNumber`; exceeding a limit is `TooDeep` or `TooLarge`.
+- Limits are 1,048,576 UTF-8 bytes for a document (parsed text or printed output) and 64 nested
+  arrays/objects counting the outermost; `Json.maxBytes()` and `Json.maxDepth()` expose them.
+
+`Schema.decodeJson(schema, text)` parses JSON, maps the `Json.Value` to `Schema.Input` by the
+schema descriptor, and runs the same typed decoder as `Schema.decode`. `Schema.encodeJson(schema,
+value)` runs `Schema.encode`, maps `Schema.Input` to `Json.Value`, and prints it. Both return
+`Result(_, Schema.JsonError)`, whose cases keep JSON-level failures (`JsonFailure(Json.Error)`,
+including parse syntax/limits and write limits) distinct from schema validation failures
+(`ValidationFailure(List(Schema.ValidationError))`, with the ordinary error paths and codes).
+
+The mapping follows the external schema conventions: records use their field names in
+declaration order (`tag` and `items` are ordinary field names on a record), options use
+`{tag: "None"}` and `{tag: "Some", value: ...}` so nested options stay distinct, enums are case
+strings, and unions are `{tag: "Case", items: [payload...]}` with payloads positional. Union keys
+are matched by name in any order, a nullary case may omit `items` (and accepts an empty list),
+and an unknown or wrong-arity case reports `union-tag`/`case-arity`. Unknown keys, duplicate keys
+and missing values are rejected. Integers keep their exact number lexeme through the schema range
+check. Float tokens, including integer-shaped ones such as `42`, go through a checked decimal to
+binary64 conversion: non-finite/overflowing tokens report `non-finite`, signed zero is preserved,
+and output numbers use the shortest round-trip decimal form (`-0` for negative zero).
+`encodeJson` prints payload-union members in code-point order (`items` before `tag`) so existing
+wire consumers see a stable member order.
