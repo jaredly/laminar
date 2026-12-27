@@ -1,6 +1,6 @@
 # Prepare third-party Go modules without hand-running `go mod vendor`
 
-Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+Status: done. `laminar deps <app.lm> [--target go]` downloads and vendors with idempotent offline freshness checks; assembly stays offline and its missing-vendor diagnostic names the exact command. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
 (item 17); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
 
 ## Problem

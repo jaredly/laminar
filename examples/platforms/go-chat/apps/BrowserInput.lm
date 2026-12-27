@@ -1,0 +1,87 @@
+import ./Command
+
+type BrowserInput = []
+
+impl BrowserInput {
+    fn parse(line: String): Command {
+        match String.charList(line) {
+            ['/', ...rest] -> {
+                let (name, args) = word(rest, "")
+                command(name, trimStart(args))
+            }
+            _ -> Command.Say(line)
+        }
+    }
+
+    fn space(char: Char): Bool {
+        char == ' ' || char == '\t' || char == '\r' || char == '\n'
+    }
+
+    fn trimStart(chars: List(Char)): List(Char) {
+        match chars {
+            [] -> []
+            [char, ...rest] -> if space(char) { trimStart(rest) } else { chars }
+        }
+    }
+
+    fn word(chars: List(Char), text: String): (String, List(Char)) {
+        match chars {
+            [] -> (text, [])
+            [char, ...rest] -> if space(char) { (text, chars) } else {
+                word(rest, "${text}${char}")
+            }
+        }
+    }
+
+    fn text(chars: List(Char), soFar: String): String {
+        match chars {
+            [] -> soFar
+            [char, ...rest] -> text(rest, "${soFar}${char}")
+        }
+    }
+
+    fn credentials(name: String, args: List(Char)): Command {
+        let (user, rest) = word(args, "")
+        let secret = trimStart(rest)
+        match secret {
+            [] -> throw InvalidCommand("Usage: /${name} name password")
+            _ -> if user == "" { throw InvalidCommand("Usage: /${name} name password") } else {
+                let password = text(secret, "")
+                if name == "register" { Command.Register(user, password) } else {
+                    Command.Login(user, password)
+                }
+            }
+        }
+    }
+
+    fn roomCommand(name: String, args: List(Char)): Command {
+        let (room, rest) = word(args, "")
+        match rest {
+            [] -> if room == "" { throw InvalidCommand("Usage: /${name} room") } else {
+                if name == "join" { Command.Join(room) } else { Command.Create(room) }
+            }
+            _ -> throw InvalidCommand("Usage: /${name} room")
+        }
+    }
+
+    fn noArgs(name: String, args: List(Char), command: Command): Command {
+        match args {
+            [] -> command
+            _ -> throw InvalidCommand("Usage: /${name}")
+        }
+    }
+
+    fn command(name: String, args: List(Char)): Command {
+        match name {
+            "register" -> credentials(name, args)
+            "login" -> credentials(name, args)
+            "join" -> roomCommand(name, args)
+            "create" -> roomCommand(name, args)
+            "rooms" -> noArgs(name, args, Command.ListRooms)
+            "who" -> noArgs(name, args, Command.Who)
+            "leave" -> noArgs(name, args, Command.Leave)
+            "quit" -> noArgs(name, args, Command.Quit)
+            _ -> throw InvalidCommand("Unknown command. Use /register, /login, /rooms, /create, /join, /leave, /who or /quit.")
+        }
+    }
+}

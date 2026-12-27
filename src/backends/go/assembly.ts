@@ -172,7 +172,11 @@ export const goAssemblyDriver: AssemblyDriver = {
                 moduleFiles.set(file.inputPath, file.bytes);
                 entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
             }
-            const inspected = inspectGoModule(moduleRoot, moduleFiles);
+            const inspected = inspectGoModule(moduleRoot, moduleFiles, {
+                ...(ctx.options?.prepareCommand
+                    ? { prepareCommand: ctx.options.prepareCommand }
+                    : {}),
+            });
             if (!inspected.ok) problems.push(...inspected.problems);
             else vendored = inspected.value.hasVendor;
             if (inputs?.bindings) {

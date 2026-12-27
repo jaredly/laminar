@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -50,7 +51,10 @@ type client struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	outbox chan string
-	room   string // guarded by server.hub.mu
+	// Messages from the peer, closed when there will be no more. A reader of its own lets a
+	// cancelled `receive` give up without touching the connection.
+	incoming chan bindings.LmSocketReceiveResult
+	room     string // guarded by server.hub.mu
 }
 
 var (
@@ -69,23 +73,38 @@ func (c *client) LogLine(text string) bindings.LmLogLineOutcome {
 	return unit
 }
 
-func (c *client) SocketReceive() bindings.LmSocketReceiveOutcome {
-	incoming := func(value bindings.LmSocketReceiveResult) bindings.LmSocketReceiveOutcome {
-		return bindings.LmSocketReceiveOutcome{Status: bindings.StatusOk, Value: value}
+// SocketReceive is `!Async`: ctx is cancelled when the program's task is.
+func (c *client) SocketReceive(ctx context.Context) bindings.LmSocketReceiveOutcome {
+	select {
+	case message, open := <-c.incoming:
+		if !open {
+			message = bindings.LmSocketReceiveResult_Closed()
+		}
+		return bindings.LmSocketReceiveOutcome{Status: bindings.StatusOk, Value: message}
+	case <-ctx.Done():
+		return bindings.LmSocketReceiveOutcome{Status: bindings.StatusCancelled}
 	}
-	closed := incoming(bindings.LmSocketReceiveResult_Closed())
-	if c.conn == nil {
-		return closed
+}
+
+// read turns the peer's messages into `Socket.Incoming` values, one ahead of the program.
+func (c *client) read() {
+	defer close(c.incoming)
+	for {
+		kind, data, err := c.conn.Read(c.ctx)
+		if err != nil {
+			return
+		}
+		if kind != websocket.MessageText || !utf8.Valid(data) {
+			c.conn.Close(websocket.StatusUnsupportedData, "text messages only")
+			return
+		}
+		message := bindings.LmSocketReceiveResult_Message(string(data))
+		select {
+		case c.incoming <- message:
+		case <-c.ctx.Done():
+			return
+		}
 	}
-	kind, data, err := c.conn.Read(c.ctx)
-	if err != nil {
-		return closed
-	}
-	if kind != websocket.MessageText || !utf8.Valid(data) {
-		c.conn.Close(websocket.StatusUnsupportedData, "text messages only")
-		return closed
-	}
-	return incoming(bindings.LmSocketReceiveResult_Message(string(data)))
 }
 
 func (c *client) SocketSend(text string) bindings.LmSocketSendOutcome {
@@ -186,9 +205,11 @@ func (s *server) serveSocket(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(maxMessage)
 
 	ctx, cancel := context.WithCancel(s.ctx)
-	c := &client{server: s, conn: conn, ctx: ctx, cancel: cancel, outbox: make(chan string, outboxSize)}
+	c := &client{server: s, conn: conn, ctx: ctx, cancel: cancel, outbox: make(chan string, outboxSize),
+		incoming: make(chan bindings.LmSocketReceiveResult)}
 	written := make(chan struct{})
 	go c.write(written)
+	go c.read()
 	defer func() {
 		s.hub.leave(c)
 		cancel()
@@ -236,10 +257,20 @@ func (s *server) setup() error {
 func run() int {
 	address := flag.String("addr", "127.0.0.1:8080", "listen address (host:port; port 0 picks one)")
 	path := flag.String("db", "chat.db", "SQLite database file")
+	clientDir := flag.String("client-dir", "", "dist directory of the built ts-browser chat client")
 	flag.Parse()
 	if flag.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "usage: go-chat [-addr host:port] [-db file]")
+		flag.Usage()
 		return exitUsage
+	}
+
+	const clientPage = "host/ts-browser/"
+	if *clientDir != "" {
+		info, err := os.Stat(filepath.Join(*clientDir, clientPage, "index.html"))
+		if err != nil || !info.Mode().IsRegular() {
+			log.Print("client-dir must be the dist directory of a built ts-browser chat client")
+			return exitUsage
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -268,6 +299,12 @@ func run() int {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(page)
 	})
+	if *clientDir != "" {
+		mux.Handle("GET /", http.FileServer(http.Dir(*clientDir)))
+		mux.HandleFunc("GET /chat", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/"+clientPage, http.StatusFound)
+		})
+	}
 	httpServer := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
 	go func() { served <- httpServer.Serve(listener) }()

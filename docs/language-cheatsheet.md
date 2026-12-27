@@ -20,6 +20,9 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 
 - `.lm`; `// comment`, `/* comment */`; newline-separated block items.
 - Block result = final expression; no `return`, `for`, `while`, or JS arrow lambdas.
+- A binary expression may break after a trailing operator (`a ||` newline `b`) or before an
+  unambiguous leading operator (`a` newline `|| b`); blank lines/comments do not end it. A
+  line-leading `-` or `not` is a new statement; a trailing `-` continues.
 - `let pattern = expression`; assignment/swap `place := expression`.
 - Unit `()`; empty record `{}`; tuple `(a, b)`; grouping `(a)`.
 - `fn f(x, ~y) { body }`; anonymous `fn (x) { body }`; calls `f(x, ~y)`.

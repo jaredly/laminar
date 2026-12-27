@@ -77,3 +77,7 @@ missing operations still run.
 
 - [Check and test explicit platform applications without a forced C target](platform-check-test-targets.md)
   for running `laminar test` on an explicit platform application.
+
+## Plan
+
+- [Fake hosted operations in platform tests](../plans/fake-hosted-operations-in-tests-plan.md).

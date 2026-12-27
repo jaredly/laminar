@@ -70,3 +70,5 @@ arm pattern grammar).
   unreachable/repeated alternatives, mismatched bindings, linear/owned values and cleanup on
   every backend that runs match tests.
 - Existing `try`/`catch` behaviour, including `...rest` and short `try`, is unchanged.
+
+[Implementation plan](../plans/catch-or-patterns-plan.md)

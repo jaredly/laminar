@@ -8,7 +8,7 @@ type Driver = []
 
 impl Driver {
     // Startup, run once before the server listens. `false` stops the process.
-    start :: (() ={Db.Error, !Db.Access, !Log.Write}> ()) ={!Db.Access, !Log.Write}> Bool
+    start :: (() ={Db.Error, !Db.Access, !Log.Write, !Async}> ()) ={!Db.Access, !Log.Write, !Async}> Bool
     fn start(setup) {
         try {
             setup()
@@ -25,7 +25,7 @@ impl Driver {
     }
 
     // One connection. An error the application did not handle ends the connection, not the server.
-    connect :: (() ={Db.Error, Password.Error, !Db.Access, !Log.Write, !Password.Use, !Rooms.Use, !Socket.Use}> ()) ={!Db.Access, !Log.Write, !Password.Use, !Rooms.Use, !Socket.Use}> ()
+    connect :: (() ={Db.Error, Password.Error, !Db.Access, !Log.Write, !Password.Use, !Rooms.Use, !Socket.Use, !Async}> ()) ={!Db.Access, !Log.Write, !Password.Use, !Rooms.Use, !Socket.Use, !Async}> ()
     fn connect(session) {
         try {
             session()

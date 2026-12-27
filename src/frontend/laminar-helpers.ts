@@ -277,6 +277,7 @@ export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
         } else fault(`Unexpected ${part.kind}`, part);
     }
     if (pending) fault('Expected an operand after an operator', pending);
+    if (logical && !current.first) fault('Expected an operand after an operator', logical);
     finish();
     const expr = (s: Stretch): Linear => {
         const value = partition(s.first!, s.rights);

@@ -532,6 +532,68 @@ test "adds" {
         expect(result.status).toBe(0);
     });
 
+    test('single-adapter platforms infer their adapter for check and test', () => {
+        const chat = join(examples, 'go-chat/apps/chat.lm');
+        const checked = cli('check', chat);
+        expect([checked.status, checked.stdout]).toEqual([0, `${chat}: ok\n`]);
+        for (const extra of [[], ['--target', 'go'], ['--target', 'reference']]) {
+            const tested = cli('test', chat, ...extra);
+            expect(tested.status).toBe(0);
+            expect(tested.stdout).toContain('2 passed');
+        }
+        const unsupported = cli('test', chat, '--target', 'native');
+        expect(unsupported.status).toBe(1);
+        expect(unsupported.stderr).toContain('supported: go-native (--target go), reference');
+    }, 30_000);
+
+    test('multi-adapter check covers every declared profile and reports which one failed', () => {
+        const w = workspace({
+            app: `${APP.split('\n').slice(0, 2).join('\n')}\nfn unused() { 1 + "x" }\nfn main() { Console.line("ok") }\n`,
+        });
+        const result = cli('check', w.file);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('profile c-native:');
+        expect(result.stderr).toContain('profile go-native:');
+        expect(result.stderr).toContain('profile ts-node:');
+    });
+
+    test('multi-adapter run/build/emit require --target and list the declared ones', () => {
+        const w = workspace();
+        for (const command of ['run', 'build', 'emit']) {
+            const args =
+                command === 'build' || command === 'emit' ? ['-o', w.destination('out')] : [];
+            const result = cli(command, w.file, ...args);
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain('declares several adapters');
+            expect(result.stderr).toContain('native (c-native)');
+            expect(result.stderr).toContain('go (go-native)');
+        }
+    });
+
+    test('--filter still selects tests on an explicit platform', () => {
+        const w = workspace({
+            app: `${APP}
+test "first" {
+    assertEqual(1 + 1, 2)
+}
+test "second" {
+    assertEqual(2 + 2, 4)
+}
+`,
+        });
+        const result = cli('test', w.file, '--target', 'reference', '--filter', 'second');
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('second');
+        expect(result.stdout).not.toContain('first');
+        expect(result.stdout).toContain('1 passed');
+    });
+
+    test('deps reports a Go module with no third-party requirements', () => {
+        const result = cli('deps', join(examples, 'hello-cli/main.lm'));
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('no third-party Go modules to vendor');
+    });
+
     test('unsupported targets, removed options and artifact destinations are usage errors', () => {
         const hello = join(examples, 'hello-cli/main.lm');
         expect(cli('run', hello, '--target', 'js').status).toBe(1);

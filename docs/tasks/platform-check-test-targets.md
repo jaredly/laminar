@@ -1,6 +1,6 @@
 # Check and test explicit platform applications without a forced C target
 
-Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+Status: done. single-adapter platforms infer their adapter for `check`/`test` (and run/build/emit); multi-adapter `check` covers every profile, `test` defaults to the reference evaluator, and run/build/emit require `--target`; explicit `test --target` and `reference` are honoured in-process. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
 (items 13 and 14); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
 
 ## Problem

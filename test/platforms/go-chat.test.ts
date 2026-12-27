@@ -2,7 +2,7 @@
 // clients. Skipped without Go, or when its Go modules cannot be vendored (no network and no cache).
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backendAvailable } from '../backend/backends.ts';
@@ -10,14 +10,16 @@ import { backendAvailable } from '../backend/backends.ts';
 setDefaultTimeout(600_000);
 
 const repoRoot = join(import.meta.dir, '../..');
-const hostDir = join(repoRoot, 'examples/platforms/go-chat/platform/host/go');
 const app = 'examples/platforms/go-chat/apps/chat.lm';
 
 const ready =
     backendAvailable('go') &&
-    (existsSync(join(hostDir, 'vendor/modules.txt')) ||
-        // `go mod vendor` needs the generated package to know the imports, but not to compile it.
-        spawnSync('go', ['mod', 'vendor'], { cwd: hostDir }).status === 0);
+    // Preparation is idempotent: this vendors once, then the offline freshness check leaves the
+    // vendor tree as it is on later runs.
+    spawnSync(process.execPath, ['cli/laminar.ts', 'deps', app], {
+        cwd: repoRoot,
+        stdio: 'ignore',
+    }).status === 0;
 
 /** A `Command` or an `Event` as it is on the wire. */
 const wire = (tag: string, ...items: unknown[]) => JSON.stringify({ items, tag });

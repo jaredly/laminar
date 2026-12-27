@@ -106,6 +106,8 @@ import {
     emitArtifact,
     isPlatformApplication,
     localPlatformSelection,
+    platformApplicationAdapters,
+    targetForProfile,
     validateProject,
     runProject,
     type PlatformProjectRequest,
@@ -118,6 +120,7 @@ const usage = `usage: laminar check <file> [--published]
        laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
+       laminar deps <file> [--target go]   fetch and vendor a Go platform's third-party modules (uses the network)
        laminar run <file> --hot-reload [--target reference|native|go] [--optimize]
        laminar run <file> --repl [--target reference]
        laminar lsp [--stdio]          start the editor language server
@@ -133,6 +136,12 @@ const usage = `usage: laminar check <file> [--published]
        macOS (go needs a C compiler too); --repl needs reference. Other targets are not
        hot-reloadable in the CLI.
        applications: files without a header select laminar:default; an app header takes precedence.
+           For an explicit platform, --target may be left out when the platform declares one
+           adapter: that adapter is used. A multi-adapter platform checks every declared profile
+           for check, defaults test to the in-process reference evaluator, and requires --target
+           for run, build and emit. Explicit-platform test blocks run on the reference evaluator
+           with the selected adapter's contract and modules; hosted operations there need a host
+           implementation (fakes), not a compiled test binary.
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
            Assembled run passes -- <args> through.
@@ -160,6 +169,12 @@ const usage = `usage: laminar check <file> [--published]
              Syntax and import errors, usage errors, compiler bugs, unsupported backend
              features and exports without a valid signature still fail.
            strict: fail on any type error. \`check\` and \`rejects\` blocks are always strict.`;
+
+/** The command that prepares this application's Go modules, for missing-vendor diagnostics. */
+function prepareCommandOf(file: string, target: string): string {
+    const quoted = /[\s"'\\]/.test(file) ? JSON.stringify(file) : file;
+    return `laminar deps ${quoted} --target ${target}`;
+}
 
 /** The target of a hot run. The default is `reference`, the only one with a prompt. */
 function hotReloadTarget(given = 'reference', repl: boolean): 'reference' | 'native' | 'go' {
@@ -290,8 +305,36 @@ function parseArgs(argv: string[]) {
             throw new CompileError('usage', 'usage', `${arg} needs dev\n${usage}`);
         } else throw new CompileError('usage', 'usage', `Unknown option ${arg}\n${usage}`);
     }
-    if (!command || !file || !['check', 'emit', 'build', 'run', 'test'].includes(command))
+    if (!command || !file || !['check', 'emit', 'build', 'run', 'test', 'deps'].includes(command))
         throw new CompileError('usage', 'usage', usage);
+    if (command === 'deps') {
+        const rejected = [
+            flags.output !== undefined && '-o',
+            flags.header !== undefined && '--header',
+            flags.exports.length > 0 && '--export',
+            flags.definition !== undefined && '--definition',
+            flags.concrete && '--concrete',
+            flags.optimize && '--optimize',
+            flags.sanitize && '--sanitize',
+            flags.specializeLenses.length > 0 && '--specialize-lenses',
+            flags.pure && '--pure',
+            flags.filter !== undefined && '--filter',
+            flags.sourceRoot !== undefined && '--source-root',
+            flags.dependencies && '--dependencies',
+            flags.ints !== undefined && '--ints',
+            flags.runtime !== undefined && '--runtime',
+            flags.time && '--time',
+            flags.published && '--published',
+            flags.noCache && '--no-cache',
+            flags.typeErrors !== undefined && '--type-errors',
+            flags.platform !== undefined && '--platform',
+            flags.hotReload && '--hot-reload',
+            flags.repl && '--repl',
+            flags.programArgs.length > 0 && 'program arguments after --',
+        ].filter((one): one is string => typeof one === 'string');
+        if (rejected.length)
+            throw new CompileError('usage', 'usage', `deps takes no ${rejected.join(', ')}`);
+    }
     // `--repl` is hot reload plus a prompt. It runs the reference evaluator in this process, as
     // `--hot-reload` does unless a compiled target is given.
     if (flags.repl) flags.hotReload = true;
@@ -334,22 +377,27 @@ function parseArgs(argv: string[]) {
     if (flags.filter !== undefined && command !== 'test')
         throw new CompileError('usage', 'usage', `--filter needs test\n${usage}`);
     const targets: string[] =
-        command === 'test'
-            ? ['reference', 'native', 'go']
-            : [
-                  ...targetNames,
-                  'wasm',
-                  ...(command === 'run' || command === 'emit' ? ['ts'] : []),
-                  ...(command === 'run' ? ['reference', 'js'] : []),
-                  ...(command === 'build' ? ['js', 'ts'] : []),
-                  ...(command === 'check' ? ['ts'] : []),
-                  // Browser products exist only for platform applications.
-                  ...(command === 'emit' || command === 'build'
-                      ? ['ts-browser', 'wasm-direct-browser']
-                      : []),
-                  ...(command === 'emit' ? ['linear', 'js', 'lean'] : []),
-              ];
-    let target = hotTarget ?? flags.target ?? (command === 'test' ? 'reference' : 'native');
+        command === 'deps'
+            ? ['go']
+            : command === 'test'
+              ? ['reference', 'native', 'go', 'ts', 'ts-browser', 'wasm', 'wasm-direct-browser']
+              : [
+                    ...targetNames,
+                    'wasm',
+                    ...(command === 'run' || command === 'emit' ? ['ts'] : []),
+                    ...(command === 'run' ? ['reference', 'js'] : []),
+                    ...(command === 'build' ? ['js', 'ts'] : []),
+                    ...(command === 'check' ? ['ts'] : []),
+                    // Browser products exist only for platform applications.
+                    ...(command === 'emit' || command === 'build'
+                        ? ['ts-browser', 'wasm-direct-browser']
+                        : []),
+                    ...(command === 'emit' ? ['linear', 'js', 'lean'] : []),
+                ];
+    let target =
+        hotTarget ??
+        flags.target ??
+        (command === 'test' ? 'reference' : command === 'deps' ? 'go' : 'native');
     if (target === 'c') target = 'native';
     if (!targets.includes(target))
         throw new CompileError(
@@ -415,7 +463,7 @@ function parseArgs(argv: string[]) {
         );
     if (flags.sanitize && (target !== 'native' || !['run', 'test', 'build'].includes(command)))
         throw new CompileError('usage', 'usage', '--sanitize needs a native run, build or test');
-    return { command, file, ...flags, target };
+    return { command, file, ...flags, target, targetGiven: flags.target !== undefined };
 }
 
 /**
@@ -616,6 +664,22 @@ async function main(argv: string[]): Promise<number> {
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
+        if (args.command === 'deps') {
+            const { prepareGoDependencies } = await import('../src/go-deps.ts');
+            const result = prepareGoDependencies({
+                file,
+                text: source,
+                ...(args.targetGiven ? { target: args.target } : {}),
+            });
+            console.log(
+                result.status === 'none'
+                    ? `${result.moduleDir}: no third-party Go modules to vendor`
+                    : result.status === 'current'
+                      ? `${result.moduleDir}: Go modules already vendored`
+                      : `${result.moduleDir}: Go modules vendored (${result.toolchainVersion})`,
+            );
+            return 0;
+        }
         if (args.target === 'lean') {
             const code = compileLeanSource(source, args.definition!, {
                 pure: args.pure,
@@ -668,7 +732,75 @@ async function main(argv: string[]): Promise<number> {
             session,
         };
         async function runPlatformCommand(): Promise<number> {
-            const target = args.command === 'test' && !bundled ? 'native' : args.target;
+            const hasTarget = args.targetGiven;
+            const declared = !bundled
+                ? platformApplicationAdapters(file, source, session?.parse)
+                : undefined;
+            const profiles = declared?.profiles ?? [];
+            const adapterTargets = profiles.map(targetForProfile);
+            const supportedTargets = [
+                'native',
+                'go',
+                'ts',
+                'ts-browser',
+                // Direct Wasm with an authored Node host (the wasm-direct-node profile).
+                'wasm',
+                // Direct Wasm as an embedded browser product (the wasm-direct-browser profile).
+                'wasm-direct-browser',
+            ];
+            const unsupportedTarget = (requested: string): never => {
+                if (profiles.length)
+                    throw new CompileError(
+                        'usage',
+                        'platform/unsupported-target',
+                        `Platform ${declared!.id} has no adapter for --target ${requested}; supported: ${profiles
+                            .map((profile) => `${profile} (--target ${targetForProfile(profile)})`)
+                            .join(', ')}${args.command === 'test' ? ', reference' : ''}`,
+                    );
+                throw new CompileError(
+                    'usage',
+                    'platform/unsupported-target',
+                    `Explicit platforms support --target native, go, ts, ts-browser, wasm or wasm-direct-browser, not ${requested}`,
+                );
+            };
+            // The profile used for an in-process (reference) test run when no adapter is named:
+            // prefer the TypeScript adapter, whose host matches the reference evaluator, then the
+            // platform's first adapter.
+            const referenceProfile =
+                profiles.find((profile) => profile === 'ts-node') ?? profiles[0];
+            let target = args.target;
+            if (bundled) {
+                if (args.command === 'test' && !['reference', 'native', 'go'].includes(args.target))
+                    throw new CompileError(
+                        'usage',
+                        'usage',
+                        `Unknown target ${args.target}; expected reference, native, go`,
+                    );
+            } else if (hasTarget) {
+                if (args.command === 'test' && args.target === 'reference') {
+                    target = referenceProfile ? targetForProfile(referenceProfile) : 'native';
+                } else if (profiles.length) {
+                    if (!adapterTargets.includes(args.target)) unsupportedTarget(args.target);
+                    target = args.target;
+                } else if (!supportedTargets.includes(args.target)) {
+                    unsupportedTarget(args.target);
+                }
+            } else if (profiles.length === 1) {
+                target = adapterTargets[0]!;
+            } else if (args.command === 'check' && profiles.length > 1) {
+                // Check every declared profile; the multi-profile branch below runs each in turn.
+                target = adapterTargets[0]!;
+            } else if (args.command === 'test' && referenceProfile) {
+                target = targetForProfile(referenceProfile);
+            } else if (profiles.length > 1) {
+                throw new CompileError(
+                    'usage',
+                    'platform/unsupported-target',
+                    `Platform ${declared!.id} declares several adapters; pass --target with one of: ${profiles
+                        .map((profile) => `${targetForProfile(profile)} (${profile})`)
+                        .join(', ')}`,
+                );
+            }
             const directWasm = bundled && target === 'wasm';
             const inProcess = bundled && ['reference', 'linear', 'js', 'wasm'].includes(target);
             const compiledTest = bundled && args.command === 'test' && target !== 'reference';
@@ -697,22 +829,6 @@ async function main(argv: string[]): Promise<number> {
                 (target === 'reference' || (args.command === 'test' && !compiledTest))
             )
                 throw new CompileError('usage', 'usage', '--optimize needs a compiled target');
-            const supported = [
-                'native',
-                'go',
-                'ts',
-                'ts-browser',
-                // Direct Wasm with an authored Node host (the wasm-direct-node profile).
-                'wasm',
-                // Direct Wasm as an embedded browser product (the wasm-direct-browser profile).
-                'wasm-direct-browser',
-            ];
-            if (!bundled && !supported.includes(target))
-                throw new CompileError(
-                    'usage',
-                    'platform/unsupported-target',
-                    `Explicit platforms support --target native, go, ts, ts-browser, wasm or wasm-direct-browser, not ${target}`,
-                );
             // A main-less document's expressions run as REPL cells, in order, each showing its
             // result: the reference run and the playground behave the same way. (The compiled
             // targets run the same expressions as a synthesized entry, dropping every value.)
@@ -737,14 +853,22 @@ async function main(argv: string[]): Promise<number> {
                     pure: args.pure,
                 });
             }
-            const plainRequest = (text: string): PlatformProjectRequest => ({
+            // Explicit platform `test` runs the test blocks in-process on the reference
+            // evaluator, with the platform's contract and modules and the selected adapter's
+            // profile checked. It does not assemble a compiled test binary.
+            const checksOnly = (requestTarget: string) =>
+                requestTarget === 'reference' ||
+                args.command === 'check' ||
+                (!bundled && args.command === 'test');
+            const requestFor = (text: string, requestTarget = target): PlatformProjectRequest => ({
                 file,
                 text,
                 sourceId: canonical,
-                target,
+                target: requestTarget,
                 defaultPlatform: isBundled(text),
-                // Plain source checking previously needed no installed target toolchain.
-                resolveTarget: args.command === 'check' ? contractCheckTarget : undefined,
+                // Plain source checking and in-process platform tests need no target toolchain.
+                resolveTarget:
+                    !bundled && checksOnly(requestTarget) ? contractCheckTarget : undefined,
                 sourceRoot: args.sourceRoot,
                 ints: args.ints,
                 typeErrors,
@@ -755,7 +879,23 @@ async function main(argv: string[]): Promise<number> {
             });
             const { prepareApplication } = await import('./distribution/prepare.ts');
             const prepare = (text: string, options: Partial<PlatformProjectRequest> = {}) =>
-                prepareApplication({ ...plainRequest(text), ...options });
+                prepareApplication({ ...requestFor(text), ...options });
+            if (!bundled && args.command === 'check' && !hasTarget && profiles.length > 1) {
+                const failures: string[] = [];
+                for (const profile of profiles) {
+                    try {
+                        prepareApplication(requestFor(source, targetForProfile(profile)));
+                    } catch (error) {
+                        failures.push(`profile ${profile}:\n${describe(error, file, argv)}`);
+                    }
+                }
+                if (failures.length) {
+                    console.error(failures.join('\n'));
+                    return 1;
+                }
+                console.log(`${file}: ok`);
+                return 0;
+            }
             if (args.hotReload) {
                 const { runCompiledHot } = await import('../src/hot/compiled/runner.ts');
                 const { compiledHotTarget } = await import('../src/hot/compiled/targets.ts');
@@ -880,6 +1020,7 @@ async function main(argv: string[]): Promise<number> {
                 const result = runProject(project, {
                     optimize: args.optimize,
                     destination: args.output,
+                    prepareCommand: prepareCommandOf(file, target),
                     args: args.programArgs,
                     inheritStdio: interactive,
                     inheritStdin: !interactive,
@@ -894,7 +1035,11 @@ async function main(argv: string[]): Promise<number> {
                     'usage',
                     `${args.command} of a platform application needs -o <artifact-directory>`,
                 );
-            const options = { destination: args.output, optimize: args.optimize };
+            const options = {
+                destination: args.output,
+                optimize: args.optimize,
+                prepareCommand: prepareCommandOf(file, target),
+            };
             const artifact =
                 args.command === 'emit'
                     ? emitArtifact(project, options)
@@ -905,6 +1050,12 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         if (platformApp) return await runPlatformCommand();
+        if (args.command === 'test' && !['reference', 'native', 'go'].includes(args.target))
+            throw new CompileError(
+                'usage',
+                'usage',
+                `Unknown target ${args.target}; expected reference, native, go`,
+            );
         if (args.hotReload)
             throw new CompileError(
                 'usage',
