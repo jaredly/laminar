@@ -67,19 +67,17 @@ lm_end(instance);
 - **Lending:** a `mut ~T` parameter takes a pointer to the host's variable.
 - **Resources:** top-level resource handles cross as they do today.
 
-### The host's invariants (C)
+### The host's invariants
 
-Breaking one of these corrupts memory without an error, so they are the real interface.
+Breaking one of these corrupts memory without an error, so they are the real interface. The contract is in [What a native host must keep true](../host-invariants.md), for C and for Go. In short, on C:
 
-1. **One hold per kept copy.** Take it with `_share` and end it with `_drop`. Passing an owned argument gives the hold away.
-2. **Write only what you alone hold.** Take a `_dup` before changing anything shared.
-3. **Allocate and release inside the instance**, between `lm_begin` and `lm_end` or in a hosted operation, on one thread at a time. A pooled block released outside it crashes.
+1. **End every hold once.** A plain argument is lent and stays the host's. A `mut` argument is given away.
+2. **Write only what is alone.** That includes what is lent as `mut ~T` or given as `mut T`. `_dup` anything else first.
+3. **Count inside the instance that made the value**, between `lm_begin` and `lm_end` or in a hosted operation, on one thread at a time.
 4. **Nothing outlives `lm_destroy`.**
-5. **After a trap, don't read what you lent.** The instance is failed, and `lm_destroy` frees everything.
-6. **After a `mut ~T` call, keep no pointer into the old value.** The program may have replaced it.
-7. **Call a `once` function at most once.**
-
-Rule 2 needs the most care. C checks the count in some paths, such as drops and consuming matches. Writes through a lens appear to assume sole ownership.
+5. **After a fault, only destroy.** After a declared error the lent value is whole.
+6. **While a value is lent, leave it alone**, and afterwards start again from the variable.
+7. **A call ends a hold on the function**, and a `once` function is called at most once.
 
 ### Go
 
@@ -111,7 +109,21 @@ Verify: many entries on one instance, and a failed instance stays failed.
 
 ### 2. Write down the host's invariants (complex)
 
-Read every place the C and Go backends write in place or test a reference count, and turn the list above into a precise contract. Settle how `dup` and lens writes treat shared boxes.
+Status: done.
+
+- The contract is [docs/host-invariants.md](../host-invariants.md), tested by `test/boundary/host-invariants.test.ts`.
+- **Settled:** writes through a lens, and matches that take a `mut` value apart, never test a count. They rely on the type checker, which makes every `mut` value the only holder of its boxes at every depth. A count of one on the outer box is therefore not a check that a host can use. `dup` copies every box and string, whoever holds them, and shares only functions.
+- **Changed from the first list:** a plain argument is lent, not given. Entries already compile that way (`borrowedParameters`), whatever the optimizer does to inner calls. A plain result may be shared, or be a constant, so `start` must return `mut State` for its result to be lent to `step`.
+- **How the tests work before the layouts are published:** the C host includes the generated `program.c`, and the Go host is put into `program.go`. Both call the program's functions directly, with hand-written stand-ins for `lm_begin`, `lm_end` and the entries. C runs under AddressSanitizer with the pool off, and under UBSan with it on, because each hides what the other finds.
+
+Left for later phases:
+
+- **4:** compile the C host against the published header and replace its struct and helper names, `begin` and `end`. `_dup` recurses along lists (the stack overflowed between 100,000 and 200,000 cells on an 8 MB stack), so it should loop as `_drop` does. An export symbol that equals a function's own name, such as `step`, gives C that does not compile, because the package's names do not avoid it.
+- **5:** replace `ENTER` with real entries. An entry must not drop plain arguments, which its ABI 1 and 2 glue does because it made them.
+- **6:** lend through the real entries, and add a value whose lens is made of parts: a lens on a tuple is a struct of one pointer for each item.
+- **7:** test the hosted column of the contract. The pieces of a `mut ~(A, B)` argument may lie apart (`~(a, b)`), so the glue has to put them together for the host and write them back. Running out of memory in a helper that a hosted operation calls would jump across the host's frames.
+- **8:** move the Go probe to a host in another package.
+- **9:** replace the direct use of closure records. Calling a function that is still held copies what it captured each time, shared captures too, as the risk below supposed.
 
 Verify: a hand-written host program per rule that follows it runs clean under AddressSanitizer and matches the reference evaluator.
 
@@ -172,13 +184,13 @@ The contract and examples in the platform author guide, the backend feature matr
 - **Silent memory corruption:** a host that breaks an invariant gets no error. Tests can use AddressSanitizer, which also turns the pool off.
 - **Layout coupling:** a program or compiler change can change the header. A rebuilt host fails to compile where it no longer fits, but hot reload has to refuse a swap that changes a published layout.
 - **Function entry points:** by my reading the C and Go lowering only builds the call entries the program uses. This changes representation analysis and lowering as well as glue, so try it small before phase 9.
-- **Copying per call:** calling a function that the host still holds appears to duplicate its non-scalar captures each time (`src/backends/c/lower/functions.ts`). Measure it.
+- **Copying per call:** calling a function that the host still holds duplicates its non-scalar captures each time (`bindCaptures` in `src/backends/c/lower/functions.ts`). Measure it.
 - **Nearby work:** read-only `~T` at the boundary (a task, and a plan for hosted operations on an unmerged branch) touches the same glue. `Option` (task 07) and tuples (task 08) are still rejected on C and Go.
 
 ## Basis
 
 **Read:** `main` at `5a910b0`: the ABI 3 plans and stage notes, the native lending and C leak tasks, the C and Go boundary, type, allocator, ownership and closure code, parts of the platform author guide, and related files on unmerged branches.
 
-**Inferred:** the design, the phases and their difficulty, how lens writes treat shared boxes, and the two function risks.
+**Inferred:** the design, the phases and their difficulty, and the function entry point risk. Phase 2 confirmed how lens writes treat shared boxes and that calls copy captures.
 
 **Not done:** nothing was built or run for this plan. Timings come from the repository's notes.

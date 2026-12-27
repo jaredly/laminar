@@ -1,0 +1,99 @@
+# What a native host must keep true
+
+Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
+
+Status: ABI 3 is planned for C and Go and not emitted yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The names `lm_begin`, `lm_end`, `_share`, `_dup` and `_drop` are the plan's. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+
+## Words
+
+- A **box** is one heap allocation that a value points at: a boxed payload (such as a list cell, or a record that contains other types), a vector's elements, a string, or a function's environment.
+- A **hold** is one reference to a value. On C it is counted in each box the value points at directly. What is further inside is held by the box it is in. Copying a C struct with `=` copies the pointers and is not a hold.
+- A value is **alone** if nothing else reaches any of its list cells, boxed payloads or vector elements, however deep, and it reaches each of them once. Strings and functions in it may have other holders, because nothing writes a string and a call copies what a shared function captured.
+
+## Who holds what
+
+The Laminar signature says which values are alone. `mut` is a promise that the compiler keeps inside the program and that the host keeps outside it.
+
+| In the signature | Host calls an entry | Program calls a hosted operation |
+| --- | --- | --- |
+| Argument `T` | Lent for the call. The host still has its hold afterwards | Lent for the call. Share it to keep it |
+| Argument `mut T` | Given away. It must be alone, and the host must not use it again | The host receives it alone, with one hold to end |
+| Argument `mut ~T` | The host lends its variable. What it holds must be alone before the call, and is alone after it | The host may write through the pointer until it returns, and must leave a whole value that is alone |
+| Result `T` | One hold, for the host to end. Not known to be alone | One hold, given to the program. It may have other holders |
+| Result `mut T` | One hold, and alone | One hold, given to the program. It must be alone |
+
+A declared error's payload is like a result `T`, in both directions.
+
+## The rules on C
+
+### 1. End every hold once
+
+`_share` makes a hold, and so do the constructors, `_dup` and a result. `_drop` ends one, and so does giving the value away as a `mut` argument or as part of a value being built. A variable whose hold has ended still contains the old pointers: do not read it, drop it or lend it. A zeroed variable is not an empty value either, since tag 0 may be a case with a box.
+
+### 2. Write only what is alone
+
+The host must own the only path to what it writes, lends as `mut ~T` or gives as `mut T`.
+
+- **The program does not check.** A write through a lens goes straight into the box, whatever its count, so every other holder sees it. Taking apart a `mut` argument assumes one holder and frees parts that another holder still points at. Only drops, matches on shared values, and calls of a function test the count.
+- **A count of one is not enough.** `unique_context` on the outer box says nothing about the boxes inside it.
+- **To write a value that may be shared, `_dup` it first**, and write the copy. That covers any result `T`. It may be, or contain, one of the program's constants, which no one may write.
+- **`_share` before a call does not keep an old version.** Both holds are of the same boxes. For undo, or to compare, keep a `_dup`.
+- **Building:** a value made with a constructor is alone if each part given to it was alone. A shared string or function does not change that.
+
+### 3. Count inside the instance
+
+`_share`, `_dup`, `_drop` and the constructors run between `lm_begin` and `lm_end` of the instance that made the value, or in a hosted operation that it called, on the thread of that call. Counts are not atomic and the pool has no lock.
+
+- Values never move between instances. A small block dropped in another instance joins that instance's pool and is used after its own instance is destroyed.
+- Dropping a small block with no instance current crashes, because the pool is found through the current instance. **AddressSanitizer hides this**, since it turns the pool off. Test a host with `-DLM_POOLED=1` as well.
+- One thread at a time may use an instance and its values, and handing them to another thread needs the usual synchronization. Reading fields between entries needs no `lm_begin`.
+- Between `lm_begin` and `lm_end` there is no entry to stop, so running out of memory ends the process.
+
+### 4. Nothing outlives `lm_destroy`
+
+It frees every box of the instance, whatever its count. Dropping values first is allowed and not needed. Copy out what must last, such as the bytes of a string.
+
+### 5. After a fault, only destroy
+
+A fault (`LM_STATUS_FATAL`) jumps out of the program wherever it was. What was lent or given may be half written or freed: do not read or drop it. A value the host held apart from it can still be read. Nothing can begin on a failed instance, so nothing can be dropped, and `lm_destroy` frees it all.
+
+A **declared error** is not a fault. The lent variable is whole and alone, and keeps what the program had written, since nothing is rolled back.
+
+### 6. While a value is lent, leave it alone
+
+- During the call, do not touch the variable, from a hosted operation either: the program may hold newer fields in locals and write them at the end.
+- Do not lend one variable twice in a call, or pass a value that shares boxes with it.
+- After the call, start again from the variable. The boxes that it pointed at may be freed.
+- A pointer that a hosted operation receives for `mut ~T` ends when the operation returns. To replace the value, drop the old one and store one that is alone. The value must be whole however the operation ends, except after a fault.
+
+### 7. A call ends a hold on the function
+
+A function's environment is counted, and calling an entry of its record gives up one hold. To call an ordinary function and keep it, share it first. Call a `once` function at most once and never share it. Release a function that is not called.
+
+### Building valid values
+
+Constructors take care of these. A host that fills in the structs itself must keep them:
+
+- The tag is one of the type's cases, and a boxed case has a box.
+- An empty string is `NULL`. Other strings are valid UTF-8, and are not written after they are made.
+- A vector has `length <= capacity`, and `elements` is `NULL` if the capacity is zero. A capacity of `SIZE_MAX` is the program's mark for a view of another vector, which cannot be dropped, shared or grown.
+- There are no cycles.
+
+## The rules on Go
+
+There is nothing to count, release or begin. The other rules are the same, because assigning a value copies its pointers and slices:
+
+- **Write only what is alone.** Writes through a lens and appends go straight into shared memory. Keep a `Dup`, not a copy of the struct, before lending a value or giving it as `mut`. Constants belong to the whole process, so writing one changes it for every instance.
+- **After a fault**, do not use what was lent or given. A value held apart is still good, even after `Destroy`.
+- **While a value is lent**, do not touch it, and one goroutine at a time may use an instance and its values.
+- **A function** belongs to its instance. Calling does not use up a hold, but a `once` function is still called at most once.
+
+## What checks the rules
+
+| Broken rule | What finds it |
+| --- | --- |
+| 1, a missing drop | A count of the instance's allocations with the pool off. A leak checker finds nothing after `lm_destroy` |
+| 1, an extra drop; 2, a shared `mut` argument; 4; 6 | AddressSanitizer, if the freed box is touched |
+| 2, a shared value that is lent | Nothing. The other holder's value changes |
+| 3, no instance | A crash with the pool on. Nothing under AddressSanitizer |
+| 3, two threads at once | ThreadSanitizer, if a test does it |
