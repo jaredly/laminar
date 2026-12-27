@@ -5,6 +5,6 @@
     "entries": ["platformSetup", "platformSession"],
     "linkImports": ["Driver"],
     "adapters": {
-        "go-native": {}
+        "go-native": { "scheduler": true }
     }
 }

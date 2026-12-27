@@ -11,8 +11,8 @@ impl Socket {
     // error: every connection ends that way.
     alias Incoming = [Message(Json), Invalid, Closed]
 
-    // Waits for the next message.
-    hosted receive :: () ={!Use}> Incoming
+    // Waits for the next message. A task cancelled while waiting here takes no message with it.
+    hosted receive :: () ={!Use, !Async}> Incoming
     // Queues a message for this client. Dropped silently if the client is gone.
     hosted send :: (Json) ={!Use}> ()
 }
