@@ -1,6 +1,7 @@
 app { pf: platform "../platform" }
 import ./Command
 import ./Event
+import ./Rows
 import pf.Db
 import pf.Log
 import pf.Password
@@ -66,25 +67,27 @@ fn roomExists(room: String): Bool {
     }
 }
 
-fn roomNames(rows: List(List(Db.Value))): List(String) {
-    match rows {
-        [] -> []
-        [row, ...rest] -> match row {
-            [Text(name)] -> [name, ...roomNames(rest)]
-            _ -> roomNames(rest)
-        }
+fn roomNames(named: Db.NamedRows): List(String) {
+    match Rows.roomNames(named) {
+        Result.Ok(names) -> names
+        Result.Err(message) -> throw Failed(message)
     }
 }
 
-fn replay(room: String, rows: List(List(Db.Value))): () {
-    match rows {
+// Decodes every replayed row before sending any event, so a shape failure sends nothing.
+fn replay(room: String, named: Db.NamedRows): () {
+    match Rows.replayEvents(room, named) {
+        Result.Ok(events) -> sendEach(events)
+        Result.Err(message) -> throw Failed(message)
+    }
+}
+
+fn sendEach(events: List(Event)): () {
+    match events {
         [] -> ()
-        [row, ...rest] -> {
-            match row {
-                [Integer(id), Text(author), Text(body)] -> send(Event.Message(id, room, author, body))
-                _ -> ()
-            }
-            replay(room, rest)
+        [event, ...rest] -> {
+            send(event)
+            sendEach(rest)
         }
     }
 }
@@ -147,7 +150,7 @@ fn enter(state: State, user: String, room: String): State {
     leaveRoom(state)
     Rooms.join(room, user)
     broadcast(room, Event.Joined(room, user))
-    replay(room, Db.query("SELECT id, author, body FROM (SELECT id, author, body FROM messages WHERE room = ? ORDER BY id DESC LIMIT 50) ORDER BY id", [Text(room)]))
+    replay(room, Db.queryNamed("SELECT id AS id, author AS author, body AS body FROM (SELECT id, author, body FROM messages WHERE room = ? ORDER BY id DESC LIMIT 50) ORDER BY id", [Text(room)]))
     InRoom(user, room)
 }
 
@@ -175,7 +178,7 @@ fn say(state: State, user: String, room: String, body: String): State {
 fn member(state: State, user: String, command: Command): State {
     match command {
         Command.ListRooms -> {
-            let names = roomNames(Db.query("SELECT name FROM rooms ORDER BY name", []))
+            let names = roomNames(Db.queryNamed("SELECT name AS name FROM rooms ORDER BY name", []))
             reply(state, Event.Rooms(names))
         }
         Command.Create(room) -> create(state, user, room)

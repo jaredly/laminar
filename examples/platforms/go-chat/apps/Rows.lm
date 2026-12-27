@@ -1,0 +1,283 @@
+// Decoding named database rows through a derived record schema.
+//
+// `Db.queryNamed` returns the column names once per result set and one cell list per row. This
+// module matches aliases to the schema's field names, so column order does not matter, and turns
+// cells into `Schema.Input` for each field. `List.tryMap` decodes rows in order and stops at the
+// first failure, which names the zero-based row index and the schema field path.
+//
+// The cell and named-row types are structurally `Db.Value` and `Db.NamedRows`. This module is
+// pure, so platformless fixtures can exercise the same decoding without a database.
+
+import ./Event
+
+type Rows = []
+
+// The row shapes for the room list and replayed messages.
+type RoomRow = {name: String}
+impl RoomRow { derive schema }
+
+type MessageRow = {
+    id: Int,
+    author: String,
+    body: String,
+}
+impl MessageRow { derive schema }
+
+impl Rows {
+    alias Cell = [Null, Integer(Int), Text(String)]
+    alias NamedRows = {columns: List(String), rows: List(List(Cell))}
+    alias BoundField = {key: String, schema: Schema.Descriptor, column: Int}
+
+    // Decode every row of a named result set into the schema's record type. Column aliases must
+    // match the record's fields one-to-one in any order; every row must carry one cell per column.
+    fn decodeNamed(schema: Schema(a), named: NamedRows): Result(List(a), String) {
+        let fields = fieldsOf(Schema.describe(schema))
+        let columnErrors = checkColumns(fields, named.columns)
+        if not Schema.isEmpty(columnErrors) {
+            Result.Err("columns: ${Schema.errorsText(columnErrors)}")
+        } else {
+            let bound = bindFields(fields, named.columns, [])
+            let width = Schema.itemCount(named.columns)
+            let indexed = indexRows(named.rows, 0, [])
+            List.tryMap(indexed, fn (entry) {
+                let (rowIndex, row) = entry
+                decodeRow(schema, bound, width, rowIndex, row)
+            })
+        }
+    }
+
+    // Room names in the order the query returned them.
+    fn roomNames(named: NamedRows): Result(List(String), String) {
+        match decodeNamed(RoomRow.schema(), named) {
+            Result.Ok(rows) -> Result.Ok(List.map(rows, fn (row) { row.name }))
+            Result.Err(message) -> Result.Err(message)
+        }
+    }
+
+    // Events for a room's replayed messages, in row order. Every row is decoded before any event
+    // exists, so a shape failure produces no partial replay.
+    fn replayEvents(room: String, named: NamedRows): Result(List(Event), String) {
+        match decodeNamed(MessageRow.schema(), named) {
+            Result.Ok(rows) -> Result.Ok(List.map(rows, fn (row) {
+                Event.Message(row.id, room, row.author, row.body)
+            }))
+            Result.Err(message) -> Result.Err(message)
+        }
+    }
+
+    fn fieldsOf(descriptor: Schema.Descriptor): List(Schema.Field) {
+        match descriptor {
+            Schema.Descriptor.RecordKind(fields) -> fields
+            Schema.Descriptor.NominalKind(_, _, inner) -> fieldsOf(inner)
+            _ -> []
+        }
+    }
+
+    fn expectedText(descriptor: Schema.Descriptor): String {
+        match descriptor {
+            Schema.Descriptor.BoolKind(name) -> name
+            Schema.Descriptor.StringKind(name) -> name
+            Schema.Descriptor.IntegerKind(name) -> name
+            Schema.Descriptor.FloatKind(name) -> name
+            Schema.Descriptor.RecordKind(_) -> "record"
+            Schema.Descriptor.EnumKind(_) -> "enum"
+            Schema.Descriptor.OptionKind(_) -> "option"
+            Schema.Descriptor.ListKind(_) -> "list"
+            Schema.Descriptor.UnionKind(_) -> "union"
+            Schema.Descriptor.NominalKind(name, _, _) -> name
+            Schema.Descriptor.RefKind(name) -> name
+        }
+    }
+
+    fn contains(items: List(String), key: String): Bool {
+        match items {
+            [] -> false
+            [one, ...rest] -> if one == key { true } else { contains(rest, key) }
+        }
+    }
+
+    fn columnIndex(columns: List(String), key: String, at: Int): Option(Int) {
+        match columns {
+            [] -> Option.None
+            [one, ...rest] -> if one == key {
+                Option.Some(at)
+            } else {
+                columnIndex(rest, key, at + 1)
+            }
+        }
+    }
+
+    fn duplicateErrors(columns: List(String), seen: List(String)): List(Schema.ValidationError) {
+        match columns {
+            [] -> []
+            [name, ...rest] -> {
+                let here = if contains(seen, name) {
+                    [Schema.error([name], "duplicate", "one column per field")]
+                } else {
+                    []
+                }
+                Schema.concat(here, duplicateErrors(rest, [name, ...seen]))
+            }
+        }
+    }
+
+    fn unknownErrors(
+        columns: List(String),
+        fields: List(Schema.Field),
+        seen: List(String),
+    ): List(Schema.ValidationError) {
+        match columns {
+            [] -> []
+            [name, ...rest] -> {
+                let here = if Schema.knownKey(name, fields) || contains(seen, name) {
+                    []
+                } else {
+                    [Schema.error([name], "unknown", "no such field")]
+                }
+                Schema.concat(here, unknownErrors(rest, fields, [name, ...seen]))
+            }
+        }
+    }
+
+    fn missingErrors(
+        fields: List(Schema.Field),
+        columns: List(String),
+    ): List(Schema.ValidationError) {
+        match fields {
+            [] -> []
+            [field, ...rest] -> {
+                let here = match columnIndex(columns, field.key, 0) {
+                    Option.None -> [
+                        Schema.error([field.key], "missing", expectedText(field.schema)),
+                    ]
+                    Option.Some(_) -> []
+                }
+                Schema.concat(here, missingErrors(rest, columns))
+            }
+        }
+    }
+
+    fn checkColumns(
+        fields: List(Schema.Field),
+        columns: List(String),
+    ): List(Schema.ValidationError) {
+        Schema.concat(
+            duplicateErrors(columns, []),
+            Schema.concat(missingErrors(fields, columns), unknownErrors(columns, fields, [])),
+        )
+    }
+
+    fn bindFields(
+        fields: List(Schema.Field),
+        columns: List(String),
+        acc: List(BoundField),
+    ): List(BoundField) {
+        match fields {
+            [] -> Schema.reverse(acc)
+            [field, ...rest] -> match columnIndex(columns, field.key, 0) {
+                Option.None -> bindFields(rest, columns, acc)
+                Option.Some(index) -> bindFields(
+                    rest,
+                    columns,
+                    [
+                        {
+                            key: field.key,
+                            schema: field.schema,
+                            column: index,
+                        },
+                        ...acc,
+                    ],
+                )
+            }
+        }
+    }
+
+    fn indexRows(
+        rows: List(List(Cell)),
+        at: Int,
+        acc: List((Int, List(Cell))),
+    ): List((Int, List(Cell))) {
+        match rows {
+            [] -> Schema.reverse(acc)
+            [row, ...rest] -> indexRows(rest, at + 1, [(at, row), ...acc])
+        }
+    }
+
+    fn decodeRow(
+        schema: Schema(a),
+        bound: List(BoundField),
+        width: Int,
+        rowIndex: Int,
+        row: List(Cell),
+    ): Result(a, String) {
+        if Schema.itemCount(row) != width {
+            Result.Err(
+                "row ${rowIndex}: ${Schema.errorsText([Schema.error([], "shape", "one cell per column")])}",
+            )
+        } else {
+            match Schema.decode(schema, rowInput(bound, row)) {
+                Result.Ok(value) -> Result.Ok(value)
+                Result.Err(errors) -> Result.Err("row ${rowIndex}: ${Schema.errorsText(errors)}")
+            }
+        }
+    }
+
+    fn rowInput(bound: List(BoundField), row: List(Cell)): Schema.Input {
+        Schema.Input.IRecord(rowEntries(bound, row, []))
+    }
+
+    fn rowEntries(
+        bound: List(BoundField),
+        row: List(Cell),
+        acc: List(Schema.InputField),
+    ): List(Schema.InputField) {
+        match bound {
+            [] -> Schema.reverse(acc)
+            [field, ...rest] -> match nthCell(row, field.column) {
+                Option.None -> rowEntries(rest, row, acc)
+                Option.Some(cell) -> rowEntries(
+                    rest,
+                    row,
+                    [
+                        Schema.InputField.{
+                            key: field.key,
+                            value: cellInput(field.schema, cell),
+                        },
+                        ...acc,
+                    ],
+                )
+            }
+        }
+    }
+
+    fn nthCell(row: List(Cell), index: Int): Option(Cell) {
+        match row {
+            [] -> Option.None
+            [cell, ...rest] -> if index == 0 { Option.Some(cell) } else {
+                nthCell(rest, index - 1)
+            }
+        }
+    }
+
+    // SQL NULL is `None` for an optional field and the decoder's type or shape failure for a
+    // required one. A non-null cell becomes `Some` for an optional field. Other cells become the
+    // matching raw Input kind, so the decoder rejects a cell whose SQL type does not fit the field.
+    fn cellInput(descriptor: Schema.Descriptor, cell: Cell): Schema.Input {
+        match descriptor {
+            Schema.Descriptor.OptionKind(inner) -> match cell {
+                Null -> Schema.Input.INone
+                _ -> Schema.Input.ISome(cellInput(inner, cell))
+            }
+            Schema.Descriptor.NominalKind(_, _, inner) -> cellInput(inner, cell)
+            _ -> rawInput(cell)
+        }
+    }
+
+    fn rawInput(cell: Cell): Schema.Input {
+        match cell {
+            Null -> Schema.Input.INone
+            Integer(number) -> Schema.Input.IInteger("${number}")
+            Text(text) -> Schema.Input.IString(text)
+        }
+    }
+}

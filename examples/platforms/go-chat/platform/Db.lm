@@ -9,8 +9,14 @@ impl Db {
     // `Constraint` is a violated UNIQUE, CHECK or FOREIGN KEY; `Failed` is everything else.
     alias Error = [Constraint(String), Failed(String)]
 
+    // Column names once per result set, then one cell list per row in result order.
+    alias NamedRows = {columns: List(String), rows: List(List(Value))}
+
     // One statement that returns no rows. The result is the number of rows changed.
     hosted exec :: (String, List(Value)) ={Error, !Access}> Int
     // Every row of one statement. Keep the result small (use LIMIT): it is copied whole.
     hosted query :: (String, List(Value)) ={Error, !Access}> List(List(Value))
+    // Like `query`, with the column names (SQL aliases included) once for the result set. Match
+    // the names to a derived record's fields when selecting more than a fixed shape.
+    hosted queryNamed :: (String, List(Value)) ={Error, !Access}> NamedRows
 }

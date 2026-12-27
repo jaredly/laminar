@@ -131,7 +131,7 @@ initial API probes. The JSON migration can then remove that module.
    non-BMP text, exact integers and Float overflow. Run the existing real-client integration
    suite to verify request handling, replies, broadcasts and replay.
 
-## Phase 6 — Decode named database rows (complex)
+## Phase 6 — Decode named database rows (complex) — complete
 
 - Pilot a named-row query alongside the existing positional query in the
   [go-chat database contract](../../examples/platforms/go-chat/platform/Db.lm).

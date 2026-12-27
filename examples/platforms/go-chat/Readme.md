@@ -6,6 +6,7 @@ SQLite, clients over WebSockets. The platform `local:go-chat` has one adapter, `
 | Part | Where | What it does |
 | --- | --- | --- |
 | Application | `apps/chat.lm` | The schema and SQL, authorization, session state |
+| Rows | `apps/Rows.lm` | Named-row alias matching and decoding through derived row schemas |
 | Protocol | `apps/{Command,Event}.lm` | What a client may send and receive, as types with `derive schema` |
 | Wire shape | built-in `Json` and `Schema.encodeJson` / `Schema.decodeJson` | JSON text; a union case is `{"items": [...], "tag": "..."}` |
 | Contract | `platform/*.lm` | `Socket`, `Rooms`, `Db`, `Password`, `Log` |
@@ -66,9 +67,16 @@ anything else with no parsing code here.
 2. **The binary codec is also available.** `Schema.encodeBytes` and `Schema.decodeBytes` share the
    canonical layout with the JavaScript codecs, and record entries are named `Schema.InputField`
    records, so ordered and duplicate keys survive in memory. This platform uses JSON text instead.
-3. **Database rows** are still matched by shape (`roomNames`, `replay`), with a `_` arm that silently
-   skips a surprise. Decoding rows through a derived schema looks possible if `Db.query` also returned
-   column names; not tried.
+3. **Database rows decode through a derived schema when the query is named.** `Db.queryNamed`
+   returns the column names once per result set (SQL aliases included) and every row in result
+   order. `apps/Rows.lm` matches aliases to the fields of derived row records in any column order,
+   checks that every row has one cell per column, maps SQL NULL to `None` for an optional field and
+   to a validation failure for a required one, and decodes the rows with `List.tryMap` and
+   `Schema.decode`. Failures carry the zero-based row index and the schema field path and are
+   raised as `Failed`, so the driver treats a shape mismatch like any other database error. Replay
+   decodes every row before sending any event, so a late failure sends no partial history. The
+   positional `Db.query` stays where one fixed shape reads clearly (`storedHash`, `roomExists`,
+   `say`).
 
 ### Language and libraries
 

@@ -1210,6 +1210,13 @@ parse/limit/write failure (`JsonFailure`) is kept distinct from schema validatio
 should transport text and leave framing, UTF-8 validation and message size limits at the host
 edge; [go-chat](../examples/platforms/go-chat/Readme.md) is the reference example.
 
+A host may also return a result set as column names once plus rows in order (go-chat's
+`Db.queryNamed`). The same descriptor-directed mapping in
+[`Rows.lm`](../examples/platforms/go-chat/apps/Rows.lm) matches SQL aliases to a derived record's
+fields in any column order, maps SQL NULL to `None` for optional fields and to a validation
+failure for required ones, and reports the zero-based row index together with the schema field
+path when decoding fails.
+
 ### The snapshot and transport byte format
 
 The canonical `Schema.Input` encoding (`schemaTransportVersion` 3; the bytes are those of version 2) is the one

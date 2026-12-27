@@ -81,20 +81,24 @@ func (c *client) DbExec(statement string, params []value) (out bindings.LmDbExec
 	return out
 }
 
-func (c *client) query(statement string, params []value) ([][]value, error) {
+// queryNamed runs one statement and returns its column names (SQL aliases included) and every
+// row in result order. Columns is empty only if the driver reports none; a result with no rows
+// still carries its column names.
+func (c *client) queryNamed(statement string, params []value) ([]string, [][]value, error) {
 	args, err := arguments(params)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rows, err := c.server.db.Query(statement, args...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	columns, err := rows.Columns()
+	names, err := rows.Columns()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	columns := append([]string{}, names...)
 	result := [][]value{}
 	for rows.Next() {
 		raw := make([]any, len(columns))
@@ -103,21 +107,24 @@ func (c *client) query(statement string, params []value) ([][]value, error) {
 			targets[i] = &raw[i]
 		}
 		if err := rows.Scan(targets...); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		row := make([]value, len(columns))
 		for i, v := range raw {
 			if row[i], err = cell(v); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		result = append(result, row)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	return columns, result, nil
 }
 
 func (c *client) DbQuery(statement string, params []value) (out bindings.LmDbQueryOutcome) {
-	rows, err := c.query(statement, params)
+	_, rows, err := c.queryNamed(statement, params)
 	out.Status, out.Value = bindings.StatusOk, rows
 	if err != nil {
 		out.Status, out.Value = bindings.StatusDeclaredError, nil
@@ -126,6 +133,22 @@ func (c *client) DbQuery(statement string, params []value) (out bindings.LmDbQue
 		} else {
 			out.Error.Case, out.Error.C2V0 = 2, message
 		}
+	}
+	return out
+}
+
+func (c *client) DbQueryNamed(statement string, params []value) (out bindings.LmDbQueryNamedOutcome) {
+	columns, rows, err := c.queryNamed(statement, params)
+	out.Status = bindings.StatusOk
+	if err != nil {
+		out.Status = bindings.StatusDeclaredError
+		if constraint, message := classify(err); constraint {
+			out.Error.Case, out.Error.C1V0 = 1, message
+		} else {
+			out.Error.Case, out.Error.C2V0 = 2, message
+		}
+	} else {
+		out.Value = newNamedRows(columns, rows)
 	}
 	return out
 }
