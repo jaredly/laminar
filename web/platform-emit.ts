@@ -1,9 +1,9 @@
 // Native source for a bundled-platform application. The playground has no toolchain and no
 // authored host code, so this is the boundary emitter's text only: the generated program and its
 // bindings, as `laminar emit` would stage them, without the adapter's host sources.
-import type { BoundaryProfile } from '../src/boundary/types.ts';
-import { emitCBoundarySource } from '../src/backends/c/boundary.ts';
-import { emitGoBoundarySource } from '../src/backends/go/boundary.ts';
+import { isReferenceAbi, type BoundaryProfile } from '../src/boundary/types.ts';
+import { emitCBoundarySource, emitCReferenceSource } from '../src/backends/c/boundary.ts';
+import { emitGoBoundarySource, emitGoReferenceSource } from '../src/backends/go/boundary.ts';
 import { CompileError } from '../src/frontend.ts';
 import type { CheckOptions } from '../src/check-options.ts';
 import type { OptimizedProgram } from '../src/optimized-ir/optimized-ir.ts';
@@ -64,8 +64,12 @@ export function emitPlatformSource(
             validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
     const generation = { optimization: { optimize: false } };
+    const reference = isReferenceAbi(validated.value.abiVersion);
     if (profile === 'go-native') {
-        const go = emitGoBoundarySource(validated.value, generation);
+        const go = (reference ? emitGoReferenceSource : emitGoBoundarySource)(
+            validated.value,
+            generation,
+        );
         return {
             code:
                 banner('//', 'laminar_generated/bindings/bindings.go', go.bindings) +
@@ -75,7 +79,7 @@ export function emitPlatformSource(
             concrete: go.concrete,
         };
     }
-    const c = emitCBoundarySource(validated.value, generation);
+    const c = (reference ? emitCReferenceSource : emitCBoundarySource)(validated.value, generation);
     return {
         code: [
             banner('/*', 'generated/bindings.h', c.header),

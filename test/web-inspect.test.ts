@@ -454,6 +454,16 @@ describe('platform applications emit native source', () => {
         expect(result.code).not.toContain('playground assembles none');
     });
 
+    it('emits C for a platform whose values cross unchanged (ABI 3)', () => {
+        const file = 'examples/platforms/game-2d/apps/pong.lm';
+        const pong = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+        const result = inspectApplication(pong, 'c', true, playgroundSourcePath(file));
+        expect(result.error).toBeUndefined();
+        expect(result.code).toContain(
+            'lm_status platform_step(lm_instance *instance, lm_State *a0',
+        );
+    });
+
     it('still checks and emits TypeScript for the same program', () => {
         const result = inspectApplication(source, 'ts');
         expect(result.error).toBeUndefined();
