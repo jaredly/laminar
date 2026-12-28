@@ -10,6 +10,7 @@
 // accepts the same text.
 
 import type { Node } from '../../lexer.ts';
+import { gapContinues } from '../../line-continuation.ts';
 import type { GapClass } from './contexts.ts';
 import type { Form, LoweredGrammar, LoweredRule, Token } from './lower.ts';
 
@@ -44,13 +45,18 @@ export function flatten(node: Node): Event[] {
                 if (n.child) walk(n.child);
                 out.push({ k: 'close', wrapper: n.kind });
                 return;
-            case 'sequence':
+            case 'sequence': {
+                let previous = n.head;
                 walk(n.head);
                 for (const { gap, atom } of n.tail) {
-                    out.push({ k: 'gap', cls: gap.kind });
+                    // A newline next to a binary operator is layout space (see layout-cursor
+                    // gapRank), as the scanner reads it.
+                    out.push({ k: 'gap', cls: gapContinues(previous, atom, gap) ? ' ' : gap.kind });
                     walk(atom);
+                    previous = atom;
                 }
                 return;
+            }
             case 'list':
                 if (n.kind === '"') {
                     out.push({ k: 'quote' });
