@@ -7,6 +7,7 @@ import {
     type Node,
 } from '../parser-generator/lexer.ts';
 import { reportNoGrouping } from '../parser-generator/layout-counters.ts';
+import { structuralEqual } from './structural-equal.ts';
 
 type Comment = { text: string; loc: number; multi: boolean };
 
@@ -173,10 +174,7 @@ export function formatSource(source: string): string {
     const trailing = before(Infinity);
     const formatted = (stringify(tree) + (trailing ? '\n' + trailing : '')).trimEnd() + '\n';
     // Refuse an edit if whitespace or a comment would change the lexical structure.
-    if (
-        JSON.stringify(structure(node)) !==
-        JSON.stringify(structure(readSourceLayout(formatted).root))
-    ) {
+    if (!structuralEqual(structure(node), structure(readSourceLayout(formatted).root))) {
         throw new Error('Could not format this source without changing its structure.');
     }
     return formatted;
