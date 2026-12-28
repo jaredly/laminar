@@ -81,6 +81,7 @@ Top level:
 | `modules` | yes | | The module names the package provides (`Console`, `Driver`, ...). Each one is a `<Name>.lm` file in the package root. |
 | `entries` | yes | | The entry wrappers, as Laminar names (`["platformRun"]`). `[]` is allowed for a platform with no entry. Each one is exported by every adapter. A non-empty list needs `entry.lm`. |
 | `linkImports` | no | `[]` | Modules from `modules` that the linker imports into the application root (`import pf.Driver`). An application then must not import them itself. |
+| `usesStdio` | no | `false` | The platform reads or draws on the terminal itself, so `laminar run --repl` puts its prompt [in another terminal](hot-reload.md#a-repl-in-its-own-terminal). |
 | `adapters` | yes | | An object keyed by profile: `c-native`, `go-native`, `ts-node`, `ts-browser`, `wasm-direct-node` or `wasm-direct-browser`. |
 
 State `linkImports` for every module the linked wrapper calls, usually the driver. The

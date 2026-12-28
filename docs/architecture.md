@@ -99,6 +99,12 @@ reference evaluator and, separately, the value-passing `linear` backend
 cases and tracks unsupported cases in a rejection snapshot, independently of
 `LAMINAR_BACKENDS`.
 
+In [CI](../.github/workflows/backend.yml) no job may run longer than 15 minutes.
+The regression, TypeScript, native and Go jobs are split into shards, balanced by
+the per-file durations in `test/ci-timings.json`. When a job comes near the limit,
+add a shard. The files in `test/dedicated-tests.ts` have jobs of their own, so the
+corpus jobs pass `--skip-dedicated` to leave them out.
+
 Shared samples and backend helpers live in `test/backend/`. The corpus file
 workers live in `test/corpus/`, and `test/corpus.test.ts` checks negative
 classifications and backend restrictions. Reproduce a random failure with its

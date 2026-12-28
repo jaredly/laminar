@@ -2,8 +2,16 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { backendAvailable, type BackendName } from './backend/backends.ts';
+import { dedicatedTests } from './dedicated-tests.ts';
 
-const [tier, ...testArgs] = process.argv.slice(2);
+const [tier, ...args] = process.argv.slice(2);
+// Set by the corpus jobs in CI, which leave out what a job of its own runs.
+const skipDedicated = args.includes('--skip-dedicated');
+const testArgs = args.filter((arg) => arg !== '--skip-dedicated');
+// Bun's path ignore also drops a file that is named.
+const skipped = skipDedicated
+    ? Object.keys(dedicatedTests).map((file) => `--path-ignore-patterns=**/${file}`)
+    : [];
 const root = join(import.meta.dir, '..');
 
 async function run(args: string[], env = process.env) {
@@ -37,6 +45,7 @@ async function tests(backends: BackendName[], selection: string[] = []) {
             'test',
             `--parallel=${go ? 2 : 4}`,
             ...(executing ? ['--max-concurrency=1'] : []),
+            ...skipped,
             ...selection,
             ...testArgs,
         ],
@@ -73,15 +82,7 @@ switch (tier) {
         );
         break;
     case 'reference':
-        // The browser gate runs in the browser job, which installs Chromium (backend.yml). Bun's path
-        // ignore also drops a file that is named, so it applies only to a run with no path or filter;
-        // the regression job passes only timing flags.
-        await tests(
-            ['reference'],
-            testArgs.every((arg) => arg.startsWith('--timings') || arg === '--update-timings')
-                ? ['--path-ignore-patterns=**/test/dev/browser.test.ts']
-                : [],
-        );
+        await tests(['reference']);
         break;
     case 'execution':
         await tests(['native', 'go']);
@@ -95,7 +96,7 @@ switch (tier) {
         break;
     case 'algorithms':
     case 'full':
-        if (testArgs.length) throw Error(`The ${tier} tier does not take test flags or filters`);
+        if (args.length) throw Error(`The ${tier} tier does not take test flags or filters`);
         if (tier === 'full') {
             await run(['x', '--no-install', 'tsc', '--noEmit']);
             await tests(['reference']);

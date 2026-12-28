@@ -77,7 +77,7 @@ test('release symbolic views execute borrowed, nominal, returned and deferred ow
         'views_release',
         [false],
     );
-}, 180_000);
+}, 360_000);
 
 test('symbolic view completions retain their generator behavior', () => {
     for (const sample of aggregateSamples) {

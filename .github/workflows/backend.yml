@@ -1,10 +1,19 @@
 name: Compiler backends
 on: [push, pull_request]
+# No job runs longer than 15 minutes. A job that comes near that gets another shard: the matrix below
+# splits its files, balanced by the durations in test/ci-timings.json. Every shard reads that same
+# committed file, so together they run each file once. To measure it again, run a tier with
+# `--timings=test/ci-timings.json --update-timings`.
 env:
   CI_BUN_VERSION: '1.4.5'
 jobs:
   regression:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -19,56 +28,23 @@ jobs:
       - name: Fetch the tree-sitter Wasm toolchain
         run: bun -e "await (await import('./parser-generator/editor/tree-sitter/laminar-build.ts')).loadGenerated()"
       - name: Source formatting (TypeScript, JavaScript, HTML, CSS)
+        if: matrix.shard == 1
         run: bun run format:check
       - name: TypeScript
+        if: matrix.shard == 1
         run: bun run typecheck
-      - name: Restore regression timings
-        id: regression-timings
-        uses: actions/cache/restore@v4
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/backend-regression-timings.json
-          key: backend-regression-timings-v1-ubuntu-24.04-${{ runner.arch }}-bun-${{ env.CI_BUN_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: backend-regression-timings-v1-ubuntu-24.04-${{ runner.arch }}-bun-${{ env.CI_BUN_VERSION }}-
       - name: Regression tests (reference corpus and emission)
-        id: regression
-        run: |
-          timings="$RUNNER_TEMP/backend-regression-timings.json"
-          previous="$RUNNER_TEMP/backend-regression-timings-previous.json"
-          timing_args=(--timings="$timings" --update-timings)
-          if [[ -f "$timings" ]]; then
-            mv "$timings" "$previous"
-            # Bun rejects malformed timing files before running any tests.
-            if bun -e '
-              const { version, files } = await Bun.file(process.argv[1]).json();
-              const valid = version === 1 && files && typeof files === "object" &&
-                !Array.isArray(files) &&
-                Object.values(files).every(ms => Number.isSafeInteger(ms) && ms >= 0);
-              process.exit(valid ? 0 : 1);
-            ' "$previous" 2>/dev/null; then
-              timing_args+=(--timings="$previous")
-            fi
-          fi
-          bun run test:reference "${timing_args[@]}"
-      - name: Upload regression timings
-        if: ${{ !cancelled() && (steps.regression.outcome == 'success' || steps.regression.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          name: backend-regression-timings-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/backend-regression-timings.json
-      - name: Save regression timings for future runs
-        if: ${{ !cancelled() && steps.regression.outcome == 'success' }}
-        uses: actions/cache/save@v4
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/backend-regression-timings.json
-          key: ${{ steps.regression-timings.outputs.cache-primary-key }}
+        run: bun run test:reference --skip-dedicated --shard=${{ matrix.shard }}/${{ strategy.job-total }} --timings=test/ci-timings.json
   # Phase-8 exit gate: the TypeScript backend's full synchronous corpus, public exports,
   # and declaration/package consumer. Every generated module is strictly checked and runs
   # under both Bun and Node; nothing here skips for a missing toolchain.
   typescript:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -82,8 +58,9 @@ jobs:
       - name: TypeScript backend gate (never skipped)
         env:
           TMPDIR: ${{ runner.temp }}
-        run: bun test test/ts
+        run: bun test test/ts --shard=${{ matrix.shard }}/${{ strategy.job-total }} --timings=test/ci-timings.json
       - name: Random programs agree with the reference
+        if: matrix.shard == 1
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_BACKENDS: ts
@@ -91,10 +68,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: backend-typescript-failures
+          name: backend-typescript-${{ matrix.shard }}-failures
           path: ${{ runner.temp }}/laminar-ts-*
   direct-wasm:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -122,10 +100,11 @@ jobs:
   # that installs a browser: the wasm-direct-browser product (Stage 3 phase 4), whose loader is
   # imported by a page from an in-process HTTP server, and `laminar dev` (test/dev/browser.test.ts,
   # docs/done/browser-dev-server.md). The browser is installed here and LAMINAR_REQUIRE_BROWSER=1
-  # makes a missing Chromium a failure, never a skip. The regression job leaves browser.test.ts out
-  # (test/run-tier.ts), so it runs once.
+  # makes a missing Chromium a failure, never a skip. The sharded corpus jobs leave browser.test.ts out
+  # (test/dedicated-tests.ts), so it runs once.
   direct-wasm-browser:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -147,13 +126,12 @@ jobs:
 
   execution:
     runs-on: ubuntu-24.04
-    # A native run takes about 70 minutes. Twice, `bun test --parallel` never exited after its last
-    # file, and the job sat until GitHub's limit of six hours.
-    timeout-minutes: 150
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         backend: [native, go]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -188,8 +166,8 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/laminar-backend-cache
-          key: backend-artifacts-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.backend }}-${{ steps.toolchain.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: backend-artifacts-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.backend }}-${{ steps.toolchain.outputs.key }}-
+          key: backend-artifacts-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.backend }}-${{ matrix.shard }}-${{ steps.toolchain.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: backend-artifacts-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.backend }}-${{ matrix.shard }}-${{ steps.toolchain.outputs.key }}-
       # The native harness runs strict C11 with ASan/UBSan at -O0 and plain -O2.
       - name: Compiled execution
         id: compiled
@@ -197,7 +175,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_BUILD_CACHE_DIR: ${{ runner.temp }}/laminar-backend-cache
           LAMINAR_BUILD_CACHE_STATS: '1'
-        run: bun run test:${{ matrix.backend }}
+        run: bun run test:${{ matrix.backend }} --skip-dedicated --shard=${{ matrix.shard }}/6 --timings=test/ci-timings.json
       - name: Save successful backend artifacts
         if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
         uses: actions/cache/save@v4
@@ -208,7 +186,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: backend-${{ matrix.backend }}-failures
+          name: backend-${{ matrix.backend }}-${{ matrix.shard }}-failures
           path: |
             ${{ runner.temp }}/laminar-c-*
             ${{ runner.temp }}/laminar-go-*
@@ -216,6 +194,7 @@ jobs:
 
   algorithms:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -243,6 +222,11 @@ jobs:
   # C, Go and ts-node, and edit only declarations, the manifest and host files.
   platform-extensibility:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        gates: [database, hosts]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -256,6 +240,7 @@ jobs:
           node-version: '24'
       - run: bun install
       - name: Author walkthrough (never skipped)
+        if: matrix.gates == 'database'
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_EXTENSIBILITY: '1'
@@ -263,12 +248,14 @@ jobs:
       # Stage 2: the restricted platform and the hostile-library fixtures. Every rejection is a
       # checking-time diagnostic and needs no toolchain; only the execution cases use one.
       - name: Restricted platform authority tests
+        if: matrix.gates == 'database'
         run: bun test test/platforms/phase6-restricted.test.ts
       # Stage 3: the sqlite platform. The C adapter compiles the vendored SQLite amalgamation (no
       # system libsqlite3) and the ts-node adapter runs on node:sqlite (Node 24, set up above);
       # the corpus, the dishonest-host cases and the Db.busyTimeout extensibility proof must
       # not skip.
       - name: sqlite platform corpus, dishonest hosts and extensibility proof (never skipped)
+        if: matrix.gates == 'database'
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_SQLITE: '1'
@@ -277,6 +264,7 @@ jobs:
       # changes src/): borrowed resource parameters on exported wrappers, the adapter-declared
       # repeatable entry policy and the ts-node re-entry guard. C and ts-node.
       - name: sqlite-repl host-owned handle and repeated entry (never skipped)
+        if: matrix.gates == 'database'
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_SQLITE: '1'
@@ -284,6 +272,7 @@ jobs:
       # Stage 5: go-http, a Go-only request handler served through a real listener on an ephemeral
       # port (loopback only; no external network). Needs the Go toolchain this job installs.
       - name: go-http request handler through a real listener (never skipped)
+        if: matrix.gates == 'hosts'
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_GO_HTTP: '1'
@@ -294,6 +283,7 @@ jobs:
       # and driven against a stand-in document here; the real page runs in Chromium in the
       # direct-wasm-browser job (test/dev/browser.test.ts). No foreign toolchain is needed.
       - name: tea-ui model/update/view traces, save and restore, codec invalidation
+        if: matrix.gates == 'hosts'
         env:
           TMPDIR: ${{ runner.temp }}
         run: bun test test/platforms/phase6-tea-ui.test.ts
@@ -302,6 +292,7 @@ jobs:
       # the corpus; one test per adapter each for real OS signals and the wall clock, which assert
       # ordering only). Needs the Go toolchain this job installs; loopback only, no external network.
       - name: concurrency and async callbacks, go-http opt-in and worker-queue (never skipped)
+        if: matrix.gates == 'hosts'
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_CONCURRENCY: '1'
@@ -313,6 +304,7 @@ jobs:
       # (this job has all three toolchains) and asserts the import boundary: nothing under src/
       # touches the filesystem or the network in the compiler core.
       - name: distribution bundles, lockfile, diamond dependencies and adapter builds (never skipped)
+        if: matrix.gates == 'hosts'
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_DISTRIBUTION: '1'
@@ -324,6 +316,7 @@ jobs:
   # missing build or browser fails it.
   playground-build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -343,6 +336,7 @@ jobs:
   # Keep the original required check name for the complete backend gate.
   backend:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     needs: [regression, typescript, direct-wasm, direct-wasm-browser, execution, algorithms, platform-extensibility, playground-build]
     if: ${{ always() }}
     steps:

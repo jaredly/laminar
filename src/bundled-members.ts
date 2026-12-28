@@ -3,7 +3,8 @@
 // Bundled sources are not loaded through a module host. Each is checked under its stable identity
 // (`laminar:list`, `laminar:char`), its schemes become builtin member bindings for every unit, and
 // its lowered definitions join a program only when a unit refers to one of them.
-import type { AnalysisDefinition } from './frontend/elaborated.ts';
+import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
+import { canonicalElaboration } from './frontend/canonical-elaboration.ts';
 import type { IRScheme } from './core/ir-scheme.ts';
 import type { CheckedInterface } from './frontend/check.ts';
 import { decodeDeclarationIdentity, unitIdentity } from './frontend/identity.ts';
@@ -113,7 +114,10 @@ function checkLibrary(library: BundledLibrarySource): BundledLibraryMembers {
         moduleId: library.id,
         source,
         bindings,
-        elaborations: analysis.elaborations,
+        // As a cached check gives them, so that a program is the same with and without a cache.
+        elaborations: analysis.elaborations.map((definition) =>
+            isElaboration(definition) ? canonicalElaboration(definition) : definition,
+        ),
         imports: analysis.imports,
     };
 }

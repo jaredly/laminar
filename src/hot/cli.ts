@@ -47,6 +47,19 @@ export type HotCliInput = {
 
 export type HotCliOutput = { write(text: string): void; error(text: string): void };
 
+/**
+ * A REPL in another terminal, for a program that uses its own (`usesStdio` in the platform
+ * manifest). Its client may leave and return while the program runs.
+ */
+export type HotReplLink = HotCliOutput & {
+    /** The next submitted line, if one is waiting. Never blocks. */
+    poll(): string | undefined;
+    /** Block for the next submitted line; undefined when no client is attached. */
+    line(): string | undefined;
+    /** Block for the answer to a question; undefined when no client is attached. */
+    ask(question: string): string | undefined;
+};
+
 export type HotCliOptions = {
     file: string;
     path?: string;
@@ -54,6 +67,11 @@ export type HotCliOptions = {
     host: HotCliHost;
     input: HotCliInput;
     output: HotCliOutput;
+    /**
+     * Where the REPL is, when it is not in the program's terminal. `input` and `output` then
+     * belong to the program alone: no `:` escape, and prompt and reload messages go to the link.
+     */
+    link?: HotReplLink;
     repl: boolean;
     hotReload: boolean; // implied by repl
     now?: () => number;
@@ -62,6 +80,9 @@ export type HotCliOptions = {
     pollEvery?: number;
     limits?: Partial<ReplLimits>;
 };
+
+/** How long a frame wait may leave a linked REPL unserved. */
+const LINK_POLL_MS = 50;
 
 /** One declared name, as a declaration-only outcome lists it. */
 const renderDeclared = (declared: { name: string; type?: string }): string =>
@@ -172,9 +193,25 @@ function renderStatus(status: HotStatus): string {
 export function runHotCli(options: HotCliOptions): number {
     const hotReload = options.hotReload || options.repl;
     const write = (text: string): void => options.output.write(text);
-    const fail = (text: string): void => options.output.error(text);
-    const say = (text: string): void => write(text + '\n');
-    const oops = (text: string): void => fail(text + '\n');
+    const { link } = options;
+    /** Where the prompt and hot reload talk to the user. */
+    const prompt: HotCliOutput = link ?? options.output;
+    const say = (text: string): void => prompt.write(text + '\n');
+    const oops = (text: string): void => prompt.error(text + '\n');
+    /** How the program ended: for its own terminal too, where the program was. */
+    const sayEnd = (text: string): void => {
+        if (link) write(text + '\n');
+        say(text);
+    };
+    const oopsEnd = (text: string): void => {
+        if (link) options.output.error(text + '\n');
+        oops(text);
+    };
+    const ask = (question: string): string | undefined => {
+        if (link) return link.ask(question);
+        write(question);
+        return options.input.line();
+    };
     const now = options.now ?? Date.now;
     const interval = options.reloadIntervalMs ?? 250;
 
@@ -189,7 +226,7 @@ export function runHotCli(options: HotCliOptions): number {
 
     const started = session.start(options.source, options.path);
     if (!started.ok) {
-        oops(started.message);
+        oopsEnd(started.message);
         return 1;
     }
 
@@ -249,8 +286,7 @@ export function runHotCli(options: HotCliOptions): number {
             // confirmation. Dropped prompt cells still ask. The restart is reported below.
             const finished = FINISHED_STATUSES.has(session.status().kind) && !checked.drops.length;
             if (!finished) {
-                write('Restart and discard state? [y/N] ');
-                if (!isYes(options.input.line())) {
+                if (!isYes(ask('Restart and discard state? [y/N] '))) {
                     say('kept the running program and its old definitions');
                     return undefined;
                 }
@@ -268,9 +304,7 @@ export function runHotCli(options: HotCliOptions): number {
 
         if (checked.drops.length) {
             say(formatDrops(checked.drops));
-            write('Apply and drop these prompt cells? [y/N] ');
-            const answer = options.input.line();
-            if (!isYes(answer)) {
+            if (!isYes(ask('Apply and drop these prompt cells? [y/N] '))) {
                 say('kept the running program and its prompt cells');
                 return undefined;
             }
@@ -318,6 +352,39 @@ export function runHotCli(options: HotCliOptions): number {
         return undefined;
     };
 
+    /** Handle every line a linked REPL has submitted. A safe point. */
+    const serveLink = (): 'quit' | 'restarted' | undefined => {
+        let restarted = false;
+        for (let line; (line = link?.poll()) !== undefined;) {
+            if (!line.trim()) continue;
+            if (!line.trimStart().startsWith(':')) {
+                submitCell(line);
+                continue;
+            }
+            const command = handleCommand(line);
+            if (command === 'quit') return 'quit';
+            if (command === 'restarted') restarted = true;
+        }
+        return restarted ? 'restarted' : undefined;
+    };
+
+    /** Wait for a frame's keys in slices, serving the linked REPL between them. */
+    const linkedFrame = (milliseconds: number): string[] | 'quit' | 'restarted' | undefined => {
+        const deadline = milliseconds > 0 ? now() + milliseconds : Infinity;
+        const keys: string[] = [];
+        for (;;) {
+            const command = serveLink();
+            if (command) return command;
+            const left = deadline - now();
+            if (left <= 0) return keys;
+            const more = options.input.frame(Math.min(left, LINK_POLL_MS));
+            // End of input is reported again on the next frame, after the keys before it.
+            if (more === undefined) return keys.length ? keys : undefined;
+            keys.push(...more);
+            if (keys.length && deadline === Infinity) return keys;
+        }
+    };
+
     /** Run the cells a reload queued for a document that had finished, in order. */
     const runQueuedCells = (): void => {
         if (session.status().kind !== 'running') return;
@@ -335,8 +402,8 @@ export function runHotCli(options: HotCliOptions): number {
 
     const promptLoop = (): number => {
         for (;;) {
-            write('hot> ');
-            const line = options.input.line();
+            if (!link) write('hot> ');
+            const line = link ? link.line() : options.input.line();
             if (line === undefined) return 0;
             const trimmed = line.trim();
             if (!trimmed) continue;
@@ -376,16 +443,25 @@ export function runHotCli(options: HotCliOptions): number {
 
         if (step.kind === 'poll') {
             maybeReload(false);
+            if (serveLink() === 'quit') return 0;
             step = session.advance();
             continue;
         }
 
         if (step.kind === 'suspended') {
             const { request, suspension } = step;
+            if (link) {
+                const command = serveLink();
+                if (command === 'quit') return 0;
+                if (command === 'restarted') {
+                    step = session.advance();
+                    continue;
+                }
+            }
             if (suspension.kind === 'input') {
                 const line = options.input.line();
                 if (line === undefined) return 0;
-                if (line.startsWith(':')) {
+                if (!link && line.startsWith(':')) {
                     const command = handleCommand(line);
                     if (command === 'quit') return 0;
                     if (command === 'restarted') step = session.advance();
@@ -396,13 +472,13 @@ export function runHotCli(options: HotCliOptions): number {
                 continue;
             }
             if (suspension.kind === 'key') {
-                if (options.repl && !keyHintShown) {
+                if (options.repl && !link && !keyHintShown) {
                     say("[waiting for keys; ':' for the REPL]");
                     keyHintShown = true;
                 }
                 const key = options.input.key();
                 if (key === undefined) return 0;
-                if (key === ':') {
+                if (!link && key === ':') {
                     const line = options.input.line();
                     if (line === undefined) return 0;
                     if (line.startsWith(':')) {
@@ -423,16 +499,20 @@ export function runHotCli(options: HotCliOptions): number {
                 // and answers with the keys received in the window (or none). `fps = 0` waits for
                 // a key, so a REPL's `:` affordance works there; with `fps > 0` a game owns the
                 // terminal and the prompt is effectively unavailable (docs/hot-reload.md).
-                if (options.repl && !frameHintShown) {
+                if (options.repl && !link && !frameHintShown) {
                     say("[frames are running; ':' at a frame boundary for the REPL]");
                     frameHintShown = true;
                 }
                 const payload = suspension.payload as { milliseconds?: unknown } | undefined;
                 const milliseconds =
                     typeof payload?.milliseconds === 'number' ? payload.milliseconds : 0;
-                const keys = options.input.frame(milliseconds);
-                if (keys === undefined) return 0;
-                if (options.repl && keys[0] === ':') {
+                const keys = link ? linkedFrame(milliseconds) : options.input.frame(milliseconds);
+                if (keys === undefined || keys === 'quit') return 0;
+                if (keys === 'restarted') {
+                    step = session.advance();
+                    continue;
+                }
+                if (options.repl && !link && keys[0] === ':') {
                     const line = options.input.line();
                     if (line === undefined) return 0;
                     if (line.startsWith(':')) {
@@ -465,14 +545,14 @@ export function runHotCli(options: HotCliOptions): number {
             const status =
                 typeof value === 'number' || typeof value === 'bigint' ? Number(value) : NaN;
             if (Number.isFinite(status)) {
-                say(`exit status ${status}`);
+                sayEnd(`exit status ${status}`);
                 return status;
             }
             return 0;
         }
 
         if (step.kind === 'error') {
-            oops(`runtime error: ${step.message}`);
+            oopsEnd(`runtime error: ${step.message}`);
             return 1;
         }
 

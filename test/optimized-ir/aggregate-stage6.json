@@ -3376,13 +3376,12 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "81a8cd58263f7ad7a8cd6828421a80c432159ae0ff988dd9d821f32116479769",
-                            "lines": 198,
+                            "lines": 195,
                             "locals": 50,
                             "iifes": 5,
                             "casts": 36,
                             "arrows": 11,
-                            "bytes": 7342,
+                            "bytes": 7187,
                             "sections": {
                                 "types": {
                                     "bytes": 285,
@@ -3393,7 +3392,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 6761,
+                                    "bytes": 6606,
                                     "declarations": 3
                                 },
                                 "entryAdapters": {
@@ -3414,8 +3413,8 @@
                                 },
                                 {
                                     "name": "program",
-                                    "bytes": 1877,
-                                    "lines": 61
+                                    "bytes": 1722,
+                                    "lines": 58
                                 },
                                 {
                                     "name": "disposalCount",
@@ -3442,7 +3441,8 @@
                                 "rethrows": 0,
                                 "errorConversions": 0,
                                 "callableAdapters": 0
-                            }
+                            },
+                            "sha256": "c9c13c0b76fbc9983439e8738944e818f66586f830cc09ad5bf47d5d07e65491"
                         },
                         "go": {
                             "sha256": "101c09b769b416431517bcbc23db11298e61693e0eda70641d3404305b2ac584",

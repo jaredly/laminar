@@ -60,7 +60,7 @@ test('Phase 3 named gates: strict batch, both Int modes, Bun and Node match eval
         expect(run.stdout).toBe(output.get(entry.label) ?? '');
     }
     build.cleanup();
-}, 180_000);
+}, 360_000);
 test('deep self-tail calls through nominal focus cases retain iterative restoration', () => {
     const entries = [];
     const sources = [

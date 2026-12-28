@@ -1,4 +1,4 @@
-import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarUncaught, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, markReported, reportedMarker, reportingName, LaminarThrow, LaminarTrap} from '../src/backends/ts/runtime.ts';
+import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarUncaught, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, stringCharCount, stringByteCount, stringSplit, stringJoin, stringStripPrefix, markReported, reportedMarker, reportingName, LaminarThrow, LaminarTrap} from '../src/backends/ts/runtime.ts';
 import {Num, checkedInt, scalarError, numInt, numFloat, numExact, numU8, wordBits, scalarEqual, scalarDisplay, scalarDescribe, roundInt, scalarOrder, numU32, numU64} from '../src/backends/ts/numeric.ts';
 
 type Tree =
@@ -171,7 +171,7 @@ function grow<T>(shape: ErrorRow4<T>): ErrorRow4<T> {
         }
     }
 }
-function double<T, U>(shape: Lens<ErrorRow5<T>, ErrorRow5<T>>): null {
+function double<T>(shape: Lens<ErrorRow5<T>, ErrorRow5<T>>): null {
     const tmp = shape;
 
     {
@@ -245,70 +245,62 @@ function program(): ErrorRow7<T_2, T_3> {
         const tmp_2: ErrorRow6 = { tag: 'Rect', items: [2, 5] };
         const tmp_3: number = tmp(tmp_2, area);
         let tmp_4: readonly [number, number, ErrorRow5<T_2>, number];
-        {
-            const tmp_5: (a0: ErrorRow6, a1: (a0: ErrorRow1) => number) => number = (
-                (dict0: Num<number>) => (a0: ErrorRow6, a1: (a0: ErrorRow1) => number) =>
-                    rectOr<
-                        number,
-                        { readonly Circle: readonly [number]; readonly Square: readonly [number] },
-                        unknown,
-                        {}
-                    >(dict0, a0, a1)
-            )(numInt);
-            const tmp_6: ErrorRow6 = { tag: 'Circle', items: [1] };
-            const tmp_7: ErrorRow6 = grow<{
-                readonly Rect: readonly [number, number];
-                readonly Square: readonly [number];
-            }>(tmp_6);
-            const tmp_8: number = tmp_5(tmp_7, area);
-            let tmp_9: readonly [number, number, ErrorRow5<T_2>, number];
-            {
-                const tmp_10: ErrorRow5<T_2> = { tag: 'Square', items: [3] };
-                let tmp_11: readonly [number, number, ErrorRow5<T_2>, number];
-                {
-                    side = tmp_10;
+        const tmp_5: (a0: ErrorRow6, a1: (a0: ErrorRow1) => number) => number = (
+            (dict0: Num<number>) => (a0: ErrorRow6, a1: (a0: ErrorRow1) => number) =>
+                rectOr<
+                    number,
+                    { readonly Circle: readonly [number]; readonly Square: readonly [number] },
+                    unknown,
+                    {}
+                >(dict0, a0, a1)
+        )(numInt);
+        const tmp_6: ErrorRow6 = { tag: 'Circle', items: [1] };
+        const tmp_7: ErrorRow6 = grow<{
+            readonly Rect: readonly [number, number];
+            readonly Square: readonly [number];
+        }>(tmp_6);
+        const tmp_8: number = tmp_5(tmp_7, area);
+        let tmp_9: readonly [number, number, ErrorRow5<T_2>, number];
+        const tmp_10: ErrorRow5<T_2> = { tag: 'Square', items: [3] };
+        let tmp_11: readonly [number, number, ErrorRow5<T_2>, number];
+        side = tmp_10;
 
-                    const tmp_12: Lens<ErrorRow5<T_2>, ErrorRow5<T_2>> = rt.ref<
-                        ErrorRow5<T_2>,
-                        ErrorRow5<T_2>
-                    >(
-                        () => side as ErrorRow5<T_2> | Empty,
-                        (v) => {
-                            side = v;
-                        },
-                    );
-                    double<T_2, unknown>(tmp_12);
-                    let tmp_13: readonly [number, number, ErrorRow5<T_2>, number];
-                    {
-                        const tmp_14: Tree = leaf(1);
-                        const tmp_15: Tree = leaf(2);
-                        const tmp_16: Tree = leaf(3);
-                        const tmp_17: Tree = { tag: 'Node', items: [tmp_15, tmp_16] };
-                        const tmp_18: Tree = { tag: 'Node', items: [tmp_14, tmp_17] };
-                        let tmp_19: readonly [number, number, ErrorRow5<T_2>, number];
-                        {
-                            const tmp_20: ErrorRow5<T_2> = (() => {
-                                const value = side as ErrorRow5<T_2>;
-                                side = EMPTY;
-                                return value;
-                            })();
-                            const tmp_21 = total(tmp_18);
-                            const tmp_22: readonly [number, number, ErrorRow5<T_2>, number] = [
-                                tmp_3,
-                                tmp_8,
-                                tmp_20,
-                                tmp_21,
-                            ];
-                            tmp_19 = tmp_22;
-                        }
-                        tmp_13 = tmp_19;
-                    }
-                    tmp_11 = tmp_13;
-                }
-                tmp_9 = tmp_11;
-            }
-            tmp_4 = tmp_9;
-        }
+        const tmp_12: Lens<ErrorRow5<T_2>, ErrorRow5<T_2>> = rt.ref<ErrorRow5<T_2>, ErrorRow5<T_2>>(
+            () => side as ErrorRow5<T_2> | Empty,
+            (v) => {
+                side = v;
+            },
+        );
+        double<T_2>(tmp_12);
+        let tmp_13: readonly [number, number, ErrorRow5<T_2>, number];
+        const tmp_14: Tree = leaf(1);
+        const tmp_15: Tree = leaf(2);
+        const tmp_16: Tree = leaf(3);
+        const tmp_17: Tree = { tag: 'Node', items: [tmp_15, tmp_16] };
+        const tmp_18: Tree = { tag: 'Node', items: [tmp_14, tmp_17] };
+        let tmp_19: readonly [number, number, ErrorRow5<T_2>, number];
+        const tmp_20: ErrorRow5<T_2> = (() => {
+            const value = side as ErrorRow5<T_2>;
+            side = EMPTY;
+            return value;
+        })();
+        const tmp_21 = total(tmp_18);
+        const tmp_22: readonly [number, number, ErrorRow5<T_2>, number] = [
+            tmp_3,
+            tmp_8,
+            tmp_20,
+            tmp_21,
+        ];
+        tmp_19 = tmp_22;
+
+        tmp_13 = tmp_19;
+
+        tmp_11 = tmp_13;
+
+        tmp_9 = tmp_11;
+
+        tmp_4 = tmp_9;
+
         const tmp_23: ErrorRow7<T_2, T_3> = { tag: 'Completed', items: [tmp_4] };
         return tmp_23;
     } catch (error) {

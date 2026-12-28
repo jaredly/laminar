@@ -137,7 +137,12 @@ test('a complete config keeps every stated field', () => {
         },
         assembly: { sources: ['host/c/main.c'] },
     };
-    const inventory = { modules: ['Clock', 'Driver'], entries: ['run'], linkImports: ['Driver'] };
+    const inventory = {
+        modules: ['Clock', 'Driver'],
+        entries: ['run'],
+        linkImports: ['Driver'],
+        usesStdio: true,
+    };
     const loaded = load({ ...manifest, ...inventory, adapters: { 'c-native': adapter } });
     expect(loaded).toMatchObject(inventory);
     expect(loaded.adapters).toEqual([
@@ -211,6 +216,7 @@ test('names a field whose value has the wrong shape', () => {
         [{ ...manifest, id: '' }, '"id" must be a non-empty string'],
         [{ ...manifest, modules: 'Console' }, '"modules" must be an array of strings'],
         [{ ...manifest, linkImports: [1] }, '"linkImports" must be an array of strings'],
+        [{ ...manifest, usesStdio: 'yes' }, '"usesStdio" must be true or false'],
         [{ ...manifest, adapters: [] }, '"adapters" must be an object'],
         [{ ...manifest, adapters: { 'c-native': 1 } }, 'the c-native adapter must be an object'],
     ] as const)

@@ -6,6 +6,7 @@ import type { SymbolicView } from '../views.ts';
 import { tableKey, type TsModule } from './module.ts';
 import { bind } from './patterns.ts';
 import type { FastReader, FunctionPlan } from './plan.ts';
+import { typeParameters } from './type-parameters.ts';
 
 const q = JSON.stringify;
 
@@ -147,7 +148,7 @@ function signatureText(f: FunctionState, entryName: string | undefined): string 
         ...ds,
         ...fn.type.args.map((a, k) => `${f.parameterNames[k]}${annotation(flow(a))}`),
     ].join(',');
-    const { quantified } = f.unit.signature;
+    const quantified = typeParameters(f.unit.signature);
     const generic =
         definition && quantified.length ? typeArgs(quantified.map((p) => f.name(p))) : '';
     return suspending
