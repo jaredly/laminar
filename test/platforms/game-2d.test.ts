@@ -724,6 +724,24 @@ ${step}`);
         ]);
     });
 
+    it('asteroids plays both modes, and thousands of asteroids do not overflow the stack', () => {
+        const artifact = buildApp('asteroids', readFileSync(join(appsDir, 'asteroids.lm'), 'utf8'));
+
+        // Classic: hold fire and turn until rocks break up and their boids appear.
+        const played = runHeadless(artifact, `mousedown:left keydown:d\n${'\n'.repeat(300)}quit\n`);
+        expect(played.status).toBe(0);
+        const last = played.lines.at(-1)!;
+        expect(last).toContain('triangle ');
+        expect(last).not.toContain('"SCORE 0"');
+        expect(played.stdout).not.toContain('ERROR');
+
+        // Stress, doubled twice. A loop over entities that stops compiling to a loop crashes here.
+        const stressed = runHeadless(artifact, 'keydown:2\nkeydown:=\nkeydown:=\n\nquit\n');
+        expect(stressed.status).toBe(0);
+        expect(stressed.lines.at(-1)).toContain('8000 ASTEROIDS');
+        expect(stressed.stdout).not.toContain('ERROR');
+    });
+
     it('exits 70 with a fatal status on a trap, after printing frame 0', () => {
         const artifact = buildApp('trap', TRAP_APP, { typeErrors: 'defer' });
         const result = runHeadless(artifact, '\n\n');
