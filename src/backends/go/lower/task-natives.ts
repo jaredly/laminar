@@ -216,7 +216,7 @@ export function taskStart({ low, args, parameters }: HostCall): Expr {
                       ...(err < 0
                           ? []
                           : [
-                                goText`\t\tstarted.Failed = result.tag == ${low.names.tagValue(given!, err)}`,
+                                goText`\t\tstarted.Failed = result.${low.names.field('tag')} == ${low.names.tagValue(given!, err)}`,
                             ]),
                       '\t}',
                       '\thostTaskFinish(started)',
@@ -232,7 +232,7 @@ export function taskStart({ low, args, parameters }: HostCall): Expr {
 export function taskWait(n: NativeFunction): void {
     const { low, abi, body } = n;
     const { layout, tagOf, variant } = low.layouts;
-    const { tagValue, type } = low.names;
+    const { caseMember, field, tagValue, type } = low.names;
     const { go, member, returning } = low.code;
     declareTask(low);
     const objects = stateValue(low, 'hostObjects');
@@ -284,8 +284,10 @@ export function taskWait(n: NativeFunction): void {
     body.push(
         'var handles []int64',
         {
-            head: goText`for rest := arg0; rest.tag == ${tagValue(list, cons)}; rest = rest.v${cons}.item1`,
-            body: [goText`handles = append(handles, rest.v${cons}.item0)`],
+            head: goText`for rest := arg0; rest.${field('tag')} == ${tagValue(list, cons)}; rest = rest.${caseMember(list, cons)}.${field('item1')}`,
+            body: [
+                goText`handles = append(handles, rest.${caseMember(list, cons)}.${field('item0')})`,
+            ],
         },
         goText`at, received, ok := ${helper}(task, handles)`,
         { head: 'if !ok', body: cancelled(n) },
@@ -304,7 +306,7 @@ export function taskWait(n: NativeFunction): void {
 export function taskWaitAll(n: NativeFunction): void {
     const { low, abi, body } = n;
     const { tagOf, variant } = low.layouts;
-    const { tagValue } = low.names;
+    const { caseMember, field, tagValue } = low.names;
     const { go, returning } = low.code;
     declareTask(low);
     const objects = stateValue(low, 'hostObjects');
@@ -370,8 +372,10 @@ export function taskWaitAll(n: NativeFunction): void {
     body.push(
         'var handles []int64',
         {
-            head: goText`for rest := arg0; rest.tag == ${tagValue(list, cons)}; rest = rest.v${cons}.item1`,
-            body: [goText`handles = append(handles, rest.v${cons}.item0)`],
+            head: goText`for rest := arg0; rest.${field('tag')} == ${tagValue(list, cons)}; rest = rest.${caseMember(list, cons)}.${field('item1')}`,
+            body: [
+                goText`handles = append(handles, rest.${caseMember(list, cons)}.${field('item0')})`,
+            ],
         },
         goText`failed, ok := ${helper}(task, handles)`,
         { head: 'if !ok', body: cancelled(n) },

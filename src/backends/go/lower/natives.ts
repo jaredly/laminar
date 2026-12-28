@@ -107,7 +107,7 @@ function convertWord(
 function stringSplit(low: GoLowering, result: string): string {
     const { layout, tagOf, variant } = low.layouts;
     const { type, tagValue } = low.names;
-    const { go } = low.code;
+    const { go, member, tagged } = low.code;
     const nil = tagOf(result, 'nil'),
         cons = tagOf(result, 'cons');
     const cell = variant(result, cons);
@@ -132,13 +132,13 @@ function stringSplit(low: GoLowering, result: string): string {
                     ],
                 },
                 { head: 'else', body: ['pieces = strings.Split(text, separator)'] },
-                go`out := ${type(result)}{tag: ${tagValue(result, nil)}}`,
+                go`out := ${type(result)}{${member('tag')}: ${tagValue(result, nil)}}`,
                 {
                     head: 'for n := len(pieces) - 1; n >= 0; n--',
                     body: [
                         go`cell := new(${type(cell.layout)})`,
-                        go`*cell = ${type(cell.layout)}{${headField}: pieces[n], ${tailField}: out}`,
-                        go`out = ${type(result)}{tag: ${tagValue(result, cons)}, v${cons}: cell}`,
+                        go`*cell = ${type(cell.layout)}{${member(headField)}: pieces[n], ${member(tailField)}: out}`,
+                        go`out = ${tagged(result, cons, 'cell')}`,
                     ],
                 },
                 'return out',
@@ -151,7 +151,7 @@ function stringSplit(low: GoLowering, result: string): string {
 function stringJoin(low: GoLowering, listId: string, stringId: string): string {
     const { layout, tagOf, variant } = low.layouts;
     const { type, tagValue } = low.names;
-    const { go } = low.code;
+    const { dot, go, payload } = low.code;
     const cons = tagOf(listId, 'cons');
     const cell = variant(listId, cons);
     if (!cell.boxed) return unsupported('List cells must be boxed');
@@ -167,12 +167,12 @@ function stringJoin(low: GoLowering, listId: string, stringId: string): string {
                 'var builder strings.Builder',
                 'first := true',
                 {
-                    head: go`for parts.tag == ${tagValue(listId, cons)}`,
+                    head: go`for ${dot('parts', 'tag')} == ${tagValue(listId, cons)}`,
                     body: [
                         'if !first { builder.WriteString(separator) }',
-                        go`builder.WriteString((*parts.v${cons}).${headField})`,
+                        go`builder.WriteString(${dot(payload('parts', listId, cons), headField)})`,
                         'first = false',
-                        go`parts = (*parts.v${cons}).${tailField}`,
+                        go`parts = ${dot(payload('parts', listId, cons), tailField)}`,
                     ],
                 },
                 'return builder.String()',
@@ -184,8 +184,8 @@ function stringJoin(low: GoLowering, listId: string, stringId: string): string {
 /** `String.stripPrefix`: the suffix in `Some` when the prefix matches, else `None`. */
 function stringStripPrefix(low: GoLowering, result: string): string {
     const { tagOf, variant } = low.layouts;
-    const { type, tagValue } = low.names;
-    const { go, zero } = low.code;
+    const { type } = low.names;
+    const { go, tagged, zero } = low.code;
     const some = tagOf(result, 'Some'),
         none = tagOf(result, 'None');
     const someVariant = variant(result, some),
@@ -197,11 +197,9 @@ function stringStripPrefix(low: GoLowering, result: string): string {
         body: [
             {
                 head: 'if len(prefix) <= len(text) && text[:len(prefix)] == prefix',
-                body: [
-                    go`return ${type(result)}{tag: ${tagValue(result, some)}, v${some}: text[len(prefix):]}`,
-                ],
+                body: [go`return ${tagged(result, some, 'text[len(prefix):]')}`],
             },
-            go`return ${type(result)}{tag: ${tagValue(result, none)}, v${none}: ${zero(noneVariant.layout)}}`,
+            go`return ${tagged(result, none, zero(noneVariant.layout))}`,
         ],
     }));
 }

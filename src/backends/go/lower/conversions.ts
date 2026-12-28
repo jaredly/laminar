@@ -8,8 +8,8 @@ import type { GoLowering } from './module.ts';
 /** An error as one of a larger union, whose cases are numbered differently. */
 export function converted(low: GoLowering, error: Expr, from: string, to: string): Expr {
     const { layout } = low.layouts;
-    const { tagValue, type, use } = low.names;
-    const { dot, go } = low.code;
+    const { caseMember, tagValue, type, use } = low.names;
+    const { dot, go, tagged } = low.code;
     const { addHelper, conversions } = low.registry;
     if (from === to) return error;
     // A closed singleton has exactly one possible tag. Preserve its payload
@@ -21,7 +21,7 @@ export function converted(low: GoLowering, error: Expr, from: string, to: string
         );
         const at = mapping.cases[0]!.to;
         if (at < 0) return unsupported('An error its handler does not expect');
-        return go`${type(to)}{tag: ${tagValue(to, at)}, v${at}: ${dot(error, 'v0')}}`;
+        return tagged(to, at, dot(error, caseMember(from, 0)));
     }
     const key = goText`${from}>${to}`;
     let name = conversions.get(key);
@@ -40,10 +40,8 @@ export function converted(low: GoLowering, error: Expr, from: string, to: string
                     const at = mapping.cases[n]!.to;
                     if (at < 0) return unsupported('An error its handler does not expect');
                     return {
-                        head: goText`if from.tag == ${tagValue(from, n)}`,
-                        body: [
-                            goText`return ${type(to)}{tag: ${tagValue(to, at)}, v${at}: from.v${n}}`,
-                        ],
+                        head: goText`if ${dot('from', 'tag')} == ${tagValue(from, n)}`,
+                        body: [goText`return ${tagged(to, at, dot('from', caseMember(from, n)))}`],
                     };
                 }),
                 'panic("unmatched case")',
@@ -57,7 +55,7 @@ export function converted(low: GoLowering, error: Expr, from: string, to: string
 export function charList(low: GoLowering, result: string): string {
     const { tagOf, variant } = low.layouts;
     const { tagValue, type } = low.names;
-    const { go } = low.code;
+    const { go, member, tagged } = low.code;
     const nil = tagOf(result, 'nil'),
         cons = tagOf(result, 'cons'),
         cell = variant(result, cons);
@@ -67,13 +65,13 @@ export function charList(low: GoLowering, result: string): string {
         body: [
             // The conversion reads each byte that begins no character as U+FFFD.
             'points := []rune(value)',
-            go`out := ${type(result)}{tag: ${tagValue(result, nil)}}`,
+            go`out := ${type(result)}{${member('tag')}: ${tagValue(result, nil)}}`,
             {
                 head: 'for n := len(points) - 1; n >= 0; n--',
                 body: [
                     go`cell := new(${type(cell.layout)})`,
-                    go`*cell = ${type(cell.layout)}{item0: points[n], item1: out}`,
-                    go`out = ${type(result)}{tag: ${tagValue(result, cons)}, v${cons}: cell}`,
+                    go`*cell = ${type(cell.layout)}{${member('item0')}: points[n], ${member('item1')}: out}`,
+                    go`out = ${tagged(result, cons, 'cell')}`,
                 ],
             },
             'return out',

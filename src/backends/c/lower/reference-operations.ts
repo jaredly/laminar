@@ -8,10 +8,11 @@
  * So a helper that runs out of memory there ends the process, as between `lm_begin` and `lm_end`.
  */
 import type { ReferenceOperation } from '@/src/backend/boundary-plan.ts';
+import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
 import type { ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
-import type { PublishedDeclaration, Statement } from '../syntax.ts';
+import type { Statement } from '../syntax.ts';
 import { cText } from './code.ts';
 import { unsupported } from './layouts.ts';
 import type { CLowering } from './module.ts';

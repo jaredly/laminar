@@ -1,5 +1,6 @@
 import { localNames } from '@/src/backend/local-names.ts';
 import { functionNames } from '@/src/backend/names.ts';
+import type { PublishedNames as SharedNames } from '@/src/backend/boundary-published.ts';
 import { References, typeDependencies } from '@/src/backend/reachable.ts';
 import { boxedUnion } from '@/src/backend/storage.ts';
 import { layoutNames, unionTagNames } from '@/src/backend/type-names.ts';
@@ -11,14 +12,9 @@ type Returned = { result: string; error?: string };
 
 const publishedPrefix = /^(?:lm|LM)_/;
 
-/** The names of the layouts that a host sees, which do not depend on the rest of the program. */
-export type PublishedNames = {
-    readonly types: ReadonlyMap<string, string>;
-    /** The constant of each case of a union. */
-    readonly tags: ReadonlyMap<string, readonly string[]>;
-    /** The member that holds each case of a union. */
-    readonly members: ReadonlyMap<string, readonly string[]>;
-    /** The members above, which the locals of a function avoid. */
+/** The names of the layouts that a host sees. */
+export type PublishedNames = SharedNames & {
+    /** The members of their unions, which the locals of a function avoid. */
     readonly reserved: readonly string[];
 };
 

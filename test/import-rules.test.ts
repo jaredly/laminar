@@ -95,6 +95,8 @@ const EXCEPTION_GROUPS: string[][] = [
         'src/backend/boundary-compile.ts -> src/boundary/emit/wire-plan.ts',
         'src/backend/boundary-compile.ts -> src/boundary/types.ts',
         'src/backend/boundary-plan.ts -> src/boundary/types.ts',
+        'src/backend/boundary-published.ts -> src/boundary/emit/wire-plan.ts',
+        'src/backend/boundary-published.ts -> src/boundary/types.ts',
     ],
     // `representations/` reads layout definitions that live in `concrete-ir/`, which sits above it.
     [

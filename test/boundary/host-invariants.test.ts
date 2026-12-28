@@ -3,9 +3,9 @@
 // pin down what the program checks: a lens write and an owned match test no reference count, and
 // AddressSanitizer turns off the pool that catches a drop outside an instance.
 //
-// The C host uses the published types, helpers and entries. Functions, which entries do not have yet,
-// it calls directly, compiled with `program.c`. ABI 3 is not emitted for Go at all,
-// so the Go host is put into `program.go`. Later phases move the rest to entries.
+// The hosts use the published types, helpers and entries. Functions, which entries do not have yet,
+// they call directly: the C host is compiled with `program.c`, and a part of the Go host is put into
+// `program.go`.
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -49,7 +49,7 @@ function stage(profile: 'c-native' | 'go-native', optimize: boolean): string {
                 id: 'local:invariants',
                 adapters: {
                     [profile]: {
-                        abiVersion: profile === 'c-native' ? 3 : 2,
+                        abiVersion: 3,
                         product: 'executable',
                         entryPolicy: 'repeatable',
                     },
@@ -60,13 +60,8 @@ function stage(profile: 'c-native' | 'go-native', optimize: boolean): string {
         modules: ['Probe'],
         // As an entry, `sameState` borrows its argument however the program is optimized.
         exports: [
-            ...['keepAll', 'sameState'],
-            ...(profile === 'c-native'
-                ? [
-                      ...['made', 'fresh', 'constant', 'prepend', 'rest'],
-                      ...['step', 'bumpList', 'renew', 'stop', 'fault'],
-                  ]
-                : []),
+            ...['keepAll', 'sameState', 'made', 'fresh', 'constant', 'prepend', 'rest'],
+            ...['step', 'bumpList', 'renew', 'stop', 'fault'],
         ],
         profile,
         target: profile === 'c-native' ? cNativeTarget : goNativeTarget,
@@ -203,17 +198,10 @@ for (const optimize of [false, true])
         expect(program.split(end)).toHaveLength(2);
         writeFileSync(
             join(generated, 'program.go'),
-            program.replace(end, () => GO_PROBE + end) +
-                '\nvar HostInvariants func() map[string]string\n',
+            program.replace(end, () => GO_PROBE + end) + '\nvar HostFunctions func() string\n',
         );
-        const [, hosted, outcome] = /type Host interface \{\n\t(\w+)\(a0 int64\) (\w+)\n\}/.exec(
-            readFileSync(join(generated, 'bindings.go'), 'utf8'),
-        )!;
         writeFileSync(join(root, 'go.mod'), 'module host\n\ngo 1.24\n');
-        writeFileSync(
-            join(root, 'main.go'),
-            GO_MAIN.replaceAll('HOSTED', hosted!).replaceAll('OUTCOME', outcome!),
-        );
+        writeFileSync(join(root, 'main.go'), GO_MAIN);
         const out = checked(root, 'go', ['run', '.'], {
             GOWORK: 'off',
             GOFLAGS: '',

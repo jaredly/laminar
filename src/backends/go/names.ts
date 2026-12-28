@@ -91,12 +91,33 @@ const generated =
 
 export const goNameRules = { reserved: [...keywords, ...builtins, ...runtime], generated };
 
+const capital = (name: string): string => name[0]!.toUpperCase() + name.slice(1);
+const small = (name: string): string => name.slice(0, 1).toLowerCase() + name.slice(1);
+
+/** `name` as another package can use it. One that starts with no letter gets one. */
+export const exported = (name: string): string =>
+    /^[A-Za-z]/.test(name) ? capital(name) : `X${name}`;
+
 /** Go's package and function-local namespaces. */
 export class GoNames extends NameAllocator {
-    constructor(reserved: Iterable<string> = []) {
+    constructor(
+        reserved: Iterable<string> = [],
+        /** Whether no other package can use the names, as the ones that it can are given. */
+        private readonly unexported = false,
+    ) {
         super(goNameRules, reserved);
+    }
+    // Made small first, since a small name may be one that generated code has.
+    override source(raw: string): string {
+        return super.source(this.unexported ? small(raw) : raw);
+    }
+    override unique(base: string): string {
+        return super.unique(this.unexported ? small(base) : base);
     }
 }
 
-export const functionNames = (program: ConcreteProgram, reserved: Iterable<string> = []) =>
-    sharedFunctionNames(program, new GoNames(reserved));
+export const functionNames = (
+    program: ConcreteProgram,
+    reserved: Iterable<string> = [],
+    unexported = false,
+) => sharedFunctionNames(program, new GoNames(reserved, unexported));

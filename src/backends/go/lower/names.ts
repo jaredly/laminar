@@ -1,8 +1,9 @@
 import { localNames } from '@/src/backend/local-names.ts';
+import type { PublishedNames } from '@/src/backend/boundary-published.ts';
 import { References, typeDependencies } from '@/src/backend/reachable.ts';
 import { boxedUnion } from '@/src/backend/storage.ts';
 import { unionTagNames } from '@/src/backend/type-names.ts';
-import { functionNames, GoNames } from '../names.ts';
+import { exported, functionNames, GoNames } from '../names.ts';
 import { goTypes } from '../types.ts';
 import { importNode } from '../reachable.ts';
 import type { Layouts } from './layouts.ts';
@@ -43,14 +44,22 @@ export class Names {
         private readonly layouts: Layouts,
         /** Names that the program's own must avoid, beside those of every program. */
         avoid: readonly string[] = [],
+        /** The types that a host shares, if values cross to it unchanged. */
+        private readonly published?: PublishedNames,
     ) {
         const { program } = layouts;
-        this.codes = functionNames(program, avoid);
-        const { names, abis, allocator } = goTypes(program, [...avoid, ...this.codes.values()]);
+        const unexported = !!published;
+        this.codes = functionNames(program, avoid, unexported);
+        const { names, abis, allocator } = goTypes(
+            program,
+            [...avoid, ...this.codes.values()],
+            unexported,
+            published?.types,
+        );
         this.package = allocator;
         this.types = names;
         this.abis = abis;
-        this.tags = unionTagNames(program, names, allocator);
+        this.tags = unionTagNames(program, names, allocator, published?.tags);
         for (const w of program.wrappers)
             if (w.kind === 'invoke' && !layouts.usesEnvironment(w.code))
                 this.callables.set(w.id, allocator.unique(`${this.codes.get(w.code)}_callable`));
@@ -90,6 +99,15 @@ export class Names {
     /** A type's name as part of another name, which is not a mention of the type. */
     readonly spelling = (id: string): string => this.refs.ignoring(() => this.type(id));
     readonly tagValue = (id: string, n: number): string => this.use(this.tags.get(id)![n]!);
+    /**
+     * A member of a generated type. A host reads those of its layouts, so if any is published they
+     * are exported, whichever type has them.
+     */
+    readonly field = (name: string): string =>
+        this.published && /^(?:tag|item\d+)$/.test(name) ? exported(name) : name;
+    /** The member of a union that holds what case `n` does. */
+    readonly caseMember = (id: string, n: number): string =>
+        this.published?.members.get(id)?.[n] ?? `v${n}`;
     /**
      * The hidden parameter of a function that may be cancelled where it waits: the context of the
      * task that runs it, which is done once the task is cancelled. See `noTask`.

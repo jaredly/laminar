@@ -26,7 +26,7 @@ import type {
 } from '@/src/backend/boundary-plan.ts';
 import { cUnionTypeName, goUnionTypeName, mapConcreteCase } from '@/src/backend/boundary-wire.ts';
 import { BackendDiagnostic } from '@/src/core/errors.ts';
-import { isCProfile, isReferenceAbi, REFERENCE_ABI_VERSION } from '@/src/boundary/types.ts';
+import { isReferenceAbi } from '@/src/boundary/types.ts';
 import type {
     ErrorRow,
     ParameterOwnership,
@@ -291,13 +291,8 @@ export function compileBoundary(
     boundary: ValidatedBoundary,
     options: EmitOptions,
 ): CompiledBoundary {
-    if (isReferenceAbi(boundary.abiVersion) && isCProfile(boundary.profile))
-        throw Error('Values cross unchanged on this boundary: use compileReferenceBoundary');
     if (isReferenceAbi(boundary.abiVersion))
-        throw new BackendDiagnostic(
-            'unsupported-boundary-abi',
-            `Boundary ABI ${boundary.abiVersion} (runtime values by reference) is checked on ${boundary.profile}, but no code is generated for it yet; use ABI ${REFERENCE_ABI_VERSION - 1} or lower to build`,
-        );
+        throw Error('Values cross unchanged on this boundary: use compileReferenceBoundary');
     const { optimized, concrete } = lowerConcreteBoundary(
         boundary,
         options.optimization,
@@ -492,6 +487,6 @@ export const compileConcreteBoundary = (
     boundary: ValidatedBoundary,
     options: Pick<EmitOptions, 'optimization' | 'optimizationMemo'>,
 ): ConcreteProgram =>
-    isReferenceAbi(boundary.abiVersion) && isCProfile(boundary.profile)
+    isReferenceAbi(boundary.abiVersion)
         ? compileReferenceBoundary(boundary, options).concrete
         : compileBoundary(boundary, options).concrete;

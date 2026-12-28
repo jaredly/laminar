@@ -1,3 +1,4 @@
+import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
 import type { Declaration } from '@/src/backend/reachable.ts';
 /** Go spelling of the shared statement tree. Storage decisions belong to lower.ts. */
 import { isExpr } from '@/src/backend/imperative/code.ts';
@@ -54,6 +55,8 @@ export type GoFunction = {
     body: Statement[];
     /** Package symbols (see `importNode`) that fixed body text mentions and lowering did not record. */
     uses?: readonly string[];
+    /** Whether every instance of a platform application uses the same one, which a host may call. */
+    shared?: true;
 };
 
 export type GoFile = {
@@ -61,6 +64,22 @@ export type GoFile = {
     imports?: string[];
     declarations?: (string | Declaration)[];
     functions?: GoFunction[];
+    /** What a host shares with the program (ABI 3), for the bindings of the package. */
+    published?: { declarations: PublishedDeclaration[]; entries: GoEntryMethod[] };
+};
+
+/** A method of the instance that enters the program. */
+export type GoEntryMethod = {
+    symbol: string;
+    comment?: string;
+    parameters: readonly { name: string; type: string }[];
+    /** The parameters that must not be nil. */
+    needed?: readonly string[];
+    /** The name of its outcome type, and that type's arguments. */
+    outcome: string;
+    types: string;
+    /** The call of a function of `lmBoundaryProgram`, which gives the outcome. */
+    run: string;
 };
 
 export function identifier(name: string): string {

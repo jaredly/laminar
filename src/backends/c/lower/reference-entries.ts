@@ -9,10 +9,11 @@
  * the program runs, and a fault jumps back here and ends it.
  */
 import type { ReferenceEntry } from '@/src/backend/boundary-plan.ts';
+import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
 import type { ConcreteABI, ConcreteCode } from '@/src/concrete-ir/concrete-ir.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import { CNames } from '../names.ts';
-import type { PublishedDeclaration, Statement, TranslationUnit } from '../syntax.ts';
+import type { Statement, TranslationUnit } from '../syntax.ts';
 import { unsupported } from './layouts.ts';
 import type { CLowering } from './module.ts';
 import { shareValue } from './ownership.ts';

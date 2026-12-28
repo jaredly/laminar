@@ -89,10 +89,10 @@ Each adapter:
 
 | Field | Default | State it when |
 | --- | --- | --- |
-| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node`, `ts-browser` and, but for functions, `c-native`; see [what stays out](#availability-and-what-stays-out)). |
+| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node`, `ts-browser` and, but for functions, `c-native` and `go-native`; see [what stays out](#availability-and-what-stays-out)). |
 | `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
-| `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once; see [Operations that wait](#operations-that-wait-async). |
+| `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once. Not with ABI 3. See [Operations that wait](#operations-that-wait-async). |
 | `runtimeServices` | none | Some operations are compiler runtime services (sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
 | `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig`, `includeRoots`, `maxMemoryPages`, or a browser `page`). |
 
@@ -673,8 +673,8 @@ JavaScriptCore in a browser are not measured, so the cap is not advertised for t
   TypeScript), so each crossing is O(size of the value). For the structural tea-ui that was O(model + view) per
   step (the [stage 6 measurements](done/platform-retained-value-bindings-stage6.md) put it at about a quarter of a
   step at 1000 items). On the TypeScript profiles the reference interface (ABI 3) removes the copy entirely; see
-  [Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3). C, Go and Wasm
-  keep the copy.
+  [Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3). C and Go have it
+  too, by [other rules](host-invariants.md), and Wasm keeps the copy.
 - **Ownership in C.** The host owns the storage of an input for the call only. An output tree is allocated from the
   outcome's arena, so the outcome's `owner.release` frees the whole tree and the host frees
   nothing else; a hosted operation's result is read, copied into the program and then released.
@@ -1546,10 +1546,10 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 
 ### Availability and what stays out
 
-ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native` and `go-native` accept it when a program is
-checked. On `c-native` the host works on the program's own structs, in entries and in hosted operations, and lends
-its variables to `mut ~T` parameters, by the rules in [what a native host must keep true](host-invariants.md).
-[`game-2d`](#a-2d-game-platform-c-first) is a platform that does. A type that holds functions and hot reload on C, and any build for Go, fail with `unsupported-boundary-abi` until the
+ABI 3 is built in full for `ts-node` and `ts-browser`. On `c-native` and `go-native` the host works on the program's
+own structs, in entries and in hosted operations, and lends its variables to `mut ~T` parameters, by the rules in
+[what a native host must keep true](host-invariants.md). [`game-2d`](#a-2d-game-platform-c-first) is a platform that
+does, on C. A Go adapter of ABI 3 cannot have a scheduler. A type that holds functions and hot reload fail with `unsupported-boundary-abi` until the
 [C and Go plan](plans/c-go-abi3-plan.md) is further along. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and

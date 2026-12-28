@@ -247,7 +247,8 @@ export type BoundarySpec = {
     /**
      * The adapter runs programs that perform `!Async`, whose tasks call its host at the same time.
      * Only a `go-native` adapter has to say so: the TypeScript profiles always do, one task at a
-     * time, and the others cannot. The host still calls a native entry synchronously.
+     * time, and the others cannot, nor can Go by reference (ABI 3). The host still calls a native
+     * entry synchronously.
      */
     scheduler?: boolean;
     /** The resolved target, required and checked against the profile. */
@@ -343,9 +344,9 @@ export type ReferenceVersions = {
  */
 export const TS_REFERENCE_VERSIONS: ReferenceVersions = { layoutVersion: 1, helperApiVersion: 3 };
 /**
- * C. Layouts and helpers are the declarations of the generated header, which are in the fingerprint
- * themselves (`publishedFingerprint`): these versions are for a change of meaning that leaves the
- * declarations as they were. Go publishes nothing yet, so its version 1 is whatever comes first.
+ * C and Go. Layouts and helpers are the declarations of the generated header or package, which are in
+ * the fingerprint themselves (`publishedFingerprint`): these versions are for a change of meaning
+ * that leaves the declarations as they were.
  */
 export const C_REFERENCE_VERSIONS: ReferenceVersions = { layoutVersion: 1, helperApiVersion: 1 };
 export const GO_REFERENCE_VERSIONS: ReferenceVersions = { layoutVersion: 1, helperApiVersion: 1 };

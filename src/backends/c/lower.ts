@@ -18,7 +18,8 @@ import { stringRuntime } from './strings.ts';
 import { declarePublished, publishedHelpers } from './lower/published.ts';
 import { referenceEntries } from './lower/reference-entries.ts';
 import { declareHost } from './lower/reference-operations.ts';
-import type { PublishedDeclaration, TranslationUnit } from './syntax.ts';
+import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
+import type { TranslationUnit } from './syntax.ts';
 
 /**
  * Lower to C. Without exports, the translation unit is a test program whose `main`

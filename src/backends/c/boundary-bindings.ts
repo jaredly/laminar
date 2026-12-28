@@ -2,6 +2,7 @@
 // instance/current-entry plumbing shared with `program.c`) and `bindings.c` (creation,
 // destruction and the lifecycle guard). Program and marshalling code lives in `program.c`;
 // this module never writes files.
+import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
 import type {
     BoundaryErrorPlan,
     CBoundaryOptions,
@@ -16,7 +17,6 @@ import {
     cUnionTypeName,
 } from '@/src/backend/boundary-wire.ts';
 import type { EntryPolicy, ValidatedBoundary } from '@/src/boundary/types.ts';
-import type { PublishedDeclaration } from './syntax.ts';
 import { poolFunctions, poolGrow, poolTypes } from './pool.ts';
 
 const wireCType = (plan: WireValuePlan): string => {

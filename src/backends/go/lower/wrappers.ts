@@ -7,6 +7,7 @@ import { goText } from './code.ts';
 import { unsupported, type Layouts } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 import { addNativeWrapper } from './native-wrappers.ts';
+import { addHostedOperation } from './reference-operations.ts';
 import { flush, readLens, sumWriteBack } from './storage.ts';
 
 /** The function of each `invoke` wrapper that callable records hold: see `Names.callables`. */
@@ -61,6 +62,7 @@ export function addNativeWrappers(low: GoLowering, marshal: BoundaryMarshal | un
     for (const w of program.wrappers)
         if (w.kind === 'native' && entries.has(w.id)) addNativeWrapper(low, w);
         else if (w.kind === 'host' && marshal) addHostWrapper(low, marshal, w);
+        else if (w.kind === 'host' && low.reference) addHostedOperation(low, low.reference, w);
 }
 
 /**

@@ -64,16 +64,17 @@ function unionPrinter(low: GoLowering, name: string, l: ConcreteLayout): GoFunct
 /** The reference protocol prints cons cells as one JSON array. */
 function printCells(low: GoLowering, l: ConcreteLayout, body: Statement[]): void {
     const { layout, variant } = low.layouts;
-    const { go } = low.code;
+    const { dot, go, member, payload } = low.code;
     const cell = variant(l.id, 1);
     const head = (layout(cell.layout).fields[0] as { layout: string }).layout;
     const loop: Statement[] = [{ head: 'if !first', body: ['fmt.Print(",")'] }, 'first = false'];
-    print(low, go`(*value.v1).item0`, head, loop);
-    loop.push('value = (*value.v1).item1');
+    const contents = payload('value', l.id, 1);
+    print(low, go`(${contents}).${member('item0')}`, head, loop);
+    loop.push(go`value = ${dot(contents, 'item1')}`);
     body.push(
         'first := true',
         'fmt.Print("[")',
-        { head: go`for value.tag == ${low.names.tagValue(l.id, 1)}`, body: loop },
+        { head: go`for ${dot('value', 'tag')} == ${low.names.tagValue(l.id, 1)}`, body: loop },
         'fmt.Print("]")',
     );
 }
@@ -103,7 +104,7 @@ function printCases(low: GoLowering, l: ConcreteLayout, body: Statement[]): void
             }
         arm.push('fmt.Print("]}")');
         body.push({
-            head: go`${n ? 'else if' : 'if'} value.tag == ${low.names.tagValue(l.id, n)}`,
+            head: go`${n ? 'else if' : 'if'} ${dot('value', 'tag')} == ${low.names.tagValue(l.id, n)}`,
             body: arm,
         });
     });

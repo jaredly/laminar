@@ -58,8 +58,8 @@ export function lowerConstruct(
     { datum, value }: Operands,
 ): Lowered {
     const { layout, onlyCase, tagOf, variant } = f.low.layouts;
-    const { tagValue, type } = f.low.names;
-    const { go, joinCode, member, zero } = f.low.code;
+    const { type } = f.low.names;
+    const { go, joinCode, member, tagged, zero } = f.low.code;
     const id = i.out.layout,
         n = tagOf(id, i.name),
         v = variant(id, n);
@@ -86,7 +86,7 @@ export function lowerConstruct(
                             ', ',
                         )}}`;
             if (v.boxed) contents = newBox(f, v.layout, contents, construction);
-            return go`${type(id)}{tag: ${tagValue(id, n)}, v${n}: ${contents}}`;
+            return tagged(id, n, contents);
         },
         constructed: { name: i.name, payload },
         // Naming a wrapper's box does nothing, and reaching into
@@ -188,8 +188,8 @@ export function lowerLensConstruct(
 ): void {
     const { low, storage } = f;
     const { endpoint, tagOf, variant } = low.layouts;
-    const { tagValue, type } = low.names;
-    const { dot, go, payload } = low.code;
+    const { tagValue } = low.names;
+    const { dot, go, payload, tagged } = low.code;
     const union = endpoint(i.out.layout, 'read');
     const n = tagOf(union, i.name),
         v = variant(union, n);
@@ -198,7 +198,7 @@ export function lowerLensConstruct(
     // The box is as temporary as the value: what is put in it goes back to the fields.
     if (v.boxed) contents = newBox(f, v.layout, contents, body);
     const view = storage.own({
-        expression: go`${type(union)}{tag: ${tagValue(union, n)}, v${n}: ${contents}}`,
+        expression: tagged(union, n, contents),
         layout: union,
     });
     const direct = scatteredLens(f, i, fields, tagValue(union, n), n, body);
@@ -278,7 +278,7 @@ function scatteredLens(
         f.locals.declaration(
             direct,
             type(id),
-            go`${type(id)}{tag: ${tag}${joinCode(
+            go`${type(id)}{${member('tag')}: ${tag}${joinCode(
                 pointers.map((p, k) => go`, ${member(p.name)}: ${live[k]!}`),
                 '',
             )}}`,

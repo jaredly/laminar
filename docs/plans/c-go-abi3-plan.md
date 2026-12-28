@@ -122,7 +122,7 @@ Left for later phases:
 - **5 (done):** replace `ENTER` with real entries. An entry must not drop plain arguments, which its ABI 1 and 2 glue does because it made them.
 - **6 (done):** lend through the real entries, and add a value whose lens is made of parts: a lens on a tuple is a struct of one pointer for each item.
 - **7 (done):** test the hosted column of the contract. The pieces of a `mut ~(A, B)` argument may lie apart (`~(a, b)`), so the glue has to put them together for the host and write them back. Running out of memory in a helper that a hosted operation calls would jump across the host's frames.
-- **8:** move the Go probe to a host in another package.
+- **8 (done):** move the Go probe to a host in another package.
 - **9:** replace the direct use of closure records. Calling a function that is still held copies what it captured each time, shared captures too, as the risk below supposed.
 
 Verify: a hand-written host program per rule that follows it runs clean under AddressSanitizer and matches the reference evaluator.
@@ -141,8 +141,8 @@ Left for later phases:
 
 - **4 (done):** the interface fingerprint is made at validation, before layouts exist, so putting layouts into it needs a second step after lowering. An opaque type crosses with no shape in the graph, but a C host needs its struct to hold it by value. The graph has one node for `Vector(U8)` (`bytes`), which on C is a vector.
 - **5 (done):** the graph is no wire plan: `signaturePlan` and `WirePlans` have no tuple, vector, opaque or function, so the ABI 3 path should part from the copying one before them.
-- **6 (done) and 8:** ownership is `borrowed` for data and for resources alike; the parameter's node (`resource` or not) tells them apart. `wrapperParameters` makes every lens thin, which is wrong for one on a tuple.
-- **8:** an adapter with `"scheduler": true` is accepted under ABI 3, but its tasks call the host at the same time, while the contract lets one goroutine at a time use the values.
+- **6 and 8 (done):** ownership is `borrowed` for data and for resources alike; the parameter's node (`resource` or not) tells them apart. `wrapperParameters` makes every lens thin, which is wrong for one on a tuple.
+- **8 (done):** an adapter with `"scheduler": true` is accepted under ABI 3, but its tasks call the host at the same time, while the contract lets one goroutine at a time use the values.
 
 Change the profile rules, validation, transfer rules and conventions (`abi-profiles.ts`, `boundary/validate.ts`, `boundary/transfer.ts`, `boundary/types.ts`). Separate what "by reference" means from what only TypeScript does. Refuse emission until phase 4.
 
@@ -166,7 +166,7 @@ Left for later phases:
 
 - **5 (done):** `lm_host` has only the context, and `lowerC` keeps the code of the entries without entries around it (`low.published` in `src/backends/c/lower.ts`). The target has to return `abiFingerprint` and put the same one into its recipe.
 - **7 (done):** a hosted operation that the program calls is a stand-in that faults (`addMissingHost`). `bindings.c` has no `lm_boundary_host_fail` under ABI 3 yet. If the glue clears `jump` while the host runs, a helper that runs out of memory ends the process there too, instead of jumping across the host's frames.
-- **8:** `compileReferenceBoundary` (`src/backend/boundary-compile.ts`) knows nothing of C, so Go can use it.
+- **8 (done):** `compileReferenceBoundary` (`src/backend/boundary-compile.ts`) knows nothing of C, so Go can use it.
 - **9:** a type that holds functions is refused, also one inside an opaque type.
 - **Hot reload:** nothing compares `LM_ABI_FINGERPRINT` yet.
 
@@ -191,7 +191,7 @@ Left for later phases:
 
 - **6 (done):** `ReferenceEntry.parameters` says `lens` where an entry lends data. `referenceEntries` skips such an entry and only keeps its code, and `emitReferenceProduct` (`src/backends/c/boundary.ts`) refuses it. The rest of the glue does not change.
 - **7 (done):** the check on `boundary.operations` in `emitReferenceProduct`, and the stand-in `addMissingHost`. An entry copies `instance->pending`, so the text of a host's failure has to stay with the instance.
-- **8:** `compileBoundary` now refuses only Go.
+- **8 (done):** `compileBoundary` now refuses only Go.
 - **Hot reload** of a C program of ABI 3 needs a check of the published layouts first.
 
 Arguments and results are the program's structs, with no converters. `boundary-compile.ts` stops any ABI 3 boundary today.
@@ -237,7 +237,7 @@ Status: done, except that `game-2d` was not run with real SDL2, which the machin
 
 Left for later phases:
 
-- **8:** `ReferenceOperation` (`src/backend/boundary-plan.ts`) knows nothing of C. Go needs the same gathering of a lens on a tuple. `nameTypes` is only for C, and Go may need the same rule for platform types.
+- **8 (done):** `ReferenceOperation` (`src/backend/boundary-plan.ts`) knows nothing of C. Go needs the same gathering of a lens on a tuple. `nameTypes` is only for C, and Go may need the same rule for platform types.
 - **9:** a platform that declares an operation with a function in it is refused whole, called or not. `jump` is cleared while the host runs, so a call of a function from inside an operation has to set its own, and end the outer entry after the operation returned.
 - **Structural records** that share their field names still both get a digest, also if one is the platform's.
 
@@ -246,6 +246,26 @@ The host reads arguments in place, takes a hold on what it keeps, builds results
 Verify: a value echoed through the host, declared errors, and a flat heap.
 
 ### 8. Go (complex)
+
+Status: done.
+
+- **The published types** are in `bindings.go`: exported fields, case constants, constructors, and `State_at_count(&state)` for where a record's field is. `_dup` is in `program.go`, because it uses the program's own copying functions. The contract has [the list](../host-invariants.md#what-the-go-package-has). Which types they are and how they are named is shared with C now (`src/backend/boundary-published.ts`), the rule for platform types included.
+- **Names** have no prefix, since the package qualifies them. The program's own package names start with a small letter under ABI 3, so what is exported is exactly what is published. A type named like something of the package (`Host`, `Status`) gets a digest.
+- **Entries** are methods of the instance that take their arguments by value and `mut ~T` as a pointer (`src/backends/go/lower/reference-entries.ts`). A nil pointer is refused, as `NULL` is on C. A step that writes two fields allocates nothing, whatever the size of the state.
+- **Hosted operations** are methods of `Host` (`reference-operations.ts`). A lens whose items lie apart is gathered and written back as on C. An operation's outcome has a status here, since it is the return value itself.
+- **Resources:** an entry can borrow one, as its handle. ABI 1 and 2 on Go still cannot.
+- **A scheduler is refused** (`boundary/reference-scheduler`), and so an entry that performs `!Async` is too. Tasks on Go are goroutines. They would call the host at the same time, and a detached one could read a plain argument after its entry ended, while the host writes it. The rules have nothing that a host could do about that.
+- **`_dup`** goes along a list in a loop under ABI 3, as on C. A Go stack that grows too deep ends the process, which no `recover` stops.
+- **Fingerprint:** the declarations and the signatures of the entries, as on C, but not the code of the methods. It is `LmAbiFingerprint` in the package.
+- **Tested** by `go-published-layouts`, `go-reference-entries`, `go-lending` and `go-hosted-operations` in `test/boundary/`, which run the programs of the C tests with hosts in a package of their own. `host-invariants.test.ts` has such a host too. ABI 1 and 2 output did not move.
+- **Fixed on C:** the playground failed to show the C of `game-2d`, because it still took the copying path.
+- **What is refused:** a type that holds functions, and hot reload.
+
+Left for later phases:
+
+- **9:** a Go host calls a function only from inside `program.go`, in `host-invariants.test.ts`. Published types cannot hold a closure record: `publish` refuses code fields, and the names of ABI types (`func_...`) are not exported. Copying treats a record with code as shared (`src/backend/last-self.ts` and `duplicate`).
+- **Hot reload** of a Go program of ABI 3 needs a check of the published layouts first, as on C.
+- **No example platform** uses ABI 3 on Go yet.
 
 Export fields and case constants under ABI 3, then entries, lending, hosted operations and borrowed resources, which Go lacks today.
 

@@ -12,7 +12,8 @@ import {
 } from '@/src/backend/boundary-wire.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
 import { goText } from './lower/code.ts';
-import { failureType, hotImports, hotName, hotTable } from './lower/hot.ts';
+import { failureType, hotName } from './lower/hot.ts';
+import { instanceProgram } from './lower/instance.ts';
 import { unsupported } from './lower/layouts.ts';
 import type { GoLowering } from './lower/module.ts';
 import { cancelled } from './lower/native-failures.ts';
@@ -1002,36 +1003,7 @@ function exportError(
     );
 }
 
-/** What a panic of any version of the program says of itself. */
-const hotPanicInfo: GoFunction = {
-    signature: 'func lmBoundaryPanicInfo(value any) (string, string)',
-    body: [
-        'if failure, ok := value.(interface{ HotFailure() (string, string) }); ok {',
-        '\treturn failure.HotFailure()',
-        '}',
-        'return "panic", "host or runtime panic"',
-    ],
-};
-
-const panicInfo: GoFunction = {
-    signature: 'func lmBoundaryPanicInfo(value any) (string, string)',
-    uses: ['lmBoundaryFailure', 'laminarDiagnostic'],
-    body: [
-        'switch v := value.(type) {',
-        'case lmBoundaryFailure:',
-        '\treturn v.code, v.message',
-        'case laminarDiagnostic:',
-        '\treturn "deferred-type-error", v.message',
-        'default:',
-        '\treturn "panic", "host or runtime panic"',
-        '}',
-    ],
-};
-
-/**
- * The file of a platform application, with the functions a host calls. `functions` are those of the
- * program's code.
- */
+/** The file of a platform application. `functions` are those of the program's code. */
 export function boundaryProgram(
     low: GoLowering,
     marshal: BoundaryMarshal,
@@ -1039,85 +1011,10 @@ export function boundaryProgram(
 ): GoFile {
     const { boundary } = marshal;
     for (const entry of boundary.exports) addBoundaryExport(low, marshal, entry);
-    const live = low.registry.finish(
-        {
-            packageName: boundary.packageName,
-            imports: ['context', 'fmt', 'math', 'strconv', 'strings', 'unicode/utf8'],
-            functions: [
-                ...functions,
-                ...low.registry.helpers,
-                ...marshal.functions,
-                low.hot ? hotPanicInfo : panicInfo,
-            ],
-        },
-        [...boundary.exports.map((entry) => entry.runFunction), 'lmBoundaryPanicInfo'],
+    return instanceProgram(
+        low,
+        boundary.packageName,
+        [...functions, ...low.registry.helpers, ...marshal.functions],
+        boundary.exports.map((entry) => entry.runFunction),
     );
-    return bindInstance(low, live, new Set(boundary.exports.map((entry) => entry.runFunction)));
-}
-
-/**
- * Bind the executable graph once per instance. Forward function variables support
- * recursion and first-class functions naturally capture this instance; no goroutine
- * identifier or process-global current host is needed.
- *
- * With hot reload the host also starts the instance's table with these functions, and a module
- * is a function that makes its own for an instance and gives their table.
- */
-function bindInstance(low: GoLowering, live: GoFile, exported: ReadonlySet<string>): GoFile {
-    const shared = (f: GoFunction) => f.signature.startsWith('func lmBoundaryPanicInfo(');
-    const parts = live
-        .functions!.filter((f) => !shared(f))
-        .map((f) => {
-            const match = /^func ([A-Za-z_]\w*)([\s\S]*)$/.exec(f.signature)!;
-            return { name: match[1]!, suffix: match[2]!, body: f.body };
-        });
-    const entries = parts.filter((f) => exported.has(f.name));
-    const bound: Statement[] = [
-        ...parts.map((f) => `var ${f.name} func${f.suffix}`),
-        ...parts.map((f) => ({
-            head: `${f.name} = func${f.suffix}`,
-            body: f.body,
-        })),
-    ];
-    const { hot } = low;
-    const table = hot && hotTable(low, new Set(parts.map((f) => f.name)));
-    const imports = [...live.imports!, ...(hot ? hotImports(hot) : [])];
-    if (hot?.version.module) {
-        // The host has the entries, whose calls come here through the table.
-        const signature = `func LmHotModule(instance *${
-            hot.packageName
-        }.Instance, hot *${hotName(hot, 'HotInstance')}) []unsafe.Pointer`;
-        const body = [...bound, ...entries.map((f) => `_ = ${f.name}`), `return ${table}`];
-        return {
-            ...live,
-            packageName: 'main',
-            imports,
-            functions: [
-                { signature, body },
-                { signature: 'func main()', body: [] },
-            ],
-        };
-    }
-    return {
-        ...live,
-        imports,
-        declarations: [
-            ...live.declarations!,
-            `type lmBoundaryProgram struct {\n${entries.map((f) => `\t${f.name} func${f.suffix}`).join('\n')}\n}`,
-        ],
-        functions: [
-            ...live.functions!.filter(shared),
-            {
-                signature: 'func lmBoundaryNewProgram(instance *Instance) *lmBoundaryProgram',
-                body: [
-                    ...(hot ? ['hot := hotNew(instance)'] : []),
-                    ...bound,
-                    ...(hot ? [`hotStart(hot, ${table})`] : []),
-                    `return &lmBoundaryProgram{${entries
-                        .map((f) => `${f.name}:${f.name}`)
-                        .join(', ')}}`,
-                ],
-            },
-        ],
-    };
 }

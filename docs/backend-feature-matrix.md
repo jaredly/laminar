@@ -158,10 +158,10 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | Scalars, `String`, `Vector(U8)`, records, closed unions, nominal sums/records, recursive types, checked-error payloads | Yes | Yes | Yes | Yes | Playground hooks |
 | `List(t)` / `Vector(t)` crossing as sequences | Yes | Yes | Yes | Yes (list length uses arena, not stack) | Playground hooks |
 | `Option(t)` at a hosted signature | No (`boundary/unsupported-nominal`) | No | Yes (nominal-sum stop-gap) | No | — |
-| Host-boundary resources | Yes (ABI 2; handles under ABI 3) | Yes (ABI 2) | Yes (ABI 2; handles under ABI 3) | No (ABI 2; `boundary/wasm-wire-resource`) | — |
-| ABI 3 pass-by-reference (`values`/`LmHostOperations`) | Yes, except types that hold functions and hot reload (`unsupported-boundary-abi`) | Checked, not built (`unsupported-boundary-abi`) | Yes (`ts-node`, `ts-browser`) | No | — |
+| Host-boundary resources | Yes (ABI 2; handles under ABI 3) | Yes (ABI 2; handles under ABI 3, which an entry can borrow too) | Yes (ABI 2; handles under ABI 3) | No (ABI 2; `boundary/wasm-wire-resource`) | — |
+| ABI 3 pass-by-reference (`values`/`LmHostOperations`) | Yes, except types that hold functions and hot reload (`unsupported-boundary-abi`) | Yes, except types that hold functions and hot reload (`unsupported-boundary-abi`), and a scheduler (`boundary/reference-scheduler`) | Yes (`ts-node`, `ts-browser`) | No | — |
 | Boundary callbacks/closures/tuples | No (`boundary/unsupported-tuple`, unresolved parameter) | No | No | No | — |
-| Scheduler / runtime services at the boundary | Rejected (`boundary/no-scheduler`) | Yes (adapter `"scheduler": true`, e.g. `demo-net`); an `!Async` operation takes a context | Yes (suspending mode); an `!Async` operation may give a promise, and an `!Async` entry does | Rejected (`boundary/no-scheduler`) | — |
+| Scheduler / runtime services at the boundary | Rejected (`boundary/no-scheduler`) | Yes (adapter `"scheduler": true`, e.g. `demo-net`), not with ABI 3; an `!Async` operation takes a context | Yes (suspending mode); an `!Async` operation may give a promise, and an `!Async` entry does | Rejected (`boundary/no-scheduler`) | — |
 | Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl`, `game-2d` (ABI 3) | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper` | Playground hooks for `demo-io`/bundled platform |
 
 ### Runtime host notes

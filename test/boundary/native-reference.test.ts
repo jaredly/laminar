@@ -6,7 +6,6 @@
 //   3. conventions    one meaning of "by reference", with versions for each language
 //   4. emission       a clear diagnostic for what is not generated
 import { describe, expect, it } from 'bun:test';
-import { emitGoBoundarySource } from '@/src/backends/go/boundary.ts';
 import { planReferenceBoundary } from '@/src/backends/ts/boundary-plan.ts';
 import { tsTarget, type TargetConfig } from '@/src/backend/target.ts';
 import { compileBoundary, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
@@ -276,27 +275,20 @@ describe('emission is refused until it exists', () => {
         return 'emitted';
     };
 
-    it('says so on go-native, from every way in', () => {
-        const boundary = accepted(RICH, 'go-native');
-        for (const run of [
-            () => emitBoundary(boundary, defaultBoundaryTargets),
-            () => compileBoundary(boundary, {}),
-            () => emitGoBoundarySource(boundary),
-        ])
-            expect(message(run)).toMatch(
-                /^unsupported-boundary-abi: Boundary ABI 3 .* checked on go-native, but no code is generated/,
-            );
-        expect(() => planReferenceBoundary(boundary)).toThrow('go-native');
-    });
-
-    // What C builds, and the rest of what it refuses, is in `c-reference-entries.test.ts` and
-    // `c-hosted-operations.test.ts`.
-    it('says so on c-native for a type that holds functions', () => {
-        const boundary = accepted(entry('((Int) ={![]}> Int) => Int'), 'c-native');
-        expect(message(() => emitBoundary(boundary, defaultBoundaryTargets))).toBe(
-            'unsupported-boundary-abi: A type that holds functions cannot be published yet on c-native',
-        );
-        expect(() => compileBoundary(boundary, {})).toThrow('compileReferenceBoundary');
-        expect(() => planReferenceBoundary(boundary)).toThrow('c-native');
-    });
+    // What C builds is in `c-reference-entries.test.ts` and `c-hosted-operations.test.ts`, and what
+    // Go does in the tests of the same names.
+    for (const profile of NATIVE)
+        it(`says so on ${profile} for a type that holds functions`, () => {
+            for (const boundary of [
+                accepted(entry('((Int) ={![]}> Int) => Int'), profile),
+                accepted(RICH, profile),
+            ]) {
+                expect(message(() => emitBoundary(boundary, defaultBoundaryTargets))).toBe(
+                    `unsupported-boundary-abi: A type that holds functions cannot be published yet on ${profile}`,
+                );
+                // The path of the copying versions does not take it.
+                expect(() => compileBoundary(boundary, {})).toThrow('compileReferenceBoundary');
+                expect(() => planReferenceBoundary(boundary)).toThrow(profile);
+            }
+        });
 });

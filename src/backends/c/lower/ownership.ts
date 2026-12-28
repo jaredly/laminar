@@ -1,3 +1,4 @@
+import { lastSelf } from '@/src/backend/last-self.ts';
 import { boxPart } from '@/src/backend/storage.ts';
 import type { Statement } from '../syntax.ts';
 import { isExpr, type Expr } from '@/src/backend/imperative/code.ts';
@@ -58,7 +59,7 @@ export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
             id,
             () => type(id),
             (body) => {
-                if (low.published && lastSelf(low.layouts, id, id))
+                if (low.published && lastSelf(low.layouts, id))
                     return void body.push(...duplicateByLooping(low, id));
                 body.push(cc`${type(id)} copy = value;`);
                 l.fields.forEach((_, n) => {
@@ -112,33 +113,6 @@ export function duplicate(low: CLowering, expr: Expr, id: string): Expr {
 }
 
 /**
- * Where the last value of layout `id` is in the layout `within`, as a path of fields held by
- * value: the rest of a list, in a cell. For a union, whether a box of any case has one.
- */
-function lastSelf(layouts: Layouts, id: string, within: string): number[] | undefined {
-    const l = layouts.layout(within);
-    if (l.kind === 'union') {
-        if (within !== id) return undefined;
-        return l.fields.some((_, n) => {
-            const v = layouts.variant(id, n);
-            return v.boxed && (v.layout === id || lastSelf(layouts, id, v.layout));
-        })
-            ? []
-            : undefined;
-    }
-    if (l.kind !== 'record' || isCallable(layouts, within)) return undefined;
-    for (let n = l.fields.length - 1; n >= 0; n--) {
-        const f = l.fields[n]!;
-        if (f.kind !== 'value') continue;
-        if (f.layout === id) return [n];
-        if (layouts.layout(f.layout).kind !== 'record') continue;
-        const path = lastSelf(layouts, id, f.layout);
-        if (path) return [n, ...path];
-    }
-    return undefined;
-}
-
-/**
  * The body of a deep copy of the union `value`, which goes along a list instead of calling itself
  * for the rest, so a list of any length is copied in one frame. A host copies values whose size it
  * does not choose. As when dropping, any other such value (the left of a tree) takes a call.
@@ -171,7 +145,7 @@ function duplicateByLooping(low: CLowering, id: string): Statement[] {
             return reaches(low.layouts, v.layout)
                 ? [{ head, body: [cc`${place} = ${duplicate(low, held, v.layout)};`, 'break;'] }]
                 : [];
-        const path = v.layout === id ? [] : lastSelf(low.layouts, id, v.layout);
+        const path = lastSelf(low.layouts, id, v.layout);
         return [
             {
                 head,

@@ -246,10 +246,10 @@ const hasReplacement = ({ low, abi }: NativeFunction): boolean =>
 function first(n: NativeFunction): Expr {
     const { low, abi, body } = n;
     const { layout } = low.layouts;
-    const { go, member } = low.code;
+    const { dot, go, member } = low.code;
     const input = layout(abi.arguments[0]!);
     const pointer = input.fields.find((f) => f.name === 'read');
-    if (pointer?.kind !== 'pointer' || !pointer.layout) return 'arg0.item0';
+    if (pointer?.kind !== 'pointer' || !pointer.layout) return dot('arg0', 'item0');
     const replacement = input.fields.find((f) => f.name === 'replacement');
     if (replacement?.kind === 'pointer' && replacement.layout)
         // Distinct replacement backing must preserve every untouched field.
@@ -258,5 +258,5 @@ function first(n: NativeFunction): Expr {
             .forEach((f) =>
                 body.push(go`arg0.replacement.${member(f.name)} = arg0.read.${member(f.name)}`),
             );
-    return go`${low.names.type(abi.result)}{read: &arg0.read.item0${hasReplacement(n) ? go`, replacement: &arg0.${replacement ? 'replacement' : 'read'}.item0` : ''}}`;
+    return go`${low.names.type(abi.result)}{read: &arg0.read.${member('item0')}${hasReplacement(n) ? go`, replacement: &arg0.${replacement ? 'replacement' : 'read'}.${member('item0')}` : ''}}`;
 }

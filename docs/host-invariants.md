@@ -2,7 +2,7 @@
 
 Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
 
-Status: a C program of ABI 3 can be built, with entries and hosted operations. Types that hold functions, hot reload and Go are not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+Status: C and Go programs of ABI 3 can be built, with entries and hosted operations. Types that hold functions and hot reload are not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
 
 ## Words
 
@@ -23,6 +23,8 @@ The Laminar signature says which values are alone. `mut` is a promise that the c
 | Result `mut T` | One hold, and alone | One hold, given to the program. It must be alone |
 
 A declared error's payload is like a result `T`, in both directions.
+
+On Go there is nothing to count, so "lent", "hold" and "end" only say who may still use a value.
 
 ## What the C header has
 
@@ -96,6 +98,46 @@ The status that it returns is the only one: this outcome has no `status`. Anothe
 
 `LM_ABI_FINGERPRINT` names the interface: the signatures and all these declarations. It differs when an opaque type holds something else, and not when only the code of the program does.
 
+## What the Go package has
+
+`bindings.go`, in the package `laminar_generated/bindings` of the host's module, declares the same types as the C header does, by the same rule for their names without `lm_`: `State`, `List_Int`, `Probe_Model`. A type of the platform named like something of the package, such as `Host` or `Status`, gets the digest. The fields and constants are exported, so a host in another package reads and builds the program's values directly. What the package does not publish is not exported.
+
+| Laminar | Go |
+| --- | --- |
+| `String` | `string` |
+| A union | A struct with `Tag`, a constant such as `Tree_Node`, and a field for each case, named after it. It is a pointer if the payload is in a box. Several payload items are `Item0`, `Item1` and so on |
+| A tuple | A struct of `Item0`, `Item1` and so on |
+| A record | The struct of the tuple of its fields in name order, and `State_at_count(&state)` for where each field is |
+| `Vector(T)` | A slice type, `Vector_Int`. A conversion of a slice makes one, with no copy |
+| `()` | `Unit` |
+| An opaque type | Its struct. The host has no constructor for it and should not look inside |
+
+For each type `T` that a host can hold there are `T_dup` and constructors that start with `T_make`. They need no instance.
+
+An entry is a method of the instance, and a hosted operation is a method of the `Host` interface. Both take their arguments by value, and give an outcome:
+
+```go
+stepped := instance.Step(&state, msg)          // mut ~State: updated where it is
+if stepped.Status == bindings.StatusOk { draw(stepped.Value) }
+
+func (h *host) ShopBuy(cart *bindings.Cart, item bindings.Item) bindings.LmShopBuyOutcome {
+    if h.soldOut(item) {
+        return bindings.LmShopBuyOutcome{Status: bindings.StatusDeclaredError, Error: bindings.Union_SoldOut_make_SoldOut()}
+    }
+    items := bindings.Cart_at_items(cart)
+    *items = bindings.List_Item_make_cons(bindings.Item_dup(item), *items) // the cart must stay alone
+    return bindings.LmShopBuyOutcome{Value: item}                          // a result `T` may be shared
+}
+```
+
+- **Statuses** mean what they do on C. An outcome has a `Value`, an `Error` or a `Failure` (a `*Fatal`) to go with its `Status`. A nil pointer for a `mut ~T` argument is refused with `StatusLifecycleError`.
+- **An operation** may return `StatusOk`, `StatusDeclaredError` if it declares errors, or `StatusFatal`. Any other status ends the entry with `invalid-value`. If it panics, the entry ends with `StatusFatal`, too.
+- **A resource** is its handle, a `uint64`, also where an entry or an operation borrows it.
+- **A `mut ~(A, B)` argument** of an operation is one struct, put together before the call and written back after it if the program's variables lie apart.
+- **There are no tasks.** An adapter of ABI 3 cannot say `"scheduler": true` (`boundary/reference-scheduler`), and an entry that performs `!Async` is refused (`boundary/no-scheduler`). A task is a goroutine, so its calls of the host would run at the same time as others, and one that is detached could read what the host lent to an entry after that entry has ended.
+
+`LmAbiFingerprint` names the interface, as `LM_ABI_FINGERPRINT` does.
+
 ## The rules on C
 
 ### 1. End every hold once
@@ -157,9 +199,10 @@ Constructors take care of these, except that `lm_String_make` trusts the host to
 
 There is nothing to count, release or begin. The other rules are the same, because assigning a value copies its pointers and slices:
 
-- **Write only what is alone.** Writes through a lens and appends go straight into shared memory. Keep a `Dup`, not a copy of the struct, before lending a value or giving it as `mut`. Constants belong to the whole process, so writing one changes it for every instance.
-- **After a fault**, do not use what was lent or given. A value held apart is still good, even after `Destroy`.
-- **While a value is lent**, do not touch it, and one goroutine at a time may use an instance and its values.
+- **Write only what is alone.** Writes through a lens and appends go straight into shared memory. Keep a `T_dup`, not a copy of the struct, before lending a value or giving it as `mut`. A vector made from a slice is not alone while the host uses the slice, or another with the same array. Constants belong to the whole process, so writing one changes it for every instance.
+- **After a fault**, do not use what was lent or given. A value held apart is still good, even after `Destroy`, and in another instance.
+- **While a value is lent**, do not touch it, and do not keep a pointer that an operation was given for `mut ~T`. One goroutine at a time may use an instance and its values. Two may read a value that no one writes.
+- **Valid values:** a string is valid UTF-8, the tag is one of the type's cases, and a boxed case has a pointer that is not nil. The zero value of a union is its first case, which is not valid if that case is boxed. There are no cycles.
 - **A function** belongs to its instance. Calling does not use up a hold, but a `once` function is still called at most once.
 
 ## What checks the rules
@@ -168,6 +211,6 @@ There is nothing to count, release or begin. The other rules are the same, becau
 | --- | --- |
 | 1, a missing drop | A count of the instance's allocations with the pool off. A leak checker finds nothing after `lm_destroy` |
 | 1, an extra drop; 2, a shared `mut` argument; 4; 6 | AddressSanitizer, if the freed box is touched |
-| 2, a shared value that is lent | Nothing. The other holder's value changes |
+| 2, a shared value that is lent, also on Go | Nothing. The other holder's value changes |
 | 3, no instance | A crash with the pool on. Nothing under AddressSanitizer |
-| 3, two threads at once | ThreadSanitizer, if a test does it |
+| 3, two threads at once | ThreadSanitizer, if a test does it. On Go, the race detector |
