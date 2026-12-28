@@ -574,6 +574,9 @@
         "claimed": [
             "focus: literal field of a constructor lens",
             "focus: tuple inside a constructor lens",
+            "focus: write a boxed list tail",
+            "focus: write a boxed payload tail",
+            "focus: write both fields of a boxed payload",
             "focus: nested constructor under a constructor lens",
             "focus: nested list pattern under a constructor lens",
             "focus: literal test over a two-field constructor lens",
