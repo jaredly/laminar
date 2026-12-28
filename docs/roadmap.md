@@ -42,6 +42,7 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Not started
 
+- [ ] [`for` loops](plans/for-loops-plan.md) — Phases 1–9: loops over an integer range and over the elements of a vector, lowered to real loops on every compiled target. Replaces the recursion now needed to walk a vector.
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 - [ ] [Compound platforms](spikes/compound-platforms.md) (2/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), and [step 2](done/platform-composition-plan.md), re-exporting modules from other platforms, have landed. [Step 3](plans/platform-parts-plan.md), reusing a dependency's host files on TypeScript, is planned in phases 1–5. Steps 4–5 need plans.
 
