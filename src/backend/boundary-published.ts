@@ -17,6 +17,7 @@
 import type { CrossingTypes } from '@/src/backend/boundary-plan.ts';
 import { commentSafe } from '@/src/backend/boundary-wire.ts';
 import type { NameAllocator } from '@/src/backend/names.ts';
+import { structureKey } from '@/src/keys.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import { concreteOrder } from '@/src/boundary/emit/wire-plan.ts';
 import type {
@@ -305,7 +306,7 @@ export function publish(
                 };
                 const view = { name: '', layout: id, once: shape.kind === 'once', call, types };
                 const hows = call.parameters.map((p) => p.how);
-                const way = JSON.stringify([id, view.once, hows, call.result.alone]);
+                const way = structureKey([id, view.once, hows, call.result.alone]);
                 if (!functions.has(way)) functions.set(way, { view, type: semantic });
                 functionTypes.set(type, functions.get(way)!.view);
                 views.set(id, { kind: 'function' });

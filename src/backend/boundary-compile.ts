@@ -2,6 +2,7 @@
 // checked program, then derive the C and Go marshalling plans. This is the only boundary module
 // that imports optimized-ir and concrete-ir; targets (and the neutral `src/boundary/emit/wire-plan.ts`)
 // depend on it through this helper.
+import { structureKey } from '@/src/keys.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
 import { compileOptimizedConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
@@ -230,7 +231,7 @@ export function compileReferenceBoundary(
     options.hot?.hold(concrete);
     const layouts = concrete.published!;
     const once = <T extends { layout: string }>(entries: T[], key: (entry: T) => unknown): T[] => [
-        ...new Map(entries.map((entry) => [JSON.stringify(key(entry)), entry])).values(),
+        ...new Map(entries.map((entry) => [structureKey(key(entry)), entry])).values(),
     ];
     const argument = (type: WireTypeId, ownership: ParameterOwnership): ReferenceArgument =>
         isResource(type)
