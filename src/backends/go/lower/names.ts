@@ -46,6 +46,8 @@ export class Names {
         avoid: readonly string[] = [],
         /** The types that a host shares, if values cross to it unchanged. */
         private readonly published?: PublishedNames,
+        /** The context that the tasks of an instance have in common, if one can stop them all. */
+        private readonly work?: string,
     ) {
         const { program } = layouts;
         const unexported = !!published;
@@ -116,9 +118,10 @@ export class Names {
         this.layouts.takesTask(abi) ? [`task ${this.context('Context')}`] : [];
     /**
      * What is given for a task where nothing cancels what is called: in the main task, and in a
-     * cleanup, where a cancel is only seen after it. So a mask needs no state at run time.
+     * cleanup, where a cancel is only seen after it. So a mask needs no state at run time. One that
+     * ends with its instance is done then, which is no cancel: see `proceed` in the bindings.
      */
-    readonly noTask = (): string => `${this.context('Background')}()`;
+    readonly noTask = (): string => this.work ?? `${this.context('Background')}()`;
     /** A name of the package `context`. */
     readonly context = (name: string): string => {
         this.use(importNode('context'));

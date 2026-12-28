@@ -86,7 +86,7 @@ export function stage(files: Readonly<Record<string, string>>): string {
     return root;
 }
 
-export const run = (cwd: string, command: string, args: readonly string[]) =>
+export const run = (cwd: string, command: string, args: readonly string[], cgo = false) =>
     spawnSync(command, args, {
         cwd,
         encoding: 'utf8',
@@ -96,20 +96,35 @@ export const run = (cwd: string, command: string, args: readonly string[]) =>
             GOFLAGS: '',
             GOPROXY: 'off',
             GOSUMDB: 'off',
-            CGO_ENABLED: '0',
+            CGO_ENABLED: cgo ? '1' : '0',
             GOTOOLCHAIN: 'local',
+            // The race detector would wait a second for late reports.
+            GORACE: 'atexit_sleep_ms=50',
         },
     });
-export function checked(cwd: string, command: string, args: readonly string[]): string {
-    const out = run(cwd, command, args);
+export function checked(
+    cwd: string,
+    command: string,
+    args: readonly string[],
+    cgo?: boolean,
+): string {
+    const out = run(cwd, command, args, cgo);
     if (out.status !== 0) throw Error(`${command}: ${out.status}\n${out.stdout}\n${out.stderr}`);
     return out.stdout;
 }
 
-/** Builds `host`, the text of a `main` package, with the program. Gives the directory of `host`. */
-export function build(files: Readonly<Record<string, string>>, host: string): string {
+/**
+ * Builds `host`, the text of a `main` package, with the program. Gives the directory of `host`.
+ * `race` is for the race detector, which needs a C compiler. `endless` says that a function of the
+ * program never returns, which leaves its `return` unreachable.
+ */
+export function build(
+    files: Readonly<Record<string, string>>,
+    host: string,
+    { race = false, endless = false } = {},
+): string {
     const root = stage({ ...files, 'go.mod': 'module host\n\ngo 1.24\n', 'main.go': host });
-    checked(root, 'go', ['vet', './...']);
-    checked(root, 'go', ['build', '-o', 'host', '.']);
+    checked(root, 'go', ['vet', ...(endless ? ['-unreachable=false'] : []), './...']);
+    checked(root, 'go', ['build', ...(race ? ['-race'] : []), '-o', 'host', '.'], race);
     return root;
 }

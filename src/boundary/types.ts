@@ -247,8 +247,7 @@ export type BoundarySpec = {
     /**
      * The adapter runs programs that perform `!Async`, whose tasks call its host at the same time.
      * Only a `go-native` adapter has to say so: the TypeScript profiles always do, one task at a
-     * time, and the others cannot, nor can Go by reference (ABI 3). The host still calls a native
-     * entry synchronously.
+     * time, and the others cannot. The host still calls a native entry synchronously.
      */
     scheduler?: boolean;
     /** The resolved target, required and checked against the profile. */
@@ -676,6 +675,8 @@ export type ValidatedBoundary = {
     readonly assembly?: AssemblyInput;
     /** The selected profile's validated assembly declaration section, when one was supplied. */
     readonly assemblySection?: ValidatedAssemblySection;
+    /** Several tasks may call the host at the same time: see `BoundarySpec.scheduler`. */
+    readonly scheduler?: true;
     readonly languagePolicy: BoundaryLanguagePolicy;
     readonly sources?: SourceRegistry;
     readonly adapterId?: string;

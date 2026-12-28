@@ -39,6 +39,7 @@
     "test/boundary/function-values.test.ts": 5665,
     "test/boundary/go-lists.test.ts": 16413,
     "test/boundary/go-recursive.test.ts": 17866,
+    "test/boundary/go-scheduler.test.ts": 16200,
     "test/boundary/go-unions.test.ts": 17584,
     "test/boundary/list-conformance.test.ts": 7083,
     "test/boundary/list-plan.test.ts": 912,

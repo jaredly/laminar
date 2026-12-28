@@ -47,7 +47,7 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `languagePolicy`        | Carries `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
 | `authorizedOpaqueTypes` | Deprecated compatibility input; never permits an opaque transfer. Use checked conversion wrappers.                                                                                                                                             |
-| `scheduler`             | Set by a `go-native` adapter whose programs may perform `!Async`; the host still calls the entry synchronously. The TypeScript profiles always may, and the others never (`boundary/no-scheduler`). Refused with ABI 3 (`boundary/reference-scheduler`). |
+| `scheduler`             | Set by a `go-native` adapter whose programs may perform `!Async`; the host still calls the entry synchronously. The TypeScript profiles always may, and the others never (`boundary/no-scheduler`). |
 | `generatorVersion`      | Generated binding format version; defaults to the current version (7). Other versions are rejected.                                                                                                                                                                           |
 | `adapterId`, `ownerId`  | Opaque identities carried to later artifact stages.                                                                                                                                                                        |
 
@@ -124,8 +124,8 @@ Plan: [platform values by reference](done/platform-retained-value-bindings.md); 
 Validation accepts `abiVersion: 3` on every profile but the direct Wasm ones (`abiAvailableOnProfile`), where the
 validator reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`. On `c-native` and
 `go-native` a boundary validates by the same rules, except that an exported wrapper may throw. Both emit entries,
-hosted operations, data lenses and functions. A
-scheduler on Go is `boundary/reference-scheduler`. See the [plan](done/c-go-abi3-plan.md) and
+hosted operations, data lenses and functions, and on Go
+[tasks](host-invariants.md#tasks-on-go). See the [plan](done/c-go-abi3-plan.md) and
 [what a native host must keep true](host-invariants.md). The rest of this section is about TypeScript.
 
 | Stage | API | What it does |

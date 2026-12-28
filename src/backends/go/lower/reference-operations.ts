@@ -9,10 +9,12 @@ import type { WireTypeId } from '@/src/boundary/types.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
+import { importNode } from '../reachable.ts';
 import { goText } from './code.ts';
-import { hotName } from './hot.ts';
+import { hotName, onInstance } from './hot.ts';
 import { unsupported, type Layouts } from './layouts.ts';
 import type { GoLowering, GoReference } from './module.ts';
+import { cancelled } from './native-failures.ts';
 import { crossingType, outcomeName } from './published.ts';
 import { flush, readLens } from './storage.ts';
 
@@ -40,7 +42,8 @@ export function declareHost(
     const crossing = hostType(low);
     const held = (layout: string | undefined): boolean =>
         layout !== undefined && !isScalarStorage(low.layouts.layout(layout).kind);
-    const methods = operations.map(({ symbol, parameters, result, types }) => {
+    const methods = operations.map((operation) => {
+        const { symbol, parameters, result, waits } = operation;
         const which = (how: string) =>
             parameters
                 .flatMap((p, n) =>
@@ -52,7 +55,11 @@ export function declareHost(
             ...(which('lens') ? [`It may write through ${which('lens')}.`] : []),
             ...(result.alone && held(result.layout) ? ['Its result must be alone.'] : []),
         ];
-        const list = passedTypes(low, { parameters, types }).map((type, n) => `a${n} ${type}`);
+        const list = [
+            // Done once the task is cancelled.
+            ...(waits ? ['ctx context.Context'] : []),
+            ...passedTypes(low, operation).map((type, n) => `a${n} ${type}`),
+        ];
         return [
             ...(notes.length ? [`\t// ${notes.join(' ')}`] : []),
             `\t${symbol}(${list.join(', ')}) ${outcomeName(symbol)}`,
@@ -86,12 +93,14 @@ export function resource(low: GoLowering, id: string, handle: string): string {
 }
 
 /** A function of the host's that the program calls. */
-type HostCall = Pick<ReferenceOperation, 'parameters' | 'result' | 'error'> & { called: string };
+type HostCall = Pick<ReferenceOperation, 'parameters' | 'result' | 'error' | 'waits'> & {
+    called: string;
+};
 
 /** The body of a function of the program that calls the host's, with the lenses of one ABI. */
 export function callHost(
     low: GoLowering,
-    { called, parameters, result, error }: HostCall,
+    { called, parameters, result, error, waits }: HostCall,
     abi: ConcreteABI,
 ): Statement[] {
     const { layout: layoutOf } = low.layouts;
@@ -101,7 +110,7 @@ export function callHost(
     const thin = (id: string) => layoutOf(id).fields.some((f) => f.name === 'read');
     const before: Statement[] = [];
     const after: Statement[] = [];
-    const passed = parameters.map(({ how, layout }, n) => {
+    const given = parameters.map(({ how, layout }, n) => {
         const argument = `arg${n}`;
         const id = abi.arguments[n]!;
         if (how === 'handle')
@@ -118,15 +127,37 @@ export function callHost(
     });
     const made = result.layout ? 'out.Value' : resource(low, abi.result, 'out.Value');
     const module = low.hot?.version.module ? low.hot : undefined;
-    const end = `out.Status, out.Failure, ${!!error}`;
+    const returned = onInstance(low, 'returned', 'out.Status', 'out.Failure', `${!!error}`);
+    // Tasks call the host at the same time, so there is nothing to say of the instance.
+    const calling = low.reference!.scheduler
+        ? onInstance(low, 'proceed')
+        : module
+          ? `${hotName(module, 'HotHosting')}(instance)`
+          : 'instance.hosting = true';
+    const interruptible = waits === 'interruptible';
+    if (waits) given.unshift(interruptible ? 'task' : low.names.noTask());
     return [
+        // A task that is cancelled does not get to an operation that may wait, unless that would
+        // lose what it was going to give it.
+        ...(interruptible
+            ? [
+                  {
+                      head: 'if task.Err() != nil',
+                      body: [onInstance(low, 'proceed'), ...cancelled({ low, abi })],
+                  },
+              ]
+            : []),
         ...before,
-        module ? `${hotName(module, 'HotHosting')}(instance)` : 'instance.hosting = true',
-        `out := ${called}(${passed.join(', ')})`,
-        module
-            ? `${hotName(module, 'HotReturned')}(instance, ${end})`
-            : `instance.returned(${end})`,
+        calling,
+        `out := ${called}(${given.join(', ')})`,
+        ...(interruptible
+            ? [
+                  `interrupted := ${onInstance(low, 'interrupted', 'out.Status', 'task')}`,
+                  { head: 'if !interrupted', body: [returned] },
+              ]
+            : [returned]),
         ...after,
+        ...(interruptible ? [{ head: 'if interrupted', body: cancelled({ low, abi }) }] : []),
         ...(error
             ? [
                   {
@@ -160,13 +191,17 @@ export function addHostedOperation(
         const { symbol } = operation;
         const module = hot?.version.module ? hot : undefined;
         // A module has its own types, with the layouts of those that the host's method has.
-        const asDeclared = `func(${passedTypes(low, operation).join(', ')}) ${outcomeName(symbol)}`;
+        const types = [
+            ...(operation.waits ? ['context.Context'] : []),
+            ...passedTypes(low, operation),
+        ];
+        const asDeclared = `func(${types.join(', ')}) ${outcomeName(symbol)}`;
         const called = module
             ? `(*(*${asDeclared})(unsafe.Pointer(&method)))`
             : `instance.host.${symbol}`;
         return {
             signature: `func ${name}(${parameters.join(', ')}) ${returns(abi)}`,
-            uses: ['lmBoundaryFailure'],
+            uses: ['lmBoundaryFailure', ...(operation.waits ? [importNode('context')] : [])],
             body: [
                 ...(module ? [`method := ${hotName(module, 'HotHost')}(instance).${symbol}`] : []),
                 ...callHost(low, { ...operation, called }, abi),

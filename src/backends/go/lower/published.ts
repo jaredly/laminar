@@ -35,7 +35,7 @@ import { duplicate } from './ownership.ts';
 /** Names of the bindings that are not of a type: no type's name may be one of them. */
 const fixedNames = [
     ...['Status', 'StatusOk', 'StatusDeclaredError', 'StatusFatal', 'StatusLifecycleError'],
-    ...['Fatal', 'Outcome', 'Host', 'Instance', 'New', 'LmAbiFingerprint'],
+    ...['StatusCancelled', 'Fatal', 'Outcome', 'Host', 'Instance', 'New', 'LmAbiFingerprint'],
     // A build for hot reload has more, and names the types as any other build does.
     ...hotReserved.filter((name) => /^[A-Z]/.test(name)),
 ];

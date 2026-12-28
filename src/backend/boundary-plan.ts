@@ -566,6 +566,8 @@ export type ReferenceOperation = {
     readonly result: { readonly layout?: string; readonly alone: boolean };
     /** The union of what it throws, if it throws. */
     readonly error?: string;
+    /** It is declared `!Async`: see `ValidatedOperation.waits`. */
+    readonly waits?: 'interruptible' | 'keeps';
 };
 
 /**

@@ -2,7 +2,8 @@
  * Tasks and channels in generated Go (docs/done/async-plan.md, phase 5). A task is a goroutine with
  * a context of its own, which is done once the task is cancelled. Whatever may be cancelled is
  * given it as a hidden parameter (`Names.taskParameters`), and what waits selects on it. A context
- * that is never done stands for a mask, so neither knows of one.
+ * that is never done stands for a mask, so neither knows of one. Under ABI 3 that context is the
+ * instance's, which is done once the instance is stopped: by a panic in any task, or by `Destroy`.
  *
  * Tasks run in parallel. What one does before it hands over a value, or finishes, happens before
  * what the other side does with that.
@@ -12,7 +13,7 @@ import { importNode } from '../reachable.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { handleTable, returnUnit, type HostCall } from './host-calls.ts';
-import { declareState, hotName, messageLayout, stateValue } from './hot.ts';
+import { declareState, hotName, messageLayout, onInstance, stateValue } from './hot.ts';
 import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 import { cancelled, type NativeFunction } from './native-failures.ts';
@@ -21,10 +22,24 @@ import { cancelled, type NativeFunction } from './native-failures.ts';
  * A cancelled task is told before it does anything, even if it would not have to wait. A `select`
  * cannot see to that, as it takes any case that is ready.
  */
-const leaveFirst = (result: string): Statement => ({
+const leaveFirst = (low: GoLowering, result: string): Statement => ({
     head: 'if task.Err() != nil',
-    body: [`return ${result}`],
+    body: leaves(low, result),
 });
+
+/**
+ * What a wait does once its task is done, which gives `result` if the task is cancelled. The tasks
+ * of an instance that is stopped are done too, and go no further.
+ */
+const leaves = (low: GoLowering, result: string): string[] => [
+    ...(low.reference?.scheduler ? [onInstance(low, 'proceed')] : []),
+    `return ${result}`,
+];
+/** The same as a case of a `select`. */
+const leaving = (low: GoLowering, result: string): string[] => [
+    'case <-task.Done():',
+    ...leaves(low, result).map((line) => `\t${line}`),
+];
 
 /** The channel that `handle` names, in the local `channel`. */
 const findChannel: Statement[] = [
@@ -55,14 +70,13 @@ export function sleep(n: NativeFunction): void {
         signature: 'func hostSleep(task context.Context, milliseconds int64) bool',
         uses: [importNode('context'), importNode('time')],
         body: [
-            leaveFirst('false'),
+            leaveFirst(n.low, 'false'),
             'timer := time.NewTimer(time.Duration(milliseconds) * time.Millisecond)',
             'defer timer.Stop()',
             'select {',
             'case <-timer.C:',
             '\treturn true',
-            'case <-task.Done():',
-            '\treturn false',
+            ...leaving(n.low, 'false'),
             '}',
         ],
     }));
@@ -88,12 +102,11 @@ const sending = (n: NativeFunction, task: string): Expr => {
         uses: ['hostLookup', importNode('context')],
         body: [
             ...findChannel,
-            leaveFirst('false'),
+            leaveFirst(low, 'false'),
             'select {',
             'case channel <- value:',
             '\treturn true',
-            'case <-task.Done():',
-            '\treturn false',
+            ...leaving(low, 'false'),
             '}',
         ],
     }));
@@ -121,12 +134,11 @@ export function chanRecv(n: NativeFunction): void {
         uses: ['hostLookup', importNode('context')],
         body: [
             ...findChannel,
-            leaveFirst('nil, false'),
+            leaveFirst(n.low, 'nil, false'),
             'select {',
             'case value := <-channel:',
             '\treturn value, true',
-            'case <-task.Done():',
-            '\treturn nil, false',
+            ...leaving(n.low, 'nil, false'),
             '}',
         ],
     }));
@@ -200,6 +212,7 @@ export function taskStart({ low, args, parameters }: HostCall): Expr {
         const err = given
             ? low.layouts.layout(given).fields.findIndex((f) => f.name === 'Err')
             : -1;
+        const stops = !!low.reference?.scheduler;
         return {
             signature: goText`func ${name}(work ${low.names.type(work)}) int64`,
             uses: ['hostTask', 'hostRegister', 'hostTaskFinish', importNode('context')],
@@ -207,9 +220,17 @@ export function taskStart({ low, args, parameters }: HostCall): Expr {
                 ? // No code makes a function of this type.
                   ['panic("unreachable")']
                 : [
-                      'task, cancel := context.WithCancel(context.Background())',
+                      `task, cancel := context.WithCancel(${low.names.noTask()})`,
                       'started := &hostTask{Cancel: cancel, Finished: make(chan struct{})}',
                       'go func() {',
+                      ...(stops
+                          ? [
+                                // A task that panics stops the instance, and says no more. The
+                                // context of the instance holds this one until it is cancelled.
+                                `\tdefer func() { ${onInstance(low, 'leaveTask', 'recover()', 'cancel')} }()`,
+                                `\t${onInstance(low, 'proceed')}`,
+                            ]
+                          : []),
                       goText`\tresult, _, failed := work.${member(entry.field)}(work.environment, task)`,
                       '\tif !failed {',
                       goText`\t\tstarted.Result = ${message(low, low.layouts.abi(entry.abi).result, 'result')}`,
@@ -240,7 +261,7 @@ export function taskWait(n: NativeFunction): void {
         signature: 'func hostTaskWait(task context.Context, handles []int64) (int, any, bool)',
         uses: ['hostTask', 'hostMu', 'hostObjects', importNode('context')],
         body: [
-            leaveFirst('0, nil, false'),
+            leaveFirst(low, '0, nil, false'),
             'finished := make(chan struct{}, 1)',
             // One is enough: who waits looks for itself which task was first.
             'tell := func() {',
@@ -270,8 +291,7 @@ export function taskWait(n: NativeFunction): void {
                     { head: 'if first != nil', body: ['return at, first.Result, true'] },
                     'select {',
                     'case <-finished:',
-                    'case <-task.Done():',
-                    '\treturn 0, nil, false',
+                    ...leaving(low, '0, nil, false'),
                     '}',
                 ],
             },
@@ -314,7 +334,7 @@ export function taskWaitAll(n: NativeFunction): void {
         signature: 'func hostTaskWaitAll(task context.Context, handles []int64) (int, bool)',
         uses: ['hostTask', 'hostMu', 'hostObjects', importNode('context')],
         body: [
-            leaveFirst('0, false'),
+            leaveFirst(low, '0, false'),
             'decided := make(chan struct{}, 1)',
             'failed, remaining := -1, 0',
             'var first int64',
@@ -353,13 +373,7 @@ export function taskWaitAll(n: NativeFunction): void {
             'hostMu.Unlock()',
             {
                 head: 'if waiting',
-                body: [
-                    'select {',
-                    'case <-decided:',
-                    'case <-task.Done():',
-                    '\treturn 0, false',
-                    '}',
-                ],
+                body: ['select {', 'case <-decided:', ...leaving(low, '0, false'), '}'],
             },
             'hostMu.Lock()',
             'defer hostMu.Unlock()',
@@ -393,7 +407,20 @@ export function taskEnd(call: HostCall): Expr {
         body: [
             {
                 head: 'if ended, ok := hostLookup(handle).(*hostTask); ok',
-                body: ['ended.Cancel()', '<-ended.Finished', 'hostRelease(handle)'],
+                body: [
+                    'ended.Cancel()',
+                    ...(low.reference?.scheduler
+                        ? [
+                              'select {',
+                              'case <-ended.Finished:',
+                              // One that has panicked never finishes.
+                              `case <-${low.names.noTask()}.Done():`,
+                              `\t${onInstance(low, 'proceed')}`,
+                              '}',
+                          ]
+                        : ['<-ended.Finished']),
+                    'hostRelease(handle)',
+                ],
             },
             returnUnit(call),
         ],

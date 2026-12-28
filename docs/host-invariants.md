@@ -167,7 +167,8 @@ func (h *host) ShopBuy(cart *bindings.Cart, item bindings.Item) bindings.LmShopB
 - **An operation** may return `StatusOk`, `StatusDeclaredError` if it declares errors, or `StatusFatal`. Any other status ends the entry with `invalid-value`. If it panics, the entry ends with `StatusFatal`, too.
 - **A resource** is its handle, a `uint64`, also where an entry or an operation borrows it.
 - **A `mut ~(A, B)` argument** of an operation is one struct, put together before the call and written back after it if the program's variables lie apart.
-- **There are no tasks.** An adapter of ABI 3 cannot say `"scheduler": true` (`boundary/reference-scheduler`), and an entry that performs `!Async` is refused (`boundary/no-scheduler`). A task is a goroutine, so its calls of the host would run at the same time as others, and one that is detached could read what the host lent to an entry after that entry has ended.
+- **Tasks** need an adapter that says `"scheduler": true`. Without it an entry that performs `!Async` is refused (`boundary/no-scheduler`), and one goroutine at a time uses the instance. With it [more is allowed, and more is asked](#tasks-on-go).
+- **An `!Async` operation** takes a `context.Context` first, as under ABI 1 and 2, whether or not there is a scheduler.
 
 `LmAbiFingerprint` names the interface, as `LM_ABI_FINGERPRINT` does.
 
@@ -234,9 +235,28 @@ There is nothing to count, release or begin. The other rules are the same, becau
 
 - **Write only what is alone.** Writes through a lens and appends go straight into shared memory. Keep a `T_dup`, not a copy of the struct, before lending a value or giving it as `mut`. A vector made from a slice is not alone while the host uses the slice, or another with the same array. Constants belong to the whole process, so writing one changes it for every instance.
 - **After a fault**, do not use what was lent or given. A value held apart is still good, even after `Destroy`, and in another instance.
-- **While a value is lent**, do not touch it, and do not keep a pointer that an operation was given for `mut ~T`. One goroutine at a time may use an instance and its values. Two may read a value that no one writes.
+- **While a value is lent**, do not touch it, and do not keep a pointer that an operation was given for `mut ~T`. One goroutine at a time may use an instance and its values, unless there are [tasks](#tasks-on-go). Two may read a value that no one writes.
 - **Valid values:** a string is valid UTF-8, the tag is one of the type's cases, and a boxed case has a pointer that is not nil. The zero value of a union is its first case, which is not valid if that case is boxed. There are no cycles.
 - **A function** belongs to its instance. Calling does not use up a hold, but a `once` function is still called at most once.
+
+### Tasks on Go
+
+With `"scheduler": true` tasks are goroutines that run in parallel. The generated code keeps the instance itself safe, so nothing here needs a lock of the host's. What the host shares with itself, such as the fields of its `Host`, is its own to protect.
+
+| What | When and on which goroutine |
+| --- | --- |
+| An operation, or a function of the host's | Called by several tasks at the same time, each on its own goroutine. A detached task calls between entries too, also after the entry of a `single` instance |
+| `T_call` | Allowed at any time and on any goroutine, also several at once: in an operation, beside one, during an entry, or between entries. It does not hold up an entry |
+| An entry | One at a time. Another is refused with `StatusLifecycleError` while one runs. It may be called from an operation that a detached task called, if none runs |
+| `Destroy` | On any goroutine, but refused while an entry runs. It does not wait: see below |
+| `T_make`, `T_dup`, constructors | At any time |
+
+- **What crosses without `mut` is shared from then on.** That is a plain argument of an entry, an operation or a `T_call`, and a plain result of any of them. A task may keep it after the call has returned, so any goroutine may read it, and no one may write it, ever. To go on writing a value, pass a `T_dup` of it.
+- **`mut` means what it did.** What is given or lent must be alone, so no other goroutine may use it. No task can borrow a variable that is lent (`borrowed-capture`), so it is the host's alone again once the call has returned.
+- **A context is done** when the operation's task is cancelled. Then return `StatusCancelled`, or a result or a declared error after all. Returning it when the context is not done is a fault. An operation that is given a value which must not be lost, such as `close :: (mut Conn) ={!Async}> ()`, is never interrupted, and its context is done only when the instance is stopped. It may not return `StatusCancelled`.
+- **A fault stops the whole instance**, whether it is in the entry, in any task or in a `T_call`, and the first one is what counts. Every context is done. Whatever waits, or is about to call the host, goes no further, without a cleanup. The entry returns `StatusFatal` with that fault. If none runs, the next is refused, with the fault in its message. ABI 1 and 2 end the process if a task panics.
+- **`Destroy` stops the tasks** that are left in the same way.
+- **After a fault or `Destroy` a task may still be on its way out.** An operation that it is in goes on until it returns, and what it returns is dropped. One may be just about to begin. So let operations return soon once their context is done, and do not take away what they use before they have. A task that only computes is not stopped before it waits or calls the host.
 
 ## Under hot reload
 
@@ -258,4 +278,5 @@ same, and the host needs nothing more:
 | 1, an extra drop; 2, a shared `mut` argument; 4; 6 | AddressSanitizer, if the freed box is touched |
 | 2, a shared value that is lent, also on Go | Nothing. The other holder's value changes |
 | 3, no instance | A crash with the pool on. Nothing under AddressSanitizer |
-| 3, two threads at once | ThreadSanitizer, if a test does it. On Go, the race detector |
+| 3, two threads at once | ThreadSanitizer, if a test does it. On Go, the race detector (`go build -race`) |
+| Tasks on Go: a shared value that is written | The race detector, if a test reads it in another task |

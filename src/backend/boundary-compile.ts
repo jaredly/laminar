@@ -242,7 +242,7 @@ export function compileReferenceBoundary(
                   : 'lent'
               : 'lens';
     const operations = boundary.operations.map(
-        ({ id, binding, wire, ownership }, n): ReferenceOperation => {
+        ({ id, binding, wire, ownership, waits }, n): ReferenceOperation => {
             const { flows, error } = crossed[n]!;
             const held = (index: number) =>
                 flows[index] === undefined ? {} : { layout: layouts[flows[index]]! };
@@ -259,6 +259,7 @@ export function compileReferenceBoundary(
                     alone: ownership.result === 'owned',
                 },
                 ...(error === undefined ? {} : { error: layouts[values.length + error]! }),
+                ...(waits ? { waits } : {}),
             };
         },
     );

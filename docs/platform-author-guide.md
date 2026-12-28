@@ -94,7 +94,7 @@ Each adapter:
 | `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node`, `ts-browser`, `c-native` and `go-native`; see [what stays out](#availability-and-what-stays-out)). |
 | `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
-| `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once. Not with ABI 3. See [Operations that wait](#operations-that-wait-async). |
+| `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once. See [Operations that wait](#operations-that-wait-async). |
 | `runtimeServices` | none | Some operations are compiler runtime services (sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
 | `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig`, `includeRoots`, `maxMemoryPages`, or a browser `page`). |
 
@@ -406,7 +406,8 @@ scheduler: TypeScript has one, Go has one if the adapter says `"scheduler": true
   only ends with the program. Neither is an operation interrupted that a cleanup calls.
 - **A host in Go is called by several tasks at once**, so protect what they share. In TypeScript only one task runs at a time.
 - When the entry ends, so do the operations that detached tasks are still in. On Go they end with the process instead,
-  so under `"entryPolicy": "repeatable"` a detached task goes on between entries and may call the host then.
+  or with the instance under ABI 3, so under `"entryPolicy": "repeatable"` a detached task goes on between entries and
+  may call the host then.
 - The browser playground and `run --hot-reload` run TypeScript in simulated time, and stop with `host-promise` if an
   operation gives a promise.
 - **On Go, a cancelled task starts no `!Async` operation.** The wrapper checks the context first. An operation already
@@ -1551,7 +1552,7 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 ### Availability and what stays out
 
 ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native` and `go-native` have it
-[by their own rules](#passing-values-by-reference-on-c-and-go-abi-3), on Go without a scheduler;
+[by their own rules](#passing-values-by-reference-on-c-and-go-abi-3);
 [the plan](done/c-go-abi3-plan.md#what-is-not-done) lists what is missing. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
@@ -1608,7 +1609,7 @@ usually corrupts memory without an error. [`game-2d`](#a-2d-game-platform-c-firs
 | Outcome of an operation on C | Has a `status` and maybe an `owner` | Has neither: what the operation returns is its status |
 | Memory on C | Release the outcome's `owner` | `T_share`, `T_dup` and `T_drop`, between `lm_begin` and `lm_end` or in an operation |
 | Tags of a union | One-based, in the order of their names | The generated constants, such as `LM_Ui_View_State_Button`. Do not write the numbers |
-| `"scheduler": true` on Go | Yes | No (`boundary/reference-scheduler`) |
+| `"scheduler": true` on Go | Yes. A panic in a task ends the process | Yes. A panic in a task ends [the instance](host-invariants.md#tasks-on-go), and so do the tasks |
 | `--hot-reload` | Yes | Yes. An edit that changes a layout that the host has [asks for a restart](hot-reload.md#hosts-that-hold-the-programs-values) |
 
 ### An example with functions
@@ -1862,9 +1863,11 @@ Both print `score 0`, `score 5` and `score 10`, each with an `[add]` below it, a
 - **The function stays in the view.** A call of an ordinary function leaves the host its hold, so dropping the view ends
   it. To keep a function for longer, `T_share` it before the drop and `T_drop` it later. A `once` function is used up by its call.
 - **When a call is allowed:** between entries, in a hosted operation, and in a function of the host's that the
-  program called. An entry can be called only between entries.
+  program called. An entry can be called only between entries. With a scheduler on Go, a function can be called at any time.
 - **A fault in a handler** comes back from the call as `LM_STATUS_FATAL` or `StatusFatal`, and the instance has failed. After
   that only destroy it, and do not read the state that was lent.
+- **Tasks** call a Go host at the same time if the adapter says `"scheduler": true`. A value that crosses without `mut`
+  is then shared for good, because a task may keep it: read it, and write a `T_dup` of it. See [the rules](host-invariants.md#tasks-on-go).
 - **Effects** are checked as on TypeScript: a function type states its effects, and `linear` functions, and those that
   throw or name `!Async`, are [rejected](#functions).
 

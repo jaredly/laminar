@@ -254,7 +254,7 @@ Status: done.
 - **Entries** are methods of the instance that take their arguments by value and `mut ~T` as a pointer (`src/backends/go/lower/reference-entries.ts`). A nil pointer is refused, as `NULL` is on C. A step that writes two fields allocates nothing, whatever the size of the state.
 - **Hosted operations** are methods of `Host` (`reference-operations.ts`). A lens whose items lie apart is gathered and written back as on C. An operation's outcome has a status here, since it is the return value itself.
 - **Resources:** an entry can borrow one, as its handle. ABI 1 and 2 on Go still cannot.
-- **A scheduler is refused** (`boundary/reference-scheduler`), and so an entry that performs `!Async` is too. Tasks on Go are goroutines. They would call the host at the same time, and a detached one could read a plain argument after its entry ended, while the host writes it. The rules have nothing that a host could do about that.
+- **A scheduler was refused** in this phase (`boundary/reference-scheduler`), and so was an entry that performs `!Async`, because tasks on Go are goroutines: they call the host at the same time, and a detached one can read a plain argument after its entry ended, while the host writes it. [It works now](#tasks-on-go-added-afterwards), with rules for both.
 - **`_dup`** goes along a list in a loop under ABI 3, as on C. A Go stack that grows too deep ends the process, which no `recover` stops.
 - **Fingerprint:** the declarations and the signatures of the entries, as on C, but not the code of the methods. It is `LmAbiFingerprint` in the package.
 - **Tested** by `go-published-layouts`, `go-reference-entries`, `go-lending` and `go-hosted-operations` in `test/boundary/`, which run the programs of the C tests with hosts in a package of their own. `host-invariants.test.ts` has such a host too. ABI 1 and 2 output did not move.
@@ -330,14 +330,28 @@ The contract and examples in the platform author guide, the backend feature matr
 
 **Not done:** nothing was built or run for this plan. Timings come from the repository's notes.
 
+## Tasks on Go, added afterwards
+
+Status: done, 2026-12-28. `"scheduler": true` works with ABI 3 on Go. [The contract](../host-invariants.md#tasks-on-go) has the rules for a host.
+
+- **What was wrong before:** the glue kept who may call in plain fields (`hosting`, `broken`). With the refusal taken out, the race detector reported them at once, and a call of a function from an operation was refused because the operation of another task had returned.
+- **With a scheduler there is no such state.** A call of a function is allowed until the instance is stopped, on any goroutine, since the program runs in parallel as it is. What several goroutines use is one atomic pointer to what stopped the instance, and one context that all tasks come from.
+- **A fault in a task ends the instance, not the process**, unlike under ABI 1 and 2. An embedding host can then go on. The context wakes what waits, and each goroutine unwinds to its entry, its call or its task. `Destroy` uses the same way to end detached tasks, which otherwise would call a host that is gone.
+- **The checker needed no change.** A task cannot borrow what is lent. It can keep a plain argument, so the rule is that what crosses without `mut` is not written again.
+- **`!Async` operations** take a context and may be interrupted, as under ABI 1 and 2. They do so without a scheduler too, where the program cannot call them, so that a host's methods do not depend on it.
+- **Hot reload** works: a module calls the same methods of the instance through `hot.go`.
+- **Without a scheduler** the generated code is what it was, except for the context of an operation that is declared `!Async`.
+- **Tested** by `test/boundary/go-scheduler.test.ts`, under the race detector: the same work by four tasks and by one, faults, cancellation, detached tasks between entries, and a new version while a task waits.
+- **Left as it is:** a task that only computes is not stopped, and `Destroy` does not wait for operations that are under way.
+
 ## What is not done
 
 - **Hot reload** was refused at first, and `game-2d` lost it in phase 7. It was [done afterwards](../tasks/hot-reload-next-steps.md#4-c-and-go-platforms-of-abi-3): a swap that would change what the host was compiled against asks for a restart, and [all others work](../hot-reload.md#hosts-that-hold-the-programs-values). The notes of the phases above that call it refused describe the time before.
-- **Concurrency:** `"scheduler": true` is refused under ABI 3 on Go, and C has no scheduler, so no entry can perform `!Async` on either.
+- **Concurrency on C:** it has no scheduler, so no entry can perform `!Async`. Go was refused one at first, and [has it now](#tasks-on-go-added-afterwards).
 - **Direct Wasm** has no ABI 3. That part of the lending task was left out.
 - **Still rejected at the boundary**, as on TypeScript: [read-only `~T` parameters](../tasks/readonly-lens-parameters.md), owned lenses, lens results, `Char`, and functions that are `linear`, throw, have an open effect row or name `!Async`.
 - **`game-2d` was not run with real SDL2**, which the machine did not have. Its headless mode and its window mode ran against a stand-in header that draws nothing.
-- **Go's race detector** was run on the guide's example only, not on the tests of ABI 3. ThreadSanitizer was not run on C.
+- **Go's race detector** was run on the guide's example and on the tests of tasks, not on the others of ABI 3. ThreadSanitizer was not run on C.
 - **No example platform in the repository uses ABI 3 on Go**, or passes functions on C or Go. Only tests and the guide do.
 - **Nothing checks a host.** That was the decision. The [contract](../host-invariants.md#what-checks-the-rules) says which mistakes a tool can find, and that none finds a shared value that is lent.
 - **Copy helpers** like `toHost` and `fromHost` do not exist on C and Go.

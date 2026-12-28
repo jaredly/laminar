@@ -347,17 +347,6 @@ export function validateBoundary(
             ),
         );
 
-    // Tasks on Go are goroutines, which would call the host at the same time. Values that cross
-    // unchanged are for one goroutine at a time, and a detached task could still read what the host
-    // lent to an entry that has ended.
-    if (referenceInterface && spec.profile === 'go-native' && spec.scheduler)
-        diagnostics.push(
-            diag(
-                'boundary/reference-scheduler',
-                `ABI ${spec.abiVersion} on ${spec.profile} has no scheduler, because its tasks would share the host's values between goroutines; remove \`"scheduler": true\` from the adapter, or use ABI ${spec.abiVersion - 1}`,
-            ),
-        );
-
     if (program.runtimeAuthority && program.runtimeAuthority.ownerId !== spec.ownerId)
         diagnostics.push(
             diag(
@@ -608,8 +597,7 @@ export function validateBoundary(
     }
 
     // What waits needs something to run it. The TypeScript runtime has a scheduler, and so has Go,
-    // where the adapter has to say that its host may be called by several tasks at once. By
-    // reference it cannot say so.
+    // where the adapter has to say that its host may be called by several tasks at once.
     const scheduled =
         isTsProfile(spec.profile) || (spec.profile === 'go-native' && spec.scheduler === true);
     const needsScheduler = (what: string, loc?: SourceMark) =>
@@ -617,9 +605,9 @@ export function validateBoundary(
             diag(
                 'boundary/no-scheduler',
                 `${what}, and ${
-                    spec.profile === 'go-native' && !referenceInterface
+                    spec.profile === 'go-native'
                         ? 'this adapter does not declare `"scheduler": true`'
-                        : `the ${spec.profile} profile has no scheduler${spec.profile === 'go-native' ? ` with ABI ${spec.abiVersion}` : ''}`
+                        : `the ${spec.profile} profile has no scheduler`
                 }`,
                 loc,
             ),
@@ -766,6 +754,7 @@ export function validateBoundary(
             errors,
             ...(spec.assembly ? { assembly: spec.assembly } : {}),
             ...(assemblySection ? { assemblySection } : {}),
+            ...(spec.scheduler ? { scheduler: true as const } : {}),
             languagePolicy,
             ...(spec.sources ? { sources: spec.sources } : {}),
             ...(spec.adapterId !== undefined ? { adapterId: spec.adapterId } : {}),

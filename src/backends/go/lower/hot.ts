@@ -34,11 +34,35 @@ export const hotName = (
         | 'HotHost'
         | 'HotHosting'
         | 'HotReturned'
+        | 'HotWork'
+        | 'HotProceed'
+        | 'HotInterrupted'
+        | 'HotLeaveTask'
         | 'HotShared'
         | 'HotBox'
         | 'HotUnbox'
         | 'HotInstance',
 ): string => (version.module ? `${packageName}.${name}` : name);
+
+/** What the bindings of ABI 3 have for the program's calls of the host and its tasks. */
+const instanceNames = {
+    returned: 'HotReturned',
+    work: 'HotWork',
+    proceed: 'HotProceed',
+    interrupted: 'HotInterrupted',
+    leaveTask: 'HotLeaveTask',
+} as const;
+
+/** A call of a method of the instance, which a module makes through what `hot.go` exports. */
+export function onInstance(
+    { hot }: Pick<GoLowering, 'hot'>,
+    method: keyof typeof instanceNames,
+    ...given: string[]
+): string {
+    if (hot?.version.module)
+        return `${hotName(hot, instanceNames[method])}(${['instance', ...given].join(', ')})`;
+    return method === 'work' ? 'instance.work' : `instance.${method}(${given.join(', ')})`;
+}
 
 /**
  * What a replaceable function does first: if the current table has another function in its slot,

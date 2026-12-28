@@ -6,7 +6,7 @@
 //   3. names        what an application cannot change
 //   4. resources    created, borrowed and released through their handles
 //   5. a build      through the CLI
-//   6. refusals     what waits, and lenses
+//   6. refusals     what waits without a scheduler, and lenses
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { join } from 'node:path';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
@@ -279,17 +279,15 @@ describe('what a Go host of ABI 3 cannot do', () => {
         return result.ok ? [] : result.diagnostics.map((d) => d.code);
     };
 
-    it('is to wait or run tasks, which would share its values between goroutines', () => {
+    it('is to wait or run tasks, unless its adapter says that it has a scheduler', () => {
         const wait = module('wait :: (Int) ={!Async}> Int');
         const waits = 'f :: (Int) ={!Async}> Int\nfn f(n) { Probe.wait(n) }';
         expect(codes(waits, wait)).toEqual(['boundary/no-scheduler']);
         const task =
             'f :: (Int) ={!Async}> Int\nfn f(n) {\n    let t = ~async Probe.wait(n)\n    Task.await(~t)\n}';
         expect(codes(task, wait)).toEqual(['boundary/no-scheduler']);
-        // The adapter cannot ask for a scheduler either, whatever the program does.
         for (const app of [waits, task, 'fn f() { 0 }'])
-            expect(codes(app, wait, { scheduler: true })).toContain('boundary/reference-scheduler');
-        expect(codes(waits, wait, { scheduler: true, abiVersion: 2 })).toEqual([]);
+            expect(codes(app, wait, { scheduler: true })).toEqual([]);
         // One that is only declared is never called, so the host just has it.
         expect(codes('fn f() { 0 }', wait)).toEqual([]);
     });

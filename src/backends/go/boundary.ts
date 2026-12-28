@@ -116,8 +116,9 @@ export function emitGoReferenceSource(boundary: ValidatedBoundary, options: Sour
     );
     const { hot } = options;
     const packageName = 'bindings';
+    const scheduler = !!boundary.scheduler;
     const file = lowerGo(concrete, {
-        reference: { packageName, entries, operations, crossing },
+        reference: { packageName, entries, operations, crossing, scheduler },
         hot,
     });
     const published = file.published!;
@@ -126,6 +127,8 @@ export function emitGoReferenceSource(boundary: ValidatedBoundary, options: Sour
         [
             ...published.declarations.map((declaration) => declaration.text),
             ...published.entries.map(methodSignature),
+            // It says when the host may call what, and when it is called.
+            ...(scheduler ? ['scheduler'] : []),
         ],
         called,
     );
@@ -134,6 +137,7 @@ export function emitGoReferenceSource(boundary: ValidatedBoundary, options: Sour
         boundary.conventions.entryPolicy,
         published,
         abiFingerprint,
+        { scheduler, waits: operations.some((operation) => operation.waits) },
     );
     const own = moduleDeclarations(published).map((declaration) => declaration.text);
     const program = printGo(
@@ -142,7 +146,7 @@ export function emitGoReferenceSource(boundary: ValidatedBoundary, options: Sour
     return {
         program,
         bindings,
-        ...(hot && { hot: hotSource(packageName, true) }),
+        ...(hot && { hot: hotSource(packageName, { scheduler }) }),
         /** The fingerprint of the whole interface. The boundary's own has no layouts. */
         abiFingerprint,
         optimized,

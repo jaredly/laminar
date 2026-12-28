@@ -4,9 +4,10 @@
  * from a function of its own, whose record has code like any other: the program cannot tell them
  * apart.
  *
- * A call is allowed between entries, and wherever the host runs inside one: in a hosted operation,
- * or in a function of its own that the program called. There a panic stops at the call, and what
- * called the host ends once it is back.
+ * Without a scheduler a call is allowed between entries, and wherever the host runs inside one: in a
+ * hosted operation, or in a function of its own that the program called. There a panic stops at the
+ * call, and what called the host ends once it is back. With a scheduler a call is allowed at any
+ * time, on any goroutine, and a panic stops the instance.
  */
 import {
     describeCall,
@@ -68,6 +69,23 @@ function callFunction(
         how === 'lens' ? lensOn(low, abi.arguments[n]!, `a${n}`) : `a${n}`,
     );
     const list = ['instance *Instance', `function ${T}`, ...parameters].join(', ');
+    const called = `out.Value = function.${call.field}(${['function.environment', ...given].join(', ')})`;
+    if (low.reference!.scheduler)
+        // Any goroutine may call while the instance goes on, whatever others do.
+        return {
+            signature: `func ${name}(${list}) (out ${outcome})`,
+            shared: true,
+            body: [
+                {
+                    head: `if ${['instance == nil', ...needed, 'instance.stopped.Load() != nil'].join(' || ')}`,
+                    body: ['return lmBoundaryUncalled(instance, out)'],
+                },
+                // It recovers, so it has to be what is deferred.
+                'defer instance.leaveCall(&out.Status, &out.Failure)',
+                called,
+                'return',
+            ],
+        };
     return {
         signature: `func ${name}(${list}) (out ${outcome})`,
         shared: true,
@@ -80,7 +98,7 @@ function callFunction(
             { head: 'if !entered', body: ['return lmBoundaryUncalled(out)'] },
             // It recovers, so it has to be what is deferred.
             'defer instance.leaveCall(resumes, &out.Status, &out.Failure)',
-            `out.Value = function.${call.field}(${['function.environment', ...given].join(', ')})`,
+            called,
             'return',
         ],
     };

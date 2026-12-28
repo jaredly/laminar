@@ -15,7 +15,7 @@ import { definitionOrigin } from '@/src/typed-ir/typed-ir.ts';
 import { verifyIR } from '@/src/verification.ts';
 import { hotReserved } from '../hot-runtime.ts';
 import { Code } from './code.ts';
-import { startHot, type GoHot } from './hot.ts';
+import { onInstance, startHot, type GoHot } from './hot.ts';
 import { Layouts } from './layouts.ts';
 import { Names } from './names.ts';
 import { publish } from './published.ts';
@@ -28,6 +28,8 @@ export type GoReferenceOptions = {
     /** Every one that is declared, whether or not the program calls it. */
     operations: readonly ReferenceOperation[];
     crossing: CrossingTypes;
+    /** Tasks of the program call the host at the same time. */
+    scheduler: boolean;
 };
 
 export type GoOptions = {
@@ -59,6 +61,8 @@ export type GoReference = {
     readonly published: Published;
     /** What the host does for the program, by the identity of the operation. */
     readonly operations: ReadonlyMap<string, ReferenceOperation>;
+    /** See `GoReferenceOptions.scheduler`. */
+    readonly scheduler: boolean;
 };
 
 /** The file before anything is declared. Refuses imports that Go does not have. */
@@ -84,16 +88,20 @@ export function startModule(
     const published =
         reference &&
         publish(layouts, reference.crossing, [...reference.entries, ...reference.operations]);
-    const names = new Names(layouts, hot && hotReserved, published);
+    const started = hot && startHot(hot, program, (boundary ?? reference)!.packageName);
+    const scheduler = !!reference?.scheduler;
+    const work = scheduler ? onInstance({ hot: started }, 'work') : undefined;
+    const names = new Names(layouts, hot && hotReserved, published, work);
     return {
         layouts,
         names,
         code: new Code(names, layouts),
         registry: new Registry(names, imports),
-        ...(hot ? { hot: startHot(hot, program, (boundary ?? reference)!.packageName) } : {}),
+        ...(started ? { hot: started } : {}),
         ...(published && {
             reference: {
                 published,
+                scheduler,
                 operations: new Map(reference.operations.map((o) => [o.definition, o])),
             },
         }),
