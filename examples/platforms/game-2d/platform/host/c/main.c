@@ -2,10 +2,13 @@
  *
  * The host owns one non-resizable window, a blend-enabled accelerated renderer, the event queue,
  * the frame clock and the application's State value. Each frame it clears the target to opaque
- * black, pumps SDL events into an Input record, calls `platform_start` (frame 0, zeroed Input) or
- * `platform_step` (later frames, previous State + Input), presents the frame, and stops after the
- * frame in which `done` is true or `quit` is set. Hosted Draw operations render immediately into
- * the current target, so call order is draw order.
+ * black, calls `platform_start` (frame 0) or pumps SDL events into an Input and calls
+ * `platform_step` (later frames), presents the frame, and stops after the frame in which `done` is
+ * true or `quit` is set. Hosted Draw operations render immediately into the current target, so call
+ * order is draw order.
+ *
+ * `platform_step` updates the state where it is, in the host's own variable (boundary ABI 3).
+ * docs/host-invariants.md says what the host has to keep true of the program's values.
  *
  * Input state keeps the name rules in plain functions (`input_key_down`, `input_mouse_up`, ...)
  * that take names, not SDL events, so the headless scripted mode (`--headless --script <file>`)
@@ -25,50 +28,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Generated wire-record field names (hex of the UTF-8 field name). */
-#define FIELD_a f_61
-#define FIELD_b f_62
-#define FIELD_g f_67
-#define FIELD_r f_72
-#define FIELD_fps f_667073
-#define FIELD_height f_686569676874
-#define FIELD_title f_7469746c65
-#define FIELD_width f_7769647468
-#define FIELD_dt f_6474
-#define FIELD_keysDown f_6b657973446f776e
-#define FIELD_keysPressed f_6b65797350726573736564
-#define FIELD_keysReleased f_6b65797352656c6561736564
-#define FIELD_mouseDown f_6d6f757365446f776e
-#define FIELD_mousePressed f_6d6f75736550726573736564
-#define FIELD_mouseReleased f_6d6f75736552656c6561736564
-#define FIELD_mouseX f_6d6f75736558
-#define FIELD_mouseY f_6d6f75736559
-#define FIELD_quit f_71756974
-#define FIELD_time f_74696d65
-#define FIELD_wheel f_776865656c
-#define FIELD_done f_646f6e65
-#define FIELD_state f_7374617465
-
-/* The generated Color wire record (fields r, g, b, a). */
-typedef lm_t_05f1a770f2bf6b2a4e90b55c0894f72a74d37ea3e8e09f2f984dd326c3ba6cda lm_color;
-
-/* App-specific generated types are derived, never named by fingerprint hash. */
-typedef __typeof__(((lm_platform_config_outcome *)0)->as.ok.value) lm_platform_config;
-typedef __typeof__(((lm_platform_start_args *)0)->a0) lm_input;
-typedef __typeof__(((lm_platform_start_outcome *)0)->as.ok.value) lm_frame;
-typedef __typeof__(((lm_platform_start_outcome *)0)->as.ok.value.FIELD_state) lm_state;
-typedef __typeof__(((lm_input *)0)->FIELD_keysDown) lm_name_list;
+/* The state is the application's own type, so the host never names it. */
+typedef __typeof__(((lm_platform_start_outcome *)0)->as.ok.value.item0) app_state;
 
 #define PI 3.14159265358979323846
 #define KEY_NAME_MAX 16
 #define CIRCLE_SEGMENTS_MIN 12
 #define CIRCLE_SEGMENTS_MAX 256
 
-/* ---- owner and failure helpers ------------------------------------------------------------- */
-
-static void release_owner(lm_owner owner) {
-    if (owner.release != NULL) owner.release(owner.context);
-}
+/* ---- failure helpers ----------------------------------------------------------------------- */
 
 static void print_failure(const lm_failure *failure) {
     const char *code = (failure != NULL && failure->code != NULL) ? failure->code : "unknown";
@@ -135,39 +103,27 @@ static void log_entry_prefix(host_state *host, const char *op, int skipped) {
     log_appendf(host, "%s%s ", skipped ? "skip " : "", op);
 }
 
-#define LOG_COLOR_ARGS(color) \
-    (unsigned)(color)->FIELD_r, (unsigned)(color)->FIELD_g, (unsigned)(color)->FIELD_b
+#define LOG_COLOR_ARGS(color) (unsigned)(color).r, (unsigned)(color).g, (unsigned)(color).b
 
-/* Every draw outcome shares the same prefix layout, but the types are distinct; reset and fill
- * through __typeof__ so each operation returns its own generated outcome type. */
+/* A draw operation has no result to fill in. It fails only if the host itself is wrong. */
 #define DRAW_BEGIN(host_ptr, out) \
     do { \
-        *(out) = (__typeof__(*(out))){0}; \
         if (!(host_ptr)->frame_active) { \
-            (out)->status = LM_STATUS_FATAL; \
             (out)->as.failure = (lm_failure){"host-fault", "draw outside active frame"}; \
             return LM_STATUS_FATAL; \
         } \
     } while (0)
 
-#define DRAW_OK(out) \
-    do { \
-        (out)->status = LM_STATUS_OK; \
-        (out)->as.ok.value = 0; \
-        return LM_STATUS_OK; \
-    } while (0)
-
-static SDL_Color to_sdl_color(const lm_color *color, int opaque) {
+static SDL_Color to_sdl_color(lm_Draw_Color color) {
     SDL_Color out;
-    out.r = color->FIELD_r;
-    out.g = color->FIELD_g;
-    out.b = color->FIELD_b;
-    out.a = opaque ? 255 : color->FIELD_a;
+    out.r = *lm_Draw_Color_at_r(&color);
+    out.g = *lm_Draw_Color_at_g(&color);
+    out.b = *lm_Draw_Color_at_b(&color);
+    out.a = *lm_Draw_Color_at_a(&color);
     return out;
 }
 
-static void set_draw_color(SDL_Renderer *renderer, const lm_color *color, int opaque) {
-    SDL_Color c = to_sdl_color(color, opaque);
+static void set_draw_color(SDL_Renderer *renderer, SDL_Color c) {
     (void)SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
 }
 
@@ -195,26 +151,18 @@ static int circle_segments(double radius) {
 
 /* A line of positive thickness is a four-vertex quad built around the segment's perpendicular.
  * A zero-length line draws a thickness x thickness square centered on the point. */
-static void render_thick_line(
-    SDL_Renderer *renderer,
-    double x1,
-    double y1,
-    double x2,
-    double y2,
-    double thickness,
-    const lm_color *color
-) {
+static void render_thick_line(SDL_Renderer *renderer, double x1, double y1, double x2, double y2,
+                              double thickness, SDL_Color c) {
     double dx = x2 - x1;
     double dy = y2 - y1;
     double length = hypot(dx, dy);
-    SDL_Color c = to_sdl_color(color, 0);
     if (!(length > 0.0)) {
         SDL_FRect dot;
         dot.x = (float)(x1 - thickness / 2.0);
         dot.y = (float)(y1 - thickness / 2.0);
         dot.w = (float)thickness;
         dot.h = (float)thickness;
-        set_draw_color(renderer, color, 0);
+        set_draw_color(renderer, c);
         (void)SDL_RenderFillRectF(renderer, &dot);
         return;
     }
@@ -230,91 +178,64 @@ static void render_thick_line(
     (void)SDL_RenderGeometry(renderer, NULL, vertices, 4, indices, 6);
 }
 
-static lm_status draw_clear(void *context, const lm_color *a0, lm_draw_clear_outcome *out) {
+static lm_status draw_clear(void *context, lm_Draw_Color a0, lm_draw_clear_outcome *out) {
     host_state *host = context;
     DRAW_BEGIN(host, out);
     /* clear ignores alpha and clears to an opaque color */
+    SDL_Color c = to_sdl_color(a0);
+    c.a = 255;
     if (host->headless) {
         log_separator(host);
-        log_appendf(host, "clear #%02x%02x%02x", LOG_COLOR_ARGS(a0));
-        DRAW_OK(out);
+        log_appendf(host, "clear #%02x%02x%02x", LOG_COLOR_ARGS(c));
+        return LM_STATUS_OK;
     }
-    set_draw_color(host->renderer, a0, 1);
+    set_draw_color(host->renderer, c);
     (void)SDL_RenderClear(host->renderer);
-    DRAW_OK(out);
+    return LM_STATUS_OK;
 }
 
-static lm_status draw_rect(
-    void *context,
-    double a0,
-    double a1,
-    double a2,
-    double a3,
-    uint8_t a4,
-    const lm_color *a5,
-    lm_draw_rect_outcome *out
-) {
+static lm_status draw_rect(void *context, double a0, double a1, double a2, double a3, bool a4,
+                           lm_Draw_Color a5, lm_draw_rect_outcome *out) {
     host_state *host = context;
     DRAW_BEGIN(host, out);
+    SDL_Color c = to_sdl_color(a5);
     int skip = !points_finite(a0, a1, a2, a3) || !(a2 > 0.0) || !(a3 > 0.0);
     if (host->headless) {
         log_entry_prefix(host, "rect", skip);
-        log_appendf(
-            host,
-            "%.3f %.3f %.3f %.3f %d #%02x%02x%02x",
-            a0,
-            a1,
-            a2,
-            a3,
-            a4 != 0 ? 1 : 0,
-            LOG_COLOR_ARGS(a5)
-        );
-        DRAW_OK(out);
+        log_appendf(host, "%.3f %.3f %.3f %.3f %d #%02x%02x%02x", a0, a1, a2, a3, a4 ? 1 : 0,
+                    LOG_COLOR_ARGS(c));
+        return LM_STATUS_OK;
     }
-    if (skip) DRAW_OK(out);
+    if (skip) return LM_STATUS_OK;
     SDL_FRect rect;
     rect.x = (float)a0;
     rect.y = (float)a1;
     rect.w = (float)a2;
     rect.h = (float)a3;
-    set_draw_color(host->renderer, a5, 0);
-    if (a4 != 0) (void)SDL_RenderFillRectF(host->renderer, &rect);
+    set_draw_color(host->renderer, c);
+    if (a4) (void)SDL_RenderFillRectF(host->renderer, &rect);
     else (void)SDL_RenderDrawRectF(host->renderer, &rect);
-    DRAW_OK(out);
+    return LM_STATUS_OK;
 }
 
-static lm_status draw_circle(
-    void *context,
-    double a0,
-    double a1,
-    double a2,
-    uint8_t a3,
-    const lm_color *a4,
-    lm_draw_circle_outcome *out
-) {
+static lm_status draw_circle(void *context, double a0, double a1, double a2, bool a3,
+                             lm_Draw_Color a4, lm_draw_circle_outcome *out) {
     host_state *host = context;
     DRAW_BEGIN(host, out);
+    SDL_Color c = to_sdl_color(a4);
     int skip = !isfinite(a0) || !isfinite(a1) || !isfinite(a2) || !(a2 > 0.0);
     if (host->headless) {
         log_entry_prefix(host, "circle", skip);
-        log_appendf(
-            host,
-            "%.3f %.3f %.3f %d #%02x%02x%02x",
-            a0,
-            a1,
-            a2,
-            a3 != 0 ? 1 : 0,
-            LOG_COLOR_ARGS(a4)
-        );
-        DRAW_OK(out);
+        log_appendf(host, "%.3f %.3f %.3f %d #%02x%02x%02x", a0, a1, a2, a3 ? 1 : 0,
+                    LOG_COLOR_ARGS(c));
+        return LM_STATUS_OK;
     }
-    if (skip) DRAW_OK(out);
+    if (skip) return LM_STATUS_OK;
     double cx = a0;
     double cy = a1;
     double radius = a2;
     int segments = circle_segments(radius);
-    SDL_Color c = to_sdl_color(a4, 0);
-    if (a3 != 0) {
+    if (a3) {
         SDL_Vertex vertices[CIRCLE_SEGMENTS_MAX + 1];
         int indices[CIRCLE_SEGMENTS_MAX * 3];
         vertices[0] = make_vertex(cx, cy, c);
@@ -373,39 +294,24 @@ static lm_status draw_circle(
             segments * 6
         );
     }
-    DRAW_OK(out);
+    return LM_STATUS_OK;
 }
 
-static lm_status draw_line(
-    void *context,
-    double a0,
-    double a1,
-    double a2,
-    double a3,
-    double a4,
-    const lm_color *a5,
-    lm_draw_line_outcome *out
-) {
+static lm_status draw_line(void *context, double a0, double a1, double a2, double a3, double a4,
+                           lm_Draw_Color a5, lm_draw_line_outcome *out) {
     host_state *host = context;
     DRAW_BEGIN(host, out);
+    SDL_Color c = to_sdl_color(a5);
     int skip = !points_finite(a0, a1, a2, a3) || !isfinite(a4) || !(a4 > 0.0);
     if (host->headless) {
         log_entry_prefix(host, "line", skip);
-        log_appendf(
-            host,
-            "%.3f %.3f %.3f %.3f %.3f #%02x%02x%02x",
-            a0,
-            a1,
-            a2,
-            a3,
-            a4,
-            LOG_COLOR_ARGS(a5)
-        );
-        DRAW_OK(out);
+        log_appendf(host, "%.3f %.3f %.3f %.3f %.3f #%02x%02x%02x", a0, a1, a2, a3, a4,
+                    LOG_COLOR_ARGS(c));
+        return LM_STATUS_OK;
     }
-    if (skip) DRAW_OK(out);
-    render_thick_line(host->renderer, a0, a1, a2, a3, a4, a5);
-    DRAW_OK(out);
+    if (skip) return LM_STATUS_OK;
+    render_thick_line(host->renderer, a0, a1, a2, a3, a4, c);
+    return LM_STATUS_OK;
 }
 
 /* ---- embedded 8x8 bitmap font ------------------------------------------------------------- */
@@ -684,10 +590,11 @@ static const uint8_t *text_glyph(uint32_t code) {
 /* Headless string arguments are quoted with `"`; `"` and `\` are backslash-escaped, newline,
  * carriage return and tab use \n, \r and \t, other C0 controls and DEL use \xHH, and printable
  * ASCII and UTF-8 bytes pass through unchanged. */
-static void log_append_text(host_state *host, lm_view text) {
+static void log_append_text(host_state *host, lm_String text) {
+    const char *bytes = lm_String_bytes(text);
     log_appendf(host, "\"");
-    for (size_t i = 0; i < (size_t)text.length; i++) {
-        unsigned char c = text.data[i];
+    for (size_t i = 0; i < lm_String_length(text); i++) {
+        unsigned char c = (unsigned char)bytes[i];
         if (c == '"') log_appendf(host, "\\\"");
         else if (c == '\\') log_appendf(host, "\\\\");
         else if (c == '\n') log_appendf(host, "\\n");
@@ -732,79 +639,40 @@ static void render_text(
     }
 }
 
-static lm_status draw_text(
-    void *context,
-    double a0,
-    double a1,
-    double a2,
-    lm_view a3,
-    const lm_color *a4,
-    lm_draw_text_outcome *out
-) {
+static lm_status draw_text(void *context, double a0, double a1, double a2, lm_String a3,
+                           lm_Draw_Color a4, lm_draw_text_outcome *out) {
     host_state *host = context;
     DRAW_BEGIN(host, out);
-    int skip =
-        !isfinite(a0) || !isfinite(a1) || !isfinite(a2) || !(a2 > 0.0) || a3.length == 0;
+    SDL_Color c = to_sdl_color(a4);
+    size_t length = lm_String_length(a3);
+    int skip = !isfinite(a0) || !isfinite(a1) || !isfinite(a2) || !(a2 > 0.0) || length == 0;
     if (host->headless) {
         log_entry_prefix(host, "text", skip);
-        log_appendf(
-            host,
-            "%.3f %.3f %.3f #%02x%02x%02x ",
-            a0,
-            a1,
-            a2,
-            LOG_COLOR_ARGS(a4)
-        );
+        log_appendf(host, "%.3f %.3f %.3f #%02x%02x%02x ", a0, a1, a2, LOG_COLOR_ARGS(c));
         log_append_text(host, a3);
-        DRAW_OK(out);
+        return LM_STATUS_OK;
     }
-    if (skip) DRAW_OK(out);
-    render_text(
-        host->renderer,
-        a0,
-        a1,
-        text_scale(a2),
-        a3.data,
-        (size_t)a3.length,
-        to_sdl_color(a4, 0)
-    );
-    DRAW_OK(out);
+    if (skip) return LM_STATUS_OK;
+    render_text(host->renderer, a0, a1, text_scale(a2), (const uint8_t *)lm_String_bytes(a3),
+                length, c);
+    return LM_STATUS_OK;
 }
 
-static lm_status draw_triangle(
-    void *context,
-    double a0,
-    double a1,
-    double a2,
-    double a3,
-    double a4,
-    double a5,
-    uint8_t a6,
-    const lm_color *a7,
-    lm_draw_triangle_outcome *out
-) {
+static lm_status draw_triangle(void *context, double a0, double a1, double a2, double a3, double a4,
+                               double a5, bool a6, lm_Draw_Color a7,
+                               lm_draw_triangle_outcome *out) {
     host_state *host = context;
     DRAW_BEGIN(host, out);
+    SDL_Color c = to_sdl_color(a7);
     int skip = !points_finite(a0, a1, a2, a3) || !isfinite(a4) || !isfinite(a5);
     if (host->headless) {
         log_entry_prefix(host, "triangle", skip);
-        log_appendf(
-            host,
-            "%.3f %.3f %.3f %.3f %.3f %.3f %d #%02x%02x%02x",
-            a0,
-            a1,
-            a2,
-            a3,
-            a4,
-            a5,
-            a6 != 0 ? 1 : 0,
-            LOG_COLOR_ARGS(a7)
-        );
-        DRAW_OK(out);
+        log_appendf(host, "%.3f %.3f %.3f %.3f %.3f %.3f %d #%02x%02x%02x", a0, a1, a2, a3, a4, a5,
+                    a6 ? 1 : 0, LOG_COLOR_ARGS(c));
+        return LM_STATUS_OK;
     }
-    if (skip) DRAW_OK(out);
-    if (a6 != 0) {
-        SDL_Color c = to_sdl_color(a7, 0);
+    if (skip) return LM_STATUS_OK;
+    if (a6) {
         SDL_Vertex vertices[3];
         vertices[0] = make_vertex(a0, a1, c);
         vertices[1] = make_vertex(a2, a3, c);
@@ -812,11 +680,11 @@ static lm_status draw_triangle(
         int indices[3] = {0, 1, 2};
         (void)SDL_RenderGeometry(host->renderer, NULL, vertices, 3, indices, 3);
     } else {
-        render_thick_line(host->renderer, a0, a1, a2, a3, 1.0, a7);
-        render_thick_line(host->renderer, a2, a3, a4, a5, 1.0, a7);
-        render_thick_line(host->renderer, a4, a5, a0, a1, 1.0, a7);
+        render_thick_line(host->renderer, a0, a1, a2, a3, 1.0, c);
+        render_thick_line(host->renderer, a2, a3, a4, a5, 1.0, c);
+        render_thick_line(host->renderer, a4, a5, a0, a1, 1.0, c);
     }
-    DRAW_OK(out);
+    return LM_STATUS_OK;
 }
 
 /* ---- input state ------------------------------------------------------------------------- */
@@ -852,15 +720,6 @@ typedef struct {
     double wheel;
     int quit;
 } input_state;
-
-typedef struct {
-    lm_view *mouse_down;
-    lm_view *mouse_pressed;
-    lm_view *mouse_released;
-    lm_view *keys_down;
-    lm_view *keys_pressed;
-    lm_view *keys_released;
-} input_views;
 
 static uint32_t input_intern(input_state *in, const char *name, size_t length) {
     for (size_t i = 0; i < in->name_count; i++) {
@@ -982,48 +841,6 @@ static void input_begin_frame(input_state *in) {
     in->quit = 0;
 }
 
-static lm_view *views_for_ids(const input_state *in, const uint32_t *ids, size_t count) {
-    if (count == 0) return NULL;
-    lm_view *views = malloc(count * sizeof *views);
-    if (views == NULL) return NULL;
-    for (size_t i = 0; i < count; i++) {
-        uint32_t id = ids[i];
-        views[i].data = (const uint8_t *)in->names[id];
-        views[i].length = (uint64_t)in->lengths[id];
-    }
-    return views;
-}
-
-static void input_views_free(input_views *views) {
-    free(views->mouse_down);
-    free(views->mouse_pressed);
-    free(views->mouse_released);
-    free(views->keys_down);
-    free(views->keys_pressed);
-    free(views->keys_released);
-    memset(views, 0, sizeof *views);
-}
-
-static int input_views_build(const input_state *in, input_views *views) {
-    memset(views, 0, sizeof *views);
-    views->mouse_down = views_for_ids(in, in->held_buttons, in->held_button_count);
-    if (in->held_button_count > 0 && views->mouse_down == NULL) goto fail;
-    views->mouse_pressed = views_for_ids(in, in->pressed_buttons, in->pressed_button_count);
-    if (in->pressed_button_count > 0 && views->mouse_pressed == NULL) goto fail;
-    views->mouse_released = views_for_ids(in, in->released_buttons, in->released_button_count);
-    if (in->released_button_count > 0 && views->mouse_released == NULL) goto fail;
-    views->keys_down = views_for_ids(in, in->held_keys, in->held_key_count);
-    if (in->held_key_count > 0 && views->keys_down == NULL) goto fail;
-    views->keys_pressed = views_for_ids(in, in->pressed_keys, in->pressed_key_count);
-    if (in->pressed_key_count > 0 && views->keys_pressed == NULL) goto fail;
-    views->keys_released = views_for_ids(in, in->released_keys, in->released_key_count);
-    if (in->released_key_count > 0 && views->keys_released == NULL) goto fail;
-    return 1;
-fail:
-    input_views_free(views);
-    return 0;
-}
-
 static void input_state_free(input_state *in) {
     for (size_t i = 0; i < in->name_count; i++) free(in->names[i]);
     free(in->names);
@@ -1037,42 +854,45 @@ static void input_state_free(input_state *in) {
     memset(in, 0, sizeof *in);
 }
 
-/* Build the lm_input wire record from the current input state and its views. */
-static void build_input_record(
-    const input_state *in,
-    const input_views *views,
-    double dt,
-    double time,
-    uint32_t width,
-    uint32_t height,
-    lm_input *record
-) {
-    memset(record, 0, sizeof *record);
-    record->FIELD_dt = dt;
-    record->FIELD_time = time;
-    record->FIELD_width = width;
-    record->FIELD_height = height;
-    record->FIELD_mouseX = in->mouse_x;
-    record->FIELD_mouseY = in->mouse_y;
-    record->FIELD_wheel = in->wheel;
-    record->FIELD_quit = in->quit ? 1u : 0u;
-    if (in->held_button_count > 0)
-        record->FIELD_mouseDown =
-            (lm_name_list){views->mouse_down, (uint64_t)in->held_button_count};
-    if (in->pressed_button_count > 0)
-        record->FIELD_mousePressed =
-            (lm_name_list){views->mouse_pressed, (uint64_t)in->pressed_button_count};
-    if (in->released_button_count > 0)
-        record->FIELD_mouseReleased =
-            (lm_name_list){views->mouse_released, (uint64_t)in->released_button_count};
-    if (in->held_key_count > 0)
-        record->FIELD_keysDown = (lm_name_list){views->keys_down, (uint64_t)in->held_key_count};
-    if (in->pressed_key_count > 0)
-        record->FIELD_keysPressed =
-            (lm_name_list){views->keys_pressed, (uint64_t)in->pressed_key_count};
-    if (in->released_key_count > 0)
-        record->FIELD_keysReleased =
-            (lm_name_list){views->keys_released, (uint64_t)in->released_key_count};
+/* The names with these ids, as a list of the program. */
+static lm_List_String make_names(const input_state *in, const uint32_t *ids, size_t count) {
+    lm_List_String names = lm_List_String_make_nil();
+    while (count-- > 0) {
+        lm_String name = lm_String_make(in->names[ids[count]], in->lengths[ids[count]]);
+        names = lm_List_String_make_cons(name, names);
+    }
+    return names;
+}
+
+/* The instance is idle between frames, so a span on it can only fail if the host is wrong. */
+static void begin_values(lm_instance *instance) {
+    if (lm_begin(instance) == LM_STATUS_OK) return;
+    fprintf(stderr, "fatal: host-fault: the program is not idle\n");
+    exit(70);
+}
+
+/* Build this frame's Input from the current input state. `drop_input` ends the host's hold. */
+static lm_Input make_input(lm_instance *instance, const input_state *in, double dt, double time,
+                           uint32_t width, uint32_t height) {
+    begin_values(instance);
+    lm_List_String keys_down = make_names(in, in->held_keys, in->held_key_count);
+    lm_List_String keys_pressed = make_names(in, in->pressed_keys, in->pressed_key_count);
+    lm_List_String keys_released = make_names(in, in->released_keys, in->released_key_count);
+    lm_List_String mouse_down = make_names(in, in->held_buttons, in->held_button_count);
+    lm_List_String mouse_pressed = make_names(in, in->pressed_buttons, in->pressed_button_count);
+    lm_List_String mouse_released = make_names(in, in->released_buttons, in->released_button_count);
+    /* The fields of a record are in name order. */
+    lm_Input made = lm_Input_make(dt, height, keys_down, keys_pressed, keys_released, mouse_down,
+                                  mouse_pressed, mouse_released, in->mouse_x, in->mouse_y,
+                                  in->quit != 0, time, in->wheel, width);
+    (void)lm_end(instance);
+    return made;
+}
+
+static void drop_input(lm_instance *instance, lm_Input made) {
+    begin_values(instance);
+    lm_Input_drop(made);
+    (void)lm_end(instance);
 }
 
 /* ---- headless script --------------------------------------------------------------------- */
@@ -1472,14 +1292,11 @@ static void draw_fps_overlay(
 int main(int argc, char **argv) {
     host_state host = {0};
     input_state input = {0};
-    input_views active_views = {0};
-    lm_input record = {0};
-    lm_platform_step_args step_args = {0};
-    lm_platform_step_outcome step_out = {0};
-    lm_platform_config_outcome config_out = {0};
+    lm_platform_config_outcome config_out;
+    lm_platform_start_outcome start_out;
+    lm_platform_step_outcome step_out;
     lm_instance *instance = NULL;
-    lm_owner prev_owner = {0};
-    lm_state state;
+    app_state state;
     char scancode_names[SDL_NUM_SCANCODES][KEY_NAME_MAX];
     char *title = NULL;
     FILE *script = NULL;
@@ -1515,7 +1332,6 @@ int main(int argc, char **argv) {
     }
     host.headless = headless;
 
-    memset(&state, 0, sizeof state);
     memset(scancode_names, 0, sizeof scancode_names);
 
     lm_host host_table = {0};
@@ -1537,46 +1353,39 @@ int main(int argc, char **argv) {
     /* Window config is read once; copy the title into a NUL-terminated buffer. */
     if (platform_config(instance, &config_out) != LM_STATUS_OK) {
         print_failure(&config_out.as.failure);
-        release_owner(config_out.owner);
         exit_code = 70;
         goto cleanup;
     }
     {
-        lm_platform_config config = config_out.as.ok.value;
-        config_width = config.FIELD_width;
-        config_height = config.FIELD_height;
-        fps = config.FIELD_fps;
-        lm_view title_view = config.FIELD_title;
-        title = malloc((size_t)title_view.length + 1);
-        if (title == NULL) {
-            release_owner(config_out.owner);
-            host_oom();
-        }
-        if (title_view.length > 0 && title_view.data != NULL)
-            memcpy(title, title_view.data, (size_t)title_view.length);
-        title[(size_t)title_view.length] = '\0';
+        lm_Driver_Config config = config_out.as.ok.value;
+        config_width = *lm_Driver_Config_at_width(&config);
+        config_height = *lm_Driver_Config_at_height(&config);
+        fps = *lm_Driver_Config_at_fps(&config);
+        lm_String text = *lm_Driver_Config_at_title(&config);
+        size_t length = lm_String_length(text);
+        title = malloc(length + 1);
+        if (title == NULL) host_oom();
+        memcpy(title, lm_String_bytes(text), length);
+        title[length] = '\0';
+        begin_values(instance);
+        lm_Driver_Config_drop(config);
+        (void)lm_end(instance);
     }
-    release_owner(config_out.owner);
 
     if (headless) {
         uint64_t frame_index = 1;
-        lm_platform_start_args start_args = {0};
-        lm_platform_start_outcome start_out = {0};
         log_clear(&host);
         host.frame_active = 1;
-        lm_status status = platform_start(instance, &start_args, &start_out);
+        lm_status status = platform_start(instance, &start_out);
         host.frame_active = 0;
         if (status != LM_STATUS_OK) {
             print_failure(&start_out.as.failure);
-            release_owner(start_out.owner);
             exit_code = 70;
             goto cleanup;
         }
-        prev_owner = start_out.owner;
+        state = start_out.as.ok.value.item0;
         {
-            lm_frame frame = start_out.as.ok.value;
-            state = frame.FIELD_state;
-            int done = frame.FIELD_done != 0;
+            int done = start_out.as.ok.value.item1;
             printf("frame 0 done=%d |", done);
             if (host.log_len > 0) printf(" %s", host.log);
             printf("\n");
@@ -1593,46 +1402,26 @@ int main(int argc, char **argv) {
                 exit_code = 1;
                 goto cleanup;
             }
-            input_views_free(&active_views);
-            if (!input_views_build(&input, &active_views)) host_oom();
             double dt = fps > 0 ? 1.0 / (double)fps : 0.0;
             double time = (double)frame_index * dt;
-            build_input_record(
-                &input,
-                &active_views,
-                dt,
-                time,
-                config_width,
-                config_height,
-                &record
-            );
+            lm_Input made = make_input(instance, &input, dt, time, config_width, config_height);
             log_clear(&host);
-            step_args.a0 = state;
-            step_args.a1 = record;
-            memset(&step_out, 0, sizeof step_out);
             host.frame_active = 1;
-            status = platform_step(instance, &step_args, &step_out);
+            status = platform_step(instance, &state, made, &step_out);
             host.frame_active = 0;
-            input_views_free(&active_views);
-            /* The previous outcome owns the previous State; release it only after platform_step. */
-            release_owner(prev_owner);
-            prev_owner = (lm_owner){0};
             if (status != LM_STATUS_OK) {
                 print_failure(&step_out.as.failure);
-                release_owner(step_out.owner);
                 exit_code = 70;
                 goto cleanup;
             }
-            prev_owner = step_out.owner;
+            drop_input(instance, made);
             {
-                lm_frame frame = step_out.as.ok.value;
-                state = frame.FIELD_state;
-                int done = frame.FIELD_done != 0;
+                int done = step_out.as.ok.value;
                 printf("frame %llu done=%d |", (unsigned long long)frame_index, done);
                 if (host.log_len > 0) printf(" %s", host.log);
                 printf("\n");
                 fflush(stdout);
-                if (done || record.FIELD_quit != 0) {
+                if (done || input.quit) {
                     exit_code = 0;
                     break;
                 }
@@ -1689,34 +1478,26 @@ int main(int argc, char **argv) {
     prev_frame_start = start_counter;
     next_deadline = (double)start_counter;
 
-    /* Frame 0: zeroed Input and a clean black target. */
+    /* Frame 0: no Input yet, and a clean black target. */
     {
         (void)SDL_SetRenderDrawColor(host.renderer, 0, 0, 0, 255);
         (void)SDL_RenderClear(host.renderer);
-        lm_platform_start_args start_args = {0};
-        lm_platform_start_outcome start_out = {0};
         host.frame_active = 1;
         Uint64 step_begin = SDL_GetPerformanceCounter();
-        lm_status status = platform_start(instance, &start_args, &start_out);
+        lm_status status = platform_start(instance, &start_out);
         Uint64 step_end = SDL_GetPerformanceCounter();
         host.frame_active = 0;
         if (status != LM_STATUS_OK) {
             print_failure(&start_out.as.failure);
-            release_owner(start_out.owner);
             exit_code = 70;
             goto cleanup;
         }
-        prev_owner = start_out.owner;
+        state = start_out.as.ok.value.item0;
         SDL_RenderPresent(host.renderer);
         if (overlay)
-            fps_record(
-                &fps_hist,
-                SDL_GetPerformanceCounter(),
-                counter_ms(step_begin, step_end, frequency)
-            );
-        lm_frame frame = start_out.as.ok.value;
-        state = frame.FIELD_state;
-        if (frame.FIELD_done != 0) {
+            fps_record(&fps_hist, SDL_GetPerformanceCounter(),
+                       counter_ms(step_begin, step_end, frequency));
+        if (start_out.as.ok.value.item1) {
             exit_code = 0;
             goto cleanup;
         }
@@ -1745,62 +1526,35 @@ int main(int argc, char **argv) {
         input_begin_frame(&input);
         pump_events(&host, &input, scancode_names);
 
-        input_views_free(&active_views);
-        if (!input_views_build(&input, &active_views)) host_oom();
-
-        build_input_record(
-            &input,
-            &active_views,
-            dt,
-            time,
-            config_width,
-            config_height,
-            &record
-        );
+        lm_Input made = make_input(instance, &input, dt, time, config_width, config_height);
 
         (void)SDL_SetRenderDrawColor(host.renderer, 0, 0, 0, 255);
         (void)SDL_RenderClear(host.renderer);
 
-        step_args.a0 = state;
-        step_args.a1 = record;
-        memset(&step_out, 0, sizeof step_out);
         host.frame_active = 1;
         Uint64 step_begin = SDL_GetPerformanceCounter();
-        lm_status status = platform_step(instance, &step_args, &step_out);
+        lm_status status = platform_step(instance, &state, made, &step_out);
         Uint64 step_end = SDL_GetPerformanceCounter();
         host.frame_active = 0;
-        input_views_free(&active_views);
-
-        /* The previous outcome owns the previous State; release it only after platform_step returns. */
-        release_owner(prev_owner);
-        prev_owner = (lm_owner){0};
-
         if (status != LM_STATUS_OK) {
             print_failure(&step_out.as.failure);
-            release_owner(step_out.owner);
             exit_code = 70;
             goto cleanup;
         }
-        prev_owner = step_out.owner;
-        if (overlay)
-            draw_fps_overlay(host.renderer, &fps_hist, step_end, frequency, fps);
+        drop_input(instance, made);
+        if (overlay) draw_fps_overlay(host.renderer, &fps_hist, step_end, frequency, fps);
         SDL_RenderPresent(host.renderer);
         if (overlay)
-            fps_record(
-                &fps_hist,
-                SDL_GetPerformanceCounter(),
-                counter_ms(step_begin, step_end, frequency)
-            );
-        lm_frame frame = step_out.as.ok.value;
-        state = frame.FIELD_state;
-        if (frame.FIELD_done != 0 || record.FIELD_quit != 0) {
+            fps_record(&fps_hist, SDL_GetPerformanceCounter(),
+                       counter_ms(step_begin, step_end, frequency));
+        if (step_out.as.ok.value || input.quit) {
             exit_code = 0;
             goto cleanup;
         }
     }
 
 cleanup:
-    release_owner(prev_owner);
+    /* This frees the state too, and all else that the program made. */
     if (instance != NULL) (void)lm_destroy(instance);
     if (host.renderer != NULL) SDL_DestroyRenderer(host.renderer);
     if (host.window != NULL) SDL_DestroyWindow(host.window);
@@ -1809,7 +1563,6 @@ cleanup:
     free(host.log);
     free(script_line);
     if (script != NULL) fclose(script);
-    input_views_free(&active_views);
     input_state_free(&input);
     return exit_code;
 }

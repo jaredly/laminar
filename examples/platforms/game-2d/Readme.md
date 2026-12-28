@@ -2,7 +2,7 @@
 
 The `local:game-2d` platform gives an application one fixed window, shape and text drawing through
 hosted `Draw` calls, per-frame mouse and keyboard `Input`, and a host-owned frame loop. State lives in the
-host between frames. `step` updates it in place through a lens, and `draw` and `done` look at it
+host, which lends its variable to the program for each frame (boundary ABI 3). `step` updates it in place through a lens, and `draw` and `done` look at it
 through a read-only one. The first adapter is `c-native`, backed by SDL2 through a pkg-config module. The
 contract is library-neutral, so Go and browser adapters can follow without changing applications.
 
@@ -169,9 +169,7 @@ Other limits and deferrals:
 - Text is a single embedded 8x8 bitmap font; polygons beyond triangles, images/sprites, audio,
   retained values for C/Go, and the Go, `ts-browser` and `wasm-direct-browser` adapters are
   follow-ups.
-- ABI 2 copies `State` at each crossing; the lens lives entirely inside the program and the
-  exported wrappers stay value-to-value. The host can lend its own variable once hosted operations
-  are built on C for ABI 3 ([plan](../../../docs/plans/c-go-abi3-plan.md)).
+- A `State` that holds functions cannot be built yet (`unsupported-boundary-abi`).
 
 ## Headless scripted mode
 
@@ -186,7 +184,7 @@ bun run laminar run examples/platforms/game-2d/apps/pong.lm -- --headless --scri
 The script has one line per frame after frame 0 (a blank line means no events; EOF acts as a blank
 line). Tokens are whitespace-separated and applied in order: `keydown:<name>`, `keyup:<name>`,
 `mousedown:<button>`, `mouseup:<button>`, `mouse:<x>,<y>`, `wheel:<delta>`, `quit`. Headless mode
-pins `dt = 1/fps` and `time = frame/fps` for determinism; frame 0 gets a zero `Input`.
+pins `dt = 1/fps` and `time = frame/fps` for determinism; frame 0 has no `Input`, since it only draws what `init` gives.
 
 Frame line: `frame <n> done=<0|1> | <entries>`, where entries are joined by `"; "` in call order
 (an empty log leaves nothing after `|`). Normalized entries, with numbers fixed to 3 decimals,
@@ -219,9 +217,9 @@ host init, usage or script error.
 | `platform/platform.lm` | The contract: `State`, value requirements, `init`, `step`, `draw`, `done`. |
 | `platform/Draw.lm` | `Draw` effect, `Color`, six hosted operations, `textWidth` and pure color helpers. |
 | `platform/Input.lm` | The `Input` record and list predicates. |
-| `platform/Driver.lm` | `Config`, `Frame(s)`, lens-based `start` and `step`. |
+| `platform/Driver.lm` | `Config`, and `start` and `step`, which draw a frame and say whether it is the last. |
 | `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep` wrappers. |
-| `platform/platform.json` | Inventory, entries, `linkImports`, one `c-native` adapter (ABI 2, executable, repeatable, `pkgConfig: ["sdl2"]`). |
+| `platform/platform.json` | Inventory, entries, `linkImports`, one `c-native` adapter (ABI 3, executable, repeatable, `pkgConfig: ["sdl2"]`). |
 | `platform/host/c/main.c` | SDL2 host (window, events, frame loop, draw ops) and headless scripted mode. |
 | `apps/pong.lm` | The example game. |
 | `apps/empty.lm` | Minimal smoke app. |

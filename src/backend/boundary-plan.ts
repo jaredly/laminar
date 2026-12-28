@@ -526,9 +526,9 @@ export type ReferenceBoundaryPlan = {
 };
 
 /**
- * How an argument reaches an entry by reference (ABI 3): given for good, lent as a value that only
- * its holder counts, as a lens on the host's variable, or as the handle of a resource, on which
- * the program has a lens for the call.
+ * How an argument crosses by reference (ABI 3), to an entry or to a hosted operation: given for
+ * good, lent as a value that only its holder counts, as a lens on the caller's variable, or as the
+ * handle of a resource.
  */
 export type ReferenceArgument = 'given' | 'lent' | 'lens' | 'handle';
 
@@ -539,6 +539,23 @@ export type ReferenceEntry = {
     readonly parameters: readonly ReferenceArgument[];
     /** The result is `mut`: nothing else holds any of it. */
     readonly alone: boolean;
+};
+
+/**
+ * A hosted operation whose values cross by reference (ABI 3). The program may never call it, so its
+ * layouts are here, those of whole variables where it is lent one. A resource has none: only its
+ * handle crosses.
+ */
+export type ReferenceOperation = {
+    /** The identity that the program's wrappers of it have. */
+    readonly definition: string;
+    /** Its member of the host table. */
+    readonly symbol: string;
+    readonly parameters: readonly { readonly how: ReferenceArgument; readonly layout?: string }[];
+    /** `alone`: the result is `mut`, so nothing else may hold any of it. */
+    readonly result: { readonly layout?: string; readonly alone: boolean };
+    /** The union of what it throws, if it throws. */
+    readonly error?: string;
 };
 
 /**

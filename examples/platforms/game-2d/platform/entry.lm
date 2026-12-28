@@ -3,14 +3,11 @@
 fn platformConfig(): Driver.Config {
     Driver.Config.{width: width, height: height, title: title, fps: fps}
 }
-platformStart :: (Input) ={!Draw.Draw}> mut Driver.Frame(State)
-fn platformStart(input) {
-    Driver.start(init, draw, done, input)
-}
-platformStep :: (mut State, Input) ={!Draw.Draw}> mut Driver.Frame(State)
-fn platformStep(mut state, input) {
-    let finished = Driver.step(step, draw, done, ~state, input)
-    Driver.Frame.{state: state, done: dup(finished)}
-}
+// Draws the first frame, and gives the host the state to keep and whether it is done already.
+platformStart :: () ={!Draw.Draw}> mut (State, Bool)
+fn platformStart() { Driver.start(init, draw, done) }
+// The host lends the state that it keeps, for one frame.
+platformStep :: (mut ~State, Input) ={!Draw.Draw}> Bool
+fn platformStep(mut ~state, input) { Driver.step(step, draw, done, ~state, input) }
 
 ()

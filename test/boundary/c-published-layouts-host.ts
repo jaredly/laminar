@@ -16,8 +16,19 @@ int64_t sizeOf(void *environment, lm_Probe_View_Probe_Msg view);
 /* How many blocks the instance has, with the pool off. */
 size_t live_blocks(lm_instance *instance);
 
+/* The program calls no operation, but the table needs them all. */
+static lm_status Host0(void *context, lm_Probe_Model *a0, lm_Probe_Msg a1, lm_Probe_Model a2,
+    lm_Host0_outcome *out) {
+    (void)context, (void)a0, (void)a1, (void)a2, (void)out;
+    return LM_STATUS_FATAL;
+}
+static lm_status Host1(void *context, lm_Probe_Secret a0, lm_Record_left_right a1, lm_Record_b a2,
+    lm_Host1_outcome *out) {
+    (void)context, (void)a0, (void)a1, (void)a2, (void)out;
+    return LM_STATUS_FATAL;
+}
 static lm_instance *create(void) {
-    lm_host host = {0};
+    lm_host host = {.Host0 = Host0, .Host1 = Host1};
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     assert(lm_create(&host, &instance, &failure) == LM_STATUS_OK);

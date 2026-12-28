@@ -121,7 +121,7 @@ Left for later phases:
 - **4 (done):** compile the C host against the published header and replace its struct and helper names, `begin` and `end`. `_dup` recurses along lists (the stack overflowed between 100,000 and 200,000 cells on an 8 MB stack), so it should loop as `_drop` does. An export symbol that equals a function's own name, such as `step`, gives C that does not compile, because the package's names do not avoid it.
 - **5 (done):** replace `ENTER` with real entries. An entry must not drop plain arguments, which its ABI 1 and 2 glue does because it made them.
 - **6 (done):** lend through the real entries, and add a value whose lens is made of parts: a lens on a tuple is a struct of one pointer for each item.
-- **7:** test the hosted column of the contract. The pieces of a `mut ~(A, B)` argument may lie apart (`~(a, b)`), so the glue has to put them together for the host and write them back. Running out of memory in a helper that a hosted operation calls would jump across the host's frames.
+- **7 (done):** test the hosted column of the contract. The pieces of a `mut ~(A, B)` argument may lie apart (`~(a, b)`), so the glue has to put them together for the host and write them back. Running out of memory in a helper that a hosted operation calls would jump across the host's frames.
 - **8:** move the Go probe to a host in another package.
 - **9:** replace the direct use of closure records. Calling a function that is still held copies what it captured each time, shared captures too, as the risk below supposed.
 
@@ -165,7 +165,7 @@ Status: done.
 Left for later phases:
 
 - **5 (done):** `lm_host` has only the context, and `lowerC` keeps the code of the entries without entries around it (`low.published` in `src/backends/c/lower.ts`). The target has to return `abiFingerprint` and put the same one into its recipe.
-- **7:** a hosted operation that the program calls is a stand-in that faults (`addMissingHost`). `bindings.c` has no `lm_boundary_host_fail` under ABI 3 yet. If the glue clears `jump` while the host runs, a helper that runs out of memory ends the process there too, instead of jumping across the host's frames.
+- **7 (done):** a hosted operation that the program calls is a stand-in that faults (`addMissingHost`). `bindings.c` has no `lm_boundary_host_fail` under ABI 3 yet. If the glue clears `jump` while the host runs, a helper that runs out of memory ends the process there too, instead of jumping across the host's frames.
 - **8:** `compileReferenceBoundary` (`src/backend/boundary-compile.ts`) knows nothing of C, so Go can use it.
 - **9:** a type that holds functions is refused, also one inside an opaque type.
 - **Hot reload:** nothing compares `LM_ABI_FINGERPRINT` yet.
@@ -190,7 +190,7 @@ Status: done.
 Left for later phases:
 
 - **6 (done):** `ReferenceEntry.parameters` says `lens` where an entry lends data. `referenceEntries` skips such an entry and only keeps its code, and `emitReferenceProduct` (`src/backends/c/boundary.ts`) refuses it. The rest of the glue does not change.
-- **7:** the check on `boundary.operations` in `emitReferenceProduct`, and the stand-in `addMissingHost`. An entry copies `instance->pending`, so the text of a host's failure has to stay with the instance.
+- **7 (done):** the check on `boundary.operations` in `emitReferenceProduct`, and the stand-in `addMissingHost`. An entry copies `instance->pending`, so the text of a host's failure has to stay with the instance.
 - **8:** `compileBoundary` now refuses only Go.
 - **Hot reload** of a C program of ABI 3 needs a check of the published layouts first.
 
@@ -200,7 +200,7 @@ Verify: a value returned unchanged keeps its pointers, and thousands of calls le
 
 ### 6. C lending for `mut ~T` (complex)
 
-Status: lending is done. `game-2d` is ported except for its boundary, which needs phase 7.
+Status: done. The boundary of `game-2d` was ported in phase 7.
 
 - **An entry** takes a `mut ~T` parameter as `T *`, a pointer to the host's variable, and the program writes there directly. Nothing is copied before or after the call. A `NULL` pointer is refused like a `NULL` outcome, before anything runs. Any `T` that can be published can be lent, scalars, strings, vectors and tuples included.
 - **A lens on a tuple stays thin** in an entry. The phase 3 note called that wrong, but the host lends one whole variable, so its items are never apart, and the program splits it where it needs to. Items lie apart only when the program lends to the host, in phase 7.
@@ -211,7 +211,7 @@ Status: lending is done. `game-2d` is ported except for its boundary, which need
 
 Left for later phases:
 
-- **7, to finish `game-2d`:** it declares six hosted `Draw` operations, so ABI 3 cannot build it yet. Set `abiVersion` to 3. Make the last entry `platformStep :: (mut ~State, Input) ={!Draw.Draw}> Bool`, with the body `Driver.step(step, draw, done, ~state, input)`. Then move `main.c` to the published types: keep one `lm_State`, lend it, and build `Input` with the constructors. With these two Laminar changes the program was checked, and its C compiled, but it was not run. `main.c` was not touched.
+- **7, to finish `game-2d` (done):** it declares six hosted `Draw` operations, so ABI 3 cannot build it yet. Set `abiVersion` to 3. Make the last entry `platformStep :: (mut ~State, Input) ={!Draw.Draw}> Bool`, with the body `Driver.step(step, draw, done, ~state, input)`. Then move `main.c` to the published types: keep one `lm_State`, lend it, and build `Input` with the constructors. With these two Laminar changes the program was checked, and its C compiled, but it was not run. `main.c` was not touched.
 - **SDL2:** the build and run cases of `test/platforms/game-2d.test.ts` skip without it.
 - **Found, not fixed:** with deferred type errors, an ill-typed value assigned to a field (`s.count := by + "oops"`) stops C emission with `record-erasure` instead of trapping. It does so on `main` too.
 
@@ -220,6 +220,26 @@ Then port `game-2d`: `platformStep` takes `mut ~State`, and `draw` and `done` ta
 Verify: the same results as the reference evaluator for an in-place update, a whole replacement, a thrown error and a trap. Step time stays flat as the state grows.
 
 ### 7. C hosted operations (complex)
+
+Status: done, except that `game-2d` was not run with real SDL2, which the machine did not have.
+
+- **The glue** is in `src/backends/c/lower/reference-operations.ts`. An operation is a member of `lm_host` that takes the program's structs by value, a `T *` for `mut ~T` and a handle for a resource. Nothing is converted or copied. Tested by `test/boundary/c-hosted-operations.test.ts`. The contract has [the host's side](../host-invariants.md#what-the-c-header-has).
+- **One status:** the outcome of an operation has no `status`. What it returns is what counts, so the two cannot disagree, as they could under ABI 1 and 2. A status that it may not return ends the entry with `invalid-value`.
+- **Holds:** the program gives a native a hold on each argument. The glue ends those of plain arguments after the call, so the host is only lent them. A `mut` argument is the host's to end, also when it throws.
+- **A lens whose items lie apart** (`~(a, b)`) is gathered into one struct for the call and written back after it, also after a declared error. A lens on one variable is passed as it is.
+- **Out of memory in a helper** that an operation calls ends the process. The glue clears `jump` while the host runs, because the host's frames are not compiled to be jumped over. A failure that the operation returns does end only the entry.
+- **The text of a failure** is copied into the instance after the operation returned (`lm_boundary_host_fail`). There is no owner to release it, as there is in ABI 1 and 2.
+- **Outcomes and the table** are published declarations, so they are in the interface fingerprint, for every declared operation, called or not.
+- **Async:** C has no scheduler. An entry that performs `!Async`, tasks included, is refused at validation (`boundary/no-scheduler`), as before. No platform or test on C under any ABI has one. An `!Async` operation that is only declared is a plain member of the table.
+- **Names of platform types are stable.** An application with a type of its own called `Input` gave the platform's `Input` a digest too, and then the host did not compile. Types that a platform package declares now keep their names (`nameTypes` in `published.ts`).
+- **`game-2d`** has ABI 3. `platformStep` is as planned. `platformStart` takes nothing, since it ignored its `Input`, and gives `mut (State, Bool)` instead of a `Frame(State)`, whose C name would depend on the application's. The headless output is the same as before the port. Memory is the same after 1,000 and 200,000 frames.
+- **SDL2 was not run.** The tests that need it ran against a stand-in header outside the repository, which draws nothing: all cases of `test/platforms/game-2d.test.ts` passed, and `main.c` ran in window mode under AddressSanitizer and UBSan.
+
+Left for later phases:
+
+- **8:** `ReferenceOperation` (`src/backend/boundary-plan.ts`) knows nothing of C. Go needs the same gathering of a lens on a tuple. `nameTypes` is only for C, and Go may need the same rule for platform types.
+- **9:** a platform that declares an operation with a function in it is refused whole, called or not. `jump` is cleared while the host runs, so a call of a function from inside an operation has to set its own, and end the outer entry after the operation returned.
+- **Structural records** that share their field names still both get a digest, also if one is the platform's.
 
 The host reads arguments in place, takes a hold on what it keeps, builds results with the constructors and writes through `mut ~T` pointers.
 

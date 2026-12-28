@@ -4,6 +4,7 @@ import type {
     CBoundaryOptions,
     CrossingTypes,
     ReferenceEntry,
+    ReferenceOperation,
 } from '@/src/backend/boundary-plan.ts';
 import type { HotVersion } from '@/src/backend/hot.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
@@ -27,6 +28,8 @@ export type CReferenceOptions = {
     headers: readonly string[];
     /** In the order of the program's entries. */
     entries: readonly ReferenceEntry[];
+    /** Every one that is declared, whether or not the program calls it. */
+    operations: readonly ReferenceOperation[];
     crossing: CrossingTypes;
 };
 
@@ -58,6 +61,8 @@ export type CLowering = {
     readonly counters: boolean;
     /** What a host compiles against, if values cross to it unchanged. */
     readonly published?: Published;
+    /** What such a host does for the program, by the identity of the operation. */
+    readonly operations?: ReadonlyMap<string, ReferenceOperation>;
 };
 
 /** The unit before anything is declared. Refuses imports that C does not have. */
@@ -94,6 +99,11 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
         code: new Code(names, layouts),
         registry: new Registry(names, imports),
         counters: !!options.counters,
-        ...(published ? { published } : {}),
+        ...(published
+            ? {
+                  published,
+                  operations: new Map(options.reference!.operations.map((o) => [o.definition, o])),
+              }
+            : {}),
     };
 }

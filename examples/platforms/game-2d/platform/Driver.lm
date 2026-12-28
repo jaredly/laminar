@@ -6,19 +6,17 @@ import Input
 type Driver = []
 impl Driver {
     type Config = {width: U32, height: U32, title: String, fps: U32}
-    type Frame(s) = {state: s, done: Bool}
 
     fn start(
         init: () ={![]}> model,
         draw: (~model) ={!Draw.Draw}> (),
         done: (~model) ={![]}> Bool,
-        _input: Input,
     ) {
         // What `init` gives may be a constant. The host keeps a copy that nothing else holds.
         let mut state = dup(init())
         draw(~state)
         let finished = done(~state)
-        Frame.{state: state, done: dup(finished)}
+        (state, dup(finished))
     }
 
     fn step(

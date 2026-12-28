@@ -101,14 +101,11 @@ export const cBoundaryTarget: BoundaryTarget = {
 
 /** The source of a whole program of ABI 3. What has no glue yet is refused, not left to fault. */
 function emitReferenceProduct(boundary: ValidatedBoundary, options: SourceOptions) {
-    const refuse = (what: string): never => {
+    if (options.hot)
         throw new BackendDiagnostic(
             'unsupported-boundary-abi',
-            `${what} cannot be built yet on ${boundary.profile} with boundary ABI ${boundary.abiVersion} (runtime values by reference)`,
+            `Hot reload cannot be built yet on ${boundary.profile} with boundary ABI ${boundary.abiVersion} (runtime values by reference)`,
         );
-    };
-    if (options.hot) refuse('Hot reload');
-    if (boundary.operations.length) refuse('A hosted operation');
     return emitCReferenceSource(boundary, options);
 }
 
@@ -132,8 +129,7 @@ export function emitCBoundarySource(
 
 /**
  * Emit C for a boundary that passes the program's own values (ABI 3): the published layouts, the
- * helpers for them, the instance and the entries. A hosted operation has no glue yet, so the target
- * refuses to build a boundary with one.
+ * helpers for them, the instance, the host table and the entries.
  */
 export function emitCReferenceSource(
     boundary: ValidatedBoundary,
@@ -142,11 +138,15 @@ export function emitCReferenceSource(
 ) {
     if (!isCProfile(boundary.profile))
         throw Error(`Cannot emit C boundary source for profile ${boundary.profile}`);
-    const { optimized, concrete, crossing, entries } = compileReferenceBoundary(boundary, options);
+    const { optimized, concrete, crossing, entries, operations } = compileReferenceBoundary(
+        boundary,
+        options,
+    );
     const unit = lowerC(concrete, {
         reference: {
             headers: ['bindings.h', 'bindings_internal.h'],
             entries,
+            operations,
             crossing,
         },
         counters: options.counters,
@@ -157,7 +157,12 @@ export function emitCReferenceSource(
         published.map((declaration) => declaration.text),
     );
     return {
-        ...generateReferenceC(boundary.conventions.entryPolicy, published, abiFingerprint),
+        ...generateReferenceC(
+            boundary.conventions.entryPolicy,
+            operations.map(({ symbol }) => symbol),
+            published,
+            abiFingerprint,
+        ),
         program: printC(unit),
         /** The fingerprint of the whole interface. The boundary's own has no layouts. */
         abiFingerprint,

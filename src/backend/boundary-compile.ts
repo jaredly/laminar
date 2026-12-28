@@ -19,6 +19,7 @@ import type {
     GoBoundaryOptions,
     ReferenceArgument,
     ReferenceEntry,
+    ReferenceOperation,
     WireRecordPlan,
     WireUnionPlan,
     WireValuePlan,
@@ -192,6 +193,7 @@ export function compileReferenceBoundary(
 ): LoweredConcreteBoundary & {
     readonly crossing: CrossingTypes;
     readonly entries: readonly ReferenceEntry[];
+    readonly operations: readonly ReferenceOperation[];
 } {
     // Lowering finds one that an opaque type hides, which the graph does not have.
     if ([...boundary.wireTypes.nodes.values()].some((node) => node.shape.tag === 'fn'))
@@ -201,17 +203,25 @@ export function compileReferenceBoundary(
         );
     const values: { type: WireTypeId; semantic: SemanticType }[] = [];
     const errors: { row: ErrorRow; semantic: SemanticType }[] = [];
-    for (const { signature, wire, errors: row } of [...boundary.roots, ...boundary.operations]) {
+    const isResource = (type: WireTypeId): boolean =>
+        boundary.wireTypes.nodes.get(type)!.shape.tag === 'resource';
+    /** Adds what crosses in one signature, and says which of `values` and `errors` it is. */
+    const cross = ({ signature, wire, errors: row }: ValidatedWrapper | ValidatedOperation) => {
         if (signature.tag !== 'fn') throw Error('A boundary signature must be a function');
-        [...signature.args, signature.result].forEach((flow, index) => {
+        const flows = [...signature.args, signature.result].map((flow, index) => {
             const type = wire.parameters[index] ?? wire.result;
-            if (boundary.wireTypes.nodes.get(type)!.shape.tag === 'resource') return;
-            // What a host lends is a variable of the type that the lens reads.
-            values.push({ type, semantic: flow.tag === 'flow' ? flow.read : flow.value });
+            if (isResource(type)) return undefined;
+            // What is lent is a variable of the type that the lens reads.
+            const semantic = flow.tag === 'flow' ? flow.read : flow.value;
+            return values.push({ type, semantic }) - 1;
         });
-        if (row.cases.length)
-            errors.push({ row, semantic: { tag: 'union', row: signature.throws! } });
-    }
+        const error = row.cases.length
+            ? errors.push({ row, semantic: { tag: 'union', row: signature.throws! } }) - 1
+            : undefined;
+        return { flows, error };
+    };
+    boundary.roots.forEach(cross);
+    const crossed = boundary.operations.map(cross);
     const lowered = lowerConcreteBoundary(
         boundary,
         options.optimization,
@@ -224,13 +234,33 @@ export function compileReferenceBoundary(
         ...new Map(entries.map((entry) => [JSON.stringify(key(entry)), entry])).values(),
     ];
     const argument = (type: WireTypeId, ownership: ParameterOwnership): ReferenceArgument =>
-        ownership !== 'borrowed'
-            ? ownership === 'owned'
-                ? 'given'
-                : 'lent'
-            : boundary.wireTypes.nodes.get(type)!.shape.tag === 'resource'
-              ? 'handle'
+        isResource(type)
+            ? 'handle'
+            : ownership !== 'borrowed'
+              ? ownership === 'owned'
+                  ? 'given'
+                  : 'lent'
               : 'lens';
+    const operations = boundary.operations.map(
+        ({ id, binding, wire, ownership }, n): ReferenceOperation => {
+            const { flows, error } = crossed[n]!;
+            const held = (index: number) =>
+                flows[index] === undefined ? {} : { layout: layouts[flows[index]]! };
+            return {
+                definition: id,
+                symbol: binding.symbol,
+                parameters: wire.parameters.map((type, index) => ({
+                    how: argument(type, ownership.parameters[index]!),
+                    ...held(index),
+                })),
+                result: {
+                    ...held(wire.parameters.length),
+                    alone: ownership.result === 'owned',
+                },
+                ...(error === undefined ? {} : { error: layouts[values.length + error]! }),
+            };
+        },
+    );
     return {
         ...lowered,
         entries: boundary.roots.map(({ binding, wire, ownership }) => ({
@@ -238,6 +268,7 @@ export function compileReferenceBoundary(
             parameters: wire.parameters.map((type, n) => argument(type, ownership.parameters[n]!)),
             alone: ownership.result === 'owned',
         })),
+        operations,
         crossing: {
             types: boundary.wireTypes,
             values: once(

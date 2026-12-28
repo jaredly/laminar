@@ -48,14 +48,14 @@ const parameterTypes = (low: CLowering, entry: ReferenceEntry, abi: ConcreteABI)
     });
 
 /** The declaration of a parameter `name`. */
-const named = (type: string, name: string): string =>
+export const named = (type: string, name: string): string =>
     type.endsWith('*') ? type + name : `${type} ${name}`;
 
-/** The layout of the variable that the lens layout `id` is on, whole. */
-function lentLayout(low: CLowering, id: string): string {
+/** The layout of the variable that the thin lens layout `id` is on, whole. */
+export function lentLayout(low: CLowering, id: string): string {
     const read = low.layouts.layout(id).fields.find((f) => f.name === 'read');
     if (read?.kind !== 'pointer' || !read.layout)
-        return unsupported('An entry needs a lens on one variable');
+        return unsupported('Expected a lens on one variable');
     return read.layout;
 }
 

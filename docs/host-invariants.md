@@ -2,7 +2,7 @@
 
 Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
 
-Status: a C program of ABI 3 can be built if its platform has no hosted operation. Hosted operations, functions and Go are not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+Status: a C program of ABI 3 can be built, with entries and hosted operations. Types that hold functions, hot reload and Go are not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
 
 ## Words
 
@@ -26,11 +26,11 @@ A declared error's payload is like a result `T`, in both directions.
 
 ## What the C header has
 
-`bindings.h` declares every type in the signatures of the entries and the hosted operations, with all that it holds. The program is compiled against the same declarations. Names follow from the types alone, with `lm_` in front: `State` is `lm_State`, `List(Int)` is `lm_List_Int`, and `Probe.Model` is `lm_Probe_Model`. Two types that would share a name both get a digest at the end.
+`bindings.h` declares every type in the signatures of the entries and the hosted operations, with all that it holds. The program is compiled against the same declarations. Names follow from the types alone, with `lm_` in front: `State` is `lm_State`, `List(Int)` is `lm_List_Int`, and `Probe.Model` is `lm_Probe_Model`. Types that would share a name all get a digest at the end, except that a type which the platform's package declares keeps its name if only types of the application have it too. So a host may name the types of its platform, whatever application it is compiled with, and leaves the application's own types to `__typeof__`.
 
 | Laminar | C |
 | --- | --- |
-| `String` | `lm_String`, a pointer to a length and bytes. `lm_String_length` and `lm_String_bytes` also take the empty string, which is `NULL` |
+| `String` | `lm_String`, a pointer to a length and bytes, with no zero at the end. `lm_String_length` and `lm_String_bytes` also take the empty string, which is `NULL` |
 | A union | `tag`, a constant such as `LM_Tree_Node`, and `as`, with a member for each case. It is a pointer if the payload is in a box. Several payload items are `item0`, `item1` and so on |
 | A tuple | `item0`, `item1` and so on |
 | A record | The struct of the tuple of its fields in name order, and `lm_State_at_count(&state)` for where each field is. Use the function: it stays right when a field is added or a box appears |
@@ -64,6 +64,36 @@ A variable of a tuple or a record is lent whole, as one struct.
 
 The header says of each entry which arguments it takes from the host, which it writes through, and whether the result is alone. An entry is called outside `lm_begin` and `lm_end` of its instance. A resource is passed as the host's handle, a `uint64_t`.
 
+A hosted operation is a member of `lm_host`: a function of the host's context, its arguments by value, and an outcome to fill in. It is the same call the other way round, so what an entry does for its host, the host does here:
+
+```c
+static lm_status log_line(void *context, lm_String line, lm_log_line_outcome *out) { ... }
+static lm_status shop_buy(void *context, lm_Cart *cart, lm_Item item, lm_shop_buy_outcome *out) {
+    if (sold_out(context, item)) {
+        out->as.declared.error = lm_Union_SoldOut_make_SoldOut();
+        return LM_STATUS_DECLARED_ERROR;
+    }
+    lm_List_Item *items = lm_Cart_at_items(cart);
+    *items = lm_List_Item_make_cons(lm_Item_dup(item), *items); /* the cart must stay alone */
+    out->as.ok.value = lm_Item_share(item);                     /* a result `T` may be shared */
+    return LM_STATUS_OK;
+}
+```
+
+| It returns | It has filled in | Arguments given as `mut` | Variables lent as `mut ~T` |
+| --- | --- | --- | --- |
+| `LM_STATUS_OK` | `as.ok.value`, unless the result is `()` | Ended, kept or given back by the host | Whole and alone |
+| `LM_STATUS_DECLARED_ERROR` | `as.declared.error` | As above | Whole and alone |
+| `LM_STATUS_FATAL` | `as.failure`. Its text is copied after the return, so it cannot be in the operation's own frame. A code that the program does not know becomes `host-fault` | Do not matter | Do not matter |
+
+The status that it returns is the only one: this outcome has no `status`. Another status, or a declared error from an operation that has none, ends the entry with `invalid-value`. The header says of each operation which arguments the host is given, which it may write through, and whether the result must be alone. `lm_create` needs every member of the table, also those that the program never calls.
+
+- The operation needs no `lm_begin`, which is refused in it, as are the entries of its instance. Another instance can be used.
+- It has to return. Do not jump out of it, and in C++ let no exception leave it.
+- A `mut ~(A, B)` argument may be of two variables of the program that lie apart. The host still gets one struct: the glue puts the items together before the call, and writes them back after it.
+- A resource is its handle, a `uint64_t`, whether it is given, lent or returned.
+- It runs on the thread of the entry and holds it up. There is no scheduler on C, so an entry that performs `!Async` is refused when it is checked (`boundary/no-scheduler`).
+
 `LM_ABI_FINGERPRINT` names the interface: the signatures and all these declarations. It differs when an opaque type holds something else, and not when only the code of the program does.
 
 ## The rules on C
@@ -90,7 +120,7 @@ The host must own the only path to what it writes, lends as `mut ~T` or gives as
 - Dropping a small block with no instance current crashes, because the pool is found through the current instance. **AddressSanitizer hides this**, since it turns the pool off. Test a host with `-DLM_POOLED=1` as well.
 - One thread at a time may use an instance and its values, and handing them to another thread needs the usual synchronization. Reading fields between entries needs no `lm_begin`.
 - `lm_begin` returns `LM_STATUS_LIFECYCLE_ERROR` while an entry of the instance runs, in a second `lm_begin`, and after a fault. A hosted operation needs neither call. Inside the span of one instance a host may begin another, and must end it first.
-- **Running out of memory between `lm_begin` and `lm_end` ends the process**, with a message on stderr. There is no entry to stop, and jumping out of a helper would skip the host's own frames. The other choice was a status from every helper, which a host would have to test at each step of building a value.
+- **Running out of memory between `lm_begin` and `lm_end`, or in a hosted operation, ends the process**, with a message on stderr. Jumping out of a helper would skip the host's own frames. The other choice was a status from every helper, which a host would have to test at each step of building a value.
 - `_dup` and `_drop` go along a list in one stack frame, and along whatever is last in a recursive case, such as the right side of a tree. Other nesting uses the stack for each level, also a chain through a second type such as `Option(Node)`.
 
 ### 4. Nothing outlives `lm_destroy`

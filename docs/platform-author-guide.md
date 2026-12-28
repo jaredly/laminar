@@ -89,7 +89,7 @@ Each adapter:
 
 | Field | Default | State it when |
 | --- | --- | --- |
-| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node`, `ts-browser` and in part for `c-native`; see [what stays out](#availability-and-what-stays-out)). |
+| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node`, `ts-browser` and, but for functions, `c-native`; see [what stays out](#availability-and-what-stays-out)). |
 | `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
 | `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once; see [Operations that wait](#operations-that-wait-async). |
@@ -1547,9 +1547,9 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 ### Availability and what stays out
 
 ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native` and `go-native` accept it when a program is
-checked. `c-native` builds a platform without hosted operations: the host works on the program's own
-structs and lends its variables to `mut ~T` parameters, by the rules in [what a native host must keep true](host-invariants.md). Everything
-else on C, and any build for Go, fails with `unsupported-boundary-abi` until the
+checked. On `c-native` the host works on the program's own structs, in entries and in hosted operations, and lends
+its variables to `mut ~T` parameters, by the rules in [what a native host must keep true](host-invariants.md).
+[`game-2d`](#a-2d-game-platform-c-first) is a platform that does. A type that holds functions and hot reload on C, and any build for Go, fail with `unsupported-boundary-abi` until the
 [C and Go plan](plans/c-go-abi3-plan.md) is further along. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
@@ -1904,25 +1904,24 @@ exposes [Draw, Input, Driver]
 ```
 
 - **Repeatable entries, host-owned loop.** The platform exports three wrappers:
-  `platformConfig(): Driver.Config`, `platformStart(Input): Driver.Frame(State)` and
-  `platformStep(State, Input): Driver.Frame(State)`, where `Frame(s) = {state, done}`. The
+  `platformConfig(): Driver.Config`, `platformStart(): (State, Bool)` and
+  `platformStep(mut ~State, Input): Bool`, where the `Bool` is `done`. The
   adapter declares `"product": "executable"` with `"entryPolicy": "repeatable"`. The linked SDL2
   host supplies `main`, so `laminar run` can launch it from a temporary build directory. Frame 0
-  calls `platformStart` with a zeroed Input; each later frame calls `platformStep` with the
-  previous frame's state and the new Input. The loop stops after rendering the frame in which
+  calls `platformStart`; each later frame calls `platformStep` with the state and the new Input. The loop stops after rendering the frame in which
   `done` is true or `Input.quit` is set (exit 0; a fatal program status exits 70; a host init
-  failure exits 1). The host keeps the previous outcome's owner alive until the next entry
-  returns, then releases it. This shape also works for browsers, where the
-  page cannot block its main thread. ABI 2 copies `State` at each crossing; extending retained
-  values to C is a separate follow-up.
+  failure exits 1). This shape also works for browsers, where the
+  page cannot block its main thread.
+- **The state is the host's variable.** The adapter selects ABI 3, so the host keeps the program's own
+  `State` struct and lends it to each `platformStep`, which writes it where it is. Nothing is copied, however
+  large the state is. The host never names the application's type: it declares the variable with `__typeof__`.
+  It builds each frame's `Input` with the generated constructors, between `lm_begin` and `lm_end`, and drops it
+  after the call. See [what a native host must keep true](host-invariants.md).
 - **`step` mutates through a lens; `draw` and `done` look through a read-only one.** `step :: (mut ~State, Input)` takes
   a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY := ...`,
   `dup(~state.field)` for repeated reads) without rebuilding the record each frame. `draw` and
   `done` take `~State`, so they read scalars with `dup(~state.field)` and match on the rest in place.
-  The driver lends one `~state` to all three and copies nothing. The lens is still inside the
-  program: `platformStep` takes and returns `State` by value, so the boundary copies it, until hosted
-  operations are built on C for ABI 3 and the host can lend its own variable
-  ([plan](plans/c-go-abi3-plan.md)). Applications use ordinary Laminar
+  The driver lends the host's `~state` to all three and copies nothing. Applications use ordinary Laminar
   and annotate value requirements (`width :: U32` above `const width = 800`); an unannotated
   integer literal infers `Int`. Because the module and effect share a name, the contract spells the
   Draw effect `!Draw.Draw`.

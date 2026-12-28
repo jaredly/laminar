@@ -289,7 +289,8 @@ describe('emission is refused until it exists', () => {
         expect(() => planReferenceBoundary(boundary)).toThrow('go-native');
     });
 
-    // What C builds, and the rest of what it refuses, is in `c-reference-entries.test.ts`.
+    // What C builds, and the rest of what it refuses, is in `c-reference-entries.test.ts` and
+    // `c-hosted-operations.test.ts`.
     it('says so on c-native for a type that holds functions', () => {
         const boundary = accepted(entry('((Int) ={![]}> Int) => Int'), 'c-native');
         expect(message(() => emitBoundary(boundary, defaultBoundaryTargets))).toBe(

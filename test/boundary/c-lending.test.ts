@@ -169,7 +169,7 @@ lm_status f(lm_instance *instance, lm_S *a0, lm_Tuple_Int_String *a1, lm_String 
 `);
 });
 
-// Shaped as `game-2d` is to be once hosted operations have glue: the host keeps the state, `step`
+// Shaped as `game-2d` is, without drawing: the host keeps the state, `step`
 // updates it there, and `draw` and `done` look at it through a read-only lens inside the program.
 describe('a platform whose state stays in the host', () => {
     const laminar = join(import.meta.dir, '../../cli/laminar.ts');

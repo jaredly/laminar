@@ -6,8 +6,15 @@ export const C_HOST = String.raw`
 #include <assert.h>
 #include <pthread.h>
 
+/* The fault that an operation of the host reports. */
+static lm_status probe_check(void *context, int64_t a0, lm_probe_check_outcome *out) {
+    (void)context;
+    (void)a0;
+    out->as.failure = (lm_failure){"host-fault", "checked"};
+    return LM_STATUS_FATAL;
+}
 static lm_instance *create(void) {
-    lm_host host = {0};
+    lm_host host = {.probe_check = probe_check};
     lm_instance *instance = NULL;
     lm_failure failure = {0};
     assert(lm_create(&host, &instance, &failure) == LM_STATUS_OK);

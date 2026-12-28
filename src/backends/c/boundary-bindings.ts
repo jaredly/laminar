@@ -428,11 +428,9 @@ const internalHeader = (reference: boolean): string[] => [
     'lm_instance *lm_current(void);',
     'void lm_set_current(lm_instance *instance);',
     '_Noreturn void lm_boundary_fail(const char *code, const char *message);',
-    ...(reference
-        ? []
-        : [
-              '_Noreturn void lm_boundary_host_fail(const char *code, const char *message, lm_owner owner);',
-          ]),
+    reference
+        ? '_Noreturn void lm_boundary_host_fail(lm_failure failure);'
+        : '_Noreturn void lm_boundary_host_fail(const char *code, const char *message, lm_owner owner);',
     'void *lm_runtime_alloc(size_t size);',
     'void lm_runtime_free(void *pointer);',
     ...poolFunctions,
@@ -443,11 +441,15 @@ const internalHeader = (reference: boolean): string[] => [
     '',
 ];
 
+/** The codes that a failure has. Another one of the host's is `host-fault`. */
+const failureCodes =
+    '    const char *codes[] = {"invalid-value", "host-fault", "allocation", "panic", "deferred-type-error", "lifecycle"};';
+
 const hostFailure: readonly string[] = [
     '/* Copy trusted host failure storage before releasing its producer owner. */',
     '_Noreturn void lm_boundary_host_fail(const char *code, const char *message, lm_owner owner) {',
     '    const char *safe_code = "host-fault";',
-    '    const char *codes[] = {"invalid-value", "host-fault", "allocation", "panic", "deferred-type-error", "lifecycle"};',
+    failureCodes,
     '    for (size_t n = 0; n < sizeof codes / sizeof *codes; n++) if (code && strcmp(code, codes[n]) == 0) safe_code = codes[n];',
     '    const char *text = message ? message : "host operation failed";',
     '    size_t length = strlen(text);',
@@ -460,6 +462,25 @@ const hostFailure: readonly string[] = [
     '    if (instance) { free(instance->failure_message); instance->failure_message = copy; }',
     '    else free(copy);',
     '    lm_boundary_fail(copy ? safe_code : "allocation", copy ? copy : "failure message allocation failed");',
+    '}',
+    '',
+];
+
+/** Ends the entry for a hosted operation that failed. The text has to last as long as the instance. */
+const referenceHostFailure: readonly string[] = [
+    '_Noreturn void lm_boundary_host_fail(lm_failure failure) {',
+    '    const char *code = "host-fault";',
+    failureCodes,
+    '    for (size_t n = 0; n < sizeof codes / sizeof *codes; n++)',
+    '        if (failure.code && strcmp(failure.code, codes[n]) == 0) code = codes[n];',
+    '    const char *text = failure.message ? failure.message : "host operation failed";',
+    '    size_t size = strlen(text) + 1;',
+    '    char *copy = malloc(size);',
+    '    if (!copy) lm_boundary_fail("allocation", "failure message allocation failed");',
+    '    memcpy(copy, text, size);',
+    '    free(lm_current_instance->failure_message);',
+    '    lm_current_instance->failure_message = copy;',
+    '    lm_boundary_fail(code, copy);',
     '}',
     '',
 ];
@@ -601,7 +622,7 @@ function bindingsSource(
         });`,
         '}',
         '',
-        ...(reference ? spans : hostFailure),
+        ...(reference ? [...spans, ...referenceHostFailure] : hostFailure),
         '_Noreturn void lm_boundary_fail(const char *code, const char *message) {',
         '    lm_instance *instance = lm_current_instance;',
         '    if (instance && instance->jump) {',
@@ -610,7 +631,7 @@ function bindingsSource(
         '    }',
         ...(reference
             ? [
-                  '    /* No entry is running, so there is nothing to stop but the process. */',
+                  '    /* The host is running, and nothing jumps over its frames: only the process can stop. */',
                   '    fprintf(stderr, "laminar: %s: %s\\n", code, message);',
               ]
             : []),
@@ -626,6 +647,8 @@ function bindingsSource(
  */
 export function generateReferenceC(
     entryPolicy: EntryPolicy,
+    /** The members of the host table. */
+    hosted: readonly string[],
     published: readonly PublishedDeclaration[],
     abiFingerprint: string,
 ): CGenerated {
@@ -643,7 +666,14 @@ export function generateReferenceC(
         ' *',
         ' * An entry only borrows its arguments, except for those that it says it takes. What it puts',
         ' * into its outcome, a declared error too, is one hold for the host to end. With',
-        ' * LM_STATUS_LIFECYCLE_ERROR it did not run, and took nothing. */',
+        ' * LM_STATUS_LIFECYCLE_ERROR it did not run, and took nothing.',
+        ' *',
+        ' * A hosted operation in lm_host is the other way round. It only borrows its arguments, except',
+        ' * for those that it says it is given: it has to share or copy what it keeps. It puts one',
+        ' * hold into `as.ok.value` or `as.declared.error` for the program to end, or the reason of a',
+        ' * failure into `as.failure`, and returns LM_STATUS_OK, LM_STATUS_DECLARED_ERROR or',
+        ' * LM_STATUS_FATAL to say which. The text of a failure is copied once it has returned. It has',
+        ' * to return, and cannot call an entry of the instance. */',
         '#ifndef LAMINAR_BOUNDARY_BINDINGS_H',
         '#define LAMINAR_BOUNDARY_BINDINGS_H',
         '#include <stddef.h>',
@@ -665,11 +695,6 @@ export function generateReferenceC(
             text,
         ]),
         '',
-        '/* The context is borrowed for as long as the instance lives. */',
-        'typedef struct {',
-        '    void *context;',
-        '} lm_host;',
-        '',
         cComment('Copies the table and context; returns NULL in `out` on failure.'),
         'lm_status lm_create(const lm_host *host, lm_instance **out, lm_failure *failure);',
         cComment(
@@ -690,6 +715,6 @@ export function generateReferenceC(
     return {
         header: header.join('\n'),
         internalHeader: internalHeader(true).join('\n'),
-        bindings: bindingsSource([], entryPolicy, true).join('\n'),
+        bindings: bindingsSource(hosted, entryPolicy, true).join('\n'),
     };
 }

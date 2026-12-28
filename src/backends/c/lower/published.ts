@@ -10,14 +10,18 @@
  * A type that crosses inside an opaque one is declared, because its size matters, but has no
  * constructors: a Laminar program could not make one either.
  */
-import type { CrossingTypes, ReferenceEntry } from '@/src/backend/boundary-plan.ts';
+import type {
+    CrossingTypes,
+    ReferenceEntry,
+    ReferenceOperation,
+} from '@/src/backend/boundary-plan.ts';
 import { commentSafe } from '@/src/backend/boundary-wire.ts';
 import { concreteOrder } from '@/src/boundary/emit/wire-plan.ts';
 import type { ErrorRow, WireShape, WireTypeId } from '@/src/boundary/types.ts';
 import { spellNominal } from '@/src/concrete-ir/layout-definitions.ts';
 import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
-import { decodeDeclarationIdentity } from '@/src/frontend/identity.ts';
+import { decodeDeclarationIdentity, declaringPackage } from '@/src/frontend/identity.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import { stableHash } from '@/src/stable-hash.ts';
 import { typeKey } from '@/src/typed-ir/typed-ir.ts';
@@ -90,9 +94,18 @@ const digest = (text: string): string => stableHash(text).slice(0, 8);
 /** The names of what the language has built in, which a declared type may not take. */
 const builtin = new Set(['String', 'Unit']);
 
+/** Whether only platform packages and the language declare `type`, whatever the application is. */
+const ofPlatform = (type: SemanticType): boolean => {
+    if (type.tag === 'tuple') return type.items.every(ofPlatform);
+    if (type.tag !== 'con') return false;
+    const declared = decodeDeclarationIdentity(type.name);
+    return (!declared || !!declaringPackage(declared.sourceId)) && type.args.every(ofPlatform);
+};
+
 /**
  * A readable name for each of `types`. Those that would share one all get a digest of what they
- * are, so that which came first does not matter.
+ * are, so that which came first does not matter. But a type of the platform keeps its name if only
+ * the application's have it too, since one host is compiled against many applications.
  */
 function nameTypes(
     types: readonly {
@@ -100,23 +113,26 @@ function nameTypes(
         readable: string;
         /** What tells the type from others of its name. None for one that is built in. */
         identity: string | undefined;
+        platform: boolean;
     }[],
 ) {
-    const count = new Map<string, number>();
+    const counts = { all: new Map<string, number>(), platform: new Map<string, number>() };
     const short = (name: string) =>
         name.length > 80 ? `${name.slice(0, 70)}_${digest(name)}` : name;
-    for (const { readable } of types)
-        count.set(short(readable), (count.get(short(readable)) ?? 0) + 1);
+    for (const { readable, platform } of types)
+        for (const count of platform ? [counts.all, counts.platform] : [counts.all])
+            count.set(short(readable), (count.get(short(readable)) ?? 0) + 1);
     return new Map(
-        types.map(({ id, readable, identity }) => {
+        types.map(({ id, readable, identity, platform }) => {
             const name = short(readable);
+            const count = platform ? counts.platform : counts.all;
             const unclear = identity !== undefined && (builtin.has(name) || count.get(name)! > 1);
             return [id, `lm_${name}${unclear ? `_${digest(identity)}` : ''}`] as const;
         }),
     );
 }
 
-/** The outcome type of the entry with this symbol. */
+/** The outcome type of the entry or the hosted operation with this symbol. */
 export const outcomeName = (symbol: string): string => `lm_${symbol}_outcome`;
 
 export function publish(
@@ -124,7 +140,12 @@ export function publish(
     {
         crossing,
         entries,
-    }: { crossing: CrossingTypes; entries: readonly Pick<ReferenceEntry, 'symbol'>[] },
+        operations,
+    }: {
+        crossing: CrossingTypes;
+        entries: readonly Pick<ReferenceEntry, 'symbol'>[];
+        operations: readonly Pick<ReferenceOperation, 'symbol'>[];
+    },
 ): Published {
     const { layout, variant } = layouts;
     const views = new Map<string, View>();
@@ -241,18 +262,25 @@ export function publish(
             if (l.origin.kind !== 'data') return unsupported('A published layout is not of data');
             const { type } = l.origin;
             const own = l.kind === 'string' || l.kind === 'unit';
-            return { id: l.id, readable: spell(type), identity: own ? undefined : typeKey(type) };
+            return {
+                id: l.id,
+                readable: spell(type),
+                identity: own ? undefined : typeKey(type),
+                platform: ofPlatform(type),
+            };
         }),
         ...[...structural].map(([type, { fields }]) => ({
             id: type,
             readable: ['Record', ...fields.map((f) => f.name)].join('_'),
             identity: type,
+            platform: false,
         })),
     ]);
     // Names from different types and members can still meet, as those of a type `A_B` and of `A(B)`.
     const fixed = [
         ...fixedNames,
-        ...entries.flatMap(({ symbol }) => [symbol, outcomeName(symbol)]),
+        ...entries.map(({ symbol }) => symbol),
+        ...[...entries, ...operations].map(({ symbol }) => outcomeName(symbol)),
     ];
     const api = new CNames(fixed);
     const claimed = new Map([...names].map(([id, name]) => [id, api.source(name)]));
@@ -355,7 +383,7 @@ export function declarePublished(low: CLowering, published: Published): Publishe
             : [
                   {
                       comment:
-                          'A string is counted UTF-8 that no one writes. The empty one is NULL.',
+                          'A string is counted UTF-8 that no one writes, with no zero at its end. The empty one is NULL.',
                       text: `typedef struct ${stringType} { size_t length; unsigned char bytes[]; } *lm_String;`,
                   },
               ]),

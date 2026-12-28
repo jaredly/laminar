@@ -17,6 +17,7 @@ import {
 import { stringRuntime } from './strings.ts';
 import { declarePublished, publishedHelpers } from './lower/published.ts';
 import { referenceEntries } from './lower/reference-entries.ts';
+import { declareHost } from './lower/reference-operations.ts';
 import type { PublishedDeclaration, TranslationUnit } from './syntax.ts';
 
 /**
@@ -60,7 +61,12 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
     } else if (low.published) {
         const shared = publishedHelpers(low, low.published);
         const entries = referenceEntries(low, options.reference!.entries);
-        published = [...declarePublished(low, low.published), ...shared.header, ...entries.header];
+        published = [
+            ...declarePublished(low, low.published),
+            ...shared.header,
+            ...declareHost(low, options.reference!.operations),
+            ...entries.header,
+        ];
         functions.push(...helpers.slice(emittedHelpers), ...shared.functions, ...entries.functions);
     } else if (options.exports) {
         const library = libraryExports(low, options.exports, constants);

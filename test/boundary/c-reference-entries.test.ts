@@ -227,14 +227,18 @@ void *test_malloc(size_t size); void *test_malloc(size_t size) { return malloc(s
 void *test_calloc(size_t n, size_t size); void *test_calloc(size_t n, size_t size) { return calloc(n, size); }
 void *test_realloc(void *p, size_t size); void *test_realloc(void *p, size_t size) { return realloc(p, size); }
 void test_free(void *p); void test_free(void *p) { free(p); }
+static lm_status canvas_read(void *context, uint64_t a0, lm_canvas_read_outcome *out) {
+    (void)context;
+    out->as.ok.value = (int64_t)a0 * 2;
+    return LM_STATUS_OK;
+}
 int main(void) {
-    lm_host host = {0};
+    lm_host host = {.canvas_read = canvas_read};
     lm_instance *instance;
     assert(lm_create(&host, &instance, NULL) == LM_STATUS_OK);
     lm_look_outcome seen;
     assert(look(instance, 4, 7, &seen) == LM_STATUS_OK && seen.as.ok.value == 4);
-    /* The operation itself has no glue yet. */
-    assert(look(instance, 0, 7, &seen) == LM_STATUS_FATAL);
+    assert(look(instance, 0, 7, &seen) == LM_STATUS_OK && seen.as.ok.value == 14);
     assert(lm_destroy(instance) == LM_STATUS_OK);
     return 0;
 }
@@ -344,18 +348,11 @@ int main(void) {
 });
 
 describe('what has no glue yet', () => {
-    const hosted = 'type Probe = {}\nimpl Probe {\n    hosted tick :: () => ()\n}\n';
     const entry = (signature: string, body: string): Program => ({
         app: `f :: ${signature}\nfn f${body}\nfn main() { 0 }`,
         exports: ['f'],
     });
     const refused: [string, Program, EmitOptions, string][] = [
-        [
-            'a hosted operation, called or not',
-            { ...entry('(Int) => Int', '(n) { n }'), module: ['Probe', hosted] },
-            {},
-            'A hosted operation cannot',
-        ],
         [
             'hot reload',
             entry('(Int) => Int', '(n) { n }'),
