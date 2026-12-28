@@ -238,6 +238,29 @@ export function verifyLinearTypes(
                 });
                 return;
             }
+            case 'loop': {
+                const state = expr.initial.map(type);
+                sameLength(expr.params, state, 'loop');
+                expr.params.forEach((param, i) => {
+                    exact(requireType(param.type, param.hint), state[i]!, 'loop parameter');
+                    bind(param);
+                });
+                const step = linearTuple([linearScalar('Bool'), ...state]);
+                if (expr.throws) {
+                    if (declared.tag !== 'outcome' || !declared.raised)
+                        return fail('throwing loop requires an outcome', origin);
+                    const raised = declared.raised;
+                    if (!raised.length) return fail('throwing loop has no error', origin);
+                    exact(linearTuple(raised.slice(1)), linearTuple(state), 'loop raised state');
+                    checkBlock(expr.body, { tag: 'outcome', ok: [linearScalar('Bool'), ...state], raised });
+                    if (!declared.ok) return fail('loop has no success outcome', origin);
+                    exact(linearTuple(declared.ok), linearTuple(state), 'loop state');
+                } else {
+                    checkBlock(expr.body, step);
+                    exact(linearTuple(state), declared, 'loop result');
+                }
+                return;
+            }
             case 'lambda': {
                 if (declared.tag !== 'fn') return fail('lambda requires a signature', origin);
                 if (

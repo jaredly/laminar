@@ -128,6 +128,16 @@ export function annotateLinearTypes(program: LinearProgram): void {
                         ? expected
                         : { tag: 'outcome', [expr.outcome]: items };
                 }
+                case 'loop': {
+                    const state = all(expr.initial);
+                    expr.params.forEach((param, i) => bind(param, state?.[i]));
+                    const step = block(expr.body);
+                    return state
+                        ? expr.throws && step?.tag === 'outcome'
+                            ? { tag: 'outcome', ok: state, raised: step.raised }
+                            : linearTuple(state)
+                        : undefined;
+                }
                 case 'lambda': {
                     const known = expr.type?.tag === 'fn' ? expr.type : undefined;
                     expr.params.forEach((param, i) => bind(param, known?.args[i]));

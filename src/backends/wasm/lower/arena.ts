@@ -1,7 +1,8 @@
-import type {
-    ConcreteBlock,
-    ConcreteCode,
-    ConcreteInstruction,
+import {
+    concreteBlocks,
+    type ConcreteBlock,
+    type ConcreteCode,
+    type ConcreteInstruction,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import { global, globalSet, op } from '../runtime.ts';
@@ -59,6 +60,8 @@ type AnalysisState = {
     mutated: Set<number>;
     externalWrite: boolean;
     unsafe: boolean;
+    /** Places whose storage predates the current checkpoint. */
+    externalPlaces?: ReadonlySet<string>;
 };
 
 const pointerLayout = (low: WasmLowering, id: string | undefined): boolean => {
@@ -173,8 +176,9 @@ const bindPattern = (
 ): void => {
     switch (pattern.kind) {
         case 'bind': {
-            if (pattern.slot.path.length !== 0) return;
             const place = pattern.slot.place;
+            if (state.externalPlaces?.has(place)) state.externalWrite = true;
+            if (pattern.slot.path.length !== 0) return;
             state.placeLayouts.set(place, layoutId);
             if (pointerLayout(state.low, layoutId)) mergePlaceTaint(state, place, taint);
             break;
@@ -421,23 +425,29 @@ function nativeEffect(
     state.unsafe = true;
 }
 
+const emptyAnalysis = (
+    low: WasmLowering,
+    valueLayouts: ReadonlyMap<string, string>,
+): AnalysisState => ({
+    low,
+    valueLayouts,
+    valueTaint: new Map(),
+    placeTaint: new Map(),
+    placeLayouts: new Map(),
+    loanTaint: new Map(),
+    lensRoots: new Map(),
+    mutated: new Set(),
+    externalWrite: false,
+    unsafe: false,
+});
+
 function analysisState(
     low: WasmLowering,
     code: ConcreteCode,
     valueLayouts: Map<string, string>,
 ): AnalysisState {
-    const state: AnalysisState = {
-        low,
-        valueLayouts,
-        valueTaint: new Map(),
-        placeTaint: new Map(),
-        placeLayouts: new Map(),
-        loanTaint: new Map(),
-        lensRoots: new Map(),
-        mutated: new Set(),
-        externalWrite: false,
-        unsafe: code.captures.length > 0,
-    };
+    const state = emptyAnalysis(low, valueLayouts);
+    state.unsafe = code.captures.length > 0;
     const seedParam = (i: number, p: ConcreteCode['parameters'][number]): void => {
         if (p.lensPlace) {
             const place = p.lensPlace;
@@ -467,35 +477,21 @@ function analysisState(
 
 const endpointLayout = (low: WasmLowering, id: string): string => endpoint(low, id);
 
-function collectValueLayouts(code: ConcreteCode): Map<string, string> {
-    const layouts = new Map<string, string>();
+function collectValueLayouts(
+    body: ConcreteBlock,
+    layouts = new Map<string, string>(),
+): Map<string, string> {
     const walk = (block: ConcreteBlock): void => {
         for (const i of block.instructions) {
             const out =
                 'out' in i ? (i as { out?: { id: string; layout?: string } }).out : undefined;
             if (out?.layout) layouts.set(out.id, out.layout);
             if (i.op === 'try') layouts.set(i.caught.id, i.caught.layout);
-            for (const nested of concreteBlocksOf(i)) walk(nested);
+            for (const nested of concreteBlocks(i)) walk(nested);
         }
     };
-    walk(code.body);
+    walk(body);
     return layouts;
-}
-
-function concreteBlocksOf(i: ConcreteInstruction): ConcreteBlock[] {
-    switch (i.op) {
-        case 'scope':
-            return [i.body];
-        case 'aslens':
-            return [i.cleanup];
-        case 'case':
-        case 'case-focus':
-            return i.cases.map((c) => c.body);
-        case 'try':
-            return [i.body, i.handler];
-        default:
-            return [];
-    }
 }
 
 function analyzeBlock(state: AnalysisState, block: ConcreteBlock, lookup: CodeLookup): Taint {
@@ -606,6 +602,12 @@ function analyzeInstruction(
             setOut(taint);
             break;
         }
+        case 'loop': {
+            // One pass cannot describe transitive aliases across the back edge.
+            state.unsafe = true;
+            analyzeBlock(state, i.body, lookup);
+            break;
+        }
         case 'scope': {
             const result = analyzeBlock(state, i.body, lookup);
             setOut(result);
@@ -692,7 +694,7 @@ export function effectSummaries(low: WasmLowering): ReadonlyMap<string, EffectSu
     if (cached) return cached;
     const byId = new Map(low.program.code.map((c) => [c.id, c]));
     const valueLayouts = new Map<string, Map<string, string>>();
-    for (const code of low.program.code) valueLayouts.set(code.id, collectValueLayouts(code));
+    for (const code of low.program.code) valueLayouts.set(code.id, collectValueLayouts(code.body));
     const summaries = new Map<
         string,
         {
@@ -924,7 +926,7 @@ function collectAllUses(code: ConcreteCode): UseSite[] {
     const walk = (block: ConcreteBlock): void => {
         for (const i of block.instructions) {
             out.push(...instructionUses(i));
-            for (const nested of concreteBlocksOf(i)) walk(nested);
+            for (const nested of concreteBlocks(i)) walk(nested);
         }
         out.push({ kind: 'value', id: block.result, block, part: 'result' });
         out.push(...cleanupUses(block, block.cleanup as never));
@@ -990,7 +992,7 @@ function collectSpanDefs(
                 if (place) defs.places.add(place);
             }
         } else if (i.op === 'aslens') defs.places.add(i.backing);
-        for (const nested of concreteBlocksOf(i)) {
+        for (const nested of concreteBlocks(i)) {
             defs.blocks.add(nested);
             visitBlock(nested);
         }
@@ -1166,7 +1168,7 @@ function collectBoundPlacesOutside(
                     }
                 }
             }
-            for (const nested of concreteBlocksOf(i)) walk(nested);
+            for (const nested of concreteBlocks(i)) walk(nested);
         }
     };
     walk(code.body);
@@ -1284,7 +1286,7 @@ function findRegionsInCode(
     scalarCandidates: ReadonlyMap<string, string>,
     summaries: ReadonlyMap<string, EffectSummary>,
 ): ArenaRegion[] {
-    const valueLayouts = collectValueLayouts(code);
+    const valueLayouts = collectValueLayouts(code.body);
     const uses = collectAllUses(code);
     const check: RegionCheck = { low, code, scalarCandidates, valueLayouts, uses, summaries };
     const regions: ArenaRegion[] = [];
@@ -1318,8 +1320,8 @@ function findRegionsInCode(
                 }
             }
             // Do not search inside try handlers / aslens cleanup: those are error or deferred paths.
-            if (i.op === 'scope' || i.op === 'case') {
-                for (const nested of concreteBlocksOf(i)) walk(nested);
+            if (i.op === 'scope' || i.op === 'case' || i.op === 'loop') {
+                for (const nested of concreteBlocks(i)) walk(nested);
             }
         }
     };
@@ -1354,6 +1356,31 @@ export function arenaRegions(
     const plan: ArenaRegionPlan = { starts, ends };
     cache.set(code.id, plan);
     return plan;
+}
+
+/** A pass can be reclaimed when its result is raw and no older storage is changed. */
+export function loopArenaCheckpoint(f: FunctionState, block: ConcreteBlock): string | undefined {
+    const { low, b } = f;
+    if (block.diverges || !scalarKindOf(low, block.layout)) return undefined;
+    const state = emptyAnalysis(low, collectValueLayouts(block, new Map(f.types)));
+    const external: Taint = { params: new Set(), external: true };
+    const places = new Set([...f.places.keys(), ...f.directPlaces.keys()]);
+    state.externalPlaces = places;
+    state.placeLayouts = new Map(f.placeTypes);
+    for (const place of places) state.placeTaint.set(place, external);
+    for (const loan of [...f.loans.keys(), ...f.directLoans.keys()])
+        state.loanTaint.set(loan, external);
+    for (const id of f.values.keys()) state.valueTaint.set(id, external);
+    const summaries = effectSummaries(low);
+    analyzeBlock(state, block, {
+        byId: new Map(low.program.code.map((code) => [code.id, code])),
+        summary: (id) => summaries.get(id),
+    });
+    if (state.unsafe || state.externalWrite) return undefined;
+    // A nested loop or discard region can have its own checkpoint.
+    const mark = b.local();
+    b.emit(set(mark, global('heap')));
+    return mark;
 }
 
 // ---- Lowering hooks ----------------------------------------------------------------------
@@ -1397,7 +1424,10 @@ export function endArenaRegion(f: FunctionState, region: ArenaRegion): void {
         const raw = b.save(readScalar(f, held, 'arena region result'), type);
         f.values.set(id, scalarValue(layoutId, type, raw));
     }
-    const mark = f.arenaMarkLocal();
+    rewindArena(f, f.arenaMarkLocal());
+}
+
+export function rewindArena({ low, b }: FunctionState, mark: string): void {
     const rewind: I[] = [];
     if (low.options.poisonReclaimed) rewind.push(...poisonReclaimed(b, get(mark)));
     rewind.push(globalSet('heap', get(mark)));

@@ -1,12 +1,16 @@
+import { loopStorage } from '@/src/backend/imperative/loop-storage.ts';
 import { forgetGone } from '@/src/backend/lens-joins.ts';
 import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
-import type { Cell, Data } from '../storage.ts';
+import { expression as code, type Cell, type Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { leave } from './errors.ts';
 import { joinPaths, phi, type Path } from './joins.ts';
 import type { Operands } from './operands.ts';
+import { through } from './projections.ts';
 import {
+    declare,
+    defer,
     fresh,
     nothing,
     type FunctionState,
@@ -15,7 +19,7 @@ import {
     type LowerBlock,
     type Of,
 } from './state.ts';
-import { read } from './storage.ts';
+import { read, sumWriteBack } from './storage.ts';
 
 export function lowerThrow(
     f: FunctionState,
@@ -53,6 +57,50 @@ export function lowerScope(
     f.values.set(i.out.id, result);
     const data = f.dataValues.get(i.body.result);
     if (data) f.dataValues.set(i.out.id, data);
+}
+
+export function lowerLoop(
+    f: FunctionState,
+    i: Of<'loop'>,
+    body: Statement[],
+    lowerBlock: LowerBlock,
+): void {
+    const { low, locals, storage, lensMaps } = f;
+    const { go } = low.code;
+    const entering = lensMaps.snapshot();
+    const finish = loopStorage(
+        storage,
+        (id) => low.layouts.layout(id).kind === 'unit',
+        (data, layout) => defer(f, layout, () => read(low, data, layout), body),
+    );
+    const pass: Statement[] = [];
+    const repeat = lowerBlock(f, i.body, pass);
+    if (i.body.diverges) finish();
+    else {
+        const condition = declare(f, i.body.layout, code(repeat), pass);
+        const writes: Statement[] = [];
+        // Take the next values before setting any of the homes, as for a parallel assignment.
+        finish((target, data) => {
+            const next = declare(f, target.layout, read(low, data, target.layout), pass);
+            if (target.address) writes.push(go`${through(low, target)} = ${next}`);
+            else if (target.scattered) {
+                const { lens, layout } = target.scattered;
+                sumWriteBack(low, lens, layout, next, writes);
+            } else {
+                const name = String(code(target.expression));
+                writes.push(locals.assign(name, next));
+                // Go requires a read even when the cell is only ever written.
+                writes.push(go`_ = ${name}`);
+            }
+        });
+        pass.push(writes, {
+            kind: 'if',
+            arms: [{ condition: go`!(${condition})`, body: ['break'] }],
+        });
+    }
+    lensMaps.restore(entering);
+    body.push({ head: 'for', body: pass });
+    f.values.set(i.out.id, () => low.code.zero(i.out.layout));
 }
 
 /** A side of a `try`: what it does, then how it leaves. Without `data`, it always throws. */

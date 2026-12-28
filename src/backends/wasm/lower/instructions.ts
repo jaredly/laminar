@@ -1,8 +1,8 @@
 import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 import { positions } from '@/src/typed-ir/typed-ir.ts';
 import { drop } from '../runtime.ts';
-import { call, get, i32, type Instruction as I } from '../syntax.ts';
-import { beginArenaRegion, endArenaRegion } from './arena.ts';
+import { call, get, i32, ins, set, type Instruction as I } from '../syntax.ts';
+import { beginArenaRegion, endArenaRegion, loopArenaCheckpoint, rewindArena } from './arena.ts';
 import { lowerCase, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
 import { directScalarRead, directSwapToken } from './direct.ts';
@@ -165,8 +165,11 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
         }
         case 'construct':
             return valueFromPointer(f.low, i.out, lowerConstruct(f, i));
-        case 'move':
+        case 'move': {
+            const place = i.slot.path.length ? undefined : f.scalarPlaces.get(i.slot.place);
+            if (place) return scalarValue(place.layout, place.type, get(place.local));
             return valueFromPointer(f.low, i.out, lowerMove(f, i));
+        }
         case 'scalar-read':
         case 'copy-read': {
             if (i.slot.path.length === 0) {
@@ -189,6 +192,7 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             return valueFromPointer(f.low, i.out, call('lens_get', ref(f, i.slot).pointer));
         }
         case 'acquire': {
+            if (f.scalarAcquires.has(i.out.id)) return unitValue();
             const direct = f.allowDirect ? f.directPlaces.get(i.slot.place) : undefined;
             if (direct?.plan) {
                 const path = positions(i.slot.path);
@@ -218,14 +222,46 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
         case 'lens-construct':
             return valueFromPointer(f.low, i.out, lowerLensConstruct(f, i));
         case 'swap': {
+            const placeId = f.scalarAcquires.get(i.lens);
+            if (placeId) {
+                const place = f.scalarPlaces.get(placeId)!;
+                const previous =
+                    layout(f.low, i.out.layout).kind === 'unit'
+                        ? unitValue()
+                        : scalarValue(
+                              i.out.layout,
+                              place.type,
+                              f.b.save(get(place.local), place.type),
+                          );
+                const replacement = readScalar(f, value(f, i.value), 'scalar swap');
+                f.b.emit(set(place.local, replacement));
+                return previous;
+            }
             const direct = directSwapToken(f, i);
             if (direct) return direct;
             return valueFromPointer(f.low, i.out, lowerSwap(f, i));
         }
         case 'give':
             return lowerGive(f, i);
-        case 'loop':
-            return unsupported('Direct Wasm does not support for loops yet');
+        case 'loop': {
+            const { b } = f;
+            const label = `for${b.fn.locals.length}`;
+            const body = b.into(() =>
+                f.withArms([i.body], (pass) => {
+                    const mark = loopArenaCheckpoint(f, pass);
+                    const again = lowerBlock(f, pass);
+                    if (pass.diverges) return;
+                    let condition = readScalar(f, again, 'loop condition');
+                    if (mark !== undefined) {
+                        condition = b.save(condition);
+                        rewindArena(f, mark);
+                    }
+                    b.emit(ins('br_if', [condition], label));
+                }),
+            );
+            b.emit({ op: 'loop', immediate: label, args: [], then: body });
+            return unitValue();
+        }
         case 'scope': {
             const result = lowerBlock(f, i.body);
             // A diverging block has no result value; keep the nominal output representation

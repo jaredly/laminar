@@ -1,7 +1,8 @@
-import type {
-    ConcreteBlock,
-    ConcreteCode,
-    ConcreteInstruction,
+import {
+    concreteBlocks,
+    type ConcreteBlock,
+    type ConcreteCode,
+    type ConcreteInstruction,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import type { IRPattern, SlotRef } from '@/src/typed-ir/typed-ir.ts';
 import { children, layout, scalarKind, variantLayout, type WasmLowering } from './module.ts';
@@ -17,12 +18,16 @@ type PlaceInfo = {
 /**
  * Finds the bound places that can live in typed Wasm locals instead of a place cell and lens.
  *
- * Only a place bound to one fixed scalar layout, never addressed (`acquire`/`borrow`), moved,
- * swapped or given away, and never referenced by a deferred restoration cleanup qualifies.
+ * A place needs one fixed scalar layout. Its address cannot escape, and deferred restoration
+ * must not refer to it. An acquire used solely for a proven same-layout swap needs no address.
  * Reads and non-deferred drops of a scalar are allowed: reading a scalar local needs no typed
  * load, and a scalar's logical disposer is a no-op.
  */
-export function eligibleScalarPlaces(low: WasmLowering, code: ConcreteCode): Map<string, string> {
+export function eligibleScalarPlaces(
+    low: WasmLowering,
+    code: ConcreteCode,
+    loopWrites?: ReadonlyMap<string, string>,
+): Map<string, string> {
     const valueLayouts = new Map<string, string>(),
         flowValues = new Set<string>();
 
@@ -34,22 +39,7 @@ export function eligibleScalarPlaces(low: WasmLowering, code: ConcreteCode): Map
             if (one.out?.layout) valueLayouts.set(one.out.id, one.out.layout);
             if (one.out?.type?.tag === 'flow') flowValues.add(one.out.id);
             if (i.op === 'try') valueLayouts.set(i.caught.id, i.caught.layout);
-            for (const nested of nestedBlocks(i)) collectBlock(nested);
-        }
-    };
-    const nestedBlocks = (i: ConcreteInstruction): ConcreteBlock[] => {
-        switch (i.op) {
-            case 'scope':
-                return [i.body];
-            case 'aslens':
-                return [i.cleanup];
-            case 'try':
-                return [i.body, i.handler];
-            case 'case':
-            case 'case-focus':
-                return i.cases.map((arm) => arm.body);
-            default:
-                return [];
+            for (const nested of concreteBlocks(i)) collectBlock(nested);
         }
     };
     collectBlock(code.body);
@@ -168,9 +158,16 @@ export function eligibleScalarPlaces(low: WasmLowering, code: ConcreteCode): Map
                 break;
             }
             case 'move':
-            case 'acquire':
-                reject(i.slot.place);
+                if (loopWrites && !deferred && !i.slot.path.length && !i.slot.permit)
+                    info(i.slot.place).layouts.add(i.out.layout);
+                else reject(i.slot.place);
                 break;
+            case 'acquire': {
+                const written = loopWrites?.get(i.out.id);
+                if (written && !deferred) info(i.slot.place).layouts.add(written);
+                else reject(i.slot.place);
+                break;
+            }
             case 'scalar-read':
             case 'copy-read':
             case 'borrow-read':
@@ -187,6 +184,7 @@ export function eligibleScalarPlaces(low: WasmLowering, code: ConcreteCode): Map
                 walkBlock(i.cleanup, true);
                 break;
             }
+            case 'loop':
             case 'scope':
                 walkBlock(i.body, deferred);
                 break;

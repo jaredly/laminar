@@ -301,6 +301,8 @@ export class FunctionState {
     scalarPlaceLayouts: ReadonlyMap<string, string> = new Map();
     /** Places currently lowered as typed locals in this function. */
     scalarPlaces = new Map<string, ScalarPlace>();
+    /** Acquires that only identify a typed local for a scalar swap. */
+    scalarAcquires: ReadonlyMap<string, string> = new Map();
     /** Scalar loop parameters that the self-tail jump updates directly. */
     readonly loopScalarPlaces = new Set<string>();
     /** Definitions omitted because they only feed a rewritten self tail call or direct call. */
@@ -488,7 +490,7 @@ export function blockValueUses(block: ConcreteBlock, out = new Set<string>()): S
             return;
         }
         if (i.op === 'borrow' || i.op === 'trap') return;
-        if (i.op === 'scope') {
+        if (i.op === 'scope' || i.op === 'loop') {
             blockValueUses(i.body, out);
             return;
         }

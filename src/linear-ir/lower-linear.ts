@@ -1585,6 +1585,106 @@ class Lowering {
         }
     }
 
+    /** Carry every owned leaf of the incoming places through the loop. */
+    private loop(i: Instruction & { op: 'loop' }): Value {
+        const initial: Var[] = [], params: Var[] = [];
+        const carry = (held: Held): Held => {
+            if (held.kind === 'empty') return held;
+            if (held.kind === 'parts') return { ...held, items: held.items.map(carry) };
+            initial.push(held.var);
+            const param = this.fresh(held.var.hint, false);
+            param.type = held.var.type ?? lowerLinearType(held.type);
+            if (held.var.must) param.must = true;
+            params.push(param);
+            return { ...held, var: param };
+        };
+        const places = new Map([...this.places].map(([place, held]) => [place, carry(held)]));
+        const pass = this.fork(places);
+        const root = pass.block;
+        const frame = newFrame(pass);
+        const again = this.inFrame(frame, () => this.within(pass, () => this.block(i.body)));
+        if (!again || pass.dead) return unsupported('a loop without a returning pass', i.origin);
+        const shared = commonSuffix(frame.raised.map((r) => r.deferred));
+        for (const raised of frame.raised)
+            this.within(raised.context, () =>
+                this.unwind(raised.deferred.slice(0, raised.deferred.length - shared.length)),
+            );
+        const collect = (context: Context): Var[] => {
+            const leaves: Var[] = [];
+            const walk = (held: Held): void => {
+                if (held.kind === 'whole') leaves.push(held.var);
+                else if (held.kind === 'parts') held.items.forEach(walk);
+
+            };
+            for (const place of places.keys()) {
+                const h = context.places.get(place) ?? EMPTY;
+                if (h.kind === 'empty' && !h.lent && places.get(place)?.kind === 'whole') broken(`a loop empties a carried place ${place}`);
+                walk(h);
+            }
+            if (leaves.length !== params.length) broken('a loop changes the shape of a place');
+            return leaves;
+        };
+        this.within(pass, () => {
+            const items = [this.var(again), ...collect(pass)];
+            pass.block.result = frame.raised.length
+                ? this.let('t', { op: 'construct', name: 'Ok', outcome: 'ok', items })
+                : this.let('t', { op: 'tuple', items });
+            this.returnDirectly(pass.block.result);
+        });
+        for (const raised of frame.raised)
+            this.within(raised.context, () => {
+                raised.context.block.result = this.let('t', {
+                    op: 'construct', name: 'Raised', outcome: 'raised',
+                    items: [raised.error, ...collect(raised.context)],
+                });
+            });
+        const result = this.fresh('state', false);
+        this.write({ op: 'let', pattern: { kind: 'bind', var: result },
+            value: { op: 'loop', initial, params, body: root,
+                ...(frame.raised.length ? { throws: true } : {}) } });
+        let n = 0;
+        const after = (held: Held): Held => {
+            if (held.kind === 'empty') return held;
+            if (held.kind === 'parts') return { ...held, items: held.items.map(after) };
+            const v = this.fresh(held.var.hint, false);
+            v.type = params[n++]!.type;
+            if (held.var.must) v.must = true;
+            return { ...held, var: v };
+        };
+        const restored = new Map([...this.places].map(([place, held]) => [place, after(held)]));
+        const outputs: Var[] = [];
+        const gather = (held: Held): void => {
+            if (held.kind === 'whole') outputs.push(held.var);
+            else if (held.kind === 'parts') held.items.forEach(gather);
+        };
+        for (const held of restored.values()) gather(held);
+        if (frame.raised.length) {
+            const error = this.fresh('e', false);
+            const thrownOutputs = outputs.map((v) => {
+                const copy = this.fresh(v.hint, false);
+                copy.type = v.type;
+                if (v.must) copy.must = true;
+                return copy;
+            });
+            const thrownPlaces = new Map<string, Held>();
+            let index = 0;
+            const replace = (held: Held): Held => {
+                if (held.kind === 'empty') return held;
+                if (held.kind === 'parts') return { ...held, items: held.items.map(replace) };
+                return { ...held, var: thrownOutputs[index++]! };
+            };
+            for (const [place, held] of restored) thrownPlaces.set(place, replace(held));
+            this.splitOn(result, constructOf('Ok', outputs),
+                constructOf('Raised', [error, ...thrownOutputs]), this.places, thrownPlaces,
+                () => this.throwPoint(error, shared));
+        } else {
+            this.write({ op: 'let', pattern: { kind: 'tuple', items: outputs.map((v) => ({ kind: 'bind', var: v })) },
+                value: { op: 'use', value: result } });
+        }
+        this.places = restored;
+        return UNIT;
+    }
+
     private instruction(i: Instruction): void {
         if (i.op === 'bind') {
             this.bind(this.owned(i.value), i.pattern, i.origin);
@@ -1705,7 +1805,7 @@ class Lowering {
                         'Lean does not support for loops',
                         i.origin,
                     );
-                return unsupported('for loops', i.origin);
+                return this.loop(i);
             case 'scope': {
                 if (i.out.type.tag !== 'flow') return this.block(i.body) ?? UNIT;
                 if (!this.run(i.body.instructions)) return UNIT;

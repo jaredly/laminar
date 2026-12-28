@@ -73,7 +73,7 @@ export const indexOutputs = (
             types.set(i.out.id, i.out.type);
         }
         if ('out' in i) onOutput?.(i.out);
-        if (i.op === 'scope') indexOutputs(i.body, layouts, types, onOutput);
+        if (i.op === 'scope' || i.op === 'loop') indexOutputs(i.body, layouts, types, onOutput);
         if (i.op === 'aslens') indexOutputs(i.cleanup, layouts, types, onOutput);
         if (i.op === 'case' || i.op === 'case-focus')
             i.cases.forEach((a) => indexOutputs(a.body, layouts, types, onOutput));

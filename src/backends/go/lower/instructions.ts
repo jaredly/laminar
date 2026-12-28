@@ -4,7 +4,7 @@ import { blockCleanup, borrowLoan, finishedLens, giveLens } from '@/src/backend/
 import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
 import { expression as code, type Expression } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
-import { lowerScope, lowerThrow, lowerTry } from './branches.ts';
+import { lowerLoop, lowerScope, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
 import { lowerCase } from './cases.ts';
 import { lowerMakeCallable } from './closures.ts';
@@ -133,7 +133,7 @@ function lowerInstruction(
         case 'swap':
             return lowerSwap(f, i, body, name, operands);
         case 'loop':
-            return unsupported('Go does not support for loops yet');
+            return lowerLoop(f, i, body, lowerBlock);
         case 'scope':
             return lowerScope(f, i, body, lowerBlock);
         case 'aslens':

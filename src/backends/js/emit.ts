@@ -169,6 +169,36 @@ class Scope {
     private statement(statement: Statement): string[] {
         if (statement.op === 'drop') return [];
         const { pattern, value } = statement;
+        if (value.op === 'loop') {
+            const target = pattern.kind === 'bind' ? this.declare(pattern.var) : this.temporary();
+            const initial = this.list(value.initial);
+            const params = value.params.map((p) => this.declare(p));
+            const step = this.temporary();
+            const body = this.block(value.body, (result) => [
+                `const ${step} = ${result};`,
+                ...(value.throws ? [
+                    `if (${step}.tag === "Raised") { ${target} = ${step}; break; }`,
+                    `if (!${step}.items[0]) { ${target} = $.construct("Ok", ${step}.items.slice(1)); break; }`,
+                    ...(params.length ? [`[${params.join(', ')}] = ${step}.items.slice(1);`] : []),
+                ] : [
+                    `if (!${step}[0]) { ${target} = ${params.length ? step + '.slice(1)' : 'null'}; break; }`,
+                    ...(params.length ? [`[${params.join(', ')}] = ${step}.slice(1);`] : []),
+                ]),
+                'continue;',
+            ]);
+            return [
+                `let ${target};`,
+                '{',
+                ...indent([
+                    ...(params.length ? [`let [${params.join(', ')}] = [${initial}];`] : []),
+                    'for (;;) {',
+                    ...indent(body),
+                    '}',
+                ]),
+                '}',
+                ...(pattern.kind === 'bind' ? [] : this.destructure(pattern, target)),
+            ];
+        }
         if (value.op === 'match') {
             // The value goes where the pattern binds it, or somewhere the pattern can read.
             const target = pattern.kind === 'bind' ? this.declare(pattern.var) : this.temporary();
@@ -203,7 +233,7 @@ class Scope {
         return [`const ${whole} = ${text};`, ...this.destructure(pattern, whole)];
     }
 
-    private expr(expr: Exclude<Expr, { op: 'match' }>): string {
+    private expr(expr: Exclude<Expr, { op: 'match' | 'loop' }>): string {
         switch (expr.op) {
             case 'constant':
                 return literal(expr.value);

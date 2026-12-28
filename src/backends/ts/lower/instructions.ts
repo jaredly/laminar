@@ -295,8 +295,17 @@ function lowerInstruction(b: BlockState, i: ValueInstruction): Outcome {
             return lowerCall(b, i);
         case 'closure':
             return lowerClosure(f, i);
-        case 'loop':
-            return fail('TypeScript does not support for loops yet');
+        case 'loop': {
+            const again = f.fresh(`${i.out.id}/continue`, 'again');
+            const exit: Exit = {
+                ...callbackExit,
+                completion: { kind: 'assign', target: again },
+            };
+            const pass = blockText(lowerBlock(f, i.body, exit));
+            const type = f.m.js ? '' : ': boolean';
+            b.emit(`for (;;) {\nlet ${again}${type};\n${pass}if (!${again}) break;\n}\n`);
+            return { kind: 'value', value: { kind: 'verbatim-literal', source: 'null' }, inline: true };
+        }
         case 'scope':
             return lowerScope(b, i, lowerBlock);
         case 'case':

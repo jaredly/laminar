@@ -78,6 +78,9 @@ export type Expr = { type?: LinearType } & (
     /** Consumes the callee and the arguments. */
     | { op: 'call'; callee: Var; args: Var[] }
     | { op: 'match'; value: Var; arms: Arm[] }
+    /** The body consumes its parameters and gives (again, ...next). On false the
+     * loop gives the final state tuple. */
+    | { op: 'loop'; initial: Var[]; params: Var[]; body: Block; throws?: true }
 );
 export type Pattern =
     | { kind: 'bind'; var: Var }
@@ -141,6 +144,8 @@ export function operands(expr: Expr): Var[] {
         case 'tuple':
         case 'construct':
             return expr.items;
+        case 'loop':
+            return expr.initial;
         case 'record':
             return [...expr.fields.map((f) => f.value), ...(expr.rest ? [expr.rest] : [])];
         case 'call':
@@ -157,7 +162,7 @@ export function forEachUse(block: Block, use: (v: Var) => void): void {
         if (s.op === 'drop') use(s.value);
         else {
             operands(s.value).forEach(use);
-            if (s.value.op === 'lambda') forEachUse(s.value.body, use);
+            if (s.value.op === 'lambda' || s.value.op === 'loop') forEachUse(s.value.body, use);
             if (s.value.op === 'match') s.value.arms.forEach((a) => forEachUse(a.body, use));
         }
     use(block.result);
@@ -168,7 +173,7 @@ export function boundVars(block: Block): Var[] {
     return block.statements.flatMap((s) => {
         if (s.op === 'drop') return [];
         const nested =
-            s.value.op === 'lambda'
+            (s.value.op === 'lambda' || s.value.op === 'loop')
                 ? [...s.value.params, ...boundVars(s.value.body)]
                 : s.value.op === 'match'
                   ? s.value.arms.flatMap((a) => [...patternVars(a.pattern), ...boundVars(a.body)])

@@ -498,6 +498,14 @@ class Printer {
                     : reportingName(expr.name);
             case 'global':
                 return displayName(expr.name);
+            case 'loop': {
+                const initial = this.list(expr.initial);
+                const text = this.scoped(() => {
+                    const params = expr.params.map((p) => this.declare(p)).join(', ');
+                    return `loop (${params}) = (${initial}) ${this.body(expr.body)}`;
+                });
+                return minPrec > 0 ? `(${text})` : text;
+            }
             case 'lambda': {
                 const text = this.scoped(() => {
                     const params = expr.params.map((p) => this.declare(p));

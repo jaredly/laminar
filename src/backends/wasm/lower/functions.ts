@@ -23,7 +23,6 @@ import {
 } from './module.ts';
 import { lowerNative } from './natives.ts';
 import { bind, endpoint } from './patterns.ts';
-import { eligibleScalarPlaces } from './places.ts';
 import {
     FunctionState,
     lensValue,
@@ -62,10 +61,11 @@ function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void 
         f = new FunctionState(low, fn),
         { b } = f;
     low.module.functions.push(fn);
-    const scalarPlaces = eligibleScalarPlaces(low, c);
+    const access = analyzeDirectAccess(low, c);
+    const scalarPlaces = access.scalarPlaces;
     f.scalarCandidates = scalarPlaces;
     f.scalarPlaceLayouts = scalarPlaces;
-    const access = analyzeDirectAccess(low, c);
+    f.scalarAcquires = access.scalarAcquires;
     f.directIndex = access.directIndex;
     f.elidedAcquires = access.elidedAcquires;
     f.unstablePlaces = access.unstablePlaces;
@@ -240,7 +240,7 @@ function countValueUses(block: ConcreteBlock, id: string): number {
             return;
         }
         if (i.op === 'borrow' || i.op === 'trap') return;
-        if (i.op === 'scope') {
+        if (i.op === 'scope' || i.op === 'loop') {
             walk(i.body);
             return;
         }

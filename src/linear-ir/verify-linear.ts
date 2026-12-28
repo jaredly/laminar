@@ -276,6 +276,15 @@ function verifyScope(
                     fail(`@${name} takes ${arity} arguments and is given ${expr.args.length}`);
                 return undefined;
             }
+            case 'loop': {
+                expr.initial.forEach((v) => consume(v, live));
+                if (expr.initial.length !== expr.params.length) fail('loop state arity differs');
+                const inside = new Set<string>();
+                expr.params.forEach((v) => bind(v, inside));
+                checkBlock(expr.body, inside, expr.params);
+                leave(expr.params, expr.body);
+                return undefined;
+            }
             case 'lambda': {
                 const free = freeVars(expr);
                 free.forEach((v) => consume(v, live));
