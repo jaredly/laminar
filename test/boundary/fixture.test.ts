@@ -10,6 +10,7 @@ import {
     type CheckedProgram,
     type HostedOperationInput,
 } from '@/src/boundary/index.ts';
+import type { BoundaryProfile } from '@/src/boundary/types.ts';
 import type { SemanticFlow, SemanticType } from '@/src/frontend/elaborated.ts';
 import {
     bindingFile,
@@ -156,8 +157,8 @@ describe('boundary fixture', () => {
     });
 
     it('keeps effects, ownership and error metadata in the validated description', () => {
-        const console = `type ReadError = [NotFound(Int), Bad({msg: String}), Empty]
-type Console := {}
+        const console = `alias ReadError = [NotFound(Int), Bad({msg: String}), Empty]
+type Console = {}
 impl Console {
     read :: (mut Int) ={ReadError, !Stdout}> mut String
     fn read(mut n) { "" }
@@ -194,15 +195,15 @@ fn main() {
     });
 
     it('accepts nested nominal records and preserves aliases as one nominal identity', () => {
-        const console = `type Console := {}
+        const console = `type Console = {}
 impl Console {
-    type Inner := { s: String }
-    type Outer := { n: U32, i: Inner }
-    type Alias = Outer
+    type Inner = { s: String }
+    type Outer = { n: U32, i: Inner }
+    alias Alias = Outer
     echo :: (mut Outer) => mut Outer
     fn echo(mut o) { o }
-    alias :: (mut Alias) => mut Alias
-    fn alias(mut a) { a }
+    copy :: (mut Alias) => mut Alias
+    fn copy(mut a) { a }
 }`;
         const fixture = buildFixture({
             modules: {
@@ -215,14 +216,14 @@ fn main() {
             },
             operations: [
                 { module: '/app/Console.lm', name: 'Console.echo', ownerId: 'cli' },
-                { module: '/app/Console.lm', name: 'Console.alias', ownerId: 'cli' },
+                { module: '/app/Console.lm', name: 'Console.copy', ownerId: 'cli' },
             ],
         });
         const result = validateFixture(fixture);
         expect(result.ok).toBe(true);
         if (!result.ok) return;
-        const [echo, alias] = result.value.operations;
-        expect(echo!.wire).toEqual(alias!.wire);
+        const [echo, copy] = result.value.operations;
+        expect(echo!.wire).toEqual(copy!.wire);
         const outerNode = [...result.value.wireTypes.nodes.values()].find(
             (node) => node.shape.tag === 'record' && node.shape.nominalId?.includes('Outer'),
         )!;
@@ -267,10 +268,10 @@ fn main() {
     it('keeps distinct nominal identities even when their shapes match', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
-    type A := { x: Int }
-    type B := { x: Int }
+    type A = { x: Int }
+    type B = { x: Int }
     a :: (mut A) => mut A
     fn a(mut value) { value }
     b :: (mut B) => mut B
@@ -373,9 +374,9 @@ fn main() { () }
     it('rejects recursive nominal records even when nested under an alias', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
-    type Node := { next: Node }
+    type Node = { next: Node }
     node :: (mut Node) => mut Node
     fn node(mut n) { n }
 }`,
@@ -397,9 +398,9 @@ fn main() { () }
     it('requires checked wire wrappers for opaque transfers even with caller authority', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
-    type opaque Secret := { x: Int }
+    type opaque Secret = { x: Int }
     id :: (mut Secret) => mut Secret
     fn id(mut s) { s }
 }`,
@@ -523,7 +524,7 @@ fn main() { () }
     it('reports missing operations even when the program never calls them', () => {
         const fixture = buildFixture({
             modules: {
-                '/app/Console.lm': `type Console := {}
+                '/app/Console.lm': `type Console = {}
 impl Console {
     line :: (mut String) ={!Stdout}> mut ()
     fn line(mut text) { () }
@@ -643,59 +644,48 @@ fn main() { Console.line("hi") }
             ).toBe(true);
     });
 
-    it('rejects suspending conventions and suspending effects', () => {
-        const fixture = buildFixture({
-            operations: [{ module: '/app/Console.lm', name: 'Console.line', ownerId: 'cli' }],
-        });
-        const suspending = validateBoundary(fixture.program, {
-            ...fixture.spec,
-            operations: fixture.spec.operations.map((operation) => ({
-                ...operation,
-                convention: 'suspending' as const,
-            })),
-            bindings: bindingFile(fixture),
-        });
-        expect(suspending.ok).toBe(false);
-        if (!suspending.ok)
-            expect(
-                suspending.diagnostics.some((entry) => entry.code === 'boundary/suspending'),
-            ).toBe(true);
-
-        const byEffect = validateBoundary(fixture.program, {
-            ...fixture.spec,
-            suspendingEffects: [boundaryEffectAliases.get('Stdout')!],
-            bindings: bindingFile(fixture),
-        });
-        expect(byEffect.ok).toBe(false);
-        if (!byEffect.ok)
-            expect(byEffect.diagnostics.some((entry) => entry.code === 'boundary/suspending')).toBe(
-                true,
-            );
-    });
-
-    it('rejects a reachable operation carrying a caller-declared suspending effect', () => {
-        const fixture = buildFixture({
-            modules: {
-                '/app/Console.lm': `type Console := {}
+    it('goes by the effect: what performs `!Async` needs a scheduler', () => {
+        const build = (effects: string, main: string, profile: BoundaryProfile = 'c-native') => {
+            const fixture = buildFixture({
+                modules: {
+                    '/app/Console.lm': `type Console = {}
 impl Console {
-    wait :: () ={!Sleep}> mut ()
+    wait :: () ={${effects}}> ()
     fn wait() { () }
 }`,
-                '/app/main.lm': `import Console
-fn main() { Console.wait() }
+                    '/app/main.lm': `import Console
+fn main() { ${main} }
 ()`,
-            },
-            operations: [{ module: '/app/Console.lm', name: 'Console.wait', ownerId: 'cli' }],
-        });
-        fixture.spec.suspendingEffects = [boundaryEffectAliases.get('Sleep')!];
-        const result = validateFixture(fixture);
-        expect(result.ok).toBe(false);
-        if (!result.ok) {
-            const suspending = result.diagnostics.find(
-                (entry) => entry.code === 'boundary/suspending',
+                },
+                operations: [{ module: '/app/Console.lm', name: 'Console.wait', ownerId: 'cli' }],
+                profile,
+                ...(profile === 'go-native' ? { target: goNativeTarget } : {}),
+            });
+            return fixture;
+        };
+        const codes = (result: ReturnType<typeof validateFixture>) =>
+            result.ok ? [] : result.diagnostics.map((entry) => entry.code);
+        const waiting = build('!Sleep, !Async', 'Console.wait()');
+        const refused = validateFixture(waiting);
+        expect(codes(refused)).toEqual(['boundary/no-scheduler']);
+        if (!refused.ok)
+            expect(refused.diagnostics[0]!.message).toBe(
+                'main performs `!Async`, and the c-native profile has no scheduler',
             );
-            expect(suspending?.message).toContain('suspending effect');
-        }
+        // Nothing else about an operation says that it waits, and one that is not used needs nothing.
+        expect(codes(validateFixture(build('!Sleep', 'Console.wait()')))).toEqual([]);
+        expect(codes(validateFixture(build('!Sleep, !Async', '()')))).toEqual([]);
+
+        const go = build('!Sleep, !Async', 'Console.wait()', 'go-native');
+        const validateGo = () =>
+            validateFixture(go, { hostedSymbols: ['Wait'], exportSymbols: ['Main'] });
+        expect(codes(validateGo())).toEqual(['boundary/no-scheduler']);
+        go.spec.scheduler = true;
+        const accepted = validateGo();
+        expect(codes(accepted)).toEqual([]);
+        if (!accepted.ok) return;
+        expect(accepted.value.operations.map((o) => o.waits)).toEqual(['interruptible']);
+        expect(accepted.value.roots.map((r) => r.waits)).toEqual([true]);
     });
 
     it('encodes outcome, fatal and lifecycle constants in the validated model', () => {
@@ -721,7 +711,6 @@ fn main() { Console.wait() }
         expect(result.value.conventions.outcomeStatus.DeclaredError).toBe(1);
         expect(result.value.conventions.outcomeStatus.Fatal).toBe(2);
         expect(result.value.conventions.outcomeStatus.LifecycleError).toBe(3);
-        expect(result.value.conventions.synchronous).toBe(true);
         expect(result.value.conventions.errorDiscriminatorBase).toBe(1);
     });
 });

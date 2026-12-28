@@ -1,10 +1,11 @@
 // Platform unions 04, stage 2: recursive nominal types in the wire graph, validation and ABI
 // fingerprints. Every cycle passes through a nominal record or sum; a cyclic nominal keeps the id
-// `["nominal", typeKey]` and every other node's id is unchanged. Acceptance stays behind the
+// `key('nominal', typeKey)`. Acceptance stays behind the
 // internal `BoundarySpec.allowNominalSums` flag, which defaults on for every profile (TypeScript
 // since stage 4, C since stage 7, Go since stage 8). Fixtures never alias `List(...)`.
 import { describe, expect, it } from 'bun:test';
 import { emitBoundary, type ValidatedBoundary, type WireShape } from '@/src/boundary/index.ts';
+import { child, key } from '@/src/keys.ts';
 import { defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { compareCodePoints, wireLabeler } from '@/src/boundary/fingerprint.ts';
 import { stronglyConnected, uninhabitedNodes, wireChildren } from '@/src/boundary/wire-graph.ts';
@@ -16,7 +17,7 @@ type Node = { id: string; shape: WireShape };
 function sourceFixture(body: string, ops: readonly string[] = ['at'], allow = true) {
     const fixture = buildFixture({
         modules: {
-            '/app/Host.lm': `type Host := {}\nimpl Host {\n${body}\n}`,
+            '/app/Host.lm': `type Host = {}\nimpl Host {\n${body}\n}`,
             '/app/main.lm': `import Host
 fn main() { () }
 ()`,
@@ -60,7 +61,7 @@ const op = (boundary: ValidatedBoundary, name: string) =>
     boundary.operations.find((entry) => entry.id.endsWith(`Host.${name}`))!;
 const label = (boundary: ValidatedBoundary, id: string) => wireLabeler(boundary.wireTypes)(id);
 
-const TREE = `    type Tree := [Leaf(Int), Branch(List(Tree))]
+const TREE = `    type Tree = [Leaf(Int), Branch(List(Tree))]
     at :: (mut Tree) => mut Tree
     fn at(mut t) { t }`;
 
@@ -107,7 +108,7 @@ describe('recursive types: gate', () => {
             'boundary/unsupported-nominal',
         ]);
         const record = rejection(
-            `    type Rose := {value: Int, kids: List(Rose)}
+            `    type Rose = {value: Int, kids: List(Rose)}
     at :: (mut Rose) => mut ()
     fn at(mut r) { () }`,
             ['at'],
@@ -131,8 +132,8 @@ describe('recursive types: gate', () => {
 
     it('does not refuse an acyclic boundary, and a nominal used twice is not a cycle', () => {
         const boundary = validated(
-            `    type Point := {x: Int}
-    type Pair := {a: Point, b: Point}
+            `    type Point = {x: Int}
+    type Pair = {a: Point, b: Point}
     at :: (mut Pair, mut List(Point)) => mut Pair
     fn at(mut p, mut l) { p }`,
         );
@@ -148,7 +149,8 @@ describe('recursive types: acceptance', () => {
         const tree = one(boundary, 'Tree');
         expect(tree.shape).toMatchObject({ tag: 'union' });
         // The sum keeps its provisional id, and the list node and the sum form one component.
-        expect(tree.id.startsWith('["nominal",')).toBe(true);
+        expect(tree.id.startsWith('k')).toBe(true);
+        expect(tree.id).toContain('s7:nominal');
         const list = nodes(boundary).find((node) => node.shape.tag === 'list')!;
         expect(list.shape).toEqual({ tag: 'list', element: tree.id });
         const branch = (tree.shape as Extract<WireShape, { tag: 'union' }>).cases[0]!;
@@ -172,7 +174,7 @@ describe('recursive types: acceptance', () => {
     });
 
     it('accepts direct recursion', () => {
-        const boundary = validated(`    type Chain := [End, Link(Int, Chain)]
+        const boundary = validated(`    type Chain = [End, Link(Int, Chain)]
     at :: (mut Chain) => mut Chain
     fn at(mut c) { c }`);
         const chain = one(boundary, 'Chain');
@@ -188,8 +190,8 @@ describe('recursive types: acceptance', () => {
     });
 
     it('accepts mutual recursion, entered from either side with the same ids', () => {
-        const types = `    type A := [X, Y(B)]
-    type B := [Z, W(A)]`;
+        const types = `    type A = [X, Y(B)]
+    type B = [Z, W(A)]`;
         const fromA = validated(`${types}
     at :: (mut A) => mut ()
     fn at(mut a) { () }`);
@@ -211,7 +213,7 @@ describe('recursive types: acceptance', () => {
     });
 
     it('accepts recursion through a record field', () => {
-        const boundary = validated(`    type Rose := {value: Int, kids: List(Rose)}
+        const boundary = validated(`    type Rose = {value: Int, kids: List(Rose)}
     at :: (mut Rose) => mut Rose
     fn at(mut r) { r }`);
         const rose = one(boundary, 'Rose');
@@ -229,7 +231,7 @@ describe('recursive types: acceptance', () => {
 
     it('accepts a union payload inside a list inside a record, in one recursive group', () => {
         const boundary =
-            validated(`    type Doc := {title: String, parts: List([Text(String), Nested(Doc)])}
+            validated(`    type Doc = {title: String, parts: List([Text(String), Nested(Doc)])}
     at :: (mut Doc) => mut Doc
     fn at(mut d) { d }`);
         const doc = one(boundary, 'Doc');
@@ -250,8 +252,8 @@ describe('recursive types: acceptance', () => {
 
     it('accepts a generic recursive type with concrete arguments, per instantiation', () => {
         const boundary = validated(
-            `    type Msg := [Add(String), Done]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+            `    type Msg = [Add(String), Done]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     msg :: (mut Node(Msg)) => mut Node(Msg)
     fn msg(mut n) { n }
     num :: (mut Node(Int)) => mut ()
@@ -273,13 +275,14 @@ describe('recursive types: acceptance', () => {
         expect(new Set(buttons)).toEqual(new Set(['int', one(boundary, 'Msg').id]));
         expect(isCyclic(boundary, one(boundary, 'Msg'))).toBe(false);
         // Nominal sum `Msg` and every acyclic node keep bottom-up ids.
-        expect(one(boundary, 'Msg').id.startsWith('["nominal-union",')).toBe(true);
+        expect(one(boundary, 'Msg').id.startsWith('k')).toBe(true);
+        expect(one(boundary, 'Msg').id).toContain('s13:nominal-union');
     });
 
     it('accepts a recursive value in a checked error payload', () => {
         const boundary = validated(
-            `    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type HostError = [Failed(Tree), Other]
+            `    type Tree = [Leaf(Int), Branch(List(Tree))]
+    alias HostError = [Failed(Tree), Other]
     at :: (mut Int) ={HostError}> mut Int
     fn at(mut n) { n }`,
         );
@@ -291,7 +294,7 @@ describe('recursive types: acceptance', () => {
 
     it('keeps one node for a type shared by several signatures', () => {
         const boundary = validated(
-            `    type Tree := [Leaf(Int), Branch(List(Tree))]
+            `    type Tree = [Leaf(Int), Branch(List(Tree))]
     take :: (mut Tree) => mut ()
     fn take(mut t) { () }
     give :: () => mut Tree
@@ -318,7 +321,7 @@ describe('recursive types: acceptance', () => {
 
 describe('recursive types: productivity and depth', () => {
     it('rejects a record that contains itself, at the position that closed the cycle', () => {
-        const diagnostics = rejection(`    type R := {next: R}
+        const diagnostics = rejection(`    type R = {next: R}
     at :: (mut R) => mut ()
     fn at(mut r) { () }`);
         expect(diagnostics.map((d) => d.code)).toEqual(['boundary/recursive-type']);
@@ -328,7 +331,7 @@ describe('recursive types: productivity and depth', () => {
 
     it('rejects a union whose every case recurses', () => {
         const diagnostics = rejection(
-            `    type U := [Only(U)]
+            `    type U = [Only(U)]
     take :: (mut U) => mut ()
     fn take(mut u) { () }`,
             ['take'],
@@ -338,16 +341,16 @@ describe('recursive types: productivity and depth', () => {
     });
 
     it('rejects a mutual group with no way out, once', () => {
-        const diagnostics = rejection(`    type A := [Only(B)]
-    type B := {a: A}
+        const diagnostics = rejection(`    type A = [Only(B)]
+    type B = {a: A}
     at :: (mut A, mut B) => mut ()
     fn at(mut a, mut b) { () }`);
         expect(diagnostics.map((d) => d.code)).toEqual(['boundary/recursive-type']);
     });
 
     it('accepts a group where one union has a case that leaves it', () => {
-        const boundary = validated(`    type T := [Leaf(Int), Branch(Pair)]
-    type Pair := {left: T, right: T}
+        const boundary = validated(`    type T = [Leaf(Int), Branch(Pair)]
+    type Pair = {left: T, right: T}
     at :: (mut Pair) => mut T
     fn at(mut p) { Leaf(1) }`);
         expect(boundary.wireTypes.cyclic.size).toBe(2);
@@ -355,14 +358,14 @@ describe('recursive types: productivity and depth', () => {
     });
 
     it('treats a list as a way out', () => {
-        const boundary = validated(`    type R := {kids: List(R)}
+        const boundary = validated(`    type R = {kids: List(R)}
     at :: (mut R) => mut ()
     fn at(mut r) { () }`);
         expect(uninhabitedNodes(boundary.wireTypes.nodes).size).toBe(0);
     });
 
     it('reports a type containing an unproductive one as the unproductive one, not twice', () => {
-        const diagnostics = rejection(`    type R := {next: R}
+        const diagnostics = rejection(`    type R = {next: R}
     at :: (mut {r: R}) => mut R
     fn at(mut x) { x.r }`);
         expect(diagnostics.map((d) => d.code)).toEqual(['boundary/recursive-type']);
@@ -372,8 +375,8 @@ describe('recursive types: productivity and depth', () => {
         const chain = (length: number) => {
             const types = Array.from({ length }, (_, index) =>
                 index === length - 1
-                    ? `    type T${index} := {x: Int}`
-                    : `    type T${index} := {next: T${index + 1}}`,
+                    ? `    type T${index} = {x: Int}`
+                    : `    type T${index} = {next: T${index + 1}}`,
             ).join('\n');
             return `${types}
     at :: (mut T0) => mut ()
@@ -391,7 +394,7 @@ describe('recursive types: fingerprints', () => {
     const fingerprint = (body: string, ops?: readonly string[]) =>
         validated(body, ops).abiFingerprint;
     const tree = (name = 'Tree', cases = 'Leaf(Int), Branch(List(Tree))') =>
-        `    type ${name} := [${cases.replaceAll('Tree', name)}]
+        `    type ${name} = [${cases.replaceAll('Tree', name)}]
     at :: (mut ${name}) => mut ${name}
     fn at(mut t) { t }`;
 
@@ -413,7 +416,7 @@ describe('recursive types: fingerprints', () => {
     });
 
     it('does not depend on the order operations are declared in', () => {
-        const body = `    type Tree := [Leaf(Int), Branch(List(Tree))]
+        const body = `    type Tree = [Leaf(Int), Branch(List(Tree))]
     take :: (mut Tree) => mut ()
     fn take(mut t) { () }
     give :: () => mut List(Tree)
@@ -432,8 +435,8 @@ describe('recursive types: fingerprints', () => {
     });
 
     it('names a cycle by its own form, whichever side of it a signature enters from', () => {
-        const types = `    type A := [X, Y(B)]
-    type B := [Z, W(A)]`;
+        const types = `    type A = [X, Y(B)]
+    type B = [Z, W(A)]`;
         const fromA = validated(`${types}
     at :: (mut A) => mut ()
     fn at(mut a) { () }`);
@@ -449,8 +452,8 @@ describe('recursive types: fingerprints', () => {
     });
 
     it('names a node that contains a cycle by its form too, and leaves unrelated ones alone', () => {
-        const boundary = validated(`    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Wrap := {tree: Tree, n: Int}
+        const boundary = validated(`    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Wrap = {tree: Tree, n: Int}
     at :: (mut Wrap) => mut Wrap
     fn at(mut w) { w }`);
         const wrap = one(boundary, 'Wrap');
@@ -458,29 +461,30 @@ describe('recursive types: fingerprints', () => {
         expect(String(label(boundary, wrap.id))).toStartWith('rec:');
         expect(label(boundary, 'int')).toBe('int');
         // The fingerprint does not mention the provisional id's text, only structure and names.
-        const sameShapeOtherInstance = validated(`    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Wrap := {tree: Tree, n: Int}
+        const sameShapeOtherInstance = validated(`    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Wrap = {tree: Tree, n: Int}
     at :: (mut Wrap) => mut Wrap
     fn at(mut w) { w }`);
         expect(sameShapeOtherInstance.abiFingerprint).toBe(boundary.abiFingerprint);
     });
 
     it('does not change any fingerprint of a program without recursion', () => {
-        const body = `    type Point := {x: Int}
-    type Msg := [Add(Int), Done]
+        const body = `    type Point = {x: Int}
+    type Msg = [Add(Int), Done]
     at :: (mut Point, mut Msg, mut [Found(String), Missing], mut List(Point)) => mut Point
     fn at(mut p, mut m, mut u, mut l) { p }`;
         const a = validated(body);
         expect(a.wireTypes.cyclic.size).toBe(0);
-        // The graph ids are the bottom-up ids the earlier stages produced.
-        expect(one(a, 'Point').id).toBe(
-            JSON.stringify([
+        // The graph ids are the bottom-up keys the earlier stages produced.
+        const point = one(a, 'Point');
+        expect(point.id).toBe(
+            key(
                 'nominal',
-                one(a, 'Point').shape.tag === 'record'
-                    ? (one(a, 'Point').shape as { nominalId: string }).nominalId
+                point.shape.tag === 'record'
+                    ? (point.shape as { nominalId: string }).nominalId
                     : null,
-                [['x', 'int']],
-            ]),
+                child(key('fields', child(key('field', 'x', 'int')))),
+            ),
         );
         expect(label(a, one(a, 'Msg').id)).toBe(one(a, 'Msg').id);
     });
@@ -488,8 +492,8 @@ describe('recursive types: fingerprints', () => {
 
 describe('recursive types: graph order', () => {
     it('lists a recursive group together, after what it contains and before what contains it', () => {
-        const boundary = validated(`    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Forest := {trees: List(Tree), owner: String}
+        const boundary = validated(`    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Forest = {trees: List(Tree), owner: String}
     at :: (mut Forest) => mut Forest
     fn at(mut f) { f }`);
         const { order, components } = boundary.wireTypes;
@@ -511,8 +515,8 @@ describe('recursive types: graph order', () => {
     });
 
     it('is the order earlier stages produced when nothing is recursive', () => {
-        const boundary = validated(`    type Inner := [Leaf(Int), Empty]
-    type Outer := [Wrap(Inner), Pair(Inner, Inner), Bare]
+        const boundary = validated(`    type Inner = [Leaf(Int), Empty]
+    type Outer = [Wrap(Inner), Pair(Inner, Inner), Bare]
     at :: (mut List(Outer)) => mut Outer
     fn at(mut l) { Bare }`);
         // Dependencies first, in first-completion order: int, Inner, Outer, list (then main's unit).
@@ -568,10 +572,10 @@ describe('recursive types: contract picture', () => {
         expect(
             picture(
                 validated(
-                    `    type A := [X, Y(B)]
-    type B := [Z, W(A)]
-    type Msg := [Add(String), Done]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+                    `    type A = [X, Y(B)]
+    type B = [Z, W(A)]
+    type Msg = [Add(String), Done]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     pair :: (mut A) => mut B
     fn pair(mut a) { Z }
     view :: (mut Msg) => mut Node(Msg)

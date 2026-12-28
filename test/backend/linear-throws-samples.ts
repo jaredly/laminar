@@ -3,8 +3,8 @@
  * `compileLinear` as any program does. Cleanups print, so the output says when each lens was
  * put back on the way out, and with what; the reference evaluator is the oracle.
  *
- * The shared fixtures in throws-samples.ts and throws-programs.ts use shared reads.
- * `lowerDual` lowers their typed IR with each shared read treated as an explicit `dup`.
+ * The shared fixtures in throws-samples.ts and throws-programs.ts are lowered from
+ * their ordinary checked IR.
  */
 import { checkSource } from '@/src/compiler.ts';
 import type { LinearProgram } from '@/src/linear-ir/linear-ir.ts';
@@ -12,18 +12,9 @@ import { lowerLinearProgram } from '@/src/linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from '@/src/linear-ir/verify-linear.ts';
 import { legacySelection } from '../platforms/legacy-host.ts';
 
-/** Clears the mark on every shared read and place, leaving a plain `dup` of what is writable. */
-function withoutSharing(node: unknown): void {
-    if (!node || typeof node !== 'object') return;
-    if ((node as { op?: unknown }).op === 'call') delete (node as { share?: true }).share;
-    if ('shared' in node && Array.isArray(node.shared)) node.shared = [];
-    Object.values(node).forEach(withoutSharing);
-}
-
 /** Check, lower and verify a dual-mode program. */
 export function lowerDual(source: string): LinearProgram {
-    const typed = structuredClone(checkSource(source, { platformSelection: legacySelection() }));
-    withoutSharing(typed);
+    const typed = checkSource(source, { platformSelection: legacySelection() });
     const program = lowerLinearProgram(typed);
     verifyLinearProgram(program);
     return program;
@@ -31,7 +22,7 @@ export function lowerDual(source: string): LinearProgram {
 
 /** What the pure-mode programs share. Its functions are left out of the snapshots. */
 export const throwingHeader = `fn say(text) {try {print(text)} catch {_ -> ()}}
-fn check(n) { if n > 5 then throw Big(1) else () }
+fn check(n) { if n > 5 { throw Big(1) } else { () } }
 fn logged(name, v) ~{lens x <- v
     try {print("end \${name} \${x}")} catch {_ -> ()}}
 fn bump(~x, n) {
@@ -190,7 +181,7 @@ fn run(n) {
 }
 (run(true, 1), run(true, 9), run(false, 9))`,
     'a lens result after a branch that throws': `fn pick(flag, ~a) ~{
-    if flag then () else throw Big(2)
+    if flag { () } else { throw Big(2) }
     a
 }
 fn run(flag) {
@@ -200,7 +191,7 @@ fn run(flag) {
     m
 }
 (run(true), run(false))`,
-    'a borrowed match that throws builds its owner again': `type Pair := [Pair(Int, Int)]
+    'a borrowed match that throws builds its owner again': `type Pair = [Pair(Int, Int)]
 fn poke(~pair, n) {
     match ~pair {
         Pair(a, b) -> {
@@ -294,7 +285,7 @@ fn big(n) {
     7
 }
 fn choose(which) {
-    if which then small else big
+    if which { small } else { big }
 }
 fn run(which, n) {
     try {choose(which)(n)} catch {Big(_) -> 0}

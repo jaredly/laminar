@@ -15,7 +15,7 @@ import type {
     View,
 } from './infer/context.ts';
 import { SchemeImports, type Published } from './infer/imports.ts';
-import { dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
+import { wholeFlag, dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
@@ -59,7 +59,6 @@ export const movedHostServiceNames = new Map<string, { operation: string; platfo
     ['random', { operation: 'Random.below', platform: 'demo-io' }],
     ['print', { operation: 'Console.print', platform: 'demo-io' }],
     ['write', { operation: 'Console.write', platform: 'demo-io' }],
-    ['spawn', { operation: 'Task.spawn', platform: 'demo-net' }],
     ['sleep', { operation: 'Clock.sleep', platform: 'demo-net' }],
     ['chanNew', { operation: 'Channel.new', platform: 'demo-net' }],
     ['chanSend', { operation: 'Channel.send', platform: 'demo-net' }],
@@ -89,6 +88,7 @@ import { methodTargetFromScheme } from './methods.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
 import { free, names, type Linear, type Lens, type Pat, type Type, type Decl } from './ast.ts';
 import {
+    CANCELLED,
     Solver,
     TypeDiagnostic,
     endingAt,
@@ -132,7 +132,7 @@ import {
 } from '../throws.ts';
 import { type EffectSightings, type FunctionValue } from '../effect-sightings.ts';
 import { freshEffect } from '../effects.ts';
-import { similarName } from './similar-name.ts';
+import { similarName, similarNames } from './similar-name.ts';
 import { isBuiltinTypeName } from './type-names.ts';
 export { isBuiltinTypeName };
 import {
@@ -239,8 +239,6 @@ export class Group {
     readonly openRows: Ty[] = [];
     /** Rows in `throwEdges` that something outside the group has a say in. */
     readonly outsideRows: Ty[] = [];
-    /** Spawned calls of members, judged once every member's errors are known. */
-    readonly silentTasks: (() => void)[] = [];
     /** Restricted closures given to a member, which has to be shown to call them once. */
     readonly restricted: {
         target: Inferencer;
@@ -635,7 +633,7 @@ export class Inferencer implements InferVisitContext {
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
         if (this.options.selected && isHostService(name))
             this.error(
-                ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
+                ['chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
                     ? 'platform/unauthorized-task'
                     : 'platform/unauthorized-operation',
                 loc,
@@ -684,12 +682,22 @@ export class Inferencer implements InferVisitContext {
             );
         }
         const moved = movedBuiltinNames.get(name);
-        if (moved)
-            this.error(
+        if (moved) {
+            const error = new TypeDiagnostic(
                 'unbound-name',
                 loc,
                 `Unbound name ${name}. The builtin is now \`${moved}\`; write \`${moved}\``,
             );
+            error.end = loc + name.length;
+            error.fixes = [
+                {
+                    title: `Write \`${moved}\``,
+                    code: 'unbound-name',
+                    edits: [{ span: { start: loc, end: loc + name.length }, text: moved }],
+                },
+            ];
+            throw error;
+        }
         const hosted = movedHostServiceNames.get(name);
         if (hosted)
             this.error(
@@ -699,19 +707,43 @@ export class Inferencer implements InferVisitContext {
             );
         const found = [...members].filter((v) => v.slice(v.lastIndexOf('.') + 1) === name);
         const owners = found.map((v) => `\`${v.slice(0, v.lastIndexOf('.'))}\``);
-        this.error(
+        if (found.length)
+            this.error(
+                'unbound-name',
+                loc,
+                `Unbound name ${name}. \`${name}\` is a member of ${listed(
+                    owners,
+                    'and',
+                )}; write ${listed(
+                    found.map((v) => `\`${v}\``),
+                    'or',
+                )}`,
+            );
+        // Suggest only candidates that are unambiguously one edit away. The message keeps the
+        // compiler's first-candidate spelling; the executable fix requires a unique match.
+        const suggestions = similarNames(
+            name,
+            [...near, ...env.names()].map(
+                (written) => decodeDeclarationIdentity(written)?.path.join('.') ?? written,
+            ),
+        );
+        const error = new TypeDiagnostic(
             'unbound-name',
             loc,
-            found.length
-                ? `Unbound name ${name}. \`${name}\` is a member of ${listed(
-                      owners,
-                      'and',
-                  )}; write ${listed(
-                      found.map((v) => `\`${v}\``),
-                      'or',
-                  )}`
-                : `Unbound name ${name}${this.meant(name, [...near, ...env.names()])}`,
+            `Unbound name ${name}${suggestions[0] ? `. Did you mean ${suggestions[0]}?` : ''}`,
         );
+        if (suggestions.length === 1) {
+            const replacement = suggestions[0]!;
+            error.end = loc + name.length;
+            error.fixes = [
+                {
+                    title: `Change to \`${replacement}\``,
+                    code: 'unbound-name',
+                    edits: [{ span: { start: loc, end: loc + name.length }, text: replacement }],
+                },
+            ];
+        }
+        throw error;
     }
     /** Keep each operand while the ones after it are evaluated. */
     private operands(
@@ -882,6 +914,7 @@ export class Inferencer implements InferVisitContext {
             );
         let signature = type.value;
         this.closeOwnVariable(signature, [], constraints);
+        this.solver.closePresences(withMethods(signature, constraints));
         // A body would have inferred what an arrow does not say, and this one needs nothing.
         this.closeOwnNeeds(
             signature,
@@ -1060,7 +1093,8 @@ export class Inferencer implements InferVisitContext {
                 loc,
             );
         } catch (error) {
-            if (!(error instanceof TypeDiagnostic)) throw error;
+            if (!(error instanceof TypeDiagnostic) || error.code === 'undeclared-effect')
+                throw error;
             this.error(
                 'unsatisfied-method',
                 loc,
@@ -1274,7 +1308,9 @@ export class Inferencer implements InferVisitContext {
     }
     private checkBody(): void {
         const ast = this.ast;
-        const item = (this.sink = this.itemSink = this.effects.throws.sink());
+        // The entry is never cancelled, so what it evaluates may wait.
+        const item: Sink = { ...this.effects.throws.sink(), aside: {} };
+        this.sink = this.itemSink = item;
         // Nothing catches what the item itself throws, so nothing needs to be left in order.
         this.effects.newHandler(new Set());
         const type = (this.type = this.linear(ast, this.scope));
@@ -1313,8 +1349,8 @@ export class Inferencer implements InferVisitContext {
             m.effects.requireNoThrows(m.itemSink);
             m.effects.requireConstantContract();
         }
-        group.silentTasks.forEach((check) => check());
         if (group.mutual) Inferencer.settleGroupCallbacks(group);
+        first.effects.throws.settleCancelled();
         for (const m of members) {
             const protect = given();
             m.closeOwnNeeds(m.type!, protect);
@@ -1335,6 +1371,7 @@ export class Inferencer implements InferVisitContext {
             if (written.tag === 'plain') solver.linkEffects(m.type!, written.value);
         }
         solver.checkEffects();
+        for (const m of members) m.effects.throws.requireListed();
         const stated = members.map((m) => {
             const omitted: number[] = (m.annotations.omitted = []);
             const vars = new Map<string, Ty>();
@@ -1403,6 +1440,7 @@ export class Inferencer implements InferVisitContext {
                 const cases = listed(from);
                 if (!cases.length) continue;
                 const have = new Set(listed(into.row).map((f) => f.name));
+                if (throws.holdsCancelled(into)) have.add(CANCELLED);
                 if (cases.some((f) => !have.has(f.name))) changed = true;
                 throws.include(into, record([...cases]), loc, origin, inherited);
             }
@@ -1556,14 +1594,14 @@ export class Inferencer implements InferVisitContext {
         return {
             instance: inferredInstance.arguments,
             finish: () => {
-                const contract = this.solver.generalize(
-                    named(contractInstance.type),
-                    contractInstance.constraints.map((c) => ({
+                const type = named(contractInstance.type),
+                    methods = contractInstance.constraints.map((c) => ({
                         ...c,
                         receiver: named(c.receiver),
                         type: named(c.type),
-                    })),
-                );
+                    }));
+                this.solver.closePresences(withMethods(type, methods));
+                const contract = this.solver.generalize(type, methods);
                 for (const [id, instance] of inferredInstance.arguments)
                     this.bodyVariables.set(
                         id,
@@ -1974,7 +2012,7 @@ export class Inferencer implements InferVisitContext {
         );
         this.pattern(pat.inner, this.otherCases(scrutinee, handled, pat.loc), env);
     }
-    /** The cases of a `:=` type over a union other than `handled`, as a structural union. */
+    /** The cases of a nominal type over a union other than `handled`, as a structural union. */
     private unwrappedCases(
         type: Ty & { tag: 'con' },
         definition: NominalDefinition,
@@ -1997,7 +2035,7 @@ export class Inferencer implements InferVisitContext {
     }
     /**
      * What a `...rest` arm binds: the structural union `type` without the cases in
-     * `handled`, which it is known to list. A `:=` type over a union is unwrapped first.
+     * `handled`, which it is known to list. A nominal type over a union is unwrapped first.
      */
     private otherCases(type: Ty, handled: Set<string>, loc: number): Ty {
         this.nominal.requireRepresentation(type, loc);
@@ -2048,6 +2086,8 @@ export class Inferencer implements InferVisitContext {
             return first ?? OWNED;
         };
         switch (n.type) {
+            case 'id':
+                return this.ownership.bindings.get(n)?.root.mode ?? OWNED;
             case 'apply':
                 return this.ownership.resultModes.get(n) ?? OWNED;
             case 'tuple':
@@ -2124,6 +2164,17 @@ export class Inferencer implements InferVisitContext {
             this.solver.at = around;
             this.current = previous;
         }
+    }
+    /** What `n` copies is moved instead, unless it is known to be shared. */
+    private taken(n: Linear & { type: 'apply' }, env: Env): Ty {
+        const [place] = n.args;
+        if (place?.type !== 'lens' || place.lens.type !== 'id')
+            throw new Error('Only a name is taken');
+        const { mode } = this.lookup(env, place.lens.text, n.loc).root;
+        if (this.solver.modeOf(mode ?? OWNED) === 'shared') return call(this, n, env, false).read;
+        if (mode) this.solver.unifyMode(mode, OWNED, n.loc);
+        this.builder.moves.add(this.builder.node(n));
+        return this.linear(place.lens, env);
     }
     /** Where recovery may start looking for what to replace: the innermost node wins. */
     locate(error: unknown, node: object): void {
@@ -2410,7 +2461,7 @@ export class Inferencer implements InferVisitContext {
                 );
             }
             case 'apply':
-                return call(this, n, env, false).read;
+                return n.taken ? this.taken(n, env) : call(this, n, env, false).read;
             case 'assign': {
                 const view = this.lens(n.lens, env);
                 if (view.readOnly)
@@ -2878,7 +2929,7 @@ export class Inferencer implements InferVisitContext {
         return place;
     }
     /**
-     * The steps from `type` to its field `name`. On a type known to be a `:=` type over a
+     * The steps from `type` to its field `name`. On a type known to be a nominal type over a
      * record, that is through what it wraps; an unknown is taken to be a structural record.
      */
     fieldSteps(type: Ty, name: string, loc: number): Step[] {
@@ -2955,6 +3006,7 @@ export class Inferencer implements InferVisitContext {
             lensMode: readOnly ? READ_LENS : v.lensMode,
             readOnly,
             holder: v.holder,
+            parts: v.parts,
             get empty() {
                 return v.empty;
             },
@@ -2982,6 +3034,8 @@ export class Inferencer implements InferVisitContext {
     }
     private lensInner(n: Lens, env: Env): View {
         switch (n.type) {
+            case 'async':
+                throw new Error('`desugarPlain` replaces every `async`');
             case 'field':
             case 'id': {
                 const b = alias(this, n, env);
@@ -2999,7 +3053,7 @@ export class Inferencer implements InferVisitContext {
                     },
                     put: (t) => this.ownership.put(b, t, n.loc),
                     targets: [b],
-                    replaceable: b.path.length ? undefined : b.replaceable,
+                    replaceable: wholeFlag(b),
                     ...(this.ownership.isOwnedLens(b) ? { lensMode: OWN_LENS, holder: b } : {}),
                 };
             }
@@ -3020,6 +3074,7 @@ export class Inferencer implements InferVisitContext {
                     targets,
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     readOnly: readOnlyPart(views),
+                    parts: views.map((view, i) => ({ source: n.items[i]!, view })),
                     put: (t) =>
                         this.annotations
                             .components(t, views.length, n.loc)
@@ -3037,9 +3092,12 @@ export class Inferencer implements InferVisitContext {
             case 'constructor': {
                 this.nominal.constructorFor(n, n.name);
                 const views = this.lensParts(n.args, env);
-                views.forEach((v, i) =>
-                    this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor'),
-                );
+                // A recursive field holds more of the same spine, which is as fixed as this is.
+                const spine = this.nominal.recursiveFields(this.nominal.constructorFor(n, n.name));
+                views.forEach((v, i) => {
+                    if (!spine[i])
+                        this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor');
+                });
                 // The read side is the constructor applied to the fields' read types. The
                 // write side applies it to their write types.
                 const writeFields = views.map(() => this.solver.fresh());
@@ -3060,6 +3118,7 @@ export class Inferencer implements InferVisitContext {
                     // The cases of a structural union are not all known here, so it is
                     // treated as having more than one.
                     replaceable: this.constructorCount(key) === 1 ? REPLACEABLE : FIXED,
+                    parts: views.map((view, i) => ({ source: n.args[i]!, view })),
                     put: (t) => {
                         this.solver.unify(t, write, n.loc);
                         views.forEach((v, i) => v.end(writeFields[i]!));
@@ -3161,8 +3220,7 @@ export class Inferencer implements InferVisitContext {
     /** The cases named by the function types anywhere in `type`, or by the row `type`. */
     listedCases(type: Ty | undefined): string[] {
         if (!type) return [];
-        const row = this.solver.prune(type);
-        return row.tag === 'record' ? row.fields.map((f) => f.name) : [];
+        return this.effects.listed(type).map((f) => f.name);
     }
     thrownWithin(type: Ty): string[] {
         const found = new Set<string>();
@@ -3347,7 +3405,9 @@ export class Inferencer implements InferVisitContext {
             const surrounding = this.ambient;
             this.ambient = NO_NEEDS;
             const surroundingSink = this.sink,
-                cleanupThrows = (this.sink = this.effects.throws.sink());
+                // It may wait, but is not itself cancelled.
+                cleanupThrows: Sink = { ...this.effects.throws.sink(), aside: {} };
+            this.sink = cleanupThrows;
             const scope = this.ownership.inScope();
             // Nothing leaves a cleanup by throwing.
             const handlers = this.effects.handlers.length;
@@ -3356,6 +3416,11 @@ export class Inferencer implements InferVisitContext {
                 this.linear(n.body, sub);
                 this.effects.throws.settle(cleanupThrows, this.externalVariables(), this.later());
                 this.effects.requireNoCleanupThrows(cleanupThrows, n.loc);
+                if (cleanupThrows.aside!.cancelled)
+                    this.builder.cancellations.push({
+                        node: record.node,
+                        presence: cleanupThrows.aside!.cancelled,
+                    });
             } catch (e) {
                 if (e instanceof TypeDiagnostic && e.code === 'missing-dependency')
                     this.error(

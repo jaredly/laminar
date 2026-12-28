@@ -50,6 +50,8 @@ export type BuildOptions = {
     readonly sanitizers?: readonly AssemblySanitizer[];
     readonly cache?: CachePolicy;
     readonly mode?: AssemblyMode;
+    /** Command that prepares missing dependencies for this application, for diagnostics. */
+    readonly prepareCommand?: string;
 };
 
 export type AssemblyDiagnosticCategory = 'validation' | 'input' | 'tool' | 'publish';
@@ -207,6 +209,7 @@ export type AssemblyStageContribution = {
 
 export type AssemblyDriverContext = {
     readonly materializer: InputMaterializer;
+    readonly options?: BuildOptions;
 };
 
 export type AssemblyBuildContext = {

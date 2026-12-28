@@ -41,7 +41,7 @@ for (const [family, samples] of [
 const samples = [];
 for (const ints of ['default', 'exact'] as const)
     for (const generic of [false, true]) {
-        const source = `${generic ? '' : 'add :: (Int, Int) => Int\n'}fn add(a, b) {a + b}\nfn loop(n, total) {if dup(~n) == 0 then total else loop(n - 1, add(total, 1))}\nloop(200000, 0)`;
+        const source = `${generic ? '' : 'add :: (Int, Int) => Int\n'}fn add(a, b) {a + b}\nfn loop(n, total) {if dup(~n) == 0 { total } else { loop(n - 1, add(total, 1)) }}\nloop(200000, 0)`;
         const compiled = compileTs(checkSource(source), { ints });
         const code =
             compiled.code.replace('export function main()', 'function benchmarkEntry()') +

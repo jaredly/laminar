@@ -25,6 +25,7 @@ import { normalizeVectors } from './normalize-vectors.ts';
 import type { Decl, Linear, WrittenName } from './ast.ts';
 import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import { type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
 
 /** Compile-time member selection, or a forwarded clause of the enclosing definition. */
@@ -103,12 +104,20 @@ export type Elaboration = {
     methodCalls?: { node: NodeId; callee: NodeId }[];
     /** Pure closure conversion: exactly-once callbacks closed over the current dependencies. */
     supplies?: NodeId[];
+    /** The `taken` copies that move what they name. */
+    moves?: NodeId[];
     /**
      * Defer mode: a function argument whose throws row exceeds the one its parameter states.
      * `node` is the argument. The cases in `actual` but not `expected` escape uncaught;
      * lowering wraps the value so the shared cases still pass through its typed channel.
      */
     throwsCoercions?: { node: NodeId; expected: SemanticType; actual: SemanticType }[];
+    /**
+     * Each `try` and each lens cleanup whose body may be cancelled as it waits: see `CANCELLED`.
+     * `presence` is the argument of that case. A `try` throws it on, whatever its arms are, and
+     * a cleanup discharges it, since a cleanup is never cancelled.
+     */
+    cancellations?: { node: NodeId; presence: SemanticType }[];
     borrows: {
         id: string;
         node: NodeId;
@@ -320,9 +329,11 @@ export class ElaborationBuilder {
     }[] = [];
     readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
     readonly throwsCoercions: { node: NodeId; expected: Ty; actual: Ty }[] = [];
+    readonly cancellations: { node: NodeId; presence: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty; effects?: number }[] = [];
     readonly discards: NodeId[] = [];
     readonly supplies = new Set<NodeId>();
+    readonly moves = new Set<NodeId>();
     readonly shared = new Set<PlaceId>();
     readonly traps: ElaboratedTrap[] = [];
     readonly transitions: {
@@ -369,10 +380,16 @@ export class ElaborationBuilder {
         if (previous) return previous;
         const id = `${this.context.id}/n${this.nodes.length}`;
         this.ids.set(value, id);
-        const n = value as { type?: string; loc?: number; sourceName?: WrittenName };
+        const n = value as {
+            type?: string;
+            lent?: true;
+            loc?: number;
+            sourceName?: WrittenName;
+        };
         const record = {
             id,
-            kind: n.type ?? 'generated',
+            // A `_` that is lent drops nothing.
+            kind: n.lent ? 'lent' : (n.type ?? 'generated'),
             loc: n.loc,
             ...(n.sourceName && { sourceName: n.sourceName }),
         };
@@ -544,6 +561,12 @@ export class ElaborationBuilder {
             f.tag === 'plain' ? scan(f.value) : (scan(f.read), scan(f.write));
         scan(body);
         for (const node of this.nodes) if (node.type) scanFlow(flow(node.type));
+        // A body that no call says may wait lowers as if the question had not come up.
+        const cancellations = this.cancellations.flatMap(({ node, presence }) => {
+            const found = type(presence);
+            return found.tag === 'tuple' ? [] : [{ node, presence: found }];
+        });
+        cancellations.forEach((c) => scan(c.presence));
         const evidence = (i: MethodEvidence<Ty>): MethodEvidence<SemanticType> => ({
             definition: i.definition,
             type: type(i.type),
@@ -592,6 +615,7 @@ export class ElaborationBuilder {
                       })),
                   }
                 : {}),
+            ...(cancellations.length ? { cancellations } : {}),
             ...(this.recordDefaults.length
                 ? {
                       recordDefaults: this.recordDefaults.map((d) => ({
@@ -633,14 +657,13 @@ export class ElaborationBuilder {
                 })),
             })),
             ...(this.supplies.size ? { supplies: [...this.supplies] } : {}),
+            ...(this.moves.size ? { moves: [...this.moves] } : {}),
             scopes: this.scopes.map((s) => ({ ...s, exit: s.exit.map(state) })),
             functions: this.functions.map(({ type: made, ...f }) => {
                 const own = made && type(made);
                 const used = this.records.get(f.node)?.type;
                 const differs =
-                    own &&
-                    used?.tag === 'plain' &&
-                    JSON.stringify(own) !== JSON.stringify(type(used.value));
+                    own && used?.tag === 'plain' && !structuralEqual(own, type(used.value));
                 return {
                     ...f,
                     entry: f.entry.map(state),

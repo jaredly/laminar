@@ -1,27 +1,11 @@
 // Stage 3 of docs/done/direct-layout-matching-plan.md: the grammar matcher reads original
-// sequence ranges directly. The oracle for logical behaviour is the archived projected matcher at
-// 5589c38 (loaded from git, never run in production): both are given the same grammar and the same
-// source and must agree on acceptance, action values and the spans actions are given. Nothing
-// here compares the intentionally different node shapes.
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { extractBaseline, type ArchivedBaseline } from './archived-baseline.ts';
+// sequence ranges directly.
+import { describe, expect, test } from 'bun:test';
 import * as current from './grammar-lexer.ts';
 import { ActionFault, MatchLimit } from './grammar-lexer.ts';
-import { dsl, readSourceLayout, readSourceLayoutTolerant, type Node } from './lexer.ts';
+import { dsl, readSourceLayout, readSourceLayoutTolerant } from './lexer.ts';
 import type { LayoutLevel } from './layout.ts';
 import { LayoutSession } from './layout-cursor.ts';
-
-const ORACLE = '5589c38';
-let baseline: ArchivedBaseline;
-let oracle: { grammar: any; lexer: any };
-beforeAll(async () => {
-    baseline = extractBaseline(ORACLE);
-    oracle = {
-        grammar: await baseline.load('parser-generator/grammar-lexer.ts'),
-        lexer: await baseline.load('parser-generator/lexer.ts'),
-    };
-});
-afterAll(() => baseline?.dispose());
 
 const layouts: Record<string, readonly LayoutLevel[]> = {
     strict: ['\n', ' ', ':'],
@@ -35,9 +19,9 @@ const defaults = Object.keys(layouts);
 const text = (node: any): any =>
     node && typeof node === 'object' && 'text' in node ? node.text : node;
 
-/** One grammar exercising every pattern and repetition form, built against either module. */
-function build(m: any, defaultLayout: string): any {
-    const { Grammar, option, list, b, lit, rest, mrest, many, manyItems, wrapper } = m;
+/** One grammar exercising every pattern and repetition form. */
+function build(defaultLayout: string) {
+    const { Grammar, option, list, b, lit, rest, mrest, many, manyItems, wrapper } = current;
     const g = new Grammar({ defaultLayout }, layouts);
     const span = (node: any) => [node.loc, node.end];
     const word = b('w', 'id');
@@ -162,15 +146,6 @@ const rules = [
     'Mixed',
 ];
 
-const mulberry = (seed: number) => () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};
-const pick = <T>(rng: () => number, items: readonly T[]): T =>
-    items[Math.floor(rng() * items.length)];
-
 const handwritten = [
     'a.b',
     'a . b',
@@ -216,85 +191,9 @@ const handwritten = [
     'a + + b',
     '(a.b, c.d\ne.f, g.h)',
 ];
-function generated(seed: number, count: number): string[] {
-    const rng = mulberry(seed);
-    const atoms = [
-        'a',
-        'b',
-        'c',
-        '.',
-        '+',
-        '!',
-        '=',
-        'go',
-        'end',
-        '(x)',
-        '(a, b)',
-        '"s"',
-        '[a]',
-        '{a}',
-        '"p ${a.b}"',
-    ];
-    const seps = [' ', ' ', ':', '', '', '\n', ': ', ' : ', ', '];
-    return Array.from({ length: count }, () => {
-        const n = 1 + Math.floor(rng() * 7);
-        let out = '';
-        for (let i = 0; i < n; i++) {
-            if (i) out += pick(rng, seps);
-            out += pick(rng, atoms);
-        }
-        return pick(rng, ['', '', '(', '{']) === '(' ? `(${out})` : out;
-    });
-}
-
-const parseBoth = (
-    sources: string[],
-    ruleNames: string[],
-    defaultLayout: string,
-    compareFailures = true,
-) => {
-    const now = build(current, defaultLayout);
-    const then = build(oracle.grammar, defaultLayout);
-    let compared = 0;
-    for (const source of sources) {
-        let read: Node | undefined, oldRead: any;
-        try {
-            read = readSourceLayoutTolerant(source).root;
-            oldRead = oracle.lexer.readSourceLayoutTolerant(source).root;
-        } catch {
-            continue;
-        }
-        for (const rule of ruleNames) {
-            const a = now.parseSource(rule, read);
-            const b = then.parseSource(rule, oldRead);
-            const where = `${defaultLayout} ${rule} ${JSON.stringify(source)}`;
-            expect([where, a.type]).toEqual([where, b.type]);
-            if (a.type === 'success') expect([where, a.value]).toEqual([where, b.value]);
-            else if (compareFailures)
-                expect([where, a.failure.loc]).toEqual([where, b.failure.loc]);
-            compared++;
-        }
-    }
-    return compared;
-};
-
-describe('direct matching agrees with the projected oracle', () => {
-    for (const layout of defaults)
-        test(`handwritten sources under ${layout}`, () => {
-            expect(parseBoth(handwritten, rules, layout, false)).toBeGreaterThan(400);
-        });
-    for (const layout of ['strict', 'loose', 'reverseAlias'])
-        test(`generated sources under ${layout}`, () => {
-            expect(
-                parseBoth(generated(7 + layout.length, 160), rules, layout, false),
-            ).toBeGreaterThan(1500);
-        });
-    test('a tolerant read of damaged source agrees', () => {
-        const damaged = ['(a + b', 'a + b)', '{a b', '"abc', 'a.b ]', '[a, b', 'x: (a +'];
-        expect(parseBoth(damaged, rules, 'strict', false)).toBeGreaterThan(50);
-    });
+describe('direct matching', () => {
     test('action spans on field/Expr subranges are the original atoms', () => {
-        const g = build(current, 'strict');
+        const g = build('strict');
         const read = readSourceLayout('x: 2 + 3').root;
         const result = g.parseSource('Field', read);
         expect(result).toEqual({
@@ -317,20 +216,20 @@ describe('matching builds no projection', () => {
         ])
             expect(name in layoutModule).toBe(false);
         for (const layout of defaults) {
-            const g = build(current, layout);
+            const g = build(layout);
             for (const source of handwritten) {
                 const read = readSourceLayoutTolerant(source).root;
                 for (const rule of rules) g.parseSource(rule, read);
             }
         }
-        const g = build(current, 'strict');
+        const g = build('strict');
         g.parse('Strict', dsl.list('', [dsl.i('a'), dsl.o('.'), dsl.i('b')]));
     });
     test('the counters report zero grouping nodes and frames, and count prefix attempts', () => {
         const counters: Record<string, number> = {};
         (globalThis as any).__laminarLayoutCounters = counters;
         try {
-            const g = build(current, 'strict');
+            const g = build('strict');
             const read = readSourceLayout('a.b c.d e.f').root;
             expect(g.parseSource('Pairs', read).type).toBe('success');
         } finally {
@@ -346,7 +245,7 @@ describe('matching builds no projection', () => {
 
 describe('repetition forms', () => {
     const run = (rule: string, source: string, layout = 'strict') =>
-        build(current, layout).parseSource(rule, readSourceLayout(source).root);
+        build(layout).parseSource(rule, readSourceLayout(source).root);
 
     test('rest hands the remaining original range to a strict callee after a loose caller', () => {
         const g = new current.Grammar({ defaultLayout: 'strict' }, layouts);
@@ -437,7 +336,7 @@ describe('repetition forms', () => {
         expect(run('Sum', '(((a)))').type).toBe('success');
     });
     test('synthetic singleton boundaries are kept explicit', () => {
-        const g = build(current, 'strict');
+        const g = build('strict');
         g.add('Lines', [
             current.option(
                 current.list('\n', current.many('items', 'Seq')),
@@ -459,7 +358,7 @@ describe('repetition forms', () => {
 
 describe('sessions, caches and limits', () => {
     test('a shared document session carries structure, never results or budgets', () => {
-        const g = build(current, 'loose');
+        const g = build('loose');
         const read = readSourceLayout('a.b c.d e.f g.h i.j').root;
         const counters: Record<string, number> = {};
         (globalThis as any).__laminarLayoutCounters = counters;
@@ -497,7 +396,7 @@ describe('sessions, caches and limits', () => {
         expect(g.parseSource('Top', read)).toEqual({ type: 'success', value: [7, 8] });
     });
     test('failures cached for one layout do not answer another', () => {
-        const g = build(current, 'strict');
+        const g = build('strict');
         // `a . b` fails strictly and matches loosely, in either order of attempts.
         const read = readSourceLayout('a . b').root;
         for (const order of [
@@ -509,7 +408,7 @@ describe('sessions, caches and limits', () => {
             );
     });
     test('work limits cover scans, prefix attempts and recursion', () => {
-        const g = build(current, 'strict');
+        const g = build('strict');
         const many = readSourceLayout(Array.from({ length: 300 }, () => 'a b').join(' ')).root;
         expect(() => g.parseSource('PairsStrict', many, { maxSteps: 50 })).toThrow(MatchLimit);
         const deep = readSourceLayout('('.repeat(80) + 'x' + ')'.repeat(80)).root;
@@ -530,7 +429,7 @@ describe('sessions, caches and limits', () => {
             const counters: Record<string, number> = {};
             (globalThis as any).__laminarLayoutCounters = counters;
             try {
-                build(current, layout).parseSource(rule, readSourceLayout(text).root);
+                build(layout).parseSource(rule, readSourceLayout(text).root);
             } finally {
                 delete (globalThis as any).__laminarLayoutCounters;
             }

@@ -12,7 +12,7 @@ import {
 import { irCon } from '../src/typed-ir/typed-ir.ts';
 
 const target = cTestTarget('test');
-const tree = 'type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]\n';
+const tree = 'type Tree(a) = [Leaf, Node(Tree(a), a, Tree(a))]\n';
 const compile = (source: string) => {
     const p = typedProgram(source);
     return compileConcreteProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);
@@ -92,4 +92,17 @@ it('reconstructs borrowed constructor patterns without a pattern-specific runtim
     );
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     expect(emitC(concrete)).toMatch(/\.tag == \w+_Node\b/);
+});
+
+it('keeps the shared mode of a record wrapped in a nominal type', () => {
+    const concrete = compile(
+        `type J = [T(String), O(List(J.Member))]
+impl J { type Member = {key: String, value: J} }
+fn object(tag: String): J { J.O([{key: "tag", value: J.T(tag)}]) }
+{ object("a")
+  () }`,
+    );
+    verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
+    expect(() => emitC(concrete)).not.toThrow();
+    expect(() => emitGo(concrete)).not.toThrow();
 });

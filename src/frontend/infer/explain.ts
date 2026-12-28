@@ -1,6 +1,13 @@
 import { decodeDeclarationIdentity } from '../identity.ts';
 import { explainMismatch, type Reason, type Spot } from '../mismatch.ts';
-import { printType, type FlowTy, type Mismatch, type Solver, type Ty } from '../types.ts';
+import {
+    namedCases,
+    printType,
+    type FlowTy,
+    type Mismatch,
+    type Solver,
+    type Ty,
+} from '../types.ts';
 import type { Lens, Linear, Term } from '../ast.ts';
 import type { Hazard } from '../../unwind.ts';
 
@@ -178,7 +185,26 @@ export class DiagnosticExplainer {
     }
     describe(hazard: Hazard): string {
         const row = this.solver.prune(hazard.row);
-        const listed = row.tag === 'record' ? row.fields.map((f) => f.name).join(', ') : '';
+        // A call that only waits throws nothing a source can name.
+        if (this.solver.onlyCancelled(row)) {
+            const cancelled = `${hazard.what} waits, so this may be cancelled here, and that`;
+            switch (hazard.kind) {
+                case 'hole':
+                    return `${cancelled} would leave nothing to restore to ${hazard.name}, which is empty. Put a value back first`;
+                case 'lost':
+                    return `${cancelled} would lose ${hazard.name}, which is still live`;
+                case 'retyped':
+                    return `${cancelled} must leave ${hazard.name} ${printType(
+                        this.solver.resolve(hazard.expected),
+                    )}, but it is ${printType(this.solver.resolve(hazard.found))}`;
+            }
+        }
+        const listed =
+            row.tag === 'record'
+                ? namedCases(row.fields)
+                      .map((f) => f.name)
+                      .join(', ')
+                : '';
         const throws = `${hazard.what} ${listed ? `can throw ${listed}` : 'may throw'}`;
         switch (hazard.kind) {
             case 'hole':

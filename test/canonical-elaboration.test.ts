@@ -36,7 +36,7 @@ describe('canonical elaboration', () => {
         const others = [
             'fn before() { "s" }\n',
             'fn before(a: Int) { a }\nfn also(b: String) { b }\n',
-            'type Box := { v: Int }\nconst limit = 3\n',
+            'type Box = { v: Int }\nconst limit = 3\n',
         ];
         for (const other of others) {
             const after = canonicalElaboration(named(`${other}${target}target(1)\n`, 'target'));

@@ -14,14 +14,10 @@ type List_Int struct {
 	v1 *Tuple_Int_List_Int
 }
 
-type Tuple_Int_List_Int struct {
-	item0 int64
-	item1 List_Int
-}
-
-type Lens_List_Int struct {
-	read *List_Int
-	restore Func_List_Int_to_Unit_56dc7d61c2
+type Fields_Option_Int struct {
+	tag uint32
+	v0 *int64
+	restore Func_Option_Int_to_Unit_2f119e7d2a
 	context any
 }
 
@@ -35,19 +31,46 @@ type Option_Int struct {
 	v1 Unit
 }
 
-type Fields_Option_Int struct {
-	tag uint32
-	v0 *int64
-	restore Func_Option_Int_to_Unit_d0033fb4ba
+type Tuple_Int_List_Int struct {
+	item0 int64
+	item1 List_Int
+}
+
+type Lens_List_Int struct {
+	read *List_Int
+	restore Func_List_Int_to_Unit_19d917a3e3
 	context any
 }
 
-type Func_List_Int_to_Unit_56dc7d61c2 func(environment any, arg0 List_Int) Unit
+type Func_List_Int_to_Unit_19d917a3e3 func(environment any, arg0 List_Int) Unit
 
-type Func_Option_Int_to_Unit_d0033fb4ba func(environment any, arg0 Option_Int) Unit
+type Func_Option_Int_to_Unit_2f119e7d2a func(environment any, arg0 Option_Int) Unit
 
 type Backing_List_Int_d98167e7da struct {
 	read0 List_Int
+}
+
+func find(needle int64, lst Lens_List_Int) Fields_Option_Int {
+	for {
+		v4 := *lst.read
+		v24 := Fields_Option_Int{}
+		switch v4.tag {
+		case List_Int_cons:
+			v7 := v4.v1
+			one := ((*v7)).item0
+			v21 := Fields_Option_Int{}
+			if (one == needle) {
+				v21 = Fields_Option_Int{tag: Option_Int_Some, v0: &(*v7).item0}
+			} else {
+				lst = Lens_List_Int{read: &(*v7).item1}
+				continue
+			}
+			v24 = v21
+		case List_Int_nil:
+			v24 = Fields_Option_Int{tag: Option_Int_None}
+		}
+		return v24
+	}
 }
 
 func replace(needle int64, repl int64, lst Lens_List_Int) Unit {
@@ -67,26 +90,6 @@ func replace(needle int64, repl int64, lst Lens_List_Int) Unit {
 		}
 		return Unit{}
 	}
-}
-
-func find(needle int64, lst Lens_List_Int) Fields_Option_Int {
-	v4 := *lst.read
-	v24 := Fields_Option_Int{}
-	switch v4.tag {
-	case List_Int_cons:
-		v7 := v4.v1
-		one := ((*v7)).item0
-		v21 := Fields_Option_Int{}
-		if (one == needle) {
-			v21 = Fields_Option_Int{tag: Option_Int_Some, v0: &(*v7).item0}
-		} else {
-			v21 = find(needle, Lens_List_Int{read: &(*v7).item1})
-		}
-		v24 = v21
-	case List_Int_nil:
-		v24 = Fields_Option_Int{tag: Option_Int_None}
-	}
-	return v24
 }
 
 func entry() List_Int {

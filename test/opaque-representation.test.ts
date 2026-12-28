@@ -8,11 +8,11 @@ import { coversPatterns } from '../src/pattern-coverage.ts';
 import { con } from '../src/frontend/types.ts';
 
 const scalar =
-    'type opaque Token := Int\nimpl Token { fn make() { wrap(7) }\n fn read(Token.(n)) { n } }\nfn wrap(n) { Token.(n) }';
+    'type opaque Token = Int\nimpl Token { fn make() { wrap(7) }\n fn read(Token.(n)) { n } }\nfn wrap(n) { Token.(n) }';
 const record =
-    'type opaque Token := { secret: Int, extra: Int }\nimpl Token { fn make() { Token.{ secret: 7, extra: 8 } }\n fn read(Token.{ secret, extra }) { secret + extra } }';
+    'type opaque Token = { secret: Int, extra: Int }\nimpl Token { fn make() { Token.{ secret: 7, extra: 8 } }\n fn read(Token.{ secret, extra }) { secret + extra } }';
 const union =
-    'type opaque Token := [Secret(Int), Hidden]\nimpl Token { fn make() { Token.Secret(7) }\n fn read(t: Token) { match t { Secret(n) -> n; Hidden -> 0 } } }';
+    'type opaque Token = [Secret(Int), Hidden]\nimpl Token { fn make() { Token.Secret(7) }\n fn read(t: Token) { match t { Secret(n) -> n; Hidden -> 0 } } }';
 const source = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
 function check(body: string, module = scalar) {
     return checkProgram(source(`import Token as T\n${body}`), {
@@ -46,21 +46,21 @@ function refused(body: string, module = scalar) {
 describe('opaque representation operation audit', () => {
     it('lets an opaque record declare a field default', () => {
         const withDefault =
-            'type opaque Token := { secret: Int = 7, extra: Int }\nimpl Token { fn make() { Token.{ secret: 7, extra: 8 } }\n fn read(Token.{ secret, extra }) { secret + extra } }';
+            'type opaque Token = { secret: Int = 7, extra: Int }\nimpl Token { fn make() { Token.{ secret: 7, extra: 8 } }\n fn read(Token.{ secret, extra }) { secret + extra } }';
         expect(() => check('T.read(T.make())', withDefault)).not.toThrow();
     });
     const shapes = [
         ['scalar', scalar, 'T.(7)', 'T.(n)'],
         [
             'tuple',
-            'type opaque Token := (Int, Int)\nimpl Token { fn make() { Token.(7, 8) } }',
+            'type opaque Token = (Int, Int)\nimpl Token { fn make() { Token.(7, 8) } }',
             'T.(7, 8)',
             'T.(a, b)',
         ],
         ['record', record, 'T.{ secret: 1, extra: 2 }', 'T.{ secret, ...rest }'],
         [
             'list',
-            'type opaque Token := List(Int)\nimpl Token { fn make() { Token.([7]) } }',
+            'type opaque Token = List(Int)\nimpl Token { fn make() { Token.([7]) } }',
             'T.([7])',
             'T.([n, ...rest])',
         ],
@@ -106,8 +106,8 @@ describe('opaque representation operation audit', () => {
         '{ ...T.make() }',
         '{ let mut t = dup(T.make())\n{ ...t, secret = 1 } }',
         '{ let t = { token: T.make() }\nt.token.secret }',
-        'type Parent := { token: T }\n{ let t = Parent.{ token: T.make() }\nt.token.secret }',
-        'type Parent := { token: T }\nfn inspect(Parent.{ token: {secret} }) { secret }',
+        'type Parent = { token: T }\n{ let t = Parent.{ token: T.make() }\nt.token.secret }',
+        'type Parent = { token: T }\nfn inspect(Parent.{ token: {secret} }) { secret }',
     ])
         it(`refuses record context: ${body}`, () => refused(body, record));
     it('refuses constructor lenses before checking restoration of their arguments', () => {
@@ -135,15 +135,15 @@ T.read(t) }`,
         }
     });
     it('keeps same-file helpers, sibling impls, nested types and rejects inside the boundary', () => {
-        const module = `type opaque Token := { secret: Int }
+        const module = `type opaque Token = { secret: Int }
 impl Token {
  fn make() { helper(7) }
  fn read(t) { Sibling.read(t) }
- type opaque Nested := Int
+ type opaque Nested = Int
  fn nested() { Nested.(8) }
  fn nestedRead(Nested.(n)) { n }
 }
-type Sibling := []
+type Sibling = []
 impl Sibling {
  fn read(t: Token) { let {secret} = t
  secret }
@@ -175,20 +175,19 @@ test "same file borrows representation" { let mut t = dup(Token.make())
     it('uses canonical ownership across exposed names and local aliases', () => {
         for (const body of [
             'import Token as T exposing [Inner]\nInner.(1)',
-            'import Token as T\ntype Alias = T.Inner\nAlias.(1)',
-            'import Token as T\ntype Token := Int\nT.Inner.(1)',
+            'import Token as T\nalias Alias = T.Inner\nAlias.(1)',
+            'import Token as T\ntype Token = Int\nT.Inner.(1)',
         ]) {
             try {
                 checkProgram(source(body), {
                     host: new MemoryModuleHost({
-                        '/app/Token.lm':
-                            'type Token := []\nimpl Token { type opaque Inner := Int }',
+                        '/app/Token.lm': 'type Token = []\nimpl Token { type opaque Inner = Int }',
                     }),
                 });
             } catch (error) {
                 expect(error).toBeInstanceOf(CompileError);
                 expect((error as CompileError).diagnostics.map((d) => d.code)).toContain(
-                    body.includes('type Alias') ? 'not-nominal' : 'opaque-representation',
+                    body.includes('alias Alias') ? 'not-nominal' : 'opaque-representation',
                 );
                 continue;
             }
@@ -222,6 +221,6 @@ test "same file borrows representation" { let mut t = dup(Token.make())
         expect(domain.constructors).toBeUndefined();
         expect(coversPatterns(domain, [])).toBe(false);
         expect(coversPatterns(domain, [null])).toBe(true);
-        refused('fn inspect(t: T) { match t { T.NoSuchCase -> 0 } }', 'type opaque Token := []');
+        refused('fn inspect(t: T) { match t { T.NoSuchCase -> 0 } }', 'type opaque Token = []');
     });
 });

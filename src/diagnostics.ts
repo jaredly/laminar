@@ -7,6 +7,16 @@ export type SourceLocation = { line: number; column: number };
 /** The source from offset `start` up to `end`. */
 export type Span = { start: number; end: number };
 
+/** One replacement in a structured fix. */
+export type DiagnosticFixEdit = { span: Span; text: string; sourceId?: SourceId };
+
+/** A proven local correction, carrying the diagnostic code it resolves. */
+export type DiagnosticFix = {
+    title: string;
+    code: string;
+    edits: DiagnosticFixEdit[];
+};
+
 export type Diagnostic = {
     stage: CompileStage;
     code: string;
@@ -17,6 +27,8 @@ export type Diagnostic = {
     related: { span: Span; label: string; sourceId?: SourceId; hideSource?: boolean }[];
     /** What to do about it. */
     help: string[];
+    /** Structured, locally applicable corrections. */
+    fixes?: DiagnosticFix[];
 };
 
 /** 1-based line and column of a source offset. */

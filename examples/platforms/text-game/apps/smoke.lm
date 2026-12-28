@@ -3,7 +3,7 @@
 // Used by test/platforms/text-game.test.ts.
 app { pf: platform "../" }
 
-type State = {count: U32}
+alias State = {count: U32}
 
 fps :: U32
 const fps = 0

@@ -147,6 +147,10 @@ export function rewritePure(source: File) {
             case 'lens':
                 n.lens = expression(n.lens);
                 break;
+            case 'async':
+                reject('`async`', n.loc);
+                n.call = expression(n.call);
+                break;
             case 'assign':
                 n.lens = expression(n.lens);
                 n.value = expression(n.value);
@@ -224,6 +228,7 @@ export function rewritePure(source: File) {
                 for (const req of n.items) if (req.kind === 'value') annotation(req.ann, req.loc);
                 break;
             case 'app-header':
+            case 'uses-header':
             case 'exposes-header':
             case 'platform-header':
                 break;

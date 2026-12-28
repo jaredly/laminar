@@ -81,10 +81,18 @@ describe('profile selection', () => {
         const w = workspace('portable-cli', APP);
         const manifest = join(w.root, 'pf/platform.json');
         const json = JSON.parse(readFileSync(manifest, 'utf8'));
-        json.adapters[0].profile = 'deno-web';
+        json.adapters['deno-web'] = {};
         writeFileSync(manifest, JSON.stringify(json));
         expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow(
-            /Invalid local platform contract/,
+            /Unknown profile "deno-web" in "adapters"; expected one of c-native, /,
+        );
+    });
+
+    test('a platform with entries needs its entry.lm', () => {
+        const w = workspace('portable-cli', APP);
+        rmSync(join(w.root, 'pf/entry.lm'));
+        expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow(
+            `Cannot read platform entry source ${join(w.root, 'pf/entry.lm')}`,
         );
     });
 });
@@ -150,9 +158,9 @@ describe('a TypeScript platform with tasks', () => {
     let fast = chanNew()
     let slowSender = dup(~slow)
     let fastSender = dup(~fast)
-    spawn(fn () { sleep(20)
-        chanSend(slowSender, 2) })
-    spawn(fn () { chanSend(fastSender, 1) })
+    Task.detach(~async (fn () { sleep(20)
+        chanSend(slowSender, 2) })())
+    Task.detach(~async chanSend(fastSender, 1))
     Console.line("\${chanRecv(fast)}")
     Console.line("\${chanRecv(slow)}")`),
         );
@@ -176,16 +184,16 @@ describe('a TypeScript platform with tasks', () => {
         expect(result.stderr).toMatch(/Every task is blocked/);
     });
 
-    test('main-task completion drops a spawned task that still waits', () => {
+    test('main-task completion drops a detached task that still waits', () => {
         const w = workspace(
             'async-cli',
             app(`
     let ch = chanNew()
-    spawn(fn () {
+    Task.detach(~async (fn () {
         let _ = chanRecv(ch)
         let _ = try { Console.line("never") } catch { OutputFailed -> () }
         ()
-    })
+    })())
     sleep(5)
     Console.line("main finished")`),
         );
@@ -200,10 +208,56 @@ describe('a TypeScript platform with tasks', () => {
             'portable-cli',
             app(`
     let ch = chanNew()
-    spawn(fn () { chanSend(ch, 1) })
-    let _ = chanRecv(ch)`),
+    Task.detach(~async chanSend(ch, 1))
+    let _ = chanRecv(ch)
+    ()`),
         );
-        expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow();
+        expect(() => prepareProject(w.request('ts', { resolveTarget: ts }))).toThrow(
+            'does not grant chanNew',
+        );
+    });
+});
+
+describe('an operation of a TypeScript host that is declared `!Async`', () => {
+    test('is not performed by a cancelled task, except in a cleanup', () => {
+        const w = workspace(
+            'portable-cli',
+            `app { pf: platform "../pf" }
+import pf.Console
+
+fn say(text) { try { Console.line(text) } catch { OutputFailed -> () } }
+fn open(mut name: String) ~{
+    lens held <- name
+    say("close \${held}")
+}
+fn work() {
+    let x = ~open("x")
+    say("not reached")
+}
+fn main() {
+    let done = ~async say("done")
+    Task.await(~done)
+    let t = ~async work()
+    Task.cancel(~t)
+    say("after")
+}
+`,
+        );
+        for (const name of ['Console.lm', 'Driver.lm', 'entry.lm', 'platform.lm']) {
+            const path = join(w.root, 'pf', name);
+            const text = readFileSync(path, 'utf8');
+            writeFileSync(path, text.replaceAll(/!((?:Console\.)?Stdout)}>/g, '!$1, !Async}>'));
+        }
+        // The entry waits now, so it gives a promise.
+        const driver = join(w.root, 'pf/host/ts/driver.ts');
+        const text = readFileSync(driver, 'utf8');
+        expect(text).toContain('process.exitCode = platformRun();');
+        writeFileSync(driver, text.replace('= platformRun()', '= await platformRun()'));
+        for (const optimize of [false, true]) {
+            const project = prepareProject(w.request('ts', { resolveTarget: ts, optimize }));
+            const result = runProject(project, { optimize, cache: { mode: 'disabled' } });
+            expect(result).toEqual({ status: 0, stdout: 'done\nclose x\nafter\n', stderr: '' });
+        }
     });
 });
 
@@ -247,15 +301,15 @@ describe('async-cli implicit main', () => {
         return runProject(project, { cache: { mode: 'disabled' } });
     }
 
-    test('runs top-level expressions and waits for a spawned task', () => {
+    test('runs top-level expressions and waits for a task', () => {
         const result = runScript(`Console.line("start")
 {
     let ch = chanNew()
     let sender = dup(~ch)
-    spawn(fn () {
+    Task.detach(~async (fn () {
         sleep(5)
         chanSend(sender, 42)
-    })
+    })())
     Console.line("\${chanRecv(ch)}")
 }`);
         expect(result.stdout).toBe('start\n42\n');

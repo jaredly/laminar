@@ -20,9 +20,9 @@ const check = (text: string, files: Record<string, string>, ints?: 'default' | '
         ...(ints ? { ints } : {}),
     });
 
-const settingsModule = `type Mode := [Compact, Full]
+const settingsModule = `type Mode = [Compact, Full]
 impl Mode { derive schema }
-type opaque Settings := {
+type opaque Settings = {
     title: String,
     i: Int,
     width: U32,
@@ -56,10 +56,10 @@ impl Settings {
 /** The parity entry. `far` is an Int value whose admission depends on the integer policy. */
 const paritySource = (far: string) => `import Settings
 fn repeat(schema, n) {
-    if n == 0 then { "done" } else {
+    if n == 0 { "done" } else {
         let _ = match Schema.decode(schema, Schema.Input.IRecord([])) {
-            Schema.Result.Ok(_) -> "ok"
-            Schema.Result.Err(_) -> "bad"
+            Result.Ok(_) -> "ok"
+            Result.Err(_) -> "bad"
         }
         repeat(schema, n - 1)
     }
@@ -67,42 +67,48 @@ fn repeat(schema, n) {
 {
     let schema = Settings.schema()
     let entries = fn (title, i, count, ratio, note) { [
-        ("title", Schema.Input.IString(title)),
-        ("i", Schema.Input.IInteger(i)),
-        ("width", Schema.Input.IInteger("4294967295")),
-        ("height", Schema.Input.IInteger("200")),
-        ("count", Schema.Input.IInteger(count)),
-        ("ratio", Schema.Input.IFloat(ratio)),
-        ("preview", Schema.Input.IBool(true)),
-        ("mode", Schema.Input.IEnum("Full")),
-        ("note", note),
+        Schema.InputField.{key: "title", value: Schema.Input.IString(title)},
+        Schema.InputField.{key: "i", value: Schema.Input.IInteger(i)},
+        Schema.InputField.{key: "width", value: Schema.Input.IInteger("4294967295")},
+        Schema.InputField.{key: "height", value: Schema.Input.IInteger("200")},
+        Schema.InputField.{key: "count", value: Schema.Input.IInteger(count)},
+        Schema.InputField.{key: "ratio", value: Schema.Input.IFloat(ratio)},
+        Schema.InputField.{key: "preview", value: Schema.Input.IBool(true)},
+        Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Full")},
+        Schema.InputField.{key: "note", value: note},
     ] }
     let show = fn (entries) {
         match Schema.decode(schema, Schema.Input.IRecord(entries)) {
-            Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-                Schema.Result.Ok(encoded) -> match Schema.decode(schema, encoded) {
-                    Schema.Result.Ok(again) -> Settings.summary(again)
-                    Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Ok(value) -> match Schema.encode(schema, value) {
+                Result.Ok(encoded) -> match Schema.decode(schema, encoded) {
+                    Result.Ok(again) -> Settings.summary(again)
+                    Result.Err(errors) -> Schema.errorsText(errors)
                 }
-                Schema.Result.Err(errors) -> Schema.errorsText(errors)
+                Result.Err(errors) -> Schema.errorsText(errors)
             }
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     let none = Schema.Input.INone
     let someNone = Schema.Input.ISome(Schema.Input.INone)
     let someSome = fn (text) { Schema.Input.ISome(Schema.Input.ISome(Schema.Input.IString(text))) }
     let good = entries("héllo 🐈", "${far}", "18446744073709551615", 0.0 * (0.0 - 1.0), someSome("inner"))
-    let omitted = [("title", Schema.Input.IString("t"))]
-    let extra = [("title", Schema.Input.IString("t")), ("i", Schema.Input.IInteger("1")),
-                 ("width", Schema.Input.IInteger("1")), ("height", Schema.Input.IInteger("1")),
-                 ("count", Schema.Input.IInteger("1")), ("count", Schema.Input.IInteger("2")),
-                 ("ratio", Schema.Input.IFloat(1.5)), ("preview", Schema.Input.IBool(false)),
-                 ("mode", Schema.Input.IEnum("Compact")), ("note", Schema.Input.INone),
-                 ("zzz", Schema.Input.IBool(true)), ("aaa", Schema.Input.IBool(true))]
+    let omitted = [Schema.InputField.{key: "title", value: Schema.Input.IString("t")}]
+    let extra = [Schema.InputField.{key: "title", value: Schema.Input.IString("t")},
+                 Schema.InputField.{key: "i", value: Schema.Input.IInteger("1")},
+                 Schema.InputField.{key: "width", value: Schema.Input.IInteger("1")},
+                 Schema.InputField.{key: "height", value: Schema.Input.IInteger("1")},
+                 Schema.InputField.{key: "count", value: Schema.Input.IInteger("1")},
+                 Schema.InputField.{key: "count", value: Schema.Input.IInteger("2")},
+                 Schema.InputField.{key: "ratio", value: Schema.Input.IFloat(1.5)},
+                 Schema.InputField.{key: "preview", value: Schema.Input.IBool(false)},
+                 Schema.InputField.{key: "mode", value: Schema.Input.IEnum("Compact")},
+                 Schema.InputField.{key: "note", value: Schema.Input.INone},
+                 Schema.InputField.{key: "zzz", value: Schema.Input.IBool(true)},
+                 Schema.InputField.{key: "aaa", value: Schema.Input.IBool(true)}]
     let ratio = match Schema.decode(schema, Schema.Input.IRecord(good)) {
-        Schema.Result.Ok(value) -> Settings.ratioOf(value)
-        Schema.Result.Err(_) -> 1.0
+        Result.Ok(value) -> Settings.ratioOf(value)
+        Result.Err(_) -> 1.0
     }
     ([show(good),
       show(omitted),
@@ -113,19 +119,19 @@ fn repeat(schema, n) {
       repeat(schema, 40)], ratio)
 }`;
 
-const intModule = `type Num := {i: Int}
+const intModule = `type Num = {i: Int}
 impl Num { derive schema }
 `;
 const intSource = (cases: readonly string[]) => `import Num
 {
     let schema = Num.schema()
     let show = fn (text) {
-        match Schema.decode(schema, Schema.Input.IRecord([("i", Schema.Input.IInteger(text))])) {
-            Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-                Schema.Result.Ok(Schema.Input.IRecord([(_, Schema.Input.IInteger(again))])) -> again
+        match Schema.decode(schema, Schema.Input.IRecord([Schema.InputField.{key: "i", value: Schema.Input.IInteger(text)}])) {
+            Result.Ok(value) -> match Schema.encode(schema, value) {
+                Result.Ok(Schema.Input.IRecord([Schema.InputField.{key: _, value: Schema.Input.IInteger(again)}])) -> again
                 _ -> "encode"
             }
-            Schema.Result.Err(errors) -> Schema.errorsText(errors)
+            Result.Err(errors) -> Schema.errorsText(errors)
         }
     }
     [${cases.map((text) => `show(${JSON.stringify(text)})`).join(', ')}]
@@ -265,7 +271,7 @@ describe('derive schema stage 4: external TypeScript shape', () => {
 });
 
 describe('derive schema stage 4: prototype-sensitive keys', () => {
-    const protoModule = `type Proto := {a: Bool, __proto__: Bool}
+    const protoModule = `type Proto = {a: Bool, __proto__: Bool}
 impl Proto { derive schema }
 `;
     it('keeps __proto__ as data and never mutates the decoder prototype', () => {

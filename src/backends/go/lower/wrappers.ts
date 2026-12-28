@@ -11,20 +11,25 @@ import { flush, readLens, sumWriteBack } from './storage.ts';
 
 /** The function of each `invoke` wrapper that callable records hold: see `Names.callables`. */
 export function addCallables(low: GoLowering): void {
-    const { callables, returns, type } = low.names;
+    const { callables, returns, taskParameters, type } = low.names;
     const { callCode, go, joinCode } = low.code;
     for (const w of low.layouts.program.wrappers) {
         const name = callables.get(w.id);
         if (w.kind !== 'invoke' || name === undefined) continue;
         const abi = low.layouts.abi(w.abi);
         low.registry.addHelper(name, () => {
-            const args = abi.arguments.map((id, n) => go`arg${n} ${type(id)}`);
+            const parameters = [
+                '_ any',
+                ...taskParameters(abi),
+                ...abi.arguments.map((id, n) => go`arg${n} ${type(id)}`),
+            ];
             return {
-                signature: goText`func ${name}(_ any${args.length ? goText`, ${joinCode(args, ', ')}` : ''}) ${returns(abi)}`,
+                signature: goText`func ${name}(${joinCode(parameters, ', ')}) ${returns(abi)}`,
                 body: [
                     go`return ${callCode(
                         w.code,
                         () => 'nil',
+                        () => 'task',
                         abi.arguments.map((_, n) => go`arg${n}`),
                     )}`,
                 ],
@@ -72,7 +77,7 @@ function addResultAdapter(
     w: Extract<ConcreteWrapper, { kind: 'adapt-lens-result' }>,
 ): void {
     const { abi: abiOf, endpoint, layout, program } = low.layouts;
-    const { codes, natives, resultAdapters, returns, type, use } = low.names;
+    const { codes, natives, resultAdapters, returns, taskParameters, type, use } = low.names;
     const { callCode, go, joinCode, returning, zero } = low.code;
     const abi = abiOf(w.abi);
     const source = program.wrappers.find((s) => s.id === w.source)!;
@@ -84,11 +89,13 @@ function addResultAdapter(
         const sourceCode = use(
             source.kind === 'invoke' ? codes.get(source.code)! : natives.get(source.id)!,
         );
-        const args = joinCode(
-            abi.arguments.map((id, n) => go`, arg${n} ${type(id)}`),
-            '',
-        );
-        const signature = goText`func ${adapter}(environment any${args}) ${returns(abi)}`;
+        const task = taskParameters(abi);
+        const parameters = [
+            'environment any',
+            ...task,
+            ...abi.arguments.map((id, n) => go`arg${n} ${type(id)}`),
+        ];
+        const signature = goText`func ${adapter}(${joinCode(parameters, ', ')}) ${returns(abi)}`;
         const input = endpoint(abi.result, 'read'),
             replacement = endpoint(abi.result, 'replacement');
         const separate = layout(abi.result).fields.some((f) => f.name === 'replacement');
@@ -102,8 +109,13 @@ function addResultAdapter(
         const given = abi.arguments.map((_, n) => go`arg${n}`);
         const call =
             source.kind === 'invoke'
-                ? callCode(source.code, () => 'environment', given)
-                : go`${sourceCode}(${joinCode(['environment', ...given], ', ')})`;
+                ? callCode(
+                      source.code,
+                      () => 'environment',
+                      () => 'task',
+                      given,
+                  )
+                : go`${sourceCode}(${joinCode(['environment', ...(task.length ? ['task'] : []), ...given], ', ')})`;
         return {
             signature,
             body: [
@@ -142,6 +154,15 @@ function restoreSource(
         go`return ${zero(unit.id)}`,
     ];
     return go`func(_ any, replacement ${type(replacement)}) ${type(unit.id)} {\n${joinCode(printGoStatements(body, 1), '\n')}\n}`;
+}
+
+/**
+ * What runs when wrapper `id` is called. Go counts no references, so a wrapper that settles who
+ * drops an argument has nothing to do, and its source is called instead.
+ */
+export function calledWrapper(program: ConcreteProgram, id?: string): ConcreteWrapper | undefined {
+    const w = program.wrappers.find((w) => w.id === id);
+    return w?.kind === 'adapt-borrows' ? calledWrapper(program, w.source) : w;
 }
 
 /** Whether a directly called wrapper reads its environment: only captured code does. */

@@ -54,12 +54,12 @@ export const samples: ExecutionSample[] = [
     },
     {
         name: 'focus: nested list pattern under a constructor lens',
-        source: 'type Row(a) := [Row(a, a)]\nfn pick(mut ~a) ~{Some(a)}\n{\n    let mut x = Row.Row([1, 2], [3])\n    let mut r = match ~pick(~x) {\n        Some(Row.Row([h, ...t], other)) -> {\n            h := h + 100\n            other := [9]\n            1\n        }\n        Some(Row.Row([], other)) -> 2\n        None -> 3\n    }\n    (r, x)\n}\n',
+        source: 'type Row(a) = [Row(a, a)]\nfn pick(mut ~a) ~{Some(a)}\n{\n    let mut x = Row.Row([1, 2], [3])\n    let mut r = match ~pick(~x) {\n        Some(Row.Row([h, ...t], other)) -> {\n            h := h + 100\n            other := [9]\n            1\n        }\n        Some(Row.Row([], other)) -> 2\n        None -> 3\n    }\n    (r, x)\n}\n',
         expected: [1, { kind: 'variant', name: 'Row', items: [[101, 2], [9]] }],
     },
     {
         name: 'focus: literal test over a two-field constructor lens',
-        source: 'type Two(a) := [Both(a, a), One(a)]\nfn view(mut ~a, mut ~b) ~{Two.Both(a, b)}\n{\n    let mut x = 1\n    let mut y = 2\n    match ~view(~x, ~y) {\n        Two.Both(7, b) -> {\n            b := 0\n            ()\n        }\n        Two.Both(1, b) -> {\n            b := b + 20\n            ()\n        }\n        _ -> ()\n    }\n    (x, y)\n}\n',
+        source: 'type Two(a) = [Both(a, a), One(a)]\nfn view(mut ~a, mut ~b) ~{Two.Both(a, b)}\n{\n    let mut x = 1\n    let mut y = 2\n    match ~view(~x, ~y) {\n        Two.Both(7, b) -> {\n            b := 0\n            ()\n        }\n        Two.Both(1, b) -> {\n            b := b + 20\n            ()\n        }\n        _ -> ()\n    }\n    (x, y)\n}\n',
         expected: [1, 22],
     },
     {
@@ -69,12 +69,12 @@ export const samples: ExecutionSample[] = [
     },
     {
         name: 'focus: record fields in a boxed case',
-        source: 'type Box(a) := [Full({items: List(a), name: String}), Empty]\nfn push(mut ~b, mut v) {\n    match ~b {\n        Box.Full({name, items}) -> {\n            let mut old = items\n            items := [v, ...old]\n        }\n        Box.Empty -> ()\n    }\n}\n{\n    let mut b = Box.Full({name: "n", items: [1]})\n    push(~b, 2)\n    push(~b, 3)\n    b\n}\n',
+        source: 'type Box(a) = [Full({items: List(a), name: String}), Empty]\nfn push(mut ~b, mut v) {\n    match ~b {\n        Box.Full({name, items}) -> {\n            let mut old = items\n            items := [v, ...old]\n        }\n        Box.Empty -> ()\n    }\n}\n{\n    let mut b = Box.Full({name: "n", items: [1]})\n    push(~b, 2)\n    push(~b, 3)\n    b\n}\n',
         expected: { kind: 'variant', name: 'Full', items: [[[3, 2, 1], 'n']] },
     },
     {
         name: 'focus: literals beside a field that changes type',
-        source: 'type Row(a, b) := [Row(a, b, String)]\n{\n    let mut r = Row.Row(1, 2, "tag")\n    let mut a = {\n        match ~r {\n            Row.Row(1, b, "tag") -> {\n                b := b + 5\n                1\n            }\n            Row.Row(x, y, z) -> 2\n        }\n    }\n    let mut s = Row.Row(3, 4, "x")\n    match ~s {\n        Row.Row(_, b, tag) -> { b := true }\n    }\n    (a, r, s)\n}\n',
+        source: 'type Row(a, b) = [Row(a, b, String)]\n{\n    let mut r = Row.Row(1, 2, "tag")\n    let mut a = {\n        match ~r {\n            Row.Row(1, b, "tag") -> {\n                b := b + 5\n                1\n            }\n            Row.Row(x, y, z) -> 2\n        }\n    }\n    let mut s = Row.Row(3, 4, "x")\n    match ~s {\n        Row.Row(_, b, tag) -> { b := true }\n    }\n    (a, r, s)\n}\n',
         expected: [
             1,
             { kind: 'variant', name: 'Row', items: [1, 7, 'tag'] },
@@ -93,6 +93,71 @@ export const samples: ExecutionSample[] = [
         name: 'focus: a boxed field that shrinks keeps its box',
         source: 'fn flags(mut ~xs) {\n    match ~xs {\n        [] -> ()\n        [h, ...t] -> {\n            h := true\n            flags(~t)\n        }\n    }\n}\n{\n    let mut x = [(1, 2, 3), (0, 5, 6)]\n    flags(~x)\n    x\n}\n',
         expected: [true, true],
+    },
+    {
+        name: 'focus: write a boxed payload tail',
+        source: `type Nums = [End, Num(Int, Nums)]
+fn cut(mut ~ns) {
+    match ~ns {
+        Nums.End -> ()
+        Nums.Num(_, rest) -> {
+            rest := Nums.End
+            ()
+        }
+    }
+}
+{
+    let mut v = Nums.Num(1, Nums.End)
+    cut(~v)
+    v
+}`,
+        expected: {
+            kind: 'variant',
+            name: 'Num',
+            items: [1, { kind: 'variant', name: 'End', items: [] }],
+        },
+    },
+    {
+        name: 'focus: write a boxed list tail',
+        source: `fn cut(mut ~xs) {
+    match ~xs {
+        [] -> ()
+        [_, ...rest] -> {
+            rest := []
+            ()
+        }
+    }
+}
+{
+    let mut xs = [1, 2]
+    cut(~xs)
+    xs
+}`,
+        expected: [1],
+    },
+    {
+        name: 'focus: write both fields of a boxed payload',
+        source: `type Nums = [End, Num(Int, Nums)]
+fn cut(mut ~ns) {
+    match ~ns {
+        Nums.End -> ()
+        Nums.Num(head, rest) -> {
+            head := 2
+            rest := Nums.End
+            ()
+        }
+    }
+}
+{
+    let mut v = Nums.Num(1, Nums.End)
+    cut(~v)
+    v
+}`,
+        expected: {
+            kind: 'variant',
+            name: 'Num',
+            items: [2, { kind: 'variant', name: 'End', items: [] }],
+        },
     },
     ...enabledMigrationSamples,
     ...demandSamples,

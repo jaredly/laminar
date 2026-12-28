@@ -89,9 +89,19 @@ function appendValue(
     }
 }
 
+/** A new box that holds `contents`, of layout `id`. */
+function boxed(f: FunctionState, id: string, contents: Expr, body: Statement[]): string {
+    const { type, use } = f.low.names;
+    const { cc } = f.low.code;
+    const box = fresh(f);
+    cell(f, box, `${type(id)} *`, cc`${use('allocate_context')}(sizeof *${box})`, body);
+    body.push(cc`*${box} = ${contents};`);
+    return box;
+}
+
 export function lowerConstruct(f: FunctionState, i: Of<'construct'>, body: Statement[]): Lowered {
     const { tagOf, variant } = f.low.layouts;
-    const { tagValue, type, use } = f.low.names;
+    const { tagValue, type } = f.low.names;
     const { cc, joinCode, zero } = f.low.code;
     const id = i.out.layout,
         n = tagOf(id, i.name),
@@ -105,12 +115,7 @@ export function lowerConstruct(f: FunctionState, i: Of<'construct'>, body: State
                     i.items.map((item) => value(f, item)),
                     ', ',
                 )}}`;
-    if (v.boxed) {
-        const box = fresh(f);
-        cell(f, box, `${type(v.layout)} *`, cc`${use('allocate_context')}(sizeof *${box})`, body);
-        body.push(cc`*${box} = ${contents};`);
-        contents = box;
-    }
+    if (v.boxed) contents = boxed(f, v.layout, contents, body);
     return {
         expr: cc`(${type(id)}){.tag=${tagValue(id, n)}, .as.v${n}=${contents}}`,
         // A by-value union nothing reads builds no side effect.
@@ -136,6 +141,26 @@ export function lowerRead(f: FunctionState, i: Of<'copy-read' | 'scalar-read'>):
     const source = read(f.low, f.storage.get(ref(f, i.slot)), layout);
     const shared = type.tag === 'plain' && type.mode === 'shared';
     return { expr: (shared ? shareValue : duplicate)(f.low, source, layout) };
+}
+
+/**
+ * The value where it is. A place in parts is put together in a local, which holds no reference
+ * either.
+ */
+export function lowerBorrowRead(
+    f: FunctionState,
+    i: Of<'borrow-read'>,
+    body: Statement[],
+    name: string,
+): void {
+    const { id, layout } = i.out;
+    const data = f.storage.get(ref(f, i.slot));
+    const source = read(f.low, data, layout);
+    f.borrowed.add(id);
+    f.values.set(
+        id,
+        Array.isArray(data) ? declare(f, layout, source, body, name, { pure: true }) : source,
+    );
 }
 
 export function lowerMove(f: FunctionState, i: Of<'move'>): Lowered {
@@ -178,7 +203,7 @@ export function lowerLensTuple(f: FunctionState, i: Of<'lens-tuple'>): void {
         readOnly: f.reading.lenses.has(i.out.id),
         finish: i.items.every((v) => lenses.get(v)!.finish === noFinish)
             ? noFinish
-            : (body) => i.items.forEach((v) => lenses.get(v)!.finish(body)),
+            : (body) => [...i.items].reverse().forEach((v) => lenses.get(v)!.finish(body)),
     });
 }
 
@@ -195,15 +220,18 @@ export function lowerLensConstruct(
 ): void {
     const { low, storage } = f;
     const { endpoint, tagOf, variant } = low.layouts;
-    const { tagValue, type } = low.names;
-    const { cc, dot, payload } = low.code;
+    const { tagValue, type, use } = low.names;
+    const { cc, dot, payload, variantField } = low.code;
     const union = endpoint(i.out.layout, 'read');
     const n = tagOf(union, i.name),
         v = variant(union, n);
-    if (v.boxed) return unsupported('Constructor lens over a boxed variant');
     const fields = i.items.map((item) => f.lenses.get(item)!);
+    let contents = lensContents(f, fields, v.layout);
+    // The box is as temporary as the value, and the fields own what is in it. Reading from a lens
+    // copies, so nothing else ever holds the box.
+    if (v.boxed) contents = boxed(f, v.layout, contents, body);
     const view = storage.own({
-        expression: cc`(${type(union)}){.tag=${tagValue(union, n)}, .as.v${n}=${lensContents(f, fields, v.layout)}}`,
+        expression: cc`(${type(union)}){.tag=${tagValue(union, n)}, .as.v${n}=${contents}}`,
         layout: union,
     });
     const direct = scatteredLens(f, i, fields, tagValue(union, n), n, body);
@@ -213,8 +241,13 @@ export function lowerLensConstruct(
         view,
         readOnly,
         finish: (output) => {
+            const finishFields = () =>
+                [...fields].reverse().forEach((field) => field.finish(output));
             // Nothing was put in the temporary, so the fields hold what they did.
-            if (readOnly) return fields.forEach((field) => field.finish(output));
+            if (readOnly) {
+                if (v.boxed) output.push(cc`${use('release_context')}(${contents});`);
+                return finishFields();
+            }
             const replacement = storage.get(view);
             if (Array.isArray(replacement))
                 return unsupported('Constructor lens replacement shape');
@@ -222,13 +255,16 @@ export function lowerLensConstruct(
                 head: cc`if (${dot(replacement.expression, 'tag')} != ${tagValue(union, n)})`,
                 body: ['abort();'],
             });
-            const inner: Data = {
-                expression: payload(replacement.expression, union, n),
-                layout: v.layout,
-            };
+            let expression = payload(replacement.expression, union, n);
+            if (v.boxed) {
+                expression = declare(f, v.layout, expression, output);
+                const box = variantField(replacement.expression, n);
+                output.push(cc`${use('release_context')}(${box});`);
+            }
+            const inner: Data = { expression, layout: v.layout };
             const parts = fields.length === 1 ? [inner] : storage.parts(inner);
             fields.forEach((field, k) => storage.put(field.view, parts[k]!));
-            fields.forEach((field) => field.finish(output));
+            finishFields();
         },
     });
 }

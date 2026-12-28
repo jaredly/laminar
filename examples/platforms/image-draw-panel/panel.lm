@@ -5,7 +5,7 @@ import pf.Canvas
 import pf.Rgb
 
 fn base(shade: Int, background: Rgb, foreground: Rgb): Rgb {
-    if shade == 0 then background else foreground
+    if shade == 0 { background } else { foreground }
 }
 
 fn shadeOf(x: Int, y: Int, mode: Mode, repeats: Int): Int {
@@ -26,12 +26,12 @@ fn choose(
     foreground: Rgb,
     accent: Option(Rgb),
 ): Rgb {
-    if border && (x == 0 || y == 0 || x == width - 1 || y == height - 1) then {
+    if border && (x == 0 || y == 0 || x == width - 1 || y == height - 1) {
         foreground
     } else {
         match accent {
             Option.Some(color) -> {
-                if (x * 3 + y * 5) % 11 == 0 then color else base(shade, background, foreground)
+                if (x * 3 + y * 5) % 11 == 0 { color } else { base(shade, background, foreground) }
             }
             Option.None -> base(shade, background, foreground)
         }
@@ -51,7 +51,7 @@ fn row(
     accent: Option(Rgb),
     mut ~canvas: mut ~Canvas,
 ) {
-    if x >= width then { () } else {
+    if x >= width { () } else {
         let color = choose(
             shadeOf(x, y, mode, repeats),
             x,
@@ -92,7 +92,7 @@ fn rows(
     accent: Option(Rgb),
     mut ~canvas: mut ~Canvas,
 ) {
-    if y >= height then { () } else {
+    if y >= height { () } else {
         row(
             0,
             y,

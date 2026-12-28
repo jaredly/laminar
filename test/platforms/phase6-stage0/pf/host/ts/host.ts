@@ -45,11 +45,11 @@ const kill = (idx: bigint): number => {
 
 declare const process: { stdout: { write(text: string): void } };
 
-export function line(text: string): null {
+export function consoleLine(text: string): null {
     process.stdout.write(`${text}\n`);
     return null;
 }
-export function open(name: string): bigint {
+export function dbOpen(name: string): bigint {
     if (name === 'bad') raise('Io', `cannot open: ${name}`);
     nextDb++;
     const idx = nextDb % 8n;
@@ -58,7 +58,7 @@ export function open(name: string): bigint {
     dbs.set(idx, { gen, rollbackFails: false, log: '' });
     return mk(idx, gen);
 }
-export function close(h: bigint): null {
+export function dbClose(h: bigint): null {
     const d = dbOf(h);
     if (!d) raise('Misuse', 'stale database handle');
     const n = liveCount(d![0]);
@@ -66,12 +66,12 @@ export function close(h: bigint): null {
     kill(d![0]);
     return null;
 }
-export function closeForce(h: bigint): bigint | number {
+export function dbCloseForce(h: bigint): bigint | number {
     const d = dbOf(h);
     if (!d) fatal('closeForce: stale database handle');
     return kill(d![0]);
 }
-export function exec(h: bigint, sql: string): null {
+export function dbExec(h: bigint, sql: string): null {
     const d = dbOf(h);
     if (!d) raise('Misuse', 'stale database handle');
     d![1].log += `${sql}\n`;
@@ -87,32 +87,32 @@ export function exec(h: bigint, sql: string): null {
     else if (sql.includes('BUSY')) raise('Busy');
     return null;
 }
-export function log(h: bigint): string {
+export function dbLog(h: bigint): string {
     const d = dbOf(h);
     if (!d) fatal('log: stale database handle');
     return d![1].log;
 }
-export function live(h: bigint): number {
+export function dbLiveStatements(h: bigint): number {
     const d = dbOf(h);
     if (!d) fatal('liveStatements: stale database handle');
     return liveCount(d![0]);
 }
-export function echoInt(_h: bigint, v: unknown): unknown {
+export function dbEchoInt(_h: bigint, v: unknown): unknown {
     return v;
 }
-export function echoU64(_h: bigint, v: unknown): unknown {
+export function dbEchoU64(_h: bigint, v: unknown): unknown {
     return v;
 }
-export function maxInt(_h: bigint): unknown {
+export function dbMaxInt(_h: bigint): unknown {
     return 9223372036854775807n;
 }
-export function minInt(_h: bigint): unknown {
+export function dbMinInt(_h: bigint): unknown {
     return -9223372036854775808n;
 }
-export function echoText(_h: bigint, v: string): string {
+export function dbEchoText(_h: bigint, v: string): string {
     return v;
 }
-export function prepare(h: bigint, sql: string): bigint {
+export function stmtPrepare(h: bigint, sql: string): bigint {
     const d = dbOf(h);
     if (!d) raise('Misuse', 'stale database handle');
     if (sql.includes('SYNTAX')) raise('Syntax', `near "${sql}"`);
@@ -123,23 +123,23 @@ export function prepare(h: bigint, sql: string): bigint {
     stmts.set(idx, { gen, db: d![0], stepped: false });
     return mk(idx, gen);
 }
-export function sqlText(h: bigint): string {
+export function stmtSqlText(h: bigint): string {
     if (!stmtOf(h)) fatal('sqlText: stale statement handle');
     return 'stmt';
 }
-export function bindInt(h: bigint, i: unknown, _v: unknown): null {
+export function stmtBindInt(h: bigint, i: unknown, _v: unknown): null {
     if (!stmtOf(h)) raise('Misuse', 'stale statement handle');
     if (Number(i) < 1) raise('Misuse', 'bind index out of range');
     return null;
 }
-export function step(h: bigint): boolean {
+export function stmtStep(h: bigint): boolean {
     const s = stmtOf(h);
     if (!s) raise('Misuse', 'stale statement handle');
     const first = !s!.stepped;
     s!.stepped = true;
     return first;
 }
-export function finalize(h: bigint): null {
+export function stmtFinalize(h: bigint): null {
     const sp = split(h);
     const s = sp && stmts.get(sp[0]);
     if (!sp || !s || s.gen !== sp[1]) fatal('finalize: stale statement handle');

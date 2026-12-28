@@ -1,4 +1,4 @@
-// Appended to the application root by the platform's `link` declaration. `init`, `step` and
+// Appended to the application root by the compiler. `init`, `step` and
 // `describe` are the application's required names. The host holds the state (a plain `Int`)
 // between entries, so one instance can serve any number of calls (`entryPolicy: repeatable`).
 platformInit :: () => Int

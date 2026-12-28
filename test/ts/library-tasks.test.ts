@@ -1,13 +1,11 @@
-// Library exports over tasks and channels: the wrapper drives the scheduler to completion,
-// so a host receives an ordinary value while task semantics still apply.
+// Library exports over tasks and channels: the wrapper drives the scheduler to completion. One that
+// performs `!Async` gives a promise, and sleeps in real time.
 import { describe, expect, test } from 'bun:test';
-import { checkSource, compileTs } from '../backend/checked-source.ts';
+import { checkSource, compileTs, type TsExport } from '../backend/checked-source.ts';
 import { buildTsPackage } from '@/src/backends/ts/build.ts';
 
-const library = (source: string) =>
-    compileTs(checkSource(source), {
-        exports: [{ name: 'run' }],
-    }).code;
+const library = (source: string, exports: readonly TsExport[] = [{ name: 'run' }]) =>
+    compileTs(checkSource(source), { exports }).code;
 
 function packageRun(source: string, consumer: string) {
     return buildTsPackage({
@@ -18,15 +16,15 @@ function packageRun(source: string, consumer: string) {
 }
 
 describe('a library export may use tasks', () => {
-    test('the wrapper returns the completed value on Bun and Node', () => {
+    test('the wrapper gives a promise of the completed value on Bun and Node', () => {
         const build = packageRun(
             `fn run() {
     let ch = chanNew()
-    spawn(fn () { chanSend(ch, 42) })
+    Task.detach(~async chanSend(ch, 42))
     chanRecv(ch)
 }`,
             `import { run } from 'laminar-async-library';
-console.log(JSON.stringify(run()));`,
+console.log(JSON.stringify(await run()));`,
         );
         try {
             for (const result of build.consumerRuns)
@@ -44,15 +42,15 @@ console.log(JSON.stringify(run()));`,
             `fn run() {
     let order = chanNew()
     let waiting = chanNew()
-    spawn(fn () { sleep(20)
-        chanSend(order, 2) })
-    spawn(fn () { chanSend(order, 1) })
-    spawn(fn () { let ignored = chanRecv(waiting)
-        () })
+    Task.detach(~async (fn () { sleep(20)
+        chanSend(order, 2) })())
+    Task.detach(~async chanSend(order, 1))
+    Task.detach(~async (fn () { let ignored = chanRecv(waiting)
+        () })())
     (chanRecv(order), chanRecv(order))
 }`,
             `import { run } from 'laminar-async-library';
-console.log(JSON.stringify(run()));`,
+console.log(JSON.stringify(await run()));`,
         );
         try {
             for (const result of build.consumerRuns)
@@ -69,7 +67,7 @@ console.log(JSON.stringify(run()));`,
     chanRecv(ch)
 }`,
             `import { run, LaminarTrap } from 'laminar-async-library';
-try { run(); console.log('returned'); }
+try { await run(); console.log('returned'); }
 catch (error) { console.log(error instanceof LaminarTrap ? error.code : 'wrong-error'); }`,
         );
         try {
@@ -93,6 +91,30 @@ console.log(JSON.stringify(output));`,
         try {
             for (const result of build.consumerRuns)
                 expect(JSON.parse(result.stdout)).toBe('from the host\n');
+        } finally {
+            build.cleanup();
+        }
+    }, 120_000);
+
+    test('a returned closure is directly callable and Laminar calls a host function', () => {
+        const build = packageRun(
+            `run :: ((Int) ={![]}> Int) ={![Channel, Async]}> (Int) ={![]}> Int
+fn run(f) {
+    let ch = chanNew()
+    Task.detach(~async chanSend(ch, 10))
+    let base = chanRecv(ch)
+    let doubled = f(base)
+    fn (m) { base + doubled + m }
+}`,
+            `import { run } from 'laminar-async-library';
+const js = ((n: number) => n * 2) as unknown as Parameters<typeof run>[0];
+const add = (await run(js)) as unknown as (m: number) => number;
+const value: unknown = add(5);
+console.log(JSON.stringify({ kind: typeof value, value }));`,
+        );
+        try {
+            for (const result of build.consumerRuns)
+                expect(JSON.parse(result.stdout)).toEqual({ kind: 'number', value: 35 });
         } finally {
             build.cleanup();
         }

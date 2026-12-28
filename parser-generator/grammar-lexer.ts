@@ -514,8 +514,12 @@ export type MatchLimits = {
     session?: LayoutSession;
 };
 export class MatchLimit extends Error {
-    constructor() {
-        super('syntax matching stopped at its work limit');
+    constructor(limit: 'work' | 'nesting' = 'work') {
+        super(
+            limit === 'nesting'
+                ? 'syntax matching stopped at its nesting limit'
+                : 'syntax matching stopped at its work limit',
+        );
         this.name = 'MatchLimit';
     }
 }
@@ -688,11 +692,12 @@ function makeContext(
         layoutForRule,
         session: undefined as unknown as LayoutSession,
         work: (depth) => {
-            if (spend(ctx, 1) || depth > (ctx.maxDepth ?? 512)) throw new MatchLimit();
+            if (spend(ctx, 1)) throw new MatchLimit('work');
+            if (depth > (ctx.maxDepth ?? 512)) throw new MatchLimit('nesting');
         },
     };
     const charge = (units: number) => {
-        if (spend(ctx, units)) throw new MatchLimit();
+        if (spend(ctx, units)) throw new MatchLimit('work');
     };
     ctx.session = limits?.session ? limits.session.forOperation(charge) : new LayoutSession(charge);
     return ctx;
@@ -878,12 +883,9 @@ const matchPat = (
     ctx: Context,
     depth: number,
 ): PatResult => {
-    if (
-        (ctx.remaining !== undefined && --ctx.remaining < 0) ||
-        (ctx.maxDepth !== undefined && depth > ctx.maxDepth)
-    )
-        throw new MatchLimit();
-    if (depth > 1000) throw new Error('The grammar recursed too deeply');
+    if (ctx.remaining !== undefined && --ctx.remaining < 0) throw new MatchLimit('work');
+    if ((ctx.maxDepth !== undefined && depth > ctx.maxDepth) || depth > 1000)
+        throw new MatchLimit('nesting');
     switch (pat.type) {
         case 'regexp': {
             if (shape.t === 'leaf') {

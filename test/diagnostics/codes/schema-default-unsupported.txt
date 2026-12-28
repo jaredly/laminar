@@ -1,9 +1,9 @@
 type error [type-mismatch]: the default for field `enabled` must be `Bool`, but it is `Int`
-  --> codes/schema-default-unsupported.lm:1:35
+  --> codes/schema-default-unsupported.lm:1:34
     |
-  1 | type Settings := {enabled: Bool = 5}
-    |                                   ^ `Int`
-    |                            ---- it is annotated here
+  1 | type Settings = {enabled: Bool = 5}
+    |                                  ^ `Int`
+    |                           ---- it is annotated here
 
 type error [schema-default-unsupported]: Cannot derive schema: the default for `enabled` is not a `Bool` literal
   --> codes/schema-default-unsupported.lm:4:5

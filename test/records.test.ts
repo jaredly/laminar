@@ -71,7 +71,7 @@ describe('records: parsing', () => {
                 },
             ],
         });
-        const [alias] = parseFile('type P = {x: Int, y: Bool}');
+        const [alias] = parseFile('alias P = {x: Int, y: Bool}');
         expect(alias).toMatchObject({ alias: { type: 'record' } });
     });
 });
@@ -88,10 +88,10 @@ describe('records: types', () => {
     });
     it('checks annotations and aliases', () => {
         const src =
-            'type P = {x: Int, y: Bool}\nf :: (mut P) => mut Int\nfn f(mut {x, y: _}) { x }\nf({y: false, x: 3})';
+            'alias P = {x: Int, y: Bool}\nf :: (mut P) => mut Int\nfn f(mut {x, y: _}) { x }\nf({y: false, x: 3})';
         expect(typeOf(src)).toBe('Int');
         expect(
-            code('type P = {x: Int}\nf :: (mut P) => mut Int\nfn f(mut {x}) { x }\nf({x: true})'),
+            code('alias P = {x: Int}\nf :: (mut P) => mut Int\nfn f(mut {x}) { x }\nf({x: true})'),
         ).toBe('type-mismatch');
     });
     it('rejects mismatches', () => {
@@ -120,7 +120,7 @@ fn bumpx(mut ~{x, y}) {
 
 describe('records: field defaults', () => {
     it('parses a default after the complete field type', () => {
-        const [decl] = parseFile('type X := {a: Int = 5, b: Int}');
+        const [decl] = parseFile('type X = {a: Int = 5, b: Int}');
         expect(decl).toMatchObject({
             backing: {
                 fields: [
@@ -134,7 +134,7 @@ describe('records: field defaults', () => {
             },
         });
         // A field type that itself starts with `=` does not take the default's `=`.
-        const [lens] = parseFile('type X := {a: =Int = 5}');
+        const [lens] = parseFile('type X = {a: =Int = 5}');
         expect(lens).toMatchObject({
             backing: {
                 fields: [
@@ -148,7 +148,7 @@ describe('records: field defaults', () => {
         });
     });
     it('canonicalizes scalar defaults without source positions', () => {
-        const found = defaultsOf(`type X := {
+        const found = defaultsOf(`type X = {
     i: Int = -5,
     f: Float = -0.0,
     s: String = "hi\\n",
@@ -172,18 +172,18 @@ describe('records: field defaults', () => {
         });
         expect(Object.is((found.X!.f as { value: number }).value, -0)).toBe(true);
         // A literal written for a Float field canonicalizes to that Float.
-        expect(defaultsOf('type Y := {f: Float = 5}').Y).toEqual({
+        expect(defaultsOf('type Y = {f: Float = 5}').Y).toEqual({
             f: { kind: 'float', value: 5 },
         });
-        expect(defaultsOf('type Z := {n: U8 = 200}').Z).toEqual({
+        expect(defaultsOf('type Z = {n: U8 = 200}').Z).toEqual({
             n: { kind: 'int', text: '200', scalar: 'U8' },
         });
-        expect(code('type Z := {n: U8 = 300}')).toBe('literal-range');
+        expect(code('type Z = {n: U8 = 300}')).toBe('literal-range');
     });
     it('canonicalizes constructors, options, lists and records', () => {
         expect(
-            defaultsOf(`type Color := [Red, Green]
-type X := {
+            defaultsOf(`type Color = [Red, Green]
+type X = {
     color: Color = Color.Red,
     bare: Color = Red,
 }`).X,
@@ -191,13 +191,11 @@ type X := {
             color: { kind: 'constructor', type: 'Color', tag: 'Red', args: [] },
             bare: { kind: 'constructor', type: 'Color', tag: 'Red', args: [] },
         });
-        expect(defaultsOf('type X := {o: Option(Int) = None, s: Option(Int) = Some(1)}').X).toEqual(
-            {
-                o: { kind: 'option', value: null },
-                s: { kind: 'option', value: { kind: 'int', text: '1', scalar: 'Int' } },
-            },
-        );
-        expect(defaultsOf('type X := {l: List(Int) = [1, 2]}').X).toEqual({
+        expect(defaultsOf('type X = {o: Option(Int) = None, s: Option(Int) = Some(1)}').X).toEqual({
+            o: { kind: 'option', value: null },
+            s: { kind: 'option', value: { kind: 'int', text: '1', scalar: 'Int' } },
+        });
+        expect(defaultsOf('type X = {l: List(Int) = [1, 2]}').X).toEqual({
             l: {
                 kind: 'list',
                 items: [
@@ -206,7 +204,7 @@ type X := {
                 ],
             },
         });
-        expect(defaultsOf('type X := {r: {b: Bool, a: Int} = {a: 1, b: true}}').X).toEqual({
+        expect(defaultsOf('type X = {r: {b: Bool, a: Int} = {a: 1, b: true}}').X).toEqual({
             r: {
                 kind: 'record',
                 fields: [
@@ -217,68 +215,68 @@ type X := {
         });
     });
     it('rejects defaults outside a nominal record backing', () => {
-        expect(code('type S = {a: Int = 5}')).toBe('default-position');
-        expect(code('type X := [A({a: Int = 5})]')).toBe('default-position');
-        expect(code('type X := ({a: Int = 5}, Int)')).toBe('default-position');
+        expect(code('alias S = {a: Int = 5}')).toBe('default-position');
+        expect(code('type X = [A({a: Int = 5})]')).toBe('default-position');
+        expect(code('type X = ({a: Int = 5}, Int)')).toBe('default-position');
         expect(code('fn f(mut x: {a: Int = 5}) { x }')).toBe('default-position');
         expect(code('f :: () ={n: Int = 5}> mut Int\nfn f() { 1 }')).toBe('default-position');
-        expect(code('type X := {a: Int = 5, ...r}')).toBe('default-position');
-        expect(code('type X(T) := {a: Int = 5}')).toBe('default-generic');
+        expect(code('type X = {a: Int = 5, ...r}')).toBe('default-position');
+        expect(code('type X(T) = {a: Int = 5}')).toBe('default-generic');
     });
     it('rejects defaults that are not closed literal data', () => {
-        expect(code('fn f() { 1 }\ntype X := {a: Int = f}')).toBe('default-literal');
-        expect(code('fn f(mut c: Int) { 1 }\ntype X := {a: Int = c}')).toBe('default-literal');
-        expect(code('type X := {a: Int = f()}')).toBe('default-literal');
-        expect(code('type X := {a: Int = 1 + 2}')).toBe('default-literal');
-        expect(code('type X := {a: String = "a ${1}"}')).toBe('default-literal');
-        expect(code('type X := {p: {a: Int} = {a: 1, ...r}}')).toBe('default-literal');
-        expect(code('type X := {a: Int = if true { 1 } else { 2 }}')).toBe('default-literal');
+        expect(code('fn f() { 1 }\ntype X = {a: Int = f}')).toBe('default-literal');
+        expect(code('fn f(mut c: Int) { 1 }\ntype X = {a: Int = c}')).toBe('default-literal');
+        expect(code('type X = {a: Int = f()}')).toBe('default-literal');
+        expect(code('type X = {a: Int = 1 + 2}')).toBe('default-literal');
+        expect(code('type X = {a: String = "a ${1}"}')).toBe('default-literal');
+        expect(code('type X = {p: {a: Int} = {a: 1, ...r}}')).toBe('default-literal');
+        expect(code('type X = {a: Int = if true { 1 } else { 2 }}')).toBe('default-literal');
     });
     it('checks the default against the field type at the value', () => {
-        expect(code('type X := {a: Int = true}')).toBe('type-mismatch');
-        expect(code('type X := {a: Option(Int) = Some(true)}')).toBe('type-mismatch');
+        expect(code('type X = {a: Int = true}')).toBe('type-mismatch');
+        expect(code('type X = {a: Option(Int) = Some(true)}')).toBe('type-mismatch');
     });
 });
 
 describe('records: applying field defaults', () => {
     it('fills the fields an explicit construction omits', () => {
-        const settings = `type S := {w: U32 = 800, h: U32 = 600, t: String = "Untitled"}
+        const settings = `type S = {w: U32 = 800, h: U32 = 600, t: String = "Untitled"}
 {let mut s = S.{w: 1024}
 (s.w, s.h, s.t)}`;
         expect(run(settings)).toEqual([1024, 600, 'Untitled']);
     });
     it('fills a contextual literal and construction through an alias', () => {
-        const src = `type P := {x: Int = 1, y: Int = 2, req: Int}
-type A = P
+        const src = `type P = {x: Int = 1, y: Int = 2, req: Int}
+alias A = P
 fn make(): A { {req: 3} }
 {let mut a = make()
 (a.x, a.y, a.req)}`;
         expect(run(src)).toEqual([1, 2, 3]);
     });
     it('fills nested defaults', () => {
-        const src = `type Inner := {a: Int = 1, b: Int = 2}
-type Outer := {inner: Inner = Inner.{a: 3}, c: Int = 4}
+        const src = `type Inner = {a: Int = 1, b: Int = 2}
+type Outer = {inner: Inner = Inner.{a: 3}, c: Int = 4}
 {let mut o = Outer.{c: 5}
 (o.inner.a, o.inner.b, o.c)}`;
         expect(run(src)).toEqual([3, 2, 5]);
     });
     it('lets an explicit value win, including zero, false and None', () => {
-        const src = `type C := {a: Int = 1, b: Bool = true, o: Option(Int) = None, n: Int}
+        const src = `type C = {a: Int = 1, b: Bool = true, o: Option(Int) = None, n: Int}
 {let mut c = C.{a: 0, b: false, o: Some(9), n: 1}
 (c.a, c.b, match c.o { None -> 0; mut Some(x) -> x })}`;
         expect(run(src)).toEqual([0, false, 9]);
     });
     it('still requires a field without a default', () => {
-        expect(code('type C := {a: Int = 1, b: Int}\nfn f() { C.{a: 2} }')).toBe('type-mismatch');
+        expect(code('type C = {a: Int = 1, b: Int}\nfn f() { C.{a: 2} }')).toBe('type-mismatch');
     });
     it('never falls back for an explicit value that does not check', () => {
-        expect(code('type C := {a: Int = 1, b: Int}\nfn f() { C.{a: true, b: 2} }')).toBe(
+        expect(code('type C = {a: Int = 1, b: Int}\nfn f() { C.{a: true, b: 2} }')).toBe(
             'type-mismatch',
         );
     });
     it('lowers values of every literal shape', () => {
-        const src = `type Color := [Red, Green]
-type C := {
+        const src = `type Color = [Red, Green]
+type C = {
     color: Color = Color.Green,
     opt: Option(Int) = Some(7),
     list: List(Int) = [1, 2],
@@ -296,13 +294,13 @@ type C := {
     });
     it('refuses to rely on a default through a spread', () => {
         expect(
-            code(`type P := {x: Int = 1, y: Int}
+            code(`type P = {x: Int = 1, y: Int}
 fn f(mut r: {z: Int}): P { P.{...r, y: 9} }
 f({z: 5})`),
         ).toBe('default-spread');
     });
     it('allows a spread that supplies every defaulted field', () => {
-        const src = `type P := {x: Int = 1, y: Int = 2}
+        const src = `type P = {x: Int = 1, y: Int = 2}
 fn bump(mut p: P): P { P.{...p, y = 9} }
 {let mut p = P.{x: 5}
 let mut q = bump(p)
@@ -310,7 +308,7 @@ let mut q = bump(p)
         expect(run(src)).toEqual([5, 9]);
     });
     it('fills omitted defaults at lowering, in declaration order', () => {
-        const program = checkSource(`type P := {x: Int = 1, y: Int}
+        const program = checkSource(`type P = {x: Int = 1, y: Int}
 {let mut {x, y} = P.{y: 2}
 (x, y)}`);
         // The tuple is the constructed record in name order: the default x then the written y.

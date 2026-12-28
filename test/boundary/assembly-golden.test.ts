@@ -8,7 +8,7 @@
 // Every case passes `environment: {}`, `optimization: { optimize: false }` and the fixed
 // `check-only` target from `contractCheckTarget`, so nothing host-dependent (toolchain versions,
 // absolute output directories, developer environments) reaches the snapshot.
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +28,15 @@ import { contractCheckTarget } from '@/src/platform-target.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { boundaryEffectAliases } from './helpers.ts';
 
+// The C flags depend on the platform, and the assembly fingerprint covers them.
+const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+beforeAll(() => {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+});
+afterAll(() => {
+    Object.defineProperty(process, 'platform', platform);
+});
+
 const roots: string[] = [];
 afterEach(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -42,7 +51,7 @@ function temp(prefix: string): string {
 const encoder = new TextEncoder();
 const bytes = (text: string): Uint8Array => encoder.encode(text);
 
-const SCALAR_MODULE = `type Lookup := {}
+const SCALAR_MODULE = `type Lookup = {}
 impl Lookup {
     plain :: (mut Int) => mut Int
     fn plain(mut n) { n }

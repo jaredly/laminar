@@ -31,6 +31,15 @@ import { consolePlatformReducer } from '../src/browser-platform.ts';
 import { checkPlaygroundSource, clearPlaygroundItemCache } from '../web/platform.ts';
 import { countElaborations } from '../scripts/count-elaborations.ts';
 import { CompileError } from './backend/checked-source.ts';
+import { packages as composites } from './platforms/composite-wrap/files.ts';
+
+/** The package `name` of a fixture set, as the bundle registers it: its files by relative path. */
+const packageFiles = (name: string) =>
+    Object.fromEntries(
+        Object.entries(composites)
+            .filter(([path]) => path.startsWith(`${name}/`))
+            .map(([path, text]) => [path.slice(name.length + 1), text]),
+    );
 
 it('embeds the current platform compiler inputs without host assets', () => {
     // Run `bun run web:platforms` after editing a bundled input.
@@ -172,21 +181,13 @@ it('keeps the worker-safe host closure free of React and of .tsx imports', () =>
 function browserOnlyFiles(id: string) {
     return {
         'platform.json': JSON.stringify({
-            schemaVersion: 1,
+            schemaVersion: 2,
             id,
-            root: '.',
             modules: [],
             entries: ['boot'],
-            link: { imports: [], source: 'entry.lm' },
-            adapters: [
-                {
-                    id: `${id}/ts-browser`,
-                    profile: 'ts-browser',
-                    abiVersion: 1,
-                    operations: {},
-                    exports: { boot: 'boot' },
-                },
-            ],
+            adapters: {
+                'ts-browser': {},
+            },
         }),
         'platform.lm': `platform "${id}"\nrequires { main :: () => Int }\nexposes []\n`,
         'entry.lm': 'fn boot(): Int { main() }\n',
@@ -289,8 +290,8 @@ fn wrapped() {
 
 it('checks a platform app without re-elaborating dependencies for the requirement check', () => {
     // Requirements are compared on the checked root against the real pass's interfaces. Before
-    // that, every
-    // value requirement re-elaborated all dependencies (292 elaborations for draw.lm, now ~153).
+    // that, every value requirement re-elaborated all dependencies (292 elaborations for draw.lm,
+    // now ~153, plus the compiler-supplied Json library that Schema imports: ~320).
     const source = readFileSync(
         join(import.meta.dir, '../examples/platforms/hello-cli/draw.lm'),
         'utf8',
@@ -302,7 +303,7 @@ it('checks a platform app without re-elaborating dependencies for the requiremen
         }),
     );
     expect(value.diagnostics).toEqual([]);
-    expect(elaborations).toBeLessThan(200);
+    expect(elaborations).toBeLessThan(400);
 });
 
 const drawPath = '/playground/platforms/hello-cli/draw.lm';
@@ -365,4 +366,26 @@ it('checks a platform with runtime slots (demo-net) the same from the cache as u
         expect(warm.value.hosted).toEqual(uncached.value.hosted);
         expect(warm.value.schemas).toEqual(uncached.value.schemas);
     }
+});
+
+it('checks a composite of bundled platforms, loading the packages it uses from the bundle', () => {
+    // Test-only packages: the playground's visible examples are unchanged.
+    registerBundledPlatform('kv', packageFiles('kv'));
+    registerBundledPlatform('store', packageFiles('store'));
+    const text = `app { pf: platform "./platforms/store" }
+import pf.Log
+import pf.Store
+
+main :: (mut ~Store) ={Store.Error, !Log.Write}> ()
+fn main(mut ~store) {
+    Log.line("start")
+}
+`;
+    const { checked } = prepareBundledPlatform(
+        { id: playgroundMainPath, path: playgroundMainPath, text },
+        'store',
+    );
+    expect(checked.diagnostics).toEqual([]);
+    // The dependency's module is in the graph, under the package that declares it.
+    expect(checked.graph.units.has('package/local%3Akv/Db.lm')).toBe(true);
 });

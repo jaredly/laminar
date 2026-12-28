@@ -348,20 +348,20 @@ function laminarProgram(
 ${LAMINAR_PRELUDE}${DESCRIPTOR_PRELUDE}${fixture.laminarHelpers ? `\n${fixture.laminarHelpers}\n` : ''}
 fn encodeAfterDecode(schema: Schema(t), raw: Schema.Input): String {
     match Schema.decode(schema, raw) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(encoded) -> "ok:\${showInput(encoded)}"
-            Schema.Result.Err(errors) -> "encode:\${detailWithText(errors)}"
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(encoded) -> "ok:\${showInput(encoded)}"
+            Result.Err(errors) -> "encode:\${detailWithText(errors)}"
         }
-        Schema.Result.Err(errors) -> "decode:\${detailWithText(errors)}"
+        Result.Err(errors) -> "decode:\${detailWithText(errors)}"
     }
 }
 fn encodeAfterBytes(schema: Schema(t), mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(schema, ~bytes) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(encoded) -> "ok:\${showInput(encoded)}"
-            Schema.Result.Err(errors) -> "encode:\${detailWithText(errors)}"
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(encoded) -> "ok:\${showInput(encoded)}"
+            Result.Err(errors) -> "encode:\${detailWithText(errors)}"
         }
-        Schema.Result.Err(errors) -> "decode-bytes:\${detailWithText(errors)}"
+        Result.Err(errors) -> "decode-bytes:\${detailWithText(errors)}"
     }
 }
 fn detailWithText(errors: List(Schema.ValidationError)): String {
@@ -375,8 +375,8 @@ fn detailWithText(errors: List(Schema.ValidationError)): String {
 }
 fn decodeDetail(schema: Schema(t), raw: Schema.Input): String {
     match Schema.decode(schema, raw) {
-        Schema.Result.Ok(_) -> "ok"
-        Schema.Result.Err(errors) -> detailWithText(errors)
+        Result.Ok(_) -> "ok"
+        Result.Err(errors) -> detailWithText(errors)
     }
 }
 {

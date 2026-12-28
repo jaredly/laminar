@@ -9,7 +9,7 @@ declare const process: {
 };
 
 /** `Console.line :: (String) ={OutputError, !Stdout}> ()` */
-export function line(text: string): null {
+export function consoleLine(text: string): null {
     const failOutput = process.argv.includes('--fail-output');
     if (failOutput) throw new LaminarThrow({ tag: 'OutputFailed', items: [] });
     process.stdout.write(`${text}\n`);

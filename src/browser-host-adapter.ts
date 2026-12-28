@@ -75,7 +75,12 @@ export function createBrowserHostAdapter(
             );
         const plan = planOperation(name, signatures.get(id)!, program, resources);
         const reference = convertOperation(plan, operation as PlainOperation, referenceRuntime);
-        adapter.foreign.set(id, (args) => reference.call(reference.args(args)) as any);
+        // The evaluator pauses every task while the host does something, so nothing aborts it.
+        const signal = () => (plan.waits ? [new AbortController().signal] : []);
+        adapter.foreign.set(
+            id,
+            (args) => reference.call(reference.args([...args, ...signal()])) as any,
+        );
         const symbol = hosted.hostOperations?.get(id);
         if (symbol !== undefined)
             adapter.hostOperations[symbol] = bindOperation(

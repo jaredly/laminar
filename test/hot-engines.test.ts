@@ -144,6 +144,23 @@ describe.each(engines)('both hot engines (%s)', (engine) => {
         expect(next(session)).toEqual({ kind: 'idle' });
     });
 
+    it('runs tasks from a prompt cell and from a definition of the document', () => {
+        const { session } = sessionOf(engine);
+        session.start(
+            `${plus(1)}fn hold(own ~t) { Task.await(~t) }
+fn both(n) { let a = ~async f(n)\n let b = ~async f(n * 10)\n (Task.await(~b), Task.await(~a)) }
+fn slow() ~{\n lens n <- 1\n let t = ~async f(n)\n let _ = Task.await(~t)\n ()\n }
+fn stopped() { let t = ~async (fn () { let x = ~slow()\n dup(~x) })()\n Task.cancel(~t)\n 4 }
+`,
+            path,
+        );
+        const cell = (text: string) => session.evalCell([], { id: 'cell', text });
+        expect(cell('Task.await(~async f(1))')).toMatchObject({ value: '2' });
+        expect(cell('both(2)')).toMatchObject({ value: '(21, 3)' });
+        expect(cell('hold(~async both(1))')).toMatchObject({ value: '(11, 2)' });
+        expect(cell('stopped()')).toMatchObject({ value: '4' });
+    });
+
     it('applies a checked candidate once, and only the last one', () => {
         const { session } = sessionOf(engine);
         session.start(plus(1), path);
@@ -328,7 +345,7 @@ fn main() {
     });
 
     it('stops a prompt cell at the step limit, and nothing else', () => {
-        const count = 'fn count(mut n) { if dup(~n) == 0 then 0 else count(n - 1) }\n';
+        const count = 'fn count(mut n) { if dup(~n) == 0 { 0 } else { count(n - 1) } }\n';
         const { session } = sessionOf(engine, { limits: { maxSteps: 2_000 } });
         session.start(`${count}count(5000)\ncount(5001)\n`, path);
         // A cell of the document has no limit.

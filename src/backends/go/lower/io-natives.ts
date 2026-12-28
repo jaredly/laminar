@@ -2,6 +2,7 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import { importNode } from '../reachable.ts';
 import { goBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
+import { declareState, stateValue } from './hot.ts';
 import { failure, recordPayload, type NativeFunction } from './native-failures.ts';
 import { readLens } from './storage.ts';
 
@@ -46,16 +47,21 @@ export function writeOutput(n: NativeFunction): void {
 }
 
 function readLine(n: NativeFunction): void {
-    const { declareOnce, hostImports, pkg } = n.low.registry;
+    const { hostImports, pkg } = n.low.registry;
+    const stdin = stateValue(n.low, 'checkedStdin');
     hostImports.add('bufio');
     pkg('bufio');
-    declareOnce('checkedStdin', 'var checkedStdin *bufio.Reader', [importNode('bufio')]);
+    declareState(n.low, {
+        name: 'checkedStdin',
+        type: '*bufio.Reader',
+        uses: [importNode('bufio')],
+    });
     n.body.push(
         {
-            head: 'if checkedStdin == nil',
-            body: ['checkedStdin = bufio.NewReader(os.Stdin)'],
+            head: `if ${stdin} == nil`,
+            body: [`${stdin} = bufio.NewReader(os.Stdin)`],
         },
-        "line, err := checkedStdin.ReadString('\\n')",
+        `line, err := ${stdin}.ReadString('\\n')`,
         {
             head: 'if err != nil && err != io.EOF',
             body: ioError(n, '"stdin"', 'err.Error()'),
@@ -107,12 +113,23 @@ export function writeContents(n: NativeFunction): void {
 
 /** Reads one key within a time limit, without waiting for the end of the line. */
 export function waitKey(n: NativeFunction): void {
-    const { declareOnce, hostFunction, hostImports } = n.low.registry;
+    const { low } = n;
+    const { hostFunction, hostImports } = low.registry;
+    const keys = stateValue(low, 'checkedKeys');
+    const failed = stateValue(low, 'checkedKeyFailure');
     importIo(n);
     hostImports.add('sync').add('time').add('os/exec').add('strings');
-    declareOnce('checkedKeys', 'var checkedKeys = make(chan byte, 1)');
-    declareOnce('checkedKeysOnce', 'var checkedKeysOnce sync.Once', [importNode('sync')]);
-    declareOnce('checkedKeyFailure', 'var checkedKeyFailure error');
+    declareState(low, {
+        name: 'checkedKeys',
+        type: 'chan byte',
+        initial: 'make(chan byte, 1)',
+    });
+    declareState(low, {
+        name: 'checkedKeysOnce',
+        type: 'sync.Once',
+        uses: [importNode('sync')],
+    });
+    declareState(low, { name: 'checkedKeyFailure', type: 'error' });
     const helper = hostFunction('checkedWaitKey', () => ({
         signature: 'func checkedWaitKey(milliseconds int64) (value string, failure error)',
         uses: [
@@ -144,15 +161,15 @@ export function waitKey(n: NativeFunction): void {
                     'defer func() { back := exec.Command("stty", strings.TrimSpace(string(saved))); back.Stdin = os.Stdin; if err := back.Run(); failure == nil { failure = err } }()',
                 ],
             },
-            'checkedKeysOnce.Do(func() { go func() { defer close(checkedKeys); buffer := make([]byte, 1); for { n, err := os.Stdin.Read(buffer); if n > 0 { checkedKeys <- buffer[0] }; if err != nil { if err != io.EOF { checkedKeyFailure = err }; return } } }() })',
+            `checkedKeysOnce.Do(func() { go func() { defer close(${keys}); buffer := make([]byte, 1); for { n, err := os.Stdin.Read(buffer); if n > 0 { ${keys} <- buffer[0] }; if err != nil { if err != io.EOF { ${failed} = err }; return } } }() })`,
             { head: 'if milliseconds < 0', body: ['milliseconds = 0'] },
             {
                 head: 'if milliseconds > 9223372036854',
                 body: ['milliseconds = 9223372036854'],
             },
             'select {',
-            'case keyByte, ok := <-checkedKeys:',
-            '\tif !ok { return "", checkedKeyFailure }',
+            `case keyByte, ok := <-${keys}:`,
+            `\tif !ok { return "", ${failed} }`,
             '\treturn string([]byte{keyByte}), nil',
             'case <-time.After(time.Duration(milliseconds) * time.Millisecond):',
             '\treturn "", nil',

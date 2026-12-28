@@ -12,9 +12,9 @@ import { referenceRun } from '../backend/reference-run.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
 
 const prelude = `// laminar: dual
-fn safe(n) { try { if n > 100 then throw Small(n) else "fine" } catch { _ -> "WRONG" } }
-fn narrow(n) { try { if n > 100 then throw Small(n) else () } catch { Small(_) -> () } }
-fn boom(now) { if now then throw Worse(9) else () }
+fn safe(n) { try { if n > 100 { throw Small(n) } else { "fine" } } catch { _ -> "WRONG" } }
+fn narrow(n) { try { if n > 100 { throw Small(n) } else { () } } catch { Small(_) -> () } }
+fn boom(now) { if now { throw Worse(9) } else { () } }
 fn say(text) { try { print(text) } catch { IoError(_) -> () } }
 fn conn(mut n) ~{
     lens fd <- n
@@ -29,13 +29,13 @@ fn loud(mut n) ~{
 const cases: [name: string, source: string, expected: unknown, output?: string][] = [
     [
         'a try reached from a handler',
-        '{ try { if true then throw Worse(9) else "none" } catch { Worse(_) -> safe(1) } }',
+        '{ try { if true { throw Worse(9) } else { "none" } } catch { Worse(_) -> safe(1) } }',
         'fine',
     ],
     [
         'a try written in a handler',
-        `{ try { if true then throw Worse(9) else 0 } catch {
-    Worse(n) -> try { if n > 100 then throw Small(1) else n } catch { _ -> -1 }
+        `{ try { if true { throw Worse(9) } else { 0 } } catch {
+    Worse(n) -> try { if n > 100 { throw Small(1) } else { n } } catch { _ -> -1 }
 } }`,
         9,
     ],
@@ -43,7 +43,7 @@ const cases: [name: string, source: string, expected: unknown, output?: string][
         'a try in a cleanup unwound by a throw',
         `{ try {
     let l = ~conn("c")
-    if true then throw Worse(9) else ()
+    if true { throw Worse(9) } else { () }
 } catch { Worse(_) -> () } }`,
         null,
     ],
@@ -59,7 +59,7 @@ const cases: [name: string, source: string, expected: unknown, output?: string][
         'a catch-all try in a cleanup unwound by a throw',
         `{ try {
     let l = ~loud("c")
-    if true then throw Worse(9) else 0
+    if true { throw Worse(9) } else { 0 }
 } catch { Worse(n) -> n } }`,
         9,
         'fine\n',
@@ -91,7 +91,7 @@ describe('user code run while an error is handled or unwound', () => {
 
 describe('an uncaught error whose cleanup contains a try', () => {
     for (const [name, raise] of [
-        ['throw', 'if true then throw Worse(9) else ()'],
+        ['throw', 'if true { throw Worse(9) } else { () }'],
         ['failed call', 'boom(true)'],
     ])
         it(`runs the cleanup, then traps with code 4 (${name})`, () => {

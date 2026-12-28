@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 2,
+    "id": "local:go-chat",
+    "modules": ["Log", "Socket", "Rooms", "Db", "Password", "Driver"],
+    "entries": ["platformSetup", "platformSession"],
+    "linkImports": ["Driver"],
+    "adapters": {
+        "go-native": { "scheduler": true }
+    }
+}

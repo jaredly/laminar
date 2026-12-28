@@ -1,0 +1,31 @@
+app { pf: platform "../../../examples/platforms/demo-io" }
+import pf.Console
+type Key = String
+impl Key {
+    fn hash(Key.(s)) { go(String.charList(s), 7) }
+    fn go(cs, h) { match cs { [] -> h
+ [c, ...t] -> go(t, h * 31 + Char.code(c)) } }
+}
+type Entry(k, v) = [Empty, Full(k, v)]
+type Map(k, v) = {slots: Vector(Entry(k, v)), count: Int}
+find :: (k, Int, ~Vector(Entry(k, v))) =>  Int where [k.hash : (k) => Int]
+fn find(key, i, ~slots) {
+    match dup(~slots[i]) {
+        Entry.Empty -> i
+        Entry.Full(k, _) -> if k == key { i } else { find(key, (i + 1) % Vector.size(~slots), ~slots) }
+    }
+}
+put :: (k, v, mut ~Map(k, v)) => () where [k.hash : (k) => Int]
+fn put(key, value, mut ~m) {
+    let at = find(key, key.hash() % Vector.size(~m.slots), ~m.slots)
+    m.slots[at] := Entry.Full(dup(key), dup(value))
+    ()
+}
+fn main() {
+    Console.print(try {
+    let mut m = Map.{slots: Vector.array(8, Entry.Empty), count: 0}
+        put(Key.("a"), 1, ~m)
+        put(Key.("b"), 2, ~m)
+        match dup(~m.slots[find(Key.("b"), Key.("b").hash() % 8, ~m.slots)]) { Entry.Full(_, v) -> "${v}"
+          Entry.Empty -> "missing" } } catch { _ -> "err" })
+}

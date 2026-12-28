@@ -135,9 +135,15 @@ export function scalarLowering(
                 if (ot?.tag !== 'con') return fail('Word type');
                 e = `wordBits(${q(n)},${a},${t.args.length > 1 ? b : '0'},${ot.name === 'U8' ? 8 : ot.name === 'U32' ? 32 : 64})`;
             }
-        } else if (n === 'fst' || n === 'snd')
-            e = `rt.project(rt.ref(()=>${a}.peek(),v=>{${a}.replace(v)}),[${n === 'fst' ? 0 : 1}])`;
+        } else if (n === 'fst' || n === 'snd') e = `rt.part(${a},[${n === 'fst' ? 0 : 1}])`;
         else if (n === 'charList') e = `stringChars(${a})`;
+        else if (n === 'stringCharCount')
+            e = exact ? `BigInt(stringCharCount(${a}))` : `stringCharCount(${a})`;
+        else if (n === 'stringByteCount')
+            e = exact ? `BigInt(stringByteCount(${a}))` : `stringByteCount(${a})`;
+        else if (n === 'stringSplit') e = `stringSplit(${a},${b})`;
+        else if (n === 'stringJoin') e = `stringJoin(${a},${b})`;
+        else if (n === 'stringStripPrefix') e = `stringStripPrefix(${a},${b})`;
         else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (n === '[::]') e = 'new Vector([])';
         else if (n === '[:push:]') e = `rt.push(${a},${b})`;
@@ -171,12 +177,15 @@ export function scalarLowering(
             t = instance.type;
         if (t.tag !== 'fn') return fail('Native is not callable');
         // The runtime's task/host natives already yield; their callable type says so.
-        if (taskNatives.has(n) || (suspending && (n === 'getInput' || n === 'waitKey')))
+        if (taskNatives.has(n) || (suspending && (n === 'getInput' || n === 'waitKey'))) {
+            // It gives an Int.
+            const made = n === 'taskWait' || n === 'taskWaitAll' ? `rt.${n}(${exact})` : `rt.${n}`;
             return suspending
                 ? javascript
-                    ? `rt.${n}`
-                    : cast(`(rt.${n} as unknown)`, flow({ tag: 'plain', value: t }))
+                    ? made
+                    : cast(`(${made} as unknown)`, flow({ tag: 'plain', value: t }))
                 : fail('Tasks require suspending mode');
+        }
         const args = t.args.map((a, i) => `a${i}${javascript ? '' : `: ${flow(a)}`}`);
         const e = nativeCall(
             instance,

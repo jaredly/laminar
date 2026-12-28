@@ -4,7 +4,7 @@
 // that otherwise succeeded left a database or statement open. A leak is reported as
 // `leaks: db=N stmt=M` on stderr and the leaked objects are then reclaimed.
 import { platformRun } from '../../laminar_generated/program.js';
-import { loadSqlite, state } from './host.js';
+import { destroy, entryEnd, loadSqlite } from './host.js';
 
 declare const process: {
     argv: readonly string[];
@@ -21,11 +21,12 @@ try {
     fatal = true;
     process.stderr.write(`fatal: ${error instanceof Error ? error.message : String(error)}\n`);
 }
-const leakedDatabases = state.liveDatabases();
-const leakedStatements = state.liveStatements();
+const leaked = entryEnd(fatal);
+const leakedDatabases = leaked.dbs;
+const leakedStatements = leaked.stmts;
 if (leakedDatabases > 0 || leakedStatements > 0)
     process.stderr.write(`leaks: db=${leakedDatabases} stmt=${leakedStatements}\n`);
-state.reclaim();
+destroy();
 process.exitCode = fatal
     ? 70
     : (leakedDatabases > 0 || leakedStatements > 0) && code === 0

@@ -178,12 +178,13 @@ it('builds the existing type AST for all application paths', () => {
 
 it('accepts angle parameters on aliases and nominal declarations', () => {
     for (const modifiers of ['', 'linear ', 'opaque ', 'linear opaque ']) {
-        for (const operator of ['=', ':=']) {
-            expect(parse('File', 'type ' + modifiers + 'Box<a> ' + operator + ' List<a>')).toEqual(
-                parse('File', 'type ' + modifiers + 'Box(a) ' + operator + ' List(a)'),
-            );
-        }
+        expect(parse('File', 'type ' + modifiers + 'Box<a> = List<a>')).toEqual(
+            parse('File', 'type ' + modifiers + 'Box(a) = List(a)'),
+        );
     }
+    expect(parse('File', 'alias Box<a> = List<a>')).toEqual(
+        parse('File', 'alias Box(a) = List(a)'),
+    );
     expect(parse('File', 'f :: (Map<k, v>) => List<v>')).toEqual(
         parse('File', 'f :: (Map(k, v)) => List(v)'),
     );
@@ -193,7 +194,7 @@ it('checks a program with angle declarations and annotations', () => {
     expect(() =>
         typedProgram(
             [
-                'type Pair<a, b> = (a, b)',
+                'alias Pair<a, b> = (a, b)',
                 'fn first(x: Pair<U64, Bool>): U64 {\n let (a, _) = x\n a\n}',
                 'first((42, true))',
             ].join('\n'),

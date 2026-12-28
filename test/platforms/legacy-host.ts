@@ -5,7 +5,7 @@
  * former bare names and short effect spellings as a normal selected-platform authority.
  *
  * It is deliberately not part of `src/`: production checking has no such selection, so a
- * platformless program cannot resolve `print`, `spawn`, `!Sleep` or any other removed name.
+ * platformless program cannot resolve `print`, `sleep`, `!Sleep` or any other removed name.
  */
 import { declarationIdentity, definitionIdentity, unitIdentity } from '@/src/frontend/identity.ts';
 import {
@@ -25,14 +25,13 @@ import { importScheme } from '@/src/typed-ir/lower-typed.ts';
 const ownerId = 'test:legacy-host';
 const modulePath = (owner: string) => `package/${encodeURIComponent(ownerId)}/${owner}.lm`;
 
-type LegacyEffect = 'Stdout' | 'Stdin' | 'Heap' | 'Spawn' | 'Sleep' | 'Channel' | 'Network';
+type LegacyEffect = 'Stdout' | 'Stdin' | 'Heap' | 'Sleep' | 'Channel' | 'Network';
 
 /** Canonical effect identities for the short spellings fixtures still write. */
 export const legacyEffectAliases: ReadonlyMap<LegacyEffect, string> = new Map([
     ['Stdout', declarationIdentity(modulePath('Console'), ['Console', 'Stdout'])],
     ['Stdin', declarationIdentity(modulePath('Console'), ['Console', 'Stdin'])],
     ['Heap', declarationIdentity(modulePath('Runtime'), ['Runtime', 'Heap'])],
-    ['Spawn', declarationIdentity(modulePath('Task'), ['Task', 'Spawn'])],
     ['Sleep', declarationIdentity(modulePath('Clock'), ['Clock', 'Sleep'])],
     ['Channel', declarationIdentity(modulePath('Channel'), ['Channel', 'Channel'])],
     ['Network', declarationIdentity(modulePath('Network'), ['Network', 'Network'])],
@@ -56,7 +55,6 @@ const operations: readonly Operation[] = [
     { name: 'print', owner: 'Console', service: 'runtime.print', effects: ['Stdout'] },
     { name: 'write', owner: 'Console', service: 'runtime.write', effects: ['Stdout'] },
     { name: 'heapsize', owner: 'Runtime', service: 'runtime.heapsize', effects: ['Heap'] },
-    { name: 'spawn', owner: 'Task', service: 'task.spawn', effects: ['Spawn'], slot: 'spawn' },
     {
         name: 'chanNew',
         owner: 'Channel',
@@ -143,7 +141,6 @@ export function needsLegacyBindings(source: string): boolean {
         'print',
         'write',
         'heapsize',
-        'spawn',
         'sleep',
         'chanNew',
         'chanSend',
@@ -158,12 +155,12 @@ export function needsLegacyBindings(source: string): boolean {
     )
         return true;
     // A written effect such as `!Sleep` or `![Stdin, Stdout]` needs the test aliases.
-    return /[![\],]\s*(?:Stdout|Stdin|Heap|Spawn|Sleep|Channel|Network)\b/.test(source);
+    return /[![\],]\s*(?:Stdout|Stdin|Heap|Sleep|Channel|Network)\b/.test(source);
 }
 
 /** The former bare task names, for tests that select the scheduler services themselves. */
 export function needsLegacyTaskBindings(source: string): boolean {
-    return /(?<![A-Za-z0-9_.])(?:spawn|sleep|chanNew|chanSend|chanRecv)\b/.test(source);
+    return /(?<![A-Za-z0-9_.])(?:sleep|chanNew|chanSend|chanRecv)\b/.test(source);
 }
 
 /** A compatibility-shaped selection name kept for existing test imports. */

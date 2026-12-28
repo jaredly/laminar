@@ -2,7 +2,15 @@
 // module, compile it with the pinned `tsc` and record the compiled tree
 // (docs/done/boundary-assembly-drivers.md).
 import { createRequire } from 'node:module';
-import { chmodSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    chmodSync,
+    copyFileSync,
+    lstatSync,
+    mkdirSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
     diag,
@@ -43,7 +51,7 @@ const TS_COMPILER_OPTIONS = {
 } as const;
 
 /** The browser build: ES modules a page imports directly, with DOM types for the host. */
-const TS_BROWSER_COMPILER_OPTIONS = {
+export const TS_BROWSER_COMPILER_OPTIONS = {
     ...TS_COMPILER_OPTIONS,
     module: 'ES2022',
     moduleResolution: 'Bundler',
@@ -90,6 +98,21 @@ function invokeTs(
             result,
         );
     rmSync(join(stage, 'tsconfig.json'), { force: true });
+    // tsc does not copy HTML: the page is staged inside the host module, so copy it beside the
+    // compiled entry, at the same relative path under dist/.
+    if (recipe.profile === 'ts-browser' && recipe.page !== undefined) {
+        const destination = join(stage, 'dist', recipe.page);
+        try {
+            mkdirSync(dirname(destination), { recursive: true });
+            copyFileSync(join(stage, recipe.page), destination);
+        } catch (error) {
+            return diag(
+                'assembly/tool-failure',
+                `Could not copy page ${recipe.page} to dist/: ${(error as Error).message}`,
+                'tool',
+            );
+        }
+    }
     const output = join(stage, recipe.executable);
     try {
         const stat = lstatSync(output);
@@ -112,6 +135,24 @@ function invokeTs(
         );
     }
     return undefined;
+}
+
+/** The modules an assembly declares, by staged path, that are not among the host's files. */
+export function missingHostModules(
+    declared: { entry: string; operations?: string; page?: string },
+    staged: readonly string[],
+): InputProblem[] {
+    const labelled = [
+        ['entry', declared.entry],
+        ['operation module', declared.operations],
+        ['page', declared.page],
+    ] as const;
+    return labelled
+        .filter(([, path]) => path && !staged.includes(path))
+        .map(([label, path]) => ({
+            code: 'assembly/ts-missing-module',
+            message: `TypeScript ${label} ${JSON.stringify(path)} is not in the declared host module`,
+        }));
 }
 
 const toolchainOf = (ctx: AssemblyBuildContext): ResolvedToolchain => {
@@ -164,16 +205,13 @@ export const tsAssemblyDriver: AssemblyDriver = {
                 }
                 entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
             }
-            for (const [label, path] of [
-                ['entry', recipe.entry],
-                ['operation module', recipe.operations],
-            ] as const) {
-                if (path && !entries.some((entry) => entry.stagedPath === path))
-                    problems.push({
-                        code: 'assembly/ts-missing-module',
-                        message: `TypeScript ${label} ${JSON.stringify(path)} is not in the declared host module`,
-                    });
-            }
+            const page = recipe.profile === 'ts-browser' ? recipe.page : undefined;
+            problems.push(
+                ...missingHostModules(
+                    { entry: recipe.entry, operations: recipe.operations, page },
+                    entries.map((entry) => entry.stagedPath),
+                ),
+            );
             if (inputs?.bindings) {
                 const destination = stageHostPath(inputs.bindings);
                 if (!entries.some((entry) => entry.stagedPath === destination)) {

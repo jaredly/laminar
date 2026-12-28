@@ -37,7 +37,7 @@ Three backends lower `ConcreteProgram`: C, Go and direct Wasm
 (`src/backends/{c,go,wasm}`). The first implementation and its checks land in C
 and Go. Direct Wasm uses an execution-scoped arena with no per-box release
 (`src/backends/wasm/runtime.ts`), and its own
-[boxing and allocation plan](wasm-boxing-and-allocation-plan.md) covers arena
+[boxing and allocation plan](../done/wasm-boxing-and-allocation-plan.md) covers arena
 growth.
 
 The concrete IR contract below is shared, so decide target support explicitly:

@@ -2,14 +2,14 @@ import { expect, it } from 'bun:test';
 import { analyzeProgram, checkProgram, MemoryModuleHost } from './module-check.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { CompileError } from './backend/checked-source.ts';
-const stack = `type Stack(a) := List(a)
+const stack = `type Stack(a) = List(a)
 impl Stack {
  const empty = Stack.([])
  fn push(stack, item) { let Stack.(items) = stack
  Stack.([item, ...items]) }
  fn of(items) { fill(empty, items) }
- type Box := { value: Int }
- type Count = Int
+ type Box = { value: Int }
+ alias Count = Int
 }
 fn fill(stack, items) { match items { [] -> stack
  [item, ...rest] -> fill(Stack.push(stack, item), rest) } }`;
@@ -52,7 +52,7 @@ it('keeps private members and transitive names inaccessible', () => {
     refusal('import Stack\nStack.fill(1, [])', 'unknown-member');
     refusal('import Stack\nfill(1, [])', 'unbound-name');
     refusal('import Wrap\nStack.empty', 'unknown-member', {
-        '/app/Wrap.lm': 'import Stack\ntype Wrap := Int',
+        '/app/Wrap.lm': 'import Stack\ntype Wrap = Int',
     });
 });
 it('rejects foreign impls, unknown exposures and duplicate or colliding imports', () => {
@@ -67,9 +67,9 @@ it('preserves one canonical type through aliases and diamonds', () => {
     check('import Stack as A\nimport Stack as B\nB.push(A.empty, 1)');
     const files = {
         '/app/Left.lm':
-            'import Stack\ntype Left := Int\nimpl Left { fn make() { Stack.push(Stack.empty, 1) } }',
+            'import Stack\ntype Left = Int\nimpl Left { fn make() { Stack.push(Stack.empty, 1) } }',
         '/app/Right.lm':
-            'import Stack\ntype Right := Int\nimpl Right { fn take(s) { Stack.push(s, 2) } }',
+            'import Stack\ntype Right = Int\nimpl Right { fn take(s) { Stack.push(s, 2) } }',
     };
     check('import Left\nimport Right\nRight.take(Left.make())', files);
 });
@@ -77,7 +77,7 @@ it('keeps duplicate basenames and private names distinct', () => {
     const files = Object.fromEntries(
         ['a', 'b'].map((d) => [
             `/app/${d}/Box.lm`,
-            'type Box := Int\ntype Helper := Int\nfn fill(x) { x }\nimpl Box { fn make(x) { Box.(fill(x)) }\n fn take(x: Box) { x } }',
+            'type Box = Int\ntype Helper = Int\nfn fill(x) { x }\nimpl Box { fn make(x) { Box.(fill(x)) }\n fn take(x: Box) { x } }',
         ]),
     );
     check('import a/Box as A\nimport b/Box as B\n(A.make(1), B.make(2))', files);
@@ -85,8 +85,8 @@ it('keeps duplicate basenames and private names distinct', () => {
 });
 it('reports independent dependency failures and suppresses importer cascades', () => {
     const e = refusal('import Bad\nimport Worse\nBad.make()', 'unbound-name', {
-        '/app/Bad.lm': 'type Bad := Int\nimpl Bad { fn make() { absent } }',
-        '/app/Worse.lm': 'type Worse := Int\nfn broken() { missing }',
+        '/app/Bad.lm': 'type Bad = Int\nimpl Bad { fn make() { absent } }',
+        '/app/Worse.lm': 'type Worse = Int\nfn broken() { missing }',
     });
     expect(e.diagnostics).toHaveLength(2);
     expect(e.render()).toContain('Bad.lm');
@@ -109,7 +109,7 @@ it('resolves qualified and exposed lens callees', () => {
  let (a, _) = pair
  a }`,
             {
-                '/app/Cell.lm': `type Cell := Int\nimpl Cell { fn first(mut ~(a, b)) ~a }`,
+                '/app/Cell.lm': `type Cell = Int\nimpl Cell { fn first(mut ~(a, b)) ~a }`,
             },
         );
         expect(executeTypedProgram(p)).toBe(7);
@@ -121,9 +121,9 @@ it('resolves nested type member scopes and imported union patterns', () => {
  fn read(n: Node) { match n { T.Node.Leaf(x) -> x; Node.Empty -> 0 } }
  read(T.Node.make(9))`,
         {
-            '/app/Tree.lm': `type Tree := Int
+            '/app/Tree.lm': `type Tree = Int
  impl Tree {
- type Node := [Leaf(Int), Empty]
+ type Node = [Leaf(Int), Empty]
  impl Node { fn make(x) { Node.Leaf(x) } }
  }`,
         },
@@ -131,17 +131,17 @@ it('resolves nested type member scopes and imported union patterns', () => {
     expect(executeTypedProgram(p)).toBe(9);
 });
 it('keeps imported aliases bound to their defining scope', () => {
-    check('import Counts exposing [Count]\ntype Number = String\nfn f(x: Count) { x + 1 }\nf(2)', {
+    check('import Counts exposing [Count]\nalias Number = String\nfn f(x: Count) { x + 1 }\nf(2)', {
         '/app/Counts.lm':
-            'type Counts := Int\ntype Number = Int\nimpl Counts { type Count = Number }',
+            'type Counts = Int\nalias Number = Int\nimpl Counts { alias Count = Number }',
     });
 });
 it('applies file member shadowing and rejects foreign aliases', () => {
     refusal(
-        'import Stack exposing [push]\ntype Local := Int\nimpl Local { fn push(x) { x } }',
+        'import Stack exposing [push]\ntype Local = Int\nimpl Local { fn push(x) { x } }',
         'member-shadows',
     );
-    refusal('import Stack as S\ntype A = S(Int)\nimpl A { fn f() { 1 } }', 'impl-without-type');
+    refusal('import Stack as S\nalias A = S(Int)\nimpl A { fn f() { 1 } }', 'impl-without-type');
     refusal('import Stack exposing [push, push]', 'import-conflict');
 });
 it('keeps diagnostics readable and suggestions public', () => {
@@ -169,7 +169,7 @@ const doubled = Sizes.double(Sizes.base) + Sizes.limit
 match pushed { S.(items) -> match items { [x, ..._] -> (x, doubled); [] -> (0, doubled) } }`,
         {
             '/app/Sizes.lm':
-                'type Sizes := Int\nimpl Sizes { const base = 20 + 1\n const limit = double(base) - 40\n fn double(n) { n * 2 } }',
+                'type Sizes = Int\nimpl Sizes { const base = 20 + 1\n const limit = double(base) - 40\n fn double(n) { n * 2 } }',
         },
     );
     expect(executeTypedProgram(p)).toEqual([2, 44]);
@@ -201,14 +201,14 @@ it('retains root host export lookup and dependency import-chain marks', () => {
     );
     expect(checked.rootBindings.values.has('privateRoot')).toBe(true);
     const e = refusal('import Bad', 'unbound-name', {
-        '/app/Bad.lm': 'type Bad := Int\nfn broken() { missing }',
+        '/app/Bad.lm': 'type Bad = Int\nfn broken() { missing }',
     });
     expect(e.diagnostics[0]!.related.some((mark) => mark.sourceId === '/app/main.lm')).toBe(true);
 });
 it('keeps parser-created copy references protected inside imported implementations', () => {
     {
         const p = check('import Copy as C\nC.copies([:3:])', {
-            '/app/Copy.lm': `type Copy := Int
+            '/app/Copy.lm': `type Copy = Int
  impl Copy {
  fn dup(n) { n + 1000 }
  fn copies(mut v) { let w = !v
@@ -222,11 +222,11 @@ it('allows moved builtin spellings and retains other builtin collision rules', (
     expect(
         executeTypedProgram(
             check('import Ops exposing [size]\nsize(4)', {
-                '/app/Ops.lm': 'type Ops := Int\nimpl Ops { fn size(x) { x } }',
+                '/app/Ops.lm': 'type Ops = Int\nimpl Ops { fn size(x) { x } }',
             }),
         ),
     ).toBe(4);
     refusal('fn fst(x) { x }', 'duplicate-definition');
-    refusal('type Int := Bool', 'duplicate-type');
+    refusal('type Int = Bool', 'duplicate-type');
     expect(executeTypedProgram(check('fn size(x) { x }\nsize(5)'))).toBe(5);
 });

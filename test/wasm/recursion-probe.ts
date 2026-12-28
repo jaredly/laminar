@@ -206,10 +206,10 @@ import { planWasmBoundary } from '@/src/backends/wasm/boundary.ts';
 import { buildBoundaryFixture } from '@/test/boundary/fixture.ts';
 import { boundaryEffectAliases } from '../boundary/helpers.ts';
 
-const PROBE_SOURCE = `type Lookup := {}
+const PROBE_SOURCE = `type Lookup = {}
 impl Lookup {
-    type Chain := [End, Link(Int, Chain)]
-    type Tree := [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type Tree = [Leaf(Int), Branch(List(Tree))]
 }
 
 echo_chain :: (Lookup.Chain) => Lookup.Chain

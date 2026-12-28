@@ -37,9 +37,9 @@ exposes [Http, Log, Driver]
 ```
 
 ```text
-type Request  = {method: String, path: String, query: String, headers: String, body: Vector(U8)}
-type Response = {status: Int, headers: String, body: Vector(U8)}
-type Error    = [BadRequest(String), Conflict(String), Forbidden(String), Internal(String),
+alias Request  = {method: String, path: String, query: String, headers: String, body: Vector(U8)}
+alias Response = {status: Int, headers: String, body: Vector(U8)}
+alias Error    = [BadRequest(String), Conflict(String), Forbidden(String), Internal(String),
                  MethodNotAllowed(String), NotFound(String)]
 ```
 
@@ -60,8 +60,8 @@ so headers are one string of `name: value` lines separated by `\n`:
   each with its message as a `text/plain; charset=utf-8` body.
 - **`Http` helpers** are ordinary Laminar: `text(status, body)`, `encode`/`decode` (UTF-8; `decode` throws
   `BadRequest` for overlong forms, surrogates, truncation and code points above U+10FFFF), `header(headers, name)`,
-  `stripPrefix`. They are quadratic in the text they build; fine for small bodies, and bytes pass through
-  untouched.
+  `stripPrefix`. Header lookup uses `String.split` and `String.stripPrefix`; `decode` is quadratic in
+  the text it builds, which is fine for small bodies, and bytes pass through untouched.
 - **`Log.line`** writes `log: <text>` to the host's stderr.
 
 ## The host

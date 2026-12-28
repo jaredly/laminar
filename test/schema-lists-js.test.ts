@@ -19,13 +19,13 @@ import { declarationIdentity } from '../src/frontend/identity.ts';
 
 setDefaultTimeout(180_000);
 
-const shapeModule = `type Tag := [Red, Blue]
+const shapeModule = `type Tag = [Red, Blue]
 impl Tag {
     derive schema
     fn show(value: Tag): String { match value { Tag.Red -> "Red"
  Tag.Blue -> "Blue" } }
 }
-type opaque Shape := [
+type opaque Shape = [
     Zed
     Circle(Int)
     Rect(Int, Int)
@@ -33,7 +33,7 @@ type opaque Shape := [
     Alpha
     Nest(List(Shape2))
 ]
-type opaque Shape2 := [Dot, Pair(Int, Int)]
+type opaque Shape2 = [Dot, Pair(Int, Int)]
 impl Shape2 {
     derive schema
     fn show(value: Shape2): String { match value { Shape2.Dot -> "dot"
@@ -64,7 +64,7 @@ impl Shape {
 `;
 
 const modelModule = `import Shape
-type opaque Model := {
+type opaque Model = {
     counts: List(Int),
     notes: Option(List(String)),
     shapes: List(Shape),
@@ -170,7 +170,10 @@ const looseInput = (value: any): string => {
     if (Array.isArray(value)) return `Schema.Input.IList([${value.map(looseInput).join(', ')}])`;
     if (value && typeof value === 'object')
         return `Schema.Input.IRecord([${Object.entries(value)
-            .map(([key, one]) => `(${JSON.stringify(key)}, ${looseInput(one)})`)
+            .map(
+                ([key, one]) =>
+                    `Schema.InputField.{key: ${JSON.stringify(key)}, value: ${looseInput(one)}}`,
+            )
             .join(', ')}])`;
     return 'Schema.Input.INone';
 };
@@ -215,9 +218,9 @@ const toInput = (value: any, at: Shape): string => {
                 return looseInput(value);
             const entries = Object.entries(value).map(([key, one]) => {
                 const field = at.fields.find((f: any) => f.key === key);
-                return `(${JSON.stringify(key)}, ${
+                return `Schema.InputField.{key: ${JSON.stringify(key)}, value: ${
                     field ? toInput(one, field.shape) : looseInput(one)
-                })`;
+                }}`;
             });
             return `Schema.Input.IRecord([${entries.join(', ')}])`;
         }
@@ -232,10 +235,10 @@ fn showAll(items: List(Schema.Input)): String {
         [x, ...rest] -> "\${showInput(x)},\${showAll(rest)}"
     }
 }
-fn showEntries(entries: List((String, Schema.Input))): String {
+fn showEntries(entries: List(Schema.InputField)): String {
     match entries {
         [] -> ""
-        [(k, v), ...rest] -> "\${k}=\${showInput(v)},\${showEntries(rest)}"
+        [Schema.InputField.{key: k, value: v}, ...rest] -> "\${k}=\${showInput(v)},\${showEntries(rest)}"
     }
 }
 fn showInput(input: Schema.Input): String {
@@ -279,8 +282,8 @@ ${prelude}
     let schema = ${name}.schema()
     let run = fn (input) {
         match Schema.decode(schema, input) {
-            Schema.Result.Ok(value) -> "ok:\${${summaryOf(name)}(value)}"
-            Schema.Result.Err(errors) -> detail(errors)
+            Result.Ok(value) -> "ok:\${${summaryOf(name)}(value)}"
+            Result.Err(errors) -> detail(errors)
         }
     }
     [${literals.map((literal) => `run(${literal})`).join(',\n     ')}]
@@ -301,20 +304,20 @@ import Shape
 ${prelude}
 fn viaBytes(mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(${name}.schema(), ~bytes) {
-        Schema.Result.Ok(value) -> match Schema.encode(${name}.schema(), value) {
-            Schema.Result.Ok(encoded) -> "\${${summaryOf(name)}(value)}#\${showInput(encoded)}"
-            Schema.Result.Err(errors) -> detail(errors)
+        Result.Ok(value) -> match Schema.encode(${name}.schema(), value) {
+            Result.Ok(encoded) -> "\${${summaryOf(name)}(value)}#\${showInput(encoded)}"
+            Result.Err(errors) -> detail(errors)
         }
-        Schema.Result.Err(errors) -> detail(errors)
+        Result.Err(errors) -> detail(errors)
     }
 }
 fn viaInput(input: Schema.Input): String {
     match Schema.decode(${name}.schema(), input) {
-        Schema.Result.Ok(value) -> match Schema.encode(${name}.schema(), value) {
-            Schema.Result.Ok(encoded) -> "\${${summaryOf(name)}(value)}#\${showInput(encoded)}"
-            Schema.Result.Err(errors) -> detail(errors)
+        Result.Ok(value) -> match Schema.encode(${name}.schema(), value) {
+            Result.Ok(encoded) -> "\${${summaryOf(name)}(value)}#\${showInput(encoded)}"
+            Result.Err(errors) -> detail(errors)
         }
-        Schema.Result.Err(errors) -> detail(errors)
+        Result.Err(errors) -> detail(errors)
     }
 }
 {
@@ -685,8 +688,8 @@ import Shape
 {
     let mut bytes = ${literal(encoded.bytes!)}
     match Schema.decodeBytes(Model.schema(), ~bytes) {
-        Schema.Result.Ok(value) -> Model.summary(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Model.summary(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }`,
         ) as string;
@@ -841,7 +844,7 @@ describe('list and union external artifact: malformed JavaScript values', () => 
 // path is inlined, a type met again below it is a `nominal` reference node, and the expansion it
 // points at carries `rec`. The validator and the byte encoder follow a reference to its expansion.
 
-const treeModule = `type Tree := [Leaf(Int), Branch(List(Tree))]
+const treeModule = `type Tree = [Leaf(Int), Branch(List(Tree))]
 impl Tree {
     derive schema
     fn leaves(value: Tree): Int {
@@ -858,13 +861,13 @@ impl Tree {
     }
 }
 `;
-const chainModule = `type Chain := [End, Link(Int, Chain)]
+const chainModule = `type Chain = [End, Link(Int, Chain)]
 impl Chain {
     derive schema
 }
 `;
-const pairModule = `type opaque A := [AEnd, AMore(B)]
-type opaque B := {items: List(A), n: Int}
+const pairModule = `type opaque A = [AEnd, AMore(B)]
+type opaque B = {items: List(A), n: Int}
 impl A {
     derive schema
 }
@@ -873,7 +876,7 @@ impl B {
 }
 `;
 const docModule = `import Tree
-type Doc := {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
+type Doc = {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
 impl Doc {
     derive schema
 }
@@ -1075,8 +1078,8 @@ export const c: ChainInput = { tag: 'Link', items: ['1'] };
         .map(
             (one, index) =>
                 `match Schema.decode(${names[index]}.schema(), ${one.input}) {
-        Schema.Result.Ok(_) -> "ok"
-        Schema.Result.Err(errors) -> detail(errors)
+        Result.Ok(_) -> "ok"
+        Result.Err(errors) -> detail(errors)
     }`,
         )
         .join(',\n    ')}]
@@ -1118,14 +1121,14 @@ export const c: ChainInput = { tag: 'Link', items: ['1'] };
         const got = executeRecursive(`${recursiveImports}${prelude}
 fn back(schema: Schema(t), mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(schema, ~bytes) {
-        Schema.Result.Ok(value) -> match Schema.encode(schema, value) {
-            Schema.Result.Ok(again) -> showInput(again)
-            Schema.Result.Err(errors) -> detail(errors)
+        Result.Ok(value) -> match Schema.encode(schema, value) {
+            Result.Ok(again) -> showInput(again)
+            Result.Err(errors) -> detail(errors)
         }
-        Schema.Result.Err(errors) -> detail(errors)
+        Result.Err(errors) -> detail(errors)
     }
 }
-fn chainText(n: Int): String { if n == 0 then { "End()" } else { "Link(1,\${chainText(n - 1)},)" } }
+fn chainText(n: Int): String { if n == 0 { "End()" } else { "Link(1,\${chainText(n - 1)},)" } }
 {
     let mut tree = ${literal(encoded.bytes!)}
     let mut chain = ${literal(chain64.bytes!)}

@@ -6,7 +6,7 @@
 // `Column` holds a list of cells, a node is `{tag, items}`) and a `Button` or `Checkbox` carries the
 // application's `Msg` object, which the host passes straight back, the same object, to the next
 // `platformStep`. No serialization or conversion sits in between.
-type Node(m) := [
+type Node(m) = [
     Text(String),
     Column(List(Node(m))),
     Row(List(Node(m))),

@@ -2,7 +2,7 @@
 //
 // Everything here is produced by `validateBoundary`; the fixture builder and, later, the parent
 // supply the same inputs. Nothing in this module reads files, invokes tools, or selects an
-// adapter: it only describes the synchronous C/Go boundary that later stages generate.
+// adapter: it only describes the boundary that later stages generate.
 import type { Diagnostic, Span } from '../diagnostics.ts';
 import type { SourceId, SourceRegistry, SourceUnit } from '../sources.ts';
 import type { TargetConfig } from '../backend/target.ts';
@@ -10,6 +10,7 @@ import type { SemanticEffects, SemanticType } from '../frontend/elaborated.ts';
 import type { IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 
 import { isBrowserProfile, isReferenceAbi, type BoundaryProfile } from '../abi-profiles.ts';
+import { pathKey } from '../keys.ts';
 
 /**
  * A checked and lowered program plus its complete hosted declaration table. `TypedProgram`
@@ -118,6 +119,11 @@ export type AssemblyTSSection = {
     readonly module: string;
     readonly entry: string;
     readonly operations?: string;
+    /**
+     * ts-browser only: an HTML page inside `module`. The build copies it to `dist/` beside the
+     * compiled entry, so the product can be opened from any static server.
+     */
+    readonly page?: string;
     /** Coordinator-assigned generated binding file, relative to the assembly root. */
     readonly bindings?: string;
     readonly assets: readonly AssemblyAsset[];
@@ -175,8 +181,6 @@ export type HostedOperationInput = {
     /** The checked, concrete function type of the operation. */
     signature: SemanticType;
     loc?: SourceMark;
-    /** Explicit completion convention. Only `sync` is supported in this version. */
-    convention?: 'sync' | 'suspending';
 };
 
 /** One explicitly exported wrapper, resolved to a checked definition identity. */
@@ -241,9 +245,9 @@ export type BoundarySpec = {
     /** An adapter's declared entry policy; absent means the profile's default. */
     entryPolicy?: EntryPolicy;
     /**
-     * The adapter's runtime implements the task services (spawn, sleep, channels) itself, so an
-     * exported entry may reach them even on a native profile. The host still calls the entry
-     * synchronously; only the compiler-internal scheduler services are admitted.
+     * The adapter runs programs that perform `!Async`, whose tasks call its host at the same time.
+     * Only a `go-native` adapter has to say so: the TypeScript profiles always do, one task at a
+     * time, and the others cannot. The host still calls a native entry synchronously.
      */
     scheduler?: boolean;
     /** The resolved target, required and checked against the profile. */
@@ -261,8 +265,6 @@ export type BoundarySpec = {
      * this list never grants a wire representation.
      */
     authorizedOpaqueTypes?: readonly string[];
-    /** Effect names treated as suspending in this version. */
-    suspendingEffects?: readonly string[];
     /** Generated binding format version. Defaults to `DEFAULT_GENERATOR_VERSION`. */
     generatorVersion?: number;
     /**
@@ -271,7 +273,7 @@ export type BoundarySpec = {
      */
     authorizedResources?: readonly string[];
     /**
-     * Gate (platform unions 04, stages 1 and 2): accept declared nominal sums (`type Msg :=
+     * Gate (platform unions 04, stages 1 and 2): accept declared nominal sums (`type Msg =
      * [Add(String), Done]`) as unions on the wire, and recursive nominal types (a cycle through a
      * union or a list). On by default: every profile converts them (TypeScript, stage 4; C and the
      * profiles that convert through C, stage 7; Go, stage 8). An explicit `false` forces the old
@@ -313,9 +315,12 @@ export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
  * (a recursive reference is a pointer in C and Go, a named recursive alias in TypeScript, and every
  * adapter carries the shared nesting cap); version 5 adds the TypeScript reference interface (ABI 3:
  * runtime values cross unchanged, so tuples, vectors, opaque nominals and the runtime layouts and
- * ownership modes become part of the convention). It is part of every ABI fingerprint and cache key.
+ * ownership modes become part of the convention); version 6 adds the `hot` export of an ABI 3 program
+ * and its declaration `LmHot`; version 7 gives an `!Async` hosted operation a way to be interrupted
+ * (an `AbortSignal` in TypeScript, a context and `StatusCancelled` in Go) and makes an `!Async`
+ * TypeScript entry a promise. It is part of every ABI fingerprint and cache key.
  */
-export const DEFAULT_GENERATOR_VERSION = 5;
+export const DEFAULT_GENERATOR_VERSION = 7;
 export const RESOURCE_ABI_VERSION = 2;
 export const SUPPORTED_ABI_VERSION = 1;
 export const BINDING_SCHEMA_VERSION = 1;
@@ -334,7 +339,6 @@ export const REFERENCE_HELPER_API_VERSION = 3;
 
 /** The conventions every validated boundary encodes, independent of profile. */
 export type BoundaryConventions = {
-    synchronous: true;
     outcomeStatus: typeof OUTCOME_STATUS;
     fatalCodes: readonly FatalCode[];
     lifecycleStates: readonly LifecycleState[];
@@ -378,7 +382,6 @@ export type EntryPolicy = 'single' | 'repeatable';
  * implicitly, and an owned argument is transferred to the callee.
  */
 export const REFERENCE_CONVENTIONS: BoundaryConventions = {
-    synchronous: true,
     outcomeStatus: OUTCOME_STATUS,
     fatalCodes: FATAL_CODES,
     lifecycleStates: LIFECYCLE_STATES,
@@ -417,7 +420,6 @@ export const conventionsFor = (
 };
 
 export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
-    synchronous: true,
     outcomeStatus: OUTCOME_STATUS,
     fatalCodes: FATAL_CODES,
     lifecycleStates: LIFECYCLE_STATES,
@@ -449,8 +451,8 @@ export type WireShape =
     | { tag: 'string' }
     | { tag: 'bytes' }
     /**
-     * A platform-owned opaque handle. The host sees only a `uint64`-shaped scalar; Laminar
-     * source never names the representation.
+     * A platform-owned opaque handle; its owner is the package that declares it. The host sees
+     * only a `uint64`-shaped scalar; Laminar source never names the representation.
      */
     | { tag: 'resource'; ownerId: string; identity: string }
     | {
@@ -468,7 +470,7 @@ export type WireShape =
     | {
           tag: 'union';
           /**
-           * Present for a declared nominal sum (`type Msg := [..]`): its canonical nominal
+           * Present for a declared nominal sum (`type Msg = [..]`): its canonical nominal
            * identity. Absent for a structural union. The two are different types even when their
            * cases coincide.
            */
@@ -499,7 +501,27 @@ export type WireShape =
      * the value but publishes no layout, exactly as a Laminar program cannot see inside it. The
      * identity is the nominal name with its concrete type arguments.
      */
-    | { tag: 'opaque'; nominalId: string };
+    | { tag: 'opaque'; nominalId: string }
+    /**
+     * A function, which crosses as itself (docs/done/ts-boundary-functions-plan.md). The shape is
+     * its whole calling convention: it throws nothing, needs nothing and is never `linear`, because
+     * validation refuses those before a node exists.
+     */
+    | WireFunctionShape;
+
+export type WireFunctionShape = {
+    tag: 'fn';
+    /** `once`: the holder may call it at most once, or drop it. */
+    kind: 'reusable' | 'once';
+    /** Every effect a call may perform, as canonical identities in code point order. */
+    effects: readonly string[];
+    /** A `borrowed` parameter is a call-scoped `mut ~T`, whose `type` is `T`. */
+    parameters: readonly WireFunctionPosition[];
+    /** Never `borrowed`: a lens result is refused. */
+    result: WireFunctionPosition;
+};
+
+export type WireFunctionPosition = { ownership: ParameterOwnership; type: WireTypeId };
 
 export type WireTypeNode = { id: WireTypeId; shape: WireShape };
 
@@ -520,8 +542,8 @@ export type WireTypeGraph = {
     /**
      * The nodes on a cycle: members of a component of two or more nodes, and nodes that contain
      * themselves. Every cycle passes through a nominal record or sum (Laminar has no structural
-     * recursive types), and a cyclic nominal's id is `["nominal", typeKey]` (its name and concrete
-     * type arguments), so it never depends on which signature reached it first.
+     * recursive types), and a cyclic nominal's id is `key('nominal', typeKey)` (its name and
+     * concrete type arguments), so it never depends on which signature reached it first.
      */
     readonly cyclic: ReadonlySet<WireTypeId>;
 };
@@ -557,8 +579,8 @@ export type OwnershipModel = {
  */
 export type ListContainers = ReadonlyMap<string, 'list' | 'vector'>;
 
-/** Key of a signature position in `ListContainers` (a JSON array of validation path segments). */
-export const listContainerKey = (path: readonly string[]): string => JSON.stringify(path);
+/** Key of a signature position in `ListContainers`: its validation path segments. */
+export const listContainerKey = (path: readonly string[]): string => pathKey(path);
 
 export type WireSignature = {
     parameters: readonly WireTypeId[];
@@ -576,6 +598,11 @@ export type ValidatedOperation = {
     errors: ErrorRow;
     wire: WireSignature;
     binding: ResolvedBinding;
+    /**
+     * It is declared `!Async`: it may wait, and is told if its task is cancelled. One that `keeps`
+     * is given a value that must not be lost, and is never interrupted (`keepsArgument`).
+     */
+    waits?: 'interruptible' | 'keeps';
     loc?: SourceMark;
 };
 
@@ -590,6 +617,8 @@ export type ValidatedWrapper = {
     errors: ErrorRow;
     wire: WireSignature;
     binding: ResolvedBinding;
+    /** It performs `!Async`, so where the host cannot be blocked it is given a promise. */
+    waits?: true;
     loc?: SourceMark;
 };
 

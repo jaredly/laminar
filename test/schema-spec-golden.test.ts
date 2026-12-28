@@ -85,7 +85,7 @@ const goldens: Readonly<Record<string, Readonly<Record<string, string>>>> = {
         '@%2Fapp%2FSettings%2Elm@Local':
             'bdb9a2cd8f2902dd900118c566b76ec0a515e36c51afc2566672cd340ddd4865',
         '@%2Fapp%2FSettings%2Elm@Settings':
-            '0c1766812e6c8191397ba5bf87d1e7d236fe38d23779230907238d63bc8dc051',
+            'ccdf9d68d012cb1c60355561fec78aee19cb0768140d64e8a25a4302e75f937c',
     },
 };
 

@@ -28,17 +28,28 @@ import {
     type ResolvedToolchain,
 } from '@/src/boundary/assemble/toolchain.ts';
 
-function invokeGo(
+/** What a build makes other than the program of the recipe, all below the stage. */
+export type GoBuildVariant = {
+    output?: string;
+    /** The directory of the package to build, relative to the Go module. */
+    package?: string;
+    flags?: readonly string[];
+};
+
+/** Builds the main package of a staged Go module, or another one of its packages. */
+export function invokeGo(
     emitted: EmittedBoundary,
     toolchain: ResolvedToolchain,
     environment: NodeJS.ProcessEnv,
     stage: string,
     vendored: boolean,
+    variant: GoBuildVariant = {},
 ): AssemblyDiagnostic | undefined {
     const recipe = emitted.recipe;
     if (recipe.profile !== 'go-native') throw Error('invokeGo called for a non-Go recipe');
     const moduleDir = join(stage, recipe.module);
-    const output = join(stage, recipe.executable);
+    const product = variant.output ?? recipe.executable;
+    const output = join(stage, product);
     mkdirSync(dirname(output), { recursive: true });
     const modFlag = vendored ? '-mod=vendor' : '-mod=readonly';
     if (vendored) {
@@ -56,7 +67,10 @@ function invokeGo(
                 verify,
             );
     }
-    const args = ['build', '-trimpath', '-buildvcs=false', modFlag, '-o', output, '.'];
+    const args = [
+        ...['build', '-trimpath', '-buildvcs=false', modFlag, ...(variant.flags ?? [])],
+        ...['-o', output, variant.package ? `./${variant.package}` : '.'],
+    ];
     const result = runTool(toolchain.compiler, args, { cwd: moduleDir, env: environment });
     if (result.status !== 0)
         return invocationDiagnostic(
@@ -70,16 +84,12 @@ function invokeGo(
     try {
         const stat = lstatSync(output);
         if (!stat.isFile())
-            return diag(
-                'assembly/tool-failure',
-                `Go build did not produce ${recipe.executable}`,
-                'tool',
-            );
+            return diag('assembly/tool-failure', `Go build did not produce ${product}`, 'tool');
         if ((stat.mode & 0o111) === 0) chmodSync(output, 0o755);
     } catch (error) {
         return diag(
             'assembly/tool-failure',
-            `Go build did not produce ${recipe.executable}: ${(error as Error).message}`,
+            `Go build did not produce ${product}: ${(error as Error).message}`,
             'tool',
         );
     }
@@ -95,7 +105,7 @@ const toolchainOf = (ctx: AssemblyBuildContext): ResolvedToolchain => {
  * Go tools must not read user workspace, module, proxy, toolchain or cgo configuration, and must
  * stay offline and reproducible.
  */
-const GO_ENVIRONMENT_DEFAULTS = {
+export const GO_ENVIRONMENT_DEFAULTS = {
     GOWORK: 'off',
     GOTOOLCHAIN: 'local',
     GOPROXY: 'off',
@@ -162,7 +172,11 @@ export const goAssemblyDriver: AssemblyDriver = {
                 moduleFiles.set(file.inputPath, file.bytes);
                 entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
             }
-            const inspected = inspectGoModule(moduleRoot, moduleFiles);
+            const inspected = inspectGoModule(moduleRoot, moduleFiles, {
+                ...(ctx.options?.prepareCommand
+                    ? { prepareCommand: ctx.options.prepareCommand }
+                    : {}),
+            });
             if (!inspected.ok) problems.push(...inspected.problems);
             else vendored = inspected.value.hasVendor;
             if (inputs?.bindings) {

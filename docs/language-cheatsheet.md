@@ -20,6 +20,9 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 
 - `.lm`; `// comment`, `/* comment */`; newline-separated block items.
 - Block result = final expression; no `return`, `for`, `while`, or JS arrow lambdas.
+- A binary expression may break after a trailing operator (`a ||` newline `b`) or before an
+  unambiguous leading operator (`a` newline `|| b`); blank lines/comments do not end it. A
+  line-leading `-` or `not` is a new statement; a trailing `-` continues.
 - `let pattern = expression`; assignment/swap `place := expression`.
 - Unit `()`; empty record `{}`; tuple `(a, b)`; grouping `(a)`.
 - `fn f(x, ~y) { body }`; anonymous `fn (x) { body }`; calls `f(x, ~y)`.
@@ -49,13 +52,13 @@ reported, and aborts the run (not a trap), and no `try` catches it.
   parameter (`shared-into-mut`); copy it first. `let mut ys = dup(xs)` edits a copy of shared `xs`.
 - Writing to a shared value is `plain-lens`; to a constant, `constant-place`.
 - Written function types: `(A) => B` shared positions; `(mut A) => mut B` owned positions.
-- `type linear T := Backing`: owned, exactly-once consumption; no copy/drop; `let mut`, `mut`
-  parameters. Containing nominal types must be linear too. No linear aliases.
+- `type linear T = Backing`: owned, exactly-once consumption; no copy/drop; `let mut`, `mut`
+  parameters. Containing nominal types must be linear too. `alias` takes no `linear`/`opaque`.
 - `once (...) => ...`: owned callback callable once or droppable. `linear (...) => ...`: must
   call once. A closure that captures a `mut` value is single-use.
 
 After a branch, anything consumed on ANY path is unavailable until replenished. Closures capture
-at creation; never borrow an outer binding from inside a closure. Borrowed aliases cannot escape
+at creation; never borrow an outer binding from inside a closure. Borrowed views cannot escape
 into tasks.
 
 ## Lenses and swap semantics
@@ -66,15 +69,19 @@ into tasks.
 - A read-only lens cannot write or move: `fn f(~x) { x }` is `readonly-lens-write`; use `dup(~x)`.
 - Writable weakens to read-only; read-only never goes to a `mut ~` or `own ~` parameter.
 - Two lenses of one `mut` place in a call conflict even if both are read-only; shared views do not.
-- No lens may be captured or stored.
+- A lens is ACCESS TO A PLACE, not a value: NEVER put lenses in data (`[~a]` is a parse error) or design
+  a feature that would. Build ONE LARGER LENS: `~(a, b)`, `~Some(a)`, `~[a, ...rest]`; ending it ends every
+  part. To refer to part of other data, store an index/key. See
+  [How to think about lenses](language-guide.md#how-to-think-about-lenses).
+- Closures may capture an owned lens (it moves in; the closure must be called), never a borrowed one.
 - `A/B` lens: starts with `A`, must finish with `B`. `~A` = `A/A`.
 - `:=` returns old contents STILL PRESENT at swap time. If RHS consumed them, returns `()`.
   `let mut x = 1` then `let old = x := 2` returns 1; `x := x + 1` returns unit.
   Append `()` to promise unit when the old value is not read first.
 - Returning lens: `fn first(mut ~(a, b)) { ~a }`. Call as `~first(~pair)` or `first(~pair) := value`.
-- `let alias = ~place` exclusively borrows owner UNTIL BLOCK EXIT. Use an inner block, end it,
+- `let view = ~place` exclusively borrows owner UNTIL BLOCK EXIT. Use an inner block, end it,
   then read owner. Every borrowed focus must be full on return/scope exit/checked throw.
-- `let (a, b) = ~pair`, `let {x, y} = ~r`, `match ~xs { ... }`: aliases into contents.
+- `let (a, b) = ~pair`, `let {x, y} = ~r`, `match ~xs { ... }`: borrowed views into contents.
 - Borrowed match preserves selected constructor and payload types; no union `...rest` arm.
 - No overlapping lens args in one call; different indices of ONE vector count as overlapping.
 - Fixed lens `=A` or `A/=B`: inspect/update parts, cannot replace whole assembled value.
@@ -102,13 +109,13 @@ into tasks.
 | Remove field | `{...r, -x}` |
 | Change field type | `{...r, -x = value}` |
 | Structural case | `Ok(value)`, `Empty`; type `[Ok(a), Empty, ...r]` |
-| Alias | `type Name(a) = T`; no new identity, no recursion |
-| Nominal | `type Name(a) := T`; closed backing, recursive data allowed |
+| Alias | `alias Name(a) = T`; no new identity, no recursion; no `linear`/`opaque` |
+| Nominal | `type Name(a) = T`; closed backing, recursive data allowed; `:=` is never a type declaration |
 | Scalar wrapper | `UserId.(7)`; pattern `UserId.(n)` |
 | Nominal record | `Point.{x: 1, y: 2}`; pattern `Point.{x, y}` |
 | Nominal union | `Color.Red`, `Tree.Node(left, right)`; patterns same forms |
-| Opaque | `type opaque T := ...`; representation private to file; `derive eq` in own impl for equality |
-| Conditional | `if c then a else b`; or `if c {a} else {b}`; same-line `} else` |
+| Opaque | `type opaque T = ...`; representation private to file; `derive eq` in own impl for equality |
+| Conditional | `if c { a } else { b }`; `else if` chains; `else`/`else if` same-line after `}` or next line; NO `then` |
 | No else | `if c { ... }` requires unit/nonreturning branch |
 | Match | `match v { A(x) -> expr; B -> expr }`; newline arms also supported |
 | Catch-all | `_ -> body` drops; `other -> other` retains whole type |
@@ -130,11 +137,15 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(i, j, ~v)`,
   `Vector.slice(start, end, ~v)`; initializer copyable; slice fixed. `Vector.slice`,
   `Vector.swapElements` and `fst` need `mut ~v`; read-only code uses `~v[i]` or destructuring.
-- `String.charList(s)`, `Char.code(c)`, `Char.fromCode(i)`.
+- `String.charList(s)`, `String.charCount(s)`, `String.byteCount(s)`, `String.split(s, sep)`,
+  `String.join(parts, sep)`, `String.stripPrefix(s, prefix)`; `Char.code(c)`, `Char.fromCode(i)`,
+  `Char.isAsciiAlpha(c)`, `Char.isAsciiDigit(c)`, `Char.isAsciiAlnum(c)`.
 - `Float.fromInt(i)`, `Float.round/floor/ceil/trunc(f)` → Int.
 - `Int.fromInteger(n)`, `U8/U32/U64.fromInteger(n)` truncate to width.
 - `Bool.not(b)`; globals `dup`, `fst`, `assert`, `assertEqual`, `panic`.
-- No old globals `size`, `array`, `charList`, `toFloat`, `toU8`, etc. No invented `List.map`.
+- `List.map(xs, f)`, `List.filterMap(xs, f)`, `List.all(xs, p)`, `List.tryMap(xs, f)`; pure
+  callbacks; method forms `xs.map(f)`. `tryMap` returns the prelude `Result(List(b), e)`.
+- No old globals `size`, `array`, `charList`, `toFloat`, `toU8`, etc.
 - `Int` arithmetic can throw; unsigned arithmetic wraps. Default TS Int has safe-number limits;
   `--ints exact` where supported. Interpolation accepts supported display scalars/strings,
   not arbitrary container/opaque values.
@@ -145,7 +156,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   type; none for aliases, imports, builtins, or prelude types. Members call each other by plain name.
 - Known nominal `r.m(a)` = `T.m(r, a)`; NO auto-borrow. Use `Vector.size(~v)`, NOT `v.size()`.
 - `r.m` alone is a field, not a bound method. `T.m` obtains member value; `(r.m)(args)` calls field.
-- `collections/Stack.lm` must declare `type Stack ... := ...`. Public = matching type + impl
+- `collections/Stack.lm` must declare `type Stack ... = ...`. Public = matching type + impl
   members recursively; all other definitions private; no top-level executable expressions.
 - Imports BEFORE other items: `import collections/Stack as S exposing [push, empty]`.
   Unquoted path, no `.lm`; bare from source root, `./` / `../` relative. Exact case; no cycles.
@@ -155,8 +166,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   compile time by the reference evaluator: may call functions, no effects/dependencies, errors must
   be caught in strict checking; functions/linear values are refused. A shared read, not a place:
   `~name` views it read-only; `let mut m = dup(name)` gives an owned copy.
-- Namespace: `type Math := []` plus `impl Math { ... }`.
-- Nominal record defaults: `type Settings := {width: Int = 800, title: String}`;
+- Namespace: `type Math = []` plus `impl Math { ... }`.
+- Nominal record defaults: `type Settings = {width: Int = 800, title: String}`;
   `Settings.{title: "Hi"}` fills width. Only nongeneric, nonlinear nominal records; closed
   literals only (no const references/calls). No implicit Option default; no default-filling spreads.
 
@@ -167,6 +178,15 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `throw Bad(payload)` throws STRUCTURAL union only. Nominal values may be payloads.
 - `try { work() } catch { Bad(x) -> fallback(x); ...rest -> throw rest }`.
   Unmatched errors propagate. Catching impossible cases fails (`unreachable-catch`).
+- Short `try e` turns escaping checked errors into a value: `Ok(e)` or `Err(error)`.
+  Desugars to `try { Ok(e) } catch { error -> Err(error) }`; with no expected type the type is
+  structural `[Ok(T), Err(E)]` (name it with a local `alias` if needed). The prelude
+  `Result(a, e)` is the nominal union `[Ok(a), Err(e)]`; an expected `Result` type makes the
+  constructors nominal `Result.Ok`/`Result.Err`.
+  Match nested `Err(Negative(n))`; `E = []` is empty and uninhabited when nothing can throw.
+  `try` takes a tight operand (unary/postfix/primary, `(...)`, `{...}`) and binds tighter
+  than infix: `try f() + g()` = `(try f()) + g()`. No lens or borrowed results. Catches
+  checked errors only: effects, needs and traps behave as ordinary `try/catch`.
 - Standalone script expressions must have NO unresolved dependencies or uncaught checked
   errors under `check`/strict. In defer, an error beyond the allowed row escapes, is reported
   and aborts the run (no `try` catches it). Wrap fallible arithmetic, indexing, conversion,
@@ -174,14 +194,14 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - All exiting lenses must be full; no live untransferred linear values on throw. Never empty a
   lens before a fallible call: use `let mut next = parse(dup(~x))` then `x := next` (`parse`
   takes `mut n`, so its result is owned).
-- No escaping checked errors in cleanup or spawned task. Fatal traps are NOT catchable.
+- No escaping checked errors in a cleanup or a detached task. Fatal traps are NOT catchable.
 - Arrow entries: `={log: (String) => (), [Bad(Int)], !Sleep}> Result`.
   Record entries = dependencies; union entries = throws; `!` entries = effects.
 - Ordinary definition `=>` infers. `={}>` = no needs/throws (effects still inferred).
   `={e, []}>` = dependency row, no throws; lone `={e}>` can cover needs AND throws.
   `![]` explicitly forbids effects. Effects aren't exceptions.
 - Nominal backing / dependency function type: bare `=>` = no needs/throws; stored nominal
-  function types MUST state effects, e.g. `type Job := [Run(() ={![]}> ())]`.
+  function types MUST state effects, e.g. `type Job = [Run(() ={![]}> ())]`.
 - `effect Name` declares an identity; explicit platforms declare hosted operations/contracts.
   Apps select `app { pf: platform "../path" }` then `import pf.Console`; follow the contract.
 - On a platform whose `main` is `() -> ()`, omit `main` and write one or more top-level
@@ -202,6 +222,31 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   Use explicit output; there is no automatic display. For stdin, files or randomness, select a
   different platform, e.g. `demo-io`. To see a main-less document's values on the CLI, run it
   with `--target reference` (or `--repl`); each top-level expression is shown as a cell value.
+
+## Async calls and tasks
+
+Needs a platform that declares waiting operations (e.g. `Clock.pause`, `!Async`); the default platform
+does not. Header: `app { pf: platform "../async-cli" }`. Details: [Async calls and tasks](language-guide.md#async-calls-and-tasks).
+
+- `!Async` = may wait (builtin effect, inferred). Calling a waiting function just waits.
+- `let t = ~async f(x)`: owned lens on a task; args evaluated by the caller. Bare `async f()` and a bare `~async f()`
+  statement are syntax errors. Pure syntax rejects `async`.
+- `Task.await(~t)` gives `t` or throws `e`, and consumes `t`: a second await is `use-after-move`.
+- `Task.cancel(~t)` cancels and returns once unwound. Leaving scope does the same, newest first, one at a time.
+  A cancelled task stops at its next wait; one that only computes is not interrupted.
+- Unused task (name never mentioned again on any path) is `unused-task`. Use await, cancel or detach.
+  Awaited on only some paths is fine.
+- Errors of `~async f()` are open until awaited; `Task.await` closes them to what it throws.
+- A linear value live across an async call is `linear-live-at-throw`. Finish with it first, or hold it in an owned lens.
+- `Task.detach(~t)`: only for `Task((), [])`, so the task catches its own errors. Never cancelled; ends with the program.
+- Groups: `Task.all(~[async f(1), async g(2)])` gives results in list order; first error to happen throws and cancels the rest.
+  `Task.race(~[...])` gives the first to finish and cancels the others. Timeout = race with a sleep that throws.
+- Group parameters: `(own =List(Task(t, [...e])))` in signatures, not `own ~List`. A list bound to a name is
+  borrowed: `let ts = ~[...]; Task.all(~ts)` is `borrowed-lens-move`; write the list in the call.
+- `Task.all(~[])` is `[]`. `Task.race(~[])` waits until cancelled (a deadlock is reported if nothing else can run).
+- Losers of a race: results dropped. A cancelled task that already finished: result dropped.
+- A send of a non-`Droppable` value is never interrupted; a cleanup that never finishes hangs its parent.
+- C and direct Wasm reject tasks.
 
 ## Pure teaching syntax
 
@@ -230,6 +275,6 @@ fn increment(~x) { x := x + 1 }
 - `test "name" { assertEqual(actual, expected) }`.
 - `rejects "use-after-move" { let mut x = 1` newline `(x, x) }` checks rejection.
 - Before emitting code: decide `mut` for every value you update or read twice; count owned
-  uses; replenish every lens; scope aliases; qualify nominal constructors; use index lenses;
+  uses; replenish every lens; scope borrowed views; qualify nominal constructors; use index lenses;
   handle inferred throws; use current builtin names; run strict checker. Do not declare
   unimplemented host APIs to bypass errors.

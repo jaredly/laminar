@@ -1,4 +1,4 @@
-type Lib := {}
+type Lib = {}
 impl Lib {
     apply :: ((String) ={a, !e}> String, String) ={a, !e}> String
     fn apply(f, x) { f(x) }

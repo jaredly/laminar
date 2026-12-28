@@ -5,9 +5,15 @@ import { declareFunctions, declareHeaders, declareTypes } from './lower/declarat
 import { testProgram } from './lower/entries.ts';
 import { libraryExports } from './lower/exports.ts';
 import { lowerCodes } from './lower/functions.ts';
+import { startHot, withHotTable } from './lower/hot.ts';
 import { startModule, type COptions } from './lower/module.ts';
 import { addRuntime } from './lower/runtime.ts';
-import { addDisposers, addNativeWrappers, addResultAdapters } from './lower/wrappers.ts';
+import {
+    addDisposers,
+    addNativeWrappers,
+    addBorrowAdapters,
+    addResultAdapters,
+} from './lower/wrappers.ts';
 import { stringRuntime } from './strings.ts';
 import type { TranslationUnit } from './syntax.ts';
 
@@ -18,7 +24,9 @@ import type { TranslationUnit } from './syntax.ts';
  */
 export function lowerC(program: ConcreteProgram, options: COptions = {}): TranslationUnit {
     const low = startModule(program, options);
-    const strings = program.layouts.some((l) => l.kind === 'string') ? stringRuntime() : undefined;
+    const strings = program.layouts.some((l) => l.kind === 'string')
+        ? stringRuntime(low.counters)
+        : undefined;
     // The order of these steps is the order of what they declare.
     declareHeaders(low, options.boundary);
     declareTypes(low, strings);
@@ -27,8 +35,10 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
     const marshal = options.boundary && startMarshalling(low, options.boundary);
     addNativeWrappers(low, marshal);
     addResultAdapters(low);
+    addBorrowAdapters(low);
     const constants = declareConstants(low);
-    const functions = lowerCodes(low, constants, !!options.optimize);
+    const hot = options.hot && startHot(options.hot, program);
+    const functions = lowerCodes(low, constants, !!options.optimize, hot);
     // Helpers generated while emitting the entry adapter (result printing and drops) follow.
     const { helpers } = low.registry;
     const emittedHelpers = helpers.length;
@@ -52,5 +62,6 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
         functions.push(...helpers.slice(emittedHelpers));
     }
     functions.push(...constantLoader(low, constants));
-    return { ...low.registry.finish(functions), ...(header && { header }) };
+    const unit = { ...low.registry.finish(functions), ...(header && { header }) };
+    return hot ? withHotTable(low, hot, unit) : unit;
 }

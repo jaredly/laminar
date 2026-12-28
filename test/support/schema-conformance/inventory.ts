@@ -126,7 +126,7 @@ export const ruleCoverage: readonly RuleCoverage[] = [
         status: 'covered',
         fixtures: ['recordPolicy'],
         cases: ['duplicate-title'],
-        note: 'Laminar-only: an external JS object cannot carry duplicate keys; Schema.Input.IRecord preserves them.',
+        note: 'Laminar-only: an external JS object cannot carry duplicate keys; Schema.Input.IRecord preserves them as ordered Schema.InputField entries.',
     },
     {
         rule: 'record prototype-sensitive key __proto__ stays own data',

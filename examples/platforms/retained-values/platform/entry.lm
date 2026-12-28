@@ -1,4 +1,4 @@
-// Appended to the application root by the platform's `link` declaration. The host keeps `State`
+// Appended to the application root by the compiler. The host keeps `State`
 // (any compound value the application declares) between entries and passes it back as is.
 fn platformStart(): Driver.Step(State) { Driver.begin(start, summary) }
 

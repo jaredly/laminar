@@ -9,7 +9,7 @@ declare const process: {
 };
 
 /** `Console.line :: (String) ={OutputError, !Stdout}> ()` */
-export function line(text: string): null {
+export function consoleLine(text: string): null {
     process.stdout.write(`${text}\n`);
     return null;
 }
@@ -17,7 +17,7 @@ export function line(text: string): null {
 let randomState = 2463534242;
 
 /** `Random.nextU32 :: () ={!Draw}> U32`: deterministic xorshift32; a U32 is a JS number. */
-export function nextU32(): number {
+export function randomNextU32(): number {
     let x = randomState;
     x ^= x << 13;
     x ^= x >>> 17;

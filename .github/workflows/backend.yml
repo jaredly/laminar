@@ -1,7 +1,7 @@
 name: Compiler backends
 on: [push, pull_request]
 env:
-  CI_BUN_VERSION: '1.4.2'
+  CI_BUN_VERSION: '1.4.5'
 jobs:
   regression:
     runs-on: ubuntu-24.04
@@ -14,6 +14,10 @@ jobs:
         with:
           go-version: '1.26.x'
       - run: bun install
+      # Several test files build a tree-sitter grammar. The first build downloads its toolchain, so do
+      # it once here instead of racing for it inside the tests.
+      - name: Fetch the tree-sitter Wasm toolchain
+        run: bun -e "await (await import('./parser-generator/editor/tree-sitter/laminar-build.ts')).loadGenerated()"
       - name: Source formatting (TypeScript, JavaScript, HTML, CSS)
         run: bun run format:check
       - name: TypeScript
@@ -114,9 +118,12 @@ jobs:
         with:
           name: backend-direct-wasm-failures
           path: ${{ runner.temp }}/laminar-wasm-*
-  # Stage 3 phase 4: the wasm-direct-browser product in a real Chromium (driven by
-  # playwright-core). The loader is imported by a page from an in-process HTTP server. The browser
-  # is installed here and LAMINAR_REQUIRE_BROWSER=1 makes a missing Chromium a failure, never a skip.
+  # Browser gates in a real Chromium (driven by playwright-core), in this job because it is the one
+  # that installs a browser: the wasm-direct-browser product (Stage 3 phase 4), whose loader is
+  # imported by a page from an in-process HTTP server, and `laminar dev` (test/dev/browser.test.ts,
+  # docs/done/browser-dev-server.md). The browser is installed here and LAMINAR_REQUIRE_BROWSER=1
+  # makes a missing Chromium a failure, never a skip. The regression job leaves browser.test.ts out
+  # (test/run-tier.ts), so it runs once.
   direct-wasm-browser:
     runs-on: ubuntu-24.04
     steps:
@@ -132,9 +139,17 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_BROWSER: '1'
         run: bun test test/platforms/wasm-direct-browser.test.ts
+      - name: laminar dev browser gate, swaps and reloads in a page (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_REQUIRE_BROWSER: '1'
+        run: bun test test/dev/browser.test.ts
 
   execution:
     runs-on: ubuntu-24.04
+    # A native run takes about 70 minutes. Twice, `bun test --parallel` never exited after its last
+    # file, and the job sat until GitHub's limit of six hours.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -149,6 +164,10 @@ jobs:
         with:
           go-version: '1.26.x'
       - run: bun install
+      # Several test files build a tree-sitter grammar. The first build downloads its toolchain, so do
+      # it once here instead of racing for it inside the tests.
+      - name: Fetch the tree-sitter Wasm toolchain
+        run: bun -e "await (await import('./parser-generator/editor/tree-sitter/laminar-build.ts')).loadGenerated()"
       - name: Identify artifact-cache toolchain
         id: toolchain
         shell: bash
@@ -221,15 +240,11 @@ jobs:
 
   # Platforms phase 6 stage 1: the platform-author extensibility gate. The walkthrough's steps 1
   # and 2 (a scalar operation, then a checked error with a string result) must build and agree on
-  # C, Go and ts-node with the compiler exactly as it was in the commit that opened phase 6. That
-  # compiler is read with `git archive`, so this job needs the full history (fetch-depth: 0) and
-  # must not skip when the base commit is missing.
+  # C, Go and ts-node, and edit only declarations, the manifest and host files.
   platform-extensibility:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: ${{ env.CI_BUN_VERSION }}
@@ -240,7 +255,7 @@ jobs:
         with:
           node-version: '24'
       - run: bun install
-      - name: Author walkthrough with the phase-6 compiler (never skipped)
+      - name: Author walkthrough (never skipped)
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_EXTENSIBILITY: '1'
@@ -251,8 +266,8 @@ jobs:
         run: bun test test/platforms/phase6-restricted.test.ts
       # Stage 3: the sqlite platform. The C adapter compiles the vendored SQLite amalgamation (no
       # system libsqlite3) and the ts-node adapter runs on node:sqlite (Node 24, set up above);
-      # the corpus, the dishonest-host cases and the Db.busyTimeout extensibility proof (built with
-      # the compiler read from the opening commit, hence the full fetch) must not skip.
+      # the corpus, the dishonest-host cases and the Db.busyTimeout extensibility proof must
+      # not skip.
       - name: sqlite platform corpus, dishonest hosts and extensibility proof (never skipped)
         env:
           TMPDIR: ${{ runner.temp }}
@@ -260,8 +275,7 @@ jobs:
         run: bun test test/platforms/phase6-sqlite.test.ts
       # Stage 4: sqlite-repl, a host-owned database lent to repeated entries (the first stage that
       # changes src/): borrowed resource parameters on exported wrappers, the adapter-declared
-      # repeatable entry policy and the ts-node re-entry guard. C and ts-node; the compiler read
-      # from the opening commit is asserted to reject the platform.
+      # repeatable entry policy and the ts-node re-entry guard. C and ts-node.
       - name: sqlite-repl host-owned handle and repeated entry (never skipped)
         env:
           TMPDIR: ${{ runner.temp }}
@@ -276,8 +290,9 @@ jobs:
         run: bun test test/platforms/phase6-go-http.test.ts
       # Stage 6: tea-ui, a model/update/view platform with serialized snapshots. Both hosts run on
       # Node and the pinned TypeScript compiler: the terminal host as a child process and the
-      # browser host imported in process with its DOM-free renderer. The DOM mounting code is only
-      # type-checked; no browser is involved. No foreign toolchain is needed.
+      # browser host imported in process with its DOM-free renderer. `mount` (dom.ts) is type-checked
+      # and driven against a stand-in document here; the real page runs in Chromium in the
+      # direct-wasm-browser job (test/dev/browser.test.ts). No foreign toolchain is needed.
       - name: tea-ui model/update/view traces, save and restore, codec invalidation
         env:
           TMPDIR: ${{ runner.temp }}

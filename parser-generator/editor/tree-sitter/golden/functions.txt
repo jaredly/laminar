@@ -32,7 +32,7 @@ fn f(a, b: Int, mut c, mut d: List(a), {x, y}: P, _) { a }
     args: (parameter
       pat: (wildcard_pattern "_"))
     body: (block
-      (lower_identifier "a"))))
+      items: (lower_identifier "a"))))
 
 ===
 a function with a result type
@@ -53,7 +53,7 @@ fn add(a: Int, b: Int): Int { a + b }
     ann: (type_identifier
       text: (upper_identifier "Int"))
     body: (block
-      (infix_expression
+      items: (infix_expression
         left: (lower_identifier "a")
         op: (operator "+")
         right: (lower_identifier "b")))))
@@ -72,7 +72,7 @@ map(xs, fn (x) {x + 1}, fn (y: Int): Int y)
         args: (parameter
           pat: (lower_identifier "x"))
         body: (block
-          (infix_expression
+          items: (infix_expression
             left: (lower_identifier "x")
             op: (operator "+")
             right: (decimal "1"))))
@@ -103,7 +103,7 @@ fn f(g: (Int, a) => a) { g(1) }
         body: (type_identifier
           text: (lower_identifier "a"))))
     body: (block
-      (postfix_expression
+      items: (postfix_expression
         target: (lower_identifier "g")
         suffixes: (arguments
           args: (decimal "1"))))))
@@ -139,7 +139,7 @@ fn f(a) { g(!a, !a.b[0], #log(1), -a) }
     args: (parameter
       pat: (lower_identifier "a"))
     body: (block
-      (postfix_expression
+      items: (postfix_expression
         target: (lower_identifier "g")
         suffixes: (arguments
           args: (copy_expression
@@ -175,7 +175,7 @@ fn f(x) {
     args: (parameter
       pat: (lower_identifier "x"))
     body: (block
-      (match_expression
+      items: (match_expression
         value: (lower_identifier "x")
         cases: (match_arm
           pat: (constructor_pattern
@@ -234,7 +234,7 @@ fn f(x) ~{
       pat: (lower_identifier "x"))
     body: (lens_expression
       lens: (block
-        (match_expression
+        one: (match_expression
           value: (lens_expression
             lens: (lower_identifier "x"))
           cases: (match_arm
@@ -274,19 +274,162 @@ try f(x) catch {
         body: (decimal "0")))))
 
 ===
-an if with then, and nested
+a short try
 ===
-if a then b else if c then d else e
+try f(x) + g()
+---
+(source_file
+  (short_try_expression
+    body: (postfix_expression
+      target: (lower_identifier "f")
+      suffixes: (arguments
+        args: (lower_identifier "x")))
+    parts: (operator "+")
+    parts: (postfix_expression
+      target: (lower_identifier "g")
+      suffixes: (arguments "()"))))
+
+===
+a braced short try
+===
+try { g(x) }
+---
+(source_file
+  (short_try_expression
+    body: (block
+      items: (postfix_expression
+        target: (lower_identifier "g")
+        suffixes: (arguments
+          args: (lower_identifier "x"))))))
+
+===
+a braced if with an else-if chain
+===
+if a { b } else if c { d } else { e }
 ---
 (source_file
   (if_expression
     parts: (lower_identifier "a")
-    parts: "then"
-    parts: (lower_identifier "b")
+    parts: (block
+      items: (lower_identifier "b"))
     parts: "else"
     parts: "if"
     parts: (lower_identifier "c")
-    parts: "then"
-    parts: (lower_identifier "d")
+    parts: (block
+      items: (lower_identifier "d"))
     parts: "else"
-    parts: (lower_identifier "e")))
+    parts: (block
+      items: (lower_identifier "e"))))
+
+===
+an else on the next line
+===
+fn f(a) {
+    if a { 1 }
+    else if a { 2 }
+    else { 3 }
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "a"))
+    body: (block
+      items: (if_expression
+        parts: (lower_identifier "a")
+        parts: (block
+          items: (decimal "1"))
+        parts: "else"
+        parts: "if"
+        parts: (lower_identifier "a")
+        parts: (block
+          items: (decimal "2"))
+        parts: "else"
+        parts: (block
+          items: (decimal "3"))))))
+
+===
+a top-level if with an else on the next line
+===
+if a { 1 }
+else { 2 }
+---
+(source_file
+  (if_expression
+    parts: (lower_identifier "a")
+    parts: (block
+      items: (decimal "1"))
+    parts: "else"
+    parts: (block
+      items: (decimal "2"))))
+
+===
+a task bound to a name, and tasks as arguments
+===
+fn f(n) {
+    let t = ~async g(n)
+    let u = { ~async C.wait(1) }
+    h(~async g(n), ~[async g(1), async g(2)])
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "n"))
+    body: (block
+      items: (let_statement
+        pat: (lower_identifier "t")
+        value: (async_expression
+          call: (postfix_expression
+            target: (lower_identifier "g")
+            suffixes: (arguments
+              args: (lower_identifier "n")))))
+      items: (let_statement
+        pat: (lower_identifier "u")
+        value: (block
+          call: (postfix_expression
+            target: (upper_identifier "C")
+            suffixes: "."
+            suffixes: (lower_identifier "wait")
+            suffixes: (arguments
+              args: (decimal "1")))))
+      items: (postfix_expression
+        target: (lower_identifier "h")
+        suffixes: (arguments
+          args: (async_expression
+            call: (postfix_expression
+              target: (lower_identifier "g")
+              suffixes: (arguments
+                args: (lower_identifier "n"))))
+          args: (lens_expression
+            lens: (list_expression
+              items: (async_expression
+                call: (postfix_expression
+                  target: (lower_identifier "g")
+                  suffixes: (arguments
+                    args: (decimal "1"))))
+              items: (async_expression
+                call: (postfix_expression
+                  target: (lower_identifier "g")
+                  suffixes: (arguments
+                    args: (decimal "2")))))))))))
+
+===
+a function whose lens result is a task
+===
+fn f(n) ~{ async g(n) }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "n"))
+    body: (lens_expression
+      lens: (block
+        one: (async_expression
+          call: (postfix_expression
+            target: (lower_identifier "g")
+            suffixes: (arguments
+              args: (lower_identifier "n"))))))))

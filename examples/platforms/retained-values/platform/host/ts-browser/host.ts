@@ -13,7 +13,7 @@ export type Seen = { texts: string[]; tags: string[][] };
  */
 export function createOperations(scale: number, seen: Seen): LmHostOperations {
     return {
-        note(reading) {
+        hostNote(reading) {
             const fields = reading.items[0];
             seen.texts.push(fields.text);
             const tags: string[] = [];

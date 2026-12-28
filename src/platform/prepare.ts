@@ -1,12 +1,10 @@
 // Source-level package coordinator. Contract semantics live in platform.lm; JSON only selects
 // the local source inventory and adapters. Foreign bindings remain the boundary API's concern.
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { dischargeEntries } from '../typed-ir/cancellation.ts';
 import { lowerCheckedProgram } from '../modules.ts';
-import {
-    freezePlatformSelection,
-    installRuntimeWrappers,
-    type RuntimeAuthority,
-} from '../runtime-services.ts';
+import { analyzeEditorProgram } from '../module-check.ts';
+import { freezePlatformSelection, type RuntimeAuthority } from '../runtime-services.ts';
 import type { CheckOptions, GraphOptions, SplitOptions } from '../check-options.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { BoundaryProfile, BindingFileInput, AssemblyInput } from '../boundary/types.ts';
@@ -14,9 +12,10 @@ import type { TargetConfig } from '../backend/target.ts';
 import { validateBoundary } from '../boundary/validate.ts';
 import { sessionMemos } from '../item-cache.ts';
 import type { CompileSession } from '../cache-types.ts';
-import { selectPlatformAdapter } from './manifest.ts';
+import { selectPlatformAdapter, type BundledDefault } from './manifest.ts';
 import { resolvePlatformContract } from './contract.ts';
 import { platformGraph } from './inventory.ts';
+import type { LoadPackage } from './packages.ts';
 import { checkWithSlots, resolveRuntimeServices } from './check.ts';
 import { resolveSchemaRequirements } from './schemas.ts';
 import {
@@ -32,20 +31,22 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     Pick<CheckOptions, 'ints' | 'typeErrors' | 'onTypeErrors'> & {
         root: SourceUnit;
         /** The caller mounted the bundled package, possibly selected without a source header. */
-        bundledDefault?: { linkImports: ReadonlyMap<string, string> };
+        bundledDefault?: BundledDefault;
         /** Host-resolved platform.lm, whose directory is the canonical package root. */
         contract: SourceUnit;
         config: SourceUnit;
         /** Complete module inventory, including private and unused hosted modules. */
         modules?: readonly string[];
-        profile?: BoundaryProfile;
-        adapterId?: string;
+        /** Selects the platform's adapter. */
+        profile: BoundaryProfile;
         /** Source-level entry wrapper names; resolved only in the application root. */
         exports?: readonly string[];
         target: TargetConfig;
         bindings?: BindingFileInput;
         assembly?: AssemblyInput;
-        /** Trusted `link.imports` names the linker injects into the application root. */
+        /** Reads the packages that a contract's `uses` names; see `LoadPackage`. */
+        loadPackage?: LoadPackage;
+        /** Trusted `linkImports` names the linker injects into the application root. */
         linkedModules?: readonly string[];
         /** End of the application text (including injected imports), before appended link source. */
         linkStart?: number;
@@ -58,16 +59,16 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
 export type PlatformCheckInput = Omit<PlatformProjectInput, 'target' | 'bindings' | 'assembly'>;
 
 /** Resolve the platform and check its application and modules before lowering or assembly. */
-export function analyzePlatformProject(input: PlatformCheckInput) {
+function resolvePlatformCheck(input: PlatformCheckInput) {
     const resolved = resolvePlatformContract(input);
-    const { platform, modules } = resolved;
-    const { parts, graph, extras, contractAliases } = platformGraph(input, resolved);
-    const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
+    const { platform } = resolved;
+    const { parts, graph, declared, contractAliases } = platformGraph(input, resolved);
+    const adapter = selectPlatformAdapter(platform, input.config, input.profile);
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
         input.config,
+        platform,
         adapter.runtimeServices,
-        modules,
-        extras,
+        declared,
         input.session?.parse,
     );
     const initial: SplitOptions = {
@@ -80,6 +81,26 @@ export function analyzePlatformProject(input: PlatformCheckInput) {
         authority: { ...parts.authority, serviceBindings: compilerBindings },
         ...sessionMemos(input.session),
     };
+    return {
+        resolved,
+        declared,
+        adapter,
+        resolvedServices,
+        slots,
+        split: initial,
+        contractAliases,
+        compilerBindings,
+    };
+}
+
+export function analyzePlatformProject(input: PlatformCheckInput) {
+    const {
+        split: initial,
+        contractAliases,
+        compilerBindings,
+        ...context
+    } = resolvePlatformCheck(input);
+    const { platform } = context.resolved;
     const { checked, split } = checkWithSlots({
         root: input.root,
         contract: input.contract,
@@ -90,17 +111,22 @@ export function analyzePlatformProject(input: PlatformCheckInput) {
         contractAliases,
         compilerBindings,
     });
-    return { checked, split, resolved, extras, adapter, resolvedServices, slots };
+    return { checked, split, ...context };
+}
+
+export function analyzePlatformProjectForEditor(input: PlatformCheckInput) {
+    const { split } = resolvePlatformCheck(input);
+    return analyzeEditorProgram(input.root, split);
 }
 
 export function preparePlatformProject(input: PlatformProjectInput) {
-    const { checked, split, resolved, extras, adapter, resolvedServices, slots } =
+    const { checked, split, resolved, declared, adapter, resolvedServices, slots } =
         analyzePlatformProject(input);
-    const { platform, entryNames } = resolved;
-    const { operations, hostedNames } = hostedOperations(checked, platform);
+    const { platform, packages, entryNames } = resolved;
+    const { operations, hostedNames } = hostedOperations(checked, packages);
     const runtimeAuthority: RuntimeAuthority = runtimeAuthorityFor({
         config: input.config,
-        platform,
+        packages,
         adapter,
         target: input.target,
         checked,
@@ -115,25 +141,30 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         input.contract,
     );
     // The lowered units are frozen and share no checker-owned mutable state, so they are not cloned.
-    // Only the containers `installRuntimeWrappers` rewrites (`units`, `imports`) are copied.
+    // Only the containers that preparing it rewrites (`units`, `imports`) are copied.
     const lowered = lowerCheckedProgram(checked);
     const program = { ...lowered, units: [...lowered.units], imports: [...lowered.imports] };
     program.runtimeAuthority = runtimeAuthority;
-    installRuntimeWrappers(program);
-    // Assembly relies on a valid program, so this is not only an assertion for tests.
-    verifyTypedProgram(program, { verified: input.session?.verified });
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
     const { exports, bindings } = deriveBindings({
         root: input.root,
+        contract: input.contract,
         config: input.config,
         checked,
         adapter,
         entryNames,
+        publicEntryNames: resolved.bundled ? [input.bundledDefault!.entryName] : entryNames,
         foreignOperations,
         hostedNames,
         bindings: input.bindings,
     });
-    const resources = authorizedResources(checked, extras);
+    dischargeEntries(
+        program,
+        exports.map((e) => e.definition),
+    );
+    // Assembly relies on a valid program, so this is not only an assertion for tests.
+    verifyTypedProgram(program, { verified: input.session?.verified });
+    const resources = authorizedResources(checked, declared);
     const spec = boundarySpec({
         config: input.config,
         platform,
@@ -150,13 +181,14 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     return {
         checked,
         platform,
+        packages,
         adapter,
         program,
         operations,
         exports,
         /** Schemas required by `derives schema`, with canonical identities and fingerprints. */
         resolvedSchemas: schemaArtifacts,
-        /** Canonical identities of resources the package authorizes for the foreign boundary. */
+        /** Canonical identities of resources the platform authorizes for the foreign boundary. */
         authorizedResources: resources,
         spec,
         runtimeAuthority,

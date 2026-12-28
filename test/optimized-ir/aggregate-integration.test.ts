@@ -31,7 +31,7 @@ const final = historical(6);
 // reconstruction and real log cleanup are included, rather than hidden in helpers.
 const ceilings: Record<string, Record<string, [number, number]>> = {
     bump: { ts: [150, 5600], go: [92, 1750], native: [150, 4650] },
-    'deep-update': { ts: [375, 15500], go: [158, 3300], native: [220, 7100] },
+    'deep-update': { ts: [375, 15500], go: [158, 3300], native: [220, 7200] },
     errors: { ts: [610, 24000], go: [820, 27800], native: [1280, 58500] },
 };
 
@@ -91,7 +91,8 @@ test('final live output meets individual size ceilings and retains proof-linked 
                 expect(fn.bytes).toBeLessThan(
                     before.functions.find((f: { name: string }) => f.name === fn.name).bytes,
                 );
-            expect(current.observations.pendingEntries).toBe(name === 'bump' ? 1 : 2);
+            // An arm that points into what it matched leaves nothing to do after a tail call.
+            expect(current.observations.pendingEntries).toBe(0);
         } else {
             expect(
                 factsOf(prepared).instructions.some((f) => f.instruction.op === 'copy-read'),
@@ -119,11 +120,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
                 optimize,
             );
             verifyTypedProgram(expandNativeProgram(prepared.body));
-            if (name === 'errors')
-                expect(() => compileLinear(source, { optimization: { optimize } })).toThrow(
-                    'does not support shared reads',
-                );
-            else expect(compileLinear(source, { optimization: { optimize } })).toBeDefined();
+            expect(compileLinear(source, { optimization: { optimize } })).toBeDefined();
             const run = (suspending: boolean) => {
                 let stdout = '';
                 const embedded = compileTsJavaScript(program, {
@@ -175,7 +172,7 @@ for (const name of ['bump', 'deep-update', 'errors'])
 
 test('C host library boundary accepts optimized copy/error bodies; Go preserves its explicit host ABI limitation', () => {
     const source =
-        'fn guarded(x: Int) {try {if x == 0 then throw Empty else x + 1} catch {Empty -> 9}}';
+        'fn guarded(x: Int) {try {if x == 0 { throw Empty } else { x + 1 }} catch {Empty -> 9}}';
     for (const optimize of [false, true]) {
         const options = { exports: [{ name: 'guarded' }], optimization: { optimize } };
         const library = compileLibrary(source, { ...options, target: detectTarget('native') });

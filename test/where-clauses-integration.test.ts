@@ -34,7 +34,7 @@ it('CLI check/test/run/emit supports imported constraints and opaque evidence', 
     const file = join(directory, 'main.lm');
     writeFileSync(
         join(directory, 'Counter.lm'),
-        `type opaque Counter := Int
+        `type opaque Counter = Int
 impl Counter {
  fn make(n) { Counter.(n) }
  fn add(Counter.(n), amount) { Counter.(n + amount) }
@@ -44,7 +44,7 @@ test "dependency method" { assertEqual(Counter.make(2).value(), 2) }`,
     );
     writeFileSync(
         join(directory, 'Access.lm'),
-        `type Access := []
+        `type Access = []
 impl Access {
  get :: (a) => item where [a.value : (a) => item]
  fn get(x) x.value()

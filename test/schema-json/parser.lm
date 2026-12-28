@@ -1,0 +1,87 @@
+// Direct Json parser/printer fixtures: syntax offsets, escapes, number lexemes, duplicate
+// keys, non-BMP text, documented limits and write errors. Platformless.
+import Json
+
+fn showError(error: Json.Error): String {
+    match error {
+        Json.Error.Syntax(failure) -> "syntax:${failure.offset}:${failure.message}"
+        Json.Error.InvalidNumber(token) -> "number:${token}"
+        Json.Error.TooDeep -> "deep"
+        Json.Error.TooLarge -> "large"
+    }
+}
+
+fn parseShow(text: String): String {
+    match Json.parse(text) {
+        Result.Ok(value) -> match Json.stringify(value) {
+            Result.Ok(out) -> "ok:${out}"
+            Result.Err(error) -> "write:${showError(error)}"
+        }
+        Result.Err(error) -> "parse:${showError(error)}"
+    }
+}
+
+fn stringifyShow(value: Json.Value): String {
+    match Json.stringify(value) {
+        Result.Ok(out) -> "ok:${out}"
+        Result.Err(error) -> "write:${showError(error)}"
+    }
+}
+
+
+
+
+
+
+{
+    [
+    // Duplicate keys, member order, compact output, preserved number lexemes.
+    parseShow("{\"a\":1,\"a\":2}"),
+    parseShow(" \t\r\n { \"a\" : [ true , false , null , -0 , 1.50e+2 ] } \n"),
+    parseShow("[1,2,3]"),
+    parseShow("\"\\ud83d\\ude00 Zoë\""),
+    parseShow("\"😀 Zoë\""),
+    parseShow("\"a\\\"b\\\\c\\/d\\b\\f\\n\\r\\t\""),
+    parseShow("\"\\u0001\\u001f\\u00e9\""),
+    parseShow("9007199254740993"),
+    parseShow("-0.0e+10"),
+    parseShow("123456789012345678901234567890"),
+    // Malformed documents, strings, escapes and numbers report offsets.
+    parseShow(""),
+    parseShow("01"),
+    parseShow("-"),
+    parseShow("1."),
+    parseShow("1e"),
+    parseShow("1e+"),
+    parseShow(".5"),
+    parseShow("+1"),
+    parseShow("1e+-2"),
+    parseShow("1.2.3"),
+    parseShow("NaN"),
+    parseShow("1 2"),
+    parseShow("[1,]"),
+    parseShow("[1 2]"),
+    parseShow("[1"),
+    parseShow("{\"a\":1,}"),
+    parseShow("{\"a\" 1}"),
+    parseShow("{\"a\":1"),
+    parseShow("\"abc"),
+    parseShow("\"\\q\""),
+    parseShow("\"\\ud800\""),
+    parseShow("\"\\udc00\""),
+    parseShow("\"\\ud800\\u0041\""),
+    parseShow("\"\\u12\""),
+    parseShow("\"a\nb\""),
+    parseShow("tru"),
+    parseShow("truefalse"),
+    parseShow("nul"),
+    // Writing: invalid number lexeme, nesting and size limits.
+    stringifyShow(Json.Value.Number("01")),
+    stringifyShow(Json.Value.Number("1e+2")),
+    parseShow("{\"tag\":\"Ok\",\"a\":1}"),
+    stringifyShow(Json.Value.Object([
+        Json.Member.{key: "b", value: Json.Value.Null},
+        Json.Member.{key: "a", value: Json.Value.Bool(true)},
+    ])),
+    ]
+}

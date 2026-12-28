@@ -19,6 +19,14 @@ import { simpleNative } from './natives.ts';
 import { duplicate } from './ownership.ts';
 import { accept, closeHandle, listen, recv, send } from './socket-natives.ts';
 import { readLens } from './storage.ts';
+import {
+    chanRecv,
+    chanSend,
+    chanSendLinear,
+    sleep,
+    taskWait,
+    taskWaitAll,
+} from './task-natives.ts';
 import { swapElements, vectorSlice, writeBytes } from './vectors.ts';
 
 /** A native as a function of its ABI's arguments, which checks for the errors it can throw. */
@@ -27,17 +35,18 @@ export function addNativeWrapper(
     w: Extract<ConcreteWrapper, { kind: 'native' }>,
 ): void {
     const { program } = low.layouts;
-    const { natives, returns, type } = low.names;
+    const { natives, returns, taskParameters, type } = low.names;
     const { go, joinCode, returning } = low.code;
     const abi = low.layouts.abi(w.abi);
     const name = goText`native${natives.size}`;
     natives.set(w.id, name);
     low.registry.addHelper(name, () => {
-        const args = joinCode(
-            abi.arguments.map((id, i) => go`, arg${i} ${type(id)}`),
-            '',
-        );
-        const signature = goText`func ${name}(environment any${args}) ${returns(abi)}`;
+        const parameters = [
+            'environment any',
+            ...taskParameters(abi),
+            ...abi.arguments.map((id, i) => go`arg${i} ${type(id)}`),
+        ];
+        const signature = goText`func ${name}(${joinCode(parameters, ', ')}) ${returns(abi)}`;
         const body: Statement[] = [];
         const op = requireImport(
             runtimeDefinition(program.semantic.program, w.definition),
@@ -61,6 +70,12 @@ const effects: ReadonlyMap<string, (n: NativeFunction) => void> = new Map([
     ['write', writeOutput],
     ['getInput', writeOutput],
     ['waitKey', waitKey],
+    ['sleep', sleep],
+    ['chanSend', chanSend],
+    ['chanSendLinear', chanSendLinear],
+    ['chanRecv', chanRecv],
+    ['taskWait', taskWait],
+    ['taskWaitAll', taskWaitAll],
     ['readBytes', readBytes],
     ['writeFile', writeContents],
     ['writeBytes', writeContents],

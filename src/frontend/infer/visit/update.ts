@@ -1,7 +1,9 @@
 import type { Id, Linear, RecordItem } from '../../ast.ts';
 import { UNWRAP, type Step } from '../../elaborated.ts';
+import { pathKey } from '../../../keys.ts';
 import { OWNED, plain, printType, tuple, type RecordTy, type Ty } from '../../types.ts';
 import type { Env, SpreadValue } from '../context.ts';
+import { wholeFlag } from '../context.ts';
 import type { InferVisitContext } from './context.ts';
 
 /** `r` or `r.a.b` naming storage, as opposed to an expression that makes a new value. */
@@ -19,10 +21,10 @@ function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
     let b = n.type === 'field' ? ctx.fieldPlace(n, env) : ctx.lookup(env, (n as Id).text, n.loc);
     ctx.ownership.accessible(b, n.loc);
     ctx.nominal.requireRepresentation(ctx.ownership.get(b, n.loc), n.loc);
-    // A \`:=\` type spreads the record it wraps, which is all that moves: the place keeps the
+    // A nominal type spreads the record it wraps, which is all that moves: the place keeps the
     // wrapper, with nothing in it.
     if (ctx.ownership.isWrappedRecord(ctx.solver.shape(ctx.ownership.get(b, n.loc)))) {
-        if (!b.path.length && b.replaceable) ctx.requireFlag(b.replaceable, n.loc, 'move it out');
+        if (wholeFlag(b)) ctx.requireFlag(wholeFlag(b), n.loc, 'move it out');
         b = { ...b, id: undefined, path: [...b.path, UNWRAP] };
         ctx.ownership.declare(b, '$spread', n, 'projection');
     }
@@ -30,7 +32,7 @@ function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
         path.length > b.path.length && b.path.every((step, i) => path[i] === step);
     if (b.root.empty.some((path) => !within(path) && ctx.ownership.overlaps(path, b.path)))
         ctx.error('use-after-move', n.loc, 'Value has already been consumed');
-    if (!b.path.length && b.replaceable) ctx.requireFlag(b.replaceable, n.loc, 'move it out');
+    if (wholeFlag(b)) ctx.requireFlag(wholeFlag(b), n.loc, 'move it out');
     const current = ctx.ownership.get(b, n.loc);
     const holes = b.root.empty.filter(within);
     // Restore the moved parts' types, outermost first, to see what the record held.
@@ -39,7 +41,7 @@ function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
         original = ctx.ownership.replaceAt(
             original,
             path.slice(b.path.length),
-            b.root.vacated?.get(JSON.stringify(path)) ?? tuple(),
+            b.root.vacated?.get(pathKey(path))?.type ?? tuple(),
             n.loc,
         );
     ctx.use(n, b, 'value');

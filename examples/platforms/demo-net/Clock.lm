@@ -1,7 +1,7 @@
-type Clock := {}
+type Clock = {}
 impl Clock {
     effect Sleep
 
     // Blocks the current task for the given number of milliseconds.
-    hosted sleep :: (Int) ={!Sleep}> mut ()
+    hosted sleep :: (Int) ={!Sleep, !Async}> mut ()
 }

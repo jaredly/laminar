@@ -65,8 +65,8 @@ func writeAll(file *os.File, data []byte) error {
 
 // `Screen.show :: (String) ={!Output}> ()`: write the ANSI clear followed by the frame bytes to
 // stdout (unbuffered, so a completed write is flushed). Write failures are fatal host errors.
-func (h *host) Show(frame string) bindings.LmShowOutcome {
-	out := bindings.LmShowOutcome{Status: bindings.StatusOk}
+func (h *host) ScreenShow(frame string) bindings.LmScreenShowOutcome {
+	out := bindings.LmScreenShowOutcome{Status: bindings.StatusOk}
 	data := make([]byte, 0, len(clearScreen)+len(frame))
 	data = append(data, clearScreen...)
 	data = append(data, frame...)
@@ -93,8 +93,8 @@ func framePeriod(fps uint32) int64 {
 
 // `Input.wait :: (U32) ={Error, !Read}> List(String)`: the keys received in the frame window, in
 // arrival order. End of input raises Closed; read/open failures are fatal host errors.
-func (h *host) Wait(fps uint32) bindings.LmWaitOutcome {
-	out := bindings.LmWaitOutcome{Status: bindings.StatusOk}
+func (h *host) InputWait(fps uint32) bindings.LmInputWaitOutcome {
+	out := bindings.LmInputWaitOutcome{Status: bindings.StatusOk}
 	input, err := h.reader()
 	if err != nil {
 		out.Status = bindings.StatusFatal
@@ -154,8 +154,8 @@ func parseSeedText(text string) uint32 {
 
 // `Random.below :: (Int) ={Error, !Draw}> Int`: validate the bound in [1, 2^32), seed xorshift32
 // (13, 17, 5) on the first draw from LAMINAR_SEED or the clock, and return state % bound.
-func (h *host) Below(bound int64) bindings.LmBelowOutcome {
-	out := bindings.LmBelowOutcome{Status: bindings.StatusOk}
+func (h *host) RandomBelow(bound int64) bindings.LmRandomBelowOutcome {
+	out := bindings.LmRandomBelowOutcome{Status: bindings.StatusOk}
 	if bound < 1 || bound >= 1<<32 {
 		out.Status = bindings.StatusDeclaredError
 		out.Error.Case = badBoundCase
@@ -189,7 +189,7 @@ func run() int {
 	if fatal != nil {
 		return 70
 	}
-	out := instance.Run()
+	out := instance.PlatformRun()
 	destroyed := instance.Destroy()
 	h.closeInput()
 	if out.Status != bindings.StatusOk || destroyed != nil {

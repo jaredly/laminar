@@ -76,11 +76,11 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
     const cases = [
         [
             'owned scalar tail',
-            'fn temp() ~{lens x <- 7\n try {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(mut n, own ~x) {if dup(~n) == 0 then dup(~x) else loop(n - 1, ~x)}\nloop(30000, ~temp())',
+            'fn temp() ~{lens x <- 7\n try {print("close ${x}")} catch {IoError(_) -> ()}}\nfn loop(mut n, own ~x) {if dup(~n) == 0 { dup(~x) } else { loop(n - 1, ~x) }}\nloop(30000, ~temp())',
         ],
         [
             'owned nominal tail',
-            'type Box(a) := [Box(a)]\nfn temp() ~{lens x <- Box(7)\n match x {Box(v) -> try {print("close ${v}")} catch {IoError(_) -> ()}}}\nfn loop(mut n, own ~x) {match (dup(~n) == 0) {true -> match ~x {Box(v) -> dup(~v)}; false -> loop(n - 1, ~x)}}\nloop(20000, ~temp())',
+            'type Box(a) = [Box(a)]\nfn temp() ~{lens x <- Box(7)\n match x {Box(v) -> try {print("close ${v}")} catch {IoError(_) -> ()}}}\nfn loop(mut n, own ~x) {match (dup(~n) == 0) {true -> match ~x {Box(v) -> dup(~v)}; false -> loop(n - 1, ~x)}}\nloop(20000, ~temp())',
         ],
         [
             'owned checked unwind',
@@ -112,7 +112,7 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
                 });
     }
     const trapSource =
-        'fn temp() ~{lens x <- 7\ntry {print("unexpected cleanup")} catch {IoError(_) -> ()}}\nfn loop(mut n, own ~x) {if dup(~n) == 0 then 9007199254740991 + 1 else loop(n - 1, ~x)}\nloop(20000, ~temp())';
+        'fn temp() ~{lens x <- 7\ntry {print("unexpected cleanup")} catch {IoError(_) -> ()}}\nfn loop(mut n, own ~x) {if dup(~n) == 0 { 9007199254740991 + 1 } else { loop(n - 1, ~x) }}\nloop(20000, ~temp())';
     for (const debug of [true, false])
         entries.push({
             name: 'trap' + entries.length,

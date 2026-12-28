@@ -21,6 +21,12 @@ export type Borrow = {
     focus?: boolean;
 };
 export type OnceParameters = readonly number[] | undefined;
+/** A write path and how many times it was written; the path is kept beside its key. */
+export type Revision = { readonly path: Step[]; readonly count: number };
+/** A moved-out path and what it held. */
+export type Vacated = { readonly path: Step[]; readonly type: Ty };
+/** A moved-out path and where it was moved from. */
+export type VacatedAt = { readonly path: Step[]; readonly spot: Spot };
 /**
  * What makes a lens read-only: that it is of a shared value, or that it comes from a lens
  * parameter written `~A`. The parameter takes mutable or shared storage alike, so its body
@@ -51,6 +57,8 @@ export type Root = {
     shared?: true;
     /** Evidence for the function value currently occupying this whole place. */
     callsOnce?: OnceParameters;
+    /** Whether the value here is shared, for a name whose uses follow its value (`evaluated`). */
+    mode?: Ty;
     /** Provenance retained while this computed focus owns deferred restoration. */
     owners?: Binding[];
     // Exclusive protection is independent of permission to retain owned backing.
@@ -62,9 +70,9 @@ export type Root = {
      * The type each emptied path held when it was last moved out; a move leaves unit behind.
      * Only read for a path that is empty now.
      */
-    vacated?: Map<string, Ty>;
+    vacated?: Map<string, Vacated>;
     borrows: Set<Borrow>;
-    revisions: Map<string, number>;
+    revisions: Map<string, Revision>;
     /**
      * Set when this place is an owned lens. `permit` is the one its own binding holds: a
      * reborrow has a different one, so only the whole, original binding can move.
@@ -73,14 +81,14 @@ export type Root = {
     /** The owned lens left for another holder, which also ends it. */
     moved?: boolean;
     /** Where each emptied path was last moved from, and the lens as a whole. */
-    vacatedAt?: Map<string, Spot>;
+    vacatedAt?: Map<string, VacatedAt>;
     movedAt?: Spot;
 };
 /** What a path may change about a place that outlives it. */
 export type PathState = {
     type: Ty;
     empty: Step[][];
-    revisions: Map<string, number>;
+    revisions: Map<string, Revision>;
     moved?: boolean;
     callsOnce?: OnceParameters;
 };
@@ -108,10 +116,21 @@ export type Binding = {
      * Set on a user-written alias of a non-replaceable lens (`let r = ~find(...)`): the whole
      * value has no storage, so it cannot be assigned, moved out or passed as a stored lens.
      * Absent means replaceable. Only the whole binding (empty path) is affected; aliases copy
-     * it, except the owner alias that `normalizeBorrowed` generates for a match.
+     * it, except the owner alias that `normalizeBorrowed` generates for a match, which has it
+     * as `spine`.
      */
     replaceable?: Ty;
+    /** How long `path` is where `replaceable` applies: a name for a recursive field has a path. */
+    replaceableAt?: number;
+    /** The flag of a match's owner, which its parts in recursive fields share. */
+    spine?: Ty;
 };
+/**
+ * The flag on the whole of what `b` names. A lens built from constructors has a fixed spine:
+ * neither it nor a part in a field declared as the same type can be replaced.
+ */
+export const wholeFlag = (b: Binding): Ty | undefined =>
+    b.path.length === (b.replaceableAt ?? 0) ? b.replaceable : undefined;
 /**
  * The published definitions a body can see. Each is imported and bound the first time `get` is
  * asked for it, and is one binding from then on; `has` and `names` import nothing.
@@ -203,6 +222,8 @@ export type View = {
     readOnly?: ReadOnly | null;
     /** The binding that loses the lens if it moves; absent for a temporary. */
     holder?: Binding;
+    /** The lenses a tuple or constructor of lenses is built from, which move together. */
+    parts?: { source: Lens; view: View }[];
 };
 /** One lens argument of a call, from its setup until the call returns it or takes it. */
 export type LensArgument = {
@@ -219,8 +240,6 @@ export type LensArgument = {
 };
 
 export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'> & {
-    /** Coordinator-certified task operations, independent of effect names. */
-    spawnOperations?: ReadonlySet<string>;
     /** Canonical defining-scope metadata used only while expanding a checked alias body. */
     aliasDefinitions?: TypeDefinitions;
     plainBinders?: ReadonlySet<number>;
@@ -264,7 +283,7 @@ export type DeclaredNames = {
     spelled: ReadonlyMap<string, string>;
 };
 
-/** Declared type names. A \`:=\` type is a type of its own; an alias expands at each use. */
+/** Declared type names. A nominal type is a type of its own; an alias expands at each use. */
 export type TypeDefinition =
     | NominalDefinition
     | AbstractNominalDefinition

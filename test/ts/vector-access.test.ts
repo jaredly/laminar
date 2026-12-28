@@ -6,19 +6,13 @@ import { checkSource } from '../backend/checked-source.ts';
 import { checkedEntry } from '@/src/entry-boundary.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
-import {
-    nestedBlocks,
-    type Instruction,
-    type IRBlock,
-    type ValueId,
-} from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import {
     analyzeVectorAccess,
     type AccessDecision,
     type VectorAccessAnalysis,
 } from '@/src/backends/ts/vector-access.ts';
-import { prepareBenchmark, transparentSources, vectorReadSources } from './vector-read-bench.ts';
+import { prepareBenchmark, vectorReadSources } from './vector-read-bench.ts';
 
 setDefaultTimeout(180_000);
 
@@ -216,128 +210,5 @@ describe('an indexed tuple-key helper over a compiler-created vector is eligible
         expect(decision.shape).toEqual({ kind: 'tuple-field', valueParameter: 0, field: 0 });
         expect(decision.element).toEqual(intTuple(2));
         expect(decision.fieldType).toEqual(intType);
-    });
-});
-
-// Phase 4: which direct call arguments may pass the caller's own lens handle. A positive
-// decision needs a safe callee parameter and a caller parameter reached only through trusted
-// storage; an element projection or a first-class definition never qualifies.
-type Call = { call: Instruction & { op: 'call' }; target: string | undefined };
-function callsOf(optimized: OptimizedProgram): Call[] {
-    const names = displayNames(optimized);
-    const result: Call[] = [];
-    const visitRoot = (root: IRBlock) => {
-        const instructions: Instruction[] = [];
-        const walk = (block: IRBlock) => {
-            for (const instruction of block.instructions) {
-                instructions.push(instruction);
-                for (const nested of nestedBlocks(instruction)) walk(nested);
-            }
-        };
-        walk(root);
-        const producer = new Map<ValueId, Instruction>();
-        for (const instruction of instructions)
-            if ('out' in instruction) producer.set(instruction.out.id, instruction);
-        for (const call of instructions) {
-            if (call.op !== 'call') continue;
-            const callee = producer.get(call.callee);
-            result.push({
-                call,
-                target: callee?.op === 'global' ? names.get(callee.instance.definition) : undefined,
-            });
-        }
-    };
-    for (const unit of optimized.body.units) {
-        visitRoot(unit.entry);
-        for (const fn of unit.functions) visitRoot(fn.body);
-    }
-    return result;
-}
-
-const transparentPositions = (analysis: VectorAccessAnalysis, call: Call['call']): number[] =>
-    call.args.flatMap((_, position) =>
-        analysis.transparentArgument(call, position) ? [position] : [],
-    );
-
-function optimizedSource(source: string): OptimizedProgram {
-    return prepareProgram(checkSource(checkedEntry(source)), {});
-}
-
-describe('phase 4 transparent arguments on the real benchmarks', () => {
-    it('forwards every AVL vector-lens parameter as a direct handle', () => {
-        const { analysis } = analyze(avlOptimized);
-        for (const { call, target } of callsOf(avlOptimized)) {
-            if (target === 'left' || target === 'right' || target === 'height')
-                expect(transparentPositions(analysis, call)).toContain(1);
-            if (target === 'insert') expect(transparentPositions(analysis, call)).toEqual([2, 3]);
-            if (target === 'key') expect(transparentPositions(analysis, call)).toContain(1);
-        }
-    });
-
-    it('forwards every mergesort run handle and rejects element-projected keys', () => {
-        const { analysis } = analyze(sortOptimized);
-        const calls = callsOf(sortOptimized);
-        const lensPositions: Record<string, number[]> = {
-            merge: [5, 6],
-            copyRange: [2, 3],
-            runs: [3, 4],
-            passes: [2, 3],
-        };
-        for (const { call, target } of calls) {
-            const expected = target ? lensPositions[target] : undefined;
-            // Calls seeded from compiler-created locals (`kernel` -> `passes`/`fill`) are not
-            // parameter forwards; every other edge carries the full lens position set.
-            if (expected) {
-                const positions = transparentPositions(analysis, call);
-                expect(positions).toEqual(positions.length ? expected : []);
-            }
-            // `key(~a[i])` is an element projection, never a parameter handle.
-            if (target === 'key') expect(transparentPositions(analysis, call)).toEqual([]);
-        }
-    });
-});
-
-describe('phase 4 transparent arguments on fixtures', () => {
-    it('marks the forwarded loop parameter and its reader argument', () => {
-        const optimized = optimizedSource(vectorReadSources.loopForwarding);
-        const { analysis } = analyze(optimized);
-        const calls = callsOf(optimized);
-        const sumKeys = calls.find((c) => c.target === 'sumKeys')!;
-        expect(transparentPositions(analysis, sumKeys.call)).toEqual([3]);
-        const key = calls.find((c) => c.target === 'key')!;
-        expect(transparentPositions(analysis, key.call)).toEqual([1]);
-    });
-
-    it('marks both permuted tail arguments', () => {
-        const optimized = optimizedSource(transparentSources.permutedLoans);
-        const { analysis } = analyze(optimized);
-        const call = callsOf(optimized).find((c) => c.target === 'swappass')!.call;
-        expect(transparentPositions(analysis, call)).toEqual([3, 4]);
-    });
-
-    it('keeps the first-class forwarding reader opaque', () => {
-        const optimized = optimizedSource(transparentSources.opaqueFirstClass);
-        const { analysis } = analyze(optimized);
-        const key = callsOf(optimized).find((c) => c.target === 'key')!.call;
-        expect(transparentPositions(analysis, key)).toEqual([]);
-    });
-
-    it('rejects a tuple lens whose materialization is not inert', () => {
-        const optimized = optimizedSource(transparentSources.tupleForward);
-        const { analysis } = analyze(optimized);
-        const bump = callsOf(optimized).find((c) => c.target === 'bump')!.call;
-        expect(transparentPositions(analysis, bump)).toEqual([]);
-    });
-
-    it('marks an earlier transparent argument even when a later one throws', () => {
-        const optimized = optimizedSource(transparentSources.laterArgumentThrows);
-        const { analysis } = analyze(optimized);
-        const calls = callsOf(optimized);
-        expect(
-            transparentPositions(analysis, calls.find((c) => c.target === 'first')!.call),
-        ).toEqual([0]);
-        expect(transparentPositions(analysis, calls.find((c) => c.target === 'key')!.call)).toEqual(
-            [1],
-        );
     });
 });

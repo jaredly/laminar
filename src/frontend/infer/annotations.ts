@@ -16,6 +16,10 @@ import {
     OWNED,
     REPLACEABLE,
     SHARED,
+    ASYNC,
+    WAITS,
+    CANCELLED,
+    cancelledCase,
     needs,
     type Need,
     type Ty,
@@ -198,8 +202,10 @@ export class AnnotationResolver {
                 this.parameterEffects = parameter;
                 const effects = this.arrowEffects(t, vars);
                 const items = t.needs?.filter((item) => !('effects' in item));
-                if (items) ({ needed, thrown } = this.effectsAnnotation(items, vars, closed));
-                else if (this.inferOmitted && !this.required) {
+                if (items) {
+                    ({ needed, thrown } = this.effectsAnnotation(items, vars, closed));
+                    thrown = this.withCancelled(t, thrown, vars);
+                } else if (this.inferOmitted && !this.required) {
                     needed = this.solver.fresh();
                     thrown = this.freshThrows(0);
                     for (const row of [needed, thrown])
@@ -260,10 +266,14 @@ export class AnnotationResolver {
         );
     }
     parameterAnnotation(t: Type, vars: Map<string, Ty>, closed = false): FlowTy {
+        return this.asParameter(() => this.annotation(t, vars, closed));
+    }
+    /** `read` a type of what a function is given. */
+    private asParameter<T>(read: () => T): T {
         const outer = this.parameterEffects;
         this.parameterEffects = true;
         try {
-            return this.annotation(t, vars, closed);
+            return read();
         } finally {
             this.parameterEffects = outer;
         }
@@ -293,7 +303,7 @@ export class AnnotationResolver {
                 this.context.error(
                     'missing-effects',
                     loc,
-                    'A function that a `:=` type holds must say what effects it has',
+                    'A function that a nominal type holds must say what effects it has',
                 );
             return freshEffect();
         }
@@ -307,6 +317,54 @@ export class AnnotationResolver {
             items.flatMap((item) => item.effects),
             loc,
             vars,
+        );
+    }
+    /**
+     * What a written arrow throws, with the reserved case where it says `!Async`. A list without
+     * a variable otherwise promises that a function given here leaves in no other way, whatever
+     * its effects are; with a variable, that says whether this case is there too. Where the
+     * definition's own arrow says nothing of effects they are inferred, and so is this.
+     */
+    private withCancelled(
+        t: Type & { type: 'fn' },
+        thrown: Ty | undefined,
+        vars: Map<string, Ty>,
+    ): Ty | undefined {
+        const terms = t.needs?.flatMap((item) => ('effects' in item ? [item] : [])) ?? [];
+        const names = terms.flatMap((item) => item.effects.map((term) => term.name));
+        const variable = (name: Id) => /^[a-z_]/.test(name.text);
+        const loc = t.loc ?? NOWHERE;
+        const row = thrown && this.solver.prune(thrown);
+        const tail = row?.tag === 'record' ? row.rest && this.solver.prune(row.rest) : row;
+        const open = tail?.tag === 'meta' ? tail : undefined;
+        let presence: Ty | undefined;
+        if (
+            names.some(
+                (name) =>
+                    !variable(name) && this.namedEffects(name, loc, new Set()).includes(ASYNC),
+            )
+        )
+            presence = WAITS;
+        else if (
+            terms.length
+                ? open && names.some(variable)
+                : this.inferOmitted && !this.required && (open || !this.parameterEffects)
+        ) {
+            // One variable for what is thrown brings one answer wherever it is written.
+            const key = open && `$cancelled:${open.id}`;
+            presence = (key ? vars.get(key) : undefined) ?? this.solver.fresh();
+            if (key) vars.set(key, presence);
+            if (presence.tag === 'meta') this.omitted?.push(presence.id);
+        }
+        if (!presence) {
+            if (open) this.solver.requireLacks(open, CANCELLED, loc, 'union');
+            return thrown;
+        }
+        return this.solver.row(
+            [cancelledCase(presence), ...(row?.tag === 'record' ? row.fields : [])],
+            open,
+            loc,
+            'union',
         );
     }
     /** A variable limited to what the terms of one arrow or lens list. */
@@ -326,7 +384,7 @@ export class AnnotationResolver {
                     this.context.error(
                         'open-effects',
                         loc,
-                        `A \`:=\` type has no effect parameters, so \`!${name.text}\` cannot be used in what it holds`,
+                        `A nominal type has no effect parameters, so \`!${name.text}\` cannot be used in what it holds`,
                     );
                 let found = held.get(name.text);
                 if (found === undefined) {
@@ -350,6 +408,7 @@ export class AnnotationResolver {
     }
     /** An effect, or those an alias such as `type Io = [Stdout, Stdin]` lists. */
     private namedEffects(name: Id, loc: number, seen: Set<string>): string[] {
+        if (name.text === ASYNC) return [ASYNC];
         const definition =
             this.typeDefinitions.get(name.text) ?? this.options.aliasDefinitions?.get(name.text);
         if (definition?.kind === 'alias' && definition.effectId) return [definition.effectId];
@@ -381,7 +440,7 @@ export class AnnotationResolver {
             this.context.error(
                 'missing-effects',
                 loc,
-                'A lens in a function that a `:=` type holds must say what ending it may perform, as in `~A![]`',
+                'A lens in a function that a nominal type holds must say what ending it may perform, as in `~A![]`',
             );
     }
     /**
@@ -390,7 +449,10 @@ export class AnnotationResolver {
      */
     private parameterType(t: Type, vars: Map<string, Ty>, closed: boolean): FlowTy {
         if (t.type === 'mut') {
-            return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
+            return plain(
+                this.asParameter(() => this.valueAnnotation(t.value, vars, closed)),
+                OWNED,
+            );
         }
         const a = this.parameterAnnotation(t, vars, closed);
         if (a.tag === 'flow') {

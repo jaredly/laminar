@@ -1,0 +1,258 @@
+app { pf: platform "../platform" }
+import ./Command
+import ./Event
+import ./Rows
+import pf.Db
+import pf.Log
+import pf.Password
+import pf.Rooms
+import pf.Socket
+
+// A chat server with accounts and rooms. One WebSocket message is one JSON `Command` from the
+// client or one `Event` from the server (see Command.lm and Event.lm). The built-in `Json`
+// module and the typed schema JSON codec handle the wire text.
+
+// What this connection has proven so far. It is only ever held by this connection's own loop.
+alias State = [
+    Guest,
+    Member(String),       // user name
+    InRoom(String, String), // user name, room
+    Done,
+]
+
+// Names of users and rooms: 1 to 32 of a-z, A-Z, 0-9, `-` and `_`.
+fn validName(name: String): Bool {
+    let count = String.charCount(name)
+    count > 0 && count <= 32 && List.all(String.charList(name), fn (char) {
+        Char.isAsciiAlnum(char) || char == '-' || char == '_'
+    })
+}
+
+// ---- the wire ---------------------------------------------------------------------------------
+
+// An `Event` holds only text and integers, which always encode.
+fn encode(event: Event): String {
+    match Schema.encodeJson(Event.schema(), event) {
+        Result.Ok(text) -> text
+        Result.Err(_) -> "null"
+    }
+}
+
+fn send(event: Event): () { Socket.send(encode(event)) }
+
+fn broadcast(room: String, event: Event): () { Rooms.broadcast(room, encode(event)) }
+
+// ---- storage ----------------------------------------------------------------------------------
+
+fn setup() {
+    Db.exec("CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, hash TEXT NOT NULL)", [])
+    Db.exec("CREATE TABLE IF NOT EXISTS rooms (name TEXT PRIMARY KEY)", [])
+    Db.exec("CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL REFERENCES rooms(name), author TEXT NOT NULL REFERENCES users(name), body TEXT NOT NULL)", [])
+    Db.exec("CREATE INDEX IF NOT EXISTS messages_by_room ON messages (room, id)", [])
+    Db.exec("INSERT OR IGNORE INTO rooms (name) VALUES ('lobby')", [])
+    Log.line("database ready")
+}
+
+fn storedHash(name: String): String {
+    match Db.query("SELECT hash FROM users WHERE name = ?", [Text(name)]) {
+        [[Text(hash)]] -> hash
+        _ -> ""
+    }
+}
+
+fn roomExists(room: String): Bool {
+    match Db.query("SELECT 1 FROM rooms WHERE name = ?", [Text(room)]) {
+        [] -> false
+        _ -> true
+    }
+}
+
+fn roomNames(named: Db.NamedRows): List(String) {
+    match Rows.roomNames(named) {
+        Result.Ok(names) -> names
+        Result.Err(message) -> throw Failed(message)
+    }
+}
+
+// Decodes every replayed row before sending any event, so a shape failure sends nothing.
+fn replay(room: String, named: Db.NamedRows): () {
+    match Rows.replayEvents(room, named) {
+        Result.Ok(events) -> sendEach(events)
+        Result.Err(message) -> throw Failed(message)
+    }
+}
+
+fn sendEach(events: List(Event)): () {
+    match events {
+        [] -> ()
+        [event, ...rest] -> {
+            send(event)
+            sendEach(rest)
+        }
+    }
+}
+
+// ---- commands ---------------------------------------------------------------------------------
+
+fn reply(state: State, event: Event): State {
+    send(event)
+    state
+}
+
+fn register(name: String, password: String): State {
+    if not validName(name) {
+        reply(Guest, Event.Failed("invalid name"))
+    } else if password == "" {
+        reply(Guest, Event.Failed("empty password"))
+    } else {
+        let hash = Password.hash(password)
+        try {
+            Db.exec("INSERT INTO users (name, hash) VALUES (?, ?)", [Text(name), Text(hash)])
+            reply(Member(name), Event.LoggedIn(name))
+        } catch {
+            Constraint(_) -> reply(Guest, Event.Failed("name is taken"))
+            ...rest -> throw rest
+        }
+    }
+}
+
+fn login(name: String, password: String): State {
+    if Password.verify(password, storedHash(name)) {
+        reply(Member(name), Event.LoggedIn(name))
+    } else {
+        reply(Guest, Event.Failed("wrong name or password"))
+    }
+}
+
+fn guest(command: Command): State {
+    match command {
+        Command.Register(name, password) -> register(name, password)
+        Command.Login(name, password) -> login(name, password)
+        Command.Quit -> Done
+        _ -> reply(Guest, Event.Failed("log in first"))
+    }
+}
+
+fn leaveRoom(state: State): State {
+    match state {
+        InRoom(user, room) -> {
+            Rooms.leave()
+            broadcast(room, Event.Left(room, user))
+            Member(user)
+        }
+        other -> other
+    }
+}
+
+// Joining before reading the history means a message sent in between arrives twice rather than not
+// at all; its id says so.
+fn enter(state: State, user: String, room: String): State {
+    leaveRoom(state)
+    Rooms.join(room, user)
+    broadcast(room, Event.Joined(room, user))
+    replay(room, Db.queryNamed("SELECT id AS id, author AS author, body AS body FROM (SELECT id, author, body FROM messages WHERE room = ? ORDER BY id DESC LIMIT 50) ORDER BY id", [Text(room)]))
+    InRoom(user, room)
+}
+
+fn create(state: State, user: String, room: String): State {
+    if not validName(room) {
+        reply(state, Event.Failed("invalid room name"))
+    } else {
+        let added = Db.exec("INSERT OR IGNORE INTO rooms (name) VALUES (?)", [Text(room)])
+        if added == 0 { reply(state, Event.Failed("room exists")) } else { enter(state, user, room) }
+    }
+}
+
+fn say(state: State, user: String, room: String, body: String): State {
+    let rows = Db.query("INSERT INTO messages (room, author, body) VALUES (?, ?, ?) RETURNING id", [Text(room), Text(user), Text(body)])
+    match rows {
+        [[Integer(id)]] -> {
+            broadcast(room, Event.Message(id, room, user, body))
+            state
+        }
+        _ -> reply(state, Event.Failed("message was not stored"))
+    }
+}
+
+// Commands that any logged in user may give, in a room or not.
+fn member(state: State, user: String, command: Command): State {
+    match command {
+        Command.ListRooms -> {
+            let names = roomNames(Db.queryNamed("SELECT name AS name FROM rooms ORDER BY name", []))
+            reply(state, Event.Rooms(names))
+        }
+        Command.Create(room) -> create(state, user, room)
+        Command.Join(room) -> if roomExists(room) { enter(state, user, room) } else {
+            reply(state, Event.Failed("no such room"))
+        }
+        Command.Leave -> reply(leaveRoom(state), Event.Ok)
+        Command.Quit -> {
+            leaveRoom(state)
+            Done
+        }
+        Command.Who -> reply(state, Event.Failed("join a room first"))
+        Command.Say(_) -> reply(state, Event.Failed("join a room first"))
+        Command.Register(_, _) -> reply(state, Event.Failed("already logged in"))
+        Command.Login(_, _) -> reply(state, Event.Failed("already logged in"))
+    }
+}
+
+fn step(state: State, command: Command): State {
+    match state {
+        Guest -> guest(command)
+        Member(user) -> member(state, user, command)
+        InRoom(user, room) -> match command {
+            Command.Who -> reply(state, Event.Present(Rooms.members(room)))
+            Command.Say(body) -> if body == "" { state } else { say(state, user, room, body) }
+            other -> member(state, user, other)
+        }
+        Done -> Done
+    }
+}
+
+fn handle(state: State, text: String): State {
+    match Schema.decodeJson(Command.schema(), text) {
+        Result.Ok(command) -> step(state, command)
+        Result.Err(Schema.JsonError.JsonFailure(_)) -> reply(state, Event.Failed("not JSON"))
+        Result.Err(Schema.JsonError.ValidationFailure(_)) -> reply(state, Event.Failed("not a command"))
+    }
+}
+
+// The connection's loop. The recursive call is a self tail call, which the Go backend turns into a
+// loop, so a long conversation does not grow the stack.
+fn chat(state: State): () {
+    match Socket.receive() {
+        Closed -> {
+            leaveRoom(state)
+            ()
+        }
+        Message(text) -> {
+            let next = handle(state, text)
+            match next {
+                Done -> ()
+                state -> chat(state)
+            }
+        }
+    }
+}
+
+fn session() { chat(Guest) }
+
+test "validName accepts 1 to 32 of a-z, A-Z, 0-9, - and _" {
+    assert(validName("ada"))
+    assert(validName("Ada-1_x"))
+    assert(validName("") == false)
+    assert(validName("bad name") == false)
+    assert(validName("Zoë") == false)
+}
+
+test "a Command round trips through the schema" {
+    let command = Command.Join("lobby")
+    match Schema.encode(Command.schema(), command) {
+        Result.Ok(input) -> match Schema.decode(Command.schema(), input) {
+            Result.Ok(decoded) -> assertEqual(decoded, command)
+            Result.Err(_) -> panic("decode failed")
+        }
+        Result.Err(_) -> panic("encode failed")
+    }
+}

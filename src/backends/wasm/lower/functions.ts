@@ -5,14 +5,34 @@ import {
     type ConcreteInstruction,
     type ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import { drop, load } from '../runtime.ts';
-import { call, func, get, ins, set, type Instruction as I } from '../syntax.ts';
+import { drop, global, load } from '../runtime.ts';
+import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
+import { analyzeDirectAccess } from './access.ts';
+import { arenaRegions } from './arena.ts';
 import { Builder } from './builder.ts';
 import { lowerBlock } from './instructions.ts';
-import { lensLayout, unit, unsupported, type WasmLowering } from './module.ts';
+import {
+    lensLayout,
+    scalarKind,
+    scalarRead,
+    scalarType,
+    tableIndex,
+    unit,
+    unsupported,
+    type WasmLowering,
+} from './module.ts';
 import { lowerNative } from './natives.ts';
 import { bind, endpoint } from './patterns.ts';
-import { FunctionState } from './state.ts';
+import { eligibleScalarPlaces } from './places.ts';
+import {
+    FunctionState,
+    lensValue,
+    pointerWord,
+    readScalar,
+    saveScalarPlace,
+    type TailParameter,
+} from './state.ts';
+import { selfTailCalls } from './tail-calls.ts';
 import { clone, disposer } from './values.ts';
 import { lowerHostWrapper } from './wire.ts';
 
@@ -42,25 +62,91 @@ function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void 
         f = new FunctionState(low, fn),
         { b } = f;
     low.module.functions.push(fn);
-    const selfCall = tailSelfCall(low, c);
-    if (selfCall === undefined) bindParameters(f, c);
+    const scalarPlaces = eligibleScalarPlaces(low, c);
+    f.scalarCandidates = scalarPlaces;
+    f.scalarPlaceLayouts = scalarPlaces;
+    const access = analyzeDirectAccess(low, c);
+    f.directIndex = access.directIndex;
+    f.elidedAcquires = access.elidedAcquires;
+    f.unstablePlaces = access.unstablePlaces;
+    f.inlineValues = access.inlineValues;
+    f.deadSwaps = access.deadSwaps;
+    f.regions = arenaRegions(low, c, scalarPlaces);
+    const selfCalls = selfTailCalls(low, c),
+        loops = selfCalls.size > 0;
+    const skipped = new Set<string>(access.skipDefinitions);
+    for (const call of selfCalls) for (const id of skippedTailCallees(c, call)) skipped.add(id);
+    if (skipped.size) f.skipInstructions = skipped;
+    let tailParameters: TailParameter[] | undefined;
+    if (loops) tailParameters = prepareTailParameters(f, c);
+    else bindParameters(f, c);
     bindCaptures(f, c);
     const result = b.local();
+    // A scalar self-tail loop keeps its outgoing value in a typed local and boxes it once after
+    // the loop, so the repeated loop body contains no allocator call.
+    const scalarResult =
+        tailParameters !== undefined && scalarKind(low, c.body.layout)
+            ? b.local(scalarType(low, c.body.layout))
+            : undefined;
     const body =
-        selfCall === undefined
-            ? b.into(() => b.emit(set(result, lowerBlock(f, c.body))))
-            : [tailLoop(f, c, selfCall, result)];
+        tailParameters === undefined
+            ? b.into(() => {
+                  const value = pointerWord(f, lowerBlock(f, c.body), 'function result');
+                  b.emit(set(result, value));
+              })
+            : [tailLoop(f, c, selfCalls, result, scalarResult, tailParameters)];
     b.emit({ op: 'block', args: [], immediate: 'exit', then: body });
+    if (scalarResult !== undefined) {
+        const layoutId = c.body.layout,
+            type = scalarType(low, layoutId),
+            box = b.into(() => {
+                const pointer = b.materializeScalar(
+                    get(scalarResult),
+                    type,
+                    tableIndex(low, disposer(low, layoutId)),
+                );
+                b.emit(set(result, pointer));
+            });
+        // An error exits the loop with no value; keep the old zero pointer instead of boxing it.
+        b.emit(iff(global('error'), [set(result, i32(0))], box));
+    }
     b.emit(get(result));
 }
 
+/**
+ * Binds the self-tail-loop parameters. An eligible simple scalar parameter keeps a typed loop
+ * local, unboxed once before the loop; the jump updates it. Every other parameter keeps its
+ * boxed `pN` local and is bound again on each pass.
+ */
+function prepareTailParameters(f: FunctionState, c: ConcreteCode): TailParameter[] {
+    const { low, b } = f;
+    return c.parameters.map((p, n) => {
+        const local = `p${n + 1}`;
+        const place = !p.lensPlace && p.pattern.kind === 'bind' ? p.pattern.slot.place : undefined;
+        if (place !== undefined && p.pattern.kind === 'bind' && p.pattern.slot.path.length === 0) {
+            const layout = f.scalarCandidates.get(place);
+            if (layout !== undefined) {
+                const type = scalarType(low, layout),
+                    loopLocal = b.local(type);
+                b.emit(set(loopLocal, scalarRead(low, layout, get(local))));
+                f.scalarPlaces.set(place, { layout, type, local: loopLocal });
+                f.loopScalarPlaces.add(place);
+                f.placeTypes.set(place, layout);
+                return { kind: 'scalar', local: loopLocal, layout, type };
+            }
+        }
+        return { kind: 'boxed', local };
+    });
+}
+
 function bindParameters(f: FunctionState, c: ConcreteCode): void {
+    const { borrowed } = f.low.abis.get(c.abi)!;
     c.parameters.forEach((p, n) => {
         const parameter = get(`p${n + 1}`);
         if (p.lensPlace) {
-            f.places.set(p.lensPlace, parameter);
+            f.places.set(p.lensPlace, lensValue(parameter));
             f.placeTypes.set(p.lensPlace, endpoint(f.low, p.layout));
-        } else bind(f, p.pattern, parameter, p.layout);
+        } else bind(f, p.pattern, parameter, p.layout, borrowed?.includes(n));
     });
 }
 
@@ -70,8 +156,16 @@ function bindCaptures(f: FunctionState, c: ConcreteCode): void {
     c.captures.forEach(({ place, layout }, n) => {
         const captured = b.save(load(get('p0'), n * 4));
         const lens = lensLayout(low, layout);
-        f.places.set(place, lens ? captured : b.own(call(clone(low, layout), captured)));
-        f.placeTypes.set(place, lens ? endpoint(low, layout) : layout);
+        if (lens) {
+            f.places.set(place, lensValue(captured));
+            f.placeTypes.set(place, endpoint(low, layout));
+        } else if (f.scalarCandidates.has(place)) {
+            const placeLayout = f.scalarCandidates.get(place)!;
+            saveScalarPlace(f, place, placeLayout, scalarRead(low, placeLayout, captured));
+        } else {
+            f.places.set(place, lensValue(b.own(call(clone(low, layout), captured))));
+            f.placeTypes.set(place, layout);
+        }
     });
 }
 
@@ -80,50 +174,110 @@ function bindCaptures(f: FunctionState, c: ConcreteCode): void {
  * the parameters are bound again on every pass, since a pass reuses the frame. Every other way
  * out leaves the loop through `exit`.
  */
-function tailLoop(f: FunctionState, c: ConcreteCode, selfCall: string, result: string): I {
+function tailLoop(
+    f: FunctionState,
+    c: ConcreteCode,
+    selfCalls: ReadonlySet<string>,
+    result: string,
+    scalarResult: string | undefined,
+    parameters: TailParameter[],
+): I {
     const { b } = f;
     const label = `tail${b.fn.locals.length}`;
-    f.tail = { label, parameters: c.parameters.map((_, n) => `p${n + 1}`), call: selfCall };
+    f.tail = { label, parameters, calls: selfCalls };
     const body = b.into(() => {
         bindParameters(f, c);
-        b.emit(set(result, lowerBlock(f, c.body)));
+        const got = lowerBlock(f, c.body);
+        if (scalarResult === undefined)
+            b.emit(set(result, pointerWord(f, got, 'tail-loop result')));
+        else if (!c.body.diverges)
+            b.emit(set(scalarResult, readScalar(f, got, 'tail-loop result')));
         b.emit(ins('br', [], 'exit'));
     });
     return { op: 'loop', args: [], immediate: label, then: body };
 }
 
 /**
- * The output id of the self call this function makes in tail position, if any, or undefined
- * when it makes no loopable one. The call must be the last thing the body does, judged on
- * the lowered block tree with all of its cleanup in place, so a call whose result is used or
- * followed by a drop stays a call. The body is searched through the blocks a `case`,
- * `scope`, or `try` holds, since a recursive call sits in an arm.
+ * The `make-callable` definitions that exist only to be the callee of a rewritten self tail call.
+ * The jump never reads the callee, so constructing it would allocate a closure record every pass.
+ * A definition with captures or any other use stays.
  */
-function tailSelfCall(low: WasmLowering, c: ConcreteCode): string | undefined {
-    if (c.captures.length) return undefined;
-    const selfInvoke = (i: ConcreteInstruction): string | undefined => {
-        if (i.op !== 'invoke' || i.field !== undefined || i.detached) return undefined;
-        const w = low.wrapperDefinitions.get(i.wrapper);
-        return w && w.kind === 'invoke' && w.code === c.id ? i.out.id : undefined;
-    };
-    // A pass of the loop reuses the frame, so nothing may be dropped or ended after the
-    // call: such a call stays a call, using stack on each step. The check is on the block
-    // that ends in the call, not the function body, whose own cleanup runs only when the
-    // base case returns and drops parameters the loop reassigns anyway.
-    const walk = (block: ConcreteBlock): string | undefined => {
-        const instructions = block.instructions;
-        const last = instructions[instructions.length - 1];
-        if (last === undefined) return undefined;
-        const self = selfInvoke(last);
-        if (self !== undefined) return block.cleanup.length ? undefined : self;
-        // The call may sit in an arm of a final `case`, `scope`, or `try`.
-        for (const child of concreteBlocks(last)) {
-            const found = walk(child);
-            if (found !== undefined) return found;
+function skippedTailCallees(c: ConcreteCode, selfCall: string): Set<string> {
+    const find = (
+        block: ConcreteBlock,
+        predicate: (i: ConcreteInstruction) => boolean,
+    ): ConcreteInstruction | undefined => {
+        for (const i of block.instructions) {
+            if (predicate(i)) return i;
+            for (const nested of concreteBlocks(i)) {
+                const found = find(nested, predicate);
+                if (found) return found;
+            }
         }
         return undefined;
     };
-    return walk(c.body);
+    const invoke = find(c.body, (i) => i.op === 'invoke' && i.out.id === selfCall);
+    if (!invoke || invoke.op !== 'invoke') return new Set();
+    const callee = invoke.callee;
+    const maker = find(c.body, (i) => i.op === 'make-callable' && i.out.id === callee);
+    if (!maker || maker.op !== 'make-callable' || maker.captures.length) return new Set();
+    return countValueUses(c.body, callee) === 1 ? new Set([callee]) : new Set();
+}
+
+/**
+ * Counts the executable, non-cleanup uses of a value id in a concrete block, excluding its
+ * definition. A cleanup `discard` does not count: an omitted definition is already absent from the
+ * value table, so discarding it is a no-op.
+ */
+function countValueUses(block: ConcreteBlock, id: string): number {
+    let count = 0;
+    const walk = (one: ConcreteBlock): void => {
+        for (const i of one.instructions) visit(i);
+    };
+    const visit = (i: ConcreteInstruction): void => {
+        if (i.op === 'bind') {
+            if (i.value === id) count++;
+            return;
+        }
+        if (i.op === 'borrow' || i.op === 'trap') return;
+        if (i.op === 'scope') {
+            walk(i.body);
+            return;
+        }
+        if (i.op === 'aslens') {
+            if (i.initial === id) count++;
+            walk(i.cleanup);
+            return;
+        }
+        if (i.op === 'try') {
+            walk(i.body);
+            walk(i.handler);
+            return;
+        }
+        if (i.op === 'case' || i.op === 'case-focus') {
+            if (i.value === id) count++;
+            for (const arm of i.cases) walk(arm.body);
+            return;
+        }
+        const value = i as unknown as {
+            args?: string[];
+            callee?: string;
+            value?: string;
+            lens?: string;
+            items?: string[];
+            parts?: { value: string }[];
+            captures?: { value: string }[];
+        };
+        if (value.callee === id) count++;
+        if (value.value === id) count++;
+        if (value.lens === id) count++;
+        for (const arg of value.args ?? []) if (arg === id) count++;
+        for (const item of value.items ?? []) if (item === id) count++;
+        for (const part of value.parts ?? []) if (part.value === id) count++;
+        for (const capture of value.captures ?? []) if (capture.value === id) count++;
+    };
+    walk(block);
+    return count;
 }
 
 /** Lowers each wrapper to a function that takes an environment before its arguments. */
@@ -147,7 +301,14 @@ function lowerWrapper(low: WasmLowering, w: ConcreteWrapper): void {
         b.emit(unit);
     } else if (w.kind === 'adapt-lens-result')
         b.emit(call(low.wrappers.get(w.source)!, get('p0'), ...args));
-    else if (w.kind === 'host') {
+    else if (w.kind === 'adapt-borrows') {
+        const given = args.map((arg, n) =>
+            w.shared.includes(n) ? call(clone(low, abi.arguments[n]!), arg) : arg,
+        );
+        const result = b.save(call(low.wrappers.get(w.source)!, get('p0'), ...given));
+        w.dropped.forEach((n) => b.emit(drop(call(disposer(low, abi.arguments[n]!), args[n]!))));
+        b.emit(result);
+    } else if (w.kind === 'host') {
         if (!low.options.boundary) unsupported('Hosted platform operations');
         b.emit(lowerHostWrapper(low, b, w, abi, args));
     } else unsupported('Hosted platform operations');

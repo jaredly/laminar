@@ -75,11 +75,11 @@ test('compileSource passes the selection and aliases to the checker', () => {
 
 test('checkPlatformApplication passes the selection and aliases to the checker', () => {
     const platform: LocalPlatform = {
-        schemaVersion: 1,
         id: 'local:cli',
         root: '/pf',
         exposes: ['Console'],
         requirements: [{ kind: 'value', name: 'main', signature: '() => Int' }],
+        linkImports: [],
         adapters: [{ id: 'c', profile: 'c-native', abiVersion: 1 }],
     };
     const root = {
@@ -94,7 +94,7 @@ test('checkPlatformApplication passes the selection and aliases to the checker',
             splitOptions({
                 platformSelection: selection,
                 effectAliases,
-                host: new MemoryModuleHost({ '/pf/Console.lm': 'type Console := {}' }),
+                host: new MemoryModuleHost({ '/pf/Console.lm': 'type Console = {}' }),
             }),
         ),
     );

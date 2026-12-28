@@ -1,6 +1,6 @@
 /**
  * A minimal in-repo test platform for the operations that used to be ambient globals: `Console`
- * input/output, `File`, `Random`, the scheduler's `Task`/`Channel`/`Clock`, and `Network`. Core
+ * input/output, `File`, `Random`, the scheduler's `Channel`/`Clock`, and `Network`. Core
  * tests bind them here instead of depending on an example platform. The console/file/random and
  * network operations are foreign (adapter-bound), so the reference evaluator runs them through
  * the generic `ReferenceOptions.foreign` hook this module supplies; the scheduler operations are
@@ -25,12 +25,12 @@ import { construct } from '@/src/runtime-values.ts';
 import { goNativeTarget } from '../boundary/helpers.ts';
 import { checkedEntry } from '../backend/checked-entry.ts';
 
-const consoleModule = `type Console := {}
+const consoleModule = `type Console = {}
 impl Console {
     effect Stdout
     effect Stdin
 
-    type Error = [IoError({message: String, operation: String, resource: String})]
+    alias Error = [IoError({message: String, operation: String, resource: String})]
 
     hosted print :: (String) ={Error, !Stdout}> ()
     hosted write :: (String) ={Error, !Stdout}> ()
@@ -40,51 +40,42 @@ impl Console {
 
 const fileModule = `import Console
 
-type File := {}
+type File = {}
 impl File {
     effect Read
     effect Write
 
-    type Error = [InvalidByte({index: Int, value: Int})]
+    alias Error = [InvalidByte({index: Int, value: Int})]
 
     hosted readBytes :: (String) ={Console.Error, !Read}> Vector(U8)
     hosted writeFile :: (String, Vector(Int)) ={Console.Error, Error, !Write}> ()
     hosted writeBytes :: (String, Vector(U8)) ={Console.Error, !Write}> ()
 }`;
 
-const randomModule = `type Random := {}
+const randomModule = `type Random = {}
 impl Random {
     effect Draw
 
-    type Error = [InvalidRandomBound(Int)]
+    alias Error = [InvalidRandomBound(Int)]
 
     hosted below :: (Int) ={Error, !Draw}> Int
 }`;
 
-/**
- * Scheduler services mirror the ownership signatures used by the runtime templates.
- */
-const taskModule = `type Task := {}
-impl Task {
-    effect Spawn
-
-    hosted spawn :: (mut () ={!e}> mut ()) ={![Spawn, ...e]}> mut ()
-}`;
-
-const channelModule = `type Channel := {}
+/** Scheduler services mirror the ownership signatures used by the runtime templates. */
+const channelModule = `type Channel = {}
 impl Channel {
     effect Channel
 
     hosted new :: () ={!Channel}> mut Chan(a)
-    hosted send :: (Chan(a), mut a) ={!Channel}> mut ()
-    hosted recv :: (Chan(a)) ={!Channel}> mut a
+    hosted send :: (Chan(a), mut a) ={!Channel, !Async}> mut ()
+    hosted recv :: (Chan(a)) ={!Channel, !Async}> mut a
 }`;
 
-const clockModule = `type Clock := {}
+const clockModule = `type Clock = {}
 impl Clock {
     effect Sleep
 
-    hosted sleep :: (Int) ={!Sleep}> mut ()
+    hosted sleep :: (Int) ={!Sleep, !Async}> mut ()
 }`;
 
 /**
@@ -94,11 +85,11 @@ impl Clock {
  */
 const networkModule = `import Console
 
-type Network := {}
+type Network = {}
 impl Network {
     effect Network
 
-    type Error = [InvalidPort(Int), InvalidHandle({handle: Int, operation: String})]
+    alias Error = [InvalidPort(Int), InvalidHandle({handle: Int, operation: String})]
 
     hosted listen :: (Int) ={Console.Error, [InvalidPort(Int)], !Network}> mut Int
     hosted accept :: (Int) ={Console.Error, [InvalidHandle({handle: Int, operation: String})], !Network}> mut Int
@@ -108,43 +99,18 @@ impl Network {
 }`;
 
 const platformModule =
-    'platform "test:host"\nrequires {}\nexposes [Console, File, Random, Task, Channel, Clock, Network]';
-
-const networkSymbols = {
-    'Network.listen': 'Listen',
-    'Network.accept': 'Accept',
-    'Network.recv': 'Recv',
-    'Network.send': 'Send',
-    'Network.closeHandle': 'CloseHandle',
-};
+    'platform "test:host"\nrequires {}\nexposes [Console, File, Random, Channel, Clock, Network]';
 
 const platformConfig = () => ({
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: 'test:host',
-    root: '.',
-    modules: ['Console', 'File', 'Random', 'Task', 'Channel', 'Clock', 'Network'],
+    modules: ['Console', 'File', 'Random', 'Channel', 'Clock', 'Network'],
     entries: ['__entry'],
-    adapters: [
-        {
-            id: 'test:host/go',
-            profile: 'go-native',
-            abiVersion: 1,
-            operations: {
-                'Console.print': 'Print',
-                'Console.write': 'Write',
-                'Console.getInput': 'GetInput',
-                'Console.waitKey': 'WaitKey',
-                'File.readBytes': 'ReadBytes',
-                'File.writeFile': 'WriteFile',
-                'File.writeBytes': 'WriteBytes',
-                'Random.below': 'Below',
-                ...networkSymbols,
-            },
-            exports: { __entry: 'Main' },
+    adapters: {
+        'go-native': {
             runtimeServices: {
                 schemaVersion: 1,
                 operations: {
-                    'Task.spawn': { service: 'task.spawn', version: 1, effects: ['Task.Spawn'] },
                     'Channel.new': {
                         service: 'channel.new',
                         version: 1,
@@ -163,7 +129,6 @@ const platformConfig = () => ({
                     'Clock.sleep': { service: 'clock.sleep', version: 1, effects: ['Clock.Sleep'] },
                 },
                 slots: {
-                    spawn: 'Task.spawn',
                     chanNew: 'Channel.new',
                     chanSend: 'Channel.send',
                     chanRecv: 'Channel.recv',
@@ -171,7 +136,7 @@ const platformConfig = () => ({
                 },
             },
         },
-    ],
+    },
 });
 
 const message = (error: unknown): string =>
@@ -377,7 +342,6 @@ export function testHostProject(body: string, _options: TestHostOptions = {}) {
                 'import pf.Console',
                 'import pf.File',
                 'import pf.Random',
-                'import pf.Task',
                 'import pf.Channel',
                 'import pf.Clock',
                 'import pf.Network',
@@ -393,13 +357,13 @@ export function testHostProject(body: string, _options: TestHostOptions = {}) {
             '/pf/Console.lm': consoleModule,
             '/pf/File.lm': fileModule,
             '/pf/Random.lm': randomModule,
-            '/pf/Task.lm': taskModule,
             '/pf/Channel.lm': channelModule,
             '/pf/Clock.lm': clockModule,
             '/pf/Network.lm': networkModule,
             '/pf/platform.lm': platformModule,
             '/pf/platform.json': config,
         }),
+        profile: 'go-native',
         target: goNativeTarget,
         typeErrors: 'strict',
     });

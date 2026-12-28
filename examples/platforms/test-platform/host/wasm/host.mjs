@@ -1,5 +1,5 @@
 /** `Console.print :: (String) -> ()` */
-export function print(text) {
+export function consolePrint(text) {
     process.stdout.write(`${text}\n`);
     return { status: 'ok', value: null };
 }

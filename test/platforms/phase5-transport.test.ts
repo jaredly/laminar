@@ -96,8 +96,8 @@ function replaceAscii(bytes: readonly number[], from: string, to: string): numbe
 
 const showFunction = `fn show(mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(Settings.schema(), ~bytes) {
-        Schema.Result.Ok(value) -> Settings.summary(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Settings.summary(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }
 `;
@@ -156,8 +156,8 @@ describe('phase 5 stage 2: canonical transport parity', () => {
         const source = `import Settings
 ${showFunction}fn ratioOf(mut ~bytes: mut ~Vector(U8)): Float {
     match Schema.decodeBytes(Settings.schema(), ~bytes) {
-        Schema.Result.Ok(value) -> Settings.ratioOf(value)
-        Schema.Result.Err(_) -> 1.0
+        Result.Ok(value) -> Settings.ratioOf(value)
+        Result.Err(_) -> 1.0
     }
 }
 fn hugeInput(): Vector(U8) {
@@ -240,12 +240,12 @@ fn render(input: Schema.Input): String {
 fn renderAll(items: List(Schema.Input), acc: String): String {
     match items {
         [] -> acc
-        [one, ...rest] -> renderAll(rest, if acc == "" then render(one) else "\${acc},\${render(one)}")
+        [one, ...rest] -> renderAll(rest, if acc == "" { render(one) } else { "\${acc},\${render(one)}" })
     }
 }
-fn element(input: Schema.Input, path: List(String)): Schema.Result(String, List(Schema.ValidationError)) {
+fn element(input: Schema.Input, path: List(String)): Result(String, List(Schema.ValidationError)) {
     match input {
-        Schema.Input.INone -> Schema.Result.Ok("-")
+        Schema.Input.INone -> Result.Ok("-")
         _ -> Schema.decodeString(Schema.Lookup.Found(input), path)
     }
 }
@@ -255,36 +255,36 @@ fn joined(items: List(String), acc: String): String {
         [one, ...rest] -> joined(rest, "\${acc}\${one}")
     }
 }
-fn summarize(input: Schema.Input): Schema.Result(String, List(Schema.ValidationError)) {
+fn summarize(input: Schema.Input): Result(String, List(Schema.ValidationError)) {
     match input {
         Schema.Input.IList(items) -> {
             match Schema.decodeList(items, element, ["root"]) {
-                Schema.Result.Ok(values) -> Schema.Result.Ok("\${Schema.itemCount(values)}:\${joined(values, "")}")
-                Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+                Result.Ok(values) -> Result.Ok("\${Schema.itemCount(values)}:\${joined(values, "")}")
+                Result.Err(errors) -> Result.Err(errors)
             }
         }
         Schema.Input.ICase(name, items) -> {
-            if Schema.hasArity(items, 2) then { Schema.Result.Ok("\${name}:\${render(input)}") } else {
-                Schema.Result.Err([Schema.arityError(["case"], 2)])
+            if Schema.hasArity(items, 2) { Result.Ok("\${name}:\${render(input)}") } else {
+                Result.Err([Schema.arityError(["case"], 2)])
             }
         }
-        _ -> Schema.Result.Ok(render(input))
+        _ -> Result.Ok(render(input))
     }
 }
 fn probeSchema(): Schema(String) {
     let descriptor = Schema.listKind(Schema.stringKind("String"))
-    let decode = fn (input: Schema.Input): Schema.Result(String, List(Schema.ValidationError)) {
+    let decode = fn (input: Schema.Input): Result(String, List(Schema.ValidationError)) {
         summarize(input)
     }
-    let encode = fn (value: String): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
-        Schema.Result.Ok(Schema.Input.IString(value))
+    let encode = fn (value: String): Result(Schema.Input, List(Schema.ValidationError)) {
+        Result.Ok(Schema.Input.IString(value))
     }
     Schema.make(descriptor, decode, encode)
 }
 fn show(mut ~bytes: mut ~Vector(U8)): String {
     match Schema.decodeBytes(probeSchema(), ~bytes) {
-        Schema.Result.Ok(value) -> value
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> value
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }
 `;
@@ -340,18 +340,34 @@ fn show(mut ~bytes: mut ~Vector(U8)): String {
         ],
     ];
 
-    it('parses lists and cases, checks arity, and bounds counts and depth on every backend', async () => {
-        const bindings = cases
-            .map(([, bytes], index) => `    let mut c${index} = ${literal(bytes)}`)
-            .join('\n');
-        const calls = cases.map((_, index) => `show(~c${index})`).join(', ');
-        const program = check(`${probe}{\n${bindings}\n    (${calls})\n}`);
-        await compareModuleBackends(
-            moduleBackends,
-            program,
-            cases.map(([, , expected]) => expected),
-        );
-    });
+    // Compile time grows much faster than the bytes in a program, so large cases are on their own.
+    const groups: (typeof cases)[] = [];
+    let size = Infinity;
+    for (const one of cases) {
+        size += one[1].length;
+        if (size > 200) {
+            groups.push([]);
+            size = one[1].length;
+        }
+        groups.at(-1)!.push(one);
+    }
+    for (const group of groups) {
+        const first = cases.indexOf(group[0]!);
+        it(`parses lists and cases, checks arity, and bounds counts and depth on every backend (${first + 1} to ${first + group.length} of ${cases.length})`, async () => {
+            const bindings = group
+                .map(([, bytes], index) => `    let mut c${index} = ${literal(bytes)}`)
+                .join('\n');
+            const calls = group.map((_, index) => `show(~c${index})`).join(', ');
+            const program = check(`${probe}{\n${bindings}\n    (${calls})\n}`);
+            const expected = group.map(([, , result]) => result);
+            // One value in parentheses is that value, not a tuple.
+            await compareModuleBackends(
+                moduleBackends,
+                program,
+                expected.length === 1 ? expected[0] : expected,
+            );
+        });
+    }
 });
 
 describe('phase 5 stage 2: fingerprinting', () => {
@@ -416,50 +432,38 @@ exposes []
     writeFileSync(
         join(root, 'pf/platform.json'),
         JSON.stringify({
-            schemaVersion: 1,
+            schemaVersion: 2,
             id: 'local:transport',
-            root: '.',
             modules: [],
             entries: ['platformRun'],
-            adapters: [
-                {
-                    id: 'local:transport/c-native',
-                    profile: 'c-native',
-                    abiVersion: 1,
-                    exports: { platformRun: 'app_run' },
+            adapters: {
+                'c-native': {
                     product: 'executable',
                     assembly: { sources: ['host/c/main.c'] },
                 },
-                {
-                    id: 'local:transport/go-native',
-                    profile: 'go-native',
-                    abiVersion: 1,
-                    exports: { platformRun: 'Run' },
+                'go-native': {
                     product: 'executable',
                     assembly: { module: 'host/go' },
                 },
-                {
-                    id: 'local:transport/ts-node',
-                    profile: 'ts-node',
-                    abiVersion: 1,
-                    exports: { platformRun: 'platformRun' },
+                'ts-node': {
                     product: 'executable',
                     assembly: { module: 'host/ts', entry: 'driver.ts' },
                 },
-            ],
+            },
         }),
     );
+    writeFileSync(join(root, 'pf/entry.lm'), 'fn platformRun() { 0 }\n');
     writeFileSync(join(root, 'pf/host/c/main.c'), 'int main(void) { return 0; }\n');
     writeFileSync(join(root, 'pf/host/go/go.mod'), 'module probe\n\ngo 1.20\n');
     writeFileSync(join(root, 'pf/host/ts/driver.ts'), 'export const probe = 0;\n');
     writeFileSync(
         join(root, 'app/Settings.lm'),
-        'type opaque Settings := {title: String, width: U8}\nimpl Settings { derive schema }\n',
+        'type opaque Settings = {title: String, width: U8}\nimpl Settings { derive schema }\n',
     );
     const file = join(root, 'app/main.lm');
     writeFileSync(
         file,
-        'app { pf: platform "../pf" }\nimport Settings as Config\n\nfn main(config) { () }\nfn platformRun() { 0 }\n',
+        'app { pf: platform "../pf" }\nimport Settings as Config\n\nfn main(config) { () }\n',
     );
     const text = readFileSync(file, 'utf8');
     return {

@@ -7,6 +7,8 @@
 // platform learns of it when the adapter is built, not at a call.
 import type { CodecPlan, OperationPlan } from './browser-host-interpreter.ts';
 import type { SemanticFlow, SemanticType } from './frontend/elaborated.ts';
+import { namedCases } from './core/semantic.ts';
+import { waits } from './typed-ir/hosted-waits.ts';
 import { wrapperStep, type TypedProgram } from './typed-ir/typed-ir.ts';
 
 /** What planning needs of the checked program: how `Int` is represented and its nominals. */
@@ -120,7 +122,7 @@ export function planOperation(
     if (row) {
         if (row.tag !== 'record')
             throw new HostAdapterError(`${where('throws')}: the error row is not closed`);
-        for (const entry of row.fields) {
+        for (const entry of namedCases(row.fields)) {
             if (entry.type.tag !== 'tuple')
                 throw new HostAdapterError(
                     `${where(`error ${entry.name}`)}: payload is not a tuple`,
@@ -130,5 +132,5 @@ export function planOperation(
             );
         }
     }
-    return { name, params, result, errors };
+    return { name, params, result, errors, ...(waits(signature) ? { waits: true } : {}) };
 }

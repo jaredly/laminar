@@ -26,10 +26,10 @@ const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text
 
 // A module with imports: the root and its three dependencies of `test/item-cache.test.ts`.
 const FILES: Record<string, string> = {
-    '/app/Base.lm': 'type Base := Int\nimpl Base {\n    fn one() { 1 }\n    fn two() { 2 }\n}\n',
+    '/app/Base.lm': 'type Base = Int\nimpl Base {\n    fn one() { 1 }\n    fn two() { 2 }\n}\n',
     '/app/Mid.lm':
-        'import Base\ntype Mid := Int\nimpl Mid {\n    fn three() { Base.one() + Base.two() }\n}\n',
-    '/app/Side.lm': 'type Side := Int\nimpl Side {\n    fn four() { 4 }\n}\n',
+        'import Base\ntype Mid = Int\nimpl Mid {\n    fn three() { Base.one() + Base.two() }\n}\n',
+    '/app/Side.lm': 'type Side = Int\nimpl Side {\n    fn four() { 4 }\n}\n',
 };
 const MODULES = 'import Mid\nimport Side\nMid.three() + Side.four()';
 
@@ -38,7 +38,7 @@ const MODULES = 'import Mid\nimport Side\nMid.three() + Side.four()';
 const TESTS =
     'import Stack as S\nfn size(n) { S.of([n]) }\ntest "same" { assertEqual(size(1), S.push(S.empty, 1)) }\ntest "again" { assertEqual(S.of([2]), size(2)) }';
 const TEST_FILES = {
-    '/app/Stack.lm': `type Stack(a) := List(a)
+    '/app/Stack.lm': `type Stack(a) = List(a)
 impl Stack {
  const empty = Stack.([])
  fn push(stack, item) { let Stack.(items) = stack

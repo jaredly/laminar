@@ -1,0 +1,6 @@
+parse error [syntax]: use `type Token =` for a nominal type or `alias Token =` for an alias
+  --> syntax-type-colon-eq.lm:1:12
+    |
+  1 | type Token := String
+    |            ^^
+  = help: `:=` only updates a location; declare a type with `=`

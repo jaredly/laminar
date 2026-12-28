@@ -33,7 +33,7 @@ it('CLI check/test/run/emit supports imported opaque and builtin receiver calls'
     const file = join(directory, 'main.lm');
     writeFileSync(
         join(directory, 'Counter.lm'),
-        `type opaque Counter := Int
+        `type opaque Counter = Int
 impl Counter {
  fn make(mut n) { Counter.(n) }
  fn add(mut Counter.(n), mut amount) { Counter.(n + amount) }

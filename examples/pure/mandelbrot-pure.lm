@@ -15,7 +15,7 @@ fn pixelBytes() { rowBytes() * height() }
 
 // stores n as `count` little-endian bytes, starting at `at`
 fn putLE(at, n, count, ~bytes) {
-    if !count == 0 then () else {
+    if !count == 0 { () } else {
         bytes[!at] := (!n % 256)
         putLE(at + 1, (!n - (n % 256)) / 256, count - 1, ~bytes)
     }
@@ -38,14 +38,14 @@ fn header(~bytes) {
 
 // how many steps z -> z*z + c takes to leave the circle of radius 2
 fn escape(cr, ci, zr, zi, n) {
-    if !n >= limit() || !zr * !zr + !zi * !zi > 4.0 then n else {
+    if !n >= limit() || !zr * !zr + !zi * !zi > 4.0 { n } else {
         escape(!cr, !ci, !zr * !zr - !zi * !zi + cr, 2.0 * zr * zi + ci, n + 1)
     }
 }
 
 // (blue, green, red): points that never escape are black
 fn shade(n) {
-    if !n >= limit() then (0, 0, 0) else {
+    if !n >= limit() { (0, 0, 0) } else {
         let t = Float.fromInt(n) / Float.fromInt(limit())
         let u = 1 - !t
         (Float.round(8.5 * !u * !u * !u * !t * 255), Float.round(15 * !u * !u * !t * !t * 255), Float.round(9 * u * !t * !t * t * 255))
@@ -64,14 +64,14 @@ fn paint(x, y, ~bytes) {
 }
 
 fn paintRow(x, y, ~bytes) {
-    if !x >= width() then () else {
+    if !x >= width() { () } else {
         paint(!x, !y, ~bytes)
         paintRow(x + 1, y, ~bytes)
     }
 }
 
 fn paintRows(y, ~bytes) {
-    if !y >= height() then () else {
+    if !y >= height() { () } else {
         paintRow(0, !y, ~bytes)
         paintRows(y + 1, ~bytes)
     }

@@ -1,3 +1,5 @@
+import { structureKey } from './keys.ts';
+
 /** Whole-row coverage shared by source checking and independent IR validation. */
 export type CoveragePattern = null | {
     tag: string;
@@ -28,7 +30,7 @@ export function coversMatrix(domains: CoverageDomain[], matrix: CoveragePattern[
         if (!columns.length) return rows.length > 0;
         if (rows.some((row) => row.length === columns.length && row.every((p) => p === null)))
             return true;
-        const key = JSON.stringify([columns.map((t) => t.key), rows]);
+        const key = structureKey([columns.map((t) => t.key), rows]);
         if (memo.has(key)) return memo.get(key)!;
         if (active.has(key)) return false;
         active.add(key);

@@ -29,6 +29,7 @@ export function instructionSlots(i: Instruction): readonly SlotRef[] {
         case 'move':
         case 'acquire':
         case 'copy-read':
+        case 'borrow-read':
         case 'scalar-read':
             return [i.slot];
         case 'record':
@@ -80,7 +81,6 @@ function analyzeRoot(
             return (
                 use?.op === 'swap' ||
                 (use?.op === 'call' &&
-                    !use.detached &&
                     use.out.type.tag === 'plain' &&
                     factByInstruction.get(use)?.call?.normal === 'empty')
             );
@@ -147,6 +147,7 @@ function analyzeRoot(
                 if (
                     (i.op !== 'move' &&
                         i.op !== 'copy-read' &&
+                        i.op !== 'borrow-read' &&
                         i.op !== 'scalar-read' &&
                         !safeAcquires.has(i)) ||
                     s.path.length ||

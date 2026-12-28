@@ -119,6 +119,11 @@ export function checkMetadata(value: unknown, path: string): EditorMetadata {
     if (!Array.isArray(m.conflicts)) bad('conflicts must be an array of rule-name arrays');
     if (m.priorities !== undefined && (typeof m.priorities !== 'object' || m.priorities === null))
         bad('priorities must be an object from Rule#label or Rule#rank to a number');
+    if (
+        m.refused !== undefined &&
+        !(Array.isArray(m.refused) && m.refused.every((key) => typeof key === 'string'))
+    )
+        bad('refused must be an array of Rule#label');
     if (m.kinds !== undefined && (typeof m.kinds !== 'object' || m.kinds === null))
         bad('kinds must be an object from a name to an array of rules');
     if (m.highlight !== undefined) {
@@ -140,7 +145,7 @@ const emitSyntax = (
     options?: EmitOptions,
 ): EmittedGrammar => {
     const table = buildTokenTable(defaultConfig, syntax, { docComment: meta.docComment });
-    return emitTreeSitter(lowerGrammar(syntax, table, { entry: meta.entry }), table, meta, options);
+    return emitTreeSitter(lowerGrammar(syntax, table, meta), table, meta, options);
 };
 
 /** Lower a grammar and emit it, with the nodes that its labels give. */

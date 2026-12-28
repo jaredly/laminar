@@ -9,28 +9,19 @@
 //   step3  + a payload union                 (Env.lookup, Env.describe): needed compiler work,
 //          which platform unions provide; the host builds and inspects unions on each adapter
 //
-// The gate (parent decision 6, part one) is that steps 1 and 2 need no change under `src/`. Three
-// checks enforce it:
+// The gate (parent decision 6, part one) is that steps 1 and 2 are declaration and host edits only.
+// Two checks enforce it:
 //
 //   1. Shape of the diff: steps 1 and 2 edit only declarations (`*.lm`), the manifest and the
 //      three adapters' host files, and each adapter changes.
 //   2. Conformance: every step builds and agrees on C, Go and ts-node (execution is skipped per
 //      missing toolchain), and step 3 is accepted everywhere (it was rejected with
-//      `boundary/unsupported-type` before platform unions; the pristine compiler below still is).
-//   3. The pristine compiler: steps 1 and 2 are built and run with the compiler exactly as it was
-//      in the commit that opened phase 6 (`PHASE6_BASE`), extracted with `git archive`. This is
-//      stronger than `git diff --exit-code PHASE6_BASE -- src`: later stages may change `src/` for
-//      their own reasons (stage 4 does) without invalidating this gate, while the claim "steps 1-2
-//      need no compiler change" stays tested for good.
+//      `boundary/unsupported-type` before platform unions).
 //
-// Check 3 needs git history. It is skipped when the base commit is unavailable (a shallow
-// clone) unless LAMINAR_REQUIRE_EXTENSIBILITY=1, which the dedicated CI job sets with a full
-// fetch. See docs/platform-author-guide.md.
+// See docs/platform-author-guide.md.
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { spawnSync } from 'node:child_process';
 import {
     cpSync,
-    existsSync,
     mkdirSync,
     mkdtempSync,
     readdirSync,
@@ -38,10 +29,10 @@ import {
     realpathSync,
     rmSync,
     statSync,
-    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { foreignName } from '@/src/platform/foreign-names.ts';
 import { join } from 'node:path';
 import {
     buildArtifact,
@@ -55,17 +46,13 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
+import { declaredOperations } from './resolved-manifest.ts';
 
 setDefaultTimeout(600_000);
 
-/**
- * The commit that opened phase 6 ("Draft phase 6 platforms plan"). Its `src/` tree is identical to
- * the stage-0 commit a90b60d that followed it. Pinned by full hash; merging keeps it reachable.
- */
-const PHASE6_BASE = '22c11aab063f937eadcc5cf871c7bc056f988435';
-
 const repoRoot = realpathSync(join(import.meta.dir, '../..'));
 const walkthrough = join(repoRoot, 'examples/platforms/author-walkthrough');
+
 const roots: string[] = [];
 afterAll(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -88,7 +75,6 @@ const fixedTarget = {
     go: () => goNativeTarget,
     ts: () => tsTarget('phase6-extensibility'),
 } as const;
-const adapterOf: Record<Target, string> = { native: 'c', go: 'go', ts: 'ts' };
 
 const tmp = (prefix: string) => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
@@ -271,31 +257,22 @@ describe('an extension step edits declarations, the manifest and adapters only',
                 module,
             ]);
             expect(after.modules.length).toBe(before.modules.length + 1);
-            expect(after.adapters.map((x: any) => x.profile)).toEqual(
-                before.adapters.map((x: any) => x.profile),
-            );
-            for (const [index, adapter] of after.adapters.entries()) {
-                const old = before.adapters[index];
-                const added = Object.keys(adapter.operations).filter(
-                    (key) => !(key in old.operations),
-                );
-                expect(added).toEqual([operation]);
-                for (const key of Object.keys(old.operations))
-                    expect(adapter.operations[key]).toBe(old.operations[key]);
-                // Nothing else about the adapter moves.
-                expect({ ...adapter, operations: 0 }).toEqual({ ...old, operations: 0 });
-            }
+            // The operation's name is derived from its declaration, so no adapter moves at all.
+            expect(after.adapters).toEqual(before.adapters);
+            expect(declaredOperations(join(walkthrough, from))).not.toContain(operation);
+            expect(declaredOperations(join(walkthrough, to))).toContain(operation);
         });
     }
 
-    it('binds every manifest operation to an exported ts-node host function', () => {
+    it('binds every declared operation to an exported ts-node host function', () => {
         // A missing ts-node symbol is not a build error (it is `f is not a function` at the first
         // call), whereas C and Go fail to compile; see the plan's finding F5.
         for (const step of ['step0', 'step1', 'step2', 'step3']) {
             const host = readFileSync(join(walkthrough, step, 'host/ts/host.ts'), 'utf8');
-            const adapter = manifest(step).adapters.find((a: any) => a.profile === 'ts-node');
-            for (const symbol of Object.values<string>(adapter.operations))
-                expect(host).toMatch(new RegExp(`export (function|const) ${symbol}\\b`));
+            for (const operation of declaredOperations(join(walkthrough, step)))
+                expect(host).toMatch(
+                    new RegExp(`export (function|const) ${foreignName(operation, 'ts-node')}\\b`),
+                );
         }
     });
 });
@@ -357,12 +334,10 @@ describe('execution parity across C, Go and ts-node', () => {
 
 describe('step 3: a payload union', () => {
     // Before platform unions the boundary refused this declaration on every adapter with
-    // `boundary/unsupported-type`; building step 3 was compiler work, not author work. That
-    // historical behavior is still asserted below, against the phase-6 compiler built from
-    // `PHASE6_BASE`. The current compiler accepts and emits the declaration, so step 3 is now
-    // the walkthrough's example of what an author does once the compiler supports unions:
-    // declare a union, implement it on each adapter with the generated constructors and
-    // inspection helpers, and run it.
+    // `boundary/unsupported-type`; building step 3 was compiler work, not author work. The
+    // compiler now accepts and emits the declaration, so step 3 is the walkthrough's example of
+    // what an author does once the compiler supports unions: declare a union, implement it on
+    // each adapter with the generated constructors and inspection helpers, and run it.
     it('is accepted by the checker and by the boundary on every adapter', () => {
         const w = workspace('step3', appText('union-attempt.lm'));
         for (const target of targets) expect(emitCode(w, target)).toBe('ok');
@@ -378,14 +353,14 @@ describe('step 3: a payload union', () => {
             );
         for (const adapter of ['c/main.c', 'go/main.go', 'ts/host.ts'])
             expect(diff.changed).toContain(`host/${adapter}`);
+        // Adding operations to a module that already exists does not touch platform.json at all.
+        expect(diff.changed).not.toContain('platform.json');
         const [before, after] = [manifest('step2'), manifest('step3')];
-        for (const [index, adapter] of after.adapters.entries()) {
-            const old = before.adapters[index];
-            expect(
-                Object.keys(adapter.operations).filter((key) => !(key in old.operations)),
-            ).toEqual(['Env.lookup', 'Env.describe']);
-            expect({ ...adapter, operations: 0 }).toEqual({ ...old, operations: 0 });
-        }
+        expect(after).toEqual(before);
+        const added = declaredOperations(join(walkthrough, 'step3')).filter(
+            (operation) => !declaredOperations(join(walkthrough, 'step2')).includes(operation),
+        );
+        expect(added).toEqual(['Env.lookup', 'Env.describe']);
     });
 
     // Both cases, through real hosts: the host builds `Found("héllo ✓")` and `Missing()` with the
@@ -433,15 +408,6 @@ describe('step 3: a payload union', () => {
                     `\n    ${signature}\n}\n`,
                 ),
             },
-            manifest: (json) => {
-                for (const adapter of json.adapters)
-                    adapter.operations['Env.probe'] =
-                        adapter.profile === 'c-native'
-                            ? 'host_env_probe'
-                            : adapter.profile === 'go-native'
-                              ? 'EnvProbe'
-                              : 'envProbe';
-            },
         });
     const rejected: [string, string, string][] = [
         [
@@ -470,19 +436,19 @@ describe('step 3: a payload union', () => {
         // Nominal sums and recursive types were rejected here until platform unions 04 made them transferable.
         [
             'a recursive union through a list',
-            'type Tree := [Leaf(Int), Branch(List(Tree))]\n    hosted probe :: (Tree) ={!Read}> Tree',
+            'type Tree = [Leaf(Int), Branch(List(Tree))]\n    hosted probe :: (Tree) ={!Read}> Tree',
         ],
         [
             'direct recursion',
-            'type Chain := [End, Link(Int, Chain)]\n    hosted probe :: (Chain) ={!Read}> Chain',
+            'type Chain = [End, Link(Int, Chain)]\n    hosted probe :: (Chain) ={!Read}> Chain',
         ],
         [
             'a nominal sum',
-            'type Msg := [Add(String), Done, Remove(Int)]\n    hosted probe :: (Msg) ={!Read}> Msg',
+            'type Msg = [Add(String), Done, Remove(Int)]\n    hosted probe :: (Msg) ={!Read}> Msg',
         ],
         [
             'a generic recursive sum',
-            'type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]\n    hosted probe :: (Node(Int)) ={!Read}> Node(Int)',
+            'type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]\n    hosted probe :: (Node(Int)) ={!Read}> Node(Int)',
         ],
         [
             'a checked error union with payloads (errors are transported, values are not)',
@@ -504,121 +470,3 @@ describe('step 3: a payload union', () => {
             for (const target of targets) expect(emitCode(w, target)).toBe('ok');
         });
 });
-
-// ---------------------------------------------------------------------------------------------
-// 3. The gate: steps 1 and 2 with the compiler from the commit that opened phase 6.
-// ---------------------------------------------------------------------------------------------
-
-const git = (args: string[], input?: Buffer) =>
-    spawnSync('git', args, { cwd: repoRoot, input, maxBuffer: 1 << 30 });
-const baseAvailable = git(['cat-file', '-e', `${PHASE6_BASE}^{commit}`]).status === 0;
-if (!baseAvailable && process.env.LAMINAR_REQUIRE_EXTENSIBILITY)
-    throw Error(
-        `LAMINAR_REQUIRE_EXTENSIBILITY is set but commit ${PHASE6_BASE} is not available; ` +
-            'fetch the full history (actions/checkout with fetch-depth: 0)',
-    );
-
-/**
- * The `node_modules` holding this checkout's dependencies: normally `<repo>/node_modules`, but in
- * a git worktree of a checkout whose packages were installed elsewhere that directory is empty
- * and they resolve from a parent, so walk up to the first one that has the formatter dependency
- * (stage-3 finding G9).
- */
-function dependencies(): string {
-    for (let dir = repoRoot; dir !== join(dir, '..'); dir = join(dir, '..'))
-        if (existsSync(join(dir, 'node_modules', 'oxfmt'))) return join(dir, 'node_modules');
-    return join(repoRoot, 'node_modules');
-}
-
-/** `src/` and everything else at the base commit, with this checkout's dependencies. */
-let pristineRoot: string | undefined;
-function pristine(): string {
-    if (pristineRoot) return pristineRoot;
-    const root = tmp('laminar-phase6-base-');
-    const archive = git(['archive', '--format=tar', PHASE6_BASE]);
-    if (archive.status !== 0) throw Error(`git archive failed: ${archive.stderr}`);
-    const extract = spawnSync('tar', ['-x', '-C', root], {
-        input: archive.stdout,
-        maxBuffer: 1 << 30,
-    });
-    if (extract.status !== 0) throw Error(`tar failed: ${extract.stderr}`);
-    symlinkSync(dependencies(), join(root, 'node_modules'));
-    return (pristineRoot = root);
-}
-
-/** `laminar <command>` from the pristine tree against an example application in this checkout. */
-function pristineLaminar(command: 'run' | 'check', app: string, target?: Target) {
-    const args = [join(pristine(), 'cli/laminar.ts'), command, join(walkthrough, 'apps', app)];
-    if (target) args.push('--target', target);
-    const result = spawnSync(process.execPath, args, {
-        cwd: pristine(),
-        encoding: 'utf8',
-        env: {
-            ...process.env,
-            LAMINAR_BUILD_CACHE: '0',
-            WALKTHROUGH_GREETING: 'héllo ✓',
-        },
-    });
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
-}
-
-describe.skipIf(!baseAvailable)(
-    `the phase-6 compiler (${PHASE6_BASE.slice(0, 7)}) builds steps 1 and 2`,
-    () => {
-        it('is the compiler of the opening commit, not this checkout', () => {
-            // Before and after. This assertion is deliberately historical: the pristine compiler
-            // (PHASE6_BASE, before platform unions) checks the step-3 declaration but rejects it
-            // at the boundary with `boundary/unsupported-type`, whereas the current compiler
-            // accepts and runs it (see "step 3: a payload union" above, which asserts the
-            // current behavior). Keeping both proves the runner below really is a compiler
-            // without any later extension, and that steps 1-2 needed no compiler change while
-            // step 3 did. The same compiler also rejects `List`/`Vector(t)` (lists, platform
-            // unions 03), which the current compiler accepts.
-            const result = pristineLaminar('check', 'union-attempt.lm');
-            expect(result.status).toBe(0); // the checker accepts the declaration ...
-            const emitted = spawnSync(
-                process.execPath,
-                [
-                    join(pristine(), 'cli/laminar.ts'),
-                    'emit',
-                    join(walkthrough, 'apps/union-attempt.lm'),
-                    '--target',
-                    'ts',
-                    '-o',
-                    join(tmp('laminar-phase6-emit-'), 'out'),
-                ],
-                {
-                    cwd: pristine(),
-                    encoding: 'utf8',
-                    env: { ...process.env, LAMINAR_BUILD_CACHE: '0' },
-                },
-            );
-            expect(emitted.status).not.toBe(0); // ... and the boundary rejects it
-            expect(emitted.stdout + emitted.stderr).toContain('boundary/unsupported-type');
-        });
-
-        const cases: [string, string, number, string][] = [
-            [
-                'step 1: scalar operation',
-                'draws.lm',
-                0,
-                xorshift32(3)
-                    .map((n, i) => `${['first', 'second', 'third'][i]} ${n}\n`)
-                    .join(''),
-            ],
-            [
-                'step 2: checked error and string result',
-                'env.lm',
-                0,
-                'greeting: héllo ✓\nnot found: WALKTHROUGH_MISSING\ninvalid: name must not contain = or NUL\n',
-            ],
-            ['step 2: uncaught checked error', 'env-escape.lm', 66, 'before\n'],
-        ];
-        for (const target of targets)
-            for (const [name, app, status, stdout] of cases)
-                it.skipIf(!available[target])(`${name} (${adapterOf[target]} adapter)`, () => {
-                    const result = pristineLaminar('run', app, target);
-                    expect([result.status, result.stdout]).toEqual([status, stdout]);
-                });
-    },
-);

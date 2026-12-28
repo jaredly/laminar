@@ -13,8 +13,9 @@ design 4, "type modules in the style of Roc".
 
 Implemented:
 
-- `type Name := ...` declares a nominal type over any closed backing type. `type Name = ...`
-  stays an alias. The old `type Name { ... }` declaration has been removed.
+- `type Name = ...` declares a nominal type over any closed backing type. `alias Name = ...`
+  declares a structural alias. `:=` is only the swap operator. The old `type Name { ... }`
+  declaration has been removed.
 - Recursion goes through nominal types only, with unchanged type parameters. Within a file,
   types and functions may recur through each other. Structural types and aliases stay finite.
 - Qualified construction and patterns, contextual bare tags and records, the `Option` prelude
@@ -32,7 +33,7 @@ Implemented:
 Also implemented:
 
 - Mutual recursion is allowed within a module. Import cycles are not.
-- An opaque type is spelled `type opaque Name := ...`.
+- An opaque type is spelled `type opaque Name = ...`.
 
 The [remaining decisions](#decisions-to-make) retain the original design discussion. Opaque types,
 imports, receiver method calls and explicit `where` clauses are implemented.
@@ -148,11 +149,11 @@ Laminar has aliases, transparent nominal types and opaque nominal types:
 
 | Today | Meaning |
 | --- | --- |
-| `type Name = T` | Alias, expanded where used. |
-| `type Name := T` | A new type with backing type `T`. |
-| `type linear Name := T` | A nominal type with linear ownership. |
-| `type opaque Name := T` | A nominal type whose representation is private to its defining file. |
-| `type linear opaque Name := T` | A linear nominal type with the same representation boundary. |
+| `alias Name = T` | Alias, expanded where used. |
+| `type Name = T` | A new type with backing type `T`. |
+| `type linear Name = T` | A nominal type with linear ownership. |
+| `type opaque Name = T` | A nominal type whose representation is private to its defining file. |
+| `type linear opaque Name = T` | A linear nominal type with the same representation boundary. |
 
 Tags are scoped to their nominal type. `Shape.Circle(1)` identifies `Shape`; bare `Circle(1)`
 needs an expected type or remains structural. Two nominal types and a structural union may share
@@ -160,22 +161,23 @@ the same tag. The old declaration syntax and global constructor table are gone.
 
 ### Syntax
 
-`:=` declares a nominal type, with any type on the right. `=` stays an alias, so **no existing alias
-changes meaning**. Implemented forms include:
+`type Name = T` declares a nominal type, with any type on the right. `alias Name = T` declares a
+structural alias, and `alias` takes no `linear` or `opaque` modifier. `:=` is only the swap
+operator. Implemented forms include:
 
 ```
-type Bytes = Vector(Int)                       // alias, unchanged
-type UserId := Int                             // nominal
-type linear Conn := {fd: Int}                  // linear nominal
-type Color := [Red, Green, Custom(Int, Int)]   // replaces `type Color { ... }`
-type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]
-type Point := {x: Float, y: Float}
+alias Bytes = Vector(Int)                      // structural alias
+type UserId = Int                              // nominal
+type linear Conn = {fd: Int}                   // linear nominal
+type Color = [Red, Green, Custom(Int, Int)]    // replaces `type Color { ... }`
+type Tree(a) = [Leaf, Node(Tree(a), a, Tree(a))]
+type Point = {x: Float, y: Float}
 ```
 
 Long `[...]` backing types can span lines. Type names start with a capital letter.
 
-Opaque types are implemented. The forms are `type opaque Token := String` and
-`type linear opaque Conn := {fd: Int}`. Roc spells an opaque type `Token :: Str`; Laminar uses
+Opaque types are implemented. The forms are `type opaque Token = String` and
+`type linear opaque Conn = {fd: Int}`. Roc spells an opaque type `Token :: Str`; Laminar uses
 `opaque` because `::` already introduces a signature.
 
 Aliases remain useful where any value of the same shape should be accepted. Two places need them:
@@ -232,7 +234,7 @@ access, `p.x` reads its field, `p.x := 2.0` assigns it, and `~p.x` lenses it. Ne
 can pass through both nominal and structural records. Otherwise `p.x` infers a structural record:
 
 ```
-type Point := {x: Float, y: Float}
+type Point = {x: Float, y: Float}
 fn get(p) { p.x }              // infers a structural record parameter
 get(Point.{x: 1.0, y: 2.0})    // type error
 ```
@@ -315,7 +317,7 @@ equality away from every user. That is accepted today too.
 
 ### Parameters and recursion
 
-- Parameters are implemented: `type Pair(a, b) := (a, b)`.
+- Parameters are implemented: `type Pair(a, b) = (a, b)`.
 - Nominal types may refer to themselves and to each other. Structural types and aliases stay
   finite.
 - As in Roc, a recursive reference must pass the type parameters unchanged. Laminar specializes
@@ -327,7 +329,7 @@ equality away from every user. That is accepted today too.
 ### Errors and dependencies stay structural
 
 Throws rows are union rows, and nominal values cannot be thrown. A thrown value is a structural
-tag, though its payload may be nominal. A named set of errors stays an alias: `type ParseError = [Empty, NotADigit(String)]`.
+tag, though its payload may be nominal. A named set of errors stays an alias: `alias ParseError = [Empty, NotADigit(String)]`.
 
 Dependency names have the clash described in the
 [earlier investigation](done/module-system-options.md#what-makes-this-harder). Type modules offer a
@@ -344,7 +346,7 @@ discussion below gives the reasons. Method calls are built. Opaque types are bui
 ### The shape
 
 ```laminar
-type Point := {x: Float, y: Float}
+type Point = {x: Float, y: Float}
 
 impl Point {
     const origin = Point.{x: 0.0, y: 0.0}
@@ -358,7 +360,7 @@ impl Point {
 
     fn shifted(p) { add(p, Point.{x: 1.0, y: 1.0}) }
 
-    type Bounds := {low: Point, high: Point}
+    type Bounds = {low: Point, high: Point}
 
     impl Bounds {
         width :: (Point.Bounds) => Float
@@ -569,7 +571,7 @@ interface. Every other top-level item is private.
 
 ```
 // Stack.lm (`empty` is a constant)
-type opaque Stack(a) := List(a)
+type opaque Stack(a) = List(a)
 
 impl Stack {
     const empty = Stack.([])
@@ -621,7 +623,7 @@ define-before-use rule, so this needs the order independence of
 ### Other kinds of file
 
 - **A namespace module** holds functions with no type of its own. It declares an empty type,
-  `type Math := []`, and puts the functions in `impl Math`. No value of it can be made. `[]` is
+  `type Math = []`, and puts the functions in `impl Math`. No value of it can be made. `[]` is
   a valid empty backing type. Its nominal form is built, with no runtime constructor or value;
   empty `match` remains refused with `empty-case`.
 - **A program** is a lowercase file such as `main.lm`. It may hold top-level expressions and cannot
@@ -660,11 +662,11 @@ followed by anything is a qualified name. A field of a tag has no meaning today.
 
 ```
 // Ast.lm
-type Ast := []
+type Ast = []
 
 impl Ast {
-    type Expr := [Num(Int), Add(Expr, Expr), Block(List(Stmt))]
-    type Stmt := [Bind(String, Expr), Print(Expr)]
+    type Expr = [Num(Int), Add(Expr, Expr), Block(List(Stmt))]
+    type Stmt = [Bind(String, Expr), Print(Expr)]
 }
 ```
 
@@ -702,11 +704,11 @@ in any order. This is proposed; definitions currently follow source order. Top-l
 **expressions** in a program will still run in order. These examples need mutual recursion:
 
 ```
-fn even(n) { if n == 0 then true else odd(n - 1) }     // Unbound name odd
-fn odd(n) { if n == 0 then false else even(n - 1) }
+fn even(n) { if n == 0 { true } else { odd(n - 1) } }     // Unbound name odd
+fn odd(n) { if n == 0 { false } else { even(n - 1) } }
 
-type A := [AEnd, MkA(B)]                            // Unknown type B
-type B := [MkB(A)]
+type A = [AEnd, MkA(B)]                            // Unknown type B
+type B = [MkB(A)]
 ```
 
 The global constructor table and `constructor-declared-after-use` were already removed by the
@@ -726,7 +728,7 @@ then check the bodies.
 | Parameters | Check the unchanged-arguments rule across the whole group. |
 
 The original exploration accepted a type with no finite value (**ran**); its current spelling is
-`type Loop := [L(Loop)]`. Mutual recursion makes such mistakes easier to write across two declarations. Rejecting them is a separate
+`type Loop = [L(Loop)]`. Mutual recursion makes such mistakes easier to write across two declarations. Rejecting them is a separate
 choice, and not required.
 
 ### Values
@@ -786,8 +788,8 @@ The graph in step 1 is built before types are known. But which definition `x.siz
 depends on the type of `x`:
 
 ```
-type Tree := [Leaf, Node(Forest)]
-type Forest := [Empty, Cons(Tree, Forest)]
+type Tree = [Leaf, Node(Forest)]
+type Forest = [Empty, Cons(Tree, Forest)]
 
 impl Tree {
     fn size(t) { ... Node(f) -> f.size() ... }
@@ -812,7 +814,7 @@ reason to build method calls after mutual recursion.
 ### One kind of union
 
 The [union plan](done/one-kind-of-union-plan.md) is built. There is now **one kind of union, the
-structural one**. Former declared unions are nominal types that **wrap** structural unions. There is no separate nominal union construct, and `:=` works the
+structural one**. Former declared unions are nominal types that **wrap** structural unions. There is no separate nominal union construct, and `type Name = ...` works the
 same way over a record or a scalar.
 
 What changed is recursion:
@@ -822,7 +824,7 @@ What changed is recursion:
 | Recursive data | recursive structural types and aliases | nominal types only |
 | Solver | relaxed occurs check, cycle-safe traversals, unification of cyclic types | none of these |
 | Typed IR | a table of recursive types with canonical IDs | nominal types use the former declared-union representation |
-| New nominal construct | `newtype`, one constructor | `:=` over any backing type |
+| New nominal construct | `newtype`, one constructor | `type ... =` over any backing type |
 | An accidental self-reference | may infer a recursive type and fail later | stays `infinite-type` |
 | `fn total(t)` on a tree, no signature | works with bare tags | works with one qualified pattern |
 | Recursive data without a declaration | possible | not possible |
@@ -894,7 +896,7 @@ a complete module system without any method syntax.
 | # | Question | Recommendation |
 | --- | --- | --- |
 | 1 | Recursion through nominal types only, replacing recursive structural types? | **Built:** yes, through the union plan. |
-| 2 | How is an opaque type spelled? | **Decided:** `type opaque N := T`. |
+| 2 | How is an opaque type spelled? | **Decided:** `type opaque N = T`. |
 | 3 | When is a bare tag or record nominal? | **Built:** when the expected type is already known, or another arm is qualified. |
 | 4 | Equality on nominal types? | **Built:** derived if transparent; `derive eq` opt-in if opaque. |
 | 5 | Where is the opaque boundary? | **Built:** the defining module file. |

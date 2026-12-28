@@ -2,6 +2,7 @@ import { same, type Expr } from '@/src/backend/imperative/code.ts';
 import type { Statement } from '@/src/backend/imperative/statements.ts';
 import type { LayoutLookup } from '@/src/backend/lens-storage.ts';
 import type { Cell, Data, View } from '@/src/backend/storage.ts';
+import { pathKey } from '@/src/keys.ts';
 
 /**
  * Whether a lens over `id` has a plain read pointer at every endpoint, so it needs no
@@ -112,12 +113,10 @@ export const homeTracker = <L extends { address?: Expr }>(state: {
         const leaf = state.storage.get(view);
         if (Array.isArray(leaf) || !leaf.address) return;
         const at = state.homes.get(view.cell) ?? new Map<string, Data<L>>();
-        at.set(JSON.stringify(view.path), leaf);
+        at.set(pathKey(view.path), leaf);
         state.homes.set(view.cell, at);
     };
     const home = (view: View<L>): Data<L> | undefined =>
-        Array.isArray(view)
-            ? undefined
-            : state.homes.get(view.cell)?.get(JSON.stringify(view.path));
+        Array.isArray(view) ? undefined : state.homes.get(view.cell)?.get(pathKey(view.path));
     return { rememberHome, home };
 };

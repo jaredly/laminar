@@ -18,7 +18,7 @@ test('Phase 9 task and channel programs, strict batch, both Int modes and runtim
 
 test('Phase 9 a tail-recursive task keeps the iterative continuation', () => {
     const count = (n: number) =>
-        `fn count(n) {if n == 0 then 0 else count(n - 1)}\n{let ch = chanNew()\n spawn(fn () {chanSend(ch, count(${n}))})\n chanRecv(ch)}`;
+        `fn count(n) {if n == 0 { 0 } else { count(n - 1) }}\n{let ch = chanNew()\n Task.detach(~async (fn () {chanSend(ch, count(${n}))})())\n chanRecv(ch)}`;
     gate(
         [
             {
@@ -43,7 +43,7 @@ test('Phase 9 every task blocked traps instead of returning', () => {
     const deadlocks = [
         '{let ch = chanNew()\n chanRecv(ch)}',
         '{let ch = chanNew()\n chanSend(ch, 1)}',
-        '{let a = chanNew()\n let b = chanNew()\n spawn(fn () {let x = chanRecv(a)\n chanSend(b, x)})\n let y = chanRecv(b)\n chanSend(a, y)}',
+        '{let a = chanNew()\n let b = chanNew()\n Task.detach(~async (fn () {let x = chanRecv(a)\n chanSend(b, x)})())\n let y = chanRecv(b)\n chanSend(a, y)}',
     ];
     const samples = deadlocks.map((source, index) => ({
         name: 'deadlock' + index,

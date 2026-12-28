@@ -1,6 +1,6 @@
 // The platform's three effect identities. Read versus write is by operation, not by SQL text:
 // `Stmt.step` runs arbitrary SQL, so it is conservatively a write.
-type Sql := []
+type Sql = []
 
 impl Sql {
     effect Open

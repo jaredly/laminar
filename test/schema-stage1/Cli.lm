@@ -5,24 +5,24 @@
 import Schema
 import Text
 
-type Cli := []
+type Cli = []
 
 impl Cli {
     fn parse(
         schema: Schema(a),
         args: List(String),
-    ): Schema.Result(a, List(Schema.ValidationError)) {
+    ): Result(a, List(Schema.ValidationError)) {
         let fields = fieldsOf(Schema.describe(schema))
         let (entries, parseErrors) = collect(fields, args)
         let decoded = Schema.decode(schema, Schema.Input.IRecord(entries))
         let errors = Schema.concat(parseErrors, Schema.errorsOf(decoded))
         match decoded {
             Ok(value) -> {
-                if Schema.isEmpty(errors) then { Schema.Result.Ok(value) } else {
-                    Schema.Result.Err(errors)
+                if Schema.isEmpty(errors) { Result.Ok(value) } else {
+                    Result.Err(errors)
                 }
             }
-            Err(_) -> Schema.Result.Err(errors)
+            Err(_) -> Result.Err(errors)
         }
     }
 
@@ -39,11 +39,11 @@ impl Cli {
     fn collect(
         fields: List(Schema.Field),
         args: List(String),
-    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+    ): (List(Schema.InputField), List(Schema.ValidationError)) {
         match args {
             [] -> ([], [])
             [argument, ...rest] -> {
-                if Text.startsWith(Text.chars(argument), Text.chars("--")) then {
+                if Text.startsWith(Text.chars(argument), Text.chars("--")) {
                     let key = Text.dropPrefix(argument, 2)
                     match rest {
                         [] -> missingValue(key, fields)
@@ -60,7 +60,7 @@ impl Cli {
                             )
                         }
                     }
-                } else collect(fields, rest)
+                } else { collect(fields, rest) }
             }
         }
     }
@@ -69,13 +69,13 @@ impl Cli {
     fn missingValue(
         key: String,
         fields: List(Schema.Field),
-    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+    ): (List(Schema.InputField), List(Schema.ValidationError)) {
         match Schema.findField(key, fields) {
             Some(field) -> (
-                [(key, placeholder(field.schema))],
+                [Schema.inputField(key, placeholder(field.schema))],
                 [Schema.error([key], "missing-value", "a value after the flag")],
             )
-            None -> ([(key, Schema.Input.IString(""))], [])
+            None -> ([Schema.inputField(key, Schema.Input.IString(""))], [])
         }
     }
 
@@ -83,14 +83,14 @@ impl Cli {
         key: String,
         text: String,
         field: Option(Schema.Field),
-    ): ((String, Schema.Input), List(Schema.ValidationError)) {
+    ): (Schema.InputField, List(Schema.ValidationError)) {
         match field {
-            None -> ((key, Schema.Input.IString("")), [])
+            None -> (Schema.inputField(key, Schema.Input.IString("")), [])
             Some(found) -> {
                 let parsed = parseLeaf(found.schema, [key], text)
                 match parsed {
-                    Ok(input) -> ((key, input), [])
-                    Err(errors) -> ((key, placeholder(found.schema)), errors)
+                    Ok(input) -> (Schema.inputField(key, input), [])
+                    Err(errors) -> (Schema.inputField(key, placeholder(found.schema)), errors)
                 }
             }
         }
@@ -102,24 +102,24 @@ impl Cli {
         descriptor: Schema.Descriptor,
         path: List(String),
         text: String,
-    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+    ): Result(Schema.Input, List(Schema.ValidationError)) {
         match descriptor {
             BoolKind(_) -> match text {
-                "true" -> Schema.Result.Ok(Schema.Input.IBool(true))
-                "false" -> Schema.Result.Ok(Schema.Input.IBool(false))
-                _ -> Schema.Result.Err([Schema.error(path, "bool-token", "true or false")])
+                "true" -> Result.Ok(Schema.Input.IBool(true))
+                "false" -> Result.Ok(Schema.Input.IBool(false))
+                _ -> Result.Err([Schema.error(path, "bool-token", "true or false")])
             }
-            StringKind(_) -> Schema.Result.Ok(Schema.Input.IString(text))
+            StringKind(_) -> Result.Ok(Schema.Input.IString(text))
             IntegerKind(_) -> {
-                if Text.canonicalInteger(text) then {
-                    Schema.Result.Ok(Schema.Input.IInteger(text))
+                if Text.canonicalInteger(text) {
+                    Result.Ok(Schema.Input.IInteger(text))
                 } else {
-                    Schema.Result.Err([
+                    Result.Err([
                         Schema.error(path, "canonical-integer", "canonical base-10 text"),
                     ])
                 }
             }
-            _ -> Schema.Result.Err([Schema.error(path, "unsupported", "a CLI flag type")])
+            _ -> Result.Err([Schema.error(path, "unsupported", "a CLI flag type")])
         }
     }
 

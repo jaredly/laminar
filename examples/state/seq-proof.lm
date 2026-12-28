@@ -1,0 +1,6 @@
+import ../../lib/state/Seq
+import ./Item
+
+fn applySeq(edit: Seq.Edit(String, Item, Item.Edit), mut ~seq: mut ~Seq(String, Item)): Option(Seq.Edit(String, Item, Item.Edit)) {
+    Seq.apply(edit, ~seq)
+}

@@ -60,7 +60,7 @@ const allowedImports: Record<string, readonly string[]> = {
         'context',
         'imports',
     ],
-    imports: ['../capabilities', '../types', 'context'],
+    imports: ['../../definition-names', '../capabilities', '../types', 'context'],
     effects: [
         '../../effect-sightings',
         '../../effects',
@@ -85,7 +85,13 @@ const allowedImports: Record<string, readonly string[]> = {
         'lens-mode',
     ],
     // What a lens may do, which every concern that sees one asks; it holds no state.
-    'lens-mode': ['../ast', '../normalize-vectors', '../types', 'context'],
+    'lens-mode': [
+        '../../definition-names',
+        '../ast',
+        '../normalize-vectors',
+        '../types',
+        'context',
+    ],
     literals: ['../../scalars', '../types', 'context'],
     explain: ['../../unwind', '../ast', '../identity', '../mismatch', '../types', 'context'],
     // Visitors may use the concerns, but never `Inferencer`; `visit/context` is what they are given.

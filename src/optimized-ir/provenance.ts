@@ -1,8 +1,4 @@
-import {
-    borrowedCompletionOrder,
-    scalarCopyType,
-    directLens,
-} from '../typed-ir/place-semantics.ts';
+import { borrowedCompletionOrder, directLens } from '../typed-ir/place-semantics.ts';
 import { nestedBlocks, type IRBlock, type SlotRef } from '../typed-ir/typed-ir.ts';
 import { countUses } from './native.ts';
 import type { InstructionFacts } from './optimized-ir.ts';
@@ -37,7 +33,7 @@ export function analyzeBlock(
     );
     const copied = new Set(
         block.instructions.flatMap((i) =>
-            i.op === 'call' && !i.detached && globals.get(i.callee) === NATIVE_DUP ? i.args : [],
+            i.op === 'call' && globals.get(i.callee) === NATIVE_DUP ? i.args : [],
         ),
     );
     const values = new Map<string, InstructionFacts>();
@@ -59,7 +55,11 @@ export function analyzeBlock(
             effects = [];
             if (uses.get(instruction.out.id) === 1 && copied.has(instruction.out.id))
                 escape = 'none';
-        } else if (instruction.op === 'scalar-read' || instruction.op === 'copy-read') {
+        } else if (
+            instruction.op === 'scalar-read' ||
+            instruction.op === 'copy-read' ||
+            instruction.op === 'borrow-read'
+        ) {
             effects =
                 instruction.op === 'copy-read'
                     ? ['mutable-read', 'debug-fullness', 'language-copy']
@@ -90,7 +90,6 @@ export function analyzeBlock(
         let call: InstructionFacts['call'];
         if (instruction.op === 'call' || instruction.op === 'native') {
             call = {
-                materialization: instruction.args.map(() => 'unknown'),
                 normal: 'unknown',
                 checkedThrow: { arguments: 'unknown', unwind: instruction.unwind ?? [] },
                 returnedLens: instruction.out.type.tag === 'flow' ? 'deferred' : 'none',
@@ -104,7 +103,7 @@ export function analyzeBlock(
                     : callee?.tag === 'plain'
                       ? callee.value
                       : undefined;
-            if (fn?.tag === 'fn' && !instruction.detached) {
+            if (fn?.tag === 'fn') {
                 const borrowed = fn.args.flatMap((arg, k) =>
                     arg.tag === 'flow' && arg.lensMode !== 'own' ? [instruction.args[k]!] : [],
                 );
@@ -118,11 +117,6 @@ export function analyzeBlock(
                     Array.isArray(ordered) && !ordered.length ? 'empty' : ordered;
                 const deferred = fn.result.tag === 'flow';
                 call = {
-                    materialization: fn.args.map((arg) =>
-                        (arg.tag === 'plain' ? scalarCopyType(arg.value) : scalarCopyType(arg.read))
-                            ? 'scalar-identity'
-                            : 'unknown',
-                    ),
                     normal: deferred ? 'unknown' : obligations,
                     checkedThrow: { arguments: obligations, unwind: instruction.unwind ?? [] },
                     returnedLens: deferred ? 'deferred' : 'none',

@@ -18,4 +18,5 @@ export const builtinTypeArity: Record<string, number> = {
 export const isBuiltinTypeName = (name: string) => Object.hasOwn(builtinTypeArity, name);
 
 /** The types that `preludeTypes` declares. */
-export const isPreludeTypeName = (name: string) => name === 'List' || name === 'Option';
+export const isPreludeTypeName = (name: string) =>
+    name === 'List' || name === 'Option' || name === 'Result';

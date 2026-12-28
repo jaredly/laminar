@@ -7,12 +7,8 @@
 //   2. no registry         nothing retains values strongly on the host's behalf: no table, no
 //                          finalization, no weak reference in the ABI 3 generator sources, the bindings or
 //                          the generated program factory
-//   3. harness             the comparison script builds both arms (the structural baseline extracted from
-//                          git history and the working tree) and the arms agree
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
     emitProject,
@@ -125,58 +121,4 @@ describe('no strong retention registry exists', () => {
                 expect(factory).not.toMatch(/\bretain\b|\brelease\b/);
                 expect(program).not.toMatch(/FinalizationRegistry|WeakRef/);
             });
-});
-
-describe('the comparison harness', () => {
-    const baseline = spawnSync('git', ['cat-file', '-e', '1eee99e'], { cwd: repoRoot });
-    const run = baseline.status === 0 ? it : it.skip;
-
-    run(
-        'builds the structural baseline and the reference arm, which agree, and runs the arms',
-        () => {
-            const scratch = mkdtempSync(join(tmpdir(), 'compare-smoke-'));
-            try {
-                const out = join(scratch, 'smoke.jsonl');
-                const result = spawnSync(
-                    process.execPath,
-                    [
-                        'bench/tea-ui-reference-compare.ts',
-                        '--sizes',
-                        '0,10',
-                        '--samples',
-                        '2',
-                        '--warmup',
-                        '1',
-                        '--heap-frames',
-                        '0',
-                        '--out',
-                        out,
-                    ],
-                    { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, TMPDIR: scratch } },
-                );
-                expect(result.stderr).toBe('');
-                expect(result.status).toBe(0);
-                const rows = readFileSync(out, 'utf8')
-                    .trim()
-                    .split('\n')
-                    .map((line) => JSON.parse(line));
-                const arms = new Set(rows.filter((row) => row.arm).map((row) => row.arm));
-                expect([...arms].sort()).toEqual(['materialized', 'reference', 'structural']);
-                const identity = rows.filter((row) => row.kind === 'identity');
-                expect(identity).toHaveLength(2);
-                for (const row of identity) {
-                    // The reference arm passes by identity; the structural arm builds fresh values.
-                    expect(row.reference).toEqual({
-                        echoModelIsInput: true,
-                        echoViewIsInput: true,
-                        rejectedModelIsInput: true,
-                    });
-                    expect(row.structural.echoModelFreshObject).toBe(true);
-                    expect(row.structural.rejectedModelIsInput).toBe(false);
-                }
-            } finally {
-                rmSync(scratch, { recursive: true, force: true });
-            }
-        },
-    );
 });

@@ -14,7 +14,6 @@ export function siteLabel(
     if (site.kind === 'throw') return `\`${at}\` throws here`;
     if (site.kind === 'rethrow') return `\`${at}\` rethrows here`;
     if (site.kind === 'pass') return passLabel(at, site, names);
-    if (site.kind === 'spawn') return `\`${at}\` spawns a task here`;
     if (site.kind === 'merge') return `\`${at}\` makes two function types one here`;
     if (site.kind === 'end') return endLabel(at, site, names);
     const callee = site.callee;

@@ -1,6 +1,6 @@
 # Language feature × backend matrix
 
-Status as of **2026-12-21**, based on main at `4a74e4ca`. This is a hand-maintained overview
+Status as of **2026-12-26**, after the [async plan](done/async-plan.md). This is a hand-maintained overview
 for comparing the backends at a glance. The detailed and authoritative sources remain:
 
 - [`docs/architecture.md`](architecture.md) — pipeline stages and which IR each backend consumes
@@ -18,7 +18,7 @@ for comparing the backends at a glance. The detailed and authoritative sources r
 | --- | --- | --- | --- |
 | **Reference** | `reference` (`run`, `test`) | Typed IR, interpreted by `src/eval-typed.ts`; behavioral oracle | Playground reference interpreter; `foreign` hooks for platform operations |
 | **Linear / JS** | `linear` (`emit`), `js` (`emit`, `run`) | Typed IR → verified linear IR → printed IR or JavaScript runtime; no concrete layouts or target config | Value-passing only |
-| **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser` |
+| **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build`, `dev` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser` |
 | **C** | `native` (alias `c`) | Concrete IR → C11, compiled by `clang` | `c-native` |
 | **Go** | `go` | Concrete IR → Go | `go-native` |
 | **Direct Wasm** | `wasm` (`check`, `emit`, `build`, `run`), `wasm-direct-browser` (`emit`, `build` for platforms) | Concrete IR → Wasm binary emitted in TypeScript; no external assembler | `wasm-node` (standalone/runner), `wasm-direct-node`, `wasm-direct-browser` |
@@ -36,8 +36,8 @@ explain the non-obvious cells.
 | Scalars & operators (`Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String`; arithmetic, bit ops, conversions) | Yes | Yes | Yes¹ | Yes | Yes | Yes² |
 | String interpolation & builtin members (`String.*`, `Vector.*`, scalar type members) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Tuples, records, structural unions | Yes | Yes | Yes | Yes | Yes | Yes |
-| Nominal records & sums (`type T := ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
-| Opaque types (`type opaque T := ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
+| Nominal records & sums (`type T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Opaque types (`type opaque T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
 | Generics & specialization | Yes | Yes | Yes | Yes | Yes | Yes |
 | Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -62,14 +62,17 @@ explain the non-obvious cells.
 | Returned lenses, lens-valued matches/scopes, manual restoration (`lens`, `aslens`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Fatal traps (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |
-| Tasks, channels, sleep (`spawn`, `chanNew`, `chanSend`, `chanRecv`, `sleep`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
+| Channels, sleep (`chanNew`, `chanSend`, `chanRecv`, `sleep`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
+| Tasks (`async`, `Task`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
+| Task groups (`Task.all`, `Task.race`) and lists of tasks | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
 
 ### Platforms, tooling, and interfaces
 
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Explicit platforms & hosted operations (`app { pf: platform ... }`) | Partial¹⁶ | No¹⁷ | Yes | Yes | Yes | Yes¹⁸ |
-| Hot reload & live REPL | Yes | No | Partial¹⁹ | No | No | No |
+| Hosted operations declared `!Async` (may wait beside other tasks) | Partial¹⁶ | No¹⁷ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
+| Hot reload & live REPL | Yes | No | Partial¹⁹ | Partial²⁴ | Partial²⁴ | No |
 | Compiled test execution (`laminar test --target ...`) | Yes | No | No²⁰ | Yes | Yes | No²⁰ |
 | Public library/host exports | No | No | Yes²¹ | Yes²¹ | No²² | No²³ |
 
@@ -106,14 +109,17 @@ explain the non-obvious cells.
    compile-and-run probe of `inject`/`#name` succeeded.
 10. The linear backend lowers owned lenses in a program without shared reads (see note 5).
 11. Not part of the value-passing subset: the linear backend rejects tasks and channels.
-12. TypeScript supports tasks and channels in suspending scheduler mode; forcing direct style
-    (`{ suspending: false }`) rejects them. Available on both `ts-node` and `ts-browser`.
-13. C has no task or channel runtime: `spawn` reports `unsupported('spawn has no C
-    implementation')`; channel natives have no C implementation (`unsupported-import`).
-14. Go runs tasks with goroutines and supports `spawn`, channels and `sleep`; spawned tasks must
-    return `()`. `demo-net`'s Go adapter opts into the boundary scheduler capability.
-15. Direct Wasm has no scheduler/task implementation: `spawn` raises `unsupported-wasm`
-    (`Detached tasks`), and channel natives are unsupported imports.
+12. TypeScript runs tasks and channels in suspending scheduler mode; forcing direct style
+    (`{ suspending: false }`) rejects them. Available on both `ts-node` and `ts-browser`. A hosted
+    operation declared `!Async` may return a promise, which parks its task while others run.
+13. C has no task or channel runtime: `async` reports `unsupported-async`, and channel natives have
+    no C implementation (`unsupported-import`).
+14. A task is a goroutine, so tasks run in parallel, and the Go adapter must set `"scheduler": true`
+    for a program that waits. `Task.all` and `Task.race` take lists of tasks as any lens on a list does.
+    A hosted operation declared `!Async` takes a `context.Context` first, which is done when its task is
+    cancelled. `demo-net`'s Go adapter opts into the boundary scheduler capability.
+15. Direct Wasm has no scheduler/task implementation: `async` reports `unsupported-async`, and
+    channel natives are unsupported imports.
 16. The reference evaluator runs platform operations through `foreign` hooks in the playground
     (and compiler tests); it is not a CLI platform adapter. The CLI compiles explicit platform
     applications through a real adapter.
@@ -123,9 +129,11 @@ explain the non-obvious cells.
 18. Through the direct profiles `wasm-direct-node` (authored Node host) and
     `wasm-direct-browser` (embedded page product). Standalone `wasm` has no platform adapter
     unless the application's manifest selects one.
-19. In the playground only (`Compiled TypeScript` swaps definitions and runs REPL cells); the
-    CLI `--hot-reload`/`--repl` flags run the reference evaluator only. Direct Wasm, C and Go
-    are not hot-reloadable.
+19. In the playground, `Compiled TypeScript` swaps definitions and runs REPL cells; the CLI
+    `--hot-reload` and `--repl` flags do not run it. `laminar dev` swaps a `ts-browser` program in a
+    page when the page can keep its values, and reloads otherwise (see
+    [browser pages](hot-reload.md#browser-pages-laminar-dev)). Direct Wasm is not
+    hot-reloadable.
 20. CLI `laminar test --target` accepts `reference`, `native` and `go` only. TypeScript and
     Wasm have Bun test suites (`test/ts/`, `test/wasm/`) and compiled-test helpers, but the CLI
     test command is not routed to them.
@@ -136,6 +144,8 @@ explain the non-obvious cells.
     adapter entries are a separate mechanism and do work on Go.
 23. Standalone Wasm has no public library exports. Explicit platforms expose entry wrappers
     through the generated loader (`wasm-direct-node`/`wasm-direct-browser`).
+24. CLI `run --hot-reload --target native` or `--target go` swaps whole-program versions into the
+    running process, with no REPL. See [hot reload](hot-reload.md#compiled-programs).
 
 ## Host boundary and platform profiles
 
@@ -151,13 +161,13 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | Host-boundary resources | Yes (ABI 2) | Yes (ABI 2) | Yes (ABI 2; handles under ABI 3) | No (ABI 2; `boundary/wasm-wire-resource`) | — |
 | ABI 3 pass-by-reference (`values`/`LmHostOperations`) | No | No | Yes (`ts-node`, `ts-browser`) | No | — |
 | Boundary callbacks/closures/tuples | No (`boundary/unsupported-tuple`, unresolved parameter) | No | No | No | — |
-| Scheduler / runtime services at the boundary | No task runtime (an adapter may declare `scheduler`, but no tasks run) | Yes (adapter `"scheduler": true`, e.g. `demo-net`) | Yes (driver owns scheduler; suspending mode) | Rejected (`boundary/wasm-scheduler`) | — |
+| Scheduler / runtime services at the boundary | Rejected (`boundary/no-scheduler`) | Yes (adapter `"scheduler": true`, e.g. `demo-net`); an `!Async` operation takes a context | Yes (suspending mode); an `!Async` operation may give a promise, and an `!Async` entry does | Rejected (`boundary/no-scheduler`) | — |
 | Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl` | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper` | Playground hooks for `demo-io`/bundled platform |
 
 ### Runtime host notes
 
 These describe the host services each backend/runtime provides directly, beside any hosted
-operations a platform manifest declares. A platform can implement arbitrary operations (files,
+operations a platform declares. A platform can implement arbitrary operations (files,
 random, network) in its own host language on any profile that language supports; the shipped
 example adapters are the reference, not the limit of the compiler.
 
@@ -172,7 +182,7 @@ example adapters are the reference, not the limit of the compiler.
 - **TypeScript** — `TsHost` supplies `stdout`, `stdin`, `key`, `seed`, `readFileSync` and
   `writeFileSync`; the Node host implements all of them. In the browser, the host answers
   `input`/`key` requests through `startProgram` and uses in-memory files. Tasks and channels
-  use the cooperative scheduler in suspending mode. No shipped TypeScript platform adapter
+  use the cooperative scheduler in suspending mode. `async-cli` fetches over HTTP. No shipped TypeScript platform adapter
   implements sockets (`Network.*` is rejected with `unsupported-import`).
 - **C (`c-native`)** — runtime capabilities are stdout, stdin/key and files. There is no task,
   channel, or socket runtime; `demo-net` therefore ships only a Go adapter.

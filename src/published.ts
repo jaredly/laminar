@@ -2,7 +2,7 @@
  * A published library states every part of every export, with nothing inferred
  * (docs/plans/effects-tracking-plan.md, "Published libraries"). Otherwise a change to a body
  * could silently change what the library promises. There is no publish step, so this is an
- * option of the checker. A `:=` type already has to say everything, so what is left are the
+ * option of the checker. A nominal type already has to say everything, so what is left are the
  * signatures of values, and exported aliases.
  */
 import type { Decl, FlatTopItem, Type } from './frontend/ast.ts';

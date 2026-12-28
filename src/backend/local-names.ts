@@ -47,6 +47,7 @@ export function localNames(program: ConcreteProgram, c: ConcreteCode, allocator:
             if (
                 i.op === 'move' ||
                 i.op === 'copy-read' ||
+                i.op === 'borrow-read' ||
                 i.op === 'scalar-read' ||
                 i.op === 'acquire'
             )

@@ -1,4 +1,4 @@
-type linear H := Int
+type linear H = Int
 fn go() {
  inject h = H.(1)
  1

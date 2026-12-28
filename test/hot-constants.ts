@@ -4,7 +4,7 @@ import { registerPlaygroundFiles } from '../web/bundled-platforms.ts';
 
 export function mountNumbers(value: number) {
     registerPlaygroundFiles({
-        '/playground/HotNumbers.lm': `type HotNumbers := []
+        '/playground/HotNumbers.lm': `type HotNumbers = []
 impl HotNumbers { fn value() { ${value} } }`,
     });
 }

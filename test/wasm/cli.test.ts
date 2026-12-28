@@ -51,7 +51,7 @@ it('exits nonzero when a Wasm program reaches an uncaught error', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'laminar-wasm-uncaught-'));
     try {
         const input = join(directory, 'uncaught.lm');
-        await writeFile(input, 'type E := [Gone]\nfn f() { throw Gone }\nf()\n');
+        await writeFile(input, 'type E = [Gone]\nfn f() { throw Gone }\nf()\n');
         const child = Bun.spawn(
             [
                 process.execPath,

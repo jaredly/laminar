@@ -7,6 +7,8 @@ import { builtinSourceInventory, type BuiltinSourceEntry } from './builtin-table
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import type { Scheme } from './types.ts';
 import { nativeDefinition } from '../definition-names.ts';
+import { listMemberSpellings } from './list-library.ts';
+import { charMemberSpellings } from './char-library.ts';
 
 /** The inventory data lives in `builtin-table.ts`; re-exported here for existing import sites. */
 export { builtinSourceInventory, movedBuiltinNames } from './builtin-table.ts';
@@ -70,6 +72,8 @@ export function builtinSourceBindings(): Map<string, { scheme: Scheme; definitio
         ...builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member' ||
             entry.visibility === 'service' ||
+            entry.visibility === 'library' ||
+            entry.visibility === 'internal' ||
             isHostService(entry.native)
                 ? []
                 : [
@@ -86,6 +90,19 @@ export function builtinSourceBindings(): Map<string, { scheme: Scheme; definitio
     ]);
 }
 
+/** The natives that only the compiler's `Task` library sees, by name. */
+export function libraryBindings(): Map<string, { scheme: Scheme; definition: string }> {
+    const schemes = builtinTypes();
+    return new Map(
+        builtinSourceInventory
+            .filter((entry) => entry.visibility === 'library')
+            .map(({ native }) => [
+                native,
+                { scheme: schemes.get(native)!, definition: nativeDefinition(native) },
+            ]),
+    );
+}
+
 let sourceNames: ReadonlySet<string> | undefined;
 /**
  * The names `builtinSourceBindings` binds. They do not depend on the language's linear types,
@@ -93,14 +110,19 @@ let sourceNames: ReadonlySet<string> | undefined;
  * every runtime import to build.
  */
 export function builtinSourceNames(): ReadonlySet<string> {
-    sourceNames ??= new Set(
-        builtinSourceInventory.flatMap((entry) =>
+    sourceNames ??= new Set([
+        ...listMemberSpellings,
+        ...charMemberSpellings,
+        ...builtinSourceInventory.flatMap((entry) =>
             entry.visibility === 'member'
                 ? [`${entry.owner}.${entry.member}`]
-                : entry.visibility === 'service' || isHostService(entry.native)
+                : entry.visibility === 'service' ||
+                    entry.visibility === 'library' ||
+                    entry.visibility === 'internal' ||
+                    isHostService(entry.native)
                   ? []
                   : [entry.native],
         ),
-    );
+    ]);
     return sourceNames;
 }

@@ -1,5 +1,5 @@
 /** Phase 7 nominal data: derived union layouts, boxed recursive variants, drops and deep `dup`. */
-const tree = 'type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]\n';
+const tree = 'type Tree(a) = [Leaf, Node(Tree(a), a, Tree(a))]\n';
 const leaf = { kind: 'variant', name: 'Leaf', items: [] };
 export const nominalSamples = [
     { name: 'list literal', source: '[1, 2, 3]', expected: [1, 2, 3] },
@@ -35,7 +35,7 @@ export const nominalSamples = [
     { name: 'wildcard drops list', source: 'match [1, 2] {_ -> 7}', expected: 7 },
     {
         name: 'payload-free enum',
-        source: 'type Dir := [Up, Down]\nfn flip(mut d) {match d {Dir.Up -> Dir.Down; Down -> Up}}\nflip(Up)',
+        source: 'type Dir = [Up, Down]\nfn flip(mut d) {match d {Dir.Up -> Dir.Down; Down -> Up}}\nflip(Up)',
         expected: { kind: 'variant', name: 'Down', items: [] },
     },
     {

@@ -1,8 +1,10 @@
 // External scanner template for generated Laminar tree-sitter grammars.
 //
-// It has no Laminar rule names. It classifies the gap between two atoms exactly as
+// It has no Laminar rule names. It classifies the gap between two atoms as
 // `structureSourceSequence` in parser-generator/lexer.ts does, and lexes operators and
-// attached angle brackets the way `readId`/`angleOpener` do. A generated grammar supplies
+// attached angle brackets the way `readId`/`angleOpener` do. As in the layout engine (see
+// `gapRank` in layout-cursor.ts), a newline directly before `else`, or next to a binary
+// operator, continues the expression and so is a space. A generated grammar supplies
 // "ops.h" and lists the externals in this order:
 //
 //   _tight _colon _sp _comma _semi _newline _lt_open _gt_close _op _error_sentinel
@@ -74,19 +76,51 @@ enum TokenType {
 typedef struct {
     // The last token of the scanner was a doc comment.
     bool after_doc;
+    // The last operator returned by the scanner may end a line and continue the expression,
+    // and the column just after it (so punctuation or another internal token clears it).
+    bool after_op;
+    unsigned after_op_column;
+    int32_t after_op_lookahead;
 } State;
 
 void *SCANNER_ENTRY(_external_scanner_create)(void) { return ts_calloc(1, sizeof(State)); }
 void SCANNER_ENTRY(_external_scanner_destroy)(void *payload) { ts_free(payload); }
 unsigned SCANNER_ENTRY(_external_scanner_serialize)(void *payload, char *buffer) {
+    State *state = payload;
+    unsigned char bits = (state->after_doc ? 1 : 0) | (state->after_op ? 2 : 0);
     // No bytes for the usual state.
-    if (!((State *)payload)->after_doc) return 0;
-    buffer[0] = 1;
-    return 1;
+    if (!bits) return 0;
+    buffer[0] = (char)bits;
+    if (!state->after_op) return 1;
+    unsigned column = state->after_op_column;
+    int32_t lookahead = state->after_op_lookahead;
+    buffer[1] = (char)(column & 0xff);
+    buffer[2] = (char)((column >> 8) & 0xff);
+    buffer[3] = (char)((column >> 16) & 0xff);
+    buffer[4] = (char)((column >> 24) & 0xff);
+    buffer[5] = (char)(lookahead & 0xff);
+    buffer[6] = (char)((lookahead >> 8) & 0xff);
+    buffer[7] = (char)((lookahead >> 16) & 0xff);
+    buffer[8] = (char)((lookahead >> 24) & 0xff);
+    return 9;
 }
 void SCANNER_ENTRY(_external_scanner_deserialize)(void *payload, const char *buffer,
                                                  unsigned length) {
-    ((State *)payload)->after_doc = length > 0 && buffer[0];
+    unsigned char bits = length > 0 ? (unsigned char)buffer[0] : 0;
+    State *state = payload;
+    state->after_doc = (bits & 1) != 0;
+    state->after_op = (bits & 2) != 0 && length >= 9;
+    if (state->after_op) {
+        state->after_op_column =
+            (unsigned char)buffer[1] | ((unsigned char)buffer[2] << 8) |
+            ((unsigned char)buffer[3] << 16) | ((unsigned char)buffer[4] << 24);
+        state->after_op_lookahead =
+            (unsigned char)buffer[5] | ((unsigned char)buffer[6] << 8) |
+            ((unsigned char)buffer[7] << 16) | ((unsigned char)buffer[8] << 24);
+    } else {
+        state->after_op_column = 0;
+        state->after_op_lookahead = 0;
+    }
 }
 
 #ifndef OP_CHARS
@@ -238,6 +272,70 @@ static Gap skip_gap(TSLexer *lexer, bool keep, bool doc) {
     return gap;
 }
 
+static bool is_id_char(int32_t c) {
+    return c == '_' || c == '\'' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c >= 128;
+}
+
+// Whether the next input is the keyword `else`, reading past it as lookahead. The scanner's
+// token end stays where it was marked.
+static bool peek_else(TSLexer *lexer) {
+    if (lexer->lookahead != 'e') return false;
+    advance(lexer, false);
+    if (lexer->lookahead != 'l') return false;
+    advance(lexer, false);
+    if (lexer->lookahead != 's') return false;
+    advance(lexer, false);
+    if (lexer->lookahead != 'e') return false;
+    advance(lexer, false);
+    return !is_id_char(lexer->lookahead);
+}
+
+// Binary operators that may end a line and continue the expression on the next one, matching
+// `trailingBinaryOperators` in parser-generator/line-continuation.ts.
+static bool is_trailing_op(const char *text) {
+    static const char *const ops[] = {
+        "||", "&&", "==", "!=", "<", ">", "<=", ">=", "%", "+", "-", "*", "/",
+    };
+    for (unsigned i = 0; i < sizeof(ops) / sizeof(ops[0]); i++)
+        if (strcmp(text, ops[i]) == 0) return true;
+    return false;
+}
+
+// Leading operators that may start a line and continue the expression above. `-` is omitted
+// because a line-leading `-b` is unary negation (see `leadingBinaryOperators`).
+static bool is_leading_op(const char *text) {
+    return strcmp(text, "-") != 0 && is_trailing_op(text);
+}
+
+// Whether the next operator lexeme starts an unambiguous binary operator, reading past it as
+// lookahead. The scanner's token end stays where it was marked.
+static bool peek_leading_op(TSLexer *lexer, const Gap *gap) {
+    char lexeme[LEXEME_MAX + 1];
+    unsigned n = 0;
+    bool too_long = false;
+    if (gap->pending >= 0) {
+        if (gap->pending != '/') return false;
+        lexeme[n++] = '/';
+    } else if (!is_op_char(lexer->lookahead)) {
+        return false;
+    }
+    for (;;) {
+        int32_t c = lexer->lookahead;
+        if (lexer->eof(lexer) || !is_op_char(c)) break;
+        if (c == '/' && n >= 1) {
+            advance(lexer, false);
+            if (lexer->lookahead == '/' || lexer->lookahead == '*') break;
+            if (n < LEXEME_MAX) lexeme[n++] = '/'; else too_long = true;
+            continue;
+        }
+        if (n < LEXEME_MAX) lexeme[n++] = (char)c; else too_long = true;
+        advance(lexer, false);
+    }
+    lexeme[n] = 0;
+    return !too_long && is_leading_op(lexeme);
+}
+
 static int gap_class(const Gap *gap) {
     if (gap->semi) return SEMI;
     if (gap->comma) return COMMA;
@@ -251,7 +349,13 @@ bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
                                            const bool *valid_symbols) {
     State *state = payload;
     bool after_doc = state->after_doc;
+    bool after_op = state->after_op &&
+                    state->after_op_column == (unsigned)lexer->get_column(lexer) &&
+                    state->after_op_lookahead == lexer->lookahead;
     state->after_doc = false;
+    state->after_op = false;
+    state->after_op_column = 0;
+    state->after_op_lookahead = 0;
     // During error recovery every symbol is valid. Let the internal lexer recover, apart from doc
     // comments, which it cannot tell from others.
     bool recovering = valid_symbols[ERROR_SENTINEL];
@@ -275,6 +379,9 @@ bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
     Gap gap = skip_gap(lexer, kept, doc_valid && !kept);
     if (gap.doc) {
         state->after_doc = true;
+        state->after_op = after_op;
+        state->after_op_column = after_op ? (unsigned)lexer->get_column(lexer) : 0;
+        state->after_op_lookahead = after_op ? lexer->lookahead : 0;
         lexer->result_symbol = DOC_COMMENT;
         return true;
     }
@@ -288,6 +395,15 @@ bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
     bool at_closer = gap.pending < 0 && (next == ')' || next == ']' || next == '}' ||
                                          (next == '>' && valid_symbols[GT_CLOSE]));
     if (gap_valid && !at_closer) {
+        // A newline directly before `else` continues the conditional: it ranks as a space.
+        if (gap.newline && !gap.semi && !gap.comma && !gap.colon && gap.pending < 0 &&
+            next == 'e' && peek_else(lexer))
+            gap.newline = false;
+        // A newline next to a binary operator continues the expression; blank lines and
+        // comments do not end it.
+        else if (gap.newline && !gap.semi && !gap.comma && !gap.colon &&
+                 (after_op || (next != 'e' && peek_leading_op(lexer, &gap))))
+            gap.newline = false;
         int cls = gap_class(&gap);
         if (!valid_symbols[cls]) return false;
         // The end was marked after the last piece of trivia, or at the start for an empty gap.
@@ -314,6 +430,8 @@ bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
     char lexeme[LEXEME_MAX + 1];
     unsigned n = 0;
     bool too_long = false;
+    // A slash consumed to peek at a comment start is past the token end (see the loop below).
+    unsigned overshoot = 0;
     bool angle_allowed = valid_symbols[LT_OPEN] && !gap.skipped && gap.pending < 0;
     if (gap.pending >= 0) {
         lexeme[n++] = (char)gap.pending;
@@ -324,7 +442,10 @@ bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
         if (lexer->eof(lexer) || !is_op_char(c)) break;
         if (c == '/' && n >= 1) {
             advance(lexer, false);
-            if (lexer->lookahead == '/' || lexer->lookahead == '*') break;
+            if (lexer->lookahead == '/' || lexer->lookahead == '*') {
+                overshoot = 1;
+                break;
+            }
             if (n < LEXEME_MAX) lexeme[n++] = '/'; else too_long = true;
             lexer->mark_end(lexer);
             continue;
@@ -344,15 +465,24 @@ bool SCANNER_ENTRY(_external_scanner_scan)(void *payload, TSLexer *lexer,
         lexer->result_symbol = LT_OPEN;
         return true;
     }
+    bool trailing = !too_long && is_trailing_op(lexeme);
+    unsigned end_column = trailing ? (unsigned)lexer->get_column(lexer) - overshoot : 0;
+    int32_t end_lookahead = trailing ? (overshoot ? '/' : lexer->lookahead) : 0;
     if (!too_long) {
         for (unsigned i = 0; i < OP_LITERAL_COUNT; i++) {
             if (valid_symbols[OP_LITERAL_BASE + i] && strcmp(lexeme, OP_LITERALS[i]) == 0) {
+                state->after_op = trailing;
+                state->after_op_column = end_column;
+                state->after_op_lookahead = end_lookahead;
                 lexer->result_symbol = (TSSymbol)(OP_LITERAL_BASE + i);
                 return true;
             }
         }
     }
     if (valid_symbols[OP]) {
+        state->after_op = trailing;
+        state->after_op_column = end_column;
+        state->after_op_lookahead = end_lookahead;
         lexer->result_symbol = OP;
         return true;
     }

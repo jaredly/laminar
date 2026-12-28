@@ -28,7 +28,7 @@ const CELLS = 1e7;
 
 const prelude = `
 fn build(i, n, acc) {
-    if i == n then acc else build(i + 1, n, [i, ...acc])
+    if i == n { acc } else { build(i + 1, n, [i, ...acc]) }
 }
 fn total(xs, acc) {
     match xs {
@@ -90,7 +90,7 @@ fn step() {
     ${step(n)}
 }
 fn rep(r, acc) {
-    if r == 0 then acc else rep(r - 1, acc + step())
+    if r == 0 { acc } else { rep(r - 1, acc + step()) }
 }
 rep(${reps}, 0)
 `;

@@ -32,7 +32,7 @@ const programs: Program[] = [
     {
         name: 'an accumulator',
         loops: 'sum',
-        source: (n) => `fn sum(n, acc) { if n == 0 then acc else sum(n - 1, acc + n) }
+        source: (n) => `fn sum(n, acc) { if n == 0 { acc } else { sum(n - 1, acc + n) } }
 {sum(${n}, 0)}`,
         expected: (n) => (n * (n + 1)) / 2,
     },
@@ -42,7 +42,7 @@ const programs: Program[] = [
         loops: 'permute',
         source: (
             n,
-        ) => `fn permute(n, a, b, c) { if n == 0 then (a, b, c) else permute(n - 1, c, a, b) }
+        ) => `fn permute(n, a, b, c) { if n == 0 { (a, b, c) } else { permute(n - 1, c, a, b) } }
 {permute(${n}, 1, 2, 3)}`,
         expected: (n) =>
             [
@@ -54,7 +54,9 @@ const programs: Program[] = [
     {
         name: 'owned arguments that trade places',
         loops: 'trade',
-        source: (n) => `fn trade(n, mut a, mut b) { if n == 0 then (a, b) else trade(n - 1, b, a) }
+        source: (
+            n,
+        ) => `fn trade(n, mut a, mut b) { if n == 0 { (a, b) } else { trade(n - 1, b, a) } }
 {trade(${n}, [:1:], [:2, 3:])}`,
         expected: (n) => (n % 2 ? [[2, 3], [1]] : [[1], [2, 3]]),
     },
@@ -63,7 +65,7 @@ const programs: Program[] = [
         name: 'an owned argument replaced on each pass',
         loops: 'replace',
         source: (n) => `fn replace(n, mut v) {
-    if n == 0 then v else {
+    if n == 0 { v } else {
         v := Vector.array(2, dup(n))
         replace(n - 1, v)
     }
@@ -75,7 +77,7 @@ const programs: Program[] = [
         name: 'a lens parameter passed along',
         loops: 'fill',
         source: (n) => `fn fill(i, mut ~v) {
-    if i == Vector.size(~v) then () else {
+    if i == Vector.size(~v) { () } else {
         v[i] := dup(i)
         fill(i + 1, ~v)
     }
@@ -92,7 +94,7 @@ const programs: Program[] = [
         name: 'an error thrown after many passes',
         loops: 'search',
         source: (n) => `fn search(n, mut seen) {
-    if n == 0 then throw Done(Vector.size(~seen)) else search(n - 1, seen)
+    if n == 0 { throw Done(Vector.size(~seen)) } else { search(n - 1, seen) }
 }
 {try { search(${n}, [:1, 2, 3:]) } catch { Done(count) -> count }}`,
         expected: () => 3,
@@ -101,14 +103,80 @@ const programs: Program[] = [
         name: 'a unit function that prints a string it builds',
         loops: 'countdown',
         source: (n) => `fn countdown(n) {
-    if n == 0 then () else {
-        if n % 10000000 == 0 then print("at \${n}") else ()
+    if n == 0 { () } else {
+        if n % 10000000 == 0 { print("at \${n}") } else { () }
         countdown(n - 1)
     }
 }
 {countdown(${n})}`,
         expected: () => null,
         output: (n) => (n === large ? 'at 30000000\nat 20000000\nat 10000000\n' : ''),
+    },
+    {
+        // Each branch gives its value to a variable of its own, copied out to the result.
+        name: 'calls in nested branches',
+        loops: 'collatz',
+        source: (n) => `fn collatz(n, x, most) {
+    if n == 0 { most } else {
+        let top = if x > most { x } else { most }
+        if x == 1 { collatz(n - 1, 27, top) } else {
+            let half = x / 2
+            if half * 2 == x { collatz(n - 1, half, top) } else { collatz(n - 1, x * 3 + 1, top) }
+        }
+    }
+}
+{try { collatz(${n}, 27, 0) } catch { _ -> -1 }}`,
+        expected: (n) => {
+            let [x, most] = [27, 0];
+            // The sequence from 27 is back at 1 after 111 steps.
+            for (let i = 0; i < Math.min(n, 200); i++) {
+                most = Math.max(most, x);
+                x = x === 1 ? 27 : x % 2 ? x * 3 + 1 : x / 2;
+            }
+            return most;
+        },
+    },
+    {
+        name: 'throwing unit calls in nested branches',
+        loops: 'mark',
+        source: (n) => `fn mark(i, mut ~v) {
+    if i == ${n} { () } else {
+        let at = i % 2
+        if at == 0 {
+            v[at] := dup(i)
+            mark(i + 1, ~v)
+        } else {
+            v[at] := 0 - i
+            mark(i + 1, ~v)
+        }
+    }
+}
+{try {
+    let mut v = [:0, 0:]
+    mark(0, ~v)
+    (dup(~v[0]), dup(~v[1]))
+} catch { _ -> (-1, -1) }}`,
+        expected: (n) => [n - 2, 1 - n],
+    },
+    {
+        name: 'a call in a nested match, with an error thrown after many passes',
+        loops: 'scan',
+        source: (n) => `fn scan(n, acc) {
+    if n < 0 { acc } else {
+        if n == 0 { throw Found(acc) } else {
+            let odd = n % 2
+            match odd {
+                0 -> scan(n - 1, acc + n)
+                _ -> scan(n - 1, acc)
+            }
+        }
+    }
+}
+{try { scan(${n}, 0) } catch {
+    Found(total) -> 0 - total
+    _ -> 1
+}}`,
+        expected: (n) => -((n / 2) * (n / 2 + 1)),
     },
 ];
 
@@ -127,15 +195,28 @@ const calls: {
         targets: ['native', 'go'],
         name: 'its result is used',
         function: 'sum',
-        source: dual('fn sum(n) { if n == 0 then 0 else dup(n) + sum(n - 1) }\n{sum(30)}'),
+        source: dual('fn sum(n) { if n == 0 { 0 } else { dup(n) + sum(n - 1) } }\n{sum(30)}'),
         expected: 465,
+    },
+    {
+        targets: ['native', 'go'],
+        name: 'the value of the branch it ends is used',
+        function: 'depth',
+        source: `fn depth(n) {
+    if n == 0 { 0 } else {
+        let below = if n % 2 == 0 { depth(n - 1) } else { depth(n - 1) }
+        below + 1
+    }
+}
+{try { depth(30) } catch { _ -> -1 }}`,
+        expected: 30,
     },
     {
         // Go has no drop to run, so there the call is the last thing and is a jump.
         targets: ['native'],
         name: 'it has a value to drop afterwards',
         function: 'say',
-        source: dual(`fn say(n, mut text) { if n == 0 then text else say(n - 1, "n=\${n}") }
+        source: dual(`fn say(n, mut text) { if n == 0 { text } else { say(n - 1, "n=\${n}") } }
 {say(30, "")}`),
         expected: 'n=1',
     },
@@ -144,7 +225,7 @@ const calls: {
         name: 'it has a view to end afterwards',
         function: 'shrink',
         source: dual(`fn shrink(mut ~v) {
-    if Vector.size(~v) == 1 then dup(~v[0]) else shrink(~Vector.slice(1, Vector.size(~v), ~v))
+    if Vector.size(~v) == 1 { dup(~v[0]) } else { shrink(~Vector.slice(1, Vector.size(~v), ~v)) }
 }
 {
     let mut v = [:1, 2, 3, 4:]
@@ -158,7 +239,7 @@ const calls: {
  * outlives its pass, so there the call is a jump.
  */
 const frameLens = dual(`fn chain(n, mut ~last) {
-    if n == 0 then dup(~last) else {
+    if n == 0 { dup(~last) } else {
         let mut next = dup(n) * 10 + dup(~last)
         chain(n - 1, ~next)
     }
@@ -313,11 +394,11 @@ for (const backend of ['native', 'go'] as const)
         `keeps checked unit recursion in a bounded stack on ${backend}`,
         async () => {
             const source = dual(`fn fill(i, mut ~v) {
-    if i == Vector.size(~v) then () else {v[i] := dup(i)\n fill(i + 1, ~v)}
+    if i == Vector.size(~v) { () } else {v[i] := dup(i)\n fill(i + 1, ~v)}
 }
 fn countdown(n) {
-    if n == 0 then () else {
-        if n % 10000000 == 0 then print("at") else ()
+    if n == 0 { () } else {
+        if n % 10000000 == 0 { print("at") } else { () }
         countdown(n - 1)
     }
 }
@@ -331,3 +412,102 @@ try {
         },
         60000,
     );
+
+describe('dropping a long chain', () => {
+    const chains = [
+        {
+            name: 'a list',
+            layout: 'List_Int',
+            // The one mention is the signature: nothing in the function calls it.
+            mentions: 1,
+            source: (n: number) => `fn build(n, mut acc) {
+    if n == 0 { acc } else {
+        let mut next = [dup(n), ...acc]
+        build(n - 1, next)
+    }
+}
+{
+    let mut end = []
+    let xs = build(${n}, end)
+    match xs {
+        [] -> 0
+        [first, ..._] -> dup(first)
+    }
+}`,
+        },
+        {
+            // The left side is dropped by a call, along with the string beside it.
+            name: 'a tree down its right side',
+            layout: 'Tree',
+            mentions: 2,
+            source: (n: number) => `type Tree = [Leaf(Int), Node(Tree, String, Tree)]
+fn right(n, mut acc) {
+    if n == 0 { acc } else {
+        let mut next = Tree.Node(Tree.Leaf(dup(n)), "n=\${n}", acc)
+        right(n - 1, next)
+    }
+}
+{
+    let mut end = Tree.Leaf(0)
+    let tree = right(${n}, end)
+    match tree {
+        Tree.Leaf(_) -> 0
+        Tree.Node(_, _, _) -> 1
+    }
+}`,
+        },
+        {
+            // Two lists end in the same cells, which must outlive the first one dropped.
+            name: 'a list whose end is shared',
+            layout: 'List_Int',
+            mentions: 1,
+            source: (n: number) => `fn build(n, mut acc) {
+    if n == 0 { acc } else {
+        let mut next = [dup(n), ...acc]
+        build(n - 1, next)
+    }
+}
+{
+    let mut end = []
+    let xs = build(${n}, end)
+    let first = {
+        let longer = [7, 8, ...xs]
+        match longer {
+            [] -> 0
+            [x, ..._] -> dup(x)
+        }
+    }
+    match xs {
+        [] -> 0
+        [x, ..._] -> first + x
+    }
+}`,
+        },
+    ];
+    const results = [1, 1, 8];
+    chains.forEach((chain, i) => {
+        it(`loops over ${chain.name} in C`, () => {
+            const { code } = compileSource(checkedEntry(chain.source(5)), {
+                target: detectTarget('native'),
+            });
+            const name = `drop_${chain.layout}`;
+            const at = code.lastIndexOf(`Unit ${name}(${chain.layout} value) {`);
+            const text = code.slice(at, code.indexOf('\n}', at));
+            expect(text).toContain('continue;');
+            expect(text.split(`${name}(`)).toHaveLength(chain.mentions + 1);
+        });
+        it(`agrees on ${chain.name} in the reference evaluator`, () => {
+            const run = referenceRun(checkSource(checkedEntry(chain.source(5))));
+            expect(successfulValue(run.result)).toEqual(results[i] as never);
+        });
+        for (const name of ['native', 'go'] as const)
+            execution(name)(
+                `drops ${chain.name} on ${name} in a bounded stack`,
+                async () => {
+                    for (const n of [5, 1_000_000])
+                        await expectRun(name, chain.source(n), { expected: results[i] });
+                },
+                120000,
+            );
+    });
+});

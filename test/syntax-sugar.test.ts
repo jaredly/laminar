@@ -21,22 +21,24 @@ const cases: [string, ReferenceValue][] = [
     ['{false && true || true}', true],
     ['{not true || true}', true],
     ['{not 1 == 1 && true}', false],
-    ['{if true then 1 else 2}', 1],
-    ['{if 1 < 2 then 1 + 1 else 2}', 2],
-    ['{if 2 < 1 && true then 1 else 2 + 5}', 7],
-    ['{let x = 3\n if x == 3 then {let y = 1\n y} else 0}', 1],
-    ['{if {if true then false else true} then 1 else 2}', 2],
-    ['{if false then 1 else if false then 2 else 3}', 3],
-    ['{if false then 1 else if true then 2 else 3}', 2],
-    ['{if true && not false then 1 else 2}', 1],
+    ['{if true { 1 } else { 2 }}', 1],
+    ['{if 1 < 2 { 1 + 1 } else { 2 }}', 2],
+    ['{if 2 < 1 && true { 1 } else { 2 + 5 }}', 7],
+    ['{let x = 3\n if x == 3 {let y = 1\n y} else { 0 }}', 1],
+    ['{if {if true { false } else { true }} { 1 } else { 2 }}', 2],
+    ['{if false { 1 } else if false { 2 } else { 3 }}', 3],
+    ['{if false { 1 } else if true { 2 } else { 3 }}', 2],
+    ['{if true && not false { 1 } else { 2 }}', 1],
     ['{if 1 < 2 {1} else {2}}', 1],
     ['{if not 1 < 2 {\n 1\n } else {\n let y = 2\n y\n }}', 2],
     ['{if false {1} else if true {2} else {3}}', 2],
-    ['{if false {1} else if false then 2 else 3}', 3],
-    ['{if false then 1 else if true {2} else {3}}', 2],
+    ['{if false {1} else if false { 2 } else { 3 }}', 3],
+    ['{if false { 1 } else if true {2} else {3}}', 2],
     ['{if {a: 1} == {a: 1} {1} else {2}}', 1],
     ['{if true {}\n 4}', 4],
     ['{if false {()}\n 5}', 5],
+    ['{if false { 1 }\nelse { 2 }}', 2],
+    ['{if false { 1 }\nelse if true { 2 }\nelse { 3 }}', 2],
 ];
 
 it('evaluates the sugar in the reference evaluator', () => {
@@ -51,14 +53,14 @@ it('short-circuits && and || and only runs the chosen branch', () => {
     expect(run(`${say}{true && say(true)}`)).toBe('ran\n');
     expect(run(`${say}{true || say(true)}`)).toBe('');
     expect(run(`${say}{false || say(true)}`)).toBe('ran\n');
-    expect(run(`${say}{if true then 1 else {say(true)\n 2}}`)).toBe('');
+    expect(run(`${say}{if true { 1 } else {say(true)\n 2}}`)).toBe('');
 });
 
 it('type-checks the sugar in both modes', () => {
     for (const pure of [false, true]) {
         for (const [source] of cases) expect(() => checkSource(source, { pure })).not.toThrow();
-        expect(() => checkSource('{if 1 then 2 else 3}', { pure })).toThrow();
-        expect(() => checkSource('{if true then 1 else true}', { pure })).toThrow();
+        expect(() => checkSource('{if 1 { 2 } else { 3 }}', { pure })).toThrow();
+        expect(() => checkSource('{if true { 1 } else { true }}', { pure })).toThrow();
         expect(() => checkSource('{1 && true}', { pure })).toThrow();
         expect(() => checkSource('{let if = 1\n if}', { pure })).toThrow();
     }
@@ -85,7 +87,7 @@ for (const name of ['native', 'go'] as const)
     (executionEnabled(name) ? it : it.skip)(
         `agrees with the reference evaluator on ${name}`,
         () => {
-            const source = `{let x = 3\n (-x, if x == 3 && not x < 2 then 1 else 2, false || x > 2, -1 * -2)}`;
+            const source = `{let x = 3\n (-x, if x == 3 && not x < 2 { 1 } else { 2 }, false || x > 2, -1 * -2)}`;
             expect(JSON.parse(execute(source, name))).toEqual([-3, 1, true, 2]);
         },
         60000,
@@ -99,8 +101,8 @@ it('runs a block without `else` only when its condition holds', () => {
 
 it.each([
     ['a value where there is no `else`', '{if true {1}}'],
-    ['`then` without `else`', '{if true then ()}'],
-    ['neither `then` nor a block', '{if true}'],
+    ['`then` in an `if`', '{if true then ()}'],
+    ['no braced branch', '{if true}'],
     ['a bare `else` after a block', '{if true {1} else 2}'],
 ])('rejects %s', (_, source) => {
     expect(() => checkSource(source)).toThrow();

@@ -88,3 +88,19 @@ export const runCompiledTests: typeof baseRunCompiledTests = (source, options) =
 
 export const checkTests: typeof baseCheckTests = (source, options) =>
     baseCheckTests(source, optionsFor(source, options));
+
+/**
+ * The code of the first diagnostic of a program, or `accepted`. Tests of the checker alone use this
+ * for a program with `async`, since `Task` comes from a module that only a module graph supplies.
+ */
+export function firstCode(source: string): string {
+    try {
+        checkSource(source);
+    } catch (error) {
+        if (error instanceof compiler.CompileError) return error.diagnostics[0]!.code;
+        throw error;
+    }
+    return 'accepted';
+}
+/** Whether `source` can only be checked in a module graph. */
+export const startsTasks = (source: string): boolean => /\basync\b/.test(source);

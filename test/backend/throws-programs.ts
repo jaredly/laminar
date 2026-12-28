@@ -64,7 +64,7 @@ export function throwsProgram(seed: number): string {
         /** A statement that throws `of` when its flag is set. */
         const raise = (of: Label) => {
             throws.add(of);
-            return `if ${flag()} then throw ${payload[of](made++)} else ()`;
+            return `if ${flag()} { throw ${payload[of](made++)} } else { () }`;
         };
         for (let step = 0; step < count; step++) {
             const choice = random(13);
@@ -113,7 +113,7 @@ export function throwsProgram(seed: number): string {
                 // What the body moved is gone, however it left.
                 for (const x of [...live]) if (!body.has(x)) live.delete(x);
                 if (!inner.throws.size) {
-                    out.push(`if true then ${text(inner.statements)} else ()`);
+                    out.push(`if true { ${text(inner.statements)} } else { () }`);
                 } else {
                     const arms: string[] = [];
                     const left = new Set(inner.throws);
@@ -145,7 +145,7 @@ export function throwsProgram(seed: number): string {
                 add(throws, yes.throws);
                 add(throws, no.throws);
                 out.push(
-                    `if ${random(2) === 1} then ${text(yes.statements)} else ${text(no.statements)}`,
+                    `if ${random(2) === 1} { ${text(yes.statements)} } else { ${text(no.statements)} }`,
                 );
                 // Moved by either branch is gone afterwards.
                 for (const x of [...live]) if (!a.has(x) || !b.has(x)) live.delete(x);
@@ -168,7 +168,7 @@ export function throwsProgram(seed: number): string {
               .join('\n')}\n}`
         : text(main.statements);
     const failures = labels.map(
-        (of) => `fn fail${of}(now) { if now then throw ${payload[of](0)} else "no ${of}" }`,
+        (of) => `fn fail${of}(now) { if now { throw ${payload[of](0)} } else { "no ${of}" } }`,
     );
     return `// Ordering probes are best effort; missing output fails the test oracle.
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}

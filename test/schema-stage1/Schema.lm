@@ -7,36 +7,36 @@
 // The prototype runs in dual mode, which keeps the ownership rules out of the interface proof.
 // It is still pure in the effects sense: every operation is synchronous and effect-free.
 
-type Schema(a) := {
+type Schema(a) = {
     descriptor: Schema.Descriptor,
-    runDecode: (Schema.Input) ={![]}> Schema.Result(a, List(Schema.ValidationError)),
-    runEncode: (a) ={![]}> Schema.Result(Schema.Input, List(Schema.ValidationError)),
+    runDecode: (Schema.Input) ={![]}> Result(a, List(Schema.ValidationError)),
+    runEncode: (a) ={![]}> Result(Schema.Input, List(Schema.ValidationError)),
 }
 
 impl Schema {
     // A result the schema operations return. `Err` carries every independent error.
-    type Result(a, e) := [Ok(a), Err(e)]
-
     // One validation failure. `path` is the field/case path from the root, `code` is a stable
     // identifier, and `expected` describes the admitted shape for presentation layers.
-    type ValidationError := {path: List(String), code: String, expected: String}
+    type ValidationError = {path: List(String), code: String, expected: String}
 
     // Portable data. Nominal wrappers add no node: their backing shape is described directly
-    // and the Schema(T) value supplies the nominal identity. `IRecord` is an ordered list so
-    // duplicate keys survive for rejection; `INone`/`ISome` keep nested options distinct.
-    type Input := [
+    // and the Schema(T) value supplies the nominal identity. `IRecord` is an ordered list of
+    // `InputField` entries so duplicate keys survive for rejection; `INone`/`ISome` keep nested
+    // options distinct.
+    type InputField = {key: String, value: Input}
+    type Input = [
         IBool(Bool),
         IString(String),
         IInteger(String),
         IFloat(Float),
-        IRecord(List((String, Input))),
+        IRecord(List(InputField)),
         IEnum(String),
         INone,
         ISome(Input),
     ]
 
     // The read-only descriptor algebra. Keys are source field/case names, never backend tags.
-    type Descriptor := [
+    type Descriptor = [
         BoolKind(String),
         StringKind(String),
         IntegerKind(String),
@@ -46,11 +46,11 @@ impl Schema {
         OptionKind(Descriptor),
         NominalKind(String, Option(String), Descriptor),
     ]
-    type Field := {key: String, description: Option(String), default: Option(Input), schema: Descriptor}
-    type Case := {key: String, description: Option(String)}
+    type Field = {key: String, description: Option(String), default: Option(Input), schema: Descriptor}
+    type Case = {key: String, description: Option(String)}
 
     // How many entries carry a key: 0, 1, or more. More than one is a duplicate.
-    type Lookup(t) := [Found(t), Missing, Duplicated]
+    type Lookup(t) = [Found(t), Missing, Duplicated]
 
     // Build a capability. Only an owner that can produce `T` values can supply `encode`, and
     // only an owner that can construct `T` can supply `decode`.
@@ -99,6 +99,9 @@ impl Schema {
     fn enumCase(key: String, description: Option(String)): Case {
         {key: key, description: description}
     }
+    fn inputField(key: String, value: Input): InputField {
+        {key: key, value: value}
+    }
 
     // Validation helpers shared by generated codecs and descriptor-directed consumers.
     fn error(path: List(String), code: String, expected: String): ValidationError {
@@ -129,17 +132,17 @@ impl Schema {
     }
 
     // The one entry for `key`, or why there is not exactly one.
-    fn lookup(key: String, entries: List((String, t))): Lookup(t) {
+    fn lookup(key: String, entries: List(InputField)): Lookup(Input) {
         match entries {
             [] -> Lookup.Missing
-            [(k, value), ...rest] -> {
-                if k == key then {
+            [field, ...rest] -> {
+                if field.key == key {
                     match lookup(key, rest) {
-                        Lookup.Missing -> Lookup.Found(value)
+                        Lookup.Missing -> Lookup.Found(field.value)
                         Lookup.Found(_) -> Lookup.Duplicated
                         Lookup.Duplicated -> Lookup.Duplicated
                     }
-                } else lookup(key, rest)
+                } else { lookup(key, rest) }
             }
         }
     }
@@ -147,7 +150,7 @@ impl Schema {
     fn knownKey(key: String, fields: List(Field)): Bool {
         match fields {
             [] -> false
-            [field, ...rest] -> if field.key == key then true else knownKey(key, rest)
+            [field, ...rest] -> if field.key == key { true } else { knownKey(key, rest) }
         }
     }
 
@@ -155,7 +158,7 @@ impl Schema {
         match fields {
             [] -> Option.None
             [field, ...rest] -> {
-                if field.key == key then Option.Some(field) else findField(key, rest)
+                if field.key == key { Option.Some(field) } else { findField(key, rest) }
             }
         }
     }
@@ -164,14 +167,14 @@ impl Schema {
     fn unknownErrors(
         fields: List(Field),
         path: List(String),
-        entries: List((String, t)),
+        entries: List(InputField),
     ): List(ValidationError) {
         match entries {
             [] -> []
-            [(key, _), ...rest] -> {
-                if knownKey(key, fields) then { unknownErrors(fields, path, rest) } else {
+            [field, ...rest] -> {
+                if knownKey(field.key, fields) { unknownErrors(fields, path, rest) } else {
                     [
-                        error(child(path, key), "unknown", "no such field"),
+                        error(child(path, field.key), "unknown", "no such field"),
                         ...unknownErrors(fields, path, rest),
                     ]
                 }

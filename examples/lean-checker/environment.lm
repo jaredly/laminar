@@ -1,0 +1,27 @@
+type Entry = [Missing, Found(Bool)]
+type Env = [Empty, Bind(Bool, Bool, Env)]
+
+fn lookup(env: Env, key: Bool): Entry {
+    match env {
+        Env.Empty -> Entry.Missing
+        Env.Bind(k, value, rest) -> match (key, k) {
+            (false, false) -> Entry.Found(value)
+            (true, true) -> Entry.Found(value)
+            _ -> lookup(rest, key)
+        }
+    }
+}
+
+fn insert(mut ~env: mut ~Env, key: Bool, value: Bool): () {
+    env := dup(Env.Bind(key, value, dup(~env)))
+    ()
+}
+
+fn insertAndLookup(mut env: Env, key: Bool, value: Bool): Entry {
+    insert(~env, key, value)
+    lookup(env, key)
+}
+
+test "lookup finds the new binding even when it shadows an old binding" {
+    assert(insertAndLookup(Env.Bind(true, false, Env.Empty), true, true) == Entry.Found(true))
+}

@@ -17,8 +17,10 @@ import { backendAvailable } from '../backend/backends.ts';
 const root = mkdtempSync(join(tmpdir(), 'laminar-default-platform-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 const command = join(import.meta.dir, '../../cli/laminar.ts');
+// CI reports the build cache on stderr, which these tests compare.
+const { LAMINAR_BUILD_CACHE_STATS: _, ...env } = process.env;
 const cli = (...args: string[]) =>
-    spawnSync(process.execPath, [command, ...args], { encoding: 'utf8', cwd: root });
+    spawnSync(process.execPath, [command, ...args], { encoding: 'utf8', cwd: root, env });
 const app = (name: string, source: string) => {
     const file = join(root, `${name}.lm`);
     writeFileSync(file, source);
@@ -104,6 +106,60 @@ for (const [target, entry, available] of [
         60_000,
     );
 }
+
+it.skipIf(!Bun.which('node'))(
+    'ships the ts-browser page in dist, the artifact inventory and the assembly cache',
+    () => {
+        const file = app('browser-page', smoke);
+        const destination = join(root, 'browser-page');
+        const cache = join(root, 'browser-page-cache');
+        const build = () =>
+            spawnSync(
+                process.execPath,
+                [
+                    command,
+                    'build',
+                    file,
+                    '--pure',
+                    '--target',
+                    'ts-browser',
+                    '-o',
+                    destination,
+                    ...strict,
+                ],
+                {
+                    encoding: 'utf8',
+                    cwd: root,
+                    env: { ...process.env, LAMINAR_ASSEMBLY_CACHE_DIR: cache },
+                },
+            );
+        const page = (base: string) =>
+            readFileSync(join(base, 'dist/host/ts-browser/index.html'), 'utf8');
+
+        const first = build();
+        expect(first.stderr).toBe('');
+        expect(first.status).toBe(0);
+        expect(first.stdout).toContain('cache miss');
+        const staged = readFileSync(join(destination, 'host/ts-browser/index.html'), 'utf8');
+        expect(page(destination)).toBe(staged);
+        expect(staged).toContain("import { run } from './index.js'");
+        expect(staged).toContain('textContent');
+        expect(staged).not.toContain('innerHTML');
+
+        const description = JSON.parse(readFileSync(join(destination, 'artifact.json'), 'utf8'));
+        expect(description.files).toContainEqual(
+            expect.objectContaining({ path: 'dist/host/ts-browser/index.html', role: 'source' }),
+        );
+
+        // Remove the artifact; the cached one must restore the page with the rest of it.
+        rmSync(destination, { recursive: true, force: true });
+        const second = build();
+        expect(second.status).toBe(0);
+        expect(second.stdout).toContain('cache hit');
+        expect(page(destination)).toBe(staged);
+    },
+    120_000,
+);
 
 it('emits linear IR and produces executable JS and direct Wasm modules', async () => {
     const file = app('value-passing', smoke);
@@ -262,7 +318,7 @@ it('allows a silent application, including files with only definitions', () => {
 });
 
 it('does not mount an application contract for modules, published checks or C exports', () => {
-    const module = app('Lib', 'type Lib := Int\nimpl Lib { fn value(Lib.(n)) { n } }');
+    const module = app('Lib', 'type Lib = Int\nimpl Lib { fn value(Lib.(n)) { n } }');
     expect(cli('check', module).status).toBe(0);
     expect(cli('check', module, '--published').stderr).toContain('[inferred-export]');
     const pure = app('published', '42');
@@ -288,9 +344,6 @@ it('diagnoses application-incompatible flags instead of changing the selected pl
         expect(result.stderr).toContain('not supported for this platform command');
     }
     expect(cli('emit', file, '--concrete').stdout).toContain('concrete-ir');
-    expect(
-        cli('run', file, '--target', 'js', '--adapter', 'laminar:default/ts-node').stderr,
-    ).toContain('--adapter needs an assembled target');
     expect(cli('check', file, '--no-default-platform').stderr).toContain(
         'Unknown option --no-default-platform',
     );

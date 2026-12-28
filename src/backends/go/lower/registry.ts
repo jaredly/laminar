@@ -3,7 +3,16 @@ import { importNode, reachableGo } from '../reachable.ts';
 import type { GoFile, GoFunction } from '../syntax.ts';
 import type { Names } from './names.ts';
 
-export type UnionHelperKind = 'print' | 'char_list' | 'rewrap' | 'hostPrint' | 'hostWrite';
+export type UnionHelperKind =
+    | 'print'
+    | 'char_list'
+    | 'string_split'
+    | 'string_join'
+    | 'string_strip_prefix'
+    | 'rewrap'
+    | 'hostPrint'
+    | 'hostWrite'
+    | 'hostTaskStart';
 
 /**
  * What the file is made of so far. The order of `declarations` and `helpers` is the order they are
@@ -19,8 +28,6 @@ export class Registry {
     readonly backingTypes = new Map<string, string>();
     /** The function that turns one error union into another, by both layouts. */
     readonly conversions = new Map<string, string>();
-    /** The function that receives from a channel, by the type of what it carries. */
-    readonly receivers = new Map<string, string>();
     /** The helpers already made, by kind and layout. */
     private readonly made = new Map<string, string>();
     /** The host functions and package variables already made. */

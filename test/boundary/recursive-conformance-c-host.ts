@@ -28,18 +28,18 @@ export function cTypes(header: string): CTypes {
         if (!match) throw Error(`No list of ${element}`);
         return match[1]!;
     };
-    const tree = alias('lm_tree_arg0');
-    const node = alias('lm_view_arg0');
+    const tree = alias('lm_app_tree_arg0');
+    const node = alias('lm_app_view_arg0');
     return {
         tree,
         trees: list(tree),
-        chain: alias('lm_chain_arg0'),
-        a: alias('lm_mutual_arg0'),
-        b: alias('lm_side_arg0'),
-        msg: alias('lm_msg_arg0'),
+        chain: alias('lm_app_chain_arg0'),
+        a: alias('lm_app_mutual_arg0'),
+        b: alias('lm_app_side_arg0'),
+        msg: alias('lm_app_msg_arg0'),
         node,
         nodes: list(node),
-        failing: alias('lm_failing_result'),
+        failing: alias('lm_app_failing_result'),
     };
 }
 
@@ -268,9 +268,9 @@ static Tree copy_tree(Pool *pool, const Tree *t) {
     for (uint64_t i = 0; i < kids.length; i++) copy[i] = copy_tree(pool, &kids.data[i]);
     return tree_branch((size_t)kids.length, copy);
 }
-static lm_status h_tree(void *context, const Tree *a0, lm_h_tree_outcome *out) {
+static lm_status h_tree(void *context, const Tree *a0, lm_host_h_tree_outcome *out) {
     (void)context;
-    *out = (lm_h_tree_outcome){0};
+    *out = (lm_host_h_tree_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     out->as.ok.value = copy_tree(pool, a0);
@@ -296,9 +296,9 @@ static Node copy_node(Pool *pool, const Node *n) {
     CHECK(N_GET_BUTTON(n, &s, &m));
     return N_BUTTON(pool_view(pool, s, 1), copy_msg(pool, &m));
 }
-static lm_status h_view(void *context, const Node *a0, lm_h_view_outcome *out) {
+static lm_status h_view(void *context, const Node *a0, lm_host_h_view_outcome *out) {
     (void)context;
-    *out = (lm_h_view_outcome){0};
+    *out = (lm_host_h_view_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     out->as.ok.value = copy_node(pool, a0);
@@ -312,9 +312,9 @@ static Tree pool_nested(Pool *pool, size_t branches, int64_t leaf) {
     for (size_t i = branches; i-- > 0;) nodes[i] = tree_branch(1, &nodes[i + 1]);
     return nodes[0];
 }
-static lm_status h_failing(void *context, int64_t a0, lm_h_failing_outcome *out) {
+static lm_status h_failing(void *context, int64_t a0, lm_host_h_failing_outcome *out) {
     (void)context;
-    *out = (lm_h_failing_outcome){0};
+    *out = (lm_host_h_failing_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_DECLARED_ERROR;
     if (a0 == 1) {
@@ -355,8 +355,8 @@ static void finish(lm_instance *instance) { CHECK(lm_destroy(instance) == LM_STA
 /* One call on a fresh instance. A refusal is the fatal "invalid-value" failure. */
 #define CALL(NAME, ARG) \
     lm_instance *instance = start(); \
-    lm_##NAME##_args args = {ARG}; \
-    lm_##NAME##_outcome out = {0}; \
+    lm_app_##NAME##_args args = {ARG}; \
+    lm_app_##NAME##_outcome out = {0}; \
     lm_status status = app_##NAME(instance, &args, &out);
 #define REFUSED() (status == LM_STATUS_FATAL && strcmp(out.as.failure.code, "invalid-value") == 0)
 

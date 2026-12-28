@@ -51,13 +51,13 @@ function writeOut(text: string): void {
 }
 
 /** `Console.print :: (String) ={Error, !Stdout}> ()` */
-export function print(text: string): null {
+export function consolePrint(text: string): null {
     writeOut(`${text}\n`);
     return null;
 }
 
 /** `Console.write :: (String) ={Error, !Stdout}> ()`; output is unbuffered, so already flushed. */
-export function write(text: string): null {
+export function consoleWrite(text: string): null {
     writeOut(text);
     return null;
 }
@@ -81,7 +81,7 @@ function readByte(): number {
 }
 
 /** `Console.getInput :: (String) ={Error, ![Stdin, Stdout]}> String` */
-export function getInput(prompt: string): string {
+export function consoleGetInput(prompt: string): string {
     writeOut(prompt);
     const bytes: number[] = [];
     for (let byte = readByte(); byte !== -1 && byte !== 10; byte = readByte()) bytes.push(byte);
@@ -90,13 +90,13 @@ export function getInput(prompt: string): string {
 }
 
 /** `Console.waitKey :: (Int) ={Error, ![Stdin, Stdout]}> String`; the timeout is ignored. */
-export function waitKey(_timeoutMs: number): string {
+export function consoleWaitKey(_timeoutMs: number): string {
     const byte = readByte();
     return byte === -1 ? '' : String.fromCharCode(byte);
 }
 
 /** `File.readBytes :: (String) ={Error, !Read}> Vector(U8)` */
-export function readBytes(path: string): Vector<number> {
+export function fileReadBytes(path: string): Vector<number> {
     try {
         return new Vector(Array.from(fs.readFileSync(path)));
     } catch (error) {
@@ -114,7 +114,7 @@ function save(operation: string, path: string, bytes: Uint8Array): null {
 }
 
 /** `File.writeFile :: (String, Vector(Int)) ={Error, !Write}> ()` */
-export function writeFile(path: string, values: readonly number[]): null {
+export function fileWriteFile(path: string, values: readonly number[]): null {
     const bytes = new Uint8Array(values.length);
     for (let index = 0; index < values.length; index++) {
         const value = values[index]!;
@@ -126,14 +126,14 @@ export function writeFile(path: string, values: readonly number[]): null {
 }
 
 /** `File.writeBytes :: (String, Vector(U8)) ={Error, !Write}> ()` */
-export function writeBytes(path: string, bytes: Vector<number>): null {
+export function fileWriteBytes(path: string, bytes: Vector<number>): null {
     return save('writeBytes', path, Uint8Array.from(bytes.items.map(Number)));
 }
 
 let state = 0;
 
 /** `Random.below :: (Int) ={Error, !Draw}> Int`: xorshift32 (13, 17, 5). */
-export function below(bound: number): number {
+export function randomBelow(bound: number): number {
     if (!Number.isInteger(bound) || bound < 1 || bound >= 2 ** 32)
         throw new LaminarThrow({ tag: 'InvalidRandomBound', items: [bound] });
     if (state === 0) {

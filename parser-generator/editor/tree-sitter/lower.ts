@@ -139,7 +139,9 @@ export type DropReason =
     /** A rule that the alternative needs has no alternative left in its context. */
     | 'no-viable-reference'
     /** The same form as an earlier alternative of the same specialized rule. */
-    | 'duplicate';
+    | 'duplicate'
+    /** The metadata says that the action of the alternative refuses every text (`LowerOptions.refused`). */
+    | 'refused';
 
 export type DroppedAlternative = {
     /** The specialized rule that did not get this alternative. */
@@ -423,14 +425,14 @@ const isSpread = (pat: Pat) =>
 
 /**
  * Whether a list is a statement and the rest of a block: two entries, the first a nested list or a
- * rule and the second a `...x:*R` tail. When the first is one token, the token is a keyword or a
- * prefix operator, and the tail is its operand.
+ * rule and the second a `...x:*R` tail. When the first is only literal tokens, such as `mut` or the
+ * `~async` of `["" "~" "async"]`, it is a keyword or a prefix operator, and the tail is its operand.
  */
 const isStatement = ({ items }: ListPat) =>
     items.length === 2 &&
     items[1].type === 'rest' &&
     !items[1].multi &&
-    (items[0].type === 'list' ||
+    ((items[0].type === 'list' && items[0].items.some((item) => item.type !== 'literal')) ||
         (items[0].type === 'rule' &&
             items[0].rule.type === 'id' &&
             !BUILTINS.includes(items[0].rule.text)));
@@ -438,6 +440,11 @@ const isStatement = ({ items }: ListPat) =>
 export type LowerOptions = {
     /** The rule that the whole input matches. */
     entry: string;
+    /**
+     * Alternatives that are left out, as `Rule#label`, because their action refuses every text that
+     * they match (see `EditorMetadata.refused`).
+     */
+    refused?: readonly string[];
 };
 
 /** Lower every rule reachable from `options.entry`, each specialized for the classes it can see. */
@@ -446,7 +453,7 @@ export function lowerGrammar(
     table: TokenTable,
     options: LowerOptions,
 ): LoweredGrammar {
-    return new Lowering(syntax, table).run(options.entry);
+    return new Lowering(syntax, table, options.refused).run(options.entry);
 }
 
 type Raw = { spec: Specialization; count: number; alternatives: LoweredAlternative[] };
@@ -456,6 +463,7 @@ class Lowering {
     private readonly specs = new SpecializationTable();
     private readonly raw = new Map<string, Raw>();
     private readonly dropped: DroppedAlternative[] = [];
+    private readonly refused: ReadonlySet<string>;
     private readonly operator: RegExp;
     private readonly name: RegExp;
     // The alternative being lowered, for messages.
@@ -468,7 +476,14 @@ class Lowering {
     constructor(
         private readonly syntax: SyntaxDescription,
         private readonly table: TokenTable,
+        refused: readonly string[] = [],
     ) {
+        this.refused = new Set(refused);
+        for (const key of refused) {
+            const [rule, label] = key.split('#');
+            if (!label || !syntax.labels?.[rule]?.includes(label))
+                throw new Error(`refused ${key} names no labelled alternative of the grammar`);
+        }
         this.layouts = new RuleLayouts(syntax);
         this.operator = new RegExp(`^(?:${table.operators.source})$`, 'u');
         this.name = new RegExp(`^(?:${table.names.source})$`, 'u');
@@ -510,6 +525,11 @@ class Lowering {
         this.raw.set(spec.id, raw);
         patterns.forEach((pat, index) => {
             this.alternative = index;
+            const label = this.syntax.labels?.[spec.rule]?.[index];
+            if (label && this.refused.has(`${spec.rule}#${label}`)) {
+                this.record(raw, index, 'refused', `the action of @${label} refuses every text`);
+                return;
+            }
             // Only the list alternatives of a rule take part in a `**R` run.
             if (spec.mode !== 'rule' && pat.type !== 'list') return;
             let forms: Form[];
@@ -523,7 +543,6 @@ class Lowering {
             for (const form of forms) {
                 if (nullable(form))
                     throw new Error(`lowering ${spec.id} alternative ${index} can match nothing`);
-                const label = this.syntax.labels?.[spec.rule]?.[index];
                 raw.alternatives.push({ rank: index, form, ...(label && { label }) });
             }
         });

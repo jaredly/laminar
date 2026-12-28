@@ -102,7 +102,7 @@ typedef struct { void *context; void (*release)(void *context); } lm_owner;
 typedef struct { const char *code; const char *message; } lm_failure;
 
 /* One type per operation/export signature; readable aliases are derived from the binding symbol. */
-typedef struct lm_line_outcome {
+typedef struct lm_host_line_outcome {
     lm_status status;
     union {
         struct { /* wire result */ } ok;
@@ -110,16 +110,16 @@ typedef struct lm_line_outcome {
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_line_outcome;
+} lm_host_line_outcome;
 
 typedef struct {
     void *context;
-    lm_status (*host_line)(void *context, lm_view text, lm_line_outcome *out);
+    lm_status (*host_line)(void *context, lm_view text, lm_host_line_outcome *out);
 } lm_host;
 
 lm_status lm_create(const lm_host *host, lm_instance **out, lm_failure *failure);
 lm_status lm_destroy(lm_instance *instance);
-lm_status app_run(lm_instance *instance, const lm_run_args *args, lm_run_outcome *out);
+lm_status app_run(lm_instance *instance, const lm_app_run_args *args, lm_app_run_outcome *out);
 ```
 
 - Wire records are dependency-first structs. Their fields are `f_` followed by the lowercase
@@ -160,9 +160,9 @@ Everything is one package, `bindings`, under `laminar_generated/bindings`; `prog
 Laminar implementation so no import cycle is needed. There is no cgo.
 
 ```go
-type Host interface { Line(text string) LmLineOutcome }
+type Host interface { HostLine(text string) LmHostLineOutcome }
 func New(host Host) (*Instance, *Fatal)
-func (i *Instance) Run(args LmRunArgs) LmRunOutcome
+func (i *Instance) AppRun(args LmAppRunArgs) LmAppRunOutcome
 func (i *Instance) Destroy() *Fatal
 ```
 

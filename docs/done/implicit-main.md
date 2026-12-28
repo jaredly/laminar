@@ -322,7 +322,7 @@ The settled Part 1 choices are recorded here alongside the open Part 2 questions
    path currently has no reference runner and only limited test support.
 7. **Where the implicit main lives in the interface listing / hover.** Treated as `main`,
    defined at the span of its first expression. Revisit if/when the language server exists
-   (`docs/plans/language-server-plan.md`).
+   (`docs/done/language-server-plan.md`).
 
 ## Risks
 

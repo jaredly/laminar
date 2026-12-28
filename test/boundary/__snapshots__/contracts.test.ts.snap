@@ -43,7 +43,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
     "schemaVersion": 1,
   },
   "built": {
-    "abiFingerprint": "sha256:ebc0b029eeb99d50bf27417501a3b2617e58132a332e0c428ad1a21bbaf7f611",
+    "abiFingerprint": "sha256:cbb250655743ad014c067a59699e80f2d1f3d37e4cf5ea84d1151062034c0e2d",
     "abiVersion": 1,
     "adapterId": "c-native",
     "execution": {
@@ -69,19 +69,19 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "6e9aa585234e3145628de57cbe88b5081d9fd95f84c922aed923748c6330d888",
+        "sha256": "a7e4090d873e37dbfe86826959a07b71f9164b0e7c926603d092a215f7113698",
       },
       {
         "executable": false,
         "path": "generated/bindings.c",
         "role": "binding",
-        "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
+        "sha256": "4f6b39d90535347ff586e9f22d6bc9f63e9bfbe1c2137d599621306d102c2e23",
       },
       {
         "executable": false,
         "path": "generated/bindings.h",
         "role": "binding",
-        "sha256": "c1a3880b34b33fbef8f98521af64f27fdf8b99aaa8f05e69ebaeb69067a4a2a6",
+        "sha256": "29a9950aef95315f6a26276039180348000d6c2a69541fe15277b78649b50438",
       },
       {
         "executable": false,
@@ -93,13 +93,13 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/bindings_internal.h",
         "role": "binding",
-        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+        "sha256": "63948d0bdaec5e0ffeb1ff63ed8bedc6a6226fe55863e20a86cd16056103ded4",
       },
       {
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "b2b0d7e6f6cd3ffc074d5fd10af8ead036b16bc9cb6a9586da9167eca82addf9",
+        "sha256": "10ffdff0572deab03b1b55754f1486f4687f30208408c523929633dd7c53c26b",
       },
       {
         "executable": false,
@@ -134,7 +134,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
     },
     "schemaVersion": 1,
     "state": "built",
-    "targetKey": "[1,"x86_64-unknown-linux-gnu",64,"little","c11","clang","test","native",[]]",
+    "targetKey": "k100:s6:targetn1:1s24:x86_64-unknown-linux-gnun2:64s6:littles3:c11s5:clangs4:tests6:nativek11:s8:features",
   },
   "declaration": {
     "assets": [
@@ -152,7 +152,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
     ],
   },
   "emitted": {
-    "abiFingerprint": "sha256:ebc0b029eeb99d50bf27417501a3b2617e58132a332e0c428ad1a21bbaf7f611",
+    "abiFingerprint": "sha256:cbb250655743ad014c067a59699e80f2d1f3d37e4cf5ea84d1151062034c0e2d",
     "abiVersion": 1,
     "adapterId": "c-native",
     "exports": [
@@ -173,19 +173,19 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "6e9aa585234e3145628de57cbe88b5081d9fd95f84c922aed923748c6330d888",
+        "sha256": "a7e4090d873e37dbfe86826959a07b71f9164b0e7c926603d092a215f7113698",
       },
       {
         "executable": false,
         "path": "generated/bindings.c",
         "role": "binding",
-        "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
+        "sha256": "4f6b39d90535347ff586e9f22d6bc9f63e9bfbe1c2137d599621306d102c2e23",
       },
       {
         "executable": false,
         "path": "generated/bindings.h",
         "role": "binding",
-        "sha256": "c1a3880b34b33fbef8f98521af64f27fdf8b99aaa8f05e69ebaeb69067a4a2a6",
+        "sha256": "29a9950aef95315f6a26276039180348000d6c2a69541fe15277b78649b50438",
       },
       {
         "executable": false,
@@ -197,13 +197,13 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
         "executable": false,
         "path": "generated/bindings_internal.h",
         "role": "binding",
-        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+        "sha256": "63948d0bdaec5e0ffeb1ff63ed8bedc6a6226fe55863e20a86cd16056103ded4",
       },
       {
         "executable": false,
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "b2b0d7e6f6cd3ffc074d5fd10af8ead036b16bc9cb6a9586da9167eca82addf9",
+        "sha256": "10ffdff0572deab03b1b55754f1486f4687f30208408c523929633dd7c53c26b",
       },
       {
         "executable": false,
@@ -232,7 +232,7 @@ exports[`version-1 host binding and artifact contract snapshots c-native 1`] = `
     },
     "schemaVersion": 1,
     "state": "emitted",
-    "targetKey": "[1,"x86_64-unknown-linux-gnu",64,"little","c11","clang","test","native",[]]",
+    "targetKey": "k100:s6:targetn1:1s24:x86_64-unknown-linux-gnun2:64s6:littles3:c11s5:clangs4:tests6:nativek11:s8:features",
   },
   "facade": 
 "/* Generated by the Laminar host-boundary generator. Do not edit. */
@@ -268,9 +268,9 @@ typedef struct lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa
     uint32_t f_78;/* x */
 } lm_t_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c;
 
-/* wire record 6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 */
+/* wire record 9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef */
 /* field map: f_62=b, f_6279746573=bytes, f_656d707479=empty, f_66=f, f_69=i, f_696e6e6572=inner, f_73=s, f_753332=u32, f_753634=u64, f_7538=u8 */
-typedef struct lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 {
+typedef struct lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef {
     uint8_t f_62;/* b */
     lm_view f_6279746573;/* bytes */
     lm_t_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 f_656d707479;/* empty */
@@ -281,7 +281,7 @@ typedef struct lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a1
     uint32_t f_753332;/* u32 */
     uint64_t f_753634;/* u64 */
     uint8_t f_7538;/* u8 */
-} lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5;
+} lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef;
 
 /* wire record e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 */
 /* field map: f_636f6465=code, f_6d657373616765=message */
@@ -313,17 +313,17 @@ typedef struct lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827
     } as;
 } lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76;
 
-typedef struct lm_0_2_outcome {
+typedef struct lm_host_0_outcome {
     lm_status status;
     union {
-        struct { lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 value; } ok;
+        struct { lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef value; } ok;
         struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_0_2_outcome;
+} lm_host_0_outcome;
 
-typedef struct lm_1_2_outcome {
+typedef struct lm_host_1_outcome {
     lm_status status;
     union {
         struct { uint8_t value; } ok;
@@ -331,49 +331,49 @@ typedef struct lm_1_2_outcome {
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_1_2_outcome;
+} lm_host_1_outcome;
 
-typedef struct lm_2_2_outcome {
+typedef struct lm_host_2_outcome {
     lm_status status;
     union {
         struct { uint8_t value; } ok;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_2_2_outcome;
+} lm_host_2_outcome;
 
-typedef struct lm_0_args {
-    lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 a0;/* parameter 0 */
-} lm_0_args;
+typedef struct lm_app_0_args {
+    lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef a0;/* parameter 0 */
+} lm_app_0_args;
 
-typedef struct lm_0_outcome {
+typedef struct lm_app_0_outcome {
     lm_status status;
     union {
-        struct { lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 value; } ok;
+        struct { lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef value; } ok;
         struct { lm_e_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 error; } declared;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_0_outcome;
+} lm_app_0_outcome;
 
-typedef struct lm_1_args {
+typedef struct lm_app_1_args {
     uint32_t a0;/* parameter 0 */
-} lm_1_args;
+} lm_app_1_args;
 
-typedef struct lm_1_outcome {
+typedef struct lm_app_1_outcome {
     lm_status status;
     union {
         struct { lm_t_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a value; } ok;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_1_outcome;
+} lm_app_1_outcome;
 
-typedef struct lm_2_args {
+typedef struct lm_app_2_args {
     uint32_t a0;/* parameter 0 */
-} lm_2_args;
+} lm_app_2_args;
 
-typedef struct lm_2_outcome {
+typedef struct lm_app_2_outcome {
     lm_status status;
     union {
         struct { uint32_t value; } ok;
@@ -381,53 +381,53 @@ typedef struct lm_2_outcome {
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_2_outcome;
+} lm_app_2_outcome;
 
-typedef struct lm_3_outcome {
+typedef struct lm_app_3_outcome {
     lm_status status;
     union {
         struct { uint8_t value; } ok;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_3_outcome;
+} lm_app_3_outcome;
 
-typedef struct lm_4_args {
+typedef struct lm_app_4_args {
     int64_t a0;/* parameter 0 */
-} lm_4_args;
+} lm_app_4_args;
 
-typedef struct lm_4_outcome {
+typedef struct lm_app_4_outcome {
     lm_status status;
     union {
         struct { lm_t_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd value; } ok;
         lm_failure failure;
     } as;
     lm_owner owner;
-} lm_4_outcome;
+} lm_app_4_outcome;
 
 /* The host supplies one implementation and one borrowed context per instance. */
 typedef struct {
     void *context;
-    lm_status (*host_0)(void *context, const lm_t_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 *a0, lm_0_2_outcome *out);
-    lm_status (*host_1)(void *context, uint32_t a0, lm_1_2_outcome *out);
-    lm_status (*host_2)(void *context, lm_2_2_outcome *out);
+    lm_status (*host_0)(void *context, const lm_t_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef *a0, lm_host_0_outcome *out);
+    lm_status (*host_1)(void *context, uint32_t a0, lm_host_1_outcome *out);
+    lm_status (*host_2)(void *context, lm_host_2_outcome *out);
 } lm_host;
 
 /* Copies the table and context; returns NULL in \`out\` on failure. */
 lm_status lm_create(const lm_host *host, lm_instance **out, lm_failure *failure);
 /* Allowed from Ready, Finished and Failed. Frees the instance. */
 lm_status lm_destroy(lm_instance *instance);
-lm_status app_0(lm_instance *instance, const lm_0_args *args, lm_0_outcome *out);
-lm_status app_1(lm_instance *instance, const lm_1_args *args, lm_1_outcome *out);
-lm_status app_2(lm_instance *instance, const lm_2_args *args, lm_2_outcome *out);
-lm_status app_3(lm_instance *instance, lm_3_outcome *out);
-lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out);
+lm_status app_0(lm_instance *instance, const lm_app_0_args *args, lm_app_0_outcome *out);
+lm_status app_1(lm_instance *instance, const lm_app_1_args *args, lm_app_1_outcome *out);
+lm_status app_2(lm_instance *instance, const lm_app_2_args *args, lm_app_2_outcome *out);
+lm_status app_3(lm_instance *instance, lm_app_3_outcome *out);
+lm_status app_4(lm_instance *instance, const lm_app_4_args *args, lm_app_4_outcome *out);
 
 #endif
 "
 ,
   "recipe": {
-    "abiFingerprint": "sha256:ebc0b029eeb99d50bf27417501a3b2617e58132a332e0c428ad1a21bbaf7f611",
+    "abiFingerprint": "sha256:cbb250655743ad014c067a59699e80f2d1f3d37e4cf5ea84d1151062034c0e2d",
     "abiVersion": 1,
     "additionalFingerprints": [],
     "assets": [
@@ -442,22 +442,22 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
       {
         "path": "generated/bindings.h",
         "role": "binding",
-        "sha256": "c1a3880b34b33fbef8f98521af64f27fdf8b99aaa8f05e69ebaeb69067a4a2a6",
+        "sha256": "29a9950aef95315f6a26276039180348000d6c2a69541fe15277b78649b50438",
       },
       {
         "path": "generated/bindings_internal.h",
         "role": "binding",
-        "sha256": "612fb04994d6e8070ba2fe33dbfee5798fadf10b2a9903537829512e20eb1328",
+        "sha256": "63948d0bdaec5e0ffeb1ff63ed8bedc6a6226fe55863e20a86cd16056103ded4",
       },
       {
         "path": "generated/bindings.c",
         "role": "binding",
-        "sha256": "10681dbd1e7782a0765fe55530ab911578816e2b3e3f52a0ab4eaf24987fdc02",
+        "sha256": "4f6b39d90535347ff586e9f22d6bc9f63e9bfbe1c2137d599621306d102c2e23",
       },
       {
         "path": "generated/program.c",
         "role": "source",
-        "sha256": "b2b0d7e6f6cd3ffc074d5fd10af8ead036b16bc9cb6a9586da9167eca82addf9",
+        "sha256": "10ffdff0572deab03b1b55754f1486f4687f30208408c523929633dd7c53c26b",
       },
       {
         "path": "generated/bindings.json",
@@ -465,7 +465,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
         "sha256": "92066129845dce72707875a6fd1fca0093cc2bc875dd034ead712fa03f9f85a2",
       },
     ],
-    "generatorVersion": 5,
+    "generatorVersion": 7,
     "includeRoots": [
       "generated",
     ],
@@ -479,7 +479,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
         "host/main.c",
       ],
     },
-    "loweringFingerprint": "sha256:0cf1862d128a20097b750fdcae214be10f22ea84c45ed6135938da0418fcc7b5",
+    "loweringFingerprint": "sha256:a26d1a81a4526c93efb0bb5a9fd6026dcc6570c909f4f4b84be14f9a3e93322e",
     "output": "executable",
     "profile": "c-native",
     "schemaVersion": 1,
@@ -492,7 +492,7 @@ lm_status app_4(lm_instance *instance, const lm_4_args *args, lm_4_outcome *out)
       "generated/bindings.c",
       "host/host/main.c",
     ],
-    "targetKey": "[1,"x86_64-unknown-linux-gnu",64,"little","c11","clang","test","native",[]]",
+    "targetKey": "k100:s6:targetn1:1s24:x86_64-unknown-linux-gnun2:64s6:littles3:c11s5:clangs4:tests6:nativek11:s8:features",
   },
 }
 `;
@@ -540,7 +540,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
     "schemaVersion": 1,
   },
   "built": {
-    "abiFingerprint": "sha256:c3c6f7fbe87163579fa42908191ba21f8f9be468cb23044ea7f544eb943cb286",
+    "abiFingerprint": "sha256:01aecd177e1987420295b6b2e054bf93e490844f9174ce5a517f62aac80f5fdf",
     "abiVersion": 1,
     "adapterId": "go-native",
     "execution": {
@@ -566,7 +566,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "9354801949249d8ca5774fd98f201f96cf848ac8a6a028d03de89cd4aa59ebb7",
+        "sha256": "c88886d562ecd6be43a333b1aae9667239aa677cb73db5d0569928ea2158268c",
       },
       {
         "executable": false,
@@ -590,7 +590,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "host/host/laminar_generated/bindings/bindings.go",
         "role": "binding",
-        "sha256": "534291f9c37bc130b7ce06b10200f2f00ca4eaa560c5f727b37e38b95be190ad",
+        "sha256": "767b8e260cddd82cdc89afb96c62ac09f6b6355876d07b99788d2b01b290d92e",
       },
       {
         "executable": false,
@@ -602,7 +602,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "host/host/laminar_generated/bindings/program.go",
         "role": "source",
-        "sha256": "fa0dc1c6f31649340f938f42a535eef60cc0385569f609452418b2f64dc61531",
+        "sha256": "0e180b53f3f05a6970f1db6c82f9d804fee90a8f7373f05eb15933e777b90b19",
       },
       {
         "executable": false,
@@ -631,7 +631,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
     },
     "schemaVersion": 1,
     "state": "built",
-    "targetKey": "[1,"native-go",64,"little","go","go","test","go",[]]",
+    "targetKey": "k76:s6:targetn1:1s9:native-gon2:64s6:littles2:gos2:gos4:tests2:gok11:s8:features",
   },
   "declaration": {
     "assets": [
@@ -643,7 +643,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
     "module": "host",
   },
   "emitted": {
-    "abiFingerprint": "sha256:c3c6f7fbe87163579fa42908191ba21f8f9be468cb23044ea7f544eb943cb286",
+    "abiFingerprint": "sha256:01aecd177e1987420295b6b2e054bf93e490844f9174ce5a517f62aac80f5fdf",
     "abiVersion": 1,
     "adapterId": "go-native",
     "exports": [
@@ -664,7 +664,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "9354801949249d8ca5774fd98f201f96cf848ac8a6a028d03de89cd4aa59ebb7",
+        "sha256": "c88886d562ecd6be43a333b1aae9667239aa677cb73db5d0569928ea2158268c",
       },
       {
         "executable": false,
@@ -688,7 +688,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "host/host/laminar_generated/bindings/bindings.go",
         "role": "binding",
-        "sha256": "534291f9c37bc130b7ce06b10200f2f00ca4eaa560c5f727b37e38b95be190ad",
+        "sha256": "767b8e260cddd82cdc89afb96c62ac09f6b6355876d07b99788d2b01b290d92e",
       },
       {
         "executable": false,
@@ -700,7 +700,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
         "executable": false,
         "path": "host/host/laminar_generated/bindings/program.go",
         "role": "source",
-        "sha256": "fa0dc1c6f31649340f938f42a535eef60cc0385569f609452418b2f64dc61531",
+        "sha256": "0e180b53f3f05a6970f1db6c82f9d804fee90a8f7373f05eb15933e777b90b19",
       },
       {
         "executable": false,
@@ -723,7 +723,7 @@ exports[`version-1 host binding and artifact contract snapshots go-native 1`] = 
     },
     "schemaVersion": 1,
     "state": "emitted",
-    "targetKey": "[1,"native-go",64,"little","go","go","test","go",[]]",
+    "targetKey": "k76:s6:targetn1:1s9:native-gon2:64s6:littles2:gos2:gos4:tests2:gok11:s8:features",
   },
   "facade": 
 "// Generated by the Laminar host-boundary generator. Do not edit.
@@ -742,6 +742,8 @@ const (
 	StatusDeclaredError Status = 1
 	StatusFatal Status = 2
 	StatusLifecycleError Status = 3
+	// An operation was interrupted, as the context it was given is done.
+	StatusCancelled Status = 4
 )
 
 type Fatal struct {
@@ -765,8 +767,8 @@ type Lm_a966c74a671706d74413b1329574a16e8494a0943ff0c6d51706a1ba89fa973c struct 
 	F_78 uint32 // x
 }
 
-// wire record 6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5
-type Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 struct {
+// wire record 9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef
+type Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef struct {
 	F_62 bool // b
 	F_6279746573 []byte // bytes
 	F_656d707479 Lm_0d27eeeb5deb86b652b904e0a83a5589d7f95c2bfba9f832f5d5e8faf1966773 // empty
@@ -803,23 +805,23 @@ type LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76 struct
 	C1V0 Lm_e27b468166077de2e3e6f2b73b2153355076cd6ac84ac06c39efe36d42b56f65 // BadRecord
 }
 
-type LmOp0Outcome = Outcome[Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
+type LmOp0Outcome = Outcome[Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
 type LmOp1Outcome = Outcome[struct{}, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
 type LmOp2Outcome = Outcome[struct{}, struct{}]
-type LmRunOutcome = Outcome[Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
+type LmRunOutcome = Outcome[Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
 type LmRecoverOutcome = Outcome[Lm_6ead5d285ca9b9c314d9f81f094f610241cc019195255009ed18f2206f67184a, struct{}]
 type LmThrowOwnOutcome = Outcome[uint32, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]
 type LmFatalEntryOutcome = Outcome[struct{}, struct{}]
 type LmRevealSecretOutcome = Outcome[Lm_d6aa2249489a402c33843c07aaf48531bf38a6578efbff2c080fc0f8b590b6bd, struct{}]
 
 type Host interface {
-	Op0(a0 Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5) LmOp0Outcome
+	Op0(a0 Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef) LmOp0Outcome
 	Op1(a0 uint32) LmOp1Outcome
 	Op2() LmOp2Outcome
 }
 
 type LmRunArgs struct {
-	A0 Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5 // parameter 0
+	A0 Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef // parameter 0
 }
 
 type LmRecoverArgs struct {
@@ -912,7 +914,7 @@ func lmBoundaryFatalCode(code string) bool {
 
 func (i *Instance) Run(args LmRunArgs) (out LmRunOutcome) {
 	if i == nil || !i.enter() {
-		return lmBoundaryLifecycle[Lm_6edfc637301c4571ba6e27b0de6f60e8140ff14d216d9e95d64f6bd281a166c5, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]()
+		return lmBoundaryLifecycle[Lm_9d7a0656824e97a11c625ede021b1dfe5bc411beb97407ecbfd8cbd1d014a6ef, LmE_2060a03ab919beb118334fde5c007ae440e23fb2b4fbf6e6ff6a189d6827ba76]()
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -1017,7 +1019,7 @@ func (i *Instance) RevealSecret(args LmRevealSecretArgs) (out LmRevealSecretOutc
 "
 ,
   "recipe": {
-    "abiFingerprint": "sha256:c3c6f7fbe87163579fa42908191ba21f8f9be468cb23044ea7f544eb943cb286",
+    "abiFingerprint": "sha256:01aecd177e1987420295b6b2e054bf93e490844f9174ce5a517f62aac80f5fdf",
     "abiVersion": 1,
     "additionalFingerprints": [],
     "assets": [
@@ -1032,12 +1034,12 @@ func (i *Instance) RevealSecret(args LmRevealSecretArgs) (out LmRevealSecretOutc
       {
         "path": "host/host/laminar_generated/bindings/bindings.go",
         "role": "binding",
-        "sha256": "534291f9c37bc130b7ce06b10200f2f00ca4eaa560c5f727b37e38b95be190ad",
+        "sha256": "767b8e260cddd82cdc89afb96c62ac09f6b6355876d07b99788d2b01b290d92e",
       },
       {
         "path": "host/host/laminar_generated/bindings/program.go",
         "role": "source",
-        "sha256": "fa0dc1c6f31649340f938f42a535eef60cc0385569f609452418b2f64dc61531",
+        "sha256": "0e180b53f3f05a6970f1db6c82f9d804fee90a8f7373f05eb15933e777b90b19",
       },
       {
         "path": "host/host/laminar_generated/bindings/bindings.json",
@@ -1045,17 +1047,17 @@ func (i *Instance) RevealSecret(args LmRevealSecretArgs) (out LmRevealSecretOutc
         "sha256": "74777a319dba1b260089f57f203a2a79e25b371dfe97155a4e3acebad2b9490b",
       },
     ],
-    "generatorVersion": 5,
+    "generatorVersion": 7,
     "inputs": {
       "bindings": "bindings.json",
       "module": "host",
     },
-    "loweringFingerprint": "sha256:447ce73b5a83789b2f26822ffd70c74de2d0d3607c3b838aa6a0c6a860467b01",
+    "loweringFingerprint": "sha256:c92077be5eb2a0a627834c1f4dbfd7f275c287b04116c91446b2baa50c98b024",
     "module": "host/host",
     "output": "executable",
     "profile": "go-native",
     "schemaVersion": 1,
-    "targetKey": "[1,"native-go",64,"little","go","go","test","go",[]]",
+    "targetKey": "k76:s6:targetn1:1s9:native-gon2:64s6:littles2:gos2:gos4:tests2:gok11:s8:features",
   },
 }
 `;

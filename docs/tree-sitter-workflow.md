@@ -3,7 +3,10 @@
 The Zed extension gets its Laminar grammar and queries from two places. The grammar and its queries
 come from `src/frontend/laminar.cst` and `src/frontend/laminar-editor.ts` in this repo, through
 `bun run tree-sitter`. Zed reads the grammar from the `tree-sitter-laminar` repository, at a commit
-pinned in `zed-gleam/extension.toml`. This document is the procedure for changing that. The design is in
+pinned in `zed-gleam/extension.toml`. That file pins the publishable repository URL
+(`https://github.com/laminar-lang/tree-sitter-laminar`) and commit; development against a local
+grammar checkout temporarily overrides the URL to a `file://` path as described below. This
+document is the procedure for changing that. The design is in
 [the tree-sitter generation plan](plans/tree-sitter-generation-plan.md).
 
 > **Warning: do not push to either repository.** The `origin` remote of both local repositories
@@ -78,6 +81,10 @@ see [editors/vim/README.md](../editors/vim/README.md) and the
    expectations, and the diff of `test/corpus` has to be read in the same way.
 4. Commit in `tree-sitter-laminar` (locally). Note the new hash.
 5. Set `commit = "<hash>"` under `[grammars.laminar]` in `zed-gleam/extension.toml`, and commit.
+   Keep `repository = "https://github.com/laminar-lang/tree-sitter-laminar"` in the committed file.
+   To test the local grammar checkout before it is published, temporarily set `repository` to
+   `file:///absolute/path/to/tree-sitter-laminar` in your working tree, reinstall the dev
+   extension, and restore the published URL before committing or publishing.
 6. Reinstall the dev extension in Zed: open the Extensions page, remove the Laminar dev extension if
    it is installed, then install the `zed-gleam` directory as a dev extension again. Zed builds the
    grammar from the pinned commit. The exact menu labels may differ between Zed versions.

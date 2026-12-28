@@ -7,7 +7,7 @@ import { fingerprint } from '../types.ts';
 import { goText } from './code.ts';
 import type { GoLowering } from './module.ts';
 import { declare, defer, type FunctionState, type Lens } from './state.ts';
-import { noFinish, read } from './storage.ts';
+import { addressed, noFinish, read } from './storage.ts';
 
 /** A lens as an argument of a call, and what ends it after the call. */
 export type Adapter = { expression: Expr; finish: Completion };
@@ -126,9 +126,10 @@ function pointInto(f: FunctionState, backing: Backing, lens: Lens, id: string, p
         const n = fields.length,
             r = `read${n}`,
             w = output ? `write${n}` : r;
+        const place = go`${name}.${member(w)}`;
         live.set(path, {
-            expression: go`${name}.${member(w)}`,
-            address: go`&${name}.${member(w)}`,
+            expression: place,
+            ...addressed(low, place),
             layout: output?.kind === 'pointer' && output.layout ? output.layout : input.layout,
         });
         fields.push({ name: r, type: type(input.layout) });

@@ -1,7 +1,7 @@
 // The one checked error `update` may throw. A rejected message leaves the model exactly as it
 // was: the driver reports the reason and returns the model it was given.
-type Ui := []
+type Ui = []
 
 impl Ui {
-    type Error = [Rejected(String)]
+    alias Error = [Rejected(String)]
 }

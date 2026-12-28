@@ -6,11 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Laminar is a flow-typed language: `~` borrows a value or location, and `:=` updates a location. This repo contains its Bun/TypeScript compiler, reference evaluator, CLI, and browser playground. See the [language guide](docs/language-guide.md) for syntax and [CONTRIBUTING.md](CONTRIBUTING.md) for backend test lanes and formatting scope.
 
+**Lenses are not data.** A lens is access to a place plus a duty to finish with it. Do not write code, or propose a language feature, that stores lenses in tuples, records or lists. Build one larger lens from the smaller ones: `~(a, b)`, `~Some(a)`, `~[a, ...rest]`. Read [How to think about lenses](docs/language-guide.md#how-to-think-about-lenses) before designing anything that holds resources, tasks or borrows.
+
 ```sh
-bun install                                 # CI uses Bun 1.4.2
+bun install                                 # CI uses Bun 1.4.5
 bun run typecheck                           # tsc --noEmit, then tsc -p tsconfig.generated.json; separate from Bun tests
 bun run format:check                        # CI formatting check; bun run format fixes it
 bun run web:build                           # build the playground into dist/web
+bun run laminar dev examples/platforms/tea-ui/apps/counter/main.lm   # browser page with hot reload on 127.0.0.1
 bun run laminar check examples/method-calls.lm
 bun run laminar run examples/method-calls.lm --target reference
 bun run laminar run examples/pure/1-plain-fns.lm --pure --target reference          # cells: shows each value

@@ -1,0 +1,155 @@
+// Platformless named-row decoding fixtures over the go-chat row helper: aliases in any column
+// order, row order, missing/duplicate/unknown aliases, SQL NULL for required and optional fields,
+// wrong cell types, row cell counts, row index + field path, and no partial replay.
+import ./Event
+import ./Rows
+
+type NoteRow = {id: Int, note: Option(String)}
+impl NoteRow { derive schema }
+
+type CountRow = {id: Int, count: Option(Int)}
+impl CountRow { derive schema }
+
+alias Cell = [Null, Integer(Int), Text(String)]
+
+fn named(columns: List(String), rows: List(List(Cell))): Rows.NamedRows {
+    {columns: columns, rows: rows}
+}
+
+fn showRooms(result: Result(List(String), String)): String {
+    match result {
+        Result.Ok(names) -> "ok:${String.join(names, ",")}"
+        Result.Err(message) -> "err:${message}"
+    }
+}
+
+fn showOptionText(value: Option(String)): String {
+    match value {
+        Option.None -> "None"
+        Option.Some(text) -> "Some(${text})"
+    }
+}
+
+fn showOptionInt(value: Option(Int)): String {
+    match value {
+        Option.None -> "None"
+        Option.Some(number) -> "Some(${number})"
+    }
+}
+
+fn noteTexts(rows: List(NoteRow)): List(String) {
+    match rows {
+        [] -> []
+        [row, ...rest] -> [noteText(row), ...noteTexts(rest)]
+    }
+}
+
+fn noteText(row: NoteRow): String {
+    let NoteRow.{id, note} = row
+    "${id}:${showOptionText(note)}"
+}
+
+fn showNotes(result: Result(List(NoteRow), String)): String {
+    match result {
+        Result.Ok(rows) -> "ok:${String.join(noteTexts(rows), ";")}"
+        Result.Err(message) -> "err:${message}"
+    }
+}
+
+fn countTexts(rows: List(CountRow)): List(String) {
+    match rows {
+        [] -> []
+        [row, ...rest] -> [countText(row), ...countTexts(rest)]
+    }
+}
+
+fn countText(row: CountRow): String {
+    let CountRow.{id, count} = row
+    "${id}:${showOptionInt(count)}"
+}
+
+fn showCounts(result: Result(List(CountRow), String)): String {
+    match result {
+        Result.Ok(rows) -> "ok:${String.join(countTexts(rows), ";")}"
+        Result.Err(message) -> "err:${message}"
+    }
+}
+
+fn eventText(event: Event): String {
+    match event {
+        Event.Message(id, room, author, body) -> "${id}/${room}/${author}/${body}"
+        _ -> "other"
+    }
+}
+
+fn eventTexts(events: List(Event)): List(String) {
+    match events {
+        [] -> []
+        [event, ...rest] -> [eventText(event), ...eventTexts(rest)]
+    }
+}
+
+fn showEvents(result: Result(List(Event), String)): String {
+    match result {
+        Result.Ok(events) -> "ok:${String.join(eventTexts(events), ";")}"
+        Result.Err(message) -> "err:${message}"
+    }
+}
+
+// Models the chat session: only a successful decode produces events to send, so a later shape
+// failure sends nothing at all.
+fn replayText(room: String, rows: Rows.NamedRows): String {
+    match Rows.replayEvents(room, rows) {
+        Result.Ok(events) -> "sent:${String.join(eventTexts(events), ";")}"
+        Result.Err(message) -> "no-send:${message}"
+    }
+}
+
+{
+    [
+    // Row order and arbitrary column order with SQL aliases.
+    showRooms(Rows.roomNames(named(["name"], [[Text("lobby")], [Text("side")]]))),
+    showRooms(Rows.roomNames(named(["name"], []))),
+    showEvents(Rows.replayEvents("lobby", named(
+        ["body", "id", "author"],
+        [
+            [Text("second"), Integer(2), Text("bob")],
+            [Text("first"), Integer(1), Text("ada")],
+        ],
+    ))),
+    // Missing, duplicate and unknown aliases fail even with no rows; an optional field needs a column.
+    showRooms(Rows.roomNames(named([], []))),
+    showRooms(Rows.roomNames(named(["name", "name"], [[Text("lobby"), Text("side")]]))),
+    showRooms(Rows.roomNames(named(["name", "extra"], [[Text("lobby"), Integer(1)]]))),
+    showNotes(Rows.decodeNamed(NoteRow.schema(), named(["id"], [[Integer(1)]]))),
+    // SQL NULL: required fields fail, optional fields become None, non-null optional cells become Some.
+    showEvents(Rows.replayEvents("lobby", named(["id", "author", "body"], [[Integer(1), Text("ada"), Null]]))),
+    showEvents(Rows.replayEvents("lobby", named(["id", "author", "body"], [[Null, Text("ada"), Text("hi")]]))),
+    showNotes(Rows.decodeNamed(NoteRow.schema(), named(["note", "id"], [
+        [Null, Integer(1)],
+        [Text("hi"), Integer(2)],
+    ]))),
+    showCounts(Rows.decodeNamed(CountRow.schema(), named(["count", "id"], [
+        [Integer(5), Integer(1)],
+        [Null, Integer(2)],
+    ]))),
+    // Wrong cell types, row index and the schema field path.
+    showRooms(Rows.roomNames(named(["name"], [[Integer(9)]]))),
+    showNotes(Rows.decodeNamed(NoteRow.schema(), named(["id", "note"], [[Integer(1), Integer(7)]]))),
+    showEvents(Rows.replayEvents("lobby", named(["id", "author", "body"], [
+        [Integer(1), Text("ada"), Text("ok")],
+        [Text("two"), Text("bob"), Text("bad")],
+    ]))),
+    // A row must have one cell per column.
+    showEvents(Rows.replayEvents("lobby", named(["id", "author", "body"], [[Integer(1), Text("ada")]]))),
+    // Every replayed row decodes before any event is sent: a later bad row sends nothing.
+    replayText("lobby", named(["id", "author", "body"], [
+        [Integer(1), Text("ada"), Text("first")],
+        [Integer(2), Text("bob"), Null],
+    ])),
+    replayText("lobby", named(["id", "author", "body"], [
+        [Integer(1), Text("ada"), Text("first")],
+        [Integer(2), Text("bob"), Text("second")],
+    ])),
+    ]
+}

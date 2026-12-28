@@ -3,10 +3,10 @@
 
 import Schema
 
-type Form := []
+type Form = []
 
 impl Form {
-    type Control := [
+    type Control = [
         BoolControl(String, String),
         TextControl(String, String),
         IntegerControl(String, String),

@@ -231,7 +231,6 @@ type Adapter = {
     target: Target;
     variant: 'boundary' | 'reference';
     profile: string;
-    adapterId: string;
     /** The target name `prepareProject` takes, which selects the profile. */
     platformTarget: string;
 };
@@ -254,7 +253,7 @@ type Result =
     | { status: 'emitted'; files: Output[]; ms: number }
     | { status: 'rejected' | 'crash' | 'skipped'; message: string; ms: number };
 
-function adapterFor(profile: string, abiVersion: number): Omit<Adapter, 'adapterId'> | undefined {
+function adapterFor(profile: string, abiVersion: number): Adapter | undefined {
     switch (profile) {
         case 'c-native':
             return { target: 'c', variant: 'boundary', profile, platformTarget: 'native' };
@@ -285,12 +284,12 @@ function adaptersOf(file: string): { adapters: Adapter[]; reason?: string } {
     const platformJson = join(dirname(file), header[1]!, 'platform.json');
     if (!existsSync(platformJson)) return { adapters: [], reason: 'no platform.json' };
     const config = JSON.parse(readFileSync(platformJson, 'utf8')) as {
-        adapters?: { id: string; profile: string; abiVersion: number }[];
+        adapters?: Record<string, { abiVersion?: number }>;
     };
     const adapters: Adapter[] = [];
-    for (const adapter of config.adapters ?? []) {
-        const kind = adapterFor(adapter.profile, adapter.abiVersion);
-        if (kind) adapters.push({ ...kind, adapterId: adapter.id });
+    for (const [profile, { abiVersion = 1 }] of Object.entries(config.adapters ?? {})) {
+        const kind = adapterFor(profile, abiVersion);
+        if (kind) adapters.push(kind);
     }
     return { adapters };
 }
@@ -527,7 +526,6 @@ function platformOutputs(job: Job): Output[] {
         text: readFileSync(entry.file!, 'utf8'),
         sourceId: entry.name,
         target: adapter!.platformTarget,
-        adapterId: adapter!.adapterId,
         resolveTarget: contractCheckTarget,
         typeErrors: 'strict',
         writeGeneratedSources: false,

@@ -8,6 +8,7 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import type { HotVersion } from './backend/hot.ts';
 import { detectTarget, detectTsBrowserTarget, detectTsTarget } from './backend/host.ts';
 import { wasmTarget, type TargetConfig } from './backend/target.ts';
 import {
@@ -24,13 +25,15 @@ import {
     type AssemblyResult,
     isBrowserProfile,
     isDirectWasmProfile,
+    isReferenceAbi,
     type BoundaryProfile,
     type CachePolicy,
     type EmittedBoundary,
     type ToolchainResolver,
     type ValidatedAssemblySection,
+    type ValidatedBoundary,
 } from './boundary/index.ts';
-import { collectFile, collectTree } from './boundary/assemble/index.ts';
+import { collectFile, collectTree, type InputMaterializer } from './boundary/assemble/index.ts';
 import {
     defaultAssemblyDrivers,
     defaultBoundaryTargets,
@@ -47,8 +50,13 @@ import type { ModuleHost } from './modules.ts';
 import { parseSource, type Parse } from './parse.ts';
 import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
 import { profileForTarget } from './platform-target.ts';
-import { loadPlatformConfig, selectPlatformAdapter } from './platform/manifest.ts';
+import {
+    loadPlatformConfig,
+    platformEntryFile,
+    selectPlatformAdapter,
+} from './platform/manifest.ts';
 import { preparePlatformProject } from './platform/prepare.ts';
+import type { LoadPackage } from './platform/packages.ts';
 import { headerItems, linkApplication } from './platform/link.ts';
 import { freezePlatformSelection, type ResolvedPlatformSelection } from './runtime-services.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
@@ -66,7 +74,7 @@ export function isPlatformApplication(text: string, parse: Parse = parseSource):
     }
 }
 
-export { contractCheckTarget, profileForTarget } from './platform-target.ts';
+export { contractCheckTarget, profileForTarget, targetForProfile } from './platform-target.ts';
 
 /**
  * The compiler platform parameter of a local platform package: its identity and empty compiler
@@ -117,6 +125,15 @@ function failure(code: string, message: string, source?: SourceUnit): CompileErr
     ]);
 }
 
+/** Told of a path just before it is read, so that a caller can rebuild when it changes. */
+export interface ReadObserver {
+    file(path: string): void;
+    /** Every file under `directory` is read, except those that `ignores` accepts. */
+    tree(directory: string): void;
+    /** Whether an entry of a tree, by name, is not the author's (an editor's swap file). */
+    ignores(name: string): boolean;
+}
+
 export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
     Required<Pick<CheckOptions, 'typeErrors'>> &
     Pick<CheckOptions, 'ints' | 'onTypeErrors'> & {
@@ -127,7 +144,6 @@ export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
         sourceId: string;
         /** A CLI target name (`native`, `go`, `ts`, etc.). */
         target: string;
-        adapterId?: string;
         defaultPlatform?: boolean;
         optimize?: boolean;
         /** Supply a target without probing a foreign toolchain (tool-free emission). */
@@ -147,6 +163,11 @@ export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
          * bundled and locked immutable packages must pass `false`.
          */
         writeGeneratedSources?: boolean;
+        /**
+         * Observes what is read of the platform package. The caller already has the application,
+         * and imports go through `moduleHost`.
+         */
+        reads?: ReadObserver;
     };
 
 const readText = (path: string, what: string, source?: SourceUnit): string => {
@@ -316,17 +337,55 @@ export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> 
     fingerprints: readonly { id: string; fingerprint: string }[];
 };
 
+function requiredStringArgument(
+    request: PlatformProjectRequest,
+    field: 'file' | 'sourceId' | 'target' | 'text',
+): string {
+    const value = (request as unknown as Partial<Record<string, unknown>>)[field];
+    if (typeof value !== 'string')
+        throw new TypeError(
+            `prepareProject: request.${field} must be a string (received ${
+                value === null ? 'null' : typeof value
+            })`,
+        );
+    return value;
+}
+
 /**
  * Check a platform application and everything it needs to assemble. The adapter is
  * selected before the target is resolved, so an unsupported selection fails before any tool runs.
+ *
+ * Preparation writes nothing. When `writeGeneratedSources` is not `false`, the returned project
+ * records `generatedSourceRoot`, the package directory that `emitArtifact` and `buildArtifact`
+ * mirror generated host files into.
+ *
+ * @returns A `PreparedPlatformProject` with the checked/lowered project, the linked `root` and
+ *   `linkStart`, the platform `packageRoot`, the resolved `profile` and `product`, assembly
+ *   `files`, and cache `fingerprints`. There is no `.ok` flag: a failure throws instead.
+ * @throws {TypeError} When `request` is not an object or a required string field (`file`,
+ *   `text`, `sourceId`, `target`) is missing or not a string.
+ * @throws {CompileError} For platform usage errors (missing package files, an invalid manifest,
+ *   contract, header or adapter; `stage: 'usage'` with `platform/*` codes), check errors
+ *   (the first diagnostic's stage and code), or an invalid assembly declaration
+ *   (`stage: 'build'`, code `assembly/invalid-declaration`).
+ * @throws {BackendDiagnostic} When a target that probes a toolchain (`native`, `go`) is not
+ *   available and no `resolveTarget` is supplied. A filesystem error (for example `ENOENT`)
+ *   escapes when `file` cannot be resolved.
  */
 export function prepareProject(request: PlatformProjectRequest): PreparedPlatformProject {
+    const input: unknown = request;
+    if (input === null || typeof input !== 'object')
+        throw new TypeError('prepareProject: request must be an object');
+    const file = requiredStringArgument(request, 'file');
+    const text = requiredStringArgument(request, 'text');
+    const sourceId = requiredStringArgument(request, 'sourceId');
+    const targetName = requiredStringArgument(request, 'target');
     // Canonical paths on both sides: module hosts report real paths, so symlinked checkouts or
     // temporary directories must not make the package look like it escapes its own root.
     const application: SourceUnit = {
-        id: request.sourceId,
-        path: realpathSync(resolve(request.file)),
-        text: request.text,
+        id: sourceId,
+        path: realpathSync(resolve(file)),
+        text,
     };
     const sourceRoot =
         request.sourceRoot && existsSync(request.sourceRoot)
@@ -335,13 +394,12 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     if (usesDefaultPlatform(application.text, request.defaultPlatform, request.session?.parse)) {
         // In-process runners use the same runtime-service inventory as the TS node adapter,
         // but do not assemble its host. Direct Wasm and linear validate imports when lowering.
-        const inProcess = ['reference', 'linear', 'js', 'wasm'].includes(request.target);
-        const profile = inProcess ? 'ts-node' : profileForTarget(request.target);
+        const inProcess = ['reference', 'linear', 'js', 'wasm'].includes(targetName);
+        const profile = inProcess ? 'ts-node' : profileForTarget(targetName);
         const prepared = prepareDefaultPlatform(application, {
             profile,
             resolveTarget: request.resolveTarget ?? (inProcess ? undefined : resolveProfileTarget),
             host: request.moduleHost ?? createFilesystemModuleHost(),
-            adapterId: request.adapterId,
             sourceRoot,
             ints: request.ints,
             pure: request.pure,
@@ -359,14 +417,15 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             prepared.linkStart,
         );
     }
+    const { reads } = request;
     const { packageRoot, contract, config, configured, linkSource } = readLocalPlatformApplication(
         application,
-        undefined,
+        reads && observedFiles(reads),
         request.session?.parse,
     );
-    const profile = profileForTarget(request.target);
+    const profile = profileForTarget(targetName);
     // Adapter availability is decided here, before any target probing or tool invocation.
-    const adapter = selectPlatformAdapter(configured, config, profile, request.adapterId);
+    selectPlatformAdapter(configured, config, profile);
     const { link, root, linkStart } = linkSource();
     const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
     const prepared = preparePlatformProject({
@@ -374,8 +433,8 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         contract,
         config,
         host: request.moduleHost ?? createFilesystemModuleHost(),
+        loadPackage: packageLoader(reads && observedFiles(reads)),
         profile,
-        adapterId: adapter.id,
         target,
         sourceRoot,
         ints: request.ints,
@@ -383,31 +442,48 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         typeErrors: request.typeErrors,
         onTypeErrors: request.onTypeErrors,
         session: request.session,
-        linkedModules: configured.link?.imports ?? [],
+        linkedModules: configured.linkImports,
         linkStart,
     });
 
-    const moduleSources = (configured.modules ?? []).map((name) => [
-        name,
-        readText(join(packageRoot, `${name}.lm`), `module ${name}`),
-    ]);
+    // Another package counts in full, including the modules nothing lists. Its link source and
+    // host files are never used, so they do not count.
+    const dependencies = prepared.packages.all
+        .filter((one) => one !== prepared.packages.selected)
+        .map((one) => packageContents(one.root, one.contract!, one.config!, one.modules, reads));
     return attachAssembly(
         prepared,
         root,
         packageRoot,
         {
-            contract: contract.text,
-            // Canonical parsed config, not raw text: reformatting platform.json must not
-            // invalidate the cache, but any recipe change must.
-            config: JSON.parse(config.text),
-            modules: moduleSources,
+            ...packageContents(packageRoot, contract, config, configured.modules ?? [], reads),
             link,
+            ...(dependencies.length ? { dependencies } : {}),
         },
         request.writeGeneratedSources === false ? undefined : packageRoot,
-        undefined,
+        reads && observedMaterializer(packageRoot, reads),
         linkStart,
     );
 }
+
+/** What a package contributes to the build key. */
+const packageContents = (
+    root: string,
+    contract: SourceUnit,
+    config: SourceUnit,
+    modules: readonly string[],
+    reads?: ReadObserver,
+) => ({
+    contract: contract.text,
+    // Canonical parsed config, not raw text: reformatting platform.json must not
+    // invalidate the cache, but any recipe change must.
+    config: JSON.parse(config.text) as unknown,
+    modules: modules.map((name) => {
+        const path = join(root, `${name}.lm`);
+        reads?.file(path);
+        return [name, readText(path, `module ${name}`, config)];
+    }),
+});
 
 /** Filesystem-facing inputs shared by the CLI and editor platform check. */
 export type PlatformFiles = {
@@ -420,6 +496,39 @@ const platformFiles: PlatformFiles = {
     realpath: realpathSync,
     read: (path) => readFileSync(path, 'utf8'),
 };
+
+const observedFiles = (reads: ReadObserver): PlatformFiles => ({
+    exists: (path) => (reads.file(path), platformFiles.exists(path)),
+    // A package's directory, which may be missing.
+    realpath: (path) => (reads.file(path), platformFiles.realpath(path)),
+    read: (path) => (reads.file(path), platformFiles.read(path)),
+});
+
+/** `deriveAssemblyFiles` asks for a tree, or for the kind of a file that it then reads. */
+function observedMaterializer(root: string, reads: ReadObserver): InputMaterializer {
+    const disk = diskInputMaterializer(root, (name) => reads.ignores(name));
+    return {
+        ...disk,
+        kind: (path) => (reads.file(resolve(root, path)), disk.kind(path)),
+        tree: (directory) => (reads.tree(resolve(root, directory)), disk.tree(directory)),
+    };
+}
+
+/** Reads the packages a contract's `uses` names, under their real paths. */
+export function packageLoader(host: PlatformFiles = platformFiles): LoadPackage {
+    return (directory) => {
+        try {
+            const root = host.realpath(directory);
+            const read = (name: string): SourceUnit => {
+                const path = join(root, name);
+                return { id: path, path, text: host.read(path) };
+            };
+            return { contract: read('platform.lm'), config: read('platform.json') };
+        } catch {
+            return undefined;
+        }
+    };
+}
 
 export function readLocalPlatformApplication(
     application: SourceUnit,
@@ -460,12 +569,36 @@ export function readLocalPlatformApplication(
     };
     const configured = loadPlatformConfig(config);
     const linkSource = () => {
-        const link = configured.link
-            ? read(join(packageRoot, configured.link.source), 'link source')
+        const link = configured.entries?.length
+            ? read(join(packageRoot, platformEntryFile), 'entry source')
             : '';
         return { link, ...linkApplication(application, configured, app.alias.text, link, parse) };
     };
     return { packageRoot, contract, config, configured, linkSource };
+}
+
+/**
+ * The adapter profiles an explicit platform application declares, before any target or
+ * toolchain probing. `undefined` when the source uses the bundled platform or its manifest
+ * cannot be read; callers then let project preparation report the platform error.
+ */
+export function platformApplicationAdapters(
+    file: string,
+    text: string,
+    parse: Parse = parseSource,
+): { id: string; profiles: BoundaryProfile[] } | undefined {
+    try {
+        const canonical = realpathSync(resolve(file));
+        if (usesDefaultPlatform(text, false, parse)) return undefined;
+        const application: SourceUnit = { id: canonical, path: canonical, text };
+        const { configured } = readLocalPlatformApplication(application, undefined, parse);
+        return {
+            id: configured.id,
+            profiles: configured.adapters.map((adapter) => adapter.profile),
+        };
+    } catch {
+        return undefined;
+    }
 }
 
 function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
@@ -490,24 +623,119 @@ function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
     }
 }
 
+/** The product a manifest's adapter gets when it does not state one (`embedded` for browsers). */
+export const defaultProduct = (profile: BoundaryProfile): 'executable' | 'embedded' =>
+    isBrowserProfile(profile) ? 'embedded' : 'executable';
+
+/**
+ * The complete assembly declaration of an adapter: each field the manifest omits takes the
+ * conventional path of its profile. A stated field keeps its value, so the defaults are per field.
+ * The operations module defaults only when the platform has hosted operations and the ABI has a
+ * static operations module (ABI 1 and 2); ABI 3 builds its program from the host. Fields with no
+ * default, such as a browser adapter's `page`, stay as stated.
+ */
+export function defaultAssemblyDeclaration(input: {
+    profile: BoundaryProfile;
+    abiVersion: number;
+    /** Whether the platform has hosted operations that the host must implement. */
+    foreignOperations: boolean;
+    /** The declaration as the manifest states it, if it states one. */
+    declaration?: Readonly<Record<string, unknown>>;
+}): Record<string, unknown> {
+    const { profile, abiVersion, foreignOperations, declaration = {} } = input;
+    const defaults: Record<string, unknown> = {};
+    switch (profile) {
+        case 'c-native':
+            defaults.sources = ['host/c/main.c'];
+            break;
+        case 'go-native':
+            defaults.module = 'host/go';
+            break;
+        case 'ts-node':
+            Object.assign(defaults, { module: 'host/ts', entry: 'driver.ts' });
+            if (foreignOperations && !isReferenceAbi(abiVersion)) defaults.operations = 'host.ts';
+            break;
+        case 'ts-browser':
+            Object.assign(defaults, { module: 'host/ts-browser', entry: 'index.ts' });
+            if (foreignOperations && !isReferenceAbi(abiVersion)) defaults.operations = 'host.ts';
+            break;
+        case 'wasm-direct-node':
+        case 'wasm-direct-browser':
+            Object.assign(defaults, { module: 'host/wasm', entry: 'driver.mjs' });
+            if (foreignOperations && !isReferenceAbi(abiVersion)) defaults.operations = 'host.mjs';
+            break;
+    }
+    return { ...defaults, ...declaration };
+}
+
+/**
+ * A defaulted file or directory that is not in the package. The message names the path and the
+ * field that overrides it; a stated field is checked by the declaration validator instead.
+ */
+function missingDefaultInput(
+    profile: BoundaryProfile,
+    stated: Readonly<Record<string, unknown>>,
+    declaration: Record<string, unknown>,
+    inputs: ReturnType<typeof diskInputMaterializer>,
+): CompileError | undefined {
+    const isMissing = (path: string): boolean => {
+        try {
+            return inputs.kind(path) === 'missing';
+        } catch {
+            // A malformed path is reported by the declaration validator or the file collector.
+            return false;
+        }
+    };
+    const module = typeof declaration.module === 'string' ? declaration.module : undefined;
+    const checks: { field: string; path: string }[] = [];
+    if (!('module' in stated) && module !== undefined)
+        checks.push({ field: 'module', path: module });
+    for (const field of ['entry', 'operations'] as const) {
+        const file = declaration[field];
+        if (!(field in stated) && typeof file === 'string' && module !== undefined)
+            checks.push({ field, path: `${module}/${file}` });
+    }
+    if (!('sources' in stated) && Array.isArray(declaration.sources))
+        for (const source of declaration.sources)
+            if (typeof source === 'string') checks.push({ field: 'sources', path: source });
+    for (const { field, path } of checks)
+        if (isMissing(path))
+            return new CompileError(
+                'build',
+                'assembly/missing-default',
+                `${path} not found; set "${field}" in the ${profile} adapter's "assembly"`,
+            );
+    return undefined;
+}
+
 function attachAssembly(
     prepared: ReturnType<typeof preparePlatformProject>,
     root: SourceUnit,
     packageRoot: string,
-    packageContents: object,
+    contents: object,
     generatedSourceRoot?: string,
     materializer?: ReturnType<typeof diskInputMaterializer>,
     linkStart: number = root.text.length,
 ): PreparedPlatformProject {
     const { adapter } = prepared;
     const { profile } = adapter;
-    // The adapter's assembly declaration decides the host files; the coordinator assigns the
-    // generated bindings file a fixed path outside any author-controlled tree.
+    const inputs = materializer ?? diskInputMaterializer(packageRoot);
+    // The adapter's assembly declaration decides the host files, with defaults for the fields it
+    // omits; the coordinator assigns the generated bindings file a fixed path outside any
+    // author-controlled tree.
+    const declaration = defaultAssemblyDeclaration({
+        profile,
+        abiVersion: adapter.abiVersion,
+        foreignOperations: prepared.spec.operations.length > 0,
+        declaration: adapter.assembly,
+    });
+    const missing = missingDefaultInput(profile, adapter.assembly ?? {}, declaration, inputs);
+    if (missing) throw missing;
     const section = validateAssemblyDeclaration(
         {
             root: packageRoot,
             profile,
-            declaration: adapter.assembly,
+            declaration,
             bindings: GENERATED_BINDINGS_PATH,
         },
         profile,
@@ -518,7 +746,7 @@ function attachAssembly(
             'assembly/invalid-declaration',
             section.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
-    const files = deriveAssemblyFiles(packageRoot, section.value, materializer);
+    const files = deriveAssemblyFiles(packageRoot, section.value, inputs);
     // The bindings file is generated from the checked operation and entry IDs, never authored.
     const bindingFile = prepared.spec.bindings;
     if (bindingFile?.kind === 'parsed')
@@ -529,7 +757,7 @@ function attachAssembly(
     prepared.spec.assembly = {
         root: packageRoot,
         profile,
-        declaration: adapter.assembly,
+        declaration,
         bindings: GENERATED_BINDINGS_PATH,
         files,
     };
@@ -537,7 +765,7 @@ function attachAssembly(
     const fingerprints = [
         {
             id: 'platform-package',
-            fingerprint: stableHash(canonicalJson(packageContents)),
+            fingerprint: stableHash(canonicalJson(contents)),
         },
         {
             id: 'platform-runtime-services',
@@ -556,16 +784,16 @@ function attachAssembly(
         packageRoot,
         generatedSourceRoot,
         profile,
-        product: adapter.product ?? (isBrowserProfile(profile) ? 'embedded' : 'executable'),
+        product: adapter.product ?? defaultProduct(profile),
         files,
         fingerprints,
     };
 }
 
-export function emitProject(
-    project: PreparedPlatformProject,
-    options: { optimize?: boolean } = {},
-): EmittedBoundary {
+/** The project's boundary, or a `CompileError` saying why it has none. */
+export function validateProject(
+    project: Pick<PreparedPlatformProject, 'validate'>,
+): ValidatedBoundary {
     const validated = project.validate();
     if (!validated.ok)
         throw new CompileError(
@@ -573,11 +801,20 @@ export function emitProject(
             'boundary',
             validated.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
-    return emitBoundary(validated.value, defaultBoundaryTargets, {
+    return validated.value;
+}
+
+export function emitProject(
+    project: PreparedPlatformProject,
+    options: { optimize?: boolean; debug?: boolean; hot?: HotVersion } = {},
+): EmittedBoundary {
+    return emitBoundary(validateProject(project), defaultBoundaryTargets, {
         optimization: { optimize: options.optimize ?? false },
+        ...(options.debug ? { debug: true } : {}),
         optimizationMemo: project.moduleOptions.optimization,
         additionalFingerprints: project.fingerprints,
         product: project.product,
+        ...(options.hot ? { hot: options.hot } : {}),
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
         hostInterpreterSource,
     });
@@ -620,14 +857,29 @@ const describe = (result: Extract<AssemblyResult, { ok: false }>): string =>
 export type PlatformArtifactOptions = {
     destination: string;
     optimize?: boolean;
+    /** Emit the TypeScript backend's debug checks into the generated program. */
+    debug?: boolean;
+    /** One version of a program whose running host loads new ones. */
+    hot?: HotVersion;
     cache?: CachePolicy;
     resolver?: ToolchainResolver;
+    /** Command that prepares missing dependencies for this application, for diagnostics. */
+    prepareCommand?: string;
 };
 
 /** `emit`: stage the complete inventory. No foreign tool is invoked. */
 export function emitArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
     const emitted = emitProject(project, options);
     writeInPlaceGeneratedSources(project, emitted);
+    return stageEmission(project, emitted, options);
+}
+
+/** Write an emission of the project, and the host files that it needs, to a directory. */
+export function stageEmission(
+    project: PreparedPlatformProject,
+    emitted: EmittedBoundary,
+    options: Pick<PlatformArtifactOptions, 'destination' | 'cache'>,
+) {
     const target = project.spec.target;
     const result = writeEmittedArtifact(
         emitted,
@@ -643,7 +895,23 @@ export function emitArtifact(project: PreparedPlatformProject, options: Platform
     return result.value;
 }
 
-/** `build`: compile the foreign host and generated code, restoring complete cached artifacts. */
+/**
+ * `build`: compile the foreign host and generated code, restoring complete cached artifacts.
+ * Emits the project, mirrors generated host files when `project.generatedSourceRoot` is set,
+ * then publishes into `options.destination`. Failure is reported by throwing, not by an `.ok`
+ * flag.
+ *
+ * @returns The published `CompletedArtifact`: absolute `root`, parsed `description`, output
+ *   `files`, deterministic `assemblyFingerprint`, and `cacheStatus` (`'hit'`, `'miss'`,
+ *   `'disabled'`, or `'bypassed'` when the build is not cache-eligible).
+ * @throws {CompileError} `stage: 'build'` with code `boundary` for a boundary validation failure,
+ *   `generated-source` when mirroring generated sources fails, or `assembly` when toolchain
+ *   resolution, staging, compilation, verification, or publishing fails (toolchain
+ *   unavailability is reported as `assembly`; the message joins all diagnostics).
+ * @throws {Error} For an unexpected internal driver failure, or an error other than a
+ *   `ToolchainError` thrown by a caller-supplied `options.resolver`. Default target probing
+ *   happens earlier in `prepareProject`, not here.
+ */
 export function buildArtifact(project: PreparedPlatformProject, options: PlatformArtifactOptions) {
     const emitted = emitProject(project, options);
     writeInPlaceGeneratedSources(project, emitted);
@@ -655,6 +923,7 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
             resolver: options.resolver ?? cachingToolchainResolver,
             optimization: options.optimize ? 2 : 0,
             cache: options.cache ?? assemblyCachePolicy(),
+            ...(options.prepareCommand ? { prepareCommand: options.prepareCommand } : {}),
         },
         defaultAssemblyDrivers,
     );
@@ -662,17 +931,43 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
     return result.value;
 }
 
-/** `run`: products needing an embedding host are refused before anything is built. */
-export function runProject(
-    project: PreparedPlatformProject,
-    options: Partial<PlatformArtifactOptions> & { args?: string[]; inheritStdio?: boolean } = {},
-): { status: number; stdout: string; stderr: string } {
+/** Refuse a product that needs an embedding host, which nothing here can run. */
+export function requireExecutable(project: PreparedPlatformProject): void {
     if (project.product === 'embedded')
         throw failure(
             'embedding-host',
             `Platform ${project.platform.id} produces a library for an external embedding host; use build or emit`,
         );
-    const { args, inheritStdio, ...artifactOptions } = options;
+}
+
+/**
+ * `run`: products needing an embedding host are refused before anything is built. Builds into
+ * `options.destination` when given, otherwise into a temporary directory removed on return.
+ *
+ * @returns `{ status, stdout, stderr }`. `status` is the child's numeric exit code, or `70`
+ *   when it terminated without one (for example by signal). With `inheritStdio: true` (a
+ *   terminal run) the child owns the terminal and `stdout`/`stderr` are empty strings; in the
+ *   captured default they hold UTF-8 output. `stdin` is delivered as captured input,
+ *   `inheritStdin` gives the child this process's stdin while its output is captured, and
+ *   `environment` replaces the child's environment when set.
+ * @throws {CompileError} `stage: 'usage'`, code `platform/embedding-host` for an embedded
+ *   product; any `buildArtifact` failure; and `stage: 'build'`, code `artifact-run` when
+ *   `runArtifact` returns `ok: false` (its diagnostics are joined into the message).
+ */
+export function runProject(
+    project: PreparedPlatformProject,
+    options: Partial<PlatformArtifactOptions> & {
+        args?: string[];
+        inheritStdio?: boolean;
+        inheritStdin?: boolean;
+        stdin?: string;
+        environment?: NodeJS.ProcessEnv;
+        timeout?: number;
+    } = {},
+): { status: number; stdout: string; stderr: string } {
+    requireExecutable(project);
+    const { args, inheritStdio, inheritStdin, stdin, environment, timeout, ...artifactOptions } =
+        options;
     const temporary = options.destination ? undefined : mkdtempSync(join(tmpdir(), 'laminar-run-'));
     try {
         const artifact = buildArtifact(project, {
@@ -681,7 +976,14 @@ export function runProject(
         });
         // Interactive products inherit the terminal so frames animate while the child runs;
         // the captured form (tests, pipes) keeps the child's output in the result.
-        const run = runArtifact(artifact, { args: args ?? [], inheritStdio });
+        const run = runArtifact(artifact, {
+            args: args ?? [],
+            inheritStdio,
+            inheritStdin,
+            ...(stdin === undefined ? {} : { stdin }),
+            ...(environment === undefined ? {} : { environment }),
+            ...(timeout === undefined ? {} : { timeout }),
+        });
         if (!run.ok)
             throw new CompileError(
                 'build',

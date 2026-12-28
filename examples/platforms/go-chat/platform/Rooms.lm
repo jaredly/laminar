@@ -1,0 +1,16 @@
+// Which connections are in which room. This is the one thing connections share, so it lives in the
+// host. A connection is in at most one room; closing the connection leaves it.
+type Rooms = []
+
+impl Rooms {
+    effect Use
+
+    // Moves this connection into a room, under a display name.
+    hosted join :: (String, String) ={!Use}> ()
+    // Leaves the current room, if any.
+    hosted leave :: () ={!Use}> ()
+    // Sends text to every connection in a room, including this one if it is in it.
+    hosted broadcast :: (String, String) ={!Use}> ()
+    // The display names in a room, sorted, one per connection.
+    hosted members :: (String) ={!Use}> List(String)
+}

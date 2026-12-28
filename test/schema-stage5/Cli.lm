@@ -4,24 +4,24 @@
 
 import Text
 
-type Cli := []
+type Cli = []
 
 impl Cli {
     fn parse(
         schema: Schema(a),
         args: List(String),
-    ): Schema.Result(a, List(Schema.ValidationError)) {
+    ): Result(a, List(Schema.ValidationError)) {
         let fields = fieldsOf(Schema.describe(schema))
         let (entries, parseErrors) = collect(fields, args)
         let decoded = Schema.decode(schema, Schema.Input.IRecord(entries))
         let errors = Schema.concat(parseErrors, Schema.errorsOf(decoded))
         match decoded {
-            Schema.Result.Ok(value) -> {
-                if Schema.isEmpty(errors) then { Schema.Result.Ok(value) } else {
-                    Schema.Result.Err(errors)
+            Result.Ok(value) -> {
+                if Schema.isEmpty(errors) { Result.Ok(value) } else {
+                    Result.Err(errors)
                 }
             }
-            Schema.Result.Err(_) -> Schema.Result.Err(errors)
+            Result.Err(_) -> Result.Err(errors)
         }
     }
 
@@ -38,11 +38,11 @@ impl Cli {
     fn collect(
         fields: List(Schema.Field),
         args: List(String),
-    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+    ): (List(Schema.InputField), List(Schema.ValidationError)) {
         match args {
             [] -> ([], [])
             [argument, ...rest] -> {
-                if Text.startsWith(Text.chars(argument), Text.chars("--")) then {
+                if Text.startsWith(Text.chars(argument), Text.chars("--")) {
                     let key = Text.dropPrefix(argument, 2)
                     match rest {
                         [] -> missingValue(key, fields)
@@ -59,7 +59,7 @@ impl Cli {
                             )
                         }
                     }
-                } else collect(fields, rest)
+                } else { collect(fields, rest) }
             }
         }
     }
@@ -68,13 +68,13 @@ impl Cli {
     fn missingValue(
         key: String,
         fields: List(Schema.Field),
-    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+    ): (List(Schema.InputField), List(Schema.ValidationError)) {
         match Schema.findField(key, fields) {
             Option.Some(field) -> (
-                [(key, placeholder(field.schema))],
+                [Schema.inputField(key, placeholder(field.schema))],
                 [Schema.error([key], "missing-value", "a value after the flag")],
             )
-            Option.None -> ([(key, Schema.Input.IString(""))], [])
+            Option.None -> ([Schema.inputField(key, Schema.Input.IString(""))], [])
         }
     }
 
@@ -82,14 +82,14 @@ impl Cli {
         key: String,
         text: String,
         field: Option(Schema.Field),
-    ): ((String, Schema.Input), List(Schema.ValidationError)) {
+    ): (Schema.InputField, List(Schema.ValidationError)) {
         match field {
-            Option.None -> ((key, Schema.Input.IString("")), [])
+            Option.None -> (Schema.inputField(key, Schema.Input.IString("")), [])
             Option.Some(found) -> {
                 let parsed = parseLeaf(found.schema, [key], text)
                 match parsed {
-                    Schema.Result.Ok(input) -> ((key, input), [])
-                    Schema.Result.Err(errors) -> ((key, placeholder(found.schema)), errors)
+                    Result.Ok(input) -> (Schema.inputField(key, input), [])
+                    Result.Err(errors) -> (Schema.inputField(key, placeholder(found.schema)), errors)
                 }
             }
         }
@@ -101,33 +101,33 @@ impl Cli {
         descriptor: Schema.Descriptor,
         path: List(String),
         text: String,
-    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+    ): Result(Schema.Input, List(Schema.ValidationError)) {
         match descriptor {
             Schema.Descriptor.BoolKind(_) -> match text {
-                "true" -> Schema.Result.Ok(Schema.Input.IBool(true))
-                "false" -> Schema.Result.Ok(Schema.Input.IBool(false))
-                _ -> Schema.Result.Err([Schema.error(path, "bool-token", "true or false")])
+                "true" -> Result.Ok(Schema.Input.IBool(true))
+                "false" -> Result.Ok(Schema.Input.IBool(false))
+                _ -> Result.Err([Schema.error(path, "bool-token", "true or false")])
             }
-            Schema.Descriptor.StringKind(_) -> Schema.Result.Ok(Schema.Input.IString(text))
+            Schema.Descriptor.StringKind(_) -> Result.Ok(Schema.Input.IString(text))
             Schema.Descriptor.IntegerKind(_) -> {
-                if Text.canonicalInteger(text) then {
-                    Schema.Result.Ok(Schema.Input.IInteger(text))
+                if Text.canonicalInteger(text) {
+                    Result.Ok(Schema.Input.IInteger(text))
                 } else {
-                    Schema.Result.Err([
+                    Result.Err([
                         Schema.error(path, "canonical-integer", "canonical base-10 text"),
                     ])
                 }
             }
             // A case name is carried as text; the decoder owns whether it names a case.
-            Schema.Descriptor.EnumKind(_) -> Schema.Result.Ok(Schema.Input.IEnum(text))
+            Schema.Descriptor.EnumKind(_) -> Result.Ok(Schema.Input.IEnum(text))
             // An option flag takes its inner flag's tokenization when a value is present.
             Schema.Descriptor.OptionKind(inner) -> match parseLeaf(inner, path, text) {
-                Schema.Result.Ok(input) -> Schema.Result.Ok(Schema.Input.ISome(input))
-                Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+                Result.Ok(input) -> Result.Ok(Schema.Input.ISome(input))
+                Result.Err(errors) -> Result.Err(errors)
             }
             // A nominal wrapper or enum has its backing shape's tokenization.
             Schema.Descriptor.NominalKind(_, _, inner) -> parseLeaf(inner, path, text)
-            _ -> Schema.Result.Err([Schema.error(path, "unsupported", "a CLI flag type")])
+            _ -> Result.Err([Schema.error(path, "unsupported", "a CLI flag type")])
         }
     }
 

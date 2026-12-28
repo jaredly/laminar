@@ -27,7 +27,6 @@ import { splitOptions, type SplitOptions } from '../src/check-options.ts';
 import { sessionMemos, sessionOf, ItemCache } from '../src/item-cache.ts';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 import { prepareProgram } from '../src/optimized-ir/optimize.ts';
-import { installRuntimeWrappers } from '../src/runtime-services.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { lowerOptimizedTs } from '../src/backends/ts/lower.ts';
 import { runtimeExportNames } from '../src/backends/ts/runtimeExportNames.ts';
@@ -127,13 +126,12 @@ function measureIteration(
         const lowered = lowerCheckedProgram(checked);
         if (!platformProgram) return lowered;
         if (!session) return platformProgram;
-        const assembled = {
+        return {
             ...lowered,
             units: [...lowered.units],
             imports: [...lowered.imports],
             runtimeAuthority: platformProgram.runtimeAuthority,
         };
-        return installRuntimeWrappers(assembled);
     });
     t.lower = lowerMs;
     if (backend === 'reference') {

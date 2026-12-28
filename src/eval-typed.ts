@@ -25,8 +25,11 @@ import {
     type CharValue,
     type WordValue,
 } from './typed-ir/typed-ir.ts';
+import { borrowedArguments, borrowedParameters } from './typed-ir/place-semantics.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { ConstantDiagnostic, constantName, decodeConstant } from './constants.ts';
+import { CANCELLED } from './core/semantic.ts';
+import { keepsArgument, waits as mayWait } from './typed-ir/hosted-waits.ts';
 import { nativeSemantics } from './native-semantics.ts';
 import type {
     TypedProgram,
@@ -43,11 +46,14 @@ import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 import {
     channel,
     enter,
+    INTERRUPTED,
     schedule,
     type Channel,
     type HostRequest,
     type HostReply,
     type Run,
+    type Taken,
+    type Task,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
 import { LaminarThrow } from './runtime/errors.ts';
@@ -71,6 +77,11 @@ import {
     report,
     scalarFailure,
     scalarNative,
+    stringByteCount,
+    stringCharCount,
+    stringJoin,
+    stringSplit,
+    stringStripPrefix,
 } from './runtime-values.ts';
 import { nativeDefinition, isNative } from './definition-names.ts';
 
@@ -94,6 +105,8 @@ type NativeValue = {
     throws?: SemanticType;
     /** A selected platform operation implemented outside the evaluator. */
     foreign?: ForeignOperation;
+    /** Where a cancelled task is told instead of performing the operation. */
+    interruptible?: boolean;
 };
 /**
  * Elements are always initialized: index lenses keep every element full. `view` marks the
@@ -209,6 +222,8 @@ export function foreignError(name: string, fields: Readonly<Record<string, Data>
 type Frame = {
     places: Map<string, Lens>;
     values: Map<string, Argument>;
+    /** Values that a `borrow-read` gave: the place they were read from still holds them. */
+    borrowed: Set<string>;
     loans: Map<string, Lens>;
     /** Owned lenses this call was handed, by place, until it ends or moves them. */
     held: Map<string, Lens>;
@@ -218,6 +233,7 @@ type Frame = {
 const frame = (): Frame => ({
     places: new Map(),
     values: new Map(),
+    borrowed: new Set(),
     loans: new Map(),
     held: new Map(),
     needs: new Map(),
@@ -341,7 +357,7 @@ const describe = (v: Data): string => {
 };
 const position = (v: Data[], step: Step): number =>
     typeof step === 'string' ? (fieldNames.get(v)?.indexOf(step) ?? -1) : step;
-/** A \`:=\` value over a record, which \`UNWRAP\`, or its position 0, steps into. */
+/** A nominal value over a record, which \`UNWRAP\`, or its position 0, steps into. */
 const wraps = (v: Data, step: Step) =>
     (step === UNWRAP || step === 0) &&
     !!v &&
@@ -696,7 +712,7 @@ function* runTypedProgram(
                 );
             },
             function* () {
-                for (const item of items) yield* enter(item.finish());
+                for (const item of [...items].reverse()) yield* enter(item.finish());
             },
         );
     const constructorParts = (name: string, v: Data): Data[] => {
@@ -744,7 +760,7 @@ function* runTypedProgram(
                 );
             },
             function* () {
-                for (const item of items) yield* enter(item.finish());
+                for (const item of [...items].reverse()) yield* enter(item.finish());
             },
         );
     const dispose = (v: Data): void => {
@@ -846,35 +862,36 @@ function* runTypedProgram(
             }
         }
     };
-    const bind = (f: Frame, p: IRPattern, v: Data): void => {
+    /** `borrowed`: something else holds `v`, so nothing here disposes the parts left unnamed. */
+    const bind = (f: Frame, p: IRPattern, v: Data, borrowed = false): void => {
         switch (p.kind) {
             case 'bind':
                 f.places.set(p.slot.place, cell(v));
                 return;
             // A value is a label and what it holds, whatever type it has.
             case 'others':
-                bind(f, p.inner, v);
+                bind(f, p.inner, v, borrowed);
                 return;
             case 'drop':
             case 'literal':
-                dispose(v);
+                if (!borrowed) dispose(v);
                 return;
             case 'tuple':
             case 'constructor':
             case 'variant': {
                 if (!p.items.length) {
-                    dispose(v);
+                    if (!borrowed) dispose(v);
                     return;
                 }
                 const parts = patternParts(p, v);
-                p.items.forEach((q, i) => bind(f, q, parts[i]));
+                p.items.forEach((q, i) => bind(f, q, parts[i], borrowed));
                 return;
             }
             case 'record': {
                 const parts = patternParts(p, v),
                     items = subpatterns(p);
-                items.forEach((q, i) => bind(f, q, parts[i]!));
-                parts.slice(items.length).forEach(dispose);
+                items.forEach((q, i) => bind(f, q, parts[i]!, borrowed));
+                if (!borrowed) parts.slice(items.length).forEach(dispose);
                 return;
             }
         }
@@ -1004,6 +1021,11 @@ function* runTypedProgram(
     };
     /** Channels by handle, numbered from 1 as the Go runtime numbers them. */
     const channels = new Map<number, Channel>();
+    /** Tasks by handle. */
+    const tasks = new Map<number, Task>();
+    let lastTask = 0;
+    const taskAt = (handle: Data): Task =>
+        tasks.get(handle as number) ?? error('not a task handle');
     const channelAt = (handle: Data): Channel =>
         channels.get(handle as number) ?? error('not a channel handle');
     const vector = (v: Data): VectorValue =>
@@ -1028,21 +1050,95 @@ function* runTypedProgram(
             return ioFailure(operation, resource, failure);
         }
     };
-    const waits = new Set(['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey']);
+    const interruptions = new Map<string, boolean>();
+    /** Whether a cancelled task is told before the platform operation `of`, which may wait. */
+    const interruptible = ({
+        definition,
+        type,
+    }: {
+        definition: string;
+        type: SemanticType;
+    }): boolean => {
+        const known = interruptions.get(definition);
+        if (known !== undefined) return known;
+        const found = mayWait(type) && !keepsArgument(program, type);
+        interruptions.set(definition, found);
+        return found;
+    };
+    /** The natives that ask something of the scheduler. */
+    const waits = new Set([
+        ...['taskStart', 'taskWait', 'taskWaitAll', 'taskEnd'],
+        ...['chanSend', 'chanSendLinear', 'chanRecv', 'sleep', 'getInput', 'waitKey'],
+    ]);
+    /** What a wait gave, which for a cancelled task is to throw the reserved case. */
+    const waited = (given: unknown): Data | Raised =>
+        given === INTERRUPTED
+            ? { kind: 'raised', error: construct(CANCELLED, [true]) }
+            : ((given ?? null) as Data);
     /** Whether a native needs nothing of the host and has the same result every time. */
     const hostless = (name: string): boolean => {
         const found = nativeSemantics(nativeDefinition(name));
         return !!found && !found.hostIo && !found.suspends && name !== 'heapsize';
     };
-    const wait = function* (name: string, args: Argument[]): Run<Argument | Raised> {
+    /** What a started task does. All it can throw is that it was cancelled, which gives nothing. */
+    const work = function* (called: ReturnType<typeof invoke>): Run<Data | undefined> {
+        const returned = 'run' in called ? yield* enter(called.run) : called.value;
+        if (!isRaised(returned)) return owned(data(returned));
+        const { error: thrown } = returned;
+        return thrown === null || typeof thrown !== 'object' || !('name' in thrown)
+            ? error('A task threw no case')
+            : thrown.name === CANCELLED
+              ? undefined
+              : error(`A task threw ${describe(thrown)}`);
+    };
+    const wait = function* (
+        name: string,
+        args: Argument[],
+        needs: ReadonlyMap<string, Data>,
+    ): Run<Argument | Raised> {
         const number = (n: number) => data(args[n]) as number;
         const milliseconds = () => Number(data(args[0]) as bigint);
         switch (name) {
-            case 'chanSend':
-                yield { op: 'send', channel: channelAt(number(0)), value: owned(data(args[1]!)) };
+            case 'taskStart': {
+                // The function is read here, on the task that starts it, and its call runs on its
+                // own. It gets its own copy of what it can read.
+                const supplied = new Map<string, Data>(
+                    [...needs].map(([name, v]) => [name, copy(v)]),
+                );
+                const run = work(invoke(data(args[0]!), [], supplied));
+                const handle = ++lastTask;
+                tasks.set(handle, (yield { op: 'start', run }) as Task);
+                return handle;
+            }
+            case 'taskWait': {
+                const tasks = (data(args[0]!) as Data[]).map(taskAt);
+                const taken = yield { op: 'wait', tasks };
+                if (taken === INTERRUPTED) return waited(taken);
+                const { at, result } = taken as Taken;
+                return [BigInt(at), result as Data];
+            }
+            case 'taskWaitAll': {
+                const tasks = (data(args[0]!) as Data[]).map(taskAt);
+                const failed = yield { op: 'waitAll', tasks };
+                return failed === INTERRUPTED ? waited(failed) : BigInt(failed as number);
+            }
+            case 'taskEnd': {
+                const left = (yield { op: 'end', task: taskAt(number(0)) }) as Data | undefined;
+                tasks.delete(number(0));
+                if (left !== undefined) dispose(left);
                 return null;
+            }
+            case 'chanSend': {
+                const value = owned(data(args[1]!));
+                return waited(yield { op: 'send', channel: channelAt(number(0)), value });
+            }
+            case 'chanSendLinear': {
+                const value = owned(data(args[1]!));
+                yield { op: 'send', channel: channelAt(number(0)), value, keeps: true };
+                return null;
+            }
             case 'chanRecv':
-                return (yield { op: 'receive', channel: channelAt(number(0)) }) as Data;
+                return waited(yield { op: 'receive', channel: channelAt(number(0)) });
             case 'getInput': {
                 const stdout = host('stdout');
                 const printed = hostCall(name, 'stdout', () => stdout(data(args[0]!) as string));
@@ -1075,8 +1171,7 @@ function* runTypedProgram(
                       };
             }
             default:
-                yield { op: 'sleep', milliseconds: milliseconds() };
-                return null;
+                return waited(yield { op: 'sleep', milliseconds: milliseconds() });
         }
     };
     /**
@@ -1087,6 +1182,8 @@ function* runTypedProgram(
         callee: Data,
         args: Argument[],
         needs: ReadonlyMap<string, Data>,
+        /** Whether the task has just been asked if it is cancelled: see `hosted`. */
+        told = false,
     ): { run: Run<Argument | Raised> } | { value: Argument | Raised } => {
         if (
             !callee ||
@@ -1098,6 +1195,7 @@ function* runTypedProgram(
         if (callee.kind === 'function')
             return { run: call(callee, args, callee.supplied ?? needs) };
         if (callee.foreign) {
+            if (callee.interruptible && !told) return { run: hosted(callee, args, needs) };
             let result: ReturnType<ForeignOperation>;
             try {
                 result = callee.foreign(args, {
@@ -1118,7 +1216,7 @@ function* runTypedProgram(
                 'constant-host',
                 `the initializer uses \`${callee.name}\`, which needs the host`,
             );
-        if (waits.has(callee.name)) return { run: wait(callee.name, args) };
+        if (waits.has(callee.name)) return { run: wait(callee.name, args, needs) };
         const raised = (label: string, payload: Data[] = []): { value: Raised } => ({
             value: { kind: 'raised', error: construct(label, payload) },
         });
@@ -1228,6 +1326,20 @@ function* runTypedProgram(
         }
         return { value: native(callee.name, args) };
     };
+    /**
+     * A platform operation that may wait. Here the host does, and with it every task, so the only
+     * place that a cancelled task can be told is before it.
+     */
+    const hosted = function* (
+        callee: NativeValue,
+        args: Argument[],
+        needs: ReadonlyMap<string, Data>,
+    ): Run<Argument | Raised> {
+        const asked = waited(yield { op: 'interruption' });
+        if (isRaised(asked)) return asked;
+        const called = invoke(callee, args, needs, true);
+        return 'run' in called ? yield* enter(called.run) : called.value;
+    };
     const native = (name: string, args: Argument[]): Argument => {
         const int = (n: number): bigint => {
             const v = data(args[n]);
@@ -1238,6 +1350,9 @@ function* runTypedProgram(
         switch (name) {
             case 'dup':
                 return copy(owned(lens(args[0]).peek()));
+            case 'taskDetach':
+                taskAt(data(args[0]!)).detached = true;
+                return null;
             case 'chanNew': {
                 const handle = channels.size + 1;
                 channels.set(handle, channel());
@@ -1385,6 +1500,44 @@ function* runTypedProgram(
                 const s = data(args[0]);
                 return typeof s === 'string' ? charList(s) : error('charList requires a string');
             }
+            case 'stringCharCount': {
+                const s = data(args[0]);
+                return typeof s === 'string'
+                    ? BigInt(stringCharCount(s))
+                    : error('stringCharCount requires a string');
+            }
+            case 'stringByteCount': {
+                const s = data(args[0]);
+                return typeof s === 'string'
+                    ? BigInt(stringByteCount(s))
+                    : error('stringByteCount requires a string');
+            }
+            case 'stringSplit': {
+                const text = data(args[0]),
+                    separator = data(args[1]);
+                if (typeof text !== 'string' || typeof separator !== 'string')
+                    return error('stringSplit requires two strings');
+                return list(stringSplit(text, separator));
+            }
+            case 'stringJoin': {
+                const parts = data(args[0]),
+                    separator = data(args[1]);
+                if (
+                    !Array.isArray(parts) ||
+                    typeof separator !== 'string' ||
+                    parts.some((part) => typeof part !== 'string')
+                )
+                    return error('stringJoin requires a list of strings and a string');
+                return stringJoin(parts as string[], separator);
+            }
+            case 'stringStripPrefix': {
+                const text = data(args[0]),
+                    prefix = data(args[1]);
+                if (typeof text !== 'string' || typeof prefix !== 'string')
+                    return error('stringStripPrefix requires two strings');
+                const rest = stringStripPrefix(text, prefix);
+                return rest === undefined ? construct('None', []) : construct('Some', [rest]);
+            }
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':
                 return 0n;
@@ -1395,6 +1548,11 @@ function* runTypedProgram(
                 );
         }
     };
+    /** The arguments that a call at a function type borrows, in this program. */
+    const lentAt = (type: SemanticType & { tag: 'fn' }, handed?: number[]): number[] =>
+        program.borrowsShared ? borrowedArguments(type, handed) : [];
+    const borrowedBy = (f: IRFunction): number[] =>
+        program.borrowsShared ? borrowedParameters(f) : [];
     const call = function* (
         callee: FunctionValue,
         args: Argument[],
@@ -1414,6 +1572,7 @@ function* runTypedProgram(
             callee.captures.clear();
             callee.lenses.clear();
         }
+        const borrowed = borrowedBy(callee.fn);
         callee.fn.parameters.forEach((p, i) => {
             const type = callee.fn.type.args[i]!;
             if (p.lensPlace && type.tag === 'flow' && type.lensMode === 'own')
@@ -1425,7 +1584,7 @@ function* runTypedProgram(
                         ? reading(lens(args[i]))
                         : lens(args[i]),
                 );
-            else bind(f, p.pattern, owned(data(args[i])));
+            else bind(f, p.pattern, owned(data(args[i])), borrowed.includes(i));
         });
         const frameDefinition = live ? callee.unit.definition : undefined;
         if (live && frameDefinition)
@@ -1478,10 +1637,18 @@ function* runTypedProgram(
             fn: Data,
             args: Argument[],
             signature: SemanticType & { tag: 'fn' },
-            detached: boolean | undefined,
             unwindSteps: UnwindStep[] | undefined,
             origin: string,
+            /** The arguments that it lends. A native owns what it takes. */
+            lent: number[],
         ): Run<Argument | Raised> {
+            // The two sides may disagree, as `adapt-borrows` wrappers settle in compiled code.
+            const kept =
+                fn && typeof fn === 'object' && !Array.isArray(fn) && fn.kind === 'function'
+                    ? borrowedBy(fn.fn)
+                    : [];
+            for (const n of lent) if (!kept.includes(n)) args[n] = copy(owned(data(args[n]!)));
+            const given = kept.filter((n) => !lent.includes(n)).map((n) => data(args[n]!));
             // Reify an empty unit focus as a unit value at the call boundary.
             // The callee's input contract describes initialized values, not caller availability.
             args.forEach((arg, n) => {
@@ -1495,38 +1662,6 @@ function* runTypedProgram(
                         );
                 }
             });
-            if (detached) {
-                if (constants)
-                    throw new BackendDiagnostic(
-                        'constant-host',
-                        'the initializer spawns a task',
-                        origin,
-                    );
-                // A task that never returns leaves its type open, as a loop does.
-                const returns = signature.result;
-                if (
-                    returns.tag !== 'plain' ||
-                    (returns.value.tag !== 'variable' &&
-                        !(returns.value.tag === 'tuple' && !returns.value.items.length))
-                )
-                    return error('A spawned task must return ()', origin);
-                // The task is read here, on the spawning task; its call runs on its own.
-                // The task gets its own copy of what it can read.
-                const supplied = new Map<string, Data>(
-                    [...f.needs].map(([name, v]) => [name, copy(v)]),
-                );
-                yield {
-                    op: 'spawn',
-                    task: (function* (): Run<void> {
-                        const called = invoke(fn, args, supplied);
-                        const returned: Argument | Raised =
-                            'run' in called ? yield* enter(called.run) : called.value;
-                        // Generic code only shows what it returns here.
-                        if (returned !== null) error('A spawned task must return ()', origin);
-                    })(),
-                };
-                return null;
-            }
             let called: ReturnType<typeof invoke>;
             try {
                 called = invoke(fn, args, f.needs);
@@ -1537,6 +1672,7 @@ function* runTypedProgram(
             }
             const returned: Argument | Raised =
                 'run' in called ? yield* enter(called.run) : called.value;
+            given.forEach((v) => dispose(owned(v)));
             // An owned argument is the callee's to end.
             const borrowed = args.filter((arg, n): arg is Lens => {
                 const t = signature.args[n]!;
@@ -1681,6 +1817,7 @@ function* runTypedProgram(
                                 name: i.instance.definition,
                                 throws,
                                 foreign,
+                                interruptible: interruptible(i.instance),
                             };
                         else if (link && unitFingerprints) {
                             // The table matches the signature this code was compiled against.
@@ -1691,13 +1828,23 @@ function* runTypedProgram(
                                 : undefined;
                             result = entry
                                 ? (entry.value as FunctionValue)
-                                : error('Unavailable definition', i.origin);
+                                : error(
+                                      `Unavailable definition \`${constantName(
+                                          i.instance.definition,
+                                      )}\`: no implementation is loaded in this run`,
+                                      i.origin,
+                                  );
                         } else
                             result =
                                 definitions.get(i.instance.definition) ??
                                 (constants
                                     ? failHost(i.instance.definition, i.origin)
-                                    : error('Unavailable definition', i.origin));
+                                    : error(
+                                          `Unavailable definition \`${constantName(
+                                              i.instance.definition,
+                                          )}\`: no implementation is loaded in this run`,
+                                          i.origin,
+                                      ));
                     }
                     break;
                 }
@@ -1707,6 +1854,10 @@ function* runTypedProgram(
                 case 'copy-read':
                 case 'scalar-read':
                     result = copy(owned(reference(f, i.slot).peek()));
+                    break;
+                case 'borrow-read':
+                    result = owned(reference(f, i.slot).peek());
+                    f.borrowed.add(i.out.id);
                     break;
                 case 'acquire': {
                     const place = reference(f, i.slot);
@@ -1796,9 +1947,9 @@ function* runTypedProgram(
                         fn,
                         args,
                         sourceCallType.value,
-                        i.detached,
                         i.unwind,
                         i.origin,
+                        lentAt(sourceCallType.value, i.handed),
                     );
                     if (isRaised(returned)) {
                         // Nothing at this boundary names the case, so no `catch` sees it.
@@ -1829,9 +1980,9 @@ function* runTypedProgram(
                         fn,
                         args,
                         signature,
-                        i.detached,
                         i.unwind,
                         i.origin,
+                        [],
                     );
                     if (isRaised(returned)) {
                         if (i.uncaught)
@@ -1883,7 +2034,9 @@ function* runTypedProgram(
                 }
                 case 'try': {
                     const before = new Set(f.places.keys());
+                    if (i.masked) yield { op: 'mask', by: 1 };
                     let inner = yield* enter(executeBlock(u, i.body, f));
+                    if (i.masked) yield { op: 'mask', by: -1 };
                     if (isRaised(inner)) {
                         // The way here emptied whatever the body declared.
                         for (const key of f.places.keys())
@@ -1945,7 +2098,7 @@ function* runTypedProgram(
                             i.origin,
                         );
                     const before = new Set(f.places.keys());
-                    if (i.op === 'case') bind(f, arm.pattern, value);
+                    if (i.op === 'case') bind(f, arm.pattern, value, f.borrowed.delete(i.value));
                     else {
                         const { place, loan, pattern, written } = i.cases[at]!;
                         const held = readingLike(cell(viewOf(pattern, value)), owner!);

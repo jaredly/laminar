@@ -1,0 +1,69 @@
+// Between the host's `Json` and `Schema.Input`, the portable form a derived schema reads and
+// writes. A union case is `{"tag": name, "items": [payload...]}`.
+import pf.Json
+
+type Wire = []
+
+impl Wire {
+    fn input(json: Json): Schema.Input {
+        match json {
+            Json.Null -> Schema.Input.INone
+            Json.Bool(flag) -> Schema.Input.IBool(flag)
+            Json.Number(digits) -> Schema.Input.IInteger(digits)
+            Json.Text(text) -> Schema.Input.IString(text)
+            Json.Array(items) -> Schema.Input.IList(inputs(items))
+            Json.Object(members) -> match members {
+                [{key: "tag", value: Json.Text(tag)}] -> Schema.Input.ICase(tag, [])
+                [{key: "tag", value: Json.Text(tag)}, {key: "items", value: Json.Array(items)}] -> Schema.Input.ICase(tag, inputs(items))
+                [{key: "items", value: Json.Array(items)}, {key: "tag", value: Json.Text(tag)}] -> Schema.Input.ICase(tag, inputs(items))
+                _ -> Schema.Input.IRecord(entries(members))
+            }
+        }
+    }
+
+    fn inputs(items: List(Json)): List(Schema.Input) {
+        let result = List.map(items, input)
+        result
+    }
+
+    fn entries(members: List(Json.Member)): List(Schema.InputField) {
+        let result = List.map(members, fn (member) {
+            Schema.InputField.{key: member.key, value: input(member.value)}
+        })
+        result
+    }
+
+    // Each `dup` copies the shared bound value into owned storage before placing it in `Json`.
+    fn json(input: Schema.Input): Json {
+        match input {
+            Schema.Input.INone -> Json.Null
+            Schema.Input.ISome(inner) -> json(inner)
+            Schema.Input.IBool(flag) -> Json.Bool(dup(flag))
+            Schema.Input.IInteger(digits) -> Json.Number(dup(digits))
+            // No event holds a Float, so its digits are not needed on the wire.
+            Schema.Input.IFloat(_) -> Json.Null
+            Schema.Input.IString(text) -> Json.Text(dup(text))
+            Schema.Input.IEnum(name) -> Json.Text(dup(name))
+            Schema.Input.IList(items) -> Json.Array(jsons(items))
+            Schema.Input.IRecord(entries) -> Json.Object(members(entries))
+            Schema.Input.ICase(tag, items) -> Json.Object([
+                {key: "tag", value: Json.Text(dup(tag))},
+                {key: "items", value: Json.Array(jsons(items))},
+            ])
+        }
+    }
+
+    fn jsons(items: List(Schema.Input)): List(Json) {
+        let result = List.map(items, json)
+        result
+    }
+
+    fn members(entries: List(Schema.InputField)): List(Json.Member) {
+        let result = List.map(entries, fn (entry) {
+            match entry {
+                Schema.InputField.{key: key, value: value} -> Json.Member.{key: dup(key), value: json(value)}
+            }
+        })
+        result
+    }
+}

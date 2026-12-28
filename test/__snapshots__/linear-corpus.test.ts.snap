@@ -3,38 +3,21 @@
 exports[`linear corpus rejects only what the snapshot lists 1`] = `
 {
   "reasons": {
-    "shared reads": 7,
     "the native \`heapsize\`": 1,
   },
   "rejected": [
     "import: heapsize: the native \`heapsize\`",
-    "shared closure: a copied closure called twice: shared reads",
-    "shared closure: a string capture shared by two calls: shared reads",
-    "shared closure: a vector capture shared by three calls: shared reads",
-    "shared closure: a copy that is never called is dropped without freeing the original: shared reads",
-    "shared closure: copies that are all dropped: shared reads",
-    "shared closure: a closure that captures a closure, called twice: shared reads",
-    "returned captured cleanup: shared reads",
   ],
-  "running": 805,
+  "running": 812,
   "samples": 813,
 }
 `;
 
 exports[`linear records, wrappers and unions rejects only what the snapshot lists 1`] = `
 {
-  "reasons": {
-    "shared reads": 6,
-  },
-  "rejected": [
-    "a borrowed match leaves the other fields of a record usable: shared reads",
-    "an alias of a field of a nominal record leaves its siblings usable: shared reads",
-    "a plain record is spread while it is still in use: shared reads",
-    "linear fields are moved out, refilled and spread: shared reads",
-    "dual mode: reading and rebuilding strings in a case: shared reads",
-    "dual mode: the rest of a plain value: shared reads",
-  ],
-  "running": 64,
+  "reasons": {},
+  "rejected": [],
+  "running": 70,
   "samples": 70,
 }
 `;

@@ -40,7 +40,6 @@ export function lowerCall(
 ): void {
     const { low } = f;
     const { layout, program } = low.layouts;
-    if (i.detached) return unsupported('spawn has no C implementation');
     if (i.field !== undefined) checkEntry(f, i, i.field);
     const w = program.wrappers.find((w) => w.id === i.wrapper);
     const native = nativeCallOperation(i, w)?.name;
@@ -173,7 +172,14 @@ function callWith(
     });
     if (i.field !== undefined)
         return calling(dot(value(f, callee(i)), i.field), dot(value(f, callee(i)), 'environment'));
-    if (w?.kind === 'invoke' || w?.kind === 'adapt-lens-result')
+    if (w?.kind === 'adapt-borrows' && !w.dropped.length) {
+        const source = low.layouts.program.wrappers.find((x) => x.id === w.source);
+        const given = args.map((a, n) =>
+            w.shared.includes(n) ? shareValue(low, a, abi.arguments[n]!) : a,
+        );
+        return callWith(f, i, source, low.layouts.abi(source!.abi), given);
+    }
+    if (w?.kind === 'invoke' || w?.kind === 'adapt-lens-result' || w?.kind === 'adapt-borrows')
         return calling(
             wrapperFunction(low, w.id),
             takesEnvironment(low.layouts, w.id) ? dot(value(f, callee(i)), 'environment') : 'NULL',

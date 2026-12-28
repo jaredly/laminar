@@ -238,6 +238,21 @@ function callEntry(
     const { codes, type, use } = low.names;
     const { cc } = low.code;
     const result = code.body.layout;
+    const abi = low.layouts.abi(code.abi);
+    if (abi.borrowed) {
+        // The host gives its arguments away, but the entry only borrows them.
+        const held = args.map((a, n) => {
+            if (!abi.borrowed!.includes(n)) return a;
+            body.push(`${type(abi.arguments[n]!)} lent${n} = ${a};`);
+            return `lent${n}`;
+        });
+        body.push(
+            `${type(result)} result = ${use(codes.get(code.id)!)}(NULL${held.map((a) => `, ${a}`).join('')});`,
+        );
+        for (const n of abi.borrowed)
+            drop(low, { expression: `lent${n}`, layout: abi.arguments[n]! }, body);
+        return 'result';
+    }
     const read = `${use(codes.get(code.id)!)}(NULL${args.map((a) => `, ${a}`).join('')})`;
     if (!constants.has(code.id) || !reaches(low.layouts, result)) return read;
     body.push(`${type(result)} shared = ${read};`);

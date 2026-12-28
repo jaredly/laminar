@@ -7,8 +7,10 @@ import { goSyntax } from '../syntax.ts';
 import { goScalars } from '../types.ts';
 import { goWordHelper } from '../words.ts';
 import { charList } from './conversions.ts';
+import { goText } from './code.ts';
 import { equalValues } from './equality.ts';
 import { hostNative } from './host-natives.ts';
+import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 import { vectorArray } from './vectors.ts';
 
@@ -70,6 +72,13 @@ export function simpleNative(
     if (op === 'not') return go`(!${args[0]})`;
     if (op === '%') return go`${floatRemainder(low)}(${args[0]}, ${args[1]})`;
     if (op === 'charList') return go`${charList(low, result)}(${args[0]})`;
+    if (op === 'stringByteCount') return go`int64(len(${args[0]}))`;
+    if (op === 'stringCharCount') return go`${stringCharCount(low)}(${args[0]})`;
+    if (op === 'stringSplit') return go`${stringSplit(low, result)}(${args[0]}, ${args[1]})`;
+    if (op === 'stringJoin')
+        return go`${stringJoin(low, parameters[0]!, parameters[1]!)}(${args[0]}, ${args[1]})`;
+    if (op === 'stringStripPrefix')
+        return go`${stringStripPrefix(low, result)}(${args[0]}, ${args[1]})`;
     if (op === 'heapsize') return constant(0n);
     if (op === '[::]') return zero(result);
     if (op === '[:push:]') return go`append(${args[0]}, ${args[1]})`;
@@ -93,6 +102,116 @@ function convertWord(
     }));
     return low.code.go`${helper}(${value})`;
 }
+
+/** `String.split`: literal fields, or one string per scalar for an empty separator. */
+function stringSplit(low: GoLowering, result: string): string {
+    const { layout, tagOf, variant } = low.layouts;
+    const { type, tagValue } = low.names;
+    const { go } = low.code;
+    const nil = tagOf(result, 'nil'),
+        cons = tagOf(result, 'cons');
+    const cell = variant(result, cons);
+    if (!cell.boxed) return unsupported('List cells must be boxed');
+    const fields = layout(cell.layout).fields;
+    if (fields.length !== 2) return unsupported('List cons payload must be a pair');
+    const headField = fields[0]!.name,
+        tailField = fields[1]!.name;
+    return low.registry.unionHelper('string_split', result, (name) => {
+        low.registry.pkg('strings');
+        return {
+            signature: goText`func ${name}(text string, separator string) ${type(result)}`,
+            body: [
+                'var pieces []string',
+                {
+                    head: 'if separator == ""',
+                    body: [
+                        {
+                            head: 'for _, value := range text',
+                            body: ['pieces = append(pieces, string(value))'],
+                        },
+                    ],
+                },
+                { head: 'else', body: ['pieces = strings.Split(text, separator)'] },
+                go`out := ${type(result)}{tag: ${tagValue(result, nil)}}`,
+                {
+                    head: 'for n := len(pieces) - 1; n >= 0; n--',
+                    body: [
+                        go`cell := new(${type(cell.layout)})`,
+                        go`*cell = ${type(cell.layout)}{${headField}: pieces[n], ${tailField}: out}`,
+                        go`out = ${type(result)}{tag: ${tagValue(result, cons)}, v${cons}: cell}`,
+                    ],
+                },
+                'return out',
+            ],
+        };
+    });
+}
+
+/** `String.join`: a strings.Builder appends each part and separator once. */
+function stringJoin(low: GoLowering, listId: string, stringId: string): string {
+    const { layout, tagOf, variant } = low.layouts;
+    const { type, tagValue } = low.names;
+    const { go } = low.code;
+    const cons = tagOf(listId, 'cons');
+    const cell = variant(listId, cons);
+    if (!cell.boxed) return unsupported('List cells must be boxed');
+    const fields = layout(cell.layout).fields;
+    if (fields.length !== 2) return unsupported('List cons payload must be a pair');
+    const headField = fields[0]!.name,
+        tailField = fields[1]!.name;
+    return low.registry.unionHelper('string_join', listId, (name) => {
+        low.registry.pkg('strings');
+        return {
+            signature: goText`func ${name}(parts ${type(listId)}, separator ${type(stringId)}) ${type(stringId)}`,
+            body: [
+                'var builder strings.Builder',
+                'first := true',
+                {
+                    head: go`for parts.tag == ${tagValue(listId, cons)}`,
+                    body: [
+                        'if !first { builder.WriteString(separator) }',
+                        go`builder.WriteString((*parts.v${cons}).${headField})`,
+                        'first = false',
+                        go`parts = (*parts.v${cons}).${tailField}`,
+                    ],
+                },
+                'return builder.String()',
+            ],
+        };
+    });
+}
+
+/** `String.stripPrefix`: the suffix in `Some` when the prefix matches, else `None`. */
+function stringStripPrefix(low: GoLowering, result: string): string {
+    const { tagOf, variant } = low.layouts;
+    const { type, tagValue } = low.names;
+    const { go, zero } = low.code;
+    const some = tagOf(result, 'Some'),
+        none = tagOf(result, 'None');
+    const someVariant = variant(result, some),
+        noneVariant = variant(result, none);
+    if (someVariant.boxed || noneVariant.boxed)
+        return unsupported('Option payload must be stored by value');
+    return low.registry.unionHelper('string_strip_prefix', result, (name) => ({
+        signature: goText`func ${name}(text string, prefix string) ${type(result)}`,
+        body: [
+            {
+                head: 'if len(prefix) <= len(text) && text[:len(prefix)] == prefix',
+                body: [
+                    go`return ${type(result)}{tag: ${tagValue(result, some)}, v${some}: text[len(prefix):]}`,
+                ],
+            },
+            go`return ${type(result)}{tag: ${tagValue(result, none)}, v${none}: ${zero(noneVariant.layout)}}`,
+        ],
+    }));
+}
+
+/** `String.charCount`: the number of Unicode scalar values in a string. */
+const stringCharCount = (low: GoLowering): string =>
+    low.registry.hostFunction('laminarStringChars', () => ({
+        signature: 'func laminarStringChars(value string) int64',
+        body: ['var count int64', { head: 'for range value', body: ['count++'] }, 'return count'],
+    }));
 
 /** A call, as for `toFloat` below. */
 const charCode = (low: GoLowering): string =>

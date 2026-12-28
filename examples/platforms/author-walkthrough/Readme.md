@@ -57,8 +57,7 @@ cannot report that case (a documented, tested-for difference, not a silent one).
 `Env.lookup` is the obvious way to ask "is it set?" without a checked error: it answers with data,
 `[Found(String), Missing]`. A union whose cases carry data used to have no wire layout, so the
 declaration was accepted by the checker and rejected at the boundary on every adapter with
-`boundary/unsupported-type` until the compiler learned to transfer closed structural unions (the
-pristine phase-6 compiler in the CI check still rejects it, which is the before/after).
+`boundary/unsupported-type` until the compiler learned to transfer closed structural unions.
 
 Step 3 shows both directions on each adapter. Every host builds a union with the **generated
 constructors** (a hosted result) and inspects one with the **generated helpers** (a hosted parameter):
@@ -82,9 +81,8 @@ rejected and accepted shapes.
 ## The CI check
 
 `test/platforms/phase6-extensibility.test.ts` (CI job `platform-extensibility`) asserts that steps
-1 and 2 touch only declarations, the manifest and host files, that all three adapters agree, that
-steps 1 and 2 build and run with the compiler as it was in the commit that opened phase 6, and that
-step 3 builds and runs both union cases on every adapter (while the opening compiler still rejects it).
+1 and 2 touch only declarations, the manifest and host files, that all three adapters agree, and
+that step 3 builds and runs both union cases on every adapter.
 Run it locally with:
 
 ```sh

@@ -133,7 +133,7 @@ total([Num(1), Zero, Num(2)])`,
     },
     {
         name: 'a declared union instantiated at a structural one',
-        source: 'type Wrapped(a) := [Box(a)]\nfn open(mut b) {\n    match b {\n        mut Box(v) -> match v {\n            mut L(n) -> n\n            mut R(n) -> n + 1\n        }\n    }\n}\n(open(Box(L(1))), open(Box(R(1))), Box(L(2)))',
+        source: 'type Wrapped(a) = [Box(a)]\nfn open(mut b) {\n    match b {\n        mut Box(v) -> match v {\n            mut L(n) -> n\n            mut R(n) -> n + 1\n        }\n    }\n}\n(open(Box(L(1))), open(Box(R(1))), Box(L(2)))',
         expected: [1, 2, variant('Box', variant('L', 2))],
     },
     {
@@ -170,7 +170,7 @@ fn both(x) {
     {
         // Recursion has to pass through a declared union.
         name: 'a declared union recursing through a structural one',
-        source: `type Tree := [Tree([Leaf(Int), Node(Tree, Tree)])]
+        source: `type Tree = [Tree([Leaf(Int), Node(Tree, Tree)])]
 fn sum(mut t) {
     match t {
         mut Tree.Tree(v) -> match v {
@@ -187,7 +187,7 @@ fn leaf(mut n) {
     },
     {
         name: 'a signature closing a union wider than the body builds',
-        source: `type Light = [Red, Amber, Green]
+        source: `alias Light = [Red, Amber, Green]
 start :: () => mut Light
 fn start() {
     Red
@@ -368,7 +368,7 @@ f(A)`,
     },
     {
         name: 'a rest of one case from a recursive payload',
-        source: `type Box(a) := [Box(a)]
+        source: `type Box(a) = [Box(a)]
 fn amount(mut x) {
     match x {
         mut Items(l) -> match l {

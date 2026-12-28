@@ -49,7 +49,7 @@ describe('test items', () => {
     });
     it('runs every test, whether or not an earlier one fails', () => {
         const source = `fn double(x) { x * 2 }
-test "passes" { if double(2) == 4 then () else panic("wrong") }
+test "passes" { if double(2) == 4 { () } else { panic("wrong") } }
 test "fails" { panic("boom \${double(1)}") }
 test "still runs" { () }`;
         expect(outcomes(source)).toEqual(['passes: ok', 'fails: panic: boom 2', 'still runs: ok']);
@@ -138,7 +138,7 @@ describe('panic', () => {
         [x, ..._] -> x * 1
     }
 }
-test "a" { if first([2]) == 2 then () else panic("wrong") }
+test "a" { if first([2]) == 2 { () } else { panic("wrong") } }
 test "b" {
     let _ = first([])
     ()
@@ -147,7 +147,7 @@ test "b" {
     });
 
     it('rejects throwing panic while a linear value is live', () => {
-        const source = `type linear Conn := Int
+        const source = `type linear Conn = Int
 fn close(mut c) { match c { Conn.(_) -> () } }
 fn replace(mut ~x, f) {
     panic("first")
@@ -250,7 +250,7 @@ test "a" { same(([1, 2], (1, 2)), ([1], (1, 3))) }`);
 });
 
 describe('rejects', () => {
-    const bad = 'fn bad(n) {\n    if n == 0 then throw Zero else 1\n}\n';
+    const bad = 'fn bad(n) {\n    if n == 0 { throw Zero } else { 1 }\n}\n';
 
     it.each([
         ['one item', 'rejects "type-mismatch" { { 1 + "a" } }'],
@@ -312,11 +312,11 @@ describe('rejects', () => {
 
     it('keeps what its items declare to itself', () => {
         const source = `rejects "unbound-name" {
-    type Shape := [Square(Float)]
+    type Shape = [Square(Float)]
     fn hidden() { 1 }
     { nope }
 }
-type Shape := [Square(String)]
+type Shape = [Square(String)]
 fn hidden() { "mine" }
 test "a" { assertEqual(hidden(), "mine") }`;
         expect(outcomes(source)).toEqual(['rejects unbound-name (line 1): ok', 'a: ok']);
@@ -339,7 +339,7 @@ fn built() { base() }`;
 
     it('has the mode of its file', () => {
         const block =
-            'rejects "linear-unconsumed" {\n    type linear C := Float\n    fn f() {\n        let mut c = C.(1)\n        ()\n    }\n}';
+            'rejects "linear-unconsumed" {\n    type linear C = Float\n    fn f() {\n        let mut c = C.(1)\n        ()\n    }\n}';
         expect(runTests(block)[0]!.failure).toBeUndefined();
     });
 

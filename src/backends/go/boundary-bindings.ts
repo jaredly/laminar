@@ -228,6 +228,7 @@ export function generateGo(plan: GoBoundaryOptions): string {
         `package ${plan.packageName}`,
         '',
         'import (',
+        ...(plan.hosts.some((host) => host.waits) ? ['\t"context"'] : []),
         '\t"reflect"',
         '\t"sync/atomic"',
         '\t"unicode/utf8"',
@@ -240,6 +241,8 @@ export function generateGo(plan: GoBoundaryOptions): string {
         '\tStatusDeclaredError Status = 1',
         '\tStatusFatal Status = 2',
         '\tStatusLifecycleError Status = 3',
+        '\t// An operation was interrupted, as the context it was given is done.',
+        '\tStatusCancelled Status = 4',
         ')',
         '',
         'type Fatal struct {',
@@ -272,6 +275,8 @@ export function generateGo(plan: GoBoundaryOptions): string {
                           }`,
                 )
                 .filter((entry): entry is string => entry !== undefined);
+            // Done once the task is cancelled.
+            if (host.waits) parameters.unshift('ctx context.Context');
             return `\t${host.symbol}(${parameters.join(', ')}) ${host.outcomeAlias}`;
         }),
         '}',

@@ -44,9 +44,9 @@ test('module functions use readable names while preserving identity across colli
             {
                 host: new MemoryModuleHost({
                     [`${root}/Left.lm`]:
-                        'type Left := Int\nfn offset(mut x) {x + 10}\nimpl Left {fn make(mut x) {offset(x)}}',
+                        'type Left = Int\nfn offset(mut x) {x + 10}\nimpl Left {fn make(mut x) {offset(x)}}',
                     [`${root}/Right.lm`]:
-                        'type Right := Int\nfn offset(mut x) {x + 20}\nimpl Right {fn make(mut x) {offset(x)}}',
+                        'type Right = Int\nfn offset(mut x) {x + 20}\nimpl Right {fn make(mut x) {offset(x)}}',
                 }),
             },
         );
@@ -94,11 +94,11 @@ test('shadowing, duplicate bindings, keywords and runtime/helper collisions pres
 }, 180_000);
 
 test('declarations include only the transitive nominal graph and share public generic names', () => {
-    const source = `type Tree(a) := [Leaf(a), Branch(Tree(a))]
-type A := [StopA, MoreA(B)]
-type B := [StopB, MoreB(A)]
-type T(a) := [Wrap(a)]
-type Unused := [Ignore]
+    const source = `type Tree(a) = [Leaf(a), Branch(Tree(a))]
+type A = [StopA, MoreA(B)]
+type B = [StopB, MoreB(A)]
+type T(a) = [Wrap(a)]
+type Unused = [Ignore]
 fn identity(mut x) {x}
 fn keepTree(mut x: Tree(Int)) {x}
 fn keepA(mut x: A) {x}
@@ -134,7 +134,7 @@ console.log(JSON.stringify([identity('ok'),keepTree(tree),keepA(a),b,o]));`,
 }, 120_000);
 
 test('nominal types disambiguate runtime names', () => {
-    const source = 'type Channel(a) := [Box(a)]\nfn keep(x: Channel(Int)) {x}';
+    const source = 'type Channel(a) = [Box(a)]\nfn keep(x: Channel(Int)) {x}';
     const build = buildTsPackage({
         packageName: 'nominal-collision',
         moduleSource: compileTs(checkSource(source), { exports: [{ name: 'keep' }] }).code,

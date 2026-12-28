@@ -77,9 +77,9 @@ func logf(format string, args ...any) {
 type host struct{}
 
 // Log.line :: (String) ={!Write}> ()
-func (host) Line(text string) bindings.LmLineOutcome {
+func (host) LogLine(text string) bindings.LmLogLineOutcome {
 	logf("log: %s", text)
-	return bindings.LmLineOutcome{Status: bindings.StatusOk}
+	return bindings.LmLogLineOutcome{Status: bindings.StatusOk}
 }
 
 type server struct {
@@ -200,15 +200,15 @@ func responseHeaders(text string) ([]header, error) {
 // enter runs the program once, on a fresh instance, in one of the server's slots. It returns the
 // program's response, or a description of the unexpected failure. Whatever happens, the slot is
 // given back and the instance is destroyed: an unexpected failure poisons only its own instance.
-func (s *server) enter(args bindings.LmHandleArgs) (bindings.LmHandleOutcome, error) {
+func (s *server) enter(args bindings.LmPlatformHandleArgs) (bindings.LmPlatformHandleOutcome, error) {
 	s.slots <- struct{}{}
 	defer func() { <-s.slots }()
 	instance, fatal := bindings.New(host{})
 	if fatal != nil {
-		return bindings.LmHandleOutcome{}, fmt.Errorf("%s: %s", fatal.Code, fatal.Message)
+		return bindings.LmPlatformHandleOutcome{}, fmt.Errorf("%s: %s", fatal.Code, fatal.Message)
 	}
 	instancesCreated.Add(1)
-	out := instance.Handle(args)
+	out := instance.PlatformHandle(args)
 	destroyed := instance.Destroy()
 	if destroyed == nil {
 		instancesDestroyed.Add(1)
@@ -249,7 +249,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var args bindings.LmHandleArgs
+	var args bindings.LmPlatformHandleArgs
 	args.A0.F_6d6574686f64 = r.Method // method
 	args.A0.F_70617468 = r.URL.Path   // path
 	args.A0.F_7175657279 = r.URL.RawQuery

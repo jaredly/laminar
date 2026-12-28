@@ -73,7 +73,15 @@ switch (tier) {
         );
         break;
     case 'reference':
-        await tests(['reference']);
+        // The browser gate runs in the browser job, which installs Chromium (backend.yml). Bun's path
+        // ignore also drops a file that is named, so it applies only to a run with no path or filter;
+        // the regression job passes only timing flags.
+        await tests(
+            ['reference'],
+            testArgs.every((arg) => arg.startsWith('--timings') || arg === '--update-timings')
+                ? ['--path-ignore-patterns=**/test/dev/browser.test.ts']
+                : [],
+        );
         break;
     case 'execution':
         await tests(['native', 'go']);

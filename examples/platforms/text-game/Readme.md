@@ -12,8 +12,8 @@ with status `64`.
 
 Hosted `Screen.show` and `Input.wait` failures are fatal host errors (exit 70). Only declared
 `Closed` (tag 1 on `wait`) and `InvalidRandomBound` (tag 1 on `below`, bound check
-`1 <= n < 2^32`) are checked errors. The loop lives in `entry.lm` (appended to the application root by the manifest's
-`link`), so every frame re-reads `fps`, `step`, `onKey`, `display` and `done` from the live
+`1 <= n < 2^32`) are checked errors. The loop lives in `entry.lm` (appended to the application root by the linker),
+so every frame re-reads `fps`, `step`, `onKey`, `display` and `done` from the live
 definition table — a same-type hot edit reaches the running game on its next frame, and a `State`
 type change asks for a full restart. See the
 [platform author guide](../../../docs/platform-author-guide.md#a-text-game-platform-frames-keys-and-a-host-clock)
@@ -51,6 +51,62 @@ Hot reload works only with the reference and compiled TypeScript engines.
 `apps/smoke.lm` is the minimal counter app used by the tests (event-driven, `fps = 0`). Snake
 places food on a random free cell through `Random.below`; set `LAMINAR_SEED=1` to replay the same
 food sequence (for example `LAMINAR_SEED=1 bun run laminar run ...`).
+
+## Scripted play (piped input)
+
+`laminar run` forwards piped stdin to the application; a terminal run inherits the terminal
+instead. From the repository root:
+
+```sh
+# smoke.lm counts the piped keys and exits 0: initial frame, then the done frame.
+printf 'xyz' | bun run laminar run examples/platforms/text-game/apps/smoke.lm --target ts
+
+# sobokan.lm takes the 15-move solution to the solved frame and exits 0.
+printf 'aawwwwdsswwddss' | bun run laminar run examples/platforms/text-game/apps/sobokan.lm --target ts
+```
+
+Piped input is read to EOF and delivered as one key batch for event-driven (`fps = 0`) apps, so
+these runs render the initial frame and the final frame once rather than one frame per move. The
+same commands work with `--target go` and `--target native` (the native adapters are POSIX-only;
+Windows is unsupported). Arrow keys can be piped as ANSI escapes, for example `printf '\033[A'`
+sends `ArrowUp`. `apps/sobokan.lm` documents its solution in a header comment.
+
+For programmatic scripted play, call `prepareProject` (`src/platform-project.ts`), then
+`buildArtifact`, then `runArtifact` (exported from `src/boundary/index.ts`) with captured
+`stdin` and optional `environment`:
+
+```ts
+const project = prepareProject({ file, text, sourceId, target: 'ts', typeErrors: 'strict' });
+const artifact = buildArtifact(project, { destination, cache: { mode: 'disabled' } });
+const result = runArtifact(artifact, { stdin: 'xyz', environment: { ...process.env } });
+if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+console.log(result.status, result.stdout);
+```
+
+The return and throw shapes are:
+
+- `prepareProject` returns a `PreparedPlatformProject` (the checked/lowered project plus `root`,
+  `linkStart`, `packageRoot`, `profile`, `product`, `files`, and cache `fingerprints`; no `.ok`
+  flag). It throws `TypeError` for a missing or non-string `file`, `text`, `sourceId`, or
+  `target`, `CompileError` for platform/header/manifest/contract/check/assembly-declaration
+  failures (`stage: 'usage'` for platform errors, the first diagnostic's stage for check errors,
+  or `stage: 'build'` with `assembly/invalid-declaration`), and `BackendDiagnostic` when a
+  tool-probed target (`native`, `go`) has no toolchain and no `resolveTarget` is supplied. It
+  writes nothing; when `writeGeneratedSources` is not `false`, the later build mirrors generated
+  host files into `generatedSourceRoot`.
+- `buildArtifact` returns the completed artifact (`root`, `description`, `files`,
+  `assemblyFingerprint`, and `cacheStatus`: `'hit'`, `'miss'`, `'disabled'`, or `'bypassed'`).
+  It throws `CompileError` (`stage: 'build'`) with code `boundary`, `generated-source`, or
+  `assembly` when emission, generated-source mirroring, toolchain resolution, assembly, or
+  publishing fails.
+- `runArtifact` returns `{ ok: true, status, signal, stdout, stderr, command, args, cwd }` or
+  `{ ok: false, diagnostics }`; validation and spawn failures are returned, not thrown. With
+  `inheritStdio: true` the child owns the terminal and `stdout`/`stderr` are empty strings.
+
+`runProject(project, { stdin, environment, args, destination, timeout, inheritStdio })` wraps
+`buildArtifact` and `runArtifact`, returning `{ status, stdout, stderr }` and throwing
+`CompileError` on failure (including `platform/embedding-host` for embedded products). The CLI's
+piped run uses this path.
 
 ## Controls
 
@@ -102,12 +158,12 @@ same-type edit.
 | File | Role |
 | --- | --- |
 | `platform.lm` | The contract: `State`, `fps`, `init`, `step`, `onKey`, `display`, `done`; exposes `Random`. |
-| `platform.json` | `usesStdio`, inventory (`Screen`, `Input`, `Random`), entry `platformRun`, `link.imports` from `entry.lm`, one `ts-node` adapter, ABI 1, executable product. |
+| `platform.json` | `usesStdio`, inventory (`Screen`, `Input`, `Random`), entry `platformRun`, `linkImports` (`Input`, `Screen`), and the `ts-node`, `go-native` and `c-native` adapters at their defaults (ABI 1, executable product). |
 | `Screen.lm` | `Screen.show :: (String)`: one complete frame; the host replaces the previous one. |
 | `Input.lm` | `Input.wait :: (U32)`: one frame's keys at `fps`; `fps == 0` waits for a key; end of input is `Closed`. |
 | `Random.lm` | `Random.below :: (Int)`: a pseudo-random integer in `[0, n)`, seeded from `LAMINAR_SEED` or the clock. |
 | `entry.lm` | The loop, linked into the application root (no separate driver module — see decision 13 in the plan). |
-| `host/ts/` | The `ts-node` adapter: `driver.ts` (startup and exit status), `host.ts` (`show` clears the screen and writes the frame; `wait` is the timed key reader; `below` is xorshift32 seeded from `LAMINAR_SEED`), `timed-input.ts` (a byte-identical copy of `src/hot/timed-input.ts`, pinned by a test). |
+| `host/ts/` | The `ts-node` adapter: `driver.ts` (startup and exit status), `host.ts` (`screenShow` clears the screen and writes the frame; `inputWait` is the timed key reader; `randomBelow` is xorshift32 seeded from `LAMINAR_SEED`), `timed-input.ts` (a byte-identical copy of `src/hot/timed-input.ts`, pinned by a test). |
 | `host/go/` | The `go-native` adapter: `go.mod`, `main.go` (host operations, seed/xorshift32, driver), `keys.go` (key decoder), `input.go` (timed POSIX reader), `term_linux.go`/`term_darwin.go` (termios). |
 | `host/c/` | The `c-native` adapter: `main.c` (host operations, decoder, timed POSIX reader, list owner release, seed/xorshift32, driver). |
 | `host/browser/` | The playground glue: `host.ts`, `state.ts`, `view.tsx` (see above). |

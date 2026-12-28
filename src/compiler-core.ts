@@ -33,7 +33,9 @@ import { emitC } from './backends/c/emit.ts';
 import { lowerC } from './backends/c/lower.ts';
 import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
+import { namedCases } from './core/semantic.ts';
 import { emitGo } from './backends/go/emit.ts';
+import { emitLean } from './backends/lean/emit.ts';
 import { textKind, type EmitCache, type EmitKind } from './emit-cache.ts';
 import type { CompileSession, OptimizationMemo } from './cache-types.ts';
 
@@ -147,6 +149,33 @@ export function compileSource(source: string, options: CompileOptions): Compiled
     });
 }
 
+/** Extract a named definition and its reachable dependencies as a Lean library. */
+export function compileLeanSource(
+    source: string,
+    definition: string,
+    options: SourceOptions = {},
+): string {
+    const root = programSource(source, options);
+    const checked = checkedInput(root, splitOptions({ ...options, typeErrors: 'strict' }));
+    const id = checked.rootBindings.values.get(definition);
+    const unit = checked.program.units.find(
+        (candidate) => candidate.definition && candidate.definition === id,
+    );
+    if (!unit?.definition)
+        throw new CompileError(
+            'backend',
+            'missing-lean-definition',
+            `No local definition named ${definition}`,
+        );
+    try {
+        const program = compileLinearDefinition(checked.program, unit.definition);
+        const fn = program.functions.find((candidate) => candidate.definition === unit.definition)!;
+        return emitLean(program, root.id, fn.name, unit.entry.origin);
+    } catch (error) {
+        throw backendError(error, checked.sources, checked.program);
+    }
+}
+
 export type CompiledWasm = Omit<Compiled, 'language' | 'code'> & {
     language: 'wasm';
     bytes: Uint8Array<ArrayBuffer>;
@@ -214,6 +243,7 @@ export function emitOptimizedWasm(
         dispatch: !!options.dispatch,
         exitCode: options.exitCode,
         singleValue: options.singleValue,
+        ...(options.poisonReclaimed ? { poisonReclaimed: true } : {}),
     };
     const lower = () => compileOptimizedConcreteProgram(optimized, target, roots, lowering);
     const diagnostics = options.diagnostics ?? [];
@@ -364,6 +394,13 @@ export function compileLinearWithDiagnostics(
     };
 }
 
+/** Lower a named root directly from checked IR, preserving structural recursion for Lean. */
+function compileLinearDefinition(program: TypedProgram, root: string): LinearProgram {
+    const linear = lowerLinearProgram(program, root);
+    verifyLinearProgram(linear, { typed: true });
+    return linear;
+}
+
 /** Linear lowering for an already checked program, including linked applications. */
 export function compileLinearProgram(
     program: TypedProgram,
@@ -438,7 +475,7 @@ function errorsOf(type: SemanticType): string[] | undefined {
     switch (type.tag) {
         case 'fn': {
             const row = type.throws;
-            if (row) return row.tag === 'record' ? row.fields.map((f) => f.name) : [];
+            if (row) return row.tag === 'record' ? namedCases(row.fields).map((f) => f.name) : [];
             return type.result.tag === 'plain' ? errorsOf(type.result.value) : undefined;
         }
         case 'tuple':

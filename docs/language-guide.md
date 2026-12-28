@@ -133,6 +133,15 @@ There is no implicit conversion between established numeric types. Use `Float.fr
 result width; they are not checked range conversions. `Char.code` returns a character's code,
 and `Char.fromCode` validates a Unicode scalar.
 
+`String.charCount(text)` counts Unicode scalar values and `String.byteCount(text)` counts UTF-8
+bytes. `String.split(text, separator)` splits on literal, non-overlapping separators and keeps
+empty fields, including leading and trailing ones; an empty separator splits into scalar strings.
+`String.join(parts, separator)` joins a `List(String)` with buffered linear assembly and
+`String.stripPrefix(text, prefix)` returns `Option(String)` (`Some(text)` for an empty prefix).
+`Char.isAsciiAlpha`, `Char.isAsciiDigit` and `Char.isAsciiAlnum` use the exact ASCII ranges
+`A-Z`, `a-z` and `0-9`. The string members also work as methods (`text.charCount()`,
+`text.split(",")`, `text.stripPrefix("pre-")`) and the character predicates as `ch.isAsciiAlpha()`.
+
 ### Operators
 
 Arithmetic uses `+`, `-`, `*`, `/`, `%`, and unary `-`. Operands must have a common compatible
@@ -156,6 +165,15 @@ Operators in the same row associate left. In particular, `%` binds **less tightl
 write parentheses when mixing them. `not a == b && c` means `(not (a == b)) && c`. Do not infer
 additional operators from another language: use the global `bitAnd`, `bitOr`, `bitXor`,
 `bitNot`, `bitShiftLeft`, `bitShiftRight`, `bitRotateLeft`, and `bitRotateRight` for word operations.
+
+A binary expression may continue across a line break when the break is directly after a binary
+operator (`a ||` then the next line `b`) or directly before an unambiguous binary operator (`a`
+then the next line `|| b`). Precedence and associativity are unchanged, and blank lines or comments
+between the operator and its operand do not end the continuation. A line-ending `-` continues the
+expression (`a -` then the next line `b`), while a line-leading `-` or `not` starts its own
+statement (so `-b` stays unary negation and `not b` stays a negation statement). `not` may follow a
+trailing `&&` or `||` on the next line. A trailing operator with no operand is a syntax error
+naming the missing operand.
 
 Integer arithmetic wraps at its fixed width; integer division and remainder can raise
 `DivisionByZero`. String
@@ -184,7 +202,8 @@ Anonymous functions use `fn (args) { body }`. They are not JavaScript arrow func
 Function types use `(A, B) => C`; a single tuple parameter has type `((A, B)) => C`.
 Type applications use parentheses: `List(Int)`, `Vector(String)`, `Option(Int)`.
 Lowercase variables in signatures stand for generic types; they are not explicit call-site type
-arguments. Type aliases use `type Name = T` or `type Name(a) = T`.
+arguments. Structural aliases use `alias Name = T` or `alias Name(a) = T`; nominal types use
+`type Name = T` or `type Name(a) = T`.
 
 Top-level functions are reusable polymorphic definitions. Local stored values, including local
 function values, are monomorphic. A local function that captures only shared values can be called
@@ -269,13 +288,13 @@ shared by freezing an owned result; a shared result cannot be promised as owned.
 
 ### Linear resources
 
-`type linear Token := Int` declares a linear value. A linear value must be transferred or consumed
+`type linear Token = Int` declares a linear value. A linear value must be transferred or consumed
 exactly once; it cannot be copied or silently dropped. Store it with `let mut` and accept it with a
-`mut` parameter. A nominal type containing linear data must itself be declared linear. A linear
-alias is not supported.
+`mut` parameter. A nominal type containing linear data must itself be declared linear. `alias` does
+not accept `linear` or `opaque`; use `type linear` or `type opaque`.
 
 ```laminar
-type linear Token := Int
+type linear Token = Int
 fn finish(mut token) {
     match token { mut Token.(number) -> number }
 }
@@ -339,8 +358,8 @@ Do not treat `:=` as a statement-only operation or assume it always returns unit
 A lens gives a function temporary access to storage, with an obligation to put a value back.
 A lens parameter is marked in its signature and the call site always writes `~`. Write `~x` for a
 read-only parameter, `mut ~x` for a writable one, and `own ~x` for an owned one; see
-[Lens spellings](#lens-spellings). A lens is a borrow, not an ordinary reference value you can freely
-store in records or lists.
+[Lens spellings](#lens-spellings). A lens is not a reference value that you can store in records or
+lists. To hold several, build one larger lens: see [How to think about lenses](#how-to-think-about-lenses).
 
 ```laminar
 fn first(mut ~(a, b)) { ~a }
@@ -359,9 +378,9 @@ The result is `("updated", true)`. In a signature, `A/B` describes a lens that s
 a lens. Call a lens-returning function in lens position with `~f(...)`, or assign directly to
 its result with `f(...) := value`.
 
-`let alias = ~place` keeps a persistent alias until its enclosing scope ends. During that time,
-access to overlapping owner storage is suspended. A nested alias similarly suspends access
-through its parent. End an alias's lifetime with a nested block before reading the owner.
+`let view = ~place` keeps a persistent borrowed view until its enclosing scope ends. During that time,
+access to overlapping owner storage is suspended. A nested view similarly suspends access
+through its parent. End a view's lifetime with a nested block before reading the owner.
 
 ```laminar
 {
@@ -376,7 +395,7 @@ through its parent. End an alias's lifetime with a nested block before reading t
 ```
 
 Every borrowed focus must be full when its lifetime ends, including on a checked throw.
-Reading an owned focus through an alias consumes it; replenish it before scope exit. Raw returned
+Reading an owned focus through a borrowed view consumes it; replenish it before scope exit. Raw returned
 lenses must be rooted in lens parameters, not in local variables that would disappear.
 
 Two arguments to one call cannot borrow overlapping storage. Different elements of one vector
@@ -443,7 +462,8 @@ value out, so it is rejected (`readonly-lens-write`).
   unknown, so two of its views are still exclusive.
 - **Writing to shared values.** A shared value cannot be lent to a writable lens (`plain-lens`),
   and a constant cannot either (`constant-place`). Copy it first with `let mut editable = dup(s)`.
-- **No escape.** A lens cannot be captured by a closure (`borrowed-capture`) or stored in data.
+- **No escape.** A borrowed lens cannot be captured by a closure (`borrowed-capture`). An owned one can,
+  and moves into it. No lens is stored in data; [compose a larger lens](#how-to-think-about-lenses) instead.
 - **Projection.** `fst`, `Vector.slice` and `Vector.swapElements` need a writable lens. Read-only
   code gets a part by projecting it (`~r.x`, `~v[i]`) or by destructuring a pair
   (`let (a, _) = ~pair`), since `~pair.0` is not a tuple projection.
@@ -481,16 +501,86 @@ its own temporary can return an owned lens. Such a lens may be transferred to an
 parameter or an owning closure, and its eventual holder is responsible for ending it. A reborrow
 of someone else's lens cannot be transferred this way.
 
+### How to think about lenses
+
+A lens is **access to a place, plus a duty to finish with it**. It is not a value. The value is what the
+lens focuses on, and that is ordinary data. So a list never holds lenses, but one lens can focus on a
+whole list.
+
+When you find yourself wanting a tuple, record or list *of lenses*, ask instead: **what larger thing do I want one
+lens on?** Then build that lens from the smaller ones. `~(a, b)` does not put two lenses in a tuple. It
+is a single lens whose focus is a tuple, and ending it ends both parts.
+
+```laminar
+import pf.Console
+fn say(s) { try { Console.print(s) } catch { _ -> () } }
+
+// An owned lens: it borrows nothing, and its cleanup runs when its holder is done.
+fn open(mut name: String) ~{
+    lens file <- name
+    say("close ${file}")
+}
+
+// One lens on a pair.
+fn openBoth(mut a: String, mut b: String) {
+    ~(open(a), open(b))
+}
+
+// One lens on a whole list, however long it is.
+fn openAll(names) ~{
+    match names {
+        [] -> []
+        [name, ...rest] -> [open(dup(name)), ...openAll(rest)]
+    }
+}
+
+fn main() {
+    let (left, right) = ~openBoth("a.txt", "b.txt")
+    let files = ~openAll(["c.txt", "d.txt"])
+    say("using ${dup(~left)} and ${dup(~right)}")
+}
+```
+
+All four files close when `main` ends, and they would on a throw too.
+
+| You want to | Do this |
+| --- | --- |
+| Hold two resources together | `~(a, b)`, a lens on a pair |
+| Hold one that may be absent | `~Some(a)` |
+| Hold any number | `~[a, b]` or `~[a, ...rest]`, often from a recursive function as above |
+| Hand several to one owner | Pass `~(a, b)` to an `own ~` parameter; every part must be owned |
+| Use one later, or in another task | Capture an **owned** lens in a closure, which must then be called |
+| Add and remove members over time | One owned lens on a list of linear handles, whose cleanup closes what is left |
+| Have data refer to part of other data | Store an index or key, and make the lens when you need it: `~items[i]` |
+
+**Why lenses are not data.** Dropping data does nothing you can observe. If data could hold a lens, dropping it
+would run that lens's cleanup, and any generic function that drops an `a` could perform effects that its type
+does not mention. A larger lens has no such problem. It is still a lens, so its type says that it ends
+and [what ending it may do](#effects). A borrowed lens in data could also outlive what it borrows.
+
+So if a design seems to need lenses in data, that is a sign to look for the larger focus, not a missing
+feature. The [composed lens spike](spikes/composing-owned-lenses.md) has the details and the current limits:
+there is no record form, such as `~{x: a}`, and an owned pair cannot be split into two owned lenses.
+
 ## Control flow and patterns
 
-`if condition then yes else no` returns an expression. Alternatively, use
-`if condition { ... } else { ... }`. Put `else` on the same line as the preceding `}`.
-The braced form may omit `else` only when the true branch produces unit or never returns.
-Both returning branches must agree in type and leave compatible ownership states.
+`if condition { yes } else { no }` returns an expression, and both branches must be braced. There
+is no `then` keyword. `else if` chains use the same form, and `else` or `else if` may start on the
+same line as the closing `}` or on the following line. `else` may be omitted only when the true
+branch produces unit or never returns. Returning branches must agree in type and leave compatible
+ownership states.
 
 ```laminar
 fn classify(n) {
-    if dup(~n) < 0 then "negative" else if n == 0 then "zero" else "positive"
+    if dup(~n) < 0 {
+        "negative"
+    }
+    else if n == 0 {
+        "zero"
+    }
+    else {
+        "positive"
+    }
 }
 classify(3)
 ```
@@ -516,7 +606,7 @@ For a nominal union, put its type name before the arm block to give all the root
 patterns the same context. The prefix also lets the checker infer the scrutinee type.
 
 ```laminar
-type Decision := [Accept, Reject(String)]
+type Decision = [Accept, Reject(String)]
 
 fn reason(decision) {
     match decision Decision.{
@@ -568,8 +658,14 @@ Lists and vectors are different types with different literal and access syntax.
 | Access | `match` / recursion | Index lens `~v[i]` |
 
 Lists are homogeneous, nominal prelude data. `[x, ...xs]` constructs a prefix with a tail; it
-is not an arbitrary JavaScript-style array spread. Use recursive functions to map or fold.
-`String.charList(text)` produces `List(Char)`.
+is not an arbitrary JavaScript-style array spread. `List.map`, `List.filterMap`, `List.all` and
+`List.tryMap` traverse a list in order with a pure callback; they also work as method calls
+(`xs.map(f)`). Callbacks are effect-free functions and may throw checked errors, which propagate.
+`List.map` and `List.filterMap` return owned lists; `List.all` stops at the first false
+predicate; `List.tryMap` stops at the first `Result.Err` and returns a `Result` value. Use
+recursive functions for other folds or traversals. `String.charList(text)` produces
+`List(Char)`, and `String.split(text, separator)` produces `List(String)`; `String.join` and the
+character predicates are described under [scalar types](#scalar-types).
 
 Vector indexing is **lens-only**. A bare `v[i]` in value position is rejected. Copy with
 `dup(~v[i])` or `!v[i]`, update with `v[i] := value`, pass `~v[i]`, or bind `let element = ~v[i]`.
@@ -602,6 +698,10 @@ Records are structural and independent of field order: `{x: 1, y: true}`. Projec
 lens with `~r.x`, and assign with `r.x := value`. Reading an owned field `r.x` consumes that field;
 the rest of the record keeps its own availability. Patterns can rename fields (`{x: horizontal}`),
 ignore fields, or bind the rest (`{x, ...rest}`). Borrowed record patterns cannot bind `...rest`.
+
+Record types written directly are structural. `alias Point = {x: Int, y: Int}` names that structural
+record; `type Point = {x: Int, y: Int}` declares a distinct nominal record (see
+[Unions and nominal types](#unions-and-nominal-types)).
 
 Record types have no width subtyping. A function that accepts exactly `{x: Int}` cannot be
 assumed to accept `{x: Int, y: Bool}`. Use an open row, such as `{x: Int, ...r}` or
@@ -658,14 +758,16 @@ be recursive.
 
 ### Nominal declarations
 
-`type Name := Backing` creates a distinct type; `type Name = Backing` is only an alias.
+`type Name = Backing` creates a distinct nominal type; `alias Name = Backing` is only a structural
+alias. `:=` is the swap operator and is not accepted in a type declaration. The legacy
+`type Name := Backing` spelling reports a migration diagnostic pointing to `type` or `alias`.
 The backing may be a scalar, tuple, record, or closed union. An open record or union cannot
 serve as the backing. Recursive data must pass through nominal types.
 
 ```laminar
-type UserId := Int
-type Point := {x: Int, y: Int}
-type Tree(a) := [Leaf(a), Node(Tree(a), Tree(a))]
+type UserId = Int
+type Point = {x: Int, y: Int}
+type Tree(a) = [Leaf(a), Node(Tree(a), Tree(a))]
 
 fn total(tree) {
     match tree {
@@ -702,7 +804,7 @@ Thrown cases remain structural, even when spelled `Some` or `None`.
 A nongeneric, nonlinear nominal record may give fields literal defaults:
 
 ```laminar
-type Settings := {
+type Settings = {
     width: U32 = 800,
     title: String = "Untitled",
     enabled: Bool,
@@ -723,16 +825,16 @@ omitted defaulted field. Defaults do not change pattern matching or the record's
 
 ### Opaque types
 
-`type opaque Token := String` hides its representation from other files. Importers may name,
+`type opaque Token = String` hides its representation from other files. Importers may name,
 pass, borrow, and replace the whole value, and call public operations. They cannot construct,
 match, project, or update its backing. The defining file, including its tests and helpers, can.
-The modifier order is `type linear opaque Token := T`.
+The modifier order is `type linear opaque Token = T`. `alias` cannot carry `linear` or `opaque`.
 
 Transparent nominal types inherit equality from comparable contents. Opaque types require
 `derive eq` inside their own `impl` to opt into equality:
 
 ```laminar
-type opaque Token := String
+type opaque Token = String
 impl Token {
     derive eq
     fn make(text) { Token.(text) }
@@ -753,7 +855,7 @@ and prelude types cannot receive user `impl` blocks. Members see each other by p
 regardless of declaration order. Outside the block, use `Type.member`.
 
 ```laminar
-type Counter := Int
+type Counter = Int
 impl Counter {
     fn zero() { Counter.(0) }
     fn add(Counter.(n), amount) { Counter.(n + amount) }
@@ -780,7 +882,7 @@ method. The clause follows the type, and gives the method's type with the receiv
 render :: (a) => String where [a.show : (a) => String]
 fn render(x) { "<${x.show()}>" }
 
-type Name := String
+type Name = String
 impl Name { fn show(Name.(text)) { text } }
 render(Name.("Ada"))
 ```
@@ -814,7 +916,7 @@ For example, these two blocks belong in separate files.
 
 ```laminar
 // file: collections/Stack.lm
-type Stack(a) := List(a)
+type Stack(a) = List(a)
 impl Stack {
     fn empty() { Stack.([]) }
     fn push(Stack.(items), item) { Stack.([item, ...items]) }
@@ -836,8 +938,11 @@ type name, with exact filesystem case. Import cycles are rejected.
 
 `as S` changes the local type name. `exposing [member]` selects direct public members. There are
 no wildcard imports, constructor-only imports, per-member aliases, or re-export declarations.
-Without `exposing`, call `Stack.push(...)`. An empty nominal union, `type Math := []`, can serve
+Without `exposing`, call `Stack.push(...)`. An empty nominal union, `type Math = []`, can serve
 as a namespace for members; it has no constructible values.
+
+A larger multi-file example is the [state library](state-library.md): two modules in `lib/state/` with
+hand-written edit types, and a todo example that imports them.
 
 ### Builtin type members
 
@@ -846,15 +951,19 @@ These are available without imports:
 | Owner | Members |
 | --- | --- |
 | `Vector` | `array`, `size`, `swapElements`, `slice` |
-| `String` | `charList` |
-| `Char` | `code`, `fromCode` |
+| `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` |
+| `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` |
 | `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` |
 | `Int`, `U8`, `U32`, `U64` | `fromInteger` |
 | `Bool` | `not` |
+| `List` | `map`, `filterMap`, `all`, `tryMap` |
 
 The old global spellings (`size`, `array`, `charList`, `toFloat`, etc.) have been removed.
-`List` and `Option` have their constructors but no collection member library. Do not invent
-`List.map` or `Vector.push`. See [builtin modules](builtin-modules.md) for the inventory.
+`List` collection members and `Char` predicates are bundled Laminar definitions checked as part
+of the prelude, so they need no import and have the same tooltips and member lookup as native
+members. `Option` has its
+constructors; `Result(a, e)` is the prelude nominal union `[Ok(a), Err(e)]`. See
+[builtin modules](builtin-modules.md) for the inventory.
 
 ## Dependencies, errors, and effects
 
@@ -900,10 +1009,14 @@ Unmatched errors propagate. Nominal union values cannot themselves be thrown, bu
 error payloads may contain nominal data.
 
 ```laminar
-type InputError = [Negative(Int)]
+alias InputError = [Negative(Int)]
 checked :: (Int) ={InputError}> Int
 fn checked(n) {
-    if dup(~n) < 0 then throw Negative(n) else n
+    if dup(~n) < 0 {
+        throw Negative(n)
+    } else {
+        n
+    }
 }
 
 try { checked(-2) } catch {
@@ -930,7 +1043,7 @@ and cleanup runs from inner scopes outward. No untransferred linear value may be
 For an update involving a fallible function, compute from a copy before emptying the target:
 
 ```laminar
-fn parse(mut n) { if dup(~n) < 0 then throw Negative(n) else n }
+fn parse(mut n) { if dup(~n) < 0 { throw Negative(n) } else { n } }
 fn update(mut ~x) {
     let mut next = parse(dup(~x))
     x := next
@@ -945,10 +1058,58 @@ try {
 ```
 
 `x := parse(x)` would leave `x` empty if `parse` threw. This is rejected even if some outer
-caller catches the error. Cleanup bodies and spawned tasks must not let checked errors escape.
+caller catches the error. Cleanup bodies must not let checked errors escape, and neither may a task that is detached.
 Fatal runtime traps, including deferred type errors and unexpected host failures, are not
 catchable checked errors and do not promise Laminar cleanup. An uncaught error beyond a declared
 row in defer mode is likewise not caught by `try`, but it is a reported abort rather than a trap.
+
+Short `try` turns escaping checked errors into an ordinary value. `try e` evaluates `e` and
+returns `Ok(result)` on success, or `Err(error)` carrying the whole escaping error union when
+`e` throws a checked error. A `catch` following the expression selects the long `try/catch`
+form instead.
+
+```laminar
+alias InputError = [Negative(Int)]
+
+checked :: (Int) ={InputError}> Int
+fn checked(n) {
+    if dup(~n) < 0 {
+        throw Negative(n)
+    } else {
+        n
+    }
+}
+
+fn parse(n): Result(Int, InputError) {
+    try checked(n)
+}
+
+match parse(-2) {
+    Result.Ok(n) -> n
+    Result.Err(Negative(k)) -> 0 - k
+}
+```
+
+`try e` is the same as `try { Ok(e) } catch { error -> Err(error) }`; the catch binding is owned,
+so a linear payload moves into `Err` (write `mut error` in the explicit form when a payload is
+linear). With no expected type the result is the structural union
+`[Ok(T), Err(E)]`, where `T` is the body's value and `E` is the escaping checked-error union;
+name it with a local `alias` if needed. The prelude `Result(a, e)` is the nominal union
+`[Ok(a), Err(e)]`. When the expected type is nominal `Result`, the ordinary constructor rules
+use that type. The error is one value of the whole escaping union, so match it with nested
+patterns such as `Err(Negative(k))`. If the body cannot throw, `E` is the empty union `[]` and
+`Err` is uninhabited, as in `fn plain(n): Result(Int, []) { try { n + 1 } }`; an exhaustive
+match still needs an `Err(_)` arm.
+
+`try` takes a tight operand: a unary, postfix, or primary expression, a parenthesized expression,
+or a `{ ... }` block. It binds tighter than every infix operator, so `try f() + g()` means
+`(try f()) + g()` and `try f().x` wraps the whole postfix chain. To catch errors from a larger
+expression, write `try (f() + g())` or `try { f() + g() }`.
+
+A Result union is a value and cannot carry a lens or borrowed focus, so short `try` on a
+lens-returning or borrowed result is rejected by the ordinary mode rules. Short `try` catches
+checked errors only: needs and effects remain in the surrounding type, and effects and fatal
+traps are not caught, exactly as for `try/catch`.
 
 ### Effects
 
@@ -957,8 +1118,9 @@ and cannot be caught. `![]` explicitly permits no effects; omitting an effect an
 ordinary definition lets inference determine them.
 
 ```laminar
-// With a selected platform that declares `Clock.pause` and the `Clock.Sleep` effect.
-pause :: () ={!Clock.Sleep}> ()
+// With a selected platform that declares `Clock.pause` and the `Clock.Pause` effect. Pausing waits,
+// so it also has the builtin effect `Async`.
+pause :: () ={!Clock.Pause, !Async}> ()
 fn pause() { Clock.pause(1) }
 
 quiet :: (a) ={![]}> a
@@ -967,9 +1129,230 @@ fn quiet(x) { x }
 
 `effect Name` declares an effect identity, including inside a type's `impl`. A function type
 stored in a nominal type must explicitly state its effects; for example,
-`type Action := [Run(() ={![]}> ())]`. Effect annotations on lens types use a suffix such as
-`~Int ![]` to describe deferred lens work. Explicit platforms control which effectful hosted
-operations an application may use.
+`type Action = [Run(() ={![]}> ())]`. Effect annotations on lens types take a suffix written
+without a space, such as `~Int![]` to describe deferred lens work; `~Int ![]` does not parse.
+Explicit platforms control which effectful hosted operations an application may use.
+
+`Async` is the builtin effect of anything that may wait: a hosted operation declared `!Async`, or a
+channel operation or `sleep` where the platform provides them. Unlike other effects it says how a call
+behaves rather than what the host allows, so a platform lists `!Async` in what it requires, as well as in
+the operations that wait. A call to an `!Async` function waits for its result, as any call does.
+
+### Async calls and tasks
+
+`~async f(x)` starts the call as a task instead of waiting for it. It is an owned lens on the task,
+written like any lens: bind it with `let`, put it in a list, or hand it to a function. Its arguments are
+evaluated by the caller, so an error in them is thrown there, and they move or are shared as for a closure.
+A borrowed lens cannot be an argument. `async f(x)` without `~` is a syntax error, and so is a bare
+`~async f(x)` statement, because the lens would be dropped at once.
+
+The examples in this section run on the [`async-cli`](../examples/platforms/async-cli) platform, which
+declares `Clock.pause` as an `!Async` operation. The application header is the only platform-specific line. Its
+path is relative to the file: from a file beside `async-cli`, such as one in
+[`examples/platforms/async-demo`](../examples/platforms/async-demo/requests.lm), it is `../async-cli`.
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn double(n) {
+    Clock.pause(1)
+    n * 2
+}
+
+fn both() {
+    let a = ~async double(1)
+    let b = ~async double(2)
+    (Task.await(~a), Task.await(~b))
+}
+
+fn main() {
+    let (x, y) = both()
+    Console.line("${x} ${y}")
+}
+```
+
+`Task.await(~t)` waits for the task and gives what it returned, or throws what it threw. It takes the
+lens, so awaiting a task twice is `use-after-move`.
+
+Leaving the scope of a task that has not been awaited cancels it. `Task.cancel(~t)` does the same
+early, and returns once the task has unwound. A cancelled task is stopped at its current or next wait,
+and a task that only computes is not interrupted. Tasks are cancelled newest first, one at a time, like
+nested scopes, and a cleanup runs before the task is gone. A task cancelled before it starts still runs to its
+first wait. A task that has finished before it is cancelled has its result dropped.
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn say(text) { try { Console.line(text) } catch { OutputFailed -> () } }
+
+// Holds a name until its lens ends, then says that it is closed.
+fn open(mut name: String) ~{
+    lens held <- name
+    say("close ${held}")
+}
+
+fn forever() {
+    Clock.pause(1000000)
+    forever()
+}
+
+fn worker(mut name: String) {
+    let x = ~open(name)
+    forever()
+}
+
+// Waits for the tasks only when asked to. Otherwise they are cancelled as they leave scope, newest first.
+fn job(wanted) {
+    let a = ~async worker("a")
+    let b = ~async worker("b")
+    if wanted {
+        Task.await(~a)
+        Task.await(~b)
+    } else {
+        say("leaving")
+    }
+}
+
+fn main() {
+    job(false)
+    say("after")
+}
+```
+
+A task that nothing uses is an error (`unused-task`), because a forgotten `await` would silently cancel
+the work. A name counts as used on the paths where it is mentioned, so a task awaited on only some paths is
+accepted; the error says to use `Task.await`, `Task.cancel` or `Task.detach`.
+
+Every async call may be cancelled where it waits, so a throw can leave there. A linear value that is still
+live at that point is refused (`linear-live-at-throw`): finish with it first, or hold it in an owned lens
+whose cleanup runs on the way out. A cleanup that waits is itself waited for, but is never cancelled. One
+that never finishes hangs its parent, which is the cost of never leaving a task running; a send of a value
+that cannot be dropped, such as a linear one, is not interrupted either, so it waits until something takes it.
+
+Errors are open until something waits for them. `fn start(n) ~{ async fetch(n) }` gives a task whose errors
+are whatever `fetch` throws. A short `try` around `Task.await` closes them to what the caller sees, and the
+`Missing` arm handles that in the example below.
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn fetch(n) {
+    Clock.pause(1)
+    if n == 0 { throw Missing } else { n * 10 }
+}
+
+// The task's errors are open until something waits for it.
+fn start(n) ~{ async fetch(n) }
+
+fn main() {
+    let t = ~start(0)
+    match (try Task.await(~t)) {
+        Ok(n) -> Console.line("${n}")
+        Err(Missing) -> Console.line("missing")
+    }
+}
+```
+
+`Task.all(~[async f(), async g()])` waits for every task and gives their results in the order of the
+list. It throws the first error to happen, wherever in the list that is, and cancels the rest before it
+does. `Task.race(~[...])` gives or throws what the first task to finish does, and cancels the others; the
+results of the others are dropped. A timeout is a race with a task that sleeps and then throws:
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn timeout(milliseconds) {
+    Clock.pause(milliseconds)
+    throw Timeout
+}
+
+fn work(milliseconds) {
+    Clock.pause(milliseconds)
+    milliseconds
+}
+
+// Gives the work's result, or Timeout if it takes longer.
+fn within(milliseconds, job) {
+    Task.race(~[async work(job), async timeout(milliseconds)])
+}
+
+fn main() {
+    let quick = try within(100, 1)
+    let slow = try within(20, 1000)
+    match quick {
+        Ok(n) -> Console.line("quick ${n}")
+        Err(Timeout) -> Console.line("quick timed out")
+    }
+    match slow {
+        Ok(n) -> Console.line("slow ${n}")
+        Err(Timeout) -> Console.line("slow timed out")
+    }
+}
+```
+
+Groups have two rules. `Task.all` and `Task.race` take the list with `own =List(Task(t, [...e]))`, so a
+user function that is given a group, and has a signature, must say `own =List(...)` too; with `own ~List(...)`
+it refuses a list built in the call (`replaceable-mismatch`). And a list bound to a name is borrowed, so
+`let ts = ~[async f(), async g()]` followed by `Task.all(~ts)` is `borrowed-lens-move`: write the list in
+the call, or have a function make it. The group below does both.
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn ms(n) {
+    Clock.pause(n)
+    n
+}
+
+// A group is taken with `=`, as Task.all takes it, so a list built in the call is accepted.
+all2 :: (own =List(Task(Int, []))) ={!Async}> List(Int)
+fn all2(own ~ts) { Task.all(~ts) }
+
+// A function that starts a task for each path and gives the list, which the caller can use as a group.
+fn startAll(paths) ~{
+    match paths {
+        [] -> []
+        [n, ...rest] -> [async ms(n), ...startAll(rest)]
+    }
+}
+
+fn main() {
+    match all2(~[async ms(1), async ms(2)]) {
+        [x, y] -> Console.line("${x + y}")
+        _ -> Console.line("none")
+    }
+    match Task.all(~startAll([3, 1])) {
+        [x, y] -> Console.line("${x * 10 + y}")
+        _ -> Console.line("none")
+    }
+}
+```
+
+`Task.all(~[])` gives `[]`. `Task.race(~[])` has no task that could finish, so it waits until it is cancelled;
+when nothing else can run, the program reports a deadlock.
+
+`Task.detach(~t)` lets a task outlive the scope that started it. It is never cancelled, and it ends with
+the program. Its result must be `()` and it may not throw, so the task catches what it can throw:
+
+```laminar
+app { pf: platform "../async-cli" }
+
+fn worker(n) {
+    Clock.pause(n)
+    try { Console.line("work ${n}") } catch { _ -> () }
+}
+
+fn main() {
+    Task.detach(~async worker(1))
+    Clock.pause(3)
+    Console.line("main")
+}
+```
+
+Pure syntax rejects `async` (`pure-syntax`). C and direct Wasm reject tasks, and a platform program that
+waits on them needs a scheduler (see the [feature matrix](backend-feature-matrix.md)). The reference evaluator, TypeScript and Go run tasks.
+Channels and `sleep` are platform operations, declared `!Async` where they may wait, as the
+[platform author guide](platform-author-guide.md#operations-that-wait-async) describes.
 
 ## Constants and tests
 
@@ -1122,13 +1505,67 @@ Platform modules declare `hosted name :: signature` operations; `type resource N
 a platform-owned linear opaque resource. These are platform authoring facilities, not a way
 for an ordinary application to invent host functions.
 
-Concurrency services such as `Task.spawn`, channels (`Channel.new`, `send`, `recv`) and
-`Clock.sleep` exist only where the selected platform declares them and the host supports them.
-A task cannot capture a borrowed alias or let checked errors escape. Transfer owned resources/lenses to an owning callback when required. See the
+`~async f(x)` starts a call as a task, and is an owned lens on it. `Task.await(~t)` gives what the call
+gives or throws, `Task.cancel(~t)` and leaving the scope of `t` stop it, and `Task.detach(~t)` lets it go
+on. Its arguments move or are shared, and none can be a borrowed lens. The reference
+evaluator, TypeScript and Go run tasks. Channels (`Channel.new`, `send`, `recv`) and
+`Clock.sleep` exist only where the selected platform declares them and the host supports them. See the
 [runnable platforms](../examples/platforms), [platform author guide](platform-author-guide.md),
 and [host bindings API](host-bindings-api.md) for contracts and examples. Schema/wire derivation
 is another specialized facility; see the schema examples and tests before using `derive` forms
-beyond opaque equality.
+beyond opaque equality. The compiler-supplied `Schema` module carries the portable `Schema.Input`
+algebra (ordered `Schema.InputField` records), the typed `decode`/`encode` bridge, the canonical
+byte codec `Schema.encodeBytes` / `Schema.decodeBytes`, and the typed JSON codec
+`Schema.decodeJson` / `Schema.encodeJson`; the
+[platform author guide](platform-author-guide.md#the-snapshot-and-transport-byte-format) documents
+the byte format and limits.
+
+### JSON
+
+The compiler-supplied `Json` module is imported explicitly (`import Json`) and needs no file
+loader; a local file named `Json.lm` is imported with `./Json`. It provides a pure syntax tree
+and parser/printer, independent of `Schema.Input`:
+
+```laminar
+import Json
+let text = match Json.parse("{\"tag\":\"Add\",\"items\":[1,2]}") {
+    Result.Ok(value) -> match Json.stringify(value) {
+        Result.Ok(out) -> out
+        Result.Err(_) -> "bad JSON"
+    }
+    Result.Err(_) -> "bad JSON"
+}
+```
+
+`Json.Value` has cases `Null`, `Bool(Bool)`, `Number(String)`, `String(String)`,
+`Array(List(Json.Value))` and `Object(List(Json.Member))`, where
+`Json.Member = {key: String, value: Json.Value}` keeps object order and duplicate keys and
+`Number` keeps the validated JSON number lexeme rather than a rounded binary float.
+`Json.parse(text): Result(Json.Value, Json.Error)` accepts one complete document; whitespace may
+surround it. Strings accept JSON escapes and valid Unicode scalars (a high/low surrogate pair
+combines to one scalar; a lone surrogate and an unescaped control character are errors), and
+numbers follow the strict JSON grammar. `Json.Error` is `Syntax({offset: Int, message: String})`
+with a zero-based Unicode scalar offset, `InvalidNumber(String)`, `TooDeep` or `TooLarge`.
+`Json.stringify(value): Result(String, Json.Error)` prints compact JSON and reports a non-JSON
+number lexeme, or a document over the limits. A parsed or printed document is at most 1,048,576
+UTF-8 bytes and nests at most 64 arrays/objects; `Json.maxBytes()` and `Json.maxDepth()` return
+those bounds.
+
+`Schema.decodeJson(schema, text)` parses JSON, maps `Json.Value` to `Schema.Input` using the
+descriptor, then calls the same typed decoder as `Schema.decode`; `Schema.encodeJson(schema,
+value)` encodes through `Schema.encode`, maps to `Json.Value`, then prints. Both return a
+`Result` whose error is `Schema.JsonError`: `JsonFailure(Json.Error)` for JSON syntax, limit or
+print failures, and `ValidationFailure(List(Schema.ValidationError))` for schema mapping and
+validation failures. Records, options (`{tag: "None"}` / `{tag: "Some", value: ...}`, including
+nested options), enums and lists use the schema's external conventions. Unions are
+`{tag: "Case", items: [payload...]}`: keys may appear in any order, payloads are positional, a
+nullary case may omit `items` (an empty list is also accepted), and an omitted `items` on a case
+with payloads reports `case-arity`. Unknown, duplicate and missing keys are rejected; record
+fields may be named `tag` or `items` without being mistaken for a union. Integer tokens stay
+exact text through the range check. Float tokens, including integer-shaped ones such as `42`,
+are converted by a checked decimal-to-binary64 conversion; overflowing/non-finite tokens report
+`non-finite`, and signed zero is preserved. See
+[builtin modules](builtin-modules.md#compiler-supplied-modules) for the full mapping and limits.
 
 ## Common mistakes
 
@@ -1141,10 +1578,25 @@ beyond opaque equality.
   `own ~x` when the callee ends the lens.
 - **Assuming assignment returns unit:** `:=` returns the old contents, which are unit when a read
   consumed them first.
-- **Keeping aliases live too long:** finish their nested block before accessing the owner.
+- **Trying to put a lens in data:** a tuple, record or list cannot hold lenses. Make one lens on the larger
+  thing, such as `~(a, b)` or `~[a, ...rest]`; see [How to think about lenses](#how-to-think-about-lenses).
+- **Keeping borrowed views live too long:** finish their nested block before accessing the owner.
 - **Reading a vector as `v[i]`:** use a copying or borrowing lens form and handle checked errors.
 - **Using `[]` for a vector:** it is a list; vectors use `[: ... :]` and `[::]`.
-- **Using aliases as nominal constructors:** only `:=` creates a new nominal identity.
+- **Using `alias` as a nominal type, or `type` as an alias:** `alias Name = Backing` is structural
+  and shares its backing type; only `type Name = Backing` creates a new nominal identity. `alias`
+  takes no `linear` or `opaque` modifier; write `type linear Name = ...` or `type opaque Name = ...`.
+  `alias` is a reserved word, so ordinary bindings cannot be named `alias`.
+- **Writing `type Name := Backing`:** `:=` only swaps. Declare a nominal type as
+  `type Name = Backing` or a structural alias as `alias Name = Backing`.
+- **Starting a task without `~`:** `async f()` is a syntax error. Write `~async f()` and bind or pass the lens.
+- **Awaiting a task twice, or leaving it unused:** `Task.await` consumes the task, and a task nothing uses is
+  `unused-task`. Use `Task.cancel` or `Task.detach` to say what should happen.
+- **Passing a bound list of tasks to `Task.all`:** `let ts = ~[...]` is a borrowed lens, so `Task.all(~ts)` is
+  `borrowed-lens-move`. Write the list in the call, or have a function make it.
+- **Writing `then` in an `if`:** conditionals are always braced:
+  `if condition { yes } else { no }`. Both branches need braces, `then` is not syntax, and
+  `else`/`else if` may start on the next line after `}`.
 - **Relying on contextual constructors too early:** qualify the constructor or provide a signature.
 - **Calling a lens-first member as a method:** use `Vector.size(~v)`, not `v.size()`.
 - **Ignoring fallible restoration:** never leave borrowed storage empty across a throwing call.

@@ -73,7 +73,7 @@ it('keeps rejects last-item grouping and later-definition hiding with imports', 
 it('attributes failures raised in dependency helpers to their own file and source', () => {
     const host = new MemoryModuleHost({
         '/app/Fail.lm':
-            'type Fail := []\nimpl Fail { fn fail() { assert(false) } }\ntest "same" { Fail.fail() }',
+            'type Fail = []\nimpl Fail { fn fail() { assert(false) } }\ntest "same" { Fail.fail() }',
     });
     const reports = runTests('import Fail\ntest "root" { Fail.fail() }', {
         ...options,
@@ -147,8 +147,8 @@ it('CLI supplies canonical filesystem identity, source root, tests and diagnosti
 });
 it('keeps imported nominal handles distinct and generated ABI identifiers valid', () => {
     const host = new MemoryModuleHost({
-        '/app/left/Cell.lm': 'type Cell := Int',
-        '/app/right/Cell.lm': 'type Cell := Int',
+        '/app/left/Cell.lm': 'type Cell = Int',
+        '/app/right/Cell.lm': 'type Cell = Int',
     });
     const library = compileLibrary(
         `import left/Cell as A
@@ -173,7 +173,7 @@ fn second() { B.(2) }`,
 });
 it('maps backend failures in imported implementations to dependency origins', () => {
     const host = new MemoryModuleHost({
-        '/app/Reader.lm': 'type Reader := []\nimpl Reader { fn read() { let _ = chanNew()\n () } }',
+        '/app/Reader.lm': 'type Reader = []\nimpl Reader { fn read() { let _ = chanNew()\n () } }',
     });
     try {
         compileSource('import Reader\ntry { Reader.read() } catch { _ -> () }', {
@@ -195,8 +195,8 @@ it('maps backend failures in imported implementations to dependency origins', ()
 it('diamond test selection deduplicates modules and keeps ordinary execution independent of tests', () => {
     const host = new MemoryModuleHost({
         '/app/Stack.lm': stack,
-        '/app/Left.lm': 'import Stack\ntype Left := []',
-        '/app/Right.lm': 'import Stack\ntype Right := []',
+        '/app/Left.lm': 'import Stack\ntype Left = []',
+        '/app/Right.lm': 'import Stack\ntype Right = []',
     });
     const text = 'import Left\nimport Right\n42';
     expect(executeTypedProgram(checkSource(text, { ...options, host }))).toBe(42);
@@ -235,7 +235,7 @@ rejects "unbound-name" { S.of([1]) == true }`,
 it('settles builtin declaration failures inside imported rejection contexts', () => {
     const reports = runTests(
         `import Stack
-rejects "duplicate-type" { type Int := Bool }
+rejects "duplicate-type" { type Int = Bool }
 rejects "type-mismatch" { fn value() { Stack.empty() }
  value() == true }`,
         options,

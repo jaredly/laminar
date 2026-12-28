@@ -110,9 +110,10 @@ export function lowerTuple(f: FunctionState, i: Of<'tuple'>, { datum, value }: O
     return { expr, removable: true };
 }
 
+/** A shared read is an alias, which the collector keeps alive, so a borrowed one is the same. */
 export function lowerRead(
     f: FunctionState,
-    i: Of<'copy-read' | 'scalar-read'>,
+    i: Of<'copy-read' | 'scalar-read' | 'borrow-read'>,
     body: Statement[],
     name: string,
 ): void {
@@ -170,7 +171,7 @@ export function lowerLensTuple(f: FunctionState, i: Of<'lens-tuple'>): void {
         readOnly: f.reading.lenses.has(i.out.id),
         finish: i.items.every((v) => lenses.get(v)!.finish === noFinish)
             ? noFinish
-            : (body) => i.items.forEach((v) => lenses.get(v)!.finish(body)),
+            : (body) => [...i.items].reverse().forEach((v) => lenses.get(v)!.finish(body)),
     });
 }
 
@@ -192,9 +193,10 @@ export function lowerLensConstruct(
     const union = endpoint(i.out.layout, 'read');
     const n = tagOf(union, i.name),
         v = variant(union, n);
-    if (v.boxed) return unsupported('Constructor lens over a boxed variant');
     const fields = i.items.map((item) => f.lenses.get(item)!);
-    const contents = lensContents(f, fields, v.layout);
+    let contents = lensContents(f, fields, v.layout);
+    // The box is as temporary as the value: what is put in it goes back to the fields.
+    if (v.boxed) contents = newBox(f, v.layout, contents, body);
     const view = storage.own({
         expression: go`${type(union)}{tag: ${tagValue(union, n)}, v${n}: ${contents}}`,
         layout: union,
@@ -207,7 +209,7 @@ export function lowerLensConstruct(
         readOnly,
         finish: (output) => {
             // Nothing was put in the temporary, so the fields hold what they did.
-            if (readOnly) return fields.forEach((field) => field.finish(output));
+            if (readOnly) return [...fields].reverse().forEach((field) => field.finish(output));
             const replacement = storage.get(view);
             if (Array.isArray(replacement))
                 return unsupported('Constructor lens replacement shape');
@@ -224,7 +226,7 @@ export function lowerLensConstruct(
             const inner: Data = { expression: payload(target, union, n), layout: v.layout };
             const parts = fields.length === 1 ? [inner] : storage.parts(inner);
             fields.forEach((field, k) => storage.put(field.view, parts[k]!));
-            fields.forEach((field) => field.finish(output));
+            [...fields].reverse().forEach((field) => field.finish(output));
         },
     });
 }

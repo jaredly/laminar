@@ -27,8 +27,35 @@ that was compared by hand when the transport moved.
 
 | Directory | Contents |
 | --- | --- |
-| `platform/` | The package: `Node` (the view vocabulary), `Ui` (the one checked error), `Snapshot` (snapshot writer, for persistence), `Driver`, `entry.lm`, `host/ts-browser`, `host/ts-node` |
+| `platform/` | The package: `Node` (the view vocabulary), `Ui` (the one checked error), `Snapshot` (snapshot writer, for persistence), `Driver`, `entry.lm`, `host/ts-browser`, `host/ts` |
 | `apps/` | `counter` (smallest program), `form` (every scalar shape, and a sixteen-case payload-union `Msg`), `todo` (a `List` of records in the model, a payload-union `Msg`), `fatal` (a deliberate unexpected failure) |
+
+## Running the counter in a browser
+
+```sh
+bun cli/laminar.ts dev examples/platforms/tea-ui/apps/counter/main.lm
+#   open http://127.0.0.1:5180/ (the port is printed; the next free one is used if it is taken)
+```
+
+`laminar dev` builds the counter for `ts-browser`, serves it, and watches its sources. The page keeps its state
+across an edit of the application:
+
+- **Edit `view`** (or `update`, or a helper): the page repaints from the model it holds, so the count stays and
+  the new text shows without a click. A button whose message changed sends the new message when clicked.
+- **Edit `Model`** (for example add a field): the page reloads and keeps its model. The model is saved before the
+  reload and loaded with the new `Model`'s schema, so a new field with a default (`extra: Int = 5`) takes its default
+  and the count stays. If the saved model does not load (a field's type changed, or a new field has no default), the
+  page starts again from `init` with no error on the page.
+- **Edit the host** (`platform/host/ts-browser`, the page, `platform.json`): the page reloads and keeps its model, as
+  above.
+- A reload that you make yourself (F5, or `location.reload()`) starts from `init`: only a reload by `laminar dev`
+  keeps the model.
+- **A type error**: an overlay shows the diagnostics and the running page is untouched; fixing the error swaps the
+  code in and removes the overlay.
+
+Browser tests of this are in `test/dev/browser.test.ts` (Chromium; set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a
+Chromium, or `LAMINAR_REQUIRE_BROWSER=1` to fail when none is found). See
+[the browser dev server plan](../../../docs/done/browser-dev-server.md).
 
 Tests: `test/platforms/phase6-tea-ui.test.ts` with the shared corpus `test/platforms/tea-ui-corpus.ts` (CI job
 `platform-extensibility`; it needs Node and the pinned TypeScript compiler only). Hosts are trusted foreign code and
@@ -88,6 +115,7 @@ The host calls four entries (no wrapper throws for a program-level outcome):
 | `platformStep(model, msg)` | a `Model` and a `Msg` value | `Step` | `update`, then the new view; a rejection returns the model it was given |
 | `platformSave(model)` | a `Model` | `{status, bytes, message}` | the model as snapshot bytes (persistence, the dev trace) |
 | `platformLoad(bytes)` | snapshot bytes | `Step` | decodes with the derived `Model` schema and renders it; for a bad snapshot `status` is 1 and `model` is `init()` and not to be used |
+| `platformView(model)` | a `Model` | `Step` | renders a model the host already holds, without `update` (status 0, the same model); the browser host calls it after a code swap |
 
 `Step` is `{status, model: Model, view: Node(Msg), message}`, declared once as the alias `Driver.Step(m, n)`.
 
@@ -114,7 +142,7 @@ generated `bindings.ts` differs between checkouts; the hosts here never spell it
 guards), and a path-independent tag is a follow-up.
 
 **Snapshot** = the canonical `Schema.Input` byte encoding (`schemaTransportVersion` 3, the version-2 bytes; tags 1 through 10, listed in the [platform author guide](../../../docs/platform-author-guide.md#the-snapshot-and-transport-byte-format)) of the model, written by
-`Snapshot.lm` and read by `Schema.decodeBytes`. It is canonical: equal models give equal bytes, and restoring a
+`Schema.encodeBytes` (through the `Snapshot.lm` façade) and read by `Schema.decodeBytes`. It is canonical: equal models give equal bytes, and restoring a
 snapshot and saving it again returns the same bytes. The generated TypeScript `encodeInput` writes identical bytes
 (the test compares them on every frame of every trace). Limit 1 MiB.
 
@@ -141,11 +169,11 @@ live `mount` path does not build).
 ```sh
 # from ts/
 bun cli/laminar.ts build examples/platforms/tea-ui/apps/counter/main.lm --target ts -o /tmp/tea
-printf '%s\n' '{"op":"start"}' '{"op":"click","index":2}' '{"op":"click","index":3}' | node /tmp/tea/dist/host/ts-node/driver.js screen
+printf '%s\n' '{"op":"start"}' '{"op":"click","index":2}' '{"op":"click","index":3}' | node /tmp/tea/dist/host/ts/driver.js screen
 # count: 0 (0 handled)
 # [1] -  [2] +  [3] x2  [4] reset
 # ...
-node /tmp/tea/dist/host/ts-node/driver.js trace --state /tmp/tea/model.hex < commands.jsonl   # one JSON frame per line; the model survives the process
+node /tmp/tea/dist/host/ts/driver.js trace --state /tmp/tea/model.hex < commands.jsonl   # one JSON frame per line; the model survives the process
 bun cli/laminar.ts build examples/platforms/tea-ui/apps/counter/main.lm --target ts-browser -o /tmp/tea-web   # dist/host/ts-browser/index.js
 ```
 
@@ -183,8 +211,9 @@ larger than a step. Reproduce: `bun bench/tea-ui-reference-compare.ts --out benc
 - **Lists and unions.** The `todo` trace (46 commands) runs on both hosts and covers clicks on list items, payload
   messages, rejections, and the boundary's refusals of a malformed message (unknown case, arity, payload type, a
   non-integer number, a non-object). Its frames are
-  checked byte for byte: the program's `Snapshot.lm` writer against the generated TypeScript `encodeInput` on every
-  frame, with `test/snapshot-writer-lists.test.ts` pinning tags 9 and 10 and a 2000-element model.
+  checked byte for byte: the program's `Schema.encodeBytes` writer (through `Snapshot.lm`) against the generated
+  TypeScript `encodeInput` on every frame, with `test/snapshot-writer-lists.test.ts` pinning tags 9 and 10 and a
+  2000-element model.
 - **Runtime values.** The model is the program's value (read in place: `Int` a number, `U64` a bigint past 2^53, an option
   tagged), the view is its own list cells and tagged nodes, a click sends the `Msg` object the node holds (the same
   object, tested), the model goes back as the very object the step returned, a rejected message returns the model given,
@@ -202,17 +231,18 @@ larger than a step. Reproduce: `bun bench/tea-ui-reference-compare.ts --out benc
 
 ## Not covered, not advertised
 
-- **No browser.** `dom.ts` is compiled with the DOM library (a type error there, including a handler that sends anything
-  but a generated `Msg`, fails the build, tested) and driven against a minimal stand-in document by a test. "Mounts in a
-  browser" is not claimed.
+- **Browser coverage is the counter under `laminar dev`.** `dom.ts` is compiled with the DOM library (a type error there,
+  including a handler that sends anything but a generated `Msg`, fails the build, tested) and driven against a minimal
+  stand-in document by `phase6-tea-ui.test.ts`. The Chromium tests in `test/dev/browser.test.ts` run it in a real page,
+  for the counter only; the other applications are not run in a browser.
 - **Entry re-entry guard.** The ts-browser/ts-node re-entry guard (stage 4) cannot be exercised here: the platform has
   no hosted operation, so a program has no way to call back into an entry.
-- **Negative zero** is saved as positive zero: the language cannot read the sign of zero (`1.0 / -0.0` is a checked
-  division by zero), so the writer cannot tell. Every other finite `Float` round-trips bit for bit.
+- **Negative zero** is preserved bit for bit by the shared `Schema.encodeBytes` writer (its sign is read through
+  the IEEE-754 reciprocal), so every finite `Float` including `-0.0` round-trips.
 - **Effects and commands.** `update` is pure; there is no `Cmd`, no subscription and no host effect. A platform that
   wants them would add hosted operations and widen `update`'s row.
-- **Large models.** The writer sizes the output and fills one vector, and every loop over a string, a record or a list
-  is a tail call, so its stack depth is the nesting of the value. The language runtime is the limit: the TypeScript
+- **Large models.** `Schema.encodeBytes` sizes the output and fills one vector, and every loop over a string, a
+  record or a list is a tail call, so its stack depth is the nesting of the value. The language runtime is the limit: the TypeScript
   backend copies a list each time a function receives it, so a model or message list of several thousand elements
   can overflow the host stack and costs more than linear time per call (`todo` stays small for this reason).
   Snapshots are for application state, not bulk data; the 1 MiB transport limit applies.

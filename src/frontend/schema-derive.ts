@@ -163,7 +163,10 @@ const inputOf = (value: PortableSchemaDefault): string => {
                 : `Schema.Input.ISome(${inputOf(value.value)})`;
         case 'record':
             return `Schema.Input.IRecord([${value.fields
-                .map((field) => `(${q(field.key)}, ${inputOf(field.value)})`)
+                .map(
+                    (field) =>
+                        `Schema.InputField.{key: ${q(field.key)}, value: ${inputOf(field.value)}}`,
+                )
                 .join(', ')}])`;
         case 'enum':
             return `Schema.Input.IEnum(${q(value.name)})`;
@@ -1180,32 +1183,32 @@ function decodeRecord(
                   .join(', ')}}`;
     let resultText: string;
     if (bound.length === 0) {
-        resultText = `Schema.Result.Ok(${construct})`;
+        resultText = `Result.Ok(${construct})`;
     } else {
         const errors = emit.fresh('errors');
         const groups = bound.map((one) => `Schema.errorsOf(${one.result})`);
         const success =
             bound.length === 1
                 ? `match ${bound[0]!.result} {
-    Schema.Result.Ok(${
+    Result.Ok(${
         bound[0]!.result
-    }) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
-    Schema.Result.Err(_) -> Schema.Result.Err(${errors})
+    }) -> if Schema.isEmpty(${errors}) { Result.Ok(${construct}) } else { Result.Err(${errors}) }
+    Result.Err(_) -> Result.Err(${errors})
 }`
                 : `match (${bound.map((one) => one.result).join(', ')}) {
     (${bound
-        .map((one) => `Schema.Result.Ok(${one.result})`)
+        .map((one) => `Result.Ok(${one.result})`)
         .join(
             ', ',
-        )}) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
-    _ -> Schema.Result.Err(${errors})
+        )}) -> if Schema.isEmpty(${errors}) { Result.Ok(${construct}) } else { Result.Err(${errors}) }
+    _ -> Result.Err(${errors})
 }`;
         resultText = `let ${errors} = Schema.concatAll([${groups.join(', ')}])\n${success}`;
     }
     const body = [...bound.map((one) => one.text), resultText].join('\n');
     return `Schema.decodeRecordValue(${value}, ${pathSource(
         path,
-    )}, ${descriptorExpr}, fn (${entries}: List((String, Schema.Input)), ${fields}: Schema.Descriptor, ${at}: List(String)) {
+    )}, ${descriptorExpr}, fn (${entries}: List(Schema.InputField), ${fields}: Schema.Descriptor, ${at}: List(String)) {
 ${indent(body, 4)}
 })`;
 }
@@ -1219,10 +1222,8 @@ function decodeEnum(
     const name = emit.fresh('case');
     const select = node.cases.length
         ? `${node.cases
-              .map(
-                  (one) => `if ${name} == ${q(one.name)} then Option.Some(${typeName}.${one.name})`,
-              )
-              .join(' else ')} else Option.None`
+              .map((one) => `if ${name} == ${q(one.name)} { Option.Some(${typeName}.${one.name}) }`)
+              .join(' else ')} else { Option.None }`
         : 'Option.None';
     return `Schema.decodeEnumValue(${value}, [], ${literal(
         node.validation.caseError.expected,
@@ -1245,7 +1246,7 @@ function decodeUnion(
     const items = emit.fresh('items');
     const at = emit.fresh('path');
     const caseBody = (one: (typeof node.cases)[number]): string => {
-        if (!one.payload.length) return `Schema.Result.Ok(${typeName}.${one.name})`;
+        if (!one.payload.length) return `Result.Ok(${typeName}.${one.name})`;
         const bound = one.payload.map((item, index) => {
             const input = emit.fresh('input');
             const result = emit.fresh('part');
@@ -1261,18 +1262,18 @@ function decodeUnion(
         const success =
             bound.length === 1
                 ? `match ${bound[0]!.result} {
-    Schema.Result.Ok(${
+    Result.Ok(${
         bound[0]!.result
-    }) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
-    Schema.Result.Err(_) -> Schema.Result.Err(${errors})
+    }) -> if Schema.isEmpty(${errors}) { Result.Ok(${construct}) } else { Result.Err(${errors}) }
+    Result.Err(_) -> Result.Err(${errors})
 }`
                 : `match (${bound.map((one) => one.result).join(', ')}) {
     (${bound
-        .map((one) => `Schema.Result.Ok(${one.result})`)
+        .map((one) => `Result.Ok(${one.result})`)
         .join(
             ', ',
-        )}) -> if Schema.isEmpty(${errors}) then Schema.Result.Ok(${construct}) else Schema.Result.Err(${errors})
-    _ -> Schema.Result.Err(${errors})
+        )}) -> if Schema.isEmpty(${errors}) { Result.Ok(${construct}) } else { Result.Err(${errors}) }
+    _ -> Result.Err(${errors})
 }`;
         return [
             `match ${items} {`,
@@ -1281,16 +1282,16 @@ function decodeUnion(
             `        let ${errors} = Schema.concatAll([${groups.join(', ')}])`,
             indent(success, 8),
             `    }`,
-            `    _ -> Schema.Result.Err([Schema.arityError(${at}, ${one.arity})])`,
+            `    _ -> Result.Err([Schema.arityError(${at}, ${one.arity})])`,
             `}`,
         ].join('\n');
     };
-    const unknown = `Schema.Result.Err([Schema.error(${at}, ${literal(
+    const unknown = `Result.Err([Schema.error(${at}, ${literal(
         node.validation.tagError.code,
     )}, ${literal(node.validation.tagError.expected)})])`;
     const chain = node.cases.length
         ? `${node.cases
-              .map((one) => `if ${tag} == ${q(one.name)} then {\n${indent(caseBody(one), 4)}\n}`)
+              .map((one) => `if ${tag} == ${q(one.name)} {\n${indent(caseBody(one), 4)}\n}`)
               .join(' else ')} else {\n${indent(unknown, 4)}\n}`
         : unknown;
     return `Schema.decodeUnionValue(${value}, [], descriptor, ${literal(
@@ -1304,8 +1305,8 @@ function wrapNominalDecode(emit: Emit, expression: string, typeName: string): st
     const item = emit.fresh('value');
     const errors = emit.fresh('errors');
     return `match ${expression} {
-    Schema.Result.Ok(${item}) -> Schema.Result.Ok(${typeName}.(${item}))
-    Schema.Result.Err(${errors}) -> Schema.Result.Err(${errors})
+    Result.Ok(${item}) -> Result.Ok(${typeName}.(${item}))
+    Result.Err(${errors}) -> Result.Err(${errors})
 }`;
 }
 
@@ -1327,7 +1328,7 @@ function encodeScalar(node: Extract<PlanNode, { kind: 'scalar' }>, value: string
         case 'bool':
         case 'string':
         case 'float':
-            return `Schema.Result.Ok(${input}(${value}))`;
+            return `Result.Ok(${input}(${value}))`;
         case 'integer': {
             const text =
                 node.encoding.integerText === 'number-to-decimal'
@@ -1335,7 +1336,7 @@ function encodeScalar(node: Extract<PlanNode, { kind: 'scalar' }>, value: string
                     : node.validation.scalar === 'U64'
                       ? `Schema.showU64(${value})`
                       : `Schema.showInt(${value})`;
-            return `Schema.Result.Ok(${input}(${text}))`;
+            return `Result.Ok(${input}(${text}))`;
         }
     }
 }
@@ -1381,7 +1382,7 @@ function encodeRecord(
     typeName: string | undefined,
 ): string {
     const input = `Schema.Input.${node.encoding.inputConstructor}`;
-    if (!node.fields.length) return `Schema.Result.Ok(${input}([]))`;
+    if (!node.fields.length) return `Result.Ok(${input}([]))`;
     const pattern = `${typeName ? `${typeName}.` : ''}{${node.fields
         .map((field) => field.key)
         .join(', ')}}`;
@@ -1405,7 +1406,7 @@ function encodeEnumOwner(
     const typeName = emit.typeName;
     const input = `Schema.Input.${node.encoding.inputConstructor}`;
     const arms = node.cases
-        .map((one) => `${typeName}.${one.name} -> Schema.Result.Ok(${input}(${q(one.name)}))`)
+        .map((one) => `${typeName}.${one.name} -> Result.Ok(${input}(${q(one.name)}))`)
         .join('\n        ');
     return `{
     match ${value} {
@@ -1488,16 +1489,16 @@ export function deriveSchema(
         const source = [
             `fn schema(): Schema(${request.typeName}) {`,
             `    let descriptor = Schema.describe(${ref}())`,
-            `    let decode = fn (input: Schema.Input): Schema.Result(${request.typeName}, List(Schema.ValidationError)) {`,
+            `    let decode = fn (input: Schema.Input): Result(${request.typeName}, List(Schema.ValidationError)) {`,
             `        match Schema.decode(${ref}(), input) {`,
-            `            Schema.Result.Ok(wire) -> ${request.typeName}.decodeWire(wire)`,
-            `            Schema.Result.Err(errors) -> Schema.Result.Err(errors)`,
+            `            Result.Ok(wire) -> ${request.typeName}.decodeWire(wire)`,
+            `            Result.Err(errors) -> Result.Err(errors)`,
             `        }`,
             `    }`,
-            `    let encode = fn (value: ${request.typeName}): Schema.Result(Schema.Input, List(Schema.ValidationError)) {`,
+            `    let encode = fn (value: ${request.typeName}): Result(Schema.Input, List(Schema.ValidationError)) {`,
             `        match ${request.typeName}.encodeWire(value) {`,
-            `            Schema.Result.Ok(wire) -> Schema.encode(${ref}(), wire)`,
-            `            Schema.Result.Err(errors) -> Schema.Result.Err(errors)`,
+            `            Result.Ok(wire) -> Schema.encode(${ref}(), wire)`,
+            `            Result.Err(errors) -> Result.Err(errors)`,
             `        }`,
             `    }`,
             `    Schema.make(descriptor, decode, encode)`,
@@ -1537,10 +1538,10 @@ export function deriveSchema(
     const source = [
         `fn schema(): Schema(${request.typeName}) {`,
         `    let descriptor = ${descriptor}`,
-        `    let decode = fn (input: Schema.Input): Schema.Result(${request.typeName}, List(Schema.ValidationError)) {`,
+        `    let decode = fn (input: Schema.Input): Result(${request.typeName}, List(Schema.ValidationError)) {`,
         indent(decode, 8),
         `    }`,
-        `    let encode = fn (value: ${request.typeName}): Schema.Result(Schema.Input, List(Schema.ValidationError)) {`,
+        `    let encode = fn (value: ${request.typeName}): Result(Schema.Input, List(Schema.ValidationError)) {`,
         indent(encode, 8),
         `    }`,
         `    Schema.make(descriptor, decode, encode)`,

@@ -7,7 +7,7 @@ import { cText } from './code.ts';
 import { unsupported, type Layouts } from './layouts.ts';
 import type { CLowering } from './module.ts';
 import { addNativeWrapper } from './native-wrappers.ts';
-import { drop } from './ownership.ts';
+import { drop, shareValue } from './ownership.ts';
 import { flush, readLens, sumWriteBack } from './storage.ts';
 
 /** The function of each dispose wrapper, which gives up one hold on a closure's environment. */
@@ -48,7 +48,7 @@ const nativeEntries = (program: ConcreteProgram): Set<string | undefined> =>
         ...program.callables
             .filter((c) => c.descriptor.kind === 'native')
             .flatMap((c) => c.entries.map((e) => e.wrapper)),
-        // Result normalization calls its native source directly.
+        // An adapter calls its native source directly.
         ...program.wrappers.flatMap((w) =>
             'source' in w && program.wrappers.some((x) => x.id === w.source && x.kind === 'native')
                 ? [w.source]
@@ -176,13 +176,49 @@ function addResultAdapter(
     });
 }
 
+/**
+ * The functions that stand between a caller and a source which disagree about what is borrowed:
+ * each adds a reference to what the caller lends and the source keeps, and drops what the caller
+ * gives and the source only borrows, whether it returned or threw.
+ */
+export function addBorrowAdapters(low: CLowering): void {
+    const { borrowAdapters, refs, returns, type } = low.names;
+    const { cc } = low.code;
+    for (const w of low.layouts.program.wrappers) {
+        if (w.kind !== 'adapt-borrows') continue;
+        const abi = low.layouts.abi(w.abi);
+        const name = borrowAdapters.get(w.id)!;
+        refs.within(name, () => {
+            const signature = cText`${returns(abi)} ${name}(void *environment${abi.arguments.map((id, n) => cText`, ${type(id)} arg${n}`).join('')})`;
+            low.registry.declarations.push(new Declaration(name, signature + ';'));
+            const argument = (n: number) => ({
+                expression: cText`arg${n}`,
+                layout: abi.arguments[n]!,
+            });
+            const args = abi.arguments.map((id, n) =>
+                w.shared.includes(n) ? shareValue(low, `arg${n}`, id) : `arg${n}`,
+            );
+            const call = cc`${wrapperFunction(low, w.source)}(environment${args.map((a) => cc`, ${a}`).join('')})`;
+            const drops: Statement[] = [];
+            w.dropped.forEach((n) => drop(low, argument(n), drops));
+            low.registry.helpers.push({
+                name,
+                signature,
+                body: drops.length
+                    ? [cc`${returns(abi)} outcome = ${call};`, ...drops, 'return outcome;']
+                    : [cc`return ${call};`],
+            });
+        });
+    }
+}
+
 /** Whether a directly called wrapper reads its environment: only captured code does. */
 export function takesEnvironment(layouts: Layouts, id: string): boolean {
     const { program } = layouts;
     const w = program.wrappers.find((w) => w.id === id)!;
     return w.kind === 'invoke'
         ? program.code.find((c) => c.id === w.code)!.captures.length > 0
-        : w.kind === 'adapt-lens-result'
+        : 'source' in w
           ? takesEnvironment(layouts, w.source)
           : false;
 }
@@ -190,11 +226,12 @@ export function takesEnvironment(layouts: Layouts, id: string): boolean {
 /** The function that a direct call of a wrapper calls. */
 export function wrapperFunction(low: CLowering, id: string): string {
     const { program } = low.layouts;
-    const { codes, natives, resultAdapters, use } = low.names;
+    const { borrowAdapters, codes, natives, resultAdapters, use } = low.names;
     const w = program.wrappers.find((w) => w.id === id)!;
     return use(
         (w.kind === 'invoke' ? codes.get(w.code) : undefined) ??
             resultAdapters.get(id) ??
+            borrowAdapters.get(id) ??
             natives.get(id) ??
             unsupported('Wrapper has no callable function'),
     );

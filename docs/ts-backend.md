@@ -147,11 +147,12 @@ exported constant gives its host a copy (`rt.copy`) of its own, never the progra
 
 `Char` and `Vector` are exported by the inlined runtime, so a consumer can construct
 them (a `Char` takes a code point). Nominal type aliases are exported as `N_<Name>`.
-Library modules cannot use tasks or type-free JavaScript emission.
+Library modules cannot use type-free JavaScript emission. An export that performs
+`!Async` runs its own scheduler and gives a promise.
 
 ## Tasks and suspending mode
 
-A program that spawns a task or uses `chanNew`, `chanSend`, `chanRecv`, or `sleep`
+A program that uses `async`, `chanNew`, `chanSend`, `chanRecv`, `sleep`, or a hosted operation declared `!Async`
 compiles in **suspending mode** automatically; pass `{ suspending: true }` to select it
 for a host that cannot block synchronously (a browser). Every Laminar function and lens
 `finish` becomes a generator, and calls delegate through `rt.call`. The runtime holds a
@@ -160,9 +161,18 @@ blocks, ready tasks run in arrival order, channels are unbuffered, and `sleep` a
 simulated time only when nothing is ready. When every task is blocked, the module traps
 `deadlock`; the program still ends when the main task returns.
 
-A spawned task receives a copy of the spawner's ambient dependency context, and the
-scheduler saves and restores each task's context when it switches. Self tail calls keep
-the iterative continuation, so a tail-recursive task does not grow the JavaScript stack.
+A task is a `SchedulerTask`: its generator, its dependency context, which the scheduler saves and
+restores when it switches, and whether it is cancelled. Cancelling throws the reserved case into the
+generator (`Generator.throw`) at the wait it is in, or at its next one, so it unwinds through the same
+`catch` blocks as a checked error. A cleanup that may wait runs between `rt.mask(1)` and `rt.mask(-1)`,
+and is told nothing. See the [async plan](done/async-plan.md).
+
+A hosted operation declared `!Async` goes through `rt.waits`, which gives it an `AbortSignal` and, if it gives a promise,
+parks the task until that is settled. An exported entry (`rt.runAsync`) runs in real time: when nothing is ready it waits
+for the first sleep to end or operation to be done, and while tasks keep each other busy it still gives the host a turn every 10
+milliseconds. `main`, `startProgram`, and an export that does not perform `!Async` keep simulated time, and trap `host-promise`
+if they are given a promise. Self tail
+calls keep the iterative continuation, so a tail-recursive task does not grow the JavaScript stack.
 Network services (`listen` and friends) and sockets remain unsupported.
 
 ### Embedding hosts
@@ -195,13 +205,26 @@ keep(2 ** 60); // throws LaminarTrap('int-range')
 
 ## Runtime and host
 
-The runtime holds lens constructors (`ref`, `project`, `borrow`, `cell`, `scoped`,
+The runtime holds lens constructors (`slot`, `element`, `part`, `ref`, `cell`, `lent`, `scoped`,
 `tupleLens`, `constructorLens`), `Char`, `Vector`, numeric dictionaries, structural
 equality, deep copy, display, the ambient dependency context, `LaminarTrap` /
 `LaminarThrow`, and the natives. It imports nothing platform-specific. A read of a plain
 binding, or of a plain dependency (`#x`), is an alias, not a copy: `rt.copy` is emitted only for
 an owned copy, such as an explicit `dup`/`!` or the implicit copy of a plain value into `mut` storage. A closure the
 checker finds shareable (no state or linear capture) is not affine at runtime either.
+
+A lens on a part of a value is a pointer: `slot` holds the object and the key, `element` the vector
+and the index, and a write changes the object in place. Lending a lens on passes the same pointer.
+A local variable is not in an object, so a lens on a whole local is a `ref`, a pair of closures over
+the JavaScript variable. A lens made of lenses (`~(a, b)`) has no object either, so `part` picks the
+lens to use. Only a computed lens, a slice, and an aggregate that has one, have something to run when
+they end, and lowering (`lower/endings.ts`) decides which lenses those are.
+
+A match through a lens keeps the matched object in a `const`, and each name in the pattern is a slot of it:
+in `[item, ...rest]`, `item` is `cell.items[0]` and `rest` is `cell.items[1]`. Nothing is copied out or put
+back, so a tail call in the arm is a jump. `rt.target` gives the object. For a lens made of lenses it gives a
+stand-in whose items read and write those lenses. Only an arm that leaves another type than it matched works
+on copied parts, and writes one new value when it ends.
 
 Host services arrive as `TsHost` (all optional): `stdout`, `stdin`, `key`, `seed`,
 `readFileSync`, `writeFileSync`. A missing service traps. `hosts/node.ts` implements
@@ -221,8 +244,8 @@ lenses leaked by a function. Traps bypass language cleanup and are never caught 
 
 ## Limits
 
-- **Network operations are platform operations.** No TypeScript platform adapter implements
-  sockets (only `demo-net`'s Go adapter does), so `Network.listen` and friends fail early with
+- **Network operations are platform operations.** `async-cli` has `Http.fetch`, but no TypeScript platform adapter
+  implements sockets (only `demo-net`'s Go adapter does), so `Network.listen` and friends fail early with
   `unsupported-import` in every mode. Channel and task services are supported in suspending
   mode; forcing direct style (`{ suspending: false }`) rejects them.
 - **Direct style requires synchronous hosted operations.** A platform's hosted operations are

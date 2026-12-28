@@ -1,6 +1,7 @@
 // The shared semantic vocabulary: the type, scheme and effect definitions every phase speaks,
 // with no dependencies of its own. The checker (`frontend/`), typed IR, boundary and backends
 // all import these names from here; their former homes re-export them unchanged.
+import { child, key } from '../keys.ts';
 
 /** An upper bound: at most these names, and whatever these variables hold. */
 export type EffectLimit = {
@@ -29,6 +30,39 @@ export type DefinitionId = string;
 export type PlaceId = string;
 const byName = (a: { name: string }, b: { name: string }) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+/**
+ * The builtin effect of an operation that may wait. It says how a call behaves rather than what
+ * the host allows, so no platform declares it (docs/done/async-plan.md).
+ */
+export const ASYNC = 'Async';
+/**
+ * The reserved case that a throws row lists where a call may be cancelled as it waits: every
+ * function type that performs `Async` has it. No source can name it, no `catch` sees it, and it
+ * is only shown in IR dumps. It is only ever in the row a function throws, never in that of a
+ * union, so a row variable a union also holds lacks it.
+ *
+ * Its one argument says whether the case is there, so that a function can be generic in that
+ * as it is in the rest of what a callback throws: `WAITS` if it is, and `()` if not, which is
+ * also what a variable nothing decides becomes. A row whose case is not there does not list it.
+ */
+export const CANCELLED = '%cancelled';
+/** Whether a case of a row is the reserved one, and is known not to be there. */
+const absentCase = ({ name, type }: { name: string; type: Ty | SemanticType }): boolean => {
+    if (name !== CANCELLED || type.tag !== 'tuple') return false;
+    const presence = type.items[0];
+    return (
+        !presence ||
+        (presence.tag === 'tuple' && !presence.items.length) ||
+        // A row that is filled in as one of nothing.
+        (presence.tag === 'record' && !presence.fields.length && !presence.rest)
+    );
+};
+/** `fields` without a reserved case that is not there. */
+const presentCases = <F extends { name: string; type: Ty | SemanticType }>(fields: F[]): F[] =>
+    fields.some(absentCase) ? fields.filter((f) => !absentCase(f)) : fields;
+/** The cases of a throws row that a source or a host can name. */
+export const namedCases = <T>(fields: readonly { name: string; type: T }[]) =>
+    fields.filter((f) => f.name !== CANCELLED);
 /** A row of dependencies, absorbing a remainder that substitution has made known. */
 export function semanticNeeds(
     entries: { name: string; type: SemanticType }[],
@@ -64,6 +98,7 @@ export function semanticRecord(
     if (rest?.tag === 'record') return semanticRecord([...fields, ...rest.fields], rest.rest);
     // An unconstrained row defaults to the unit type, which stands for no more fields.
     if (rest?.tag === 'tuple' && !rest.items.length) rest = undefined;
+    fields = presentCases(fields);
     if (rest && !fields.length) return rest;
     const sorted = [...fields].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return { tag: 'record', fields: sorted, ...(rest ? { rest } : {}) };
@@ -135,7 +170,16 @@ export function effectSealer() {
                 if (!entry) continue;
                 const limits = entry.limits
                     .map((l) => ({ names: [...l.names].sort(), vars: l.vars.map(name).sort() }))
-                    .sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+                    .map((limit) => ({
+                        limit,
+                        key: key(
+                            'effect-limit',
+                            child(key('names', ...limit.names)),
+                            child(key('vars', ...limit.vars)),
+                        ),
+                    }))
+                    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+                    .map(({ limit }) => limit);
                 owner.effects = {
                     id: name(entry.id),
                     names: [...entry.names].sort(),
@@ -210,11 +254,11 @@ export type SemanticFlow =
  */
 export type Step = number | string;
 /**
- * The step from a `:=` type over a record to the record it holds. No field has this name.
+ * The step from a nominal type over a record to the record it holds. No field has this name.
  */
 export const UNWRAP = '*';
 /**
- * The type of a `:=` type over a record while something under it is moved out: a name no
+ * The type of a nominal type over a record while something under it is moved out: a name no
  * declaration can have, applied to the type itself and to the record as it is now. Once every
  * part is refilled the place has its own type again. No value of it is ever stored.
  */
@@ -372,6 +416,7 @@ export const tuple = (...items: Ty[]): Ty => ({ tag: 'tuple', items });
 /** Build a record, absorbing a remainder that is already known. Use `Solver.row` to check lacks. */
 export const record = (fields: { name: string; type: Ty }[], rest?: Ty): Ty => {
     if (rest?.tag === 'record') return record([...fields, ...rest.fields], rest.rest);
+    fields = presentCases(fields);
     if (rest && !fields.length) return rest;
     return {
         tag: 'record',
@@ -469,6 +514,19 @@ export const needs = (entries: Need[], rest?: Ty): Ty => {
 export const NO_NEEDS: Ty = needs([]);
 export const isNothing = (t: Ty | undefined): boolean =>
     !t || (t.tag === 'needs' && !t.entries.length && !t.rest);
+/** The argument of the reserved case where it is there: see `CANCELLED`. */
+export const WAITS: Ty = con('Bool');
+/** The reserved case, whose argument says whether it is there. */
+export const cancelledCase = (presence: Ty): { name: string; type: Ty } => ({
+    name: CANCELLED,
+    type: tuple(presence),
+});
+/** Whether the reserved case is in a resolved row, or undefined where it lists none. */
+export const presenceOf = (row: Ty): Ty | undefined => {
+    if (row.tag !== 'record') return undefined;
+    const found = row.fields.find((f) => f.name === CANCELLED);
+    return found && (found.type as Ty & { tag: 'tuple' }).items[0];
+};
 /** The row of a function that throws nothing. */
 export const NO_THROWS: Ty = { tag: 'record', fields: [] };
 export const throwsNothing = (t: Ty | undefined): boolean =>

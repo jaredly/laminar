@@ -1,6 +1,6 @@
 # Connect the playground editor to the Laminar language server
 
-Follow-up to the [language server plan for Zed and Vim](../plans/language-server-plan.md).
+Follow-up to the [language server plan for Zed and Vim](../done/language-server-plan.md).
 Start the browser spike once the shared server supports diagnostics, hover, completion and
 definition. The desktop release can ship independently.
 

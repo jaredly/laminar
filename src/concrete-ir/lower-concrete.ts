@@ -1,5 +1,5 @@
-import { stableHash } from '../stable-hash.ts';
 import { verifyIR } from '../verification.ts';
+import { structuralEqual } from '../structural-equal.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
@@ -17,8 +17,26 @@ import {
     type CallableMember,
 } from '../representations/infer-representations.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
-import { memberKey, representationKey } from '../representations/representation-key.ts';
-import { ConcreteLayoutTable, concreteName, sumLensFields } from './concrete-layouts.ts';
+import {
+    backingKey,
+    memberKey,
+    representationKey,
+    thinShapeKey,
+} from '../representations/representation-key.ts';
+import {
+    callableKey,
+    codeKey,
+    ConcreteLayoutTable,
+    concreteName,
+    contractKey,
+    disposeKey,
+    entryKey,
+    graphKeyOf,
+    memberGroupKey,
+    sumLensFields,
+    typeGroupKey,
+    wrapperKey,
+} from './concrete-layouts.ts';
 import {
     specializeOptimizedProgram,
     type SpecializedProgram,
@@ -26,6 +44,7 @@ import {
 } from '../specialize/specialize.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
+import { borrowedParameters, lentArguments } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import {
     layoutDefinitionsKey,
@@ -55,6 +74,8 @@ type Contract = {
     targets?: string[];
     arguments: ValueRepresentation[];
     result: ValueRepresentation;
+    /** The arguments that the caller lends: see `ConcreteABI`. */
+    borrowed: number[];
 };
 type Group = {
     descriptor: CallableLayout['descriptor'];
@@ -100,7 +121,7 @@ export function lowerConcreteProgram(
     // order, so a member's value already is a value of its type.
     const members = new Map(analysis.callables.map((c) => [c.type, c.members]));
     const typeGroup = (type: string): Group => {
-        const key = JSON.stringify(['type', type]);
+        const key = typeGroupKey(type);
         let g = groups.get(key);
         if (!g) {
             g = { descriptor: { kind: 'callable', type }, type, key, contracts: new Map() };
@@ -110,7 +131,7 @@ export function lowerConcreteProgram(
         return g;
     };
     const memberGroup = (m: CallableMember, type: string): Group => {
-        const key = JSON.stringify(['member', type, memberKey(m)]);
+        const key = memberGroupKey(type, m);
         let g = groups.get(key);
         if (!g) {
             g = { descriptor: m, type, key, contracts: new Map() };
@@ -125,8 +146,13 @@ export function lowerConcreteProgram(
         if (v.kind === 'aggregate') v.items.forEach(discover);
         if (v.kind === 'callable') typeGroup(v.type);
     }
-    const contractKey = (c: Contract): string =>
-        JSON.stringify([c.target, c.arguments.map(representationKey), representationKey(c.result)]);
+    /** What the code for `target` borrows of its arguments, whoever calls it. */
+    const ownBorrows = (target: string): number[] => {
+        const v = variants.get(target);
+        return v ? borrowedParameters(codeOf(v)) : [];
+    };
+    const codeOf = (v: RepresentationVariant) =>
+        units.get(v.unit)!.functions.find((f) => f.id === v.function)!;
     function rawResult(g: Group, c: Contract): ValueRepresentation | undefined {
         const variant = variants.get(c.target);
         if (variant) return variant.result;
@@ -147,7 +173,7 @@ export function lowerConcreteProgram(
             )!.id;
             return {
                 kind: 'lens',
-                shape: JSON.stringify(['thin', JSON.stringify(['backing', e, e])]),
+                shape: thinShapeKey(backingKey(e, e)),
             };
         }
         if (
@@ -161,10 +187,7 @@ export function lowerConcreteProgram(
             if (shape.kind !== 'thin') return fail('Invalid native slice argument');
             return {
                 kind: 'lens',
-                shape: JSON.stringify([
-                    'thin',
-                    JSON.stringify(['backing', shape.read, shape.read]),
-                ]),
+                shape: thinShapeKey(backingKey(shape.read, shape.read)),
             };
         }
         if (g.descriptor.kind !== 'native' || c.target !== NATIVE_FST || c.result.kind !== 'lens')
@@ -178,7 +201,7 @@ export function lowerConcreteProgram(
         if (read.tag !== 'tuple' || write.tag !== 'tuple') return fail('Invalid native projection');
         const r = analysis.layouts.find((l) => typeKey(l.type) === typeKey(read.items[0]!))!.id;
         const w = analysis.layouts.find((l) => typeKey(l.type) === typeKey(write.items[0]!))!.id;
-        return { kind: 'lens', shape: JSON.stringify(['thin', JSON.stringify(['backing', r, w])]) };
+        return { kind: 'lens', shape: thinShapeKey(backingKey(r, w)) };
     }
     function addContract(g: Group, call: Contract): void {
         g.contracts.set(contractKey(call), call);
@@ -186,7 +209,11 @@ export function lowerConcreteProgram(
     function index(body: IRBlock, record: Pick<RepresentationVariant, 'values' | 'calls'>): void {
         const values = new Map(record.values.map((v) => [v.value, v.representation]));
         const calls = new Map(record.calls.map((c) => [c.value, c]));
+        const lent = lentArguments(body);
         record.values.forEach((v) => discover(v.representation));
+        // What a native calls itself goes through the record's entries too.
+        for (const c of record.calls)
+            if (c.callback) addContract(typeGroup(c.callback), { ...c, borrowed: [] });
         const walk = (b: IRBlock) => {
             for (const i of b.instructions) {
                 if (i.op === 'native') {
@@ -201,7 +228,11 @@ export function lowerConcreteProgram(
                     if (callee.kind !== 'callable') return fail('Call operand is not callable');
                     // Indirect calls are entries of the callee type's record; direct
                     // calls use their member's exact wrapper.
-                    if (!call.callee) addContract(typeGroup(callee.type), call);
+                    if (!call.callee)
+                        addContract(typeGroup(callee.type), {
+                            ...call,
+                            borrowed: lent.get(i.out.id)!,
+                        });
                 } else nestedBlocks(i).forEach(walk);
             }
         };
@@ -222,23 +253,24 @@ export function lowerConcreteProgram(
     analysis.layouts.forEach((l) => discoverType(l.type));
     // Names the whole program. Every code and wrapper key holds it, so it is hashed: with the full
     // description in each key, lowering would cost references times program size.
-    const graphKey = stableHash(
-        JSON.stringify([
-            layoutDefinitionsKey(
-                relevantDefinitions(
-                    analysis.layoutDefinitions,
-                    analysis.layouts.map((l) => l.type),
-                ),
+    const graphKey = graphKeyOf(
+        layoutDefinitionsKey(
+            relevantDefinitions(
+                analysis.layoutDefinitions,
+                analysis.layouts.map((l) => l.type),
             ),
-            analysis.variants.map((v) => v.key).sort(),
-            [...groups.values()]
-                .filter((g) => g.descriptor.kind === 'callable')
-                .map((g) => [g.key, [...g.contracts.keys()].sort()])
-                .sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)),
-        ]),
+        ),
+        analysis.variants.map((v) => v.key).sort(),
+        [...groups.values()]
+            .filter((g) => g.descriptor.kind === 'callable')
+            .map(
+                (g) =>
+                    [g.key, [...g.contracts.keys()].sort()] as readonly [string, readonly string[]],
+            )
+            .sort((a, b) => (a[0] < b[0] ? -1 : 1)),
     );
     const codeName = (variant: string) =>
-        concreteName('code', JSON.stringify([targetKey(semantic.target), graphKey, variant]));
+        concreteName('code', codeKey(targetKey(semantic.target), graphKey, variant));
     // Each discovered invocation belongs to the same concrete environment group wherever reified.
     const shapeLayouts = new Map<string, string>();
     const layout = (v: ValueRepresentation): string => {
@@ -300,22 +332,38 @@ export function lowerConcreteProgram(
     };
     /** The ABI of one contract of the function type `g` holds values of. */
     const contractAbi = (g: Group, c: Contract): string =>
-        table.abi(c.arguments.map(layout), layout(c.result), errorLayout(g.type));
+        table.abi(c.arguments.map(layout), layout(c.result), errorLayout(g.type), c.borrowed);
     function wrapper(g: Group, c: Contract, environment: string): ConcreteWrapper {
         const abi = contractAbi(g, c);
-        const key = JSON.stringify([
-            'wrapper',
+        const key = wrapperKey(
             targetKey(semantic.target),
             graphKey,
             g.key,
             contractKey(c),
             abi,
             environment,
-        ]);
+        );
         const id = concreteName('wrapper', key);
         const prior = wrappers.get(id);
         if (prior) return prior;
         if (g.descriptor.kind === 'callable') return fail('Type entries have no code wrapper');
+        const borrows = ownBorrows(c.target);
+        if (!structuralEqual(borrows, c.borrowed)) {
+            const source = wrapper(g, { ...c, borrowed: borrows }, environment);
+            const w: ConcreteWrapper = {
+                id,
+                key,
+                kind: 'adapt-borrows',
+                abi,
+                environment,
+                source: source.id,
+                shared: c.borrowed.filter((n) => !borrows.includes(n)),
+                dropped: borrows.filter((n) => !c.borrowed.includes(n)),
+                ownership: 'share-before-and-drop-after',
+            };
+            wrappers.set(id, w);
+            return w;
+        }
         const raw = rawResult(g, c);
         if (raw && representationKey(raw) !== representationKey(c.result)) {
             if (raw.kind === 'lens' && c.result.kind === 'lens') {
@@ -382,17 +430,16 @@ export function lowerConcreteProgram(
             'record',
             captures.map((v, i) => ({ name: `capture${i}`, kind: 'value', layout: layout(v) })),
         );
-        const disposeKey = JSON.stringify([
-            'dispose',
+        const disposeKeyValue = disposeKey(
             targetKey(semantic.target),
             g.key,
             environment,
             captures.map(layout),
-        ]);
-        const dispose = concreteName('wrapper', disposeKey);
+        );
+        const dispose = concreteName('wrapper', disposeKeyValue);
         wrappers.set(dispose, {
             id: dispose,
-            key: disposeKey,
+            key: disposeKeyValue,
             kind: 'dispose',
             abi: table.abi([], unitLayout),
             environment,
@@ -422,7 +469,7 @@ export function lowerConcreteProgram(
         return physical;
     }
     // Group keys are unique, so record identities need not wait for layouts.
-    const callableId = (g: Group): string => concreteName('callable', JSON.stringify([g.key]));
+    const callableId = (g: Group): string => concreteName('callable', callableKey(g.key));
     function callable(g: Group): CallableLayout {
         if (g.record) return g.record;
         if (g.building) return fail('Recursive callable ABI needs an explicit recursive signature');
@@ -457,6 +504,7 @@ export function lowerConcreteProgram(
                                   target: contract.targets![listed]!,
                                   arguments: contract.arguments,
                                   result: contract.result,
+                                  borrowed: contract.borrowed,
                               },
                               environment,
                           );
@@ -485,7 +533,13 @@ export function lowerConcreteProgram(
         divergentResult: ValueRepresentation,
     ): ConcreteBlock => {
         const values = new Map(record.values.map((v) => [v.value, v.representation]));
-        const calls = new Map(record.calls.map((c) => [c.value, c]));
+        const lent = lentArguments(body);
+        const calls = new Map(
+            record.calls.map((c) => [
+                c.value,
+                { ...c, borrowed: lent.get(c.value) ?? [] } as Contract & typeof c,
+            ]),
+        );
         /** How a lens-valued branch joins the lenses of its arms. */
         const selected = (
             i: Extract<IRBlock['instructions'][number], { op: 'case' | 'case-focus' }>,
@@ -525,6 +579,7 @@ export function lowerConcreteProgram(
                         op: 'try',
                         origin: i.origin,
                         out,
+                        ...(i.masked ? { masked: i.masked } : {}),
                         body: lower(i.body, values.get(i.out.id) ?? divergentResult),
                         caught: { id: i.caught.id, layout: layout(values.get(i.caught.id)!) },
                         handler: lower(i.handler, values.get(i.out.id) ?? divergentResult),
@@ -616,7 +671,6 @@ export function lowerConcreteProgram(
                             callee: i.callee,
                             args: i.args,
                             ...(i.share ? { share: true as const } : {}),
-                            ...(i.detached ? { detached: true as const } : {}),
                             ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
                             ...(i.uncaught ? { uncaught: true as const } : {}),
                             wrapper: w.id,
@@ -636,7 +690,6 @@ export function lowerConcreteProgram(
                         callee: i.callee,
                         args: i.args,
                         ...(i.share ? { share: true as const } : {}),
-                        ...(i.detached ? { detached: true as const } : {}),
                         ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
                         ...(i.uncaught ? { uncaught: true as const } : {}),
                         abi: entry.abi,
@@ -662,6 +715,7 @@ export function lowerConcreteProgram(
                 v.arguments.map(layout),
                 layout(v.result),
                 errorLayout(typeKey(fn.type)),
+                borrowedParameters(fn),
             ),
             environment: c.environment,
             captures: fn.captures.map((c, i) => ({
@@ -679,10 +733,7 @@ export function lowerConcreteProgram(
             entries.push(codeName(exported.variant));
             return;
         }
-        const id = concreteName(
-            'entry',
-            JSON.stringify([targetKey(semantic.target), graphKey, e.unit, i]),
-        );
+        const id = concreteName('entry', entryKey(targetKey(semantic.target), graphKey, e.unit, i));
         entries.push(id);
         code.push({
             id,
@@ -724,6 +775,8 @@ export type ConcreteCompileOptions = {
     optimizationMemo?: OptimizationMemo;
     specializeLenses?: readonly string[];
     maxInstances?: number;
+    /** See `specializeOptimizedProgram`. */
+    lendsAlways?: boolean;
     maxVariants?: number;
     maxWorkItems?: number;
     layoutDefinitions?: readonly NominalLayoutDefinition[];
@@ -756,6 +809,7 @@ export function compileOptimizedConcreteProgram(
     if (verifyIR) verifyOptimizedProgram(optimized);
     const semantic = specializeOptimizedProgram(optimized, target, roots, {
         maxInstances: options.maxInstances,
+        lendsAlways: options.lendsAlways,
     });
     const analysis = inferRepresentations(semantic, {
         specializeLenses: options.specializeLenses,

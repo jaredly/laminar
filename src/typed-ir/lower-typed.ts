@@ -1,5 +1,4 @@
 import { isHostService } from '../host-services.ts';
-import { installRuntimeWrappers } from '../runtime-services.ts';
 import { verifyIR } from '../verification.ts';
 import { coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
@@ -23,6 +22,7 @@ import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';
 import type { LoweringMemo } from '../cache-types.ts';
+import { key } from '../keys.ts';
 
 // `importScheme` lives in core; re-exported here so existing import sites keep working.
 export { importScheme } from '../core/ir-scheme.ts';
@@ -60,6 +60,8 @@ import {
     irUnit,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
+import { CANCELLED } from '../core/semantic.ts';
+import { discharging, withCancelled } from './cancellation.ts';
 import {
     nativeDefinition,
     constructorDefinition,
@@ -371,7 +373,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     let given = new Map<string, Given>();
     /** Every lens given away, in the order lowered, whatever path gave it. */
     const gives: Given[] = [];
-    const holderKey = (h: { loan: string } | { place: string }) => JSON.stringify(h);
+    const holderKey = (h: { loan: string } | { place: string }): string =>
+        'loan' in h ? key('holder-loan', h.loan) : key('holder-place', h.place);
     /** The cleanup that ends a lens its holder still has. */
     const endHolder = (h: { loan: string } | { place: string }): Cleanup =>
         'loan' in h
@@ -664,7 +667,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             case 'others': {
                 const inner = pattern(p.inner);
                 const kept = new Set(caseNames(inner.type));
-                // The cases of a `:=` type are those its constructors make.
+                // The cases of a nominal type are those its constructors make.
                 const all = t.tag === 'con' ? constructorsOfType(imports, t.name) : caseNames(t);
                 return {
                     kind: 'others',
@@ -695,7 +698,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     fields: p.fields.map((f) => ({ name: f.name, pattern: pattern(f.pat) })),
                     ...(p.rest ? { rest: pattern(p.rest) } : {}),
                 };
-                // A record pattern that matches a `:=` type over a record unwraps it too.
+                // A record pattern that matches a nominal type over a record unwraps it too.
                 return wrapper
                     ? {
                           kind: 'constructor',
@@ -747,8 +750,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         const lenses = new Map<unknown, IRValue>();
         for (const a of n.args) {
             if (a.type !== 'lens') continue;
-            const move = e.lensMoves.find((m) => m.node === id(a.lens));
-            lenses.set(a, move ? give(b, a.lens, move.binding, type(a.lens)) : lens(a.lens, b));
+            lenses.set(a, lens(a.lens, b));
         }
         const callee = selected ? globalValue(selected.callee, b) : linear(n.fn, b);
         const receiver = selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
@@ -784,9 +786,13 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             args,
             ...(constant === undefined ? {} : { constant }),
             ...((n as { share?: boolean }).share ? { share: true as const } : {}),
-            ...((n as { detached?: boolean }).detached ? { detached: true as const } : {}),
         });
     };
+    /** What a `taken` copy names. */
+    const movedName = ({ args: [place] }: Linear & { type: 'apply' }): Linear =>
+        place?.type === 'lens' && place.lens.type === 'id'
+            ? place.lens
+            : fail('Only a name can be moved', place!);
     const letBody = (
         n: (Linear | Lens) & { type: 'let' },
         b: IRBlock,
@@ -1072,6 +1078,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 if (filled)
                     for (const field of filled.fields)
                         values.set(field.name, defaultValue(field.value, field.type, b, id(n)));
+                const occurrence = type(n);
                 const made = emit(
                     b,
                     n,
@@ -1079,9 +1086,12 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                         op: 'tuple',
                         items: [...values.keys()].sort().map((name) => values.get(name)!),
                     },
-                    wrapper ? { tag: 'plain', value: wrappedType(wrapper, n) } : type(n),
+                    // The wrapped payload keeps the record's ownership: a shared record is shared.
+                    wrapper && occurrence.tag === 'plain'
+                        ? { ...occurrence, value: wrappedType(wrapper, n) }
+                        : occurrence,
                 );
-                // A record written where a `:=` type over one is expected is wrapped in it.
+                // A record written where a nominal type over one is expected is wrapped in it.
                 return wrapper
                     ? emit(b, n, {
                           op: 'construct',
@@ -1095,7 +1105,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 const place = (v: Linear) =>
                     !trapOf(v) &&
                     (v.type === 'field' || (v.type === 'id' && !binding(v).definition));
-                /** A spread of a \`:=\` value that is in no place yet, which needs one. */
+                /** A spread of a nominal value that is in no place yet, which needs one. */
                 const unwraps = (item: (typeof n.items)[number]) =>
                     item.kind === 'spread' &&
                     !place(item.value) &&
@@ -1212,7 +1222,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     instance: instance(n),
                 });
             case 'apply':
-                return call(n, b);
+                return e.moves?.includes(id(n)) ? linear(movedName(n), b) : call(n, b);
             case 'assign': {
                 if (e.discards.includes(id(n))) return overwrite(n, b);
                 const target = lens(n.lens, b),
@@ -1438,15 +1448,92 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 if (reaches[i] && !armGiven[i]!.has(key)) arm.body.cleanup.push(endHolder(from));
         });
     };
+    /** Whether the body of a `try` or a cleanup may be cancelled as it waits: see `CANCELLED`. */
+    const presenceAt = (node: object): SemanticType | undefined =>
+        e.cancellations?.find((c) => c.node === id(node))?.presence;
+    /** The body of the lens cleanup `n`, which may wait but is not itself cancelled. */
+    const cleanupBody = (n: Lens & { type: 'aslens' }, into: IRBlock): string => {
+        const presence = presenceAt(n);
+        if (!presence) return linear(n.body, into).id;
+        const body = block(n.body);
+        body.result = linear(n.body, body).id;
+        const done = discharging(body, presence, type(n.body), () => `${e.id}/v${next++}`);
+        done.masked = true;
+        types.set(done.caught.id, done.caught.type);
+        types.set(done.out.id, done.out.type);
+        into.instructions.push(done);
+        return done.out.id;
+    };
+    /**
+     * The arm that every `catch` has where its body may be cancelled: it throws the reserved
+     * case on, before `handled`, the arms that were written, see what is left.
+     */
+    const passCancelled = (
+        n: Linear & { type: 'try' },
+        presence: SemanticType,
+        thrown: SemanticType,
+        handled: IRBlock,
+    ) => {
+        const whole = semanticUnion(
+            withCancelled(presence, thrown.tag === 'union' ? thrown.row : undefined),
+        );
+        const alone = irPlain(semanticUnion(withCancelled(presence)));
+        const held: SlotRef = { place: `${e.id}/cancelled${next++}`, path: [] };
+        const rest: SlotRef = { place: `${e.id}/caught${next++}`, path: [] };
+        const pass = block(n);
+        const seen = emit(handled, n, { op: 'move', slot: rest }, irPlain(thrown));
+        handled.cleanup.push({ kind: 'drop-place', slot: rest });
+        const cases: { pattern: IRPattern; body: IRBlock }[] = [
+            {
+                pattern: {
+                    kind: 'variant',
+                    type: whole,
+                    name: CANCELLED,
+                    items: [{ kind: 'bind', type: presence, slot: held }],
+                },
+                body: pass,
+            },
+            {
+                pattern: {
+                    kind: 'others',
+                    type: whole,
+                    excluded: [CANCELLED],
+                    inner: { kind: 'bind', type: thrown, slot: rest },
+                },
+                body: handled,
+            },
+        ];
+        return {
+            whole,
+            seen,
+            cases,
+            pass,
+            lower: () => {
+                const item = emit(pass, n, { op: 'move', slot: held }, irPlain(presence));
+                const made = emit(
+                    pass,
+                    n,
+                    { op: 'variant', name: CANCELLED, items: [item.id] },
+                    alone,
+                );
+                pass.result = emit(pass, n, { op: 'throw', value: made.id, unwind: [] }).id;
+            },
+        };
+    };
     const tryCatch = (n: Linear & { type: 'try' }, b: IRBlock): IRValue => {
         const join = e.branches.find((v) => v.node === id(n)) ?? fail('Missing `try` metadata', n);
         // Every arm matches the union of what the body throws.
         const thrown = plainType(n.cases[0]!.pat);
         if (thrown.tag !== 'union') return fail('A `catch` matches a union', n);
-        const caught: IRValue = { id: `${e.id}/v${next++}`, type: irPlain(thrown) };
-        types.set(caught.id, caught.type);
+        const presence = presenceAt(n);
         const body = block(n.body),
             handler = block(n);
+        const passing = presence && passCancelled(n, presence, thrown, block(n));
+        const caught: IRValue = {
+            id: `${e.id}/v${next++}`,
+            type: irPlain(passing ? passing.whole : thrown),
+        };
+        types.set(caught.id, caught.type);
         const lowered = n.cases.map((arm) => ({
             pattern: pattern(arm.pat),
             body: block(arm.body),
@@ -1488,20 +1575,25 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             : rethrown(n, thrown);
         joinEdges(join, [
             ...paths,
-            ...(rest
-                ? [
-                      {
-                          body: rest.body,
-                          gone: movedBeforeCatch,
-                          lower: rest.lower,
-                          drops: (): Cleanup[] => [],
-                      },
-                  ]
-                : []),
+            ...[
+                ...(rest ? [{ body: rest.body, lower: rest.lower }] : []),
+                ...(passing ? [{ body: passing.pass, lower: passing.lower }] : []),
+            ].map((path) => ({
+                ...path,
+                gone: movedBeforeCatch,
+                drops: (): Cleanup[] => [],
+            })),
         ]);
         const cases = [...lowered, ...(rest ? [{ pattern: rest.pattern, body: rest.body }] : [])];
-        const result = emit(handler, n, { op: 'case', value: caught.id, cases });
-        handler.result = result.id;
+        if (passing) {
+            const handled = passing.cases[1]!.body;
+            handled.result = emit(handled, n, { op: 'case', value: passing.seen.id, cases }).id;
+            handler.result = emit(handler, n, {
+                op: 'case',
+                value: caught.id,
+                cases: passing.cases,
+            }).id;
+        } else handler.result = emit(handler, n, { op: 'case', value: caught.id, cases }).id;
         const out = emit(b, n, { op: 'try', body, caught, handler });
         // A path that another throw emptied is dropped on this one's way to the `catch`.
         const emptied = (join.caught ?? []).map((state) => ({
@@ -1601,8 +1693,11 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         });
     const lens = (n: Lens, b: IRBlock): IRValue => {
         switch (n.type) {
-            case 'id':
+            case 'id': {
+                const move = e.lensMoves.find((m) => m.node === id(n));
+                if (move) return give(b, n, move.binding, type(n));
                 return emit(b, n, { op: 'acquire', slot: ref(binding(n)) });
+            }
             case 'field':
                 return emit(b, n, { op: 'acquire', slot: ref(binding(n)) });
             case 'tuple':
@@ -1652,7 +1747,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     (p.kind === 'record' && subpatterns(p).some(refutable));
                 if (refutable(p)) {
                     const matched = block(n.body);
-                    matched.result = linear(n.body, matched).id;
+                    matched.result = cleanupBody(n, matched);
                     matched.cleanup.push(...drops(p));
                     cleanup.result = emit(cleanup, n.body, {
                         op: 'case',
@@ -1666,7 +1761,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                         value: final.id,
                         pattern: p,
                     });
-                    cleanup.result = linear(n.body, cleanup).id;
+                    cleanup.result = cleanupBody(n, cleanup);
                     cleanup.cleanup.push(...drops(p));
                 }
                 return emit(b, n, {
@@ -1775,13 +1870,10 @@ export function lowerTypedProgram(
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
         // Units are frozen and share only frozen (elaboration) or freshly built data, so they
-        // need no detaching clone. The array itself is fresh so wrappers can be installed.
+        // need no detaching clone.
         units: definitions.map((e) => (lower ? lower(e) : lowerTypedUnit(e, imports))),
     };
-    if (authority) {
-        program.runtimeAuthority = structuredClone(authority);
-        installRuntimeWrappers(program);
-    }
+    if (authority) program.runtimeAuthority = structuredClone(authority);
     if (verifyIR) verifyTypedProgram(program);
     return freezeTree(program);
 }

@@ -101,11 +101,13 @@
                                 <code>{x: Number}</code> requires exactly that shape.
                             </p>
                             <p>
-                                Type aliases are transparent. <code>type Name := T</code> declares a
-                                nominal type that wraps <code>T</code>; over a union, matching a
-                                case constrains both the scrutinee and its payload, and a match must
-                                cover every case. Function arity is part of the type: one tuple
-                                argument and two separate arguments are distinct.
+                                Type aliases are transparent: <code>alias Name = T</code> names
+                                <code>T</code>. <code>type Name = T</code> declares a nominal type
+                                that wraps <code>T</code>, and <code>:=</code> is only the swap
+                                operator. Over a union, matching a case constrains both the
+                                scrutinee and its payload, and a match must cover every case.
+                                Function arity is part of the type: one tuple argument and two
+                                separate arguments are distinct.
                             </p>
                         </details>
                     </section>
@@ -348,7 +350,7 @@ fn first(~(x, y)) ~x</code></pre>
                             must be consumed on each path and cannot be duplicated or frozen into a
                             plain binding.
                         </p>
-                        <pre><code>type linear Conn := Int
+                        <pre><code>type linear Conn = Int
 fn finish(mut c) {
     match c { Conn.(fd) -&gt; fd }
 }</code></pre>

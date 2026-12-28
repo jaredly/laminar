@@ -145,12 +145,24 @@ export type TimedInput = {
 export function openTimedInput(): TimedInput {
     const isTTY = process.stdin.isTTY === true;
     const flags = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
+    const openStdin = (): number => {
+        try {
+            return fs.openSync('/dev/stdin', flags);
+        } catch (error) {
+            // Linux cannot open a socket by path, and a parent such as Node or Bun may pass one as
+            // stdin. Read the inherited descriptor itself then. Node made it non-blocking when
+            // `process.stdin` was read above; under Bun a read may wait for input.
+            if ((error as { code?: string }).code === 'ENXIO') return 0;
+            throw error;
+        }
+    };
     let fd: number;
     try {
-        fd = fs.openSync(isTTY ? '/dev/tty' : '/dev/stdin', flags);
-    } catch {
+        fd = isTTY ? fs.openSync('/dev/tty', flags) : openStdin();
+    } catch (error) {
+        if (!isTTY) throw error;
         // `/dev/tty` needs a controlling terminal; stdin is the usual fallback.
-        fd = fs.openSync('/dev/stdin', flags);
+        fd = openStdin();
     }
 
     let savedState: string | undefined;
@@ -209,6 +221,7 @@ export function openTimedInput(): TimedInput {
         if (closed) return;
         closed = true;
         restore();
+        if (fd === 0) return; // the process's own stdin, which `process.stdin` still holds
         try {
             fs.closeSync(fd);
         } catch {

@@ -18,13 +18,13 @@ reference interface (ABI 3 on `ts-node` and `ts-browser`) does, with no UI and n
 | Path | Contents |
 | --- | --- |
 | `platform/` | `platform.lm` (the contract), `Host` (the callback), `Driver` (the loop), `entry.lm`, `platform.json` |
-| `platform/host/ts-node/` | `driver.ts` (a terminal host) and `host.ts` (the operations, which import the generated contract as a type only) |
+| `platform/host/ts/` | `driver.ts` (a terminal host) and `host.ts` (the operations, which import the generated contract as a type only) |
 | `platform/host/ts-browser/` | `index.ts` (a DOM-free module a page or a test imports) and the same `host.ts` |
 | `apps/ledger/` | The application: `State`, `start`, `advance`, `summary` |
 
 ```sh
 bun run laminar build examples/platforms/retained-values/apps/ledger/main.lm --target ts --optimize -o /tmp/keeper
-node /tmp/keeper/dist/host/ts-node/driver.js --inputs 3,0,4
+node /tmp/keeper/dist/host/ts/driver.js --inputs 3,0,4
 ```
 
 An input of zero returns the state it was given, so with an optimized build `kept` is `true` for those entries: the

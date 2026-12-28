@@ -91,6 +91,16 @@ describe('the labelled nodes of the shipped parser are the alternatives the stri
         return [...missing.map((node) => `no ${node}`), ...extra.map((node) => `extra ${node}`)];
     };
 
+    test('for applied types nested in parentheses', () => {
+        for (const text of [
+            'x :: (List(B(e))) => Int',
+            'x :: (List(B(e)), Int) => Option(P(e))',
+            'x :: (A(B(C(D(e)))), Int) => Int',
+            'x :: (A(B(e))/C(D(e))) => Int',
+        ])
+            expect(wrongNodes(text)).toEqual([]);
+    });
+
     test('over the corpus, by name, range and fields', () => {
         let compared = 0;
         const wrong: string[] = [];
@@ -116,7 +126,7 @@ describe('the labelled nodes of the shipped parser are the alternatives the stri
         // The tree of another text with the same ranges: `a.b` is not `a+b`, and `{x}` is no record.
         const tree = (text: string) => shipped.parse(text)!.rootNode;
         expect(compareNodes('a.b', tree('a.b'))!.extra).toEqual([]);
-        expect(compareNodes('{x: 1}', tree('{xyz1}'))!.extra).toEqual(['block[0,6) ']);
+        expect(compareNodes('{x: 1}', tree('{xyz1}'))!.extra).toEqual(['block[0,6) items']);
         // The same name and range, but a field that only another alternative has.
         expect(compareNodes('!x.y', tree('!xyz'))!.extra).toEqual(['copy_expression[0,4) value']);
     });

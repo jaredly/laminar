@@ -1,0 +1,5 @@
+type Clock = []
+impl Clock {
+    effect Wait
+    hosted delay :: (Int) ={!Wait, !Async}> ()
+}

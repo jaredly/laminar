@@ -87,14 +87,18 @@ function semanticFlow(
  * A one-line rendering of one semantic type, naming its quantified parameters as `printType`
  * does. Types without a checker scheme, such as a file's entry expression, print this way.
  */
-export function printSemanticType(type: SemanticType, quantified: readonly string[] = []): string {
+export function printSemanticType(
+    type: SemanticType,
+    quantified: readonly string[] = [],
+    display?: TypeDisplay,
+): string {
     const names = new Map(
         quantified.map((id, index) => [
             id,
             String.fromCharCode(97 + (index % 26)) + (index >= 26 ? Math.floor(index / 26) : ''),
         ]),
     );
-    return stringify(semanticType(type, names));
+    return stringify(semanticType(type, names, display));
 }
 
 /** Display a solved occurrence, using stable names for all type variables it mentions. */
@@ -265,11 +269,11 @@ export function ltyped(program: TypedProgram): Node {
                         instance(i.instance),
                         tuple(i.args.map(value)),
                         ...(i.share ? ['shared'] : []),
-                        ...(i.detached ? ['detached'] : []),
                         ...(i.unwind ? [unwind(i.unwind)] : []),
                     );
                     break;
                 case 'copy-read':
+                case 'borrow-read':
                 case 'scalar-read':
                 case 'move':
                 case 'acquire':
@@ -321,7 +325,7 @@ export function ltyped(program: TypedProgram): Node {
                         'call',
                         call(value(i.callee), i.args.map(value)),
                         ...(i.share ? ['shared'] : []),
-                        ...(i.detached ? ['detached'] : []),
+                        ...(i.handed ? ['handed', tuple(i.handed.map(String))] : []),
                         ...(i.unwind ? [unwind(i.unwind)] : []),
                     );
                     break;
@@ -403,6 +407,7 @@ export function ltyped(program: TypedProgram): Node {
                 case 'try':
                     expression = words(
                         'try',
+                        ...(i.masked ? ['masked'] : []),
                         block(i.body),
                         'catch',
                         typed(value(i.caught.id), flow(i.caught.type)),
@@ -498,6 +503,7 @@ export function ltyped(program: TypedProgram): Node {
                                 ),
                             ),
                         ),
+                        ...(f.handed ? ['handed', tuple(f.handed.map(String))] : []),
                         block(f.body),
                     ),
                 ),

@@ -12,9 +12,9 @@ import type { CheckedInterface } from './frontend/check.ts';
 import type { DefinitionId, Elaboration } from './frontend/elaborated.ts';
 import type { EffectSightings } from './effect-sightings.ts';
 import { effectPrinter, displayEffect } from './effects.ts';
-import { effectPositions, withMethods, type Scheme } from './frontend/types.ts';
+import { effectPositions, namedCases, withMethods, type Scheme } from './frontend/types.ts';
 import type { LensOrigin, PassedValue, ThrowSighting } from './throws.ts';
-import { nativeDefinition, isNative, isConstructor } from './definition-names.ts';
+import { isNative, isConstructor } from './definition-names.ts';
 
 export type { DefinitionId } from './frontend/elaborated.ts';
 
@@ -37,11 +37,10 @@ export type LensRef =
 
 /**
  * One immediate place a case was seen in a definition. A case is a thrown error or an effect
- * name; only effects have `spawn`, `merge` and `end` sites.
+ * name; only effects have `merge` and `end` sites.
  */
 export type ThrowSite =
     | { kind: 'throw'; loc: number; line: number; column: number }
-    | { kind: 'spawn'; loc: number; line: number; column: number }
     /** Two function types were made one, and what either performs, both do. */
     | { kind: 'merge'; loc: number; line: number; column: number }
     /** A lens is ended, here or, when it is `moved`, by what is called here. */
@@ -251,7 +250,7 @@ export function buildThrowProvenance(
     // closed rows, but a route from one of the named cases is still real.
     const listed = functions(input, ({ body }) =>
         body.tag === 'fn' && body.throws?.tag === 'record'
-            ? body.throws.fields.map((field) => field.name)
+            ? namedCases(body.throws.fields).map((field) => field.name)
             : [],
     );
     return build(input.source, listed, input.sightings);
@@ -479,8 +478,6 @@ export function throwProvenancePaths(
             if (site.kind === 'throw' || site.kind === 'rethrow')
                 stop({ kind: site.kind, definition: id });
             else if (site.kind === 'merge') stop({ kind: 'merge', definition: id });
-            else if (site.kind === 'spawn')
-                stop({ kind: 'builtin', id: nativeDefinition('spawn'), name: 'spawn' });
             else if (site.kind === 'call') into(site.callee);
             else if (site.kind === 'pass') into(site.value);
             else if (site.from.kind === 'parameter')

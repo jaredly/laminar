@@ -1,6 +1,5 @@
-parse error [syntax]: `if` with `then` needs `else`
-  --> syntax-if-without-else.lm:3:5
+type error [type-mismatch]: an `if` without `else` gives `()`, but its block gives `Int`
+  --> syntax-if-without-else.lm:3:12
     |
-  3 |     if x then 2
-    |     ^^^^^^^^^^^
-  = help: add `else`, or write the branch as a block: `if condition { ... }`
+  3 |     if x { 2 }
+    |            ^ `Int`

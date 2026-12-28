@@ -177,7 +177,7 @@ describe('binding validation per backend', () => {
             'Status',
             'Fatal',
             'EntryArgs',
-            'LmLineOutcome',
+            'LmHostLineOutcome',
             '',
         ]) {
             expect(symbolProblem(symbol, 'go')).toBeDefined();

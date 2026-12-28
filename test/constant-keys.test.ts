@@ -75,8 +75,8 @@ it('uses effective budgets, integer mode and native schemes', () => {
 });
 
 it('includes reachable result schemes, nested nominal flags and imported payloads', () => {
-    const { program } = lower(`type Point := {x: Int}
-type Shape := [Dot(Point), Empty]
+    const { program } = lower(`type Point = {x: Int}
+type Shape = [Dot(Point), Empty]
 const shape = [Shape.Empty]
 const outer = (shape, 1)
 const sibling = 2`);

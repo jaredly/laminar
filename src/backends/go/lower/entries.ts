@@ -46,7 +46,7 @@ function runEntry(low: GoLowering, entry: string, v: Expr, body: Statement[]): v
     pkg('fmt');
     const c = low.layouts.code(entry);
     if (c.parameters.length) unsupported('Function entry requires an explicit host adapter');
-    const call = callCode(entry, () => 'nil', []);
+    const call = callCode(entry, () => 'nil', low.names.noTask, []);
     body.push(printsValue(low.layouts, c.body.layout) ? go`${v} := ${call}` : call);
     // With host output on stdout, a record separator (U+001E) introduces each result.
     if (usesHost(imports)) body.push('fmt.Print("\\x1e")');

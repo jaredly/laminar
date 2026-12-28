@@ -3,7 +3,7 @@
  * A type with one case, so that a pattern naming it takes every value, as a `let` or a lens
  * needs. It holds what a list's first cell would, and its parameters let both parts change.
  */
-export const rowType = 'type Row(a, b) := [Row(a, b)]\n';
+export const rowType = 'type Row(a, b) = [Row(a, b)]\n';
 const row = (head: unknown, rest: unknown) => ({
     kind: 'variant',
     name: 'Row',
@@ -63,7 +63,7 @@ export const borrowedNominalSamples = [
     [
         // Holding a list, the case is boxed, as a list's cell is.
         'returned borrowed match of a boxed case',
-        'type Held := [Held(Int, List(Int))]\nfn first(mut ~xs) ~{match ~xs {Held.Held(h, rest) -> h}}\n {let mut xs = Held.Held(1, [2])\n first(~xs) := 3\n xs}',
+        'type Held = [Held(Int, List(Int))]\nfn first(mut ~xs) ~{match ~xs {Held.Held(h, rest) -> h}}\n {let mut xs = Held.Held(1, [2])\n first(~xs) := 3\n xs}',
         { kind: 'variant', name: 'Held', items: [3, [2]] },
     ],
     ...(['true', 'false'] as const).map(

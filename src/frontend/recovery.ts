@@ -83,7 +83,7 @@ export class Failed {
     }
 
     /** The same for an item that did not parse, going by how it starts. */
-    addUnparsed(item: Node): void {
+    addUnparsed(item: Node, declarationsOnly = false): void {
         const words = wordsOf(item);
         const [first, second] = words;
         if (first === 'fn' && second) poison(this.values, second);
@@ -91,9 +91,16 @@ export class Failed {
         if (['let', 'const', 'var'].includes(first ?? '') && second)
             poison(this.values, second === 'mut' ? words[2]! : second);
         if (first === 'type' && second) {
-            poison(this.types, second === 'linear' ? words[2]! : second);
-            for (const word of words.slice(2)) if (/^[A-Z]/.test(word)) poison(this.types, word);
+            if (declarationsOnly) {
+                const name = words.slice(1).find((word) => /^[A-Z]/.test(word));
+                if (name) poison(this.types, name);
+            } else {
+                poison(this.types, second === 'linear' ? words[2]! : second);
+                for (const word of words.slice(2))
+                    if (/^[A-Z]/.test(word)) poison(this.types, word);
+            }
         }
+        if (declarationsOnly && first === 'alias' && second) poison(this.types, second);
         // A signature that does not parse takes its function with it.
         if (first && atomsOf(item).some((c) => c.type === 'op' && c.text === '::'))
             poison(this.values, first);

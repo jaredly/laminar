@@ -1,12 +1,8 @@
 import { checkedEntry } from '../src/entry-boundary.ts';
 import { isHeader, isTypeDecl, type TopItem } from '../src/frontend/ast.ts';
-import {
-    importFilename,
-    ModuleHostError,
-    moduleDirectory,
-    normalizeModulePath,
-} from '../src/module-path.ts';
+import { importFilename, ModuleHostError, moduleDirectory } from '../src/module-path.ts';
 import { parseSource } from '../src/parse.ts';
+import { platformEntryFile } from '../src/platform/manifest.ts';
 import { starterExamples } from './starter-examples.ts';
 
 export const exampleGroups = ['Getting started', 'Examples', 'Benchmarks'] as const;
@@ -21,7 +17,7 @@ export type PlaygroundExample = {
 
 export type ExamplePlatformManifest = {
     modules?: readonly string[];
-    link?: { source: string };
+    entries?: readonly string[];
 };
 
 function isEntryItem(item: TopItem): boolean {
@@ -50,10 +46,10 @@ function pickerExamples(
 ): Set<string> {
     // Some inventory modules have no imports, and link files can end with an expression.
     const packageParts = new Set<string>();
-    for (const [path, { modules, link }] of Object.entries(manifests)) {
+    for (const [path, { modules, entries }] of Object.entries(manifests)) {
         const directory = moduleDirectory(path);
         for (const name of modules ?? []) packageParts.add(`${directory}/${name}.lm`);
-        if (link) packageParts.add(normalizeModulePath(`${directory}/${link.source}`));
+        if (entries?.length) packageParts.add(`${directory}/${platformEntryFile}`);
     }
 
     const parsed = new Map<string, { entry: boolean; imports: string[] }>();
@@ -93,10 +89,35 @@ function pickerExamples(
     };
     for (const path of parsed.keys()) visit(path, moduleDirectory(path));
 
+    // The playground mounts an example together with the example files it reaches by imports (see
+    // scripts/bundle-playground-platforms.ts). Any other local module, such as lib/state/Seq.lm, is not
+    // mounted, so an example that reaches one cannot load and is not offered.
+    const localImports = (path: string, sourceRoot: string): [string, string][] =>
+        parseSource(examples[path]).items.flatMap((item) => {
+            if (item.kind !== 'valid' || item.value.type !== 'import') return [];
+            try {
+                return [[importFilename(item.value.path, path, sourceRoot), sourceRoot]];
+            } catch (error) {
+                // Qualified platform imports are covered by the package inventory above.
+                if (error instanceof ModuleHostError) return [];
+                throw error;
+            }
+        });
+    const mountable = (path: string, sourceRoot: string, seen: Set<string>): boolean => {
+        if (seen.has(path)) return true;
+        seen.add(path);
+        return localImports(path, sourceRoot).every(
+            ([dependency, root]) =>
+                Object.hasOwn(examples, dependency) && mountable(dependency, root, seen),
+        );
+    };
+
     return new Set(
         [...parsed]
             .filter(
-                ([path, { entry, imports }]) => entry || (!imports.length && !imported.has(path)),
+                ([path, { entry, imports }]) =>
+                    mountable(path, moduleDirectory(path), new Set()) &&
+                    (entry || (!imports.length && !imported.has(path))),
             )
             .map(([path]) => path),
     );

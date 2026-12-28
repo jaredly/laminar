@@ -11,6 +11,7 @@ import { lowerMakeCallable } from './closures.ts';
 import {
     lowerAcquire,
     lowerAsLens,
+    lowerBorrowRead,
     lowerConstant,
     lowerConstruct,
     lowerLensConstruct,
@@ -122,6 +123,8 @@ function lowerInstruction(
         case 'scalar-read':
         case 'copy-read':
             return lowerRead(f, i);
+        case 'borrow-read':
+            return lowerBorrowRead(f, i, body, name);
         case 'acquire':
             return lowerAcquire(f, i);
         case 'lens-tuple':

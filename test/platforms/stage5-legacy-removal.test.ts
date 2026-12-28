@@ -52,11 +52,24 @@ test('no fixed global effect-name authority or builtin effect table remains', ()
     expect('DEFAULT_SUSPENDING_EFFECTS' in boundaryTypes).toBe(false);
 });
 
-test('every retained and ambient native signature introduces zero effects', () => {
+/** `Async` is the one builtin effect: it says how a call behaves, not what the host allows. */
+const builtinEffects = (name: string) =>
+    runtimeImports.find((entry) => entry.name === name)!.waits ? ['Async'] : [];
+
+test('every retained and ambient native signature introduces no effect but `Async`', () => {
     for (const [name, scheme] of builtinTypes()) {
         const own = (scheme.effects ?? []).flatMap((entry) => entry.names);
-        expect([name, own]).toEqual([name, []]);
+        expect([name, own]).toEqual([name, builtinEffects(name)]);
     }
+    expect(runtimeImports.filter((entry) => entry.waits).map((entry) => entry.name)).toEqual([
+        'sleep',
+        'chanSend',
+        'chanSendLinear',
+        'chanRecv',
+        'taskWait',
+        'taskWaitAll',
+        'taskEnd',
+    ]);
 });
 
 test('no effectful host service is an ambient source binding', () => {
@@ -72,14 +85,17 @@ test('service descriptors and runtime imports agree exactly', () => {
     for (const name of Object.keys(hostServiceEffectSlots)) expect(names.has(name)).toBe(true);
 });
 
-test('service templates take their effects only from the declared slots', () => {
+test('service templates take their other effects only from the declared slots', () => {
     for (const [name, slots] of Object.entries(hostServiceEffectSlots)) {
         const ids = Array.from({ length: slots }, (_, i) => `declared-${name}-${i}`);
         const service = taskServiceSlots.includes(name as TaskServiceSlot)
             ? serviceForSlot(name as TaskServiceSlot)
             : `runtime.${name}`;
         const scheme = serviceScheme(service, ids);
-        expect((scheme.effects ?? []).flatMap((entry) => entry.names)).toEqual(ids);
+        expect((scheme.effects ?? []).flatMap((entry) => entry.names)).toEqual([
+            ...builtinEffects(name),
+            ...ids,
+        ]);
         expect(() => serviceScheme(service, [])).toThrow('declared effect slots');
         expect(() => serviceScheme(service, [ids[0]!, ids[0]!])).toThrow('declared effect slots');
     }
@@ -124,7 +140,7 @@ test('production source cannot resolve any removed ambient name', () => {
             throw Error(`${name} was accepted`);
         } catch (error) {
             expect(error).toBeInstanceOf(CompileError);
-            const task = ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name);
+            const task = ['chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name);
             const expected = Object.hasOwn(hostServiceEffectSlots, name)
                 ? task
                     ? 'platform/unauthorized-task'

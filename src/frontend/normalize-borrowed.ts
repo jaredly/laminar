@@ -66,10 +66,13 @@ export function normalizeBorrowed(source: Linear): Linear {
                 p.loc,
                 'Nested lens patterns are not allowed in borrowed matching',
             );
+        if (p.type === 'drop') return { ...p, lent: true };
         return withParts(p, prepare);
     };
+    /** A `_` in a pattern over a lens passes over a part, which stays where it is. */
+    const lend = (p: Pat): Pat => (p.type === 'drop' ? { ...p, lent: true } : withParts(p, lend));
     const unbound = (p: Pat): Pat =>
-        p.type === 'id' ? { type: 'drop', loc: p.loc } : withParts(p, unbound);
+        p.type === 'id' ? { type: 'drop', lent: true, loc: p.loc } : withParts(p, unbound);
     const borrow = (p: Pat, body: Linear | Lens) => {
         const pat = prepare(p);
         return { pat, body, focus: { written: unbound(pat) } };
@@ -89,6 +92,9 @@ export function normalizeBorrowed(source: Linear): Linear {
             Object.entries(n).map(([k, v]) => [k, k === 'typ' || k === 'ann' ? v : visit(v)]),
         );
         if (c.type === 'fn') {
+            c.args = c.args.map((a: any) =>
+                a.pat.type === 'lens' ? { ...a, pat: { ...a.pat, inner: lend(a.pat.inner) } } : a,
+            );
             const matched = c.args.flatMap((a: any, i: number) =>
                 a.pat.type === 'lens' && hasConstructor(a.pat.inner) ? [i] : [],
             );
@@ -119,6 +125,7 @@ export function normalizeBorrowed(source: Linear): Linear {
                 true,
             );
         }
+        if (c.type === 'let' && c.value.type === 'lens') return { ...c, pat: lend(c.pat) };
         if (c.type === 'case' && c.value.type === 'lens') {
             const owner = fresh(c.loc);
             const cases = c.cases.map((arm: any) => borrow(arm.pat, arm.body));

@@ -80,7 +80,7 @@ export function ownedLensProgram(seed: number, { tasks = false } = {}): string {
                 const task = `task${names++}`;
                 out.push(`let mut ${task} = fn () ${body([...uses, ...inner])}`);
                 const how = random(tasks ? 6 : 3);
-                if (how >= 3) out.push(`spawn(${task})`);
+                if (how >= 3) out.push(`Task.detach(~async ${task}())`);
                 else if (how === 0) out.push(`${task}()`);
                 else if (how === 1) out.push(`run(${task})`);
                 else pending.push(`${task}()`);
@@ -92,7 +92,7 @@ export function ownedLensProgram(seed: number, { tasks = false } = {}): string {
                 const yes = block(a, depth + 1, random(4), runs && chosen !== false),
                     no = block(b, depth + 1, random(4), runs && chosen !== true);
                 const flag = (chosen ?? random(2) === 1) ? 'true' : 'false';
-                out.push(`if ${flag} then ${body(yes)} else ${body(no)}`);
+                out.push(`if ${flag} { ${body(yes)} } else { ${body(no)} }`);
                 // Moved by either branch is gone afterwards.
                 for (const x of [...live]) if (!a.has(x) || !b.has(x)) live.delete(x);
             } else if (choice === 8) {
@@ -115,7 +115,7 @@ export function ownedLensProgram(seed: number, { tasks = false } = {}): string {
     chanSend(closed, dup(~fd))
 }
 fn collect(closed, report, left, sum) {
-    if left == 0 then chanSend(report, sum) else collect(closed, report, left - 1, sum + chanRecv(closed))
+    if left == 0 { chanSend(report, sum) } else { collect(closed, report, left - 1, sum + chanRecv(closed)) }
 }
 fn peek(mut ~conn) { () }
 fn end(own ~c) { () }`
@@ -129,7 +129,7 @@ fn end(own ~c) { recordOutput("end \${dup(~c)}") }`;
         ? [
               'let closed = chanNew()',
               'let report = chanNew()',
-              `spawn(fn () {collect(closed, report, ${cleanups}, 0)})`,
+              `Task.detach(~async collect(closed, report, ${cleanups}, 0))`,
               `let finish = fn () ${body(main)}`,
               'finish()',
               'chanRecv(report)',
@@ -138,7 +138,7 @@ fn end(own ~c) { recordOutput("end \${dup(~c)}") }`;
     return `// Ordering probes are best effort; missing output fails the test oracle.
 fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 ${functions}
-fn drain(n, own ~c) { if n == 0 then end(~c) else { peek(~c)
+fn drain(n, own ~c) { if n == 0 { end(~c) } else { peek(~c)
     drain(n - 1, ~c) } }
 fn wrap(own ~c) ~c
 fn run(mut task) { ${tasks ? '' : 'recordOutput("run")\n    '}task() }

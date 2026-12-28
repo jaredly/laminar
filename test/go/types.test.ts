@@ -21,7 +21,7 @@ it('uses primitives directly and prunes unused helpers, layouts and imports', ()
 });
 it('names nominal types, union tags, tuple and lens layouts', () => {
     const code = compile(
-        'type Choice := [A, B]\nfn inspect(mut ~x) {dup(~x)}\n{let mut x = Choice.A\n (inspect(~x), 1)}',
+        'type Choice = [A, B]\nfn inspect(mut ~x) {dup(~x)}\n{let mut x = Choice.A\n (inspect(~x), 1)}',
     ).code;
     expect(code).toContain('type Choice struct');
     expect(code).toContain('Choice_A');
@@ -42,6 +42,14 @@ it('does not retain helpers named only in string literals', () => {
     expect(code).not.toContain('func printNumber');
     expect(code).not.toContain('func formatNumber');
     expect(code).not.toContain('"math"');
+});
+it('registers string helpers for reachable Float interpolation and prunes unused ones', () => {
+    const float = compile('fn text(x: Float): String { "${x}" }\ntext(1.5)').code;
+    expect(float).toContain('func formatNumber(x float64) string');
+    expect(float).not.toContain('func quoteDisplay');
+    const int = compile('fn text(x: Int): String { "${x}" }\ntext(3)').code;
+    expect(int).not.toContain('formatNumber');
+    expect(compile('(1, true)').code).not.toContain('formatNumber');
 });
 it('keeps names stable when unrelated types and ABI declarations are added', () => {
     const a = compile('fn id(mut x) x\nid((1, true))').concrete();
@@ -191,7 +199,7 @@ for (const [name, source, expected] of [
     ['recursive nominal data', '[1, 2, 3]', [1, 2, 3]],
     [
         'nominal tags',
-        'type Choice := [A, B]\nfn pick(mut x) {match x {Choice.A -> 1; B -> 2}}\n(pick(A), pick(B))',
+        'type Choice = [A, B]\nfn pick(mut x) {match x {Choice.A -> 1; B -> 2}}\n(pick(A), pick(B))',
         [1, 2],
     ],
     [
@@ -202,12 +210,12 @@ for (const [name, source, expected] of [
     ['captured callable ABI', 'fn maker(mut n) {fn (mut x) {n + x}}\nmaker(2)(3)', 5],
     [
         'unit nominal name collision',
-        'type Unit := [A, B]\n(Unit.A, ())',
+        'type Unit = [A, B]\n(Unit.A, ())',
         [{ kind: 'variant', name: 'A', items: [] }, null],
     ],
     [
         'tuple nominal name collision',
-        'type Tuple_Float_Float := [A, B]\n(Tuple_Float_Float.A, (1, 2))',
+        'type Tuple_Float_Float = [A, B]\n(Tuple_Float_Float.A, (1, 2))',
         [{ kind: 'variant', name: 'A', items: [] }, [1, 2]],
     ],
     ['runtime helper source names', 'fn print_Choice(mut x) {x + 1}\nprint_Choice(2)', 3],
@@ -219,3 +227,12 @@ for (const [name, source, expected] of [
         },
         60000,
     );
+
+execute(
+    'Go: interpolates a Float in a standalone program',
+    async () => {
+        const source = 'fn text(x: Float): String { "${x}" }\n{text(1.5)}';
+        expect(await buildAndRunGo(compile(source).code)).toEqual(['1.5']);
+    },
+    60000,
+);

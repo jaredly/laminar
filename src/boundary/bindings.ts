@@ -42,6 +42,12 @@ export const backendLabel = (backend: BindingBackend): string =>
             ? 'JavaScript'
             : 'TypeScript';
 
+// ES reserved words cannot name an exported function, in TypeScript or in a JavaScript loader.
+const JS_KEYWORDS = new Set(
+    'await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(
+        ' ',
+    ),
+);
 const TS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 // Names the generated module already declares or imports.
 const TS_RESERVED = new Set([
@@ -138,18 +144,19 @@ export type SymbolProblem = 'invalid' | 'reserved';
 export function symbolProblem(symbol: string, backend: BindingBackend): SymbolProblem | undefined {
     if (backend === 'c') {
         if (!C_IDENTIFIER.test(symbol)) return 'invalid';
-        if (C11_KEYWORDS.has(symbol)) return 'reserved';
+        // The host of an executable defines `main` itself.
+        if (C11_KEYWORDS.has(symbol) || symbol === 'main') return 'reserved';
         if (symbol.startsWith('lm_')) return 'reserved';
         return undefined;
     }
     if (backend === 'ts') {
         if (!TS_IDENTIFIER.test(symbol)) return 'invalid';
-        if (TS_RESERVED.has(symbol)) return 'reserved';
+        if (JS_KEYWORDS.has(symbol) || TS_RESERVED.has(symbol)) return 'reserved';
         return undefined;
     }
     if (backend === 'js') {
         if (!TS_IDENTIFIER.test(symbol)) return 'invalid';
-        if (JS_RESERVED.has(symbol)) return 'reserved';
+        if (JS_KEYWORDS.has(symbol) || JS_RESERVED.has(symbol)) return 'reserved';
         return undefined;
     }
     if (!GO_EXPORTED_IDENTIFIER.test(symbol)) return 'invalid';

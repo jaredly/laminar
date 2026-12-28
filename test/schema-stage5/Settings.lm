@@ -2,7 +2,7 @@
 // authorized schema capability: the name it is imported under (`Config`) is an alias, never a
 // second type.
 
-type Mode := [
+type Mode = [
     /// Compact layout.
     Compact
     /// Full layout.
@@ -12,7 +12,7 @@ impl Mode {
     derive schema
 }
 
-type opaque Settings := {
+type opaque Settings = {
     /// The window title.
     title: String,
     width: U32,

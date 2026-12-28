@@ -105,18 +105,18 @@ x :: (~a!e, a/b![Stdout, ...e])
     name: (lower_identifier "x")
     ann: (tuple_type
       items: (effectful_type
-        parts: "~"
-        parts: (type_identifier
+        run: "~"
+        run: (type_identifier
           name: (lower_identifier "a"))
-        parts: (effect_set
+        run: (effect_set
           name: (lower_identifier "e")))
       items: (effectful_type
-        parts: (type_identifier
+        run: (type_identifier
           name: (lower_identifier "a"))
-        parts: "/"
-        parts: (type_identifier
+        run: "/"
+        run: (type_identifier
           name: (lower_identifier "b"))
-        parts: (effect_set
+        run: (effect_set
           effects: (effect_name
             name: (upper_identifier "Stdout"))
           effects: (effect_name

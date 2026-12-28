@@ -18,7 +18,6 @@ it('keeps the display operations out of every source binding map', () => {
 });
 
 const removedHostServices = [
-    ['spawn', 'Task.spawn'],
     ['sleep', 'Clock.sleep'],
     ['chanNew', 'Channel.new'],
     ['chanSend', 'Channel.send'],
@@ -35,6 +34,9 @@ it('keeps the task, channel and network operations out of every source binding m
         expect(movedHostServiceNames.get(name)?.platform).toBe('demo-net');
         expect(builtinSourceBindings().has(name)).toBe(false);
     }
+    // `async` replaced it, so no platform has it either.
+    expect(builtinSourceBindings().has('spawn')).toBe(false);
+    expect(movedHostServiceNames.has('spawn')).toBe(false);
     for (const [name, operation] of removedHostServices)
         expect(movedHostServiceNames.get(name)?.operation).toBe(operation);
 });
@@ -140,7 +142,7 @@ for (const [old, { operation, platform }] of movedHostServiceNames) {
 }
 
 it('keeps record fields and user members named after moved globals', () => {
-    const source = `type Local := Int
+    const source = `type Local = Int
 impl Local { fn size(x) { x + 1 } }
 { let item = {size: 3, array: 4, slice: 5}
  (item.size, item.array, item.slice, Local.size(6)) }`;
@@ -198,7 +200,7 @@ for (const [body, code] of [
     ['{ let mut v = [:Ticket.(1):]\n () }', 'linear-unconsumed'],
 ] as const) {
     it(`preserves linear-element vector bounds: ${code}: ${body}`, () => {
-        expect(() => checkSource(`type linear Ticket := Int\n${body}`)).toThrow(
+        expect(() => checkSource(`type linear Ticket = Int\n${body}`)).toThrow(
             expect.objectContaining({ code }),
         );
     });

@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { compileSource } from './backend/checked-source.ts';
-import { selectedBackends, expectRun } from './backend/backends.ts';
+import { selectedBackends, expectRun, whereAsync } from './backend/backends.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { runTestHost, testNetwork } from './platforms/test-host.ts';
 import { successfulValue } from './backend/checked-entry.ts';
@@ -77,11 +77,13 @@ it('normalizes an injected stdout failure without catching implementation faults
 });
 
 const channelSource = `{ let ch = chanNew()
- spawn(fn () { chanSend(ch, 7) })
+ Task.detach(~async chanSend(ch, 7))
  chanRecv(ch) }`;
 it('emits channel code for the compiler runtime service', () =>
-    expect(compileSource(channelSource, { target: goTarget('test') }).code.length).toBeGreaterThan(
-        0,
+    whereAsync('go', () =>
+        expect(
+            compileSource(channelSource, { target: goTarget('test') }).code.length,
+        ).toBeGreaterThan(0),
     ));
 if (selectedBackends().includes('go'))
     it(

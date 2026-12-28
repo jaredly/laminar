@@ -1,6 +1,6 @@
 // The browser module of the keeper platform. It has no DOM: a page (or a headless test) imports
 // `run`, which builds program instances from `createProgram`, keeps the application's `State`
-// between entries and reads one field of each result. See host/ts-node/driver.ts for the same
+// between entries and reads one field of each result. See host/ts/driver.ts for the same
 // loop on a terminal.
 import { createProgram } from '../../laminar_generated/program.js';
 import { createOperations, type Seen } from './host.js';

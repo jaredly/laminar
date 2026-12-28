@@ -2,7 +2,7 @@ import Console
 import Db
 import Sql
 
-type Driver := []
+type Driver = []
 
 impl Driver {
     run :: ((mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()) ={!Sql.Open, !Sql.Read, !Sql.Write, !Console.Stdout}> Int

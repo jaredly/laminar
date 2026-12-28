@@ -29,7 +29,7 @@ const show = (t: Type): string => {
 
 /** The same written type as a signature and as a type alias. */
 const parsed = (written: string): string[] =>
-    [`x :: ${written}`, `type X = ${written}`].map((source) => {
+    [`x :: ${written}`, `alias X = ${written}`].map((source) => {
         const result = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
         if (result.type === 'failure') return syntaxDiagnostic(readLines(source).nodes[0]!).message;
         const item = result.value;

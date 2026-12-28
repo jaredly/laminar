@@ -6,6 +6,11 @@ export type Instruction = {
     immediate?: string | number | bigint;
     then?: Instruction[];
     else?: Instruction[];
+    /**
+     * On an `i32.const` holding a funcref table slot, the table function's name. Pruning compacts
+     * the table and rewrites these slots; plain constants without it are never treated as slots.
+     */
+    tableTarget?: string;
 };
 export const ins = (
     op: string,

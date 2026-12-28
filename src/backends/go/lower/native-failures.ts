@@ -1,4 +1,5 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
+import { CANCELLED } from '@/src/core/semantic.ts';
 import type { ConcreteABI } from '@/src/concrete-ir/concrete-ir.ts';
 import type { Statement } from '../syntax.ts';
 import { unsupported } from './layouts.ts';
@@ -13,8 +14,16 @@ export type NativeFunction = {
     readonly body: Statement[];
 };
 
+/** Throws the reserved case: the task is cancelled, and is to unwind. */
+export const cancelled = (n: Pick<NativeFunction, 'low' | 'abi'>): Statement[] =>
+    failure(n, CANCELLED, 'true');
+
 /** Throws the native's error `label`. Without a payload, the error holds nothing. */
-export function failure({ low, abi }: NativeFunction, label: string, payload?: Expr): Statement[] {
+export function failure(
+    { low, abi }: Pick<NativeFunction, 'low' | 'abi'>,
+    label: string,
+    payload?: Expr,
+): Statement[] {
     const { tagOf, variant } = low.layouts;
     const { tagValue, type } = low.names;
     const { go, zero } = low.code;

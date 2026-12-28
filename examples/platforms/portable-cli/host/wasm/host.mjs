@@ -5,7 +5,7 @@
 // A declared error uses the canonical Laminar case name (`OutputFailed`), not a numeric code.
 
 /** `Console.line :: (String) ={OutputError, !Stdout}> ()` */
-export function line(text) {
+export function consoleLine(text) {
     // A deterministic failure for the shared transcript: return before writing anything.
     if (process.argv.includes('--fail-output'))
         return { status: 'declared-error', error: { tag: 'OutputFailed' } };

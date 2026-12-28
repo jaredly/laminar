@@ -1,0 +1,12 @@
+{
+    "schemaVersion": 2,
+    "id": "local:go-chat-browser",
+    "modules": ["Socket", "Page", "Clock", "Json"],
+    "entries": ["platformRun"],
+    "adapters": {
+        "ts-browser": {
+            "abiVersion": 3,
+            "assembly": { "page": "index.html" }
+        }
+    }
+}

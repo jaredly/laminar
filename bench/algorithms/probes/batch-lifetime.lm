@@ -1,6 +1,6 @@
 fn repeat(n, size) {
     let mut buffer = Vector.array(size, 0)
     buffer[0] := dup(n)
-    if n == 1 then dup(~buffer[0]) else repeat(n - 1, size)
+    if n == 1 { dup(~buffer[0]) } else { repeat(n - 1, size) }
 }
 repeat(8, 128)

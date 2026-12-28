@@ -13,7 +13,7 @@ import {
     sequenceRange,
     type LayoutInput,
 } from './layout-cursor.ts';
-import { directShape, shapeCompact } from './layout-oracle.ts';
+import { directShape, shapeCompact } from './layout-grouping.ts';
 
 // The grouping decisions themselves are checked against the archived projection (5589c38) in
 // layout-cursor.test.ts; these are the hand-written contracts of the direct cursors.

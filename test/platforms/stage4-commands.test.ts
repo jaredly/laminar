@@ -160,7 +160,7 @@ describe('tool-free emission', () => {
     test('check and emit never resolve a target before the adapter is available', () => {
         const w = workspace({
             manifest: (json) => {
-                json.adapters = json.adapters.filter((a: any) => a.profile === 'go-native');
+                json.adapters = { 'go-native': json.adapters['go-native'] };
             },
         });
         let probed = false;
@@ -173,9 +173,7 @@ describe('tool-free emission', () => {
                     },
                 }),
             );
-        expect(attempt).toThrow(
-            /Select exactly one adapter|has no adapter for|platform\/unsupported-adapter/,
-        );
+        expect(attempt).toThrow(/has no adapter for profile c-native; supported: go-native$/);
         try {
             attempt();
         } catch (error) {
@@ -188,14 +186,11 @@ describe('tool-free emission', () => {
         expect(() => prepareProject(w.request('go', { resolveTarget: toolFree }))).not.toThrow();
     });
 
-    test('unknown targets and adapters fail before probing', () => {
+    test('unknown targets fail before probing', () => {
         const w = workspace();
         expect(() => prepareProject(w.request('browser'))).toThrow(
             /native, go, ts, ts-browser, wasm or wasm-direct-browser/,
         );
-        expect(() =>
-            prepareProject(w.request('go', { adapterId: 'nope', resolveTarget: toolFree })),
-        ).toThrow(/adapter/);
     });
 });
 
@@ -203,7 +198,7 @@ describe('embedding hosts', () => {
     test('run refuses an embedded product before building anything', () => {
         const w = workspace({
             manifest: (json) => {
-                for (const a of json.adapters) a.product = 'embedded';
+                for (const a of Object.values<any>(json.adapters)) a.product = 'embedded';
             },
         });
         const project = prepareProject(w.request('go', { resolveTarget: toolFree }));
@@ -356,25 +351,27 @@ describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
         expect(build(w, 'c').cacheStatus).toBe('hit');
     });
 
-    test('a binding-only change invalidates the build', () => {
+    test('renaming a hosted operation invalidates the build', () => {
         const w = workspace();
         const before = build(w, 'a');
-        const path = join(w.root, 'pf/platform.json');
-        const json = JSON.parse(readFileSync(path, 'utf8'));
-        const go = json.adapters.find((a: any) => a.profile === 'go-native');
-        // Same host source and same checked operation; only the symbol the binding names changes.
-        go.operations['Console.line'] = 'Line2';
-        writeFileSync(path, JSON.stringify(json));
-        const host = join(w.root, 'pf/host/go/main.go');
-        writeFileSync(
-            host,
-            readFileSync(host, 'utf8')
-                .replace(/LmLineOutcome/g, 'LmLine2Outcome')
-                .replace(/\) Line\(/, ') Line2('),
-        );
+        // The foreign symbol comes from the Laminar name, so the rename changes the bound symbol
+        // (`console_line`-style `ConsoleLine` becomes `ConsoleEchoLine`), and the host follows.
+        const rename = (file: string, pairs: [RegExp | string, string][]) => {
+            const path = join(w.root, file);
+            let text = readFileSync(path, 'utf8');
+            for (const [from, to] of pairs) text = text.replace(from, to);
+            writeFileSync(path, text);
+        };
+        rename('pf/Console.lm', [['hosted line ', 'hosted echoLine ']]);
+        rename('app/main.lm', [['Console.line(', 'Console.echoLine(']]);
+        rename('pf/host/go/main.go', [
+            [/LmConsoleLineOutcome/g, 'LmConsoleEchoLineOutcome'],
+            [/\) ConsoleLine\(/, ') ConsoleEchoLine('],
+        ]);
         const after = build(w, 'b');
         expect(after.assemblyFingerprint).not.toBe(before.assemblyFingerprint);
         expect(after.cacheStatus).toBe('miss');
+        expect(build(w, 'c').cacheStatus).toBe('hit');
     });
 
     test('platform declaration, runtime-service and manifest changes invalidate separately', () => {
@@ -395,14 +392,17 @@ describe.skipIf(!hasGo)('assembly cache through normal commands', () => {
             writeFileSync(join(root, 'pf/help.txt'), 'help\n');
             const path = join(root, 'pf/platform.json');
             const json = JSON.parse(readFileSync(path, 'utf8'));
-            const go = json.adapters.find((a: any) => a.profile === 'go-native');
-            go.assembly.assets = [{ source: 'help.txt', destination: 'assets/help.txt' }];
+            // The go-native adapter omits its module, so the assets are the whole declaration.
+            json.adapters['go-native'].assembly = {
+                assets: [{ source: 'help.txt', destination: 'assets/help.txt' }],
+            };
             writeFileSync(path, JSON.stringify(json));
         });
         const services = changed((root) => {
             const path = join(root, 'pf/platform.json');
             const json = JSON.parse(readFileSync(path, 'utf8'));
-            for (const a of json.adapters) a.runtimeServices = { schemaVersion: 1, operations: {} };
+            for (const a of Object.values<any>(json.adapters))
+                a.runtimeServices = { schemaVersion: 1, operations: {} };
             writeFileSync(path, JSON.stringify(json));
         });
         const fingerprints = new Set([original, declaration, assembly, services]);
@@ -532,13 +532,74 @@ test "adds" {
         expect(result.status).toBe(0);
     });
 
-    test('unsupported targets, adapters and artifact destinations are usage errors', () => {
+    test('single-adapter platforms infer their adapter for check and test', () => {
+        const chat = join(examples, 'go-chat/apps/chat.lm');
+        const checked = cli('check', chat);
+        expect([checked.status, checked.stdout]).toEqual([0, `${chat}: ok\n`]);
+        for (const extra of [[], ['--target', 'go'], ['--target', 'reference']]) {
+            const tested = cli('test', chat, ...extra);
+            expect(tested.status).toBe(0);
+            expect(tested.stdout).toContain('2 passed');
+        }
+        const unsupported = cli('test', chat, '--target', 'native');
+        expect(unsupported.status).toBe(1);
+        expect(unsupported.stderr).toContain('supported: go-native (--target go), reference');
+    }, 30_000);
+
+    test('multi-adapter check covers every declared profile and reports which one failed', () => {
+        const w = workspace({
+            app: `${APP.split('\n').slice(0, 2).join('\n')}\nfn unused() { 1 + "x" }\nfn main() { Console.line("ok") }\n`,
+        });
+        const result = cli('check', w.file);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('profile c-native:');
+        expect(result.stderr).toContain('profile go-native:');
+        expect(result.stderr).toContain('profile ts-node:');
+    });
+
+    test('multi-adapter run/build/emit require --target and list the declared ones', () => {
+        const w = workspace();
+        for (const command of ['run', 'build', 'emit']) {
+            const args =
+                command === 'build' || command === 'emit' ? ['-o', w.destination('out')] : [];
+            const result = cli(command, w.file, ...args);
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain('declares several adapters');
+            expect(result.stderr).toContain('native (c-native)');
+            expect(result.stderr).toContain('go (go-native)');
+        }
+    });
+
+    test('--filter still selects tests on an explicit platform', () => {
+        const w = workspace({
+            app: `${APP}
+test "first" {
+    assertEqual(1 + 1, 2)
+}
+test "second" {
+    assertEqual(2 + 2, 4)
+}
+`,
+        });
+        const result = cli('test', w.file, '--target', 'reference', '--filter', 'second');
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('second');
+        expect(result.stdout).not.toContain('first');
+        expect(result.stdout).toContain('1 passed');
+    });
+
+    test('deps reports a Go module with no third-party requirements', () => {
+        const result = cli('deps', join(examples, 'hello-cli/main.lm'));
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('no third-party Go modules to vendor');
+    });
+
+    test('unsupported targets, removed options and artifact destinations are usage errors', () => {
         const hello = join(examples, 'hello-cli/main.lm');
         expect(cli('run', hello, '--target', 'js').status).toBe(1);
         expect(cli('emit', hello, '--target', 'go').stderr).toContain('-o');
-        expect(cli('check', hello, '--adapter', 'nope').status).toBe(1);
-        const plain = workspace({ app: 'fn main() { 1 }\n' });
-        expect(cli('check', plain.file, '--adapter', 'x').status).toBe(1);
+        // The target selects the adapter: a platform has one per profile.
+        expect(cli('check', hello, '--adapter', 'x').stderr).toContain('Unknown option --adapter');
     });
 
     test.skipIf(!hasGo)('run exits with the platform convention', () => {

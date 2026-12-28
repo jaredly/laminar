@@ -1,4 +1,5 @@
 import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { child, key } from '@/src/keys.ts';
 import type { Instruction, ValueType, WasmModule } from './syntax.ts';
 export function unsigned(value: number): number[] {
     if (!Number.isSafeInteger(value) || value < 0 || value > 0xffffffff)
@@ -123,17 +124,23 @@ const memoryOps: Record<string, [number, number]> = {
 /** Deterministic binary emission; no assembler or external toolchain. */
 export function encodeWasm(module: WasmModule): Uint8Array<ArrayBuffer> {
     const signatures: { params: ValueType[]; results: ValueType[] }[] = [];
+    const signatureIndex = new Map<string, number>();
     const signature = (params: ValueType[], results: ValueType[]) => {
         if (params.length > 1000 || results.length > 1000)
             throw new BackendDiagnostic(
                 'wasm-signature-too-wide',
                 'Wasm signatures are limited to 1000 parameters and results',
             );
-        const key = JSON.stringify([params, results]);
-        let n = signatures.findIndex((s) => JSON.stringify([s.params, s.results]) === key);
-        if (n < 0) {
+        const signatureKey = key(
+            'signature',
+            child(key('params', ...params)),
+            child(key('results', ...results)),
+        );
+        let n = signatureIndex.get(signatureKey);
+        if (n === undefined) {
             n = signatures.length;
             signatures.push({ params, results });
+            signatureIndex.set(signatureKey, n);
         }
         return n;
     };

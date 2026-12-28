@@ -1,4 +1,4 @@
-type Shape := [Square(Sise)]
+type Shape = [Square(Sise)]
 
 fn area(mut s) {
     match s {

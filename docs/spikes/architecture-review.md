@@ -73,8 +73,8 @@ This program returns `"fine"` on the reference evaluator and `"WRONG"` on Wasm:
 
 ```
 // laminar: dual
-fn safe(n) { try { if n > 100 then throw Small(n) else "fine" } catch { _ -> "WRONG" } }
-{ try { if true then throw Worse(9) else "none" } catch { Worse(_) -> safe(1) } }
+fn safe(n) { try { if n > 100 { throw Small(n) } else { "fine" } } catch { _ -> "WRONG" } }
+{ try { if true { throw Worse(9) } else { "none" } } catch { Worse(_) -> safe(1) } }
 ```
 
 If the inner `catch` names its cases instead of using `_`, no arm matches the stale error and the

@@ -82,7 +82,8 @@ it('compiles the recursive search to pointers into the list', () => {
     const code = compile(update('[1, 2, 3]', 2, 20));
     const find = body(code, 'find');
     expect(find).toMatch(/\.tag=Option_Int_Some, \.v0=&\(\*v\d+\)\.item0/);
-    expect(find).toMatch(/= find\(NULL, needle, v\d+\);/);
+    // The next cell is the next pass of a loop, still a pointer into the list.
+    expect(find).toMatch(/lst = v\d+;\s*continue;/);
     const cons = find.slice(
         find.indexOf('case List_Float_cons'),
         find.indexOf('case List_Float_nil'),
@@ -129,7 +130,7 @@ executeGo('runs a constructor lens in Go', async () => {
     );
 });
 
-const choice = `type Choice(a, b) := [Both(a, b), Neither]
+const choice = `type Choice(a, b) = [Both(a, b), Neither]
 fn both(mut ~(a, b)) ~{Choice.Both(a, b)}
 {
     let mut p = (1, 2)
@@ -143,8 +144,8 @@ fn both(mut ~(a, b)) ~{Choice.Both(a, b)}
     }
     p
 }`;
-// A union with a boxed variant cannot be scattered; the temporary form does not support it either.
-const tree = `type Tree(a) := [Leaf, Node(a, Tree(a))]
+// A union with a boxed variant cannot be scattered, so its lens has a temporary box.
+const tree = `type Tree(a) = [Leaf, Node(a, Tree(a))]
 fn node(mut ~(v, t)) ~{Tree.Node(v, t)}
 {
     let mut p = (1, Tree.Leaf)
@@ -155,7 +156,8 @@ fn node(mut ~(v, t)) ~{Tree.Node(v, t)}
         }
         Leaf -> ()
     }
-    p
+    let (n, _) = p
+    n
 }`;
 it('scatters a multi-field constructor into one pointer per field', () => {
     const code = compile(choice);
@@ -163,8 +165,11 @@ it('scatters a multi-field constructor into one pointer per field', () => {
         /\.tag=Choice_\w+_Both, \.v0_0=a_b\.item0\.read, \.v0_1=a_b\.item1\.read/,
     );
 });
-it('reports a constructor lens over a boxed variant as unsupported', () => {
-    expect(() => compile(tree)).toThrow('Constructor lens over a boxed variant');
+execute('writes through a constructor lens over a boxed variant natively', async () => {
+    await expectRun('native', tree, { expected: 5 });
+});
+executeGo('writes through a constructor lens over a boxed variant in Go', async () => {
+    await expectRun('go', tree, { expected: 5 });
 });
 execute('runs a multi-field scattered lens natively', async () => {
     await expectRun('native', choice, { expected: [12, 7] });

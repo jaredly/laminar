@@ -1,5 +1,5 @@
-type Other := Int
-type Settings := {other: Other}
+type Other = Int
+type Settings = {other: Other}
 
 impl Settings {
     derive schema

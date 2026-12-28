@@ -2,10 +2,10 @@
 // never touches a DOM or names an application field; a browser adapter would render these.
 
 
-type Form := []
+type Form = []
 
 impl Form {
-    type Control := [
+    type Control = [
         BoolControl(String, String),
         TextControl(String, String),
         IntegerControl(String, String),

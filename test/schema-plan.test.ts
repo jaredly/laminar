@@ -784,7 +784,7 @@ describe('schema planner plans', () => {
             name: 'U8',
             validation: { bounds: { min: '0', max: '255' } },
         });
-        const alias = field(plan.root, 'alias');
+        const alias = field(plan.root, 'other');
         expect(alias.shape.nominal).toEqual({
             identity: declarationIdentity('/app/Inner.lm', ['Inner']),
             name: 'Alias',
@@ -818,7 +818,7 @@ describe('schema planner plans', () => {
             validation: { op: 'ref', identity: innerId },
             encoding: { op: 'ref', identity: innerId },
         });
-        expect(field(plan.root, 'alias').shape).toMatchObject({
+        expect(field(plan.root, 'other').shape).toMatchObject({
             kind: 'nominal',
             identity: innerId,
             expected: 'Alias',

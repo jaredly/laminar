@@ -25,7 +25,7 @@ binary input and views; F6 portable monotonic timing; F7 shared counters. These 
 separate compiler/library changes requiring their own regression tests. This suite
 must not silently implement those changes as algorithm tuning.
 
-Queue borrowing example: `{ let (buf, _, count) = ~q; if full then grow(~q) }`
+Queue borrowing example: `{ let (buf, _, count) = ~q; if full { grow(~q) } }`
 (where statements are newline separated) gets `use-while-borrowed`: the aliases
 keep q exclusively borrowed. Workaround: `full(~q)` returns a Bool and releases
 its aliases before `grow(~q)`. This helper is a language-rule workaround, not

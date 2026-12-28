@@ -1,4 +1,4 @@
-type opaque Token := String
+type opaque Token = String
 impl Token {
     derive eq
     derive eq

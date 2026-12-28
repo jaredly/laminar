@@ -8,6 +8,7 @@ import { CompileError, checkSourceWithItems } from './frontend.ts';
 import { defaultPlatformSelection } from './default-platform.ts';
 import type { ReferenceOptions } from './eval-typed.ts';
 import { builtinSourceBindings } from './frontend/builtin-modules.ts';
+import { bundledMembers } from './bundled-members.ts';
 import { preludeConstructors, preludeTypes } from './frontend/builtins.ts';
 import { displayChar, sourceEscapes } from './frontend/display.ts';
 import type { TopItem } from './frontend/ast.ts';
@@ -40,7 +41,7 @@ let cachedPrelude: ReplPrelude | undefined;
  * The definitions a REPL session starts with, read from the same inventories the checker seeds:
  * the builtin and prelude types, then every term the source prelude binds — intrinsic operators,
  * retained globals, qualified builtin members and the `Option` constructors. Host services
- * (`print`, `spawn`, …) are absent: they belong to a selected platform, and the REPL selects
+ * (`print`, `sleep`, …) are absent: they belong to a selected platform, and the REPL selects
  * none. `List` is built with `[x, ...xs]` literals, so `nil` and `cons` are not bare terms.
  */
 export function describeReplPrelude(): ReplPrelude {
@@ -50,17 +51,26 @@ export function describeReplPrelude(): ReplPrelude {
             name,
             type: arity > 0 ? `${name}(a)` : name,
         })),
-        ...[...preludeTypes().keys()].map((name) => ({ name, type: `${name}(a)` })),
+        ...[...preludeTypes()].map(([name, { params }]) => ({
+            name,
+            type: params.length
+                ? `${name}(${params.map((_, index) => String.fromCharCode(97 + index)).join(', ')})`
+                : name,
+        })),
     ];
     const terms: ReplPreludeEntry[] = [
         ...[...builtinSourceBindings()].map(([name, { scheme }]) => ({
             name,
             type: printSchemeSpans(scheme).type,
         })),
+        ...[...bundledMembers().bindings].map(([name, { scheme }]) => ({
+            name,
+            type: printSchemeSpans(scheme).type,
+        })),
         ...[...preludeConstructors()]
-            .filter(([key]) => typeOf(key) === 'Option')
+            .filter(([key]) => typeOf(key) === 'Option' || typeOf(key) === 'Result')
             .map(([key, scheme]) => ({
-                name: tagOf(key),
+                name: typeOf(key) === 'Option' ? tagOf(key) : key.replace('/', '.'),
                 type: printSchemeSpans(scheme).type,
             })),
     ];
@@ -386,6 +396,7 @@ const unsupported = (item: TopItem, allowImports: boolean): string | undefined =
         case 'app-header':
         case 'platform-header':
         case 'requires-header':
+        case 'uses-header':
         case 'exposes-header':
             return 'platform headers are not supported in the REPL';
         case 'impl':

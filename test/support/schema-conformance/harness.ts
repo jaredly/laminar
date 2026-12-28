@@ -102,7 +102,10 @@ export function looseInputSource(value: unknown): string {
         return `Schema.Input.IList([${value.map(looseInputSource).join(', ')}])`;
     if (typeof value === 'object')
         return `Schema.Input.IRecord([${Object.entries(value)
-            .map(([key, one]) => `(${JSON.stringify(key)}, ${looseInputSource(one)})`)
+            .map(
+                ([key, one]) =>
+                    `Schema.InputField.{key: ${JSON.stringify(key)}, value: ${looseInputSource(one)}}`,
+            )
             .join(', ')}])`;
     return 'Schema.Input.INone';
 }
@@ -182,7 +185,9 @@ export function externalToLaminarInput(
                 return looseInputSource(value);
             const entries = Object.entries(value as Record<string, unknown>).map(([key, one]) => {
                 const field = (shape.fields ?? []).find((candidate) => candidate.key === key);
-                return `(${JSON.stringify(key)}, ${field ? recurse(one, field.shape) : looseInputSource(one)})`;
+                return `Schema.InputField.{key: ${JSON.stringify(key)}, value: ${
+                    field ? recurse(one, field.shape) : looseInputSource(one)
+                }}`;
             });
             return `${prefix}IRecord([${entries.join(', ')}])`;
         }
@@ -215,18 +220,18 @@ fn showAll(items: List(Schema.Input)): String {
         [x, ...rest] -> "\${showInput(x)},\${showAll(rest)}"
     }
 }
-fn showEntries(entries: List((String, Schema.Input))): String {
+fn showEntries(entries: List(Schema.InputField)): String {
     match entries {
         [] -> ""
-        [(k, v), ...rest] -> "\${k}=\${showInput(v)},\${showEntries(rest)}"
+        [Schema.InputField.{key: k, value: v}, ...rest] -> "\${k}=\${showInput(v)},\${showEntries(rest)}"
     }
 }
 // Keeps the sign of zero visible: interpolation prints both zeros alike on the reference evaluator.
 fn zeroSign(f: Float): String {
-    try { if 1.0 / f < 0.0 then { "-0" } else { "0" } } catch { _ -> "0" }
+    try { if 1.0 / f < 0.0 { "-0" } else { "0" } } catch { _ -> "0" }
 }
 fn showFloat(f: Float): String {
-    if f == 0.0 then { zeroSign(f) } else { "\${f}" }
+    if f == 0.0 { zeroSign(f) } else { "\${f}" }
 }
 fn showInput(input: Schema.Input): String {
     match input {

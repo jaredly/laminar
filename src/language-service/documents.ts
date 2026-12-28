@@ -44,6 +44,24 @@ export class LineIndex {
     range(span: Span): { start: Position; end: Position } {
         return { start: this.positionAt(span.start), end: this.positionAt(span.end) };
     }
+
+    /** Split a span at line terminators, keeping only the content of each line. */
+    splitLines(span: Span): Span[] {
+        const start = Math.max(0, span.start);
+        const end = Math.min(this.#length, span.end);
+        if (end <= start) return [];
+        const result: Span[] = [];
+        let line = this.positionAt(start).line;
+        while (line < this.#lines.length) {
+            const bounds = this.#lines[line]!;
+            if (bounds.start >= end) break;
+            const from = Math.max(start, bounds.start);
+            const to = Math.min(end, bounds.end);
+            if (to > from) result.push({ start: from, end: to });
+            line++;
+        }
+        return result;
+    }
 }
 
 export type DocumentSnapshot = Readonly<{

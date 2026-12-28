@@ -27,7 +27,8 @@ export type Pat =
      * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.
      */
     | { type: 'number'; value: number; int?: string; loc: Loc }
-    | { type: 'drop'; loc: Loc }
+    /** `lent` is set by `normalizeBorrowed`: a borrowed match puts back what `_` passes over. */
+    | { type: 'drop'; lent?: true; loc: Loc }
     | { type: 'tuple'; items: Pat[]; loc: Loc }
     /**
      * `of` names the type of a qualified constructor, as in `Color.Red`. `wrapper` marks
@@ -140,7 +141,7 @@ export type TypeDecl =
           linear?: boolean;
           opaque?: boolean;
       }
-    /** `type Name := Backing`: a new type that wraps its backing type. */
+    /** `type Name = Backing`: a new type that wraps its backing type. */
     | {
           type: 'nominal';
           name: Id;
@@ -167,15 +168,21 @@ export type Requirement =
     | { kind: 'value'; name: Id; ann: Type; loc: Loc };
 /** One or more capability names after `derives`; the parser's helper rule yields a list. */
 export type Derivation = Id[];
+/** `alias: "path" [Module, ...]`: the modules a contract brings in from another platform. */
+export type UsesEntry = { alias: Id; path: Id; modules: Id[]; loc: Loc };
+/** `Name`, `alias.Name` or `alias.Name as Other` in an `exposes` header. */
+export type Exposure = { alias?: Id; name: Id; as?: Id; loc: Loc };
 export type HeaderItem =
     | { type: 'app-header'; alias: Id; path: string; loc: Loc }
     | { type: 'platform-header'; name: string; loc: Loc }
     | { type: 'requires-header'; items: Requirement[]; loc: Loc }
-    | { type: 'exposes-header'; names: Id[]; loc: Loc };
+    | { type: 'uses-header'; entries: UsesEntry[]; loc: Loc }
+    | { type: 'exposes-header'; items: Exposure[]; loc: Loc };
 export const isHeader = (item: TopItem): item is HeaderItem =>
     item.type === 'app-header' ||
     item.type === 'platform-header' ||
     item.type === 'requires-header' ||
+    item.type === 'uses-header' ||
     item.type === 'exposes-header';
 export type File = TopItem[];
 /** An item of a program. */
@@ -185,6 +192,8 @@ export type TopItem = FileItem | TestItem | RejectsItem | ImportItem | HeaderIte
 /** File-only dependency declaration, consumed before preparation and checking. */
 export type ImportItem = {
     compilerOnly?: true;
+    /** Supplied by the compiler, so a name the file already has keeps its own meaning. */
+    implicit?: true;
     type: 'import';
     path: string;
     alias?: Id;
@@ -265,6 +274,7 @@ export type Lens =
           loc: Loc;
           borrowedOwner?: boolean;
           mut?: boolean;
+          evaluated?: true;
           /** The binding of a constant's value that name resolution makes a lens of it from. */
           constant?: true;
       }
@@ -287,7 +297,10 @@ export type Lens =
      * type it is not replaceable as a whole (see docs/done/scattered-constructor-lenses.md).
      */
     | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Lens[]; loc: Loc }
-    | { type: 'case'; value: Term; matchType?: Id; cases: LensCase[]; loc: Loc };
+    | { type: 'case'; value: Term; matchType?: Id; cases: LensCase[]; loc: Loc }
+    /** `async f(x)`: a task that makes the call. `desugarAsync` replaces it. */
+    | { type: 'async'; call: AsyncCall; loc: Loc };
+export type AsyncCall = Linear & { type: 'apply' };
 
 export type Term = Linear | { type: 'lens'; lens: Lens };
 
@@ -300,6 +313,8 @@ export type Focus = { written: Pat };
 export type LinearCase = { pat: Pat; body: Linear; mut?: boolean; focus?: Focus };
 /** The arms of a `catch`. */
 export type CatchArms = LinearCase[];
+/** The operand of a short `try`: a primary or unary expression with its suffixes, or a block. */
+export type TightOperand = Linear;
 export type LensCase = { pat: Pat; body: Lens; mut?: boolean; focus?: Focus };
 
 export type LinearOps = { loc: Loc; end?: Loc } & (
@@ -380,6 +395,11 @@ export type Linear =
           loc: Loc;
           borrowedOwner?: boolean;
           mut?: boolean;
+          /**
+           * Set by `desugarAsync` on a name for what it evaluates apart. Unlike a plain binding it
+           * is moved by its one use, and is shared there only if its value is.
+           */
+          evaluated?: true;
       }
     | {
           type: 'fn';
@@ -391,6 +411,8 @@ export type Linear =
           loc: Loc;
           /** A constant, checked as a function of no arguments that gives its value. */
           constant?: true;
+          /** What a task runs, made by `desugarAsync`. */
+          task?: true;
           /** Force at least a once closure, even without captures. */
           once?: true;
           /** Compiler-authorized bodyless platform operation. */
@@ -399,14 +421,14 @@ export type Linear =
     | { type: 'index'; target: Linear; index: Term; loc: Loc }
     /** Move field `name` out of a variable's record: `r.x`, `r.a.b`. */
     | { type: 'field'; target: Linear; name: string; loc: Loc; sourceName?: WrittenName }
-    /** `detached`: the call runs as its own task and its result is not waited for (`spawn`). */
     | {
           type: 'apply';
           fn: Linear;
           args: Term[];
           isLens?: boolean;
           share?: boolean;
-          detached?: boolean;
+          /** `dup(~x)`, which moves `x` instead unless its value is shared: see `evaluated`. */
+          taken?: true;
           loc: Loc;
           /** A use of the constant of this full name, which is a call of its function. */
           constant?: string;
@@ -435,8 +457,13 @@ export type Linear =
     | { type: 'case'; value: Term; matchType?: Id; cases: LinearCase[]; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
-    /** `try body catch {...}`: the arms match what `body` throws. The rest is thrown on. */
-    | { type: 'try'; body: Linear; cases: LinearCase[]; loc: Loc };
+    /**
+     * `try body catch {...}`: the arms match what `body` throws. The rest is thrown on.
+     * `short` marks the synthetic node that short `try e` builds, and `task` that of an `async`
+     * call. The errors of a task are left open, so that it can be in a list with tasks that throw
+     * others.
+     */
+    | { type: 'try'; body: Linear; cases: LinearCase[]; loc: Loc; short?: true; task?: true };
 
 export type RecordOp = 'extend' | 'update' | 'remove' | 'replace';
 export type RecordItem =
@@ -512,6 +539,8 @@ export const free = (expr: Term | Lens): string[] => {
             });
             return res;
         }
+        case 'async':
+            return free(expr.call);
         // case "additive_product":
         //     throw new Error("not uet");
         case 'vector':
@@ -600,6 +629,9 @@ export const getFree = (
             });
             return;
         }
+        case 'async':
+            getFree(bound, expr.call, ref, deref);
+            return;
         // case "additive_product":
         //     throw new Error("not uet");
         case 'vector':
@@ -692,6 +724,19 @@ export type TypePart = { loc: Loc; end?: Loc } & (
     /** `!X` or `![...]`; `bare` is the first, which a dotted name may continue. */
     | { kind: 'effects'; effects: EffectTerm[]; bare?: true }
 );
+/** A segment of a dotted effect name after `!`. */
+export type TypeSegment = TypePart;
+/** The pieces of an effectful flat type, read right to left. */
+export type EffectfulRun = TypePart[];
+export type EffectfulName = TypePart;
+export type EffectfulSegmentName = TypePart;
+export type EffectfulAfterName = TypePart[];
+export type EffectfulAfterDotted = TypePart[];
+export type EffectfulContinuation = TypePart[];
+/** The wrapper types that a tight type list can hold. */
+export type TypeTuple = Type;
+export type TypeUnion = Type;
+export type TypeRecord = Type;
 /** A token of a dotted pattern such as `G.R.A(x)`, after its first two names. */
 export type PatPart = { loc: Loc; end?: Loc } & (
     | { kind: 'name'; name: Id }
@@ -707,10 +752,10 @@ export type LensPart = { loc: Loc; end?: Loc } & (
     | { kind: 'args'; args: Lens[] }
 );
 
-/** A token of `if c then a else b`: the keywords, operators and operands in source order. */
+/** A token of an `if` condition, its branches, or an infix run: keywords, operators and operands. */
 export type IfPart = { loc: Loc; end?: Loc } & (
-    | { kind: 'then' | 'else' | 'not' | 'if' | 'throw' }
+    | { kind: 'else' | 'not' | 'if' }
     | { kind: 'op'; op: Op }
-    /** `braced` is written as a `{...}`, which an `if` without `then` takes as a block. */
+    /** `braced` is written as a `{...}`, which an `if` takes as a branch block. */
     | { kind: 'value'; value: Linear; braced?: boolean }
 );

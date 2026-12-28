@@ -1,4 +1,4 @@
-import { Linear, IfPart } from './ast.ts';
+import { Lens, Linear, IfPart, Pat, Term } from './ast.ts';
 import { Op } from '@/parser-generator/lexer.ts';
 import { ActionFault } from '@/parser-generator/grammar-lexer.ts';
 
@@ -17,6 +17,131 @@ export const fault: (message: string, at?: { loc: number; end?: number }) => nev
 export const endOf = (part: unknown): { end?: number } => {
     const end = (part as { end?: number } | undefined)?.end;
     return end === undefined ? {} : { end };
+};
+
+/**
+ * One statement of a block, read flat before the block's action folds the statements into the
+ * nested `let`/`inject` AST. `loc` and `end` are the statement's own source range.
+ */
+export type BlockStatement =
+    | { kind: 'expression'; value: Linear; loc: number; end?: number }
+    | { kind: 'let'; pat: Pat; value: Term; mut?: boolean; loc: number; end?: number }
+    | { kind: 'inject'; name: string; value: Linear; loc: number; end?: number };
+
+export type LensBlockStatement =
+    | { kind: 'expression'; value: Lens | Term; loc: number; end?: number }
+    | { kind: 'let'; pat: Pat; value: Term; mut?: boolean; loc: number; end?: number };
+
+type SourceRange = { loc: number; end?: number };
+
+function foldLinear(
+    items: readonly BlockStatement[],
+    outerLoc: number,
+    outerEnd: number,
+    innerEnd: number,
+): Linear {
+    const last = items.at(-1);
+    if (!last) fault('a block needs an expression');
+    if (last.kind !== 'expression')
+        fault('a block must end with an expression', { loc: last.loc, end: last.end });
+    if (items.length === 1) return last.value;
+    let body: Linear = last.value;
+    for (let i = items.length - 2; i >= 0; i--) {
+        const at = items[i]!;
+        const loc = i === 0 ? outerLoc : at.loc;
+        const end = i === 0 ? outerEnd : innerEnd;
+        if (at.kind === 'expression')
+            body = {
+                type: 'let',
+                pat: { type: 'drop', loc },
+                value: at.value,
+                body,
+                loc,
+                ...endOf({ end }),
+            };
+        else if (at.kind === 'let')
+            body = {
+                type: 'let',
+                pat: at.pat,
+                value: at.value,
+                body,
+                ...(at.mut ? { mut: true } : {}),
+                loc,
+                ...endOf({ end }),
+            };
+        else
+            body = {
+                type: 'inject',
+                name: at.name,
+                value: at.value,
+                body,
+                loc,
+                ...endOf({ end }),
+            };
+    }
+    return body;
+}
+
+/** Fold a `\n` list of statements as `Linear` did when its grammar was right-recursive. */
+export const foldLinearStatements = (items: BlockStatement[], node: SourceRange): Linear => {
+    const first = items[0];
+    if (!first) fault('a block needs an expression');
+    const end = node.end ?? items.at(-1)?.end ?? node.loc;
+    return foldLinear(items, first.loc, end, end);
+};
+
+/** Fold the statements after a lens block's first statement, as its `Linear` body. */
+export const foldLinearRest = (items: BlockStatement[], node: SourceRange): Linear =>
+    foldLinearStatements(items, { loc: node.loc, end: items.at(-1)?.end ?? node.end });
+
+/** Fold the statements of a braced block; an explicit binding starts at the `{`. */
+export const foldBlockStatements = (items: BlockStatement[], node: SourceRange): Linear => {
+    const first = items[0];
+    if (!first) fault('a block needs an expression');
+    const end = items.at(-1)?.end ?? node.end ?? node.loc;
+    const explicit = first.kind !== 'expression';
+    return foldLinear(
+        items,
+        explicit ? node.loc : first.loc,
+        explicit ? (node.end ?? end) : end,
+        end,
+    );
+};
+
+/** Fold the statements of a `~{ ... }` block into the nested lens AST. */
+export const foldLensBlockStatements = (items: LensBlockStatement[], node: SourceRange): Lens => {
+    const last = items.at(-1);
+    if (!last) fault('a block needs an expression');
+    if (last.kind !== 'expression')
+        fault('a block must end with an expression', { loc: last.loc, end: last.end });
+    if (items.length === 1) return last.value as Lens;
+    const end = items.at(-1)?.end ?? node.end ?? node.loc;
+    let body: Lens = last.value as Lens;
+    for (let i = items.length - 2; i >= 0; i--) {
+        const at = items[i]!;
+        const loc = i === 0 ? node.loc : at.loc;
+        const until = i === 0 ? (node.end ?? end) : end;
+        if (at.kind === 'let')
+            body = {
+                type: 'let',
+                pat: at.pat,
+                value: at.value,
+                body,
+                ...(at.mut ? { mut: true } : {}),
+                loc,
+                ...endOf({ end: until }),
+            };
+        else
+            body = {
+                type: 'let',
+                pat: { type: 'drop', loc },
+                value: at.value as Term,
+                body,
+                loc,
+                ...endOf({ end: until }),
+            };
+    }
+    return body;
 };
 export { decodeChar } from '@/parser-generator/lexer.ts';
 type Data<Expr> = {
@@ -62,7 +187,7 @@ const add = <Expr extends { type: string }>(
 
 const bool = (value: boolean, loc: Linear['loc']): Linear => ({ type: 'bool', value, loc });
 
-/** `if cond then yes else no`: a match on the Bool. */
+/** A conditional or short-circuit branch: a match on the Bool. */
 export const branch = (cond: Linear, yes: Linear, no: Linear, loc: Linear['loc']): Linear => ({
     type: 'case',
     value: cond,
@@ -123,9 +248,6 @@ export const partition = (left: Linear, rights: { op: Op; right: Linear }[]): Li
  * operand of the logical operators.
  */
 export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
-    // A branch of an `if` may throw; `throw` takes all of it.
-    if (parts[0]?.kind === 'throw')
-        return { type: 'throw', value: infixOf(parts.slice(1), loc), loc };
     type Stretch = { negate: boolean; first?: Linear; rights: { op: Op; right: Linear }[] };
     const operands: { op?: Op; stretch: Stretch }[] = [];
     let current: Stretch = { negate: false, rights: [] };
@@ -155,6 +277,7 @@ export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
         } else fault(`Unexpected ${part.kind}`, part);
     }
     if (pending) fault('Expected an operand after an operator', pending);
+    if (logical && !current.first) fault('Expected an operand after an operator', logical);
     finish();
     const expr = (s: Stretch): Linear => {
         const value = partition(s.first!, s.rights);
@@ -174,43 +297,43 @@ export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
     );
 };
 
+/** A `then` written where the old `if cond then yes else no` form had it. */
+const strayThen = (parts: IfPart[]): IfPart | undefined =>
+    parts.find(
+        (part, i) =>
+            part.kind === 'value' &&
+            !part.braced &&
+            part.value.type === 'id' &&
+            part.value.text === 'then' &&
+            parts[i - 1]?.kind === 'value',
+    );
+
 /**
- * `if` followed by `cond then yes else no`, each an expression, or by `cond { yes }` with an
- * optional `else { no }`, where a missing `else` is `()`. Either kind of `else` may start
- * another `if`, so they chain; a nested `if` anywhere else needs braces.
+ * `if` followed by a condition and a braced branch block, with an optional `else` and a braced
+ * block or another `if`, where a missing `else` is `()`. Both branches need braces, so a nested
+ * `if` anywhere but an `else` chain needs braces or parentheses.
  */
 export const ifExpr = (parts: IfPart[], loc: Linear['loc']): Linear => {
-    const then = parts.findIndex((p) => p.kind === 'then');
     const otherwise = parts.findIndex((p) => p.kind === 'else');
-    const no = otherwise === -1 ? undefined : parts.slice(otherwise + 1);
-    const rest = (last: (parts: IfPart[]) => Linear) =>
-        no![0]?.kind === 'if' ? ifExpr(no!.slice(1), loc) : last(no!);
-    // A `then` further on belongs to an `else if`.
-    if (then !== -1 && (otherwise === -1 || then < otherwise)) {
-        if (!no) fault('`if` with `then` needs `else`');
-        return branch(
-            infixOf(parts.slice(0, then), loc),
-            infixOf(parts.slice(then + 1, otherwise), loc),
-            rest((parts) => infixOf(parts, loc)),
-            loc,
-        );
-    }
     const before = otherwise === -1 ? parts : parts.slice(0, otherwise);
     const body = before.at(-1);
-    if (before.length < 2 || !body || !isBlock(body))
-        fault('`if` needs `then`, or a `{...}` block after its condition');
-    return branch(
-        infixOf(before.slice(0, -1), loc),
-        blockValue(body, loc),
-        !no
-            ? unit(loc)
-            : rest((parts) => {
-                  if (parts.length !== 1 || !isBlock(parts[0]!))
-                      fault('`else` here needs a `{...}` block or another `if`');
-                  return blockValue(parts[0], loc);
-              }),
-        loc,
-    );
+    if (before.length < 2 || !body || !isBlock(body)) {
+        const then = strayThen(parts);
+        if (then) fault('`if` branches use braces, not `then`', then);
+        fault('`if` needs a `{...}` block after its condition');
+    }
+    const cond = before.slice(0, -1);
+    const then = strayThen(cond);
+    if (then) fault('`if` branches use braces, not `then`', then);
+    const after = otherwise === -1 ? undefined : parts.slice(otherwise + 1);
+    const no = !after
+        ? unit(loc)
+        : after[0]?.kind === 'if'
+          ? ifExpr(after.slice(1), loc)
+          : after.length === 1 && isBlock(after[0]!)
+            ? blockValue(after[0]!, loc)
+            : fault('`else` here needs a `{...}` block or another `if`');
+    return branch(infixOf(cond, loc), blockValue(body, loc), no, loc);
 };
 type Block = IfPart & { kind: 'value' };
 const isBlock = (part: IfPart): part is Block => part.kind === 'value' && !!part.braced;
@@ -218,3 +341,37 @@ const unit = (loc: Linear['loc']): Linear => ({ type: 'tuple', items: [], loc })
 /** `{}` is the empty record as a value, and does nothing as a block. */
 const blockValue = ({ value }: Block, loc: Linear['loc']): Linear =>
     value.type === 'record' && !value.fields.length ? unit(loc) : value;
+
+/**
+ * Short `try e` is the explicit `try { Ok(e) } catch { mut error -> Err(error) }`: one arm
+ * catches the whole escaping error union and moves it into `Err`, as the handler owns it; a
+ * linear error payload needs that move. `$` cannot start a source name, so the arm binds nothing
+ * the user wrote. `short` marks the synthetic node so binding modes move its catch arm. The
+ * synthetic nodes take the short `try`'s location.
+ */
+export const shortTry = (body: Linear, loc: Linear['loc']): Linear & { type: 'try' } => {
+    const error = '$tryError';
+    return {
+        type: 'try',
+        short: true,
+        body: { type: 'constructor', name: 'Ok', args: [body], loc },
+        cases: [
+            {
+                pat: { type: 'id', text: error, loc },
+                body: {
+                    type: 'constructor',
+                    name: 'Err',
+                    args: [{ type: 'id', text: error, loc }],
+                    loc,
+                },
+            },
+        ],
+        loc,
+    };
+};
+
+/** `async f(x)`, whose operand is a call that a task then makes. */
+export const asyncCall = (call: Linear, loc: Linear['loc']): Lens & { type: 'async' } =>
+    call.type === 'apply' && call.fn.type !== 'op' && !(call.fn.type === 'id' && call.fn.invented)
+        ? { type: 'async', call, loc, ...endOf(call) }
+        : fault('`async` starts a call, so it needs one after it, as in `~async f(x)`', call);

@@ -127,25 +127,25 @@ describe('declaring types one group at a time', () => {
     it('agrees for groups, parameters, functions, opaque, linear and uninhabited types', () => {
         const checker = new Checker();
         const groups = [
-            ['type Never := []'],
-            ['type Holds(a) := {never: Never, a: a}'],
-            ['type Phantom(a, b) := [Only(b)]'],
-            ['type Fn(a) := (a) ={![]}> a'],
+            ['type Never = []'],
+            ['type Holds(a) = {never: Never, a: a}'],
+            ['type Phantom(a, b) = [Only(b)]'],
+            ['type Fn(a) = (a) ={![]}> a'],
             [
-                'type Even(a, b) := [End, Next(a, Odd(a, b))]',
-                'type Odd(a, b) := [More(b, Even(a, b))]',
+                'type Even(a, b) = [End, Next(a, Odd(a, b))]',
+                'type Odd(a, b) = [More(b, Even(a, b))]',
             ],
             [
-                'type Bad(a) := [Stop(a), Go(Worse(a))]',
-                'type Worse(a) := [Call(Fn(a)), Back(Bad(a))]',
+                'type Bad(a) = [Stop(a), Go(Worse(a))]',
+                'type Worse(a) = [Call(Fn(a)), Back(Bad(a))]',
             ],
-            ['type opaque Hidden := {n: Int}'],
-            ['type opaque Shown(a) := {a: a} derive eq'],
-            ['type linear Token := Int'],
-            ['type linear Kept(a) := {token: Token, a: a}'],
-            ['type Uses(a) := [One(Shown(a)), Two(Even(a, Int)), Three(Phantom(Fn(Int), a))]'],
-            ['type Private := [Of(Hidden)]'],
-            ['type Listed(a) := [All(List(Option(a)))]'],
+            ['type opaque Hidden = {n: Int}'],
+            ['type opaque Shown(a) = {a: a} derive eq'],
+            ['type linear Token = Int'],
+            ['type linear Kept(a) = {token: Token, a: a}'],
+            ['type Uses(a) = [One(Shown(a)), Two(Even(a, Int)), Three(Phantom(Fn(Int), a))]'],
+            ['type Private = [Of(Hidden)]'],
+            ['type Listed(a) = [All(List(Option(a)))]'],
         ];
         for (const group of groups) {
             const before = new Map(checker.capabilities.entries());
@@ -174,9 +174,9 @@ describe('declaring types one group at a time', () => {
 
     it('leaves what is known as it was when a declaration is refused', () => {
         const checker = new Checker();
-        declare(checker, 'type A := [One(Int)]');
+        declare(checker, 'type A = [One(Int)]');
         const before = checker.capabilities;
-        expect(() => declare(checker, 'type B := [Two((Int) ={![]}> Int)] derive eq')).toThrow(
+        expect(() => declare(checker, 'type B = [Two((Int) ={![]}> Int)] derive eq')).toThrow(
             'derive eq',
         );
         expect(checker.capabilities).toBe(before);
@@ -186,9 +186,9 @@ describe('declaring types one group at a time', () => {
 describe('types that are hidden or not there', () => {
     const source = () => {
         const checker = new Checker();
-        declare(checker, 'type T := [A(Int)]');
-        declare(checker, 'type U := {t: T}');
-        declare(checker, 'type V := {u: U}');
+        declare(checker, 'type T = [A(Int)]');
+        declare(checker, 'type U = {t: T}');
+        declare(checker, 'type V = {u: U}');
         return checker;
     };
 
@@ -209,18 +209,18 @@ describe('types that are hidden or not there', () => {
 
     it('counts a type declared again in a fork, in what already held the hidden one', () => {
         const same = source().fork('unit/hidden', hiding('T')).fork('unit/hidden/nested');
-        declare(same, 'type T := [B(Bool)]');
+        declare(same, 'type T = [B(Bool)]');
         agrees(same);
         expect(comparable(same, 'V')).toBe(true);
         const other = source().fork('unit/hidden', hiding('T'));
-        declare(other, 'type T := [B((Int) ={![]}> Int)]');
+        declare(other, 'type T = [B((Int) ={![]}> Int)]');
         agrees(other);
         expect(comparable(other, 'V')).toBe(false);
     });
 
     it('solves for a cycle that goes back through a hidden type', () => {
         const fork = source().fork('unit/hidden', hiding('T'));
-        declare(fork, 'type T := [Leaf, Node(V)] derive eq');
+        declare(fork, 'type T = [Leaf, Node(V)] derive eq');
         agrees(fork);
         expect(comparable(fork, 'U')).toBe(true);
     });
@@ -240,8 +240,8 @@ describe('imported types', () => {
             ),
         };
     };
-    const inner = 'type Inner(a) := [In(a)]',
-        outer = 'type Outer(a) := {inner: Inner(a)}';
+    const inner = 'type Inner(a) = [In(a)]',
+        outer = 'type Outer(a) = {inner: Inner(a)}';
 
     it('does not depend on the order of the interfaces, even if one comes late', () => {
         const [first, second] = [
@@ -268,11 +268,11 @@ describe('imported types', () => {
 
     it('solves for a cycle that goes back through an imported interface', () => {
         const cycle = [
-            ['type Here(a) := [Stop(a), On(There(a))]', 'type There(a) := [Back(Here(a))]'],
+            ['type Here(a) = [Stop(a), On(There(a))]', 'type There(a) = [Back(Here(a))]'],
         ];
         for (const [here, code] of [
-            ['type Here(a) := [Stop(a), On(There(a))] derive eq', undefined],
-            ['type Here(a) := [Stop((a) ={![]}> a), On(There(a))] derive eq', 'impossible-derive'],
+            ['type Here(a) = [Stop(a), On(There(a))] derive eq', undefined],
+            ['type Here(a) = [Stop((a) ={![]}> a), On(There(a))] derive eq', 'impossible-derive'],
         ] as const) {
             const checker = new Checker();
             checker.importInterface(interfaceOf(cycle, ['Here']));
@@ -295,7 +295,7 @@ describe('imported types', () => {
         const checker = new Checker();
         checker.importInterface(interfaceOf([[inner], [outer]]));
         agrees(checker);
-        checker.importInterface(interfaceOf([['type Inner(a) := [In((a) ={![]}> a)]']]));
+        checker.importInterface(interfaceOf([['type Inner(a) = [In((a) ={![]}> a)]']]));
         agrees(checker);
         expect(comparable(checker, 'Outer(Int)')).toBe(false);
     });
@@ -306,7 +306,7 @@ describe('imported types', () => {
         for (const group of [
             [inner],
             [outer],
-            ['type Even(a) := [End, Next(a, Odd(a))]', 'type Odd(a) := [More(Even(a))]'],
+            ['type Even(a) = [End, Next(a, Odd(a))]', 'type Odd(a) = [More(Even(a))]'],
         ])
             expect(restored.restore(declare(checker, ...group))).toBe(true);
         agrees(restored);
@@ -318,25 +318,25 @@ describe('imported types', () => {
 
 it('knows the opaque and private types of other modules by what they state', () => {
     const files = {
-        'Box.lm': `type opaque Box(a) := {a: a}
+        'Box.lm': `type opaque Box(a) = {a: a}
 impl Box {
     derive eq
     fn make(a) { Box.{a: a} }
 }
 `,
-        'Shut.lm': `type opaque Shut := {n: Int}
+        'Shut.lm': `type opaque Shut = {n: Int}
 impl Shut {
     fn make(n) { Shut.{n: n} }
 }
 `,
         'Crate.lm': `import Box
-type Crate := {box: Box(Int), more: [More(Crate), Empty]}
+type Crate = {box: Box(Int), more: [More(Crate), Empty]}
 impl Crate {
     fn make(n) { Crate.{box: Box.make(n), more: Empty} }
 }
 `,
         'Sealed.lm': `import Shut
-type Sealed := {shut: Shut}
+type Sealed = {shut: Shut}
 impl Sealed {
     fn make(n) { Sealed.{shut: Shut.make(n)} }
 }
@@ -365,8 +365,8 @@ fn main() { ${body} }
 
 it('imports a constructor into the typed IR once for each way its type is declared', () => {
     const checker = new Checker(undefined, 'owner');
-    declare(checker, 'type opaque Shut := {n: Int}');
-    declare(checker, 'type linear Token := Int');
+    declare(checker, 'type opaque Shut = {n: Int}');
+    declare(checker, 'type linear Token = Int');
     const constructors = (of: Checker) =>
         new Map(of.imports.map((entry) => [entry.definition, entry] as const));
     const owned = constructors(checker);

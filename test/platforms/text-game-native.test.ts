@@ -225,7 +225,7 @@ function randomApp(expression: string, name: string): string {
         [
             'app { pf: platform "../" }',
             'import pf.Random',
-            'type State = {value: Int}',
+            'alias State = {value: Int}',
             'fps :: U32',
             'const fps = 0',
             `fn init(): State { {value: Random.below(${expression})} }`,
@@ -242,7 +242,7 @@ function pacingApp(): string {
     return createApp(
         [
             'app { pf: platform "../" }',
-            'type State = {count: Int}',
+            'alias State = {count: Int}',
             'fps :: U32',
             'const fps = 20',
             'fn init(): State { {count: 0} }',
@@ -259,7 +259,7 @@ function keyProbeApp(): string {
     return createApp(
         [
             'app { pf: platform "../" }',
-            'type State := {keys: List(String), count: Int}',
+            'type State = {keys: List(String), count: Int}',
             'fps :: U32',
             'const fps = 0',
             'fn init(): State { State.{keys: [], count: 0} }',
@@ -274,7 +274,7 @@ function keyProbeApp(): string {
             'fn join(keys: List(String), prefix: String): String {',
             '    match keys {',
             '        [] -> prefix',
-            '        [key, ...rest] -> join(rest, if prefix == "" then key else "${prefix},${key}")',
+            '        [key, ...rest] -> join(rest, if prefix == "" { key } else { "${prefix},${key}" })',
             '    }',
             '}',
             'fn display(state: State): String { "${state.count}:${join(state.keys, "")}" }',
@@ -494,10 +494,20 @@ for (const adapter of adapters) {
         });
 
         it('joins an escape sequence split across pipe writes within the grace window', async () => {
-            const file = keyProbeApp();
-            const child = spawnBuilt(build(file, target));
-            await writeStdin(child, [{ data: '\x1b', delayMs: 5 }, { data: '[A' }]);
-            const result = await collect(child);
+            const built = build(keyProbeApp(), target);
+            // The window is 25 ms. On a busy machine the pause between the writes can be longer, and
+            // then the host is right not to join them, so only an attempt that was in time counts.
+            let result: RunResult;
+            let pause: number;
+            let attempts = 0;
+            do {
+                const child = spawnBuilt(built);
+                const started = performance.now();
+                await writeStdin(child, [{ data: '\x1b', delayMs: 5 }, { data: '[A' }]);
+                pause = performance.now() - started;
+                result = await collect(child);
+            } while (pause >= 20 && ++attempts < 20);
+            expect(pause).toBeLessThan(20);
             expect(result.status).toBe(0);
             expect(result.stderr).toBe('');
             const frames = framesOf(result.stdout);

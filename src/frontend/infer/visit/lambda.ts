@@ -49,17 +49,21 @@ function leaveByThrowing(
         const { states } = ctx.effects.unwound(point, handler);
         for (const { captured: lens, final } of captured) {
             const state = states.get(lens.root);
-            // An empty one is a hole, which the unwinding has found already.
-            if (state && !state.moved && !state.empty.length)
+            if (!state || state.moved) continue;
+            const base = { row: point.row, loc: point.loc, what: point.what };
+            const name = ctx.ownership.places.get(lens.root)?.name ?? 'a captured lens';
+            if (!state.empty.length)
                 ctx.effects.hazards.push({
-                    row: point.row,
-                    loc: point.loc,
-                    what: point.what,
+                    ...base,
                     kind: 'retyped',
-                    name: ctx.ownership.places.get(lens.root)?.name ?? 'a captured lens',
+                    name,
                     found: state.type,
                     expected: final,
                 });
+            // The unwinding finds one that is empty in part, but takes one that is empty as a
+            // whole to have been used up. This one still has to end.
+            else if (state.empty.some((path) => !path.length))
+                ctx.effects.hazards.push({ ...base, kind: 'hole', name });
         }
         for (const exit of exits) {
             const state = states.get(exit.root.root);
@@ -184,6 +188,7 @@ export function lambda(
             ? checkLensBody(ctx, n, n.body.lens, sub, exits)
             : checkValueBody(ctx, n, n.body, sub, expected, vars);
     ctx.effects.handlers.pop();
+    if (n.task) requireDroppable(ctx, n, result);
     leaveByThrowing(ctx, handler, exits, n.body.type === 'lens', lensEnds);
     // A body that traps never gives anything back.
     const trapped = ctx.trapped;
@@ -202,6 +207,13 @@ export function lambda(
         exit: trapped ? [] : functionRoots.map((r) => ctx.ownership.state(r)),
     });
     const accepting = () => acceptingParameters(ctx, n, args, params.ids, sub, branchStart);
+    if (n.task)
+        for (const name of uses.values) {
+            const captured = sub.get(name);
+            if (captured && !captured.scheme && !captured.path.length)
+                if (calledOnce(ctx, captured.id!, captured.root, branchStart))
+                    ctx.ownership.calledCaptures.add(captured.id!);
+        }
     // What a member hands another counts once that one is shown to take it.
     if (n === ctx.rootFunction && ctx.group.mutual) ctx.rootAccepting = accepting;
     else ctx.ownership.callsOnce.set(n, accepting());
@@ -218,6 +230,23 @@ export function lambda(
     );
 }
 
+/** What a task gives or throws is thrown away if it is cancelled, or if nothing awaits it. */
+function requireDroppable(
+    ctx: InferVisitContext,
+    n: Linear & { type: 'fn' },
+    result: FlowTy,
+): void {
+    ctx.deferred.push(() => {
+        const given = valueOf(result);
+        if (given && isLinear(ctx.solver.resolve(given), ctx.nominal.declaredLinear))
+            ctx.error(
+                'linear-unconsumed',
+                n.loc,
+                'What this task gives or throws holds a linear value, which would be lost if the task is cancelled. Finish with it inside the task',
+            );
+    });
+}
+
 /**
  * The lenses a closure uses from outside: they must be owned ones, which it takes whole, by
  * move, and ends.
@@ -227,26 +256,25 @@ function captureLenses(
     n: Linear & { type: 'fn' },
     env: Env,
     sub: Env,
-    { lenses: borrowed, firstUses }: Uses,
+    { lenses: borrowed, firstUses, firstScopes }: Uses,
     captureRoots: Root[],
 ): { lensCaptures: Map<string, Binding>; lensEnds: LensEnd[] } {
     const lensCaptures = new Map<string, Binding>();
     for (const name of borrowed) {
-        found(
-            ctx,
-            env,
-            name,
-            firstUses,
-            n.args.flatMap((a) => names(a.pat)),
-        );
+        found(ctx, env, name, firstUses, [
+            ...n.args.flatMap((a) => names(a.pat)),
+            ...(firstScopes.get(name) ?? []),
+        ]);
         const b = ctx.lookup(env, name, n.loc);
         if (b.scheme) continue;
         if (!ctx.ownership.isOwnedLens(b))
             ctx.error(
                 'borrowed-capture',
                 (firstUses.get(name) as Spot | undefined)?.loc ?? n.loc,
-                `Closure cannot borrow outer binding ${name}`,
-                ctx.labelled(n as Spot, 'in this closure'),
+                n.task
+                    ? `A task cannot borrow${name.startsWith('$') ? '' : ` \`${name}\``}, as it runs beside the code that started it; give it a value of its own, or a lens it can own`
+                    : `Closure cannot borrow outer binding ${name}`,
+                ctx.labelled(n as Spot, n.task ? 'started here' : 'in this closure'),
             );
         lensCaptures.set(name, b);
     }
@@ -262,6 +290,8 @@ function captureLenses(
         b.root.moved = true;
         b.root.movedAt = ctx.solver.at;
         captured.root.ownedLens = { effects: b.root.ownedLens!.effects };
+        // The focus is the lens's, which its end deals with, also when a throw ends it.
+        ctx.ownership.places.set(captured.root, { name: `\`${name}\``, kept: true });
         ctx.ownership.declare(captured, name, n, 'capture');
         ctx.builder.captures.push({
             node: ctx.builder.node(n),
@@ -288,7 +318,7 @@ function captureValues(
     n: Linear & { type: 'fn' },
     env: Env,
     sub: Env,
-    { values: captures, firstUses }: Uses,
+    { values: captures, firstUses, firstScopes }: Uses,
     lensCaptures: ReadonlyMap<string, Binding>,
     captureRoots: Root[],
 ): { captureTypes: Ty[]; stateTypes: Ty[] } {
@@ -297,13 +327,10 @@ function captureValues(
     const stateTypes: Ty[] = [];
     for (const name of captures) {
         if (lensCaptures.has(name)) continue;
-        found(
-            ctx,
-            env,
-            name,
-            firstUses,
-            n.args.flatMap((a) => names(a.pat)),
-        );
+        found(ctx, env, name, firstUses, [
+            ...n.args.flatMap((a) => names(a.pat)),
+            ...(firstScopes.get(name) ?? []),
+        ]);
         const b = ctx.lookup(env, name, n.loc);
         if (!b.scheme) {
             if (b.root.readOnly)
@@ -319,6 +346,7 @@ function captureValues(
             const type = ctx.ownership.consume(b, n.loc),
                 captured = ctx.ownership.freshBinding(type);
             captured.root.callsOnce = once;
+            captured.root.mode = b.root.mode;
             ctx.ownership.declare(captured, name, n, 'capture');
             ctx.builder.captures.push({
                 node: ctx.builder.node(n),
@@ -814,51 +842,54 @@ function acceptingParameters(
         const type = args[i];
         if (a.pat.type !== 'id' || a.shared !== false || type.tag !== 'plain') return;
         if (ctx.solver.prune(type.value).tag !== 'fn') return;
-        const id = parameters[i][0],
-            root = sub.get(a.pat.text)!.root;
-        const consumed = (s: RawState) => s.empty.some((path) => !path.length);
-        if (
-            !ctx.effects.liveAtThrow.some(
-                (l) => l.root === root && !ctx.effects.neverThrows(l.row),
-            ) &&
-            consumed(ctx.ownership.state(root)) &&
-            !ctx.builder.captures.some((c) => c.from === id) &&
-            ctx.builder.uses
-                .filter((u) => u.binding === id)
-                .every((u) => {
-                    const forwarded = ctx.forwards.get(u.node);
-                    return (
-                        u.mode === 'value' &&
-                        (ctx.ownership.consumingUses.has(u.node) ||
-                            !!forwarded?.target.proven.has(forwarded.index))
-                    );
-                }) &&
-            ctx.builder.branches.slice(branchStart).every((branch) => {
-                const agrees = (joined: RawState[], arms: RawState[][]) => {
-                    const after = joined.find((s) => s.place === root.place);
-                    return (
-                        !after ||
-                        !consumed(after) ||
-                        arms.every((arm) => consumed(arm.find((s) => s.place === root.place)!))
-                    );
-                };
-                // A lens branch also runs a cleanup per arm, after its setup.
-                return (
-                    agrees(
-                        branch.output,
-                        branch.arms.map((arm) => arm.output),
-                    ) &&
-                    (!branch.restored ||
-                        agrees(
-                            branch.restored,
-                            branch.arms.map((arm) => arm.restored!),
-                        ))
-                );
-            })
-        )
+        if (calledOnce(ctx, parameters[i][0], sub.get(a.pat.text)!.root, branchStart))
             accepted.push(i);
     });
     return accepted;
+}
+/** Whether the function in the binding `id`, all of `root`, is called once on every path. */
+function calledOnce(ctx: InferVisitContext, id: string, root: Root, branchStart: number): boolean {
+    const consumed = (s: RawState) => s.empty.some((path) => !path.length);
+    return (
+        !ctx.effects.liveAtThrow.some((l) => l.root === root && !ctx.effects.neverThrows(l.row)) &&
+        consumed(ctx.ownership.state(root)) &&
+        // A task always runs, up to a wait at least, so what it calls once is called once.
+        ctx.builder.captures.every(
+            (c) => c.from !== id || ctx.ownership.calledCaptures.has(c.to),
+        ) &&
+        ctx.builder.uses
+            .filter((u) => u.binding === id)
+            .every((u) => {
+                const forwarded = ctx.forwards.get(u.node);
+                return (
+                    u.mode === 'value' &&
+                    (ctx.ownership.consumingUses.has(u.node) ||
+                        !!forwarded?.target.proven.has(forwarded.index))
+                );
+            }) &&
+        ctx.builder.branches.slice(branchStart).every((branch) => {
+            const agrees = (joined: RawState[], arms: RawState[][]) => {
+                const after = joined.find((s) => s.place === root.place);
+                return (
+                    !after ||
+                    !consumed(after) ||
+                    arms.every((arm) => consumed(arm.find((s) => s.place === root.place)!))
+                );
+            };
+            // A lens branch also runs a cleanup per arm, after its setup.
+            return (
+                agrees(
+                    branch.output,
+                    branch.arms.map((arm) => arm.output),
+                ) &&
+                (!branch.restored ||
+                    agrees(
+                        branch.restored,
+                        branch.arms.map((arm) => arm.restored!),
+                    ))
+            );
+        })
+    );
 }
 /** A name a closure captures is unbound where the body first uses it. */
 function found(

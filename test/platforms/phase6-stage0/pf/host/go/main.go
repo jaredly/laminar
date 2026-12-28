@@ -75,23 +75,23 @@ func fatal(message string) *bindings.Fatal {
 }
 func misuse(m string) dberr { return dberr{Case: errMisuse, C4V0: m} }
 
-func (h *Host) Line(text string) bindings.LmLineOutcome {
+func (h *Host) ConsoleLine(text string) bindings.LmConsoleLineOutcome {
 	fmt.Println(text)
-	return bindings.LmLineOutcome{Status: bindings.StatusOk}
+	return bindings.LmConsoleLineOutcome{Status: bindings.StatusOk}
 }
 
 var nextDb uint32
 
-func (h *Host) Open(name string) bindings.LmOpenOutcome {
+func (h *Host) DbOpen(name string) bindings.LmDbOpenOutcome {
 	if name == "bad" {
-		return bindings.LmOpenOutcome{Status: bindings.StatusDeclaredError, Error: dberr{Case: errIo, C3V0: "cannot open: " + name}}
+		return bindings.LmDbOpenOutcome{Status: bindings.StatusDeclaredError, Error: dberr{Case: errIo, C3V0: "cannot open: " + name}}
 	}
 	nextDb++
 	idx := nextDb % 8
 	gen := h.dbGen[idx] + 0xABCD
 	h.dbGen[idx] = gen
 	h.dbs[idx] = &db{gen: gen}
-	return bindings.LmOpenOutcome{Status: bindings.StatusOk, Value: mk(idx, gen)}
+	return bindings.LmDbOpenOutcome{Status: bindings.StatusOk, Value: mk(idx, gen)}
 }
 
 func (h *Host) killDb(idx uint32) int64 {
@@ -117,38 +117,38 @@ func (h *Host) live(idx uint32) int64 {
 	return n
 }
 
-func (h *Host) Close(handle uint64) bindings.LmCloseOutcome {
+func (h *Host) DbClose(handle uint64) bindings.LmDbCloseOutcome {
 	idx, d := h.dbOf(handle)
 	if d == nil {
-		return bindings.LmCloseOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale database handle")}
+		return bindings.LmDbCloseOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale database handle")}
 	}
 	if n := h.live(idx); n > 0 {
-		return bindings.LmCloseOutcome{Status: bindings.StatusDeclaredError, Error: misuse(fmt.Sprintf("statements outstanding: %d", n))}
+		return bindings.LmDbCloseOutcome{Status: bindings.StatusDeclaredError, Error: misuse(fmt.Sprintf("statements outstanding: %d", n))}
 	}
 	h.killDb(idx)
-	return bindings.LmCloseOutcome{Status: bindings.StatusOk}
+	return bindings.LmDbCloseOutcome{Status: bindings.StatusOk}
 }
 
-func (h *Host) CloseForce(handle uint64) bindings.LmCloseForceOutcome {
+func (h *Host) DbCloseForce(handle uint64) bindings.LmDbCloseForceOutcome {
 	idx, d := h.dbOf(handle)
 	if d == nil {
-		return bindings.LmCloseForceOutcome{Status: bindings.StatusFatal, Failure: fatal("closeForce: stale database handle")}
+		return bindings.LmDbCloseForceOutcome{Status: bindings.StatusFatal, Failure: fatal("closeForce: stale database handle")}
 	}
-	return bindings.LmCloseForceOutcome{Status: bindings.StatusOk, Value: h.killDb(idx)}
+	return bindings.LmDbCloseForceOutcome{Status: bindings.StatusOk, Value: h.killDb(idx)}
 }
 
-func (h *Host) Exec(handle uint64, sql string) bindings.LmExecOutcome {
+func (h *Host) DbExec(handle uint64, sql string) bindings.LmDbExecOutcome {
 	idx, d := h.dbOf(handle)
 	if d == nil {
-		return bindings.LmExecOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale database handle")}
+		return bindings.LmDbExecOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale database handle")}
 	}
 	d.log.WriteString(sql + "\n")
-	failed := func(e dberr) bindings.LmExecOutcome {
-		return bindings.LmExecOutcome{Status: bindings.StatusDeclaredError, Error: e}
+	failed := func(e dberr) bindings.LmDbExecOutcome {
+		return bindings.LmDbExecOutcome{Status: bindings.StatusDeclaredError, Error: e}
 	}
 	switch {
 	case sql == "FATAL":
-		return bindings.LmExecOutcome{Status: bindings.StatusFatal, Failure: &bindings.Fatal{Code: "host-fault", Message: "host exploded"}}
+		return bindings.LmDbExecOutcome{Status: bindings.StatusFatal, Failure: &bindings.Fatal{Code: "host-fault", Message: "host exploded"}}
 	case sql == "PIN-STMT":
 		// A host-side statement the program never prepared (models a statement cache).
 		nextStmt++
@@ -167,94 +167,94 @@ func (h *Host) Exec(handle uint64, sql string) bindings.LmExecOutcome {
 	case strings.Contains(sql, "BUSY"):
 		return failed(dberr{Case: errBusy})
 	}
-	return bindings.LmExecOutcome{Status: bindings.StatusOk}
+	return bindings.LmDbExecOutcome{Status: bindings.StatusOk}
 }
 
-func (h *Host) Log(handle uint64) bindings.LmLogOutcome {
+func (h *Host) DbLog(handle uint64) bindings.LmDbLogOutcome {
 	_, d := h.dbOf(handle)
 	if d == nil {
-		return bindings.LmLogOutcome{Status: bindings.StatusFatal, Failure: fatal("log: stale database handle")}
+		return bindings.LmDbLogOutcome{Status: bindings.StatusFatal, Failure: fatal("log: stale database handle")}
 	}
-	return bindings.LmLogOutcome{Status: bindings.StatusOk, Value: d.log.String()}
+	return bindings.LmDbLogOutcome{Status: bindings.StatusOk, Value: d.log.String()}
 }
 
-func (h *Host) Live(handle uint64) bindings.LmLiveOutcome {
+func (h *Host) DbLiveStatements(handle uint64) bindings.LmDbLiveStatementsOutcome {
 	idx, d := h.dbOf(handle)
 	if d == nil {
-		return bindings.LmLiveOutcome{Status: bindings.StatusFatal, Failure: fatal("liveStatements: stale database handle")}
+		return bindings.LmDbLiveStatementsOutcome{Status: bindings.StatusFatal, Failure: fatal("liveStatements: stale database handle")}
 	}
-	return bindings.LmLiveOutcome{Status: bindings.StatusOk, Value: h.live(idx)}
+	return bindings.LmDbLiveStatementsOutcome{Status: bindings.StatusOk, Value: h.live(idx)}
 }
 
-func (h *Host) EchoInt(_ uint64, v int64) bindings.LmEchoIntOutcome {
-	return bindings.LmEchoIntOutcome{Status: bindings.StatusOk, Value: v}
+func (h *Host) DbEchoInt(_ uint64, v int64) bindings.LmDbEchoIntOutcome {
+	return bindings.LmDbEchoIntOutcome{Status: bindings.StatusOk, Value: v}
 }
-func (h *Host) EchoU64(_ uint64, v uint64) bindings.LmEchoU64Outcome {
-	return bindings.LmEchoU64Outcome{Status: bindings.StatusOk, Value: v}
+func (h *Host) DbEchoU64(_ uint64, v uint64) bindings.LmDbEchoU64Outcome {
+	return bindings.LmDbEchoU64Outcome{Status: bindings.StatusOk, Value: v}
 }
-func (h *Host) MaxInt(_ uint64) bindings.LmMaxIntOutcome {
-	return bindings.LmMaxIntOutcome{Status: bindings.StatusOk, Value: 9223372036854775807}
+func (h *Host) DbMaxInt(_ uint64) bindings.LmDbMaxIntOutcome {
+	return bindings.LmDbMaxIntOutcome{Status: bindings.StatusOk, Value: 9223372036854775807}
 }
-func (h *Host) MinInt(_ uint64) bindings.LmMinIntOutcome {
-	return bindings.LmMinIntOutcome{Status: bindings.StatusOk, Value: -9223372036854775808}
+func (h *Host) DbMinInt(_ uint64) bindings.LmDbMinIntOutcome {
+	return bindings.LmDbMinIntOutcome{Status: bindings.StatusOk, Value: -9223372036854775808}
 }
-func (h *Host) EchoText(_ uint64, v string) bindings.LmEchoTextOutcome {
-	return bindings.LmEchoTextOutcome{Status: bindings.StatusOk, Value: v}
+func (h *Host) DbEchoText(_ uint64, v string) bindings.LmDbEchoTextOutcome {
+	return bindings.LmDbEchoTextOutcome{Status: bindings.StatusOk, Value: v}
 }
 
 var nextStmt uint32
 
-func (h *Host) Prepare(handle uint64, sql string) bindings.LmPrepareOutcome {
+func (h *Host) StmtPrepare(handle uint64, sql string) bindings.LmStmtPrepareOutcome {
 	idx, d := h.dbOf(handle)
 	if d == nil {
-		return bindings.LmPrepareOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale database handle")}
+		return bindings.LmStmtPrepareOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale database handle")}
 	}
 	if strings.Contains(sql, "SYNTAX") {
-		return bindings.LmPrepareOutcome{Status: bindings.StatusDeclaredError, Error: dberr{Case: errSyntax, C5V0: "near \"" + sql + "\""}}
+		return bindings.LmStmtPrepareOutcome{Status: bindings.StatusDeclaredError, Error: dberr{Case: errSyntax, C5V0: "near \"" + sql + "\""}}
 	}
 	nextStmt++
 	sidx := nextStmt % 32
 	gen := h.stmtGen[sidx] + 0x1357
 	h.stmtGen[sidx] = gen
 	h.stmts[sidx] = &stmt{gen: gen, db: idx}
-	return bindings.LmPrepareOutcome{Status: bindings.StatusOk, Value: mk(sidx, gen)}
+	return bindings.LmStmtPrepareOutcome{Status: bindings.StatusOk, Value: mk(sidx, gen)}
 }
 
-func (h *Host) SqlText(handle uint64) bindings.LmSqlTextOutcome {
+func (h *Host) StmtSqlText(handle uint64) bindings.LmStmtSqlTextOutcome {
 	if h.stmtOf(handle) == nil {
-		return bindings.LmSqlTextOutcome{Status: bindings.StatusFatal, Failure: fatal("sqlText: stale statement handle")}
+		return bindings.LmStmtSqlTextOutcome{Status: bindings.StatusFatal, Failure: fatal("sqlText: stale statement handle")}
 	}
-	return bindings.LmSqlTextOutcome{Status: bindings.StatusOk, Value: "stmt"}
+	return bindings.LmStmtSqlTextOutcome{Status: bindings.StatusOk, Value: "stmt"}
 }
 
-func (h *Host) BindInt(handle uint64, i, v int64) bindings.LmBindIntOutcome {
+func (h *Host) StmtBindInt(handle uint64, i, v int64) bindings.LmStmtBindIntOutcome {
 	if h.stmtOf(handle) == nil {
-		return bindings.LmBindIntOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale statement handle")}
+		return bindings.LmStmtBindIntOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale statement handle")}
 	}
 	if i < 1 {
-		return bindings.LmBindIntOutcome{Status: bindings.StatusDeclaredError, Error: misuse("bind index out of range")}
+		return bindings.LmStmtBindIntOutcome{Status: bindings.StatusDeclaredError, Error: misuse("bind index out of range")}
 	}
-	return bindings.LmBindIntOutcome{Status: bindings.StatusOk}
+	return bindings.LmStmtBindIntOutcome{Status: bindings.StatusOk}
 }
 
-func (h *Host) Step(handle uint64) bindings.LmStepOutcome {
+func (h *Host) StmtStep(handle uint64) bindings.LmStmtStepOutcome {
 	s := h.stmtOf(handle)
 	if s == nil {
-		return bindings.LmStepOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale statement handle")}
+		return bindings.LmStmtStepOutcome{Status: bindings.StatusDeclaredError, Error: misuse("stale statement handle")}
 	}
 	first := !s.stepped
 	s.stepped = true
-	return bindings.LmStepOutcome{Status: bindings.StatusOk, Value: first}
+	return bindings.LmStmtStepOutcome{Status: bindings.StatusOk, Value: first}
 }
 
-func (h *Host) Finalize(handle uint64) bindings.LmFinalizeOutcome {
+func (h *Host) StmtFinalize(handle uint64) bindings.LmStmtFinalizeOutcome {
 	idx, gen, ok := split(handle)
 	if !ok || h.stmts[idx] == nil || h.stmts[idx].gen != gen {
-		return bindings.LmFinalizeOutcome{Status: bindings.StatusFatal, Failure: fatal("finalize: stale statement handle")}
+		return bindings.LmStmtFinalizeOutcome{Status: bindings.StatusFatal, Failure: fatal("finalize: stale statement handle")}
 	}
 	delete(h.stmts, idx)
 	h.finalized++
-	return bindings.LmFinalizeOutcome{Status: bindings.StatusOk}
+	return bindings.LmStmtFinalizeOutcome{Status: bindings.StatusOk}
 }
 
 func run() int {
@@ -263,7 +263,7 @@ func run() int {
 	if f != nil {
 		return 70
 	}
-	out := instance.Run()
+	out := instance.PlatformRun()
 	destroyed := instance.Destroy()
 	if out.Status != bindings.StatusOk {
 		code, msg := "?", "?"
@@ -294,8 +294,8 @@ func parallel(n int) int {
 				done <- "new failed"
 				return
 			}
-			out := instance.Run()
-			second := instance.Run()
+			out := instance.PlatformRun()
+			second := instance.PlatformRun()
 			instance.Destroy()
 			done <- fmt.Sprintf("status=%d value=%d second=%d dbs=%d", out.Status, out.Value, second.Status, len(host.dbs))
 		}()

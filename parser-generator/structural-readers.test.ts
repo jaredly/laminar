@@ -86,7 +86,7 @@ it('redundant punctuation normalizes: [a,,b,] reads and prints as [a,b]', () => 
 it('grammar matching over the reader lines agrees with matching the whole source', () => {
     const text = [
         'fn f(x) { x + 1 }',
-        'type T := Int',
+        'type T = Int',
         'const c = 2',
         'impl T { fn g(x) { x } }',
         'let y: Int = f(1, c)',

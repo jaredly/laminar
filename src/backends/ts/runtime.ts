@@ -15,27 +15,37 @@ export class Char {
 /** Mutable, owned storage; only dup/array create independent element copies. */
 export class Vector<T> {
     readonly items: (T | Empty)[];
-    private readonly holes = new Set<number>();
+    /** How many elements are empty themselves. A hole inside an element is not counted here. */
+    private holes = 0;
+    /** An element has parts, which a pointer can empty without telling this vector. */
+    private parts = false;
     constructor(items: T[] = []) {
         this.items = items;
-        items.forEach((value, index) => {
-            if (!full(value)) this.holes.add(index);
-        });
+        for (const value of items) this.note(value);
     }
+    /** Whether no element is empty. Elements with parts have to be looked into as well: see `inner`. */
     get complete(): boolean {
-        return this.holes.size === 0;
+        return this.holes === 0;
+    }
+    /** The elements that can be incomplete themselves; none for a vector that only held scalars. */
+    get inner(): readonly unknown[] {
+        return this.parts ? this.items : [];
     }
     append(value: T): void {
-        if (!full(value)) this.holes.add(this.items.length);
+        // The array is written first: a frozen vector (debug, shared to a host) then fails with nothing changed.
         this.items.push(value);
+        this.note(value);
     }
     put(index: number, value: T | Empty): T | Empty {
         const old = this.items[index]!;
-        // Remember completeness at insertion: a nested vector can mutate in place.
-        if (full(value)) this.holes.delete(index);
-        else this.holes.add(index);
         this.items[index] = value;
+        if (old === EMPTY) this.holes--;
+        this.note(value);
         return old;
+    }
+    private note(value: T | Empty): void {
+        if (value === EMPTY) this.holes++;
+        else if (value !== null && typeof value === 'object' && !this.parts) this.parts = true;
     }
 }
 
@@ -101,21 +111,87 @@ export type HostRequest =
 export type HostReply = string | { kind: 'host-error'; message: string };
 /** What a suspending task asks of its scheduler. */
 export type Request =
-    | { op: 'send'; channel: Channel; value: unknown }
+    /** Make a task of `run`, with the dependencies `context`. Resumed at once with it. */
+    | { op: 'start'; run: Run<unknown>; context: ReadonlyMap<string, unknown> }
+    /**
+     * Wait for one of `tasks` to finish, and take what it gave: resumed with a `Taken`. Only their
+     * one holder asks, and not again for a task that it took the result of.
+     */
+    | { op: 'wait'; tasks: readonly SchedulerTask[] }
+    /**
+     * Wait until all of `tasks` have finished, or one has thrown. Resumed with the position of the
+     * one that threw first, or -1. Takes nothing.
+     */
+    | { op: 'waitAll'; tasks: readonly SchedulerTask[] }
+    /**
+     * Cancel `task` and wait for it to finish, unless it is detached. Resumed with what the task
+     * gave, if nothing took it.
+     */
+    | { op: 'end'; task: SchedulerTask }
+    /** Enter a cleanup that may wait, or leave one. */
+    | { op: 'mask'; by: 1 | -1 }
+    /** An operation of the host that may wait is about to run. */
+    | { op: 'interruption' }
+    /**
+     * Wait for what an operation of the host has promised, which `controller` tells of a cancel. One
+     * that `keeps` what it was given is told of none.
+     */
+    | { op: 'host'; pending: PromiseLike<unknown>; controller: AbortController; keeps: boolean }
+    /** One that `keeps` its value is never interrupted, as that would lose something linear. */
+    | { op: 'send'; channel: Channel; value: unknown; keeps?: true }
     | { op: 'receive'; channel: Channel }
     | { op: 'sleep'; milliseconds: number }
     | HostRequest;
+/** Nothing is ready to run until `woken`, when a sleep is over or the host has done something. */
+type Idle = { op: 'idle'; woken: Promise<void> };
+/** Which of the tasks that were waited for had finished, by its position, and what it gave. */
+type Taken = { at: number; result: unknown };
 /** Generated functions in suspending mode are generators of requests. */
 export type Run<T> = Generator<Request, T, unknown>;
-export type SchedulerTask = {
-    stack: Run<unknown>[];
+/** A task, which is also its handle. Like a channel, it is one object however often it is copied. */
+export class SchedulerTask {
+    readonly run: Run<unknown>;
+    /** The dependencies it runs with, while something else runs. */
     context: ReadonlyMap<string, unknown>;
-};
+    cancelled = false;
+    /** How many cleanups it is in the middle of. */
+    masks = 0;
+    /** Set while it is in a wait that can be interrupted: take it out of there. */
+    leave: (() => void) | undefined = undefined;
+    /** Set while the host does something for it that can be interrupted: say so to the host. */
+    abort: (() => void) | undefined = undefined;
+    /** Once it has finished, how many had by then, which says which of two was first. */
+    finished: number | undefined = undefined;
+    /** What it gave, once it has finished and until something takes it. */
+    result: unknown = undefined;
+    /** Wakes the task that waits for this one to finish. */
+    tell: (() => void) | undefined = undefined;
+    /** Ending its lens leaves it alone. */
+    detached = false;
+    constructor(run: Run<unknown>, context: ReadonlyMap<string, unknown>) {
+        this.run = run;
+        this.context = context;
+    }
+}
 /** Unbuffered: whichever side arrives first waits here for the other. */
 export class Channel<_T = unknown> {
     senders: { task: SchedulerTask; value: unknown }[] = [];
     receivers: SchedulerTask[] = [];
 }
+/** A value that is one object of the runtime's, with nothing of the program's to copy or drop. */
+const isHandle = (value: unknown): value is Channel | SchedulerTask =>
+    value instanceof Channel || value instanceof SchedulerTask;
+/** The reserved case, which a cancelled task throws: `CANCELLED` in `src/core/semantic.ts`. */
+const CANCELLED = '%cancelled';
+const interruption = (): LaminarThrow => new LaminarThrow({ tag: CANCELLED, items: [true] });
+/** Whether `error` is the host's answer to being told of a cancel. */
+const isAbort = (error: unknown, signal: AbortSignal): boolean =>
+    signal.aborted &&
+    (error === signal.reason || (error as { name?: unknown } | null)?.name === 'AbortError');
+const isPromise = (value: unknown): value is PromiseLike<unknown> =>
+    !!value &&
+    typeof value === 'object' &&
+    typeof (value as PromiseLike<unknown>).then === 'function';
 const isRun = (value: unknown): value is Run<unknown> =>
     !!value &&
     typeof value === 'object' &&
@@ -125,6 +201,8 @@ const isRun = (value: unknown): value is Run<unknown> =>
 /** Storage is erased inside this facade; read and write endpoints are independent.
  * A suspending lens can finish lazily, because restoration may run generated cleanup. */
 export interface Lens<R, W = R> {
+    /** The lenses that an aggregate lens is made of. Such a lens has no object to point into. */
+    readonly parts?: readonly Lens<unknown, never>[] | undefined;
     peek(): R | Empty;
     replace(value: W | Empty): R | Empty;
     finish(): void | Run<void>;
@@ -143,6 +221,16 @@ type Writes<L extends readonly unknown[]> = {
 const trap = (code: string, message?: string): never => {
     throw new LaminarTrap(code, message);
 };
+/** Finish a run when a host calls a function directly: it must not suspend. */
+const settleDirect = (value: unknown): unknown => {
+    if (!isRun(value)) return value;
+    const step = value.next();
+    if (step.done) return step.value;
+    return trap(
+        'unexpected-suspend',
+        'A function without suspending effects yielded to the scheduler',
+    );
+};
 const full = (initial: unknown): boolean => {
     const pending = [initial];
     while (pending.length) {
@@ -150,11 +238,74 @@ const full = (initial: unknown): boolean => {
         if (value === EMPTY) return false;
         if (value instanceof Vector) {
             if (!value.complete) return false;
+            // An element's own parts are read, not remembered: a pointer writes them in place.
+            for (const item of value.inner) pending.push(item);
             continue;
         }
-        if (value !== null && typeof value === 'object') pending.push(...Object.values(value));
+        if (value !== null && typeof value === 'object' && !isHandle(value))
+            for (const item of Object.values(value)) pending.push(item);
     }
     return true;
+};
+
+/**
+ * A tagged value whose last item is the rest of a list: `{tag, items: [head, tail]}`, or any
+ * other value with a non-empty `items` array. Its tail is walked as a loop, not as recursion.
+ */
+type Spine = { items: unknown[] } & object;
+const isSpine = (value: unknown): value is Spine =>
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    !(value instanceof Vector) &&
+    !isHandle(value) &&
+    !(value instanceof Char) &&
+    Object.hasOwn(value, 'items') &&
+    Array.isArray((value as Spine).items) &&
+    (value as Spine).items.length > 0;
+
+/**
+ * Rebuild a chain of spines (a long list) without recursing once per link. The result is what
+ * `Object.fromEntries` over the entries would give, with `leaf` applied to every other value, in
+ * the order a recursive walk would visit them: the entries before `items` of each link, the
+ * tail's subtree, then the entries after `items` of each link, innermost first.
+ */
+const rebuildSpine = (first: Spine, leaf: (value: unknown) => unknown): object => {
+    type Link = {
+        source: Record<string, unknown>;
+        target: Record<string, unknown>;
+        items: unknown[];
+        after: string[];
+    };
+    const links: Link[] = [];
+    let current: unknown = first;
+    while (isSpine(current)) {
+        const source = current as Record<string, unknown>;
+        const sourceItems = source.items as unknown[];
+        const target: Record<string, unknown> = {};
+        const items: unknown[] = [];
+        const after: string[] = [];
+        let seenItems = false;
+        for (const key of Object.keys(source)) {
+            if (seenItems) after.push(key);
+            else if (key === 'items') {
+                seenItems = true;
+                // Every item but the last is a leaf; the last is the tail, filled in below.
+                for (let k = 0; k < sourceItems.length - 1; k++) items.push(leaf(sourceItems[k]));
+                target[key] = items;
+            } else target[key] = leaf(source[key]);
+        }
+        links.push({ source, target, items, after });
+        current = sourceItems[sourceItems.length - 1];
+    }
+    let result: unknown = leaf(current);
+    for (let k = links.length - 1; k >= 0; k--) {
+        const link = links[k]!;
+        link.items.push(result);
+        for (const key of link.after) link.target[key] = leaf(link.source[key]);
+        result = link.target;
+    }
+    return result as object;
 };
 
 /** Static lowering resolves wrappers to ordinary `items`/index paths before calling this. */
@@ -166,14 +317,96 @@ const getPath = (value: unknown, path: Path): unknown => {
     }
     return value;
 };
-const setPath = (value: unknown, path: Path, replacement: unknown): unknown => {
-    if (path.length === 0) return replacement;
-    const [head, ...tail] = path;
-    const child = getPath(value, [head]);
-    const result = Array.isArray(value) ? [...value] : { ...(value as object) };
-    (result as Record<string | number, unknown>)[head] = setPath(child, tail, replacement);
-    return result;
+/**
+ * A lens is a pointer: an object, and the key in it that the lens is of. Nothing is copied to make
+ * one or put back when it ends. While a writable lens is live, the checker lets nothing else use its
+ * source, so no other pointer can be left aimed at an object that is replaced. One case is not
+ * covered: a place lent as an argument, or assigned to, may have its root replaced by a later
+ * argument or by the right side, as in `f(~p.a.b, { p := {...}; 3 })`. So a pointer is made where
+ * it is used, not where its source is lent.
+ */
+class Slot<R, W = R> implements Lens<R, W> {
+    readonly object: Record<string | number, unknown>;
+    readonly key: string | number;
+    constructor(object: object, key: string | number) {
+        this.object = object as Record<string | number, unknown>;
+        this.key = key;
+    }
+    peek(): R | Empty {
+        return this.object[this.key] as R | Empty;
+    }
+    replace(value: W | Empty): R | Empty {
+        const old = this.object[this.key];
+        this.object[this.key] = value;
+        return old as R | Empty;
+    }
+    finish(): void {}
+}
+/** A lens without its finish. It is never made of another one, so passing a lens on is not a chain. */
+class Lent<R, W = R> implements Lens<R, W> {
+    readonly lens: Lens<R, W>;
+    readonly parts: Lens<R, W>['parts'];
+    constructor(lens: Lens<R, W>) {
+        this.lens = lens;
+        this.parts = lens.parts;
+    }
+    peek(): R | Empty {
+        return this.lens.peek();
+    }
+    replace(value: W | Empty): R | Empty {
+        return this.lens.replace(value);
+    }
+    finish(): void {}
+}
+/**
+ * The items of an aggregate lens, for a match to point into. There is no array that holds them, so
+ * each index reads and writes the lens it stands for. Only a match sees one: `copy` makes a plain
+ * array of it, and what is moved out of an aggregate comes from its lens.
+ */
+class PartItems extends Array<unknown> {
+    declare readonly lenses: readonly Lens<unknown, never>[];
+    /** `map` and the like make ordinary arrays. */
+    static override get [Symbol.species]() {
+        return Array;
+    }
+    constructor(lenses: readonly Lens<unknown, never>[]) {
+        super();
+        Object.defineProperty(this, 'lenses', { value: lenses });
+        lenses.forEach((lens, index) =>
+            Object.defineProperty(this, index, {
+                enumerable: true,
+                get: () => targetOf(lens),
+                set: (value) => lens.replace(value as never),
+            }),
+        );
+    }
+}
+/**
+ * What a lens is of, to point into: the object itself, or for a lens made of others a stand-in for
+ * it. `peek` builds an aggregate's value anew, and a write into that would be lost.
+ */
+const targetOf = (lens: Lens<unknown, never>): unknown => {
+    const value = lens.peek();
+    if (!lens.parts?.length) return value;
+    const items = new PartItems(lens.parts);
+    return Array.isArray(value) ? items : { ...(value as Tagged), items };
 };
+/** The pointer to a vector's element, which writes through `put` so that empty elements are counted. */
+class ElementSlot<T> implements Lens<T> {
+    readonly vector: Vector<T>;
+    readonly index: number;
+    constructor(vector: Vector<T>, index: number) {
+        this.vector = vector;
+        this.index = index;
+    }
+    peek(): T | Empty {
+        return this.vector.items[this.index]!;
+    }
+    replace(value: T | Empty): T | Empty {
+        return this.vector.put(this.index, value);
+    }
+    finish(): void {}
+}
 
 export type TsHost = {
     stdout?: (text: string) => void;
@@ -206,6 +439,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
     // Keep ordinary callable signatures; ownership metadata never appears in the ABI.
     const closures = new WeakMap<Function, ClosureState>();
     const suppliedCopies = new WeakMap<Function, () => unknown>();
+    /** How Laminar's call bridge reaches the raw generator behind a direct wrapper. */
+    const rawInvokes = new WeakMap<Function, (...args: never[]) => unknown>();
+    /** Plain wrappers for first-class globals, cached by raw callee. */
+    const directWrappers = new WeakMap<Function, Function>();
     const copy = <T>(value: T): T => {
         if (typeof value === 'function') {
             const state = closures.get(value);
@@ -215,9 +452,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
             }
         }
         if (value instanceof Vector) return new Vector(value.items.map(copy)) as T;
-        // A channel handle is shared, like a host resource, never duplicated.
-        if (value instanceof Channel) return value as T;
+        // A handle is shared, like a host resource, never duplicated.
+        if (isHandle(value)) return value;
         if (value instanceof Char) return value;
+        if (isSpine(value)) return rebuildSpine(value, copy) as T;
         if (Array.isArray(value)) return value.map(copy) as T;
         if (value && typeof value === 'object')
             return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)])) as T;
@@ -225,20 +463,37 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
     const dispose = (value: unknown): void => {
         if (!debug) return;
-        if (typeof value === 'function') {
-            const state = closures.get(value);
-            if (!state) return;
-            // A shared closure has no affinity: dropping one holder observes nothing.
-            if (!state.shared) {
-                if (debug && state.used) trap('affine-twice');
-                if (debug && state.linear) trap('owned-lens-leak');
-                state.used = true;
-            }
-            state.captures.forEach(dispose);
-            disposed++;
-            if (debug) options.onDisposeClosure?.();
-        } else if (value && typeof value === 'object' && !(value instanceof Char))
-            Object.values(value).forEach(dispose);
+        // Pending steps, last in first out. Children are pushed in reverse so they run in order,
+        // and a closure's count is pushed before its captures so it runs after them.
+        const work: (() => void)[] = [];
+        const children = (items: readonly unknown[]): void => {
+            for (let k = items.length - 1; k >= 0; k--) work.push(() => visit(items[k]));
+        };
+        const visit = (value: unknown): void => {
+            if (typeof value === 'function') {
+                const state = closures.get(value);
+                if (!state) return;
+                // A shared closure has no affinity: dropping one holder observes nothing.
+                if (!state.shared) {
+                    if (debug && state.used) trap('affine-twice');
+                    if (debug && state.linear) trap('owned-lens-leak');
+                    state.used = true;
+                }
+                work.push(() => {
+                    disposed++;
+                    if (debug) options.onDisposeClosure?.();
+                });
+                children(state.captures);
+            } else if (
+                value &&
+                typeof value === 'object' &&
+                !(value instanceof Char) &&
+                !isHandle(value)
+            )
+                children(Object.values(value));
+        };
+        work.push(() => visit(value));
+        while (work.length) work.pop()!();
     };
     // Factory parameters snapshot moved capture values. Copies rebuild fresh affine state.
     const closure = <C extends readonly unknown[], A extends unknown[], R>(
@@ -256,11 +511,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
             clone: () => closure(factory, copy(captures), linear, shared),
         };
         const fn = factory(...captures);
-        const result = (...args: A): R => {
+        const invokeRaw = (...args: A): R => {
             if (debug && !shared && state.used) trap('affine-twice');
             if (!shared) state.used = true;
             return fn(...args);
         };
+        const result: (...args: A) => R = suspending
+            ? (...args: A): R => settleDirect(invokeRaw(...args)) as R
+            : invokeRaw;
+        rawInvokes.set(result, invokeRaw as (...args: never[]) => unknown);
         closures.set(result, state);
         return result;
     };
@@ -280,10 +539,24 @@ export function createRuntime(options: RuntimeOptions = {}) {
         fn: (...args: never[]) => unknown,
         args: readonly unknown[],
     ): Run<R> {
-        const result = (fn as (...values: unknown[]) => unknown)(...args);
+        const invoke = rawInvokes.get(fn) ?? fn;
+        const result = (invoke as (...values: unknown[]) => unknown)(...args);
         if (isRun(result)) return (yield* result) as R;
         return result as R;
     } as <R>(fn: (...args: never[]) => unknown, args: readonly unknown[]) => Run<R>;
+    /**
+     * A host-callable view of a first-class global: settles a generator to completion and traps
+     * if it suspends. The raw callee stays registered, so Laminar's `call` still yields it.
+     */
+    const direct = <A extends unknown[], R>(fn: (...args: A) => R): ((...args: A) => R) => {
+        const raw = (rawInvokes.get(fn) ?? fn) as (...args: A) => R;
+        const cached = directWrappers.get(raw);
+        if (cached) return cached as (...args: A) => R;
+        const wrapper = (...args: A): R => settleDirect(raw(...args)) as R;
+        directWrappers.set(raw, wrapper);
+        rawInvokes.set(wrapper, raw as (...args: never[]) => unknown);
+        return wrapper;
+    };
     const underRun = function* <R>(context: ReadonlyMap<string, unknown>, run: Run<R>): Run<R> {
         const before = needs;
         needs = context;
@@ -327,47 +600,42 @@ export function createRuntime(options: RuntimeOptions = {}) {
         },
         finish() {},
     });
-    const cell = <R, W = R>(initial: R | Empty): Lens<R, W> => {
-        let value: unknown = initial;
-        return ref<R, W>(
-            () => value as R | Empty,
-            (next) => {
-                value = next;
-            },
-        );
+    /** Storage of its own, for a value that no place of the program holds. */
+    const cell = <R, W = R>(initial: R | Empty): Lens<R, W> => new Slot<R, W>([initial], 0);
+    /** A pointer to the part `key` of `value`, which a path has already been walked to. */
+    const slot = <R, W = R>(value: unknown, key: string | number): Lens<R, W> =>
+        value === null || typeof value !== 'object' || !Object.hasOwn(value, key)
+            ? trap('projection', 'Projection into missing storage')
+            : value instanceof PartItems
+              ? (lent(value.lenses[key as number]!) as unknown as Lens<R, W>)
+              : new Slot<R, W>(value, key);
+    /** A pointer to the part at `path` of what `lens` is of. An aggregate has it in one of its lenses. */
+    const part = <R, W = R>(lens: Lens<unknown, never>, path: Path): Lens<R, W> => {
+        let within = lens;
+        let at = 0;
+        while (within.parts && at < path.length) {
+            // A constructor's lenses are its `items`; a tuple's are its own.
+            if (typeof path[at] === 'string') at++;
+            within = within.parts[path[at++] as number]!;
+        }
+        // The aggregate ends its lenses.
+        if (at === path.length) return lent(within) as unknown as Lens<R, W>;
+        let value: unknown = within.peek();
+        for (; at < path.length - 1; at++) value = getPath(value, [path[at]!]);
+        return slot<R, W>(value, path[at]!);
     };
-    const project = <R, W = R>(base: Lens<unknown, never>, path: Path): Lens<R, W> => ({
-        peek: () => getPath(base.peek(), path) as R | Empty,
-        replace(value) {
-            // Re-read the parent: other projections may already have rebuilt it.
-            const previous = base.peek();
-            const old = getPath(previous, path);
-            base.replace(setPath(previous, path, value) as never);
-            return old as R | Empty;
-        },
-        finish: () => base.finish(),
-    });
-    // Reborrowing drops restoration ownership and flattens reference-only paths.
-    const references = new WeakMap<object, { base: Lens<unknown, never>; path: Path }>();
-    const borrow = <R, W>(source: Lens<unknown, never>, path: Path): Lens<R, W> => {
-        const previous = references.get(source);
-        const base = previous?.base ?? source;
-        const steps = [...(previous?.path ?? []), ...path];
-        const result = project<R, W>(
-            ref(
-                () => base.peek(),
-                (v) => {
-                    base.replace(v as never);
-                },
-            ),
-            steps,
-        );
-        references.set(result, { base, path: steps });
-        return result;
-    };
+    /**
+     * A lens that someone else ends, for a holder that ends what it is given. Lowering makes one only
+     * where a lens is passed on to such a holder; every other reborrow is the lens itself.
+     */
+    const lent = <R, W>(lens: Lens<R, W>): Lens<R, W> =>
+        lens instanceof Slot || lens instanceof ElementSlot || lens instanceof Lent
+            ? lens
+            : new Lent(lens);
     const scoped = <R, W>(inner: Lens<R, W>, close: () => void | Run<void>): Lens<R, W> => {
         let finished = false;
         return {
+            parts: inner.parts,
             peek: () => inner.peek(),
             replace: (value) => inner.replace(value),
             finish() {
@@ -390,6 +658,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         tag?: string,
         reporting?: { opaque: string },
     ): Lens<unknown, unknown> => ({
+        parts: items,
         peek: () =>
             tag === undefined
                 ? items.length
@@ -423,15 +692,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
                     : null
                 : markReported({ tag, items: old }, reporting);
         },
-        // Aggregate children restore in source order, unlike a call's borrowed arguments.
+        // Aggregate children end last to first, as nested scopes do.
         finish() {
             if (!suspending) {
-                for (const item of items) item.finish();
+                for (let index = items.length - 1; index >= 0; index--) items[index].finish();
                 return;
             }
             return (function* () {
-                for (const item of items) {
-                    const ended = item.finish();
+                for (let index = items.length - 1; index >= 0; index--) {
+                    const ended = items[index].finish();
                     if (isRun(ended)) yield* ended;
                 }
             })();
@@ -468,7 +737,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
     const logical = (value: unknown): unknown => {
         if (value === EMPTY) return null;
         if (value instanceof Vector) return value;
-        if (value instanceof Char) return value;
+        if (value instanceof Char || isHandle(value)) return value;
+        if (isSpine(value)) return rebuildSpine(value, logical);
         if (Array.isArray(value)) return value.map(logical);
         if (value !== null && typeof value === 'object')
             return Object.fromEntries(
@@ -476,6 +746,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
             );
         return value;
     };
+    /** A swap through a lens that has nothing to finish. */
+    const exchange = <R, W>(lens: Lens<R, W>, value: W): R | null =>
+        logical(lens.replace(value)) as R | null;
+    /** A swap through a lens that ends with it. */
     const swap = <R, W>(lens: Lens<R, W>, value: W): R | null => {
         const old = lens.replace(value);
         lens.finish();
@@ -556,38 +830,17 @@ export function createRuntime(options: RuntimeOptions = {}) {
         return Number(value);
     };
     // A missing parent traps before any index validation or element access. Shared by the
-    // element lens and the immediate checked read so both report the same empty-place trap.
+    // element lens and the checked read through it so both report the same empty-place trap.
     const parentVector = <T>(parent: Lens<Vector<T>>): Vector<T> => {
         const v = parent.peek();
         if (v === EMPTY) return trap('empty-place');
         return v;
     };
     const element = <T>(at: number | bigint, parent: Lens<Vector<T>>, exact: boolean): Lens<T> => {
-        const current = (): Vector<T> => parentVector(parent);
-        const k = index(at, current(), exact);
-        // Never retain an array snapshot: sibling writes and parent replacements stay visible.
-        return {
-            peek: () => current().items[k]!,
-            replace(value) {
-                const v = current();
-                const old = v.put(k, value);
-                // Refresh containing vectors even when this vector keeps its identity.
-                parent.replace(v);
-                return old;
-            },
-            finish() {},
-        };
+        const vector = parentVector(parent);
+        return new ElementSlot(vector, index(at, vector, exact));
     };
     const read = <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek());
-    /** Read one element directly: peek the parent once and validate the original index. */
-    const readElement = <T extends readonly unknown[]>(
-        at: number | bigint,
-        parent: Lens<Vector<T>>,
-        exact: boolean,
-    ): T => {
-        const value = parentVector(parent);
-        return value.items[index(at, value, exact)]! as T;
-    };
     const slice = <T>(
         start: number | bigint,
         end: number | bigint,
@@ -610,7 +863,6 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 trap('slice-integrity', 'A slice view was replaced or resized');
             const target = read(parent);
             for (let k = 0; k < current.items.length; k++) target.put(first + k, current.items[k]!);
-            parent.replace(target);
         });
     };
     const hostCall = <T>(operation: string, resource: string, callback: () => T): T => {
@@ -683,6 +935,14 @@ export function createRuntime(options: RuntimeOptions = {}) {
         yield { op: 'send', channel, value };
         return null;
     } as <T>(channel: Channel<T>, value: T) => Run<null>;
+    /** The send of a value that is not `Droppable`. */
+    const chanSendLinear = function* chanSendLinearImpl<T>(
+        channel: Channel<T>,
+        value: T,
+    ): Run<null> {
+        yield { op: 'send', channel, value, keeps: true };
+        return null;
+    } as <T>(channel: Channel<T>, value: T) => Run<null>;
     const chanRecv = function* chanRecvImpl<T>(channel: Channel<T>): Run<T> {
         return (yield { op: 'receive', channel }) as T;
     } as <T>(channel: Channel<T>) => Run<T>;
@@ -710,26 +970,73 @@ export function createRuntime(options: RuntimeOptions = {}) {
         return replyText(reply, 'waitKey');
     } as (milliseconds: number | bigint) => Run<string>;
 
-    /** Tasks and their saved ambient contexts; present only while the scheduler runs. */
-    let scheduler:
-        | {
-              ready: { task: SchedulerTask; received: unknown }[];
-              sleeping: { task: SchedulerTask; until: number }[];
-              now: number;
-          }
-        | undefined;
-    const spawnTask = (run: Run<unknown>): null => {
-        if (!scheduler)
-            return trap('missing-scheduler', 'A task was spawned outside the scheduler');
+    // What these ask goes to the scheduler that runs the code, which in a hot session is not always
+    // that of the runtime the code was compiled against.
+    /** Make a task that calls `work`. It runs once the one that starts it waits. */
+    const taskStart = function* taskStartImpl(work: () => Run<unknown>): Run<unknown> {
         const context = new Map<string, unknown>();
         for (const [name, value] of needs) context.set(name, copy(value));
-        scheduler.ready.push({ task: { stack: [run], context }, received: undefined });
+        return yield { op: 'start', run: call(work, []), context };
+    } as (work: () => Run<unknown>) => Run<unknown>;
+    /** Wait for the first of `list` to finish, and give its position and its result. */
+    const taskWait = (exact: boolean) =>
+        function* taskWaitImpl(list: RuntimeList<SchedulerTask>): Run<unknown> {
+            const tasks: SchedulerTask[] = [];
+            for (let rest = list; rest.tag === 'cons'; rest = rest.items[1])
+                tasks.push(rest.items[0]);
+            const { at, result } = (yield { op: 'wait', tasks }) as Taken;
+            return [int(at, exact), result];
+        } as (list: RuntimeList<SchedulerTask>) => Run<unknown>;
+    const taskWaitAll = (exact: boolean) =>
+        function* taskWaitAllImpl(list: RuntimeList<SchedulerTask>): Run<unknown> {
+            const tasks: SchedulerTask[] = [];
+            for (let rest = list; rest.tag === 'cons'; rest = rest.items[1])
+                tasks.push(rest.items[0]);
+            return int((yield { op: 'waitAll', tasks }) as number, exact);
+        } as (list: RuntimeList<SchedulerTask>) => Run<unknown>;
+    const taskEnd = function* taskEndImpl(task: SchedulerTask): Run<null> {
+        const left = yield { op: 'end', task };
+        if (left !== undefined) dispose(left);
+        return null;
+    } as (task: SchedulerTask) => Run<null>;
+    const taskDetach = (task: SchedulerTask): null => {
+        task.detached = true;
         return null;
     };
-    /** The non-desugared `spawn(task)` form: read the task here, run it elsewhere. */
-    const spawn = (task: (...args: never[]) => Run<unknown>): null => {
-        spawnTask(call(task, []));
-        return null;
+    /** Enter a cleanup that may wait, or leave one: nothing in it is told of a cancel. */
+    const mask = function* maskImpl(by: 1 | -1): Run<void> {
+        yield { op: 'mask', by };
+    } as (by: 1 | -1) => Run<void>;
+    /**
+     * An operation of the host that is declared `!Async`. It is given a signal after its arguments, and
+     * may give a promise. A cancelled task does not get to perform it, unless it `keeps` what it
+     * is given, which would then be lost.
+     */
+    const waits = (operation: (...args: any[]) => unknown, keeps = false) =>
+        function* (...args: any[]): Run<any> {
+            if (!keeps) yield { op: 'interruption' };
+            const controller = new AbortController();
+            const outcome = operation(...args, controller.signal);
+            if (isRun(outcome)) return yield* outcome;
+            if (!isPromise(outcome)) return outcome;
+            return yield { op: 'host', pending: outcome, controller, keeps };
+        };
+    /** What `call` gives, now or later, made the program's by `result`, or by `failure` if it throws. */
+    const settled = (
+        call: () => unknown,
+        result: (value: any) => unknown,
+        failure: (error: unknown) => unknown = (error) => error,
+    ): unknown => {
+        let outcome: unknown;
+        const failed = (error: unknown): never => {
+            throw failure(error);
+        };
+        try {
+            outcome = call();
+        } catch (error) {
+            return failed(error);
+        }
+        return isPromise(outcome) ? outcome.then(result, failed) : result(outcome);
     };
     const hostFailure = (error: unknown): HostReply => ({
         kind: 'host-error',
@@ -755,108 +1062,359 @@ export function createRuntime(options: RuntimeOptions = {}) {
             return hostFailure(error);
         }
     };
-    /** Cooperative scheduling in the evaluator's order: ready tasks run first in line. */
-    const scheduleProgram = function* scheduleProgramImpl(
+    /**
+     * Cooperative scheduling, in the order that `src/eval-tasks.ts` states. Being cancelled is
+     * thrown into the task where it waits, so that it unwinds as it does for any other error.
+     *
+     * In `real` time the program can be idle, and is then to be resumed once it is woken. Otherwise
+     * time is simulated: it moves on when nothing is ready, and there is no waiting for the host.
+     *
+     * A task that is in an operation of the host when it is cancelled stays there until the
+     * operation is over. If the host gives up, that is where the task unwinds. If it gives a result or
+     * an error after all, the task goes on with that and is told at its next wait.
+     */
+    const schedule = function* scheduleImpl(
         main: Run<unknown>,
-    ): Generator<HostRequest, unknown, unknown> {
-        const first: SchedulerTask = { stack: [main], context: new Map(needs) };
-        needs = first.context;
-        scheduler = {
-            ready: [{ task: first, received: undefined }],
-            sleeping: [],
-            now: 0,
+        real: boolean,
+    ): Generator<HostRequest | Idle, unknown, unknown> {
+        const outer = needs;
+        const first = new SchedulerTask(main, new Map(needs));
+        /** What a task goes on with: a value, or an error where it waits. */
+        type Resumption = { task: SchedulerTask; received?: unknown; thrown?: { error: unknown } };
+        const ready: Resumption[] = [];
+        let sleeping: { task: SchedulerTask; until: number }[] = [];
+        /** The operations of the host that are under way. */
+        const promised = new Set<AbortController>();
+        /** Ends the idling, if the program is idle. */
+        let rouse: (() => void) | undefined;
+        let now = 0;
+        /** How many tasks have. */
+        let finished = 0;
+        /** When the host last had a turn. */
+        let rested = real ? performance.now() : 0;
+        const wake = (
+            task: SchedulerTask,
+            received?: unknown,
+            thrown?: { error: unknown },
+        ): void => {
+            task.leave = undefined;
+            task.abort = undefined;
+            ready.push({ task, received, thrown });
         };
-        const { ready, sleeping } = scheduler;
+        const cancel = (task: SchedulerTask): void => {
+            task.cancelled = true;
+            if (task.masks) return;
+            task.abort?.();
+            if (!task.leave) return;
+            task.leave();
+            wake(task, undefined, { error: interruption() });
+        };
+        /** Wakes those whose sleep is over, and gives how long the next one still sleeps. */
+        const wakeSleepers = (): number => {
+            const over = sleeping.filter((s) => s.until <= now);
+            if (over.length) {
+                sleeping = sleeping.filter((s) => s.until > now);
+                // Those that are due at the same time wake in the order they went to sleep.
+                for (const { task } of over.sort((a, b) => a.until - b.until)) wake(task);
+            }
+            return sleeping.reduce((soonest, s) => Math.min(soonest, s.until), Infinity) - now;
+        };
+        /** Lets the host have its turn for at most `milliseconds`, or until something is done. */
+        const idle = function* (milliseconds: number): Generator<Idle, void, unknown> {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            // Something else may use this runtime meanwhile.
+            needs = outer;
+            yield {
+                op: 'idle',
+                woken: new Promise((resolve) => {
+                    rouse = resolve;
+                    // A longer delay would be taken for none.
+                    if (milliseconds < Infinity)
+                        timer = setTimeout(resolve, Math.min(milliseconds, 0x7fffffff));
+                }),
+            };
+            rouse = undefined;
+            clearTimeout(timer);
+            rested = performance.now();
+        };
+        /** Take what `task` gave, which is then no one else's. */
+        const take = (task: SchedulerTask): unknown => {
+            const { result } = task;
+            task.result = undefined;
+            return result;
+        };
+        /** Whether a task has finished by throwing, and nothing has taken what it threw. */
+        const threw = ({ result }: SchedulerTask): boolean =>
+            (result as { tag?: string } | undefined)?.tag === 'Err';
+        /** Stands for a task that `firstFinished` is to pass over. */
+        const unfinished = { finished: undefined } as SchedulerTask;
+        /** The position of the task that finished first, or -1 if none has. */
+        const firstFinished = (tasks: readonly SchedulerTask[]): number =>
+            tasks.reduce(
+                (first, { finished }, at) =>
+                    finished !== undefined && (first < 0 || finished < tasks[first]!.finished!)
+                        ? at
+                        : first,
+                -1,
+            );
+        /** One step of `task`, which finishes, cancelled and with nothing to give, if it unwinds. */
+        const step = (
+            task: SchedulerTask,
+            received: unknown,
+            thrown: { error: unknown } | undefined,
+        ): IteratorResult<Request, unknown> => {
+            try {
+                return thrown ? task.run.throw(thrown.error) : task.run.next(received);
+            } catch (error) {
+                const unwound =
+                    task !== first &&
+                    error instanceof LaminarThrow &&
+                    (error.value as Tagged | null)?.tag === CANCELLED;
+                if (!unwound) throw error;
+                return { done: true, value: undefined };
+            } finally {
+                // A step can enter or leave an injected context before it yields.
+                task.context = needs;
+            }
+        };
+        wake(first);
         try {
             for (;;) {
+                if (real && (sleeping.length || promised.size)) {
+                    now = performance.now();
+                    wakeSleepers();
+                    // Tasks that keep each other busy must not keep the host from its work.
+                    if (ready.length && now - rested > 10) yield* idle(0);
+                }
                 const next = ready.shift();
                 if (!next) {
-                    if (!sleeping.length)
+                    if (!sleeping.length && !promised.size)
                         return trap('deadlock', 'Every task is blocked, so none can ever continue');
-                    // Time is simulated, and tasks due together wake in sleep order.
-                    let soonest = Infinity;
-                    for (const entry of sleeping) soonest = Math.min(soonest, entry.until);
-                    scheduler.now = soonest;
-                    for (let index = 0; index < sleeping.length;)
-                        if (sleeping[index]!.until === soonest) {
-                            ready.push({ task: sleeping[index]!.task, received: undefined });
-                            sleeping.splice(index, 1);
-                        } else index++;
+                    if (real) yield* idle(wakeSleepers());
+                    else {
+                        // One that sleeps for no time is due already, and time stands still for it.
+                        const milliseconds = wakeSleepers();
+                        if (ready.length) continue;
+                        now += milliseconds;
+                        wakeSleepers();
+                    }
                     continue;
                 }
-                const task = next.task;
+                const { task } = next;
+                let { received, thrown } = next;
                 needs = task.context;
-                let resume: unknown = next.received;
-                running: while (task.stack.length) {
-                    const step = task.stack[task.stack.length - 1]!.next(resume);
-                    resume = undefined;
-                    // A step can enter or leave an injected context before it yields.
-                    task.context = needs;
-                    if (step.done) {
-                        task.stack.pop();
+                // Keep running this task until it has to wait or finishes.
+                running: for (;;) {
+                    const { done, value } = step(task, received, thrown);
+                    received = undefined;
+                    thrown = undefined;
+                    if (done) {
                         // Go-style lifecycle: the program ends with its main task. Other tasks,
                         // including sleeping or channel-blocked ones, are intentionally dropped.
-                        // A platform that wants drain/join/assert semantics owns that policy in
-                        // its entry wrapper; no task handle or count is exposed to source.
-                        if (!task.stack.length && task === first) return step.value;
-                        resume = step.value;
-                        continue;
+                        if (task === first) return value;
+                        task.finished = ++finished;
+                        task.result = value;
+                        task.tell?.();
+                        break;
                     }
-                    const request = step.value;
+                    const request = value;
+                    const told =
+                        task.cancelled && !task.masks ? { error: interruption() } : undefined;
                     switch (request.op) {
-                        case 'send': {
-                            const receiver = request.channel.receivers.shift();
-                            if (receiver) ready.push({ task: receiver, received: request.value });
-                            else {
-                                request.channel.senders.push({ task, value: request.value });
-                                break running;
-                            }
+                        case 'start': {
+                            const started = new SchedulerTask(request.run, request.context);
+                            wake(started);
+                            received = started;
                             break;
+                        }
+                        case 'mask':
+                            task.masks += request.by;
+                            break;
+                        case 'interruption':
+                            thrown = told;
+                            break;
+                        case 'host': {
+                            const { controller, keeps, pending } = request;
+                            if (!real) {
+                                controller.abort();
+                                pending.then(undefined, () => {});
+                                return trap(
+                                    'host-promise',
+                                    'A hosted operation gave a promise, and nothing here can wait for it',
+                                );
+                            }
+                            promised.add(controller);
+                            const over = (value: unknown, failure?: { error: unknown }) => {
+                                // The program may have ended without it.
+                                if (!promised.delete(controller)) return;
+                                wake(task, value, failure);
+                                rouse?.();
+                            };
+                            pending.then(
+                                (value) => over(value),
+                                (error) =>
+                                    over(undefined, {
+                                        error: isAbort(error, controller.signal)
+                                            ? interruption()
+                                            : error,
+                                    }),
+                            );
+                            if (!keeps) task.abort = () => controller.abort();
+                            break running;
+                        }
+                        case 'wait': {
+                            const { tasks } = request;
+                            if (told) {
+                                thrown = told;
+                                break;
+                            }
+                            const at = firstFinished(tasks);
+                            if (at >= 0) {
+                                received = { at, result: take(tasks[at]!) } satisfies Taken;
+                                break;
+                            }
+                            const leave = () => tasks.forEach((t) => (t.tell = undefined));
+                            tasks.forEach((awaited, at) => {
+                                awaited.tell = () => {
+                                    leave();
+                                    wake(task, { at, result: take(awaited) } satisfies Taken);
+                                };
+                            });
+                            task.leave = leave;
+                            break running;
+                        }
+                        case 'waitAll': {
+                            const { tasks } = request;
+                            if (told) {
+                                thrown = told;
+                                break;
+                            }
+                            const failed = firstFinished(
+                                tasks.map((t) => (threw(t) ? t : unfinished)),
+                            );
+                            let remaining = tasks.filter((t) => t.finished === undefined).length;
+                            if (failed >= 0 || !remaining) {
+                                received = failed;
+                                break;
+                            }
+                            const leave = () => tasks.forEach((t) => (t.tell = undefined));
+                            tasks.forEach((awaited, at) => {
+                                if (awaited.finished !== undefined) return;
+                                awaited.tell = () => {
+                                    const failed = threw(awaited);
+                                    if (!failed && --remaining > 0) return;
+                                    leave();
+                                    wake(task, failed ? at : -1);
+                                };
+                            });
+                            task.leave = leave;
+                            break running;
+                        }
+                        case 'end': {
+                            const ended = request.task;
+                            if (ended.detached) break;
+                            if (ended.finished) {
+                                received = take(ended);
+                                break;
+                            }
+                            ended.tell = () => wake(task, take(ended));
+                            cancel(ended);
+                            break running;
+                        }
+                        case 'send': {
+                            const { senders, receivers } = request.channel;
+                            if (told && !request.keeps) {
+                                thrown = told;
+                                break;
+                            }
+                            const receiver = receivers.shift();
+                            if (receiver) {
+                                wake(receiver, request.value);
+                                break;
+                            }
+                            const sender = { task, value: request.value };
+                            senders.push(sender);
+                            if (!request.keeps)
+                                task.leave = () => senders.splice(senders.indexOf(sender), 1);
+                            break running;
                         }
                         case 'receive': {
-                            const sender = request.channel.senders.shift();
-                            if (!sender) {
-                                request.channel.receivers.push(task);
-                                break running;
+                            const { senders, receivers } = request.channel;
+                            if (told) {
+                                thrown = told;
+                                break;
                             }
-                            ready.push({ task: sender.task, received: undefined });
-                            resume = sender.value;
-                            break;
+                            const sender = senders.shift();
+                            if (sender) {
+                                wake(sender.task);
+                                received = sender.value;
+                                break;
+                            }
+                            receivers.push(task);
+                            task.leave = () => receivers.splice(receivers.indexOf(task), 1);
+                            break running;
                         }
                         case 'sleep':
+                            if (told) {
+                                thrown = told;
+                                break;
+                            }
+                            if (real) now = performance.now();
                             sleeping.push({
                                 task,
-                                until: scheduler.now + Math.max(0, request.milliseconds || 0),
+                                until: now + Math.max(0, request.milliseconds || 0),
                             });
+                            task.leave = () => (sleeping = sleeping.filter((s) => s.task !== task));
                             break running;
                         case 'input':
                         case 'key':
                         case 'platform':
-                            resume = yield request;
+                            received = yield request;
+                            // Another program may have used this runtime meanwhile.
+                            needs = task.context;
                             break;
                     }
                 }
             }
         } finally {
-            scheduler = undefined;
-            needs = new Map();
+            needs = outer;
+            // What the host still does is for tasks that ended with the program.
+            const left = [...promised];
+            promised.clear();
+            for (const controller of left) controller.abort();
         }
-    } as (main: Run<unknown>) => Generator<HostRequest, unknown, unknown>;
+    } as (main: Run<unknown>, real: boolean) => Generator<HostRequest | Idle, unknown, unknown>;
+    /** The program, to be given the answers to what it asks of the host. Its time is simulated. */
+    const scheduleProgram = (main: Run<unknown>) =>
+        schedule(main, false) as Generator<HostRequest, unknown, unknown>;
+    /** Runs the program to its end before anything else runs. Its time is simulated. */
     const runProgram = (main: Run<unknown>): unknown => {
-        const schedule = scheduleProgram(main);
+        const program = scheduleProgram(main);
         let reply: HostReply = '';
         for (;;) {
-            const step = schedule.next(reply);
+            const step = program.next(reply);
             if (step.done) return step.value;
             reply = driveHost(step.value);
+        }
+    };
+    /** Runs the program in real time, beside whatever else the host does. */
+    const runAsync = async (main: Run<unknown>): Promise<unknown> => {
+        const program = schedule(main, true);
+        let reply: HostReply = '';
+        for (;;) {
+            const step = program.next(reply);
+            if (step.done) return step.value;
+            if (step.value.op === 'idle') await step.value.woken;
+            else reply = driveHost(step.value);
         }
     };
 
     let rng = 0;
     return {
-        // Shared immutable path operations also serve compiler-local symbolic views.
         getPath,
-        setPath,
+        slot,
+        part,
+        lent,
         need: <T>(name: string, shared = false): T => {
             if (!needs.has(name)) return trap('missing-dependency', name);
             const value = needs.get(name);
@@ -883,17 +1441,25 @@ export function createRuntime(options: RuntimeOptions = {}) {
         call,
         endLens,
         endOwned,
+        exchange,
         swapAsync,
         chanNew,
         chanSend,
+        chanSendLinear,
         chanRecv,
         sleep: sleepTask,
-        spawn,
-        spawnTask,
+        taskStart,
+        taskWait,
+        taskWaitAll,
+        taskEnd,
+        taskDetach,
+        mask,
+        waits,
+        settled,
         runProgram,
+        runAsync,
         scheduleProgram,
         element,
-        readElement,
         slice,
         array: <T>(length: number | bigint, value: T): Vector<T> => {
             if (length < 0) {
@@ -977,6 +1543,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         copy,
         dispose,
         closure,
+        direct,
         setHost: (next: TsHost) => {
             host = next;
             rng = 0;
@@ -984,9 +1551,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         disposalCount: () => disposed,
         print: (text: string) => write(text + '\n', 'print'),
         ref,
-        borrow,
         cell,
-        project,
         scoped,
         tupleLens,
         constructorLens,
@@ -996,6 +1561,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         scalarRead: <T>(value: unknown, path: Path = []): T =>
             checkFull(getPath(value, path) as T | Empty),
         read: <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek()),
+        /** What a lens is of, for a match to point into. */
+        target: <R, W>(lens: Lens<R, W>): R => checkFull(targetOf(lens)) as R,
         restored: (value: unknown): void => {
             checkFull(value, 'restored-empty');
         },
@@ -1004,8 +1571,45 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
 }
 
+/** A cons cell that is not a reported marker: its tail is walked in a loop by `resultProtocol`. */
+const isListCell = (value: unknown): value is { items: [unknown, unknown] } =>
+    value !== null &&
+    typeof value === 'object' &&
+    'tag' in value &&
+    value.tag === 'cons' &&
+    'items' in value &&
+    Array.isArray(value.items) &&
+    value.items.length === 2 &&
+    !reportedMarker(value);
+
 /** Test interface, not the public ABI. Records report fields in name order. */
 export function resultProtocol(value: unknown): unknown {
+    // A list is walked along its tail, so a long list does not recurse once per cell.
+    const cells: { items: [unknown, unknown] }[] = [];
+    let rest = value;
+    while (isListCell(rest)) {
+        cells.push(rest);
+        rest = rest.items[1];
+    }
+    const base = resultOf(rest);
+    if (Array.isArray(base)) {
+        // Each cell with a list tail is [head, ...tail].
+        const out: unknown[] = cells.map((cell) => resultProtocol(cell.items[0]));
+        for (const item of base) out.push(item);
+        return out;
+    }
+    // A tail that is not a list keeps each cell in its tagged form.
+    let result = base;
+    for (let k = cells.length - 1; k >= 0; k--)
+        result = {
+            tag: reportingName('cons'),
+            items: [resultProtocol(cells[k]!.items[0]), result],
+        };
+    return result;
+}
+
+/** `resultProtocol` for a value that is not a list cell. */
+function resultOf(value: unknown): unknown {
     const marker = reportedMarker(value);
     if (marker) return marker;
     if (value instanceof Vector) return value.items.map(resultProtocol);
@@ -1022,10 +1626,6 @@ export function resultProtocol(value: unknown): unknown {
     if (value && typeof value === 'object') {
         if ('tag' in value && 'items' in value && Array.isArray(value.items)) {
             if (value.tag === 'nil') return [];
-            if (value.tag === 'cons' && value.items.length === 2) {
-                const tail = resultProtocol(value.items[1]);
-                if (Array.isArray(tail)) return [resultProtocol(value.items[0]), ...tail];
-            }
             return {
                 tag: reportingName(String(value.tag)),
                 items: value.items.map(resultProtocol),
@@ -1060,6 +1660,46 @@ export function stringChars(text: string): RuntimeList<Char> {
     for (let k = points.length - 1; k >= 0; k--)
         value = { tag: 'cons', items: [new Char(points[k]!.codePointAt(0)!), value] };
     return value;
+}
+/** The number of Unicode scalar values in a string. */
+export function stringCharCount(text: string): number {
+    let count = 0;
+    for (const _ of text) count++;
+    return count;
+}
+/** The number of UTF-8 bytes in a string. */
+export function stringByteCount(text: string): number {
+    let count = 0;
+    for (const character of text) {
+        const code = character.codePointAt(0)!;
+        count += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    }
+    return count;
+}
+/** Split on literal non-overlapping separator matches; an empty separator gives scalars. */
+export function stringSplit(text: string, separator: string): RuntimeList<string> {
+    const parts = separator === '' ? Array.from(text) : text.split(separator);
+    let value: RuntimeList<string> = { tag: 'nil', items: [] };
+    for (let k = parts.length - 1; k >= 0; k--) value = { tag: 'cons', items: [parts[k]!, value] };
+    return value;
+}
+/** Join strings with a separator between neighbours. */
+export function stringJoin(parts: RuntimeList<string>, separator: string): string {
+    const out: string[] = [];
+    while (parts.tag === 'cons') {
+        out.push(parts.items[0]);
+        parts = parts.items[1];
+    }
+    return out.join(separator);
+}
+/** The rest after a prefix, or None when the text does not start with it. */
+export function stringStripPrefix(
+    text: string,
+    prefix: string,
+): Tagged<'Some', readonly [string]> | Tagged<'None', readonly []> {
+    return text.startsWith(prefix)
+        ? { tag: 'Some', items: [text.slice(prefix.length)] }
+        : { tag: 'None', items: [] };
 }
 
 /** Metadata is copied with values; result formatting stops before the payload. */

@@ -62,7 +62,7 @@ const tempDirectory = (label: string): string => join(tempRoot(label), 'out');
 /** A private copy of the stepper package; reuse `root` to prepare the same sources again. */
 function stepper(
     target: string,
-    edit?: (adapters: any[]) => void,
+    edit?: (adapter: any) => void,
     root = tempRoot('wasm-direct-browser'),
 ): PreparedPlatformProject {
     if (!existsSync(join(root, stepperApp)))
@@ -70,7 +70,7 @@ function stepper(
     if (edit) {
         const path = join(root, 'platform/platform.json');
         const json = JSON.parse(readFileSync(path, 'utf8'));
-        edit(json.adapters);
+        edit(json.adapters['wasm-direct-browser']);
         writeFileSync(path, JSON.stringify(json));
     }
     const file = join(root, stepperApp);
@@ -197,7 +197,7 @@ describe('wasm-direct-browser: embedded stepper product', () => {
         expect(built.description.execution).toBeUndefined();
         expect(built.files.map((file) => file.path)).toEqual(expect.arrayContaining(expectedFiles));
         expect(built.files.some((file) => file.role === 'executable')).toBe(false);
-        expect(readFileSync(join(destination, 'host/wasm/index.mjs'), 'utf8')).not.toStartWith(
+        expect(readFileSync(join(destination, 'host/wasm/driver.mjs'), 'utf8')).not.toStartWith(
             '#!',
         );
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
@@ -209,9 +209,9 @@ describe('wasm-direct-browser: embedded stepper product', () => {
     });
 
     test('a browser adapter declared executable is still a module, never launched', () => {
-        const project = stepper('wasm-direct-browser', (adapters) => {
-            adapters[1].product = 'executable';
-            delete adapters[1].entryPolicy;
+        const project = stepper('wasm-direct-browser', (adapter) => {
+            adapter.product = 'executable';
+            delete adapter.entryPolicy;
         });
         const artifact = build(project, tempDirectory('browser-exec'));
         expect(artifact.description.kind).toBe('browser-module');

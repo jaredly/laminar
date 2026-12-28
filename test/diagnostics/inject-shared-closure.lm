@@ -1,6 +1,6 @@
-type Box(a) := [Box(a)]
-type Job := [Job((mut Int) ={![]}> mut Int)]
-type Wrap := [Wrap(Job)]
+type Box(a) = [Box(a)]
+type Job = [Job((mut Int) ={![]}> mut Int)]
+type Wrap = [Wrap(Job)]
 fn mk() {
  let mut v = [:0:]
  fn () { v }

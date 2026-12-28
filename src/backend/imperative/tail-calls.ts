@@ -6,7 +6,8 @@
  * it spells one.
  *
  * A call is in tail position when nothing runs between it and the function's `return`:
- * either it assigns the variable the function returns (`v = f(...)` then `return v`), or the
+ * either it assigns the variable the function returns (`v = f(...)` then `return v`), possibly
+ * through the variables of enclosing branches (`t = f(...)` in a branch, then `v = t`), or the
  * function returns unit and the call is a statement, or its result is only taken apart into
  * the variables the function puts back together to return. All are checked on the finished
  * statement tree, which has all of the function's cleanup in it, so a call whose result is
@@ -93,13 +94,16 @@ export const callArguments = (text: string, name: string): string[] | undefined 
 export const flatten = (list: Statement[]): Single[] =>
     list.flatMap((s) => (Array.isArray(s) ? flatten(s) : [s]));
 
+/** An `if` or `switch`, whose arms each end where it does. */
+const isBranch = (s: Single): boolean => !isExpr(s) && !isLocal(s) && !('head' in s);
+
 /** The body as a loop, or undefined if it makes no self call that can become a jump. */
 export function loopTailCalls(statements: Statement[], dialect: TailDialect): Block | undefined {
     const body = flatten(statements);
     const last = body[body.length - 1];
     if (last === undefined || !isExpr(last)) return undefined;
-    const result = dialect.returned(String(last));
-    if (!result) return undefined;
+    const returned = dialect.returned(String(last));
+    if (!returned) return undefined;
 
     let replaced = 0;
     const jump = (call: string): Statement[] | undefined => {
@@ -138,7 +142,8 @@ export function loopTailCalls(statements: Statement[], dialect: TailDialect): Bl
         const out = jump(raising ? raising.call : value);
         return out && [...(raising ? raising.rest : before), ...out];
     };
-    const tail = (list: Statement[]): Statement[] => {
+    /** Rewrites the calls that end `list`, which leaves the function's result in `result`. */
+    const tail = (list: Statement[], result: NonNullable<typeof returned>): Statement[] => {
         const all = flatten(list);
         let length = all.length;
         while (length && dialect.inert?.(all[length - 1]!)) length--;
@@ -159,6 +164,12 @@ export function loopTailCalls(statements: Statement[], dialect: TailDialect): Bl
         if (isLocal(end)) {
             if ('parts' in result) return takenApart(flat, result.parts) ?? all;
             if ('unit' in result || end.kind !== 'set' || end.name !== result.variable) return all;
+            // A branch gives its value to a variable of its own, copied here to the result. An arm
+            // that jumps skips the copy, and the others still reach it.
+            const branch = before[before.length - 1];
+            const copied = String(end.value);
+            if (branch && isBranch(branch) && /^[A-Za-z_]\w*$/.test(copied))
+                return [...tail(before, { variable: copied }), end];
             const raising = dialect.passedOn(before, String(end.value));
             if (raising) {
                 const out = jump(raising.call);
@@ -171,11 +182,14 @@ export function loopTailCalls(statements: Statement[], dialect: TailDialect): Bl
         if (end.kind === 'if')
             return [
                 ...before,
-                { ...end, arms: end.arms.map((a) => ({ ...a, body: tail(a.body) })) },
+                { ...end, arms: end.arms.map((a) => ({ ...a, body: tail(a.body, result) })) },
             ];
-        return [...before, { ...end, cases: end.cases.map((c) => ({ ...c, body: tail(c.body) })) }];
+        return [
+            ...before,
+            { ...end, cases: end.cases.map((c) => ({ ...c, body: tail(c.body, result) })) },
+        ];
     };
 
-    const rewritten = [...tail(body.slice(0, -1)), last];
+    const rewritten = [...tail(body.slice(0, -1), returned), last];
     return replaced ? { head: dialect.loop, body: rewritten } : undefined;
 }

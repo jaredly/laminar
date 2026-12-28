@@ -10,7 +10,7 @@ import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import { expectRun } from '../backend/backends.ts';
 
 const Int: SemanticType = { tag: 'con', name: 'Int', args: [] };
-const library = `type Pair := [Both(Int, Bool)]
+const library = `type Pair = [Both(Int, Bool)]
 fn add(x, y) { x + y }
 fn id(x) { x }
 fn keep(n: Int) { n }
@@ -95,7 +95,9 @@ describe('the export boundary rejects what the runtime cannot own', () => {
         return 'accepted';
     };
     test('a throwing definition', () =>
-        expect(rejection('fn f(n) { if n > 5 then throw Big else n * 1 }', 'f')).toBe('ts-export'));
+        expect(rejection('fn f(n) { if n > 5 { throw Big } else { n * 1 } }', 'f')).toBe(
+            'ts-export',
+        ));
     test('a definition with dependencies', () =>
         expect(rejection('fn f() { #a }', 'f')).toBe('ts-export'));
     test('a lens parameter', () =>

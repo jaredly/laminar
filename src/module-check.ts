@@ -31,13 +31,28 @@ import {
     reporter,
     type Reporter,
 } from './module-check/report.ts';
-import { decodeDeclarationIdentity } from './frontend/identity.ts';
+import {
+    declarationIdentity,
+    decodeDeclarationIdentity,
+    unitIdentity,
+} from './frontend/identity.ts';
+import {
+    bundledMemberInterface,
+    bundledMembers,
+    type BundledLibraryMembers,
+} from './bundled-members.ts';
 import { importScheme } from './core/ir-scheme.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import { resolveMethodEvidence } from './specialize/method-evidence.ts';
+import { settleSends } from './specialize/held-sends.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
-import type { AnalysisDefinition } from './frontend/elaborated.ts';
+import {
+    isElaboration,
+    type AnalysisDefinition,
+    type MethodEvidence,
+    type SemanticType,
+} from './frontend/elaborated.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
 import type { ItemChecking } from './frontend/item-graph.ts';
 import type { LoweringMemo, OptimizationMemo } from './cache-types.ts';
@@ -60,6 +75,7 @@ export type CheckedProgram = {
     bindings: Map<ModuleUnit, UnitBindings>;
     rootBindings: UnitBindings;
     rootScope: UnitScope;
+    scopes: ReadonlyMap<ModuleUnit, UnitScope>;
     elaborations: AnalysisDefinition[];
     /** Lowered units to reuse and keep when lowering this program, from the host's cache. */
     lowering: LoweringMemo | undefined;
@@ -79,6 +95,7 @@ type ProgramState = {
     readonly graph: Graph;
     readonly split: SplitOptions;
     readonly defer: boolean;
+    readonly editor: boolean;
     readonly keyer: CheckKeyer;
     readonly interfaces: Map<ModuleUnit, ModuleInterface>;
     /** Resolved metadata is needed for transitive types, but gives no source spelling to them. */
@@ -100,6 +117,7 @@ type KnownProgram = {
     readonly graph: Graph;
     readonly split: Readonly<SplitOptions>;
     readonly defer: boolean;
+    readonly editor: boolean;
     /** It keys a unit, and tells the host's cache of copies. Neither changes what it remembers. */
     readonly keyer: Pick<CheckKeyer, 'keyUnit' | 'derive'>;
     readonly interfaces: ReadonlyMap<ModuleUnit, ModuleInterface>;
@@ -127,23 +145,92 @@ type ModuleOutcome =
 
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, split: SplitOptions): CheckedProgram {
-    const program = startProgram(root, split);
+    return finishProgram(checkGraph(root, split, false));
+}
+
+/** The checker's trustworthy results for editor queries, without a lowering entry point. */
+export type EditorProgram = Pick<CheckedProgram, 'graph' | 'analyses' | 'diagnostics'> & {
+    scopes: ReadonlyMap<ModuleUnit, UnitScope>;
+    omittedDiagnostics: number;
+};
+
+export function analyzeEditorProgram(root: SourceUnit, split: SplitOptions): EditorProgram {
+    const program = checkGraph(root, split, true);
+    return {
+        graph: program.graph,
+        analyses: program.analyses,
+        scopes: program.scopes,
+        diagnostics: programDiagnostics(program),
+        omittedDiagnostics: program.omitted,
+    };
+}
+
+function checkGraph(root: SourceUnit, split: SplitOptions, editor: boolean): ProgramState {
+    const program = startProgram(root, split, editor);
     for (const unit of program.graph.order) {
         const supplied = split.graph.moduleInterfaces?.get(unit.source.id);
         if (supplied) addSupplied(program, unit, supplied);
+        else if (program.graph.unavailable.has(unit.source.id)) continue;
         else addOutcome(program, unit, checkModule(program, unit));
     }
-    return finishProgram(program);
+    addBundledMembers(program);
+    return program;
+}
+
+/**
+ * Adds the compiler-supplied bundled definitions to a program that refers to one. A program that
+ * never uses them keeps its existing units and imports.
+ */
+function addBundledMembers(program: ProgramState): void {
+    const bundled = bundledMembers();
+    const libraries = bundled.libraries.map((library) => ({
+        library,
+        prefix: `${unitIdentity(library.moduleId)}/definition/`,
+    }));
+    const used = new Set<BundledLibraryMembers>();
+    const note = (definition: string | undefined): void => {
+        if (definition === undefined) return;
+        for (const { library, prefix } of libraries)
+            if (definition.startsWith(prefix)) used.add(library);
+    };
+    const evidence = (entries: readonly MethodEvidence<SemanticType>[] | undefined): void => {
+        if (!entries) return;
+        for (const entry of entries) {
+            note(entry.definition);
+            evidence(entry.evidence);
+        }
+    };
+    const usesBundled = (definition: AnalysisDefinition): void => {
+        if (!isElaboration(definition)) return;
+        for (const binding of definition.bindings) note(binding.definition);
+        for (const instance of definition.instantiations) {
+            note(instance.definition);
+            evidence(instance.evidence);
+        }
+    };
+    for (const analysis of program.analyses.values()) {
+        for (const executable of analysis.executable) usesBundled(executable);
+        for (const test of analysis.tests) {
+            if ('rejects' in test) continue;
+            for (const elaboration of test.elaborations) usesBundled(elaboration);
+        }
+    }
+    if (!used.size) return;
+    const included = bundled.libraries.filter((library) => used.has(library));
+    for (const library of included) program.graph.sources.add(library.source);
+    program.elaborations.unshift(...included.flatMap((library) => library.elaborations));
+    for (const library of included) mergeImports(program.imports, library.imports, 'IR');
 }
 
 /** Loads the graph of `root`, with nothing in it checked yet. */
-function startProgram(root: SourceUnit, split: SplitOptions): ProgramState {
+function startProgram(root: SourceUnit, split: SplitOptions, editor: boolean): ProgramState {
     const { check, authority, groupMemo, parse } = split;
-    const graph = loadModuleGraph(root, { ...split.graph, ints: check.ints }, parse);
+    const graph = loadModuleGraph(root, { ...split.graph, ints: check.ints }, parse, editor);
     return {
         graph,
         split,
-        defer: check.typeErrors === 'defer',
+        defer: !editor && check.typeErrors === 'defer',
+        editor,
         keyer: new CheckKeyer({ groupMemo, check, authority, ints: graph.ints }),
         interfaces: new Map(),
         metadata: {
@@ -157,7 +244,7 @@ function startProgram(root: SourceUnit, split: SplitOptions): ProgramState {
         scopes: new Map(),
         elaborations: [],
         imports: new Map(),
-        diagnostics: [],
+        diagnostics: [...graph.diagnostics],
         omitted: 0,
         blocking: false,
     };
@@ -219,9 +306,21 @@ function addOutcome(program: ProgramState, unit: ModuleUnit, outcome: ModuleOutc
 function checkModule(program: KnownProgram, unit: ModuleUnit): ModuleOutcome {
     const imported = resolveImports(unit, program.interfaces);
     if (!imported) return { kind: 'skipped' };
-    if (imported.errors.length && !program.defer) return failed(imported.errors);
+    if (imported.errors.length && !program.defer && !program.editor) return failed(imported.errors);
     const imports = imported.errors.length ? poisonRefused(imported) : imported;
-    const names = new UnitNames(imports, program.defer);
+    const damaged = unit.damaged;
+    const omit = (table: ReadonlyMap<string, string>, failed: Map<string, Diagnostic>) =>
+        new Map(
+            [...table].filter(([name]) => !failed.has(name) && !failed.has(name.split('.')[0]!)),
+        );
+    const visible = damaged
+        ? {
+              ...imports,
+              values: omit(imports.values, damaged.values),
+              types: omit(imports.types, damaged.types),
+          }
+        : imports;
+    const names = new UnitNames(visible, program.defer || program.editor);
     // Every report comes after the file is expanded, if it is at all, and before this unit is
     // added to the metadata, so the one table is the one each report would build.
     const report = reporter(() =>
@@ -245,14 +344,14 @@ function checkModule(program: KnownProgram, unit: ModuleUnit): ModuleOutcome {
     });
     let analysis: UnitAnalysis;
     try {
-        analysis = analyzeFile(program, unit, imports, names, itemChecking);
+        analysis = analyzeFile(program, unit, visible, names, damaged ? undefined : itemChecking);
     } catch (e) {
         if (!(e instanceof CompileError)) throw e;
         return failed([...imports.errors, ...report(e.diagnostics)], e.omitted);
     }
     const written = names.written!;
-    const keyed = itemChecking !== undefined;
-    return publishModule(program, { unit, imports, written, analysis, keyed, report });
+    const keyed = !damaged && itemChecking !== undefined;
+    return publishModule(program, { unit, imports: visible, written, analysis, keyed, report });
 }
 
 function failed(diagnostics: readonly Diagnostic[], omitted = 0): ModuleOutcome {
@@ -273,16 +372,30 @@ function analyzeFile(
         sources: program.graph.sources,
         ...check,
         ...authority,
+        ...(program.editor && { editor: true, typeErrors: 'strict' as const }),
+        ...(unit.interruptedSignatures && {
+            interruptedSignatures: () =>
+                unit.interruptedSignatures!.map((signature) => names.signature(signature)),
+        }),
         items: unit.items,
         interfaces: [
             program.metadata,
             { values: importedValues, types: new Map(), constructors: new Map() },
+            bundledMemberInterface(),
         ],
         outer,
         scope: { values, types },
         transform: (expanded) => names.transform(expanded),
         rejection: () => names.rejection(),
-        poisoned,
+        poisoned: unit.damaged
+            ? new Map([
+                  ...poisoned,
+                  ...[...unit.damaged.values, ...unit.damaged.types].flatMap(([name, reason]) => [
+                      [name, reason] as const,
+                      [declarationIdentity(unit.source.id, [name]), reason] as const,
+                  ]),
+              ])
+            : poisoned,
         schemaImports,
         docs: unit.docs,
         itemChecking,
@@ -317,11 +430,11 @@ function publishModule(program: KnownProgram, module: AnalyzedModule): ModuleOut
         poisoned,
         dependencies: program.interfaces.values(),
         scope: leakScope(metadata, own, known),
-        defer,
+        defer: defer || program.editor,
         report,
     });
     diagnostics.push(...report(leaks));
-    if (leaks.length && !defer) return failed(diagnostics);
+    if (leaks.length && !defer && !program.editor) return failed(diagnostics);
     if (program.split.check.published) {
         const unspecified = checkPublished(unit, {
             items: written.items,
@@ -397,18 +510,22 @@ function nameDefinitions(
  * The checked program, or the error for everything that is wrong with it. When deferring, errors
  * that a trap can stand in for are given to `onTypeErrors` in place of being thrown.
  */
-function finishProgram(program: ProgramState): CheckedProgram {
-    const { graph, split, analyses, bindings, diagnostics } = program;
-    const { check, authority, lowering, optimization } = split;
+function programDiagnostics({ graph, diagnostics }: ProgramState): Diagnostic[] {
     // The chains are needed only when there are diagnostics to add them to.
     const chains = diagnostics.length ? importChains(graph) : undefined;
-    const reported = diagnostics.map((d) => ({
+    return diagnostics.map((d) => ({
         ...d,
         related: [
             ...d.related,
             ...(chains?.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? []),
         ],
     }));
+}
+
+function finishProgram(program: ProgramState): CheckedProgram {
+    const { graph, split, analyses, bindings } = program;
+    const { check, authority, lowering, optimization } = split;
+    const reported = programDiagnostics(program);
     if (reported.length) {
         const error = CompileError.inSources(graph.sources, reported, program.omitted);
         const blocking = program.blocking || reported.some((d) => isUnrecoverable(d.code));
@@ -424,6 +541,7 @@ function finishProgram(program: ProgramState): CheckedProgram {
         bindings,
         rootBindings: bindings.get(graph.root)!,
         rootScope: program.scopes.get(graph.root)!,
+        scopes: program.scopes,
         elaborations: program.elaborations,
         lowering,
         optimization,
@@ -440,13 +558,16 @@ export function checkProgram(root: SourceUnit, split: SplitOptions) {
 
 /**
  * Lower a previously analyzed graph once, preserving source and nominal metadata, resolve its
- * `where` clauses (`resolveMethodEvidence`) and evaluate its constants (`finalizeConstants`): this is what every compilation path and run is given.
+ * `where` clauses (`resolveMethodEvidence`), settle which sends a cancel may interrupt
+ * (`settleSends`) and evaluate its constants (`finalizeConstants`): this is what every compilation
+ * path and run is given.
  */
 export function lowerCheckedProgram(checked: CheckedProgram) {
     const lowered = lowerCheckedUnits(checked);
     try {
         const resolved = resolveMethodEvidence(lowered, checked.lowering);
-        return finalizeConstants(resolved, { lowering: checked.lowering });
+        const settled = settleSends(resolved, checked.lowering);
+        return finalizeConstants(settled, { lowering: checked.lowering });
     } catch (e) {
         throw backendError(e, checked.graph.sources, lowered);
     }
@@ -544,7 +665,7 @@ export function checkProgramTests(root: SourceUnit, split: SplitOptions, depende
                 const lowered = lowerUnits(checked, elaborations, [...imports.values()], undefined);
                 let finished: typeof lowered;
                 try {
-                    finished = finalizeConstants(resolveMethodEvidence(lowered), {
+                    finished = finalizeConstants(settleSends(resolveMethodEvidence(lowered)), {
                         known: constants,
                     });
                 } catch (e) {

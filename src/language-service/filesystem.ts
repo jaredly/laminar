@@ -1,3 +1,5 @@
+import { analyzeDefaultPlatformForEditor } from '../default-platform.ts';
+import { analyzePlatformProjectForEditor } from '../platform/prepare.ts';
 import { existsSync, readdirSync, realpathSync, readFileSync } from 'node:fs';
 import { dirname, basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,13 +8,18 @@ import type { BoundaryProfile } from '../boundary/types.ts';
 import { analyzeDefaultPlatform } from '../default-platform.ts';
 import { isHeader } from '../frontend/ast.ts';
 import { createFilesystemModuleHost } from '../module-filesystem.ts';
-import { readLocalPlatformApplication } from '../platform-project.ts';
+import { packageLoader, readLocalPlatformApplication } from '../platform-project.ts';
 import { analyzePlatformProject } from '../platform/prepare.ts';
 import { defaultPlatformId, selectPlatformAdapter } from '../platform/manifest.ts';
 import { parseSource } from '../parse.ts';
 import type { SourceUnit } from '../sources.ts';
 import { analyzeDocument, type DocumentAnalysis, type ProjectCheck } from './analyze.ts';
 import type { DocumentSnapshot } from './documents.ts';
+
+export type InlayHintsConfiguration = Readonly<{
+    bindings?: boolean;
+    parameters?: boolean;
+}>;
 
 export type WorkspaceConfiguration = Readonly<{
     revision?: number;
@@ -22,8 +29,9 @@ export type WorkspaceConfiguration = Readonly<{
     /** Directory slash-path imports resolve against, as with the CLI's source root. */
     sourceRoot?: string;
     profile?: BoundaryProfile;
-    adapterId?: string;
     defaultPlatform?: boolean;
+    /** Inlay hint groups; `false` disables all hints. */
+    inlayHints?: false | InlayHintsConfiguration;
 }>;
 
 function within(root: string, path: string): boolean {
@@ -115,6 +123,7 @@ export function analyzeFileDocument(
     const read = (file: string) => files.get(canonical(file))?.text ?? readFileSync(file, 'utf8');
     const exists = (file: string) =>
         files.has(canonical(file)) || openEntries.has(canonical(file)) || existsSync(file);
+    const platformFiles = { exists, realpath: canonical, read };
     const host = createFilesystemModuleHost({ readdir, readFile: read, realpath: canonical });
 
     const analyze = (application?: SourceUnit) =>
@@ -137,16 +146,11 @@ export function analyzeFileDocument(
                         config.defaultPlatform &&
                         !parse.items.some((item) => item.kind === 'valid' && isHeader(item.value)))
                 ) {
+                    const options = { host, sourceRoot, session, profile: config.profile };
                     return {
                         generated: true,
-                        check: () =>
-                            analyzeDefaultPlatform(root, {
-                                host,
-                                sourceRoot,
-                                session,
-                                profile: config.profile,
-                                adapterId: config.adapterId,
-                            }).checked,
+                        check: () => analyzeDefaultPlatform(root, options).checked,
+                        checkPartial: () => analyzeDefaultPlatformForEditor(root, options),
                     };
                 }
                 if (!header) return undefined;
@@ -155,36 +159,33 @@ export function analyzeFileDocument(
                     config: manifest,
                     configured,
                     linkSource,
-                } = readLocalPlatformApplication(root, { exists, realpath: canonical, read });
+                } = readLocalPlatformApplication(root, platformFiles);
+                // An editor builds nothing, so any adapter will do: C, or the first the platform has.
+                const [first] = configured.adapters;
                 const profile =
                     config.profile ??
-                    (!config.adapterId &&
-                    configured.adapters.some((adapter) => adapter.profile === 'c-native')
-                        ? 'c-native'
-                        : undefined);
-                const adapter = selectPlatformAdapter(
-                    configured,
-                    manifest,
-                    profile,
-                    config.adapterId,
-                );
+                    (first && configured.adapters.every(({ profile }) => profile !== 'c-native')
+                        ? first.profile
+                        : 'c-native');
+                const adapter = selectPlatformAdapter(configured, manifest, profile);
                 const linked = linkSource();
+                const options = {
+                    root: linked.root,
+                    contract,
+                    config: manifest,
+                    host,
+                    loadPackage: packageLoader(platformFiles),
+                    sourceRoot,
+                    session,
+                    profile: adapter.profile,
+                    linkedModules: configured.linkImports,
+                    linkStart: linked.linkStart,
+                };
                 return {
                     insertion: linked.insertion,
                     generated: true,
-                    check: () =>
-                        analyzePlatformProject({
-                            root: linked.root,
-                            contract,
-                            config: manifest,
-                            host,
-                            sourceRoot,
-                            session,
-                            profile: adapter.profile,
-                            adapterId: adapter.id,
-                            linkedModules: configured.link?.imports,
-                            linkStart: linked.linkStart,
-                        }).checked,
+                    check: () => analyzePlatformProject(options).checked,
+                    checkPartial: () => analyzePlatformProjectForEditor(options),
                 };
             },
         });

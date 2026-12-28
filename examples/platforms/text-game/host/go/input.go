@@ -7,6 +7,7 @@ package main
 // restores before exiting 130.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -67,6 +68,11 @@ func openTimedInput() (*timedInput, error) {
 		// `/dev/tty` needs a controlling terminal; stdin is the usual fallback.
 		path = "/dev/stdin"
 		fd, err = syscall.Open(path, flags, 0)
+	}
+	if errors.Is(err, syscall.ENXIO) {
+		// Linux cannot open a socket by path, and a parent such as Node or Bun may pass one as
+		// stdin. Read the inherited descriptor itself then.
+		fd, err = syscall.Dup(int(os.Stdin.Fd()))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)

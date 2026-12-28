@@ -1,4 +1,5 @@
 import type { Pat } from '../frontend/ast.ts';
+import { tyKey } from '../frontend/infer/effects.ts';
 import type { TypeDefinitions } from '../frontend/infer.ts';
 import { mapType, type Ty } from '../frontend/types.ts';
 import type { CoverageDomain, CoveragePattern, CoverageConstructor } from '../pattern-coverage.ts';
@@ -27,7 +28,7 @@ export function sourceDomain(
     const cache = new Map<string, CoverageDomain>();
     const domain = (input: Ty): CoverageDomain => {
         const t = resolve(input),
-            key = JSON.stringify(t);
+            key = tyKey(t);
         const prior = cache.get(key);
         if (prior) return prior;
         const result: CoverageDomain = { key };

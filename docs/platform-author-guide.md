@@ -24,27 +24,155 @@ A platform is a package of ordinary Laminar modules plus a manifest and host cod
 | `platform.lm` | The contract: the platform id, the names an application must supply (`requires`) and the modules it may import (`exposes`). |
 | Public modules (`Console.lm`, `Random.lm`, ...) | Types, effects, checked errors and **hosted operations**: bodyless `hosted name :: signature` declarations inside an `impl`. |
 | `Driver.lm` | Platform code that calls the application's `main` and maps outcomes (checked errors, success) to an exit status. The platform never imports the application. |
-| `entry.lm` | A wrapper appended to the application root by the manifest's `link`; it passes `main` to the driver. Only the wrapper crosses the host ABI. |
-| `platform.json` | The module inventory, the entry wrappers and, per adapter, the profile, the ABI version and the symbol each hosted operation and entry is bound to. `"usesStdio": true` says the platform reads or draws on the terminal itself, so `laminar run --repl` puts its prompt [in another terminal](hot-reload.md#a-repl-in-its-own-terminal). |
+| `entry.lm` | Present when the platform has entries. It is appended to the application root and holds the wrappers that pass `main` to the driver. Only the wrappers cross the host ABI. |
+| `platform.json` | The configuration: the module inventory, the entries, the linked imports and one adapter per profile. See [the configuration](#the-configuration-platformjson). |
 | `host/<adapter>/...` | The adapters: foreign code implementing every hosted operation and owning process startup. |
 
 An application selects a platform with `app { pf: platform "../path" }` and imports its public
 modules as `pf.Name`. Checking needs no foreign toolchain; only building an adapter does.
 
+## Names come from the Laminar name
+
+A host never gets a name from `platform.json`. Every hosted operation and every entry has one
+foreign name per adapter, given by the module and the operation (or the entry), in that language's
+own casing:
+
+| Laminar | C (`snake_case`) | Go (`PascalCase`) | TypeScript and direct Wasm (`camelCase`) |
+| --- | --- | --- | --- |
+| `Console.print` (hosted) | `console_print` | `ConsolePrint` | `consolePrint` |
+| `Stmt.columnText` (hosted) | `stmt_column_text` | `StmtColumnText` | `stmtColumnText` |
+| `Random.nextU32` (hosted) | `random_next_u32` | `RandomNextU32` | `randomNextU32` |
+| `platformRun` (entry) | `platform_run` | `PlatformRun` | `platformRun` |
+
+- The name is split into words at `.`, `_` and case changes, and the words are joined. A run of
+  capitals is one word, so `Http.readHTTPBody` is `http_read_http_body` in C, `HttpReadHTTPBody` in
+  Go and `httpReadHTTPBody` in TypeScript.
+- The module is always part of the name, so `Db.close` and `File.close` do not collide.
+- In a platform built from others, the `uses` alias comes first for a dependency's operation: `sql.Db.exec` is
+  `sql_db_exec` in C. See [the names in a composite](#what-a-host-calls-a-dependencys-operation).
+- C names these fields of the `lm_host` table (`.console_print = print`; the function assigned to
+  it can be named anything). Go names them as methods on the host value (`ConsolePrint`), and
+  TypeScript exports them from the operations module (`consolePrint`).
+- Two declarations that give the same foreign name are an error (`platform/foreign-name`), and it
+  names both. `Db.fooBar` and `DbFoo.bar` both become `db_foo_bar` in C and `dbFooBar` in
+  TypeScript. A name is also refused when it is a C keyword, `main` or starts with `lm_` in C; starts with `Lm` or is one of the generated names
+  (`Host`, `Instance`, `New`, `Destroy`, `Outcome`, `Status`, `Fatal`, `EntryArgs`) in Go; or is a
+  JavaScript keyword in TypeScript. Rename the declaration to fix it. There is no per-operation
+  override.
+- The generated types follow the same name: `lm_console_print_outcome` in C,
+  `LmConsolePrintOutcome` in Go and TypeScript.
+
+The rule is `foreignName` in `src/platform/foreign-names.ts`, the only place that spells a derived
+name. The browser playground's hosts key their operations by the Laminar qualified name instead
+(`'Console.print'`), so they do not use it.
+
+## The configuration: `platform.json`
+
+Version 2 is the only format. The loader rejects anything else with `platform/config`, which names
+this guide. Unknown fields are errors at every level, and so are duplicate keys.
+
+Top level:
+
+| Field | Required | Default | Meaning |
+| --- | --- | --- | --- |
+| `schemaVersion` | yes | | Must be `2`. |
+| `id` | yes | | The platform id. It must match the `platform.lm` contract (`contract-identity`). |
+| `modules` | yes | | The module names the package provides (`Console`, `Driver`, ...). Each one is a `<Name>.lm` file in the package root. |
+| `entries` | yes | | The entry wrappers, as Laminar names (`["platformRun"]`). `[]` is allowed for a platform with no entry. Each one is exported by every adapter. A non-empty list needs `entry.lm`. |
+| `linkImports` | no | `[]` | Modules from `modules` that the linker imports into the application root (`import pf.Driver`). An application then must not import them itself. |
+| `usesStdio` | no | `false` | The platform reads or draws on the terminal itself, so `laminar run --repl` puts its prompt [in another terminal](hot-reload.md#a-repl-in-its-own-terminal). |
+| `adapters` | yes | | An object keyed by profile: `c-native`, `go-native`, `ts-node`, `ts-browser`, `wasm-direct-node` or `wasm-direct-browser`. |
+
+State `linkImports` for every module the linked wrapper calls, usually the driver. The
+`platform.lm` contract owns `exposes` and `requirements`; `platform.json` cannot set them.
+
+Each adapter:
+
+| Field | Default | State it when |
+| --- | --- | --- |
+| `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, `ts-node` and `ts-browser` only). |
+| `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
+| `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
+| `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once; see [Operations that wait](#operations-that-wait-async). |
+| `runtimeServices` | none | Some operations are compiler runtime services (sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
+| `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig`, `includeRoots`, `maxMemoryPages`, or a browser `page`). |
+
+An adapter that needs no setting is written as an empty object: `"ts-node": {}`. An `abiVersion`
+that the profile does not have fails with `platform/abi-version`, so `abiVersion: 3` on `c-native`
+is refused.
+
+### Assembly defaults
+
+Each omitted `assembly` field takes its default, field by field. A stated field keeps its value.
+
+| Profile | `module` | `entry` | `operations` | `sources` |
+| --- | --- | --- | --- | --- |
+| `c-native` | | | | `["host/c/main.c"]` |
+| `go-native` | `host/go` | | | |
+| `ts-node` | `host/ts` | `driver.ts` | `host.ts` | |
+| `ts-browser` | `host/ts-browser` | `index.ts` | `host.ts` | |
+| `wasm-direct-node`, `wasm-direct-browser` | `host/wasm` | `driver.mjs` | `host.mjs` | |
+
+- `operations` is defaulted only when the platform has hosted operations and the ABI is 1 or 2.
+  ABI 3 builds its program from the host, so it has no operations module.
+- A defaulted file that is missing fails with `assembly/missing-default`. The message names the
+  path and the field that overrides it, for example `host/ts/driver.ts not found; set "entry" in the
+  ts-node adapter's "assembly"`.
+- The fields with no default are listed in [the assembly declaration](host-bindings-assembly.md#adapter-assembly-declaration).
+
+A minimal platform therefore looks like this:
+
+```json
+{
+    "schemaVersion": 2,
+    "id": "local:demo-io",
+    "modules": ["Console", "File", "Random", "Driver"],
+    "entries": ["platformRun"],
+    "linkImports": ["Driver"],
+    "adapters": {
+        "c-native": {},
+        "go-native": {},
+        "ts-node": {},
+        "wasm-direct-node": {}
+    }
+}
+```
+
+`game-2d` states what is unusual about its one adapter:
+
+```json
+"adapters": {
+    "c-native": {
+        "abiVersion": 2,
+        "entryPolicy": "repeatable",
+        "assembly": { "pkgConfig": ["sdl2"] }
+    }
+}
+```
+
+### Converting a version 1 manifest
+
+Version 1 had a `link` object, `root`, `exposes` and `requirements`, and an `adapters` array with an
+`id` on each adapter, plus `operations`/`exports` tables. To convert: set `"schemaVersion": 2`; move
+`link.imports` to `linkImports`; delete `root`, every adapter `id`, `link.source`, `exposes`,
+`requirements`, `operations`, `exports`, `output` and `hostFiles`; turn the `adapters` array into an
+object keyed by `profile`; and delete the fields that equal their defaults. Host symbols are not
+converted: the host renames its functions to the derived names.
+
 ## The first boundary: what declarations and adapters can do
 
-Adding a host operation is three edits and no compiler change. The walkthrough does exactly this
-twice, each time with the compiler of the commit that opened phase 6 (see
-[the extensibility gate](#the-extensibility-gate)).
+Adding a host operation is two edits and no compiler change: declare it, then implement it once per
+adapter. The walkthrough does exactly this twice (see [the extensibility gate](#the-extensibility-gate)).
 
 1. **Declare it.** Add a `hosted` operation to a public module (a new one if you like) and give it
    an effect if it touches the outside world: `effect Draw` inside `impl Random`, used as
    `={!Draw}>`. Effects are identified by the platform id plus their path, so they cannot collide
    with another platform's effects. Expected failures are a closed error union in the signature
    (`={Error, !Read}>`); callers catch them like any other checked error.
-2. **Bind it.** In `platform.json` add the module to `modules` (if new) and one entry per adapter in
-   `operations`, mapping `Module.operation` to the adapter's symbol.
-3. **Implement it** once per adapter, in that adapter's language.
+2. **Register the module** if it is new: add it to `modules` in `platform.json`. Adding an operation to
+   a module that already exists needs no manifest edit.
+3. **Implement it** once per adapter, in that adapter's language, under the name in
+   [the naming table](#names-come-from-the-laminar-name).
 
 Then widen what the application may use: add the effects and checked errors to the `requires`
 signature in `platform.lm` and to the driver's parameter type, and catch new checked errors in the
@@ -58,10 +186,10 @@ effects).
 | --- | --- | --- | --- |
 | 1 | `Random.nextU32 :: () ={!Draw}> U32` | `Random.lm` | `platform.lm`, `Driver.lm`, `platform.json`, three host files |
 | 2 | `Env.get :: (String) ={Error, !Read}> String` with `Error = [Invalid(String), NotFound(String)]` | `Env.lm` | the same seven |
-| 3 | `Env.lookup :: (String) ={!Read}> [Found(String), Missing]` and `Env.describe :: ([Found(String), Missing]) ={!Read}> String` | none | `Env.lm`, `platform.json`, three host files (needed compiler support for unions first) |
+| 3 | `Env.lookup :: (String) ={!Read}> [Found(String), Missing]` and `Env.describe :: ([Found(String), Missing]) ={!Read}> String` | none | `Env.lm`, three host files (needed compiler support for unions first) |
 
 The test asserts this shape: no removed files, one new declaration file, no edit to `entry.lm`, and
-a manifest change that is exactly one module and one operation per adapter.
+a manifest change that adds exactly one module and leaves the adapters as they are.
 
 ### The wire subset (what an operation may mention)
 
@@ -75,7 +203,7 @@ At a hosted signature the boundary accepts:
 - closed, nonempty **structural unions** whose cases carry positional payloads of the above (several
   values, records, other unions), as a parameter or a result, in a record or in a checked-error payload
   (see [the second boundary](#the-second-boundary-unions-and-where-compiler-work-begins));
-- **declared nominal sums** (`type Msg := [Add(String), Done]`, `type Node(m) := [Text(String), Column(List(Node(m)))]`)
+- **declared nominal sums** (`type Msg = [Add(String), Done]`, `type Node(m) = [Text(String), Column(List(Node(m)))]`)
   and **recursive types**, a type that contains itself through a union case or a list
   (see [Recursive types and nominal sums](#recursive-types-and-nominal-sums-at-the-boundary));
 - checked-error rows: closed unions whose cases carry any of the above (including several fields);
@@ -107,7 +235,7 @@ two direct Wasm profiles take the same JavaScript values):
 | `Vector(t)` | yes | yes (`Array`) | yes (same) |
 | `List(t)` | yes | yes (`Array`; `List(U8)` is a `number[]`) | yes (same) |
 | closed record (structural) | yes | yes (plain object) | yes (same) |
-| nominal record or non-recursive nominal sum (`type T := ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) | yes (same) |
+| nominal record or non-recursive nominal sum (`type T = ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) | yes (same) |
 | closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) | yes (same) |
 | recursive type (depth cap 1000) | yes | yes (the same objects and `{ tag, items }` unions) | yes (same; the cap is measured on V8 only) |
 | `Option(t)` | no (`boundary/unsupported-nominal`); a nominal sum on `ts-node` | no (`boundary/unsupported-nominal`) | no (same) |
@@ -128,7 +256,7 @@ option `maxMemoryPages` (default 256 pages, 16 MiB; the frame cap is 64 MiB); se
 
 | | C (`c-native`) | Go (`go-native`) | TypeScript (`ts-node`) |
 | --- | --- | --- | --- |
-| Operation | `lm_status f(void *context, <args>, lm_<op>_outcome *out)` in the `lm_host` table | method on the host value passed to `bindings.New` | `export function f(...)` in the manifest's `operations` module |
+| Operation | `lm_status console_print(void *context, <args>, lm_console_print_outcome *out)`, assigned to the `console_print` field of the `lm_host` table | method `ConsolePrint` on the host value passed to `bindings.New` | `export function consolePrint(...)` in the operations module (`host/ts/host.ts` by default) |
 | Success | set `out->status = LM_STATUS_OK` and `out->as.ok.value` | `Outcome{Status: StatusOk, Value: v}` | return the value (`null` for unit) |
 | Checked error | `LM_STATUS_DECLARED_ERROR`, `out->as.declared.error.tag = n`, payload in `as.c<n>.v<k>` | `StatusDeclaredError`, `Error.Case = n`, payload in `Error.C<n>V<k>` | `throw new LaminarThrow({ tag: 'Case', items: [...] })` |
 | Union value in or out | generated constructors and `__is_`/`__get_` helpers; a union parameter arrives as a `const` pointer | generated `LmU_..._Found(v)` functions and `__Get_`/`__Is_` helpers; a union is a plain struct value | `{ tag: 'Found', items: [v] }` built with the generated constructors; switch on `tag` |
@@ -163,9 +291,12 @@ Rules every adapter must follow:
   only within the safe range on ts-node, reports a checked `Range` error otherwise, and transports
   exact 64-bit values as text or `U64` (which arrives as a `bigint`). A platform whose adapters
   cannot agree advertises less instead of diverging.
-- **Missing ts-node symbols are not build errors.** C and Go fail to compile when an adapter lacks
-  an operation; a ts-node adapter fails at the first call with `f is not a function`. The extensibility
-  test checks every manifest symbol against the TypeScript host's exports for this reason.
+- **A missing ts-node operation is named at the first entry call.** C and Go fail to compile when an
+  adapter lacks an operation. An ABI 1/2 TypeScript program checks its host before the
+  first entry and reports every missing function, for example ``the host does not export `consolePrint`
+  for `Console.print` ``. The check runs at the entry, not at import, because the host module imports
+  the program back. The extensibility test also checks each operation against the TypeScript host's
+  exports.
 - **Trust model.** Hosts are trusted foreign code. Handle checks catch mistakes and are not a
   sandbox.
 
@@ -187,8 +318,8 @@ platform) uses authored ESM instead of a compiled language. An operation is an
 `export function f(...)` returning `{ status: 'ok', value }` or
 `{ status: 'declared-error', error: { tag: 'Case', items?: [...] } }`; any other exception is a
 host fault. Unit is `null`, `Int`/`U64` are `bigint`, `Vector(U8)` is a `Uint8Array`, records are
-plain objects, unions are `{ tag, items }`, and adding an operation is still a declaration plus
-`platform.json` plus a host edit, with no compiler change.
+plain objects, unions are `{ tag, items }`, and adding an operation is a declaration plus a host
+edit, with no compiler change.
 
 For a page, `wasm-direct-browser` (`--target wasm-direct-browser`) builds the same adapter as an
 embedded module; its operations module must be browser-safe (no `process`, `require`, `Buffer` or
@@ -204,7 +335,7 @@ lifecycle and the per-entry memory budget.
 ```text
 host/wasm/
   driver.mjs    # entry: reads laminar_generated/, owns exit status
-  host.mjs      # operations: one export per declared symbol
+  host.mjs      # operations: one export per hosted operation, named as the rule says (`consoleLine`)
 laminar_generated/
   program.wasm  # emitted binary
   loader.mjs    # generated createProgram(bytes, operations)
@@ -212,7 +343,7 @@ laminar_generated/
 
 ```js
 // host/wasm/host.mjs
-export function line(text) {
+export function consoleLine(text) {
     process.stdout.write(`${text}\n`);
     return { status: 'ok', value: null };
 }
@@ -234,20 +365,53 @@ try {
 }
 ```
 
-The manifest names the host directory and the two files inside it:
+The defaults already name this directory and these two files, so the adapter is `"wasm-direct-node": {}`.
+A stated `assembly` overrides a field, for example `"assembly": { "entry": "run.mjs" }`.
 
-```json
-"assembly": { "module": "host/wasm", "entry": "driver.mjs", "operations": "host.mjs" }
-```
-
-An optional `"maxMemoryPages"` (integer in `[1, 32767]`, default 256 = 16 MiB) in the same table
+An optional `"maxMemoryPages"` (integer in `[1, 32767]`, default 256 = 16 MiB) in the `assembly` table
 bounds the execution arena; it changes the emitted module and so the artifact identity.
 
 `emit` and `build` do not import the host or need C, Go or `tsc`; `run` needs Node only
-to execute it. A missing operation symbol fails when `createProgram` is called, before any
+to execute it. A missing operation fails when `createProgram` is called, before any
 entry, including symbols the program never uses. See the
 [direct Wasm backend](wasm-backend.md#explicit-platforms-wasm-direct-node) for the value
 mapping, the `ok`/`declared-error` protocol and the lifecycle/fatal exit policy.
+
+### Operations that wait (`!Async`)
+
+An operation declared `!Async`, like `Http.fetch :: (String) ={Error, !Fetch, !Async}> String` in
+[`async-cli`](../examples/platforms/async-cli/Http.lm), lets other tasks run while it waits. An operation that is not
+declared so must not give a promise. The contract must list `!Async` too. A program that performs it needs a
+scheduler: TypeScript has one, Go has one if the adapter says `"scheduler": true`, and C and Wasm refuse the program with
+`boundary/no-scheduler`.
+
+| | TypeScript | Go |
+| --- | --- | --- |
+| The operation | may return a promise | may block |
+| Is told that its task is cancelled by | an `AbortSignal`, its last argument | a `context.Context`, its first argument |
+| Says that it was interrupted with | a throw of `signal.reason`, or any error named `AbortError` | `StatusCancelled` |
+| The entry | returns a promise, so the driver writes `await platformRun()` | is an ordinary call |
+
+- **The task waits for the operation to end**, also after it was cancelled. A host that ignores the signal makes the
+  scope that holds the task wait. If the operation gives a result or a checked error after all, the task goes on with
+  that, and is stopped at its next wait.
+- **Say it only if it is true.** Reporting an interruption when the task was not cancelled is an unexpected failure (exit
+  status 70).
+- **An operation that takes ownership of a linear value**, such as `close :: (mut Conn) ={!Async}> ()`, is never
+  interrupted, because the value would be lost. It is performed even if its task is cancelled, and its signal or context
+  only ends with the program. Neither is an operation interrupted that a cleanup calls.
+- **A host in Go is called by several tasks at once**, so protect what they share. In TypeScript only one task runs at a time.
+- When the entry ends, so do the operations that detached tasks are still in.
+- The browser playground and `run --hot-reload` run TypeScript in simulated time, and stop with `host-promise` if an
+  operation gives a promise.
+- **On Go, a cancelled task starts no `!Async` operation.** The wrapper checks the context first. An operation already
+  under way is told through its context, as described above.
+- **An entry whose type says `!Async` gives a promise on TypeScript**, whether or not the program waits, and so does a
+  library export of that type. A second entry is refused until the first promise settles, so a driver serializes its calls.
+- **Waiting services are contract operations.** `sleep` and channels reach a program as `runtimeServices`, and they wait,
+  so their contract operations are declared `!Async` too. `async-cli` declares `hosted pause :: (Int) ={!Pause, !Async}> mut ()`
+  in `Clock`, and its channel operations the same way. There is no `task.spawn` service: a program starts tasks itself (`~async f()`
+  and `Task.detach`), so a platform declares only the operations that wait.
 
 ### Generated files in the source tree
 
@@ -271,7 +435,7 @@ packages never receive writes.
 
 ### Linking details that surprised the walkthrough
 
-- `link.imports` names are injected into the **application root** as `import pf.Name`. An
+- `linkImports` names are injected into the **application root** as `import pf.Name`. An
   application that also writes `import pf.Name` fails with `import-conflict`, so list only modules
   the application does not import itself (the walkthrough links just `Driver`).
 - `entry.lm` is appended to the application root, so any name it mentions must resolve there.
@@ -357,11 +521,11 @@ is separate work (see the table), and callbacks and open unions stay out.
 | Test a case | `lm_u_<fp>__is_Found(&value)` | `LmU_<fp>__Is_Found(value)` | `LmU_<fp>__is.Found(value)` or `value.tag === 'Found'` |
 | Read a payload | `lm_u_<fp>__get_Found(&value, &out0)` returns `bool` (writes nothing on a mismatch) | `LmU_<fp>__Get_Found(value)` returns the payload and a `bool` (zero values on a mismatch) | `value.items[0]` after narrowing on `tag` |
 | Tag constants | `LM_U_<FP>_TAG_Found`, `LM_U_<FP>_TAG_Missing` | `LmU_<fp>__Tag_Found` | `LmU_<fp>__tags` (the case names) |
-| Readable aliases | per signature, from the binding symbol: `lm_env_lookup_result`, `lm_env_lookup_result_Found`, `lm_env_lookup_result__get_Found`, `LM_ENV_LOOKUP_RESULT_TAG_Found`; parameters are `lm_<symbol>_arg0`, `lm_<symbol>_arg1` | `LmEnvLookupResult`, `LmEnvLookupResult_Found`, `LmEnvLookupResult__Get_Found`, `LmEnvLookupResult__Tag_Found`; parameters are `Lm<Symbol>Arg0` | `LmEnvLookupResult` (a type and a constructor object), `LmEnvLookupResult__is`, `LmEnvLookupResult__tags`; parameters are `Lm<Symbol>Arg0` |
+| Readable aliases | per signature, from the foreign name: `lm_env_lookup_result`, `lm_env_lookup_result_Found`, `lm_env_lookup_result__get_Found`; parameters are `lm_env_describe_arg0`, `lm_env_describe_arg1` | `LmEnvLookupResult`, `LmEnvLookupResult_Found`, `LmEnvLookupResult__Get_Found`, `LmEnvLookupResult__Tag_Found`; parameters are `Lm<Symbol>Arg0` | `LmEnvLookupResult` (a type and a constructor object), `LmEnvLookupResult__is`, `LmEnvLookupResult__tags`; parameters are `Lm<Symbol>Arg0` |
 
 The `<fp>` identifiers are the union's content hash: do not copy them. Use the signature aliases
-(they are derived from the symbol you wrote in `platform.json`, with a leading `host_` or `app_`
-removed for C, and `Lm` plus the symbol for Go and TypeScript), or read the exact spellings from
+(they are built from the operation's foreign name, `env_lookup` in C, `EnvLookup` in Go and
+`envLookup` in TypeScript, with `Lm` before the Pascal-cased name in Go and TypeScript), or read the exact spellings from
 `generated/bindings.h`, `laminar_generated/bindings/bindings.go` or `laminar_generated/bindings.ts`,
 which also name every case in a comment. A case name that is not a plain ASCII letter or digit string is
 encoded in identifiers (every other character, `_` included, becomes `_` plus six lowercase hex digits of
@@ -464,7 +628,7 @@ a missing toolchain is reported as `UNAVAILABLE` and never counted as parity, an
 
 ### Recursive types and nominal sums at the boundary
 
-A declared nominal sum (`type Msg := [Add(String), Done, Remove(Int)]`) crosses exactly as the structural
+A declared nominal sum (`type Msg = [Add(String), Done, Remove(Int)]`) crosses exactly as the structural
 union with the same cases: the same tags, the same constructors and `__is_`/`__get_` helpers, the same
 `{tag, items}` form in TypeScript, with cases ordered by name. A nominal sum and a structural union with the
 same cases are different types (different fingerprints), as nominal and structural records already are. A
@@ -472,11 +636,11 @@ sum whose cases are all nullary is still a union on the wire. A nominal *record*
 single-record form.
 
 A type that reaches itself crosses too, **if the cycle can end**: it must pass through a union case that
-does not recurse or through a list (whose empty value ends it). `Tree := [Leaf(Int), Branch(List(Tree))]`,
-`Chain := [End, Link(Int, Chain)]`, a mutually recursive pair, a recursive record with a list of itself
-(`Dir := {name: String, kids: List(Dir)}`) and a generic such as `Node(Msg)` (the tea-ui view) are all
+does not recurse or through a list (whose empty value ends it). `type Tree = [Leaf(Int), Branch(List(Tree))]`,
+`type Chain = [End, Link(Int, Chain)]`, a mutually recursive pair, a recursive record with a list of itself
+(`type Dir = {name: String, kids: List(Dir)}`) and a generic such as `Node(Msg)` (the tea-ui view) are all
 accepted, as parameter, result, record field, union payload, list element or checked-error payload. A cycle
-with no way out (`type T := {next: T}`) has no finite value and stays `boundary/recursive-type`
+with no way out (`type T = {next: T}`) has no finite value and stays `boundary/recursive-type`
 ("no case without recursion"). Pathological *distinct* nesting of declarations is `boundary/type-too-deep`.
 
 | | C | Go | TypeScript |
@@ -537,19 +701,19 @@ What still needs compiler work:
 | a closed, nonempty payload union (parameter, result, in a record or an error payload) | accepted | none: supported |
 | an open union, a union with no cases | `boundary/open-union`, `boundary/empty-union` | not planned: list every case |
 | a recursive type whose cycle can end (through a union case or a list), and a declared nominal sum | accepted | none: supported (depth cap 1000 levels; see above) |
-| a recursive type whose cycle cannot end (`type T := {next: T}`) | `boundary/recursive-type` | not planned: it has no finite value; add a union case or a list |
+| a recursive type whose cycle cannot end (`type T = {next: T}`) | `boundary/recursive-type` | not planned: it has no finite value; add a union case or a list |
 | a type nested more than 64 declarations deep without repeating | `boundary/type-too-deep` | not planned |
 | `List(t)` or `Vector(t)` of anything transferable | accepted | none: supported |
 | `Option(t)` | `boundary/unsupported-nominal` on C and Go; accepted on the TypeScript profiles as a nominal sum (`TransferPolicy.allowOption`, a stop-gap so tea-ui's `Model` can hold options) | `Option`'s own public form and its special-casing: [task 07](tasks/07-boundary-option.md) |
 | a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
 | a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
 | a resource in a record, `Option` or error payload | `linear-plain` or `boundary/resource-placement` | resource placement rules |
-| a task, `sleep`, or any suspending operation on a native profile without `"scheduler": true` | `boundary/suspending` | a suspending completion convention and scheduler wakeups, or a runtime that implements the task services itself (as `demo-net`'s Go adapter does) |
+| a task, a channel, `sleep` or an `!Async` operation that the entry performs, on C or Wasm, or on a Go adapter without `"scheduler": true` | `boundary/no-scheduler` | a scheduler in the C or Wasm runtime; on Go, set the field |
 
 Two kinds of change always sit on the compiler side:
 
 - **New data shapes.** Anything outside the wire subset above.
-- **New instruction semantics.** New completion conventions (suspending operations), new entry
+- **New instruction semantics.** New entry
   policies (stage 4 added `repeatable` for embedded products and borrowed handles on wrappers; see
   below), host re-entry, new allocator or scheduler behavior, and new profiles. A platform
   declaration cannot change what a call means, only which calls exist. A new profile or backend means
@@ -588,7 +752,8 @@ tested by `test/platforms/phase6-restricted.test.ts`):
 - **Expose only what you grant.** `exposes` lists the modules an application and its dependencies may
   import as `pf.Name`. A module you keep out of `exposes` may still be bound by every adapter and used
   by your driver; `import pf.Private` fails with `Private platform module`, as do aliases, imports by
-  path and dependencies (at any depth).
+  path and dependencies (at any depth). In a composite, `exposes` also decides which of a dependency's
+  modules applications see and under which names; see [Building a platform from others](#building-a-platform-from-others).
 - **Do not put privileged members on an exposed module.** Exposure is per module, not per member, and
   the driver is exposed (the linking wrapper calls it), so a helper on `Driver` is callable by every
   application.
@@ -603,10 +768,154 @@ tested by `test/platforms/phase6-restricted.test.ts`):
   not pinned to one platform identity.
 - This restricts the language, not the host: adapters are trusted foreign code with no sandbox.
 
-Known gap: diagnostics in the application root are positioned in the text the platform's `link`
-declaration rewrites (stage 2 finding R1), so line numbers can be off by the number of linked imports
+Known gap: diagnostics in the application root are positioned in the text the linker rewrites (it
+injects the `linkImports` lines) (stage 2 finding R1), so line numbers can be off by the number of linked imports
 and a contract error about `main` can point into the appended wrapper. Annotating `main` with the
 contract signature keeps such errors in your own text.
+
+## Building a platform from others
+
+A platform can build on other platforms. [`test/platforms/web-sqlite`](../test/platforms/web-sqlite/platform.lm)
+is the running example: it takes HTTP from `go-http` and the database from `sqlite`, and exposes their modules
+as its own.
+
+```laminar
+platform "local:web-sqlite"
+uses {
+    http: "../../../examples/platforms/go-http/platform" [Http, Log]
+    sql: "../../../examples/platforms/sqlite/platform" [Sql, Db, Stmt, Query, Value]
+}
+requires {
+    handle :: (mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
+}
+exposes [http.Http, http.Log, sql.Sql, sql.Db, sql.Stmt, sql.Query, sql.Value, Driver]
+```
+
+An application selects `web-sqlite` like any other platform and imports `pf.Db` and `pf.Http`. It cannot tell
+that the platform is built from others.
+
+### The `uses` header
+
+Each entry gives a package an alias, a path and the modules to take from it.
+
+- **Every module the build needs must be listed**, private ones included. The compiler never adds one. If a
+  listed module imports one that is not listed, the check stops with `platform/unlisted-module`, and the
+  message names both. Leaving `Stmt` out of the `sql` list, while `Query` (which imports it) stays listed, gives:
+
+  ```text
+  usage error [platform/unlisted-module]: `local:sqlite/Query` imports `local:sqlite/Stmt`, which `uses` does not list; add `Stmt` to `sql`
+  ```
+
+- **The selected platform's lists cover the whole build.** A module from a package two levels down is listed in
+  the entry of a platform that exposes it. If none does, that package needs a `uses` entry of its own.
+- **Paths are relative to `platform.lm`.** An entry does not say `platform`, as an `app` header does: `uses`
+  does not select a platform, only an application does.
+
+Inside the composite, a module imports a dependency by its alias and never names a platform. The `store`
+package in [`test/platforms/composite-wrap`](../test/platforms/composite-wrap/files.ts) lists `Db` from `kv`
+(`uses { kv: "../kv" [Db] }`), and its `Store.lm` starts with `import kv.Db`. An alias belongs to the package
+that declares it: an application that writes `import sql.Db` is refused with `import-path` (`Unknown package sql`).
+
+### What applications can see
+
+- `exposes` names what applications may import: a module of the composite itself, or `alias.Name` for a module
+  from a `uses` entry. A module that is not exposed stays private. `import pf.Console`, a `sqlite` module that
+  `web-sqlite` does not expose, is refused with `import-path`.
+- `alias.Name as Other` exposes the module under `Other`. The contract's signatures use the new name as well.
+  With `sql.Db as Database`, the application writes `import pf.Database`, and `pf.Db` stops working.
+- Exposed names must be unique. `sql.Db as Log` beside `http.Log` is `platform/duplicate-binding`.
+- An application never sees a dependency's alias. A dependency's `requires`, `linkImports`, `entries` and adapters do not
+  carry over into the composite.
+
+### What a host calls a dependency's operation
+
+The composite's host names its own operations as any host does. An operation of a listed module has the `uses` alias in
+front, so its name is the one the composite's own modules spell: `kv.Db.open`. The
+[usual rule](#names-come-from-the-laminar-name) turns that into a name for each language. For the
+[`store` fixture](../test/platforms/composite-wrap/files.ts) (`uses { kv: "../kv" [Db] }`):
+
+| Operation | C | Go | TypeScript and direct Wasm |
+| --- | --- | --- | --- |
+| `Log.line`, `store`'s own | `log_line` | `LogLine` | `logLine` |
+| `kv.Db.open` | `kv_db_open` | `KvDbOpen` | `kvDbOpen` |
+| `kv.Db.get` | `kv_db_get` | `KvDbGet` | `kvDbGet` |
+
+- **The alias and the listed name count, and nothing else does.** A new name in `exposes` changes nothing for the
+  host. If a package lists a module that its own dependency exposes under a new name, the new name is the listed one:
+  with `mid: "../mid" [FsLog]`, the operation is `mid_fs_log_line`.
+- **If several entries list one module, the first entry names it.** Reordering such entries, or renaming an
+  alias, renames functions in the host.
+- **The host must implement every hosted operation** of the composite's own modules and of the modules it lists,
+  whether or not an application calls them. Listing a module brings all of its operations, so listing a private
+  module such as `sqlite`'s `Console` under `sql` also requires `sql_console_line`. A missing
+  function is reported as it is for any host.
+- **A clash is fixed at the alias.** An own module `Fs` with a nested `Log.line` and a dependency's `fs.Log.line` are both
+  `fs_log_line` in C. The error (`platform/foreign-name`) points at the alias in `platform.lm` and asks you to rename
+  it, because the composite's author cannot rename the dependency's operation. An alias that makes a reserved name,
+  such as `lm` in C, is reported the same way.
+
+Two places keep the package id, which no alias changes: messages from the compiler (`local:kv/Db.open`) and the
+`runtimeServices` table, where a dependency's operation is a key such as `"local:fs/Term.show"`.
+
+### Host files
+
+Only the composite's own adapter is built. A dependency's adapters, `linkImports`, `entries` and host files are never
+used, so the composite's host code implements the dependency's operations itself. The files are copied, and their
+functions renamed to the names above. (`sqlite-repl` copies `sqlite`'s files without renaming, because it copies the
+modules as well.) Reusing them is the next step of the [compound platforms spike](spikes/compound-platforms.md).
+
+The generated types follow the same name. In C, the outcome of
+`kv`'s `open` is `lm_kv_db_open_outcome`. An error type has no name of its own, so the fixture writes:
+
+```c
+typedef __typeof__(((lm_kv_db_open_outcome *)0)->as.declared.error) kv_error;
+```
+
+Go's name for it is `bindings.LmKvDbOpenOutcome`, as `go-http`'s host uses `bindings.LmLogLineOutcome` for its own
+`Log.line`. TypeScript on ABI 1 and 2 does the same: the first argument of `fs.Log.line` is `LmFsLogLineArg0`. On ABI 3 a nominal type keeps its own name, such as
+`Entry`. If several packages declare an `Entry`, each is named after its package: `Entry_local_fs` and `Entry_local_net`.
+For the other forms, see the [table of generated names](#what-a-union-is-at-the-boundary).
+
+### Wrapping a dependency's type
+
+A composite can hide a dependency's resource behind its own type. `store` does this with the `Db` of `kv`:
+
+```laminar
+import kv.Db
+
+type linear opaque Store = {db: Db}
+```
+
+- **A wrapper around a resource must be `linear`.** Without it, the check reports `linear-field` and asks for
+  `type linear Store`.
+- **`opaque` hides the representation.** An application that reads `store.db` is refused with
+  `opaque-representation`, and it cannot import `Db` unless the composite exposes it.
+- **Every function in the wrapper's `impl` is callable by applications.** The fixture's application calls `put`
+  and `get`. A function that returns the inner resource hands it to every application that can call it, so do not
+  write one.
+- **To withhold an operation, give it its own effect.** `store` declares `effect Open` and `open :: (String) ={Error, !Open}> mut Store`,
+  and its contract does not give that effect to `main`. The driver can open a store, but an application that tries is
+  refused with `undeclared-effect`. `sqlite` does the same with `!Sql.Open`, which `web-sqlite` leaves out.
+- **One error case per library.** `sqlite` puts all of its failures under one case named after itself:
+
+  ```laminar
+  impl Db {
+      alias Failure = [Syntax(String), Constraint(String), Busy, Misuse(String), Io(String), Range(String)]
+      alias Error = [Db(Failure)]
+      // ...
+  }
+  ```
+
+  An application then writes `throw Db(Busy)` and `Db(Constraint(m)) -> ...`, and cases from two libraries cannot
+  clash. A wrapper translates the dependency's errors into its own, as `store` does: `Kv(Missing) -> throw Missing(key)`.
+
+Direct Wasm carries no resources. A platform with one is refused on that target with `boundary/resource-abi`.
+
+**Known limit:** `main` must declare the platform's whole error row. An application whose `main` throws only
+`Db.Error` is rejected when the contract lists other errors too. Annotating `main` with the contract's signature
+avoids this.
+
+A composite cannot be packed or opened as a bundle yet; see [Distributing a platform or library](#distributing-a-platform-or-library).
 
 ## Resources and vendored foreign code
 
@@ -634,10 +943,11 @@ taught about writing one:
 - **A consuming operation that can fail still consumes.** `Db.close` always releases the handle and
   then reports a problem (`Misuse("statements outstanding: n")`), because the program has no handle
   to retry with.
-- **Generation-tagged handles.** A `uint64` handle carries a tag bit, a generation and a table index;
-  the adapter checks all three. A stale handle is a checked `Misuse` where the operation has an error
-  channel and an unexpected failure otherwise. Leaks are reported by the host at exit (`leaks: db=N
-  stmt=M`, exit 71 for a run that otherwise succeeded) and then reclaimed.
+- **Generation-tagged handles.** A `uint64` handle carries a tag bit, a resource-kind bit, a generation
+  and a table index; the adapter checks all four. A stale handle is a checked `Misuse` where the
+  operation has an error channel and an unexpected failure otherwise. The host reclaims what an entry
+  left open when the entry ends and reports it (`leaks: db=N stmt=M` on stderr, exit 71 for a run that
+  otherwise succeeded).
 - **Test the host with a dishonest platform.** A well-typed program cannot double-release, so the
   sqlite tests copy the platform and make it lie: an extra operation that spells a consuming call as a
   borrow, or an adapter that forgets to release. Each case must come out as documented misuse or a
@@ -658,6 +968,29 @@ taught about writing one:
   engine messages, never planner output or later wording. Where an adapter cannot match a rule it
   narrows what is advertised: ts-node cannot hand back a 64-bit `Int`, so `columnInt` reports a
   checked `Range` and exact values travel as text.
+- **Split the host into a part and a shell, and recommend it for new platforms.** The part holds the
+  hosted operations and a lifecycle: `create`, `bind` (it fills in its own entries of the operation
+  table), `count`, `entry_end(failed)` and `destroy`. For databases the host owns it also has `open`,
+  `lend`, `unlend` and `close`. The shell owns `main`, the entries, what is printed and the exit
+  status. It calls `create`, `bind`, then `entry_end` after each entry that ran, and `destroy` last. Put
+  `Db.open` and `Db.close` in their own file, which only a host that opens databases for the program
+  includes. `sqlite` does this in both adapters (`host/c/sqlite_part.*`, `host/ts/sqlite_part.ts`,
+  `sqlite_open.*`, `sqlite_open.ts`), and `sqlite-repl` reuses the part without the open and close
+  files.
+  - `entry_end(failed)` reclaims every live statement and every database the *program* opened (closing
+    rolls back an open transaction). Databases the *host* opened stay open. After a failed entry, a trap
+    or host failure that ran no Laminar cleanup, the part also rolls back their open transaction and
+    clears their lent flag, so the host can lend them again.
+  - It returns what it reclaimed and the shell decides whether that is a leak: messages and the exit
+    status stay in the shell.
+  - Call it only for an entry that ran. An entry refused as "entry is not available" never started, and
+    calling `entry_end` for it would reclaim the statements of the entry still running.
+  - Read the fatal message before `entry_end`. The C part keeps the message of the host failure that
+    ended the entry, and `entry_end` clears it. The ts-node part keeps none, so its shell prints the
+    thrown error.
+  - The part files are still copied between packages: a package may not read files outside its root,
+    and assembly rejects symlinks. `test/platforms/phase6-sqlite-repl.test.ts` checks that the copies
+    are byte-identical, so fix the `sqlite` copy and copy it over.
 
 ## Lending a host-owned resource to repeated entries
 
@@ -668,7 +1001,7 @@ repeatedly, lending the resource to each call. Unlike the sections above, this n
 the guide's boundary line now reads: declarations and adapters can add operations; the *shape of an
 entry* (what a host may pass in, how often it may enter) is the compiler's.
 
-- **Declare the entry in `platform.json`.** The wrapper (`entries`) is exported per adapter as usual. The
+- **Set the entry policy on the adapter.** The wrapper (`entries`) is exported per adapter as usual. The
   adapter declares `"product": "embedded"` (so `laminar run` refuses it; use `build`) and
   `"entryPolicy": "repeatable"`: after an entry ends normally, the instance is ready for another.
   `single` stays the default. A `c-native` executable can also be repeatable: its linked host owns
@@ -696,13 +1029,40 @@ entry* (what a host may pass in, how often it may enter) is the compiler's.
   into the program. Hosts that want more concurrency use more instances (the
   [concurrency contract](done/platforms-phase6-concurrency-contract.md)).
 - **An unexpected failure is not cleaned up by the program.** A trap or a host failure runs no Laminar
-  cleanup: the host destroys a poisoned native instance, finalizes what the entry left, rolls back the
-  open transaction on the lent connection and continues with a fresh instance and the same handle.
+  cleanup: the host destroys a poisoned native instance, has the part's `entry_end(failed)` finalize
+  what the entry left and roll back the open transaction on the lent connection (see the part and shell
+  bullet under "Resources"), and continues with a fresh instance and the same handle.
   Checked errors, including a failing request's rollback, are ordinary data and poison nothing.
 
 The compiler work this took (`src/boundary/transfer.ts`, the C and TypeScript lowerings, the manifest
 loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler rejects the platform with
 `boundary/lens`, which the test pins.
+
+## CLI target selection and dependency preparation
+
+| `--target` | Boundary profile | Default host directory |
+| --- | --- | --- |
+| `native` | `c-native` | `host/c` |
+| `go` | `go-native` | `host/go` |
+| `ts` | `ts-node` | `host/ts` |
+| `ts-browser` | `ts-browser` | `host/ts-browser` |
+| `wasm` | `wasm-direct-node` | `host/wasm` |
+| `wasm-direct-browser` | `wasm-direct-browser` | `host/wasm` |
+
+- For an explicit platform application, leaving out `--target` uses the platform's adapter when
+  `platform.json` declares exactly one. On a multi-adapter platform, `check` checks every declared
+  profile and prefixes each failure with `profile <profile>:`, `test` defaults to the in-process
+  reference evaluator (preferring the `ts-node` adapter when declared, else the first adapter), and
+  `run`, `build` and `emit` require `--target`, naming the declared targets when it is missing.
+- An explicit platform's `test` command runs test blocks on the reference evaluator with the
+  platform's contract and modules selected; a named `--target` selects the adapter profile that is
+  checked, and a pure test block needs no target toolchain. Hosted operations reached by a test
+  fail naming the missing operation unless the host supplies fakes; the CLI does not assemble a
+  compiled platform test binary.
+- `laminar deps <app.lm> [--target go]` prepares a Go platform's third-party modules (network
+  allowed) by downloading the required modules and running `go mod vendor`. Assembly remains offline and
+  fingerprint-driven, and its `assembly/go-vendor-required` diagnostic names the exact preparation
+  command for the application.
 
 ## A single-backend request handler
 
@@ -711,7 +1071,7 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
 `handle` and whose host serves HTTP. It needed no compiler work beyond a clearer diagnostic.
 
 - **Advertise one backend and let the rest fail early.** List one adapter in `platform.json`; any other
-  `--target` fails with `platform/unsupported-adapter` while the manifest is read, before a toolchain is
+  `--target` fails with `platform/unsupported-adapter` when the adapter is selected, before a toolchain is
   probed, naming the platform's support list.
 - **Request and response are closed records.** A list of header records is not transferable, so headers are a
   string of `name: value` lines and the body is `Vector(U8)`. Put the conventions in the platform's modules
@@ -778,11 +1138,12 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   bytes of the model's derived schema (`status` 4 when it cannot be encoded, for example an infinite `Float`) and
   `platformLoad(bytes)` returns a `Step` for a saved model (`status` 1 with the schema errors for bad bytes, because
   they are untrusted file contents, not a typed value). `Model.schema()` in `entry.lm` hands the driver a
-  `Schema(model)`; `Schema.decodeBytes` reads the canonical bytes and a small Laminar writer (`Snapshot.lm`)
-  produces them. The generated TypeScript codec writes the same bytes, and the tests assert the two agree on every
-  frame, including frames that hold lists and payload unions (the `todo` app and
-  `test/snapshot-writer-lists.test.ts`). The writer sizes the output first and fills one vector, so its stack depth
-  is the nesting of the value, not its length. The host's own snapshot reader (`decodeSnapshot` in
+  `Schema(model)`; `Schema.encodeBytes(schema, value)` writes the canonical bytes and `Schema.decodeBytes(schema,
+  bytes)` reads them, and the tea-ui `Snapshot.lm` module is a small persistence façade over those two calls. The
+  generated TypeScript codec writes the same bytes, and the tests assert the two agree on every frame, including
+  frames that hold lists and payload unions (the `todo` app and `test/snapshot-writer-lists.test.ts`). The Laminar
+  writer checks the byte, depth, entry and list limits and sizes the output before allocating one vector, so stack
+  depth is the nesting of the value, not its length. The host's own snapshot reader (`decodeSnapshot` in
   `host/*/view.ts`, which turns bytes into the generated JSON form for the dev trace) is a third reader of the
   format and must learn any new tag.
 - **A tree is a tree.** `Node(Msg)` is a recursive union, and recursive types cross. There is no JSON string and no
@@ -804,6 +1165,9 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   type-checked) and the terminal host (`ts-node`, standard input) take the same JSON commands and return the same
   frame, so one corpus compares them. Shared host code is copied (assembly does not follow symlinks) and a test pins
   the copies identical.
+- **A view of a held model, without `update`.** `platformView(model)` renders a model the host already
+  holds and returns status 0 with the same model. The tea-ui browser host calls it after a code swap under `laminar
+  dev` (docs/done/browser-dev-server.md, phase 6), so a changed `view` shows without a message.
 
 ### What `derive schema` carries
 
@@ -835,8 +1199,8 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   holds one must be given the field. Option, scalar, enum and record defaults are as before.
 - **Recursion.** A type that reaches itself, through a field, a payload, a list or an option, is accepted when
   something on the cycle ends it: a union case that does not recurse, a list (its empty value) or an option (`None`).
-  `type Tree := [Leaf(Int), Branch(List(Tree))]`, `type Chain := [End, Link(Int, Chain)]` and a mutually recursive
-  pair all derive; `type T := {next: T}` and `type T := [Node(T)]` have no finite value and are `schema-cycle`
+  `type Tree = [Leaf(Int), Branch(List(Tree))]`, `type Chain = [End, Link(Int, Chain)]` and a mutually recursive
+  pair all derive; `type T = {next: T}` and `type T = [Node(T)]` have no finite value and are `schema-cycle`
   ("refers to itself with no union case, list or option that ends the recursion", with the cycle). The generated
   `Descriptor` is finite: the first occurrence of each type on a path is expanded and a type met again below it is
   `Schema.Descriptor.RefKind(name)`, a reference to the nearest enclosing `NominalKind` of that name, so a
@@ -844,9 +1208,9 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   a `RefKind` arm). In the generated TypeScript artifact the expansion a back-edge names carries `rec`, the back-edge
   is a `{kind: "nominal", identity, name}` node, and the declaration names it (`export type TreeInput = ... readonly
   TreeInput[] ...`). The nesting limit of the byte format applies (below): a recursive value deeper than 64 levels
-  of `Schema.Input` cannot be saved or restored (`transport-depth`), in the Laminar writer (`Snapshot.encodeInput`
-  returns `Err("transport-depth: nested at most 64 deep")`), the generated `encodeInput` and `Schema.decodeBytes`
-  alike. A recursive type that uses a `wire` conversion is `schema-cycle`. A structural union, an open union, a union with no cases and a case that carries an effect
+  of `Schema.Input` cannot be saved or restored (`transport-depth`): `Schema.encodeBytes` returns a structured
+  `transport-depth` error with expected text `nested at most 64 deep` (the tea-ui `Snapshot` façade formats it as
+  `transport-depth:`), the generated `encodeInput` refuses it, and `Schema.decodeBytes` reports it alike. A recursive type that uses a `wire` conversion is `schema-cycle`. A structural union, an open union, a union with no cases and a case that carries an effect
   reference stay `schema-unsupported`; so do `Vector(t)`, tuples and maps.
 - **Size.** The generated code is linear in the data, and a read of a plain value aliases it instead of copying.
   A list's length therefore does not consume stack or make a loop quadratic; the writer walks a list with self
@@ -854,11 +1218,40 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
   (1 MiB, nesting depth 64) and by any non-tail recursion in the code that builds or walks it. Keep a hosted
   model small; collections that need to be large are a job for a platform operation, not for a snapshot.
 
+### JSON and the typed codec
+
+For text transports such as WebSockets, the compiler-supplied `Json` module supplies a strict
+pure parser/printer, and `Schema.encodeJson(schema, value)` / `Schema.decodeJson(schema, text)`
+map between JSON and `Schema.Input` before running the same typed encoder/decoder (never bypassing
+it). The external JSON conventions match the JavaScript form above: records are objects in
+declaration order, options are `{tag: "None"}` or `{tag: "Some", value: ...}` (so nested options
+stay distinct), enums are case-name strings, lists are arrays, and payload unions are
+`{tag: "Case", items: [payload...]}`. Union keys are accepted in any order and `items` may be
+omitted for a nullary case; payloads remain positional. Record fields named `tag` or `items` are
+ordinary fields because the descriptor chooses record versus union. Integer tokens remain exact
+lexemes through the range check, Float tokens use a checked decimal-to-binary64 conversion
+(overflow is `non-finite`; signed zero is preserved), and duplicate/unknown/missing keys are
+rejected with the ordinary validation codes and paths. Errors are `Schema.JsonError`: a JSON
+parse/limit/write failure (`JsonFailure`) is kept distinct from schema validation
+(`ValidationFailure`). A JSON document is limited to 1 MiB and 64 nested arrays/objects. Platforms
+should transport text and leave framing, UTF-8 validation and message size limits at the host
+edge; [go-chat](../examples/platforms/go-chat/Readme.md) is the reference example.
+
+A host may also return a result set as column names once plus rows in order (go-chat's
+`Db.queryNamed`). The same descriptor-directed mapping in
+[`Rows.lm`](../examples/platforms/go-chat/apps/Rows.lm) matches SQL aliases to a derived record's
+fields in any column order, maps SQL NULL to `None` for optional fields and to a validation
+failure for required ones, and reports the zero-based row index together with the schema field
+path when decoding fails.
+
 ### The snapshot and transport byte format
 
-The canonical `Schema.Input` encoding (`schemaTransportVersion` 3; the bytes are those of version 2) is the one format that `Schema.decodeBytes`,
-the generated `encodeInput` and `Snapshot.lm` share. Every integer is little-endian; a "text" is a u32 byte
-length and then UTF-8.
+The canonical `Schema.Input` encoding (`schemaTransportVersion` 3; the bytes are those of version 2) is the one
+format that `Schema.encodeBytes` and `Schema.decodeBytes`, the generated `encodeInput`, and the tea-ui `Snapshot.lm`
+façade share. In memory a record is an ordered `List(Schema.InputField)`, where
+`Schema.InputField = {key: String, value: Schema.Input}`, so entry order and duplicate keys survive the codec (the
+wire layout is unchanged). Every integer is little-endian; a "text" is a u32 byte length and then UTF-8; a Float is
+a finite IEEE-754 binary64 including signed zero.
 
 | Tag | Meaning | Payload |
 | --- | --- | --- |
@@ -875,9 +1268,11 @@ length and then UTF-8.
 
 The version is not in the byte stream: it only feeds the schema fingerprint. Version 2 added tags 9 and 10
 and nothing else, so every version-1 snapshot still decodes; the bump makes generated artifacts and bundle caches
-rebuild. The decoder is total for bounded input (1 MiB, nesting depth 64; a list's length does not count towards
-depth) and reports `transport-truncated`, `transport-trailing`, `transport-tag` (expected "1 through 10"),
-`transport-depth`, `transport-malformed` and `transport-too-large` instead of trapping.
+rebuild. `Schema.decodeBytes` and `Schema.encodeBytes` enforce bounded input (1 MiB, nesting depth 64, and 1,048,576 record
+entries, list elements or case payload values; a list's length does not count towards depth), with the writer
+checking the limits before allocating its output vector; the generated `encodeInput` enforces the same byte and
+depth bounds. Failures are structured errors, not traps: `transport-truncated`, `transport-trailing`,
+`transport-tag` (expected "1 through 10"), `transport-depth`, `transport-malformed` and `transport-too-large`.
 
 ## Passing values by reference on TypeScript (ABI 3)
 
@@ -890,13 +1285,12 @@ ABI 1 and 2 convert every compound value at every crossing. On the two TypeScrip
 select **ABI 3**, which passes the program's actual runtime values, unchanged, in both directions:
 
 ```json
-{
-    "id": "local:tea-ui/ts-browser",
-    "profile": "ts-browser",
-    "abiVersion": 3,
-    "product": "embedded"
+"adapters": {
+    "ts-browser": { "abiVersion": 3 }
 }
 ```
+
+Its `product` defaults to `embedded` on a browser profile, so the adapter states only the ABI.
 
 Only the version changes; the platform's Laminar declarations (`entry.lm`, the driver, the hosted signatures) are
 the same ones an ABI 1 adapter uses. Every supported compound type in the interface follows the one rule, nested
@@ -916,7 +1310,8 @@ type, no language syntax and no session primitive.
   host reads and narrows it directly and `tsc` checks the access: `step.status`, `model.items[0].nextId`,
   `if (node.tag === 'Column') ... node.items[0]`. Distinct nominals stay distinct types even when their layout is
   the same. A declared opaque type is only `LmOpaque<"Name">`: it is carried and passed back, never inspected, and no
-  field, constructor or `values.host` entry is published for it.
+  field, constructor or `values.host` entry is published for it. An opaque type may contain functions: the host
+  carries it without looking inside, and functions put into it and taken back out work.
 - **Optional helpers**, never required: `Name.of` / `Name.fields` for a record, `Name.Case(...)` constructors and
   `Name__is.Case` guards for a union, `LmList.nil/cons/isNil/isCons/iterate/toArray/fromArray` (a list is never turned
   into an array unless you ask), and `values.vector`. A name is the type's source name; two instantiations of one
@@ -960,12 +1355,12 @@ contract:
 - A fatal host exception, a trap and an undeclared failure keep today's behavior: no snapshot, rollback or new
   poisoning. The entry guard still resets and the next entry runs.
 - The entry overlap guard is kept: a hosted operation that calls back into an entry of the same instance gets a
-  `LifecycleError`.
+  `LifecycleError`. A direct call to a function value skips that guard; see Functions below.
 
 ### One program, built once: `createProgram`
 
-The program module exports the factory (and `LifecycleError` and the runtime classes, nothing else). Importing it runs
-nothing.
+The program module exports the factory, `LifecycleError`, the runtime classes and `hot`, which is `undefined` in a build
+(`LmHot` in the bindings says what a dev server puts there). Importing it runs nothing.
 
 ```ts
 import { createProgram } from '../../laminar_generated/program.js';
@@ -985,10 +1380,55 @@ state = step.state;                              // handed back unchanged on the
 missing operation fails at creation, not at the first call). Two instances of one imported module are independent:
 each has its own operations and guard, and no module-cache busting is needed. Plain data is not tied to an instance,
 so either program takes the very object; closures, resources and borrowed places are bound to their runtime and must
-stay with the instance that made them. An ABI 3 platform needs no operations module in its manifest (a file that is
+stay with the instance that made them; a function made by the instance follows the same rule and the host may
+keep it for as long as the instance lives. An ABI 3 adapter has no operations module (the default applies to ABI 1 and 2 only; a file that is
 named is still staged and typechecked, never imported by the program); `LmHostOperations` types the object the
 authored host entry supplies. If an operation needs the instance's `values` (for example to build a vector), it reads
 them lazily from the instance at call time, so there is still no program/host import cycle.
+
+### Hot swap under `laminar dev`
+
+[`laminar dev`](hot-reload.md#browser-pages-laminar-dev) builds each change of an ABI 3 program as a complete
+*generation* and points the page at the newest one. The generated program module exports `hot`, which is
+`undefined` in a product. A host that does nothing keeps working, and a host that wants swaps writes
+`hot?.`. The type is `LmHot`, which the generated `bindings.ts` declares:
+
+```ts
+export interface LmHot {
+    onSwap(listener: () => void): () => void;
+    preserve(save: () => string | undefined): void;
+    readonly restored: string | undefined;
+}
+```
+
+tea-ui's browser host uses all three in `mount` (`host/ts-browser/dom.ts`):
+
+```ts
+app.startFrom(hot?.restored);
+paint();
+// Only the mounted app's model is kept; after the returned function runs, nothing is.
+hot?.preserve(() => (live ? app.savedText() : undefined));
+// A repaint replaces every element, so every action on the screen is the new view's own.
+const unsubscribe = hot?.onSwap(() => {
+    app.refresh();
+    paint();
+});
+```
+
+- **A swap** keeps the host's values, which mean the same to the new build because the swap keys are equal.
+  The host repaints from them in `onSwap`. Each call into the program runs the newest build, so a host that
+  ignores `hot` still gets new code on its next call. A closure the program returned from an older build
+  keeps that build's code until the program returns a new one.
+- **A reload** happens when a listener throws, or when a build fails to load or start. Before any reload that
+  the dev client makes, `preserve`'s `save` runs, and its text is `restored` on the next page. A `save` that
+  throws is reported, and the reload goes ahead without it.
+- **ABI 1 and 2** programs have no generations, so every build reloads the page.
+- **What is served.** `laminar dev` serves the host's TypeScript modules (types removed), the page, the assets
+  the assembly declares, and the generated modules. Another file that a host imports, such as JSON or CSS, is
+  not served. Declare it as an `assets` entry, or put its content in a module.
+- **The package mirror.** Each build's `laminar_generated/` declarations are written into the platform package,
+  as `build` writes them, so that `tsc` and an editor resolve the host's imports. The package's `program.ts`
+  holds the page's facade instead of the program. If you check those files in, `laminar dev` changes them; `laminar build` writes the program back.
 
 ### Ownership and borrows
 
@@ -1002,13 +1442,16 @@ hosted operation), and the generated declarations repeat the mode on each parame
 | `=> mut Bag` owned result | The host is its sole owner |
 | `(mut ~Pt) => ()` borrowed argument | Lend a place, then end it. See below |
 | `(mut ~Canvas)` borrowed resource | The bare `bigint` handle, call-scoped, exactly as under ABI 2 |
-| `own ~x` owned lens, `=> ~T` lens result, a read-only `~T` argument, function values, open generics, dependency rows | Still rejected with a `boundary/*` code that names the alternative |
+| a function type, as a parameter, result or nested in data | An ordinary typed JavaScript function; see Functions below |
+| `own ~x` owned lens, `=> ~T` lens result, a read-only `~T` argument, open generics, dependency rows | Still rejected with a `boundary/*` code that names the alternative |
+| a `linear`, throwing or open-effect-row function, or a function with a dependency row | Still rejected with `boundary/function-linear`, `boundary/function-throws`, `boundary/function-effects` or `boundary/unsupported-needs`; see Functions below |
 
 A borrowed non-resource argument (`mut ~T`, `T` with equal read and write types and a replaceable place) is a
 call-scoped place of storage. The host lends one with `values.borrow(value)`, which holds the very value (no copy),
-and ends it with `values.finish(place)`, which returns the restored owner: the lent value or the whole replacement
-the callee wrote. Record updates rebuild the path, so use the result of `finish`, not the object you lent. A place can
-be lent again for any number of calls.
+and ends it with `values.finish(place)`, which returns the restored owner: the lent value, or the whole replacement
+the callee wrote. The program writes straight into the lent object, so that object changes during the call. The owner
+can still be a different value, when the callee replaces the whole value. So use the result of `finish`, not the
+object you lent. A place can be lent again for any number of calls.
 
 ```laminar
 nudge :: (mut ~Pt) => ()
@@ -1023,6 +1466,19 @@ const moved = program.values.finish(place);    // the restored owner; use this, 
 // values.move(place) instead takes the value out and leaves the place empty (do not finish it afterwards)
 ```
 
+Because the program writes into the object, a host may lend a value, or pass it as an owned `mut` argument, only
+when the host owns it and has not shared it. The declarations cannot enforce this, so the host must follow these rules:
+
+- Lend only what the host built, or got as an owned `mut` result. A shared result, such as a plain `Pt` returned
+  by an entry, is still the program's value, even when the host holds it. The program may hold parts of it
+  elsewhere, for example in a view.
+- A host that keeps an old value, for undo or to compare with a new one, must copy it first. After a lend and
+  `finish`, the lent object holds the new value.
+- Debug builds freeze shared values before the host gets them: a shared result, and a shared argument that the
+  program hands to a hosted operation. A write to one throws a `TypeError` at once. Ordinary builds freeze
+  nothing, so the same write changes the program's value without any error. A lent place is not frozen, since
+  it can be storage the program still owns.
+
 A hosted operation that takes `mut ~T` receives the program's lens as `LmBorrow<T>` and uses `peek()` and `replace(v)`.
 It must not keep the place past the call or finish it: the program ends it, as for any call, so a scoped lens's
 cleanup (a producer's closing action) runs after the host returns, on success and on a checked or fatal failure.
@@ -1031,6 +1487,53 @@ protocol: the host throws `new LaminarThrow({tag, items})` from a hosted operati
 program's `catch` by reference. A hosted operation that declares checked cases and throws a case it did not declare
 is an `invalid-value` trap (ABI 1 and 2 fall through to a plain `TypeError`). An exported wrapper that can throw is
 `boundary/wrapper-throws`: program-level failures travel as ordinary result data (tea-ui's `Step.status`).
+
+### Functions
+
+A function crosses ABI 3 as itself: no handle, wrapper, token or registry. Its declared type is an ordinary
+TypeScript function type over the runtime types above, and passing one costs nothing. Functions cross in both
+directions and in any position: parameters, results, records, unions, lists, tuples, vectors and nested inside
+other function types. A function the host supplies is trusted to match its Laminar type, as a hosted operation
+is, and the host may keep a function for as long as the program instance lives. A view type holding its handlers
+looks like this:
+
+```laminar
+type View(s) = [Text(String), Column(List(View(s))), Button(String, (mut ~s) ={![]}> ())]
+```
+
+```ts
+const place = program.values.borrow(model);
+handler(place);                              // the function held by the Button
+model = program.values.finish(place);
+```
+
+Generated spellings: unit positions print as `null`; a `mut ~T` parameter prints as `LmBorrow<T>` (the
+call-scoped borrow above); and a `once` function prints as `LmOnce<F>`, an alias of `F` that documents the
+rule that it may be called at most once or dropped. Reusable and `once` functions cross; a debug build traps a
+second call to a `once` closure. `linear` functions stay rejected with `boundary/function-linear`. `LmOnce<F>`
+is emitted only when a boundary uses a `once` function, and boundaries without functions generate byte-identical
+declarations. A declared opaque type may contain functions: the host carries it without looking inside, and
+functions put into it and taken back out work.
+
+As everywhere on ABI 3, nothing is checked at run time; the generated types and these rules state the contract:
+
+- **Direct calls skip the entry guard.** Call a function either from inside a hosted operation or when no entry
+  is running, and never start an entry from inside a function call. The guard still rejects a hosted operation
+  that calls back into an entry of the same instance.
+- **Functions in programs that wait cross when their own effects do not include `!Async`.** Such a function
+  is called directly by the host; the call runs it to completion and traps with `LaminarTrap` code
+  `unexpected-suspend` if it yields. A function type that names `!Async` is rejected with
+  `boundary/async-function`. A JavaScript function supplied by the host is called through the call bridge and
+  works the same: Laminar calls it with `yield*` through the runtime, which accepts a plain return.
+- **Functions that can throw checked errors are rejected** with `boundary/function-throws`; return the failure
+  as data.
+- **Effect rows must be closed and visible.** A function parameter must state its effects (`={![]}>` for
+  none); an open row (`={}>`) is rejected with `boundary/function-effects`. A returned function may leave
+  effects to inference. A hosted operation receiving a function must declare that function's effects among its
+  own, or it is rejected with `boundary/hidden-effects`. Dependency rows (`boundary/unsupported-needs`) and
+  unresolved type variables (`boundary/unresolved-parameter`) are rejected as elsewhere at the boundary.
+- **Only ABI 3 changes.** ABI 1 and 2, C, Go and Wasm still reject a function type with
+  `boundary/function-field`.
 
 ### Independent of schemas
 
@@ -1048,8 +1551,10 @@ profile fails with `boundary/unsupported-abi` at validation and `abi-version` at
 profile. Reference ABIs for C, Go and Wasm would need their own backend work (their values are not JS objects, and a
 host cannot hold them without a lifetime manager); it is possible follow-up work, and nothing here implies that it is planned or that parity exists.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
-[return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), function values and closures,
-unresolved generics and dependency rows. `Option(t)` crosses on the TypeScript profiles only, as before.
+[return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
+functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
+unresolved generics and dependency rows, and a function whose effects include `!Async`
+(`boundary/async-function`). `Option(t)` crosses on the TypeScript profiles only, as before.
 
 ### Migrating an ABI 1/2 TypeScript adapter
 
@@ -1064,7 +1569,7 @@ unresolved generics and dependency rows. `Option(t)` crosses on the TypeScript p
 | Depth cap | 1000 levels at every crossing | none while passing; 1000 for `toHost`/`fromHost` |
 | Tuples, opaque nominals, `Vector(t)` | tuples and opaque rejected; one `list` wire shape | tuples (JS arrays), opaque (carried) and `Vector(t)` (distinct from `List(t)`) accepted |
 | Borrows | `~Resource` only | `~Resource` and call-scoped `~T` places |
-| Fingerprints | generator version 5 | the same generator version plus `representation`, `ownedArguments` and the layout and helper API versions |
+| Fingerprints | generator version 7 | the same generator version plus `representation`, `ownedArguments` and the layout and helper API versions |
 
 Steps: set `abiVersion: 3`; replace `import * as program` with `createProgram`; type the operations object as
 `LmHostOperations` and drop the manifest's operations module; replace the code that read plain objects with direct
@@ -1120,7 +1625,8 @@ bun cli/laminar.ts check|run|build|test app.lm       # mounts the lock when lami
 `app { pf: platform "./laminar_modules/platform" }` and imports a library as `import deps/<alias>/<Module>`,
 where `<alias>` is an alias the importing package declares: the application's aliases come from the lockfile,
 a library's from its own manifest. Nothing else reaches an installed package (not by path, not through another
-package's directory), and a platform bundle has no dependencies.
+package's directory), and a platform bundle must be self-contained. A composite (a contract with a `uses` header) is refused when it is
+packed and when a bundle is opened, with `distribution/composite-platform`.
 
 ### What is checked, in this order
 
@@ -1181,7 +1687,7 @@ because the hash decides. Host sources shared between packages still have to be 
 
 ## The extensibility gate
 
-The claim "a platform author adds a host operation with `src/` unchanged" is enforced by
+The claim "a platform author adds a host operation with declarations and host edits only" is tested by
 `test/platforms/phase6-extensibility.test.ts`, run in CI by the `platform-extensibility` job.
 
 1. **Shape.** Each step is a complete platform package (`step0` to `step3`), so the diff between
@@ -1191,20 +1697,11 @@ The claim "a platform author adds a host operation with `src/` unchanged" is enf
    checked error, a Unicode string and exit statuses. Step 3 (a payload union) is accepted and runs
    on all three adapters: each host builds `Found("héllo ✓")` and `Missing()` with the generated constructors and
    inspects the same two values.
-3. **The pristine compiler.** Steps 1 and 2 are built and run with the compiler as it was in the
-   commit that opened phase 6, `22c11aab063f937eadcc5cf871c7bc056f988435`, taken from `git archive`
-   into a temporary directory. This is deliberately stronger than a diff of `src/` against that
-   commit: later stages may change `src/` for their own reasons (stage 4 does) and the walkthrough
-   claim must stay true regardless. The same compiler also checks step 3 and rejects it with
-   `boundary/unsupported-type`, which keeps the before/after of platform unions on record: that
-   assertion is historical and does not constrain the current compiler. The check needs git history, so it skips when the commit is
-   absent (a shallow clone) unless `LAMINAR_REQUIRE_EXTENSIBILITY=1`, which the CI job sets together
-   with a full `fetch-depth: 0` checkout.
 
 The same method gates the extensibility proof for `sqlite` (a new operation after the platform
-exists): `Db.busyTimeout` is one `hosted` line in `Db.lm`, one manifest entry per adapter and one
-function in each of the two adapters (C and ts-node), and the test asserts exactly those four files
-change before building and running the result with the pristine compiler.
+exists): `Db.busyTimeout` is one `hosted` line in `Db.lm` and one function in each of the two
+adapters (C and ts-node). The manifest does not change, and the test asserts exactly those three
+files change before building and running the result.
 
 ## Blocking input, files and random numbers: `demo-io`
 
@@ -1212,9 +1709,8 @@ change before building and running the result with the pristine compiler.
 random numbers (it replaces the ambient `getInput`, `waitKey`, `print`, `write`, `readBytes`,
 `writeFile`, `writeBytes` and `random`). It is a complete example of three things authors ask about:
 
-- **Blocking input is an ordinary hosted operation.** Native profiles reject *suspending* operations
-  (`boundary/suspending`), and the ts-node profile only suspends through `runtimeServices`. `demo-io` needs
-  neither: `Console.getInput` and `Console.waitKey` are plain `hosted` declarations whose adapters block
+- **Blocking input is an ordinary hosted operation.** It need not be `!Async` unless other
+  tasks should run meanwhile. `Console.getInput` and `Console.waitKey` are plain `hosted` declarations whose adapters block
   (`getchar`, a Go `bufio.Reader`, `fs.readSync`). The cost is that a blocked read stalls the whole
   process, which is fine for a console demo and wrong for anything with tasks. Its `waitKey` therefore
   ignores its timeout on every adapter.
@@ -1256,7 +1752,7 @@ requires {
 exposes [Random]
 ```
 
-`Screen.show` and `Input.wait` are private hosted modules (the manifest's `link.imports` supplies
+`Screen.show` and `Input.wait` are private hosted modules (the manifest's `linkImports` supplies
 them to the linked entry; the application never imports them). `Random.lm` is public: an
 application writes `import pf.Random` and calls `Random.below(n)`, the same hosted operation as in
 `demo-io`, with its own xorshift32 stream seeded from `LAMINAR_SEED` or the clock. The contract
@@ -1285,8 +1781,8 @@ worth stealing:
 
 The package also ships two compiled executable adapters beside `ts-node`: **Go** (`go-native`,
 `host/go`, `--target go`) and **C** (`c-native`, `host/c`, `--target native`). Both are ABI 1
-executables implementing the same three synchronous hosted operations — `Show`/`Wait`/`Below` on
-Go and `host_show`/`host_wait`/`host_below` on C — with `platformRun` exported as `Run`/`app_run`.
+executables implementing the same three synchronous hosted operations — `Screen.show`/`Input.wait`/`Random.below` on
+Go and `screen_show`/`input_wait`/`random_below` on C — with `platformRun` exported as `PlatformRun`/`platform_run`.
 The frame loop remains in the linked `entry.lm`; the hosts own only stdout writes, the timed key
 reader, and xorshift32. The seed rule is shared across adapters: an absent `LAMINAR_SEED` uses the
 clock in milliseconds truncated to `uint32` (zero becomes `2463534242`); a present value accepts
@@ -1307,7 +1803,7 @@ the runtime's tagged list (`list([...])` from `src/runtime-values.ts`); a compil
 
 ### The loop lives in the linked entry
 
-`entry.lm` is appended to the application root by the manifest's `link`, and the loop is its body:
+`entry.lm` is appended to the application root when the platform has entries, and the loop is its body:
 `waitForKeys` catches `Closed` (keeping the recursive `play` call in tail position), `press`
 delivers each key through `onKey`, then `step` runs unless `fps == 0`, `display` is shown, and
 `done` decides whether to continue. Because the loop is part of the application's own scope, every
@@ -1346,6 +1842,23 @@ reopened pipe, so a piped `--target ts` run still advances frames on the clock. 
 hot CLI does not always, so a piped `--hot-reload` run is event-driven, one frame per key. The
 interactive game uses `/dev/tty`, where the flag applies in both runtimes, so this only affects
 scripted pipes.
+
+### Scripted play
+
+`laminar run` forwards piped stdin to the application (a TTY run inherits the terminal), so from
+the repository root:
+
+```sh
+printf 'xyz' | bun run laminar run examples/platforms/text-game/apps/smoke.lm --target ts
+printf 'aawwwwdsswwddss' | bun run laminar run examples/platforms/text-game/apps/sobokan.lm --target ts
+```
+
+The same commands work with `--target go` and `--target native` (POSIX-only). A pipe is read to
+EOF and delivered as one key batch for event-driven (`fps = 0`) apps: `press` applies every key
+before one frame, so piped runs show the initial and final frames rather than one per move. Arrow
+keys can be piped as ANSI escapes (`printf '\033[A'`). Tests and scripts that need captured
+control can call `prepareProject` -> `buildArtifact` -> `runArtifact` with `stdin` and
+`environment`; the package Readme documents the return and throw shapes.
 
 ### The duplication rule
 
@@ -1391,7 +1904,7 @@ exposes [Draw, Input, Driver]
 
 - **Repeatable entries, host-owned loop.** The platform exports three wrappers:
   `platformConfig(): Driver.Config`, `platformStart(Input): Driver.Frame(State)` and
-  `platformStep(State, Input): Driver.Frame(State)`, where `Frame(s) := {state, done}`. The
+  `platformStep(State, Input): Driver.Frame(State)`, where `Frame(s) = {state, done}`. The
   adapter declares `"product": "executable"` with `"entryPolicy": "repeatable"`. The linked SDL2
   host supplies `main`, so `laminar run` can launch it from a temporary build directory. Frame 0
   calls `platformStart` with a zeroed Input; each later frame calls `platformStep` with the
@@ -1412,7 +1925,7 @@ exposes [Draw, Input, Driver]
   and annotate value requirements (`width :: U32` above `const width = 800`); an unannotated
   integer literal infers `Int`. Because the module and effect share a name, the contract spells the
   Draw effect `!Draw.Draw`.
-- **Drawing is hosted draw calls, not a scene value.** `Draw` declares `Color := {r, g, b, a}`,
+- **Drawing is hosted draw calls, not a scene value.** `Draw` declares `type Color = {r, g, b, a}`,
   `effect Draw` and five hosted operations: `clear(Color)`, `rect(x, y, width, height, filled,
   color)`, `circle(x, y, radius, filled, color)`, `line(x1, y1, x2, y2, thickness, color)` and
   `triangle(x1, y1, x2, y2, x3, y3, filled, color)` (plus pure helpers `rgb`, `rgba` and named
@@ -1495,8 +2008,17 @@ The product binds that file through the generated `laminar_generated/host-adapte
 sinks (the ambient canvas target, diagnostics and the balance check), and `index.ts` calls
 `createProgram(hostOperations)` once per entry. The adapter is `abiVersion: 3` and has no
 `assembly.operations` field: the program never imports an operations module, so the adapter's `module` and
-`entry` are the only assembly fields. `host/ts-browser/form.ts`, the form builder, is shared the same way:
+`entry` are the only required assembly fields. `host/ts-browser/form.ts`, the form builder, is shared the same way:
 `index.ts` (`formModel`) and the playground view import it.
+
+A `ts-browser` assembly may also declare `"page"`, an `.html` file inside `module`, for example
+`"assembly": { "module": "host/ts-browser", "entry": "index.ts", "page": "index.html" }`. `tsc` does not
+emit HTML, so the build copies the staged page to `dist/<module>/<page>`, beside the compiled entry, and
+records it in the artifact. The product then opens from any static server. `page` is rejected with
+`assembly/unknown-field` on every other profile. A declared page that is not in `module` fails with
+`assembly/ts-missing-module`, and a name without an `.html` extension fails with `assembly/page-extension`.
+`laminar:default` declares a page that shows the program's output. `laminar dev` serves the same page, at the same
+path, and swaps code under it; see [hot swap under `laminar dev`](#hot-swap-under-laminar-dev).
 
 Because `module` is the only directory the assembly compiles and stages, every file a `ts-browser` host shares
 with the playground must sit inside that directory, as `operations.ts` and `form.ts` do. A file outside it is
@@ -1547,11 +2069,20 @@ runnable image-draw application is `examples/platforms/image-draw-panel/`, not
 support list (design decision 11 of
 [`docs/done/browser-platform-general.md`](done/browser-platform-general.md)).
 
+## Hot reload of compiled programs
+
+`run --hot-reload --target native` and `--target go` reload an edited program in the running
+process (see [hot reload](hot-reload.md#compiled-programs)). A host needs no change for this: the
+binary's control thread or goroutine publishes the new code, so a blocking host call keeps working.
+Changing the host's own files, or a hosted operation's scheme, is not a swap. The CLI asks for a
+restart, and without a terminal it keeps the running program.
+
 ## Adding the next operation (checklist)
 
 1. Declare the operation and, if it touches the outside, an effect.
-2. Add the symbol for each adapter to `platform.json`.
-3. Implement it in C, Go and ts-node; read the generated bindings for the exact types.
+2. Add its module to `modules` in `platform.json` if the module is new. Otherwise touch nothing in the manifest.
+3. Implement it in C, Go and ts-node under its derived name (`console_print`, `ConsolePrint`,
+   `consolePrint`); read the generated bindings for the exact types.
 4. Widen `requires` and the driver for new effects and checked errors.
 5. Add an application and an expectation to the cross-adapter corpus; run the extensibility test.
 6. If a signature is rejected by the boundary, restate it inside the wire subset or treat it as

@@ -1,6 +1,7 @@
 import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import type { Statement } from '@/src/backend/imperative/statements.ts';
 import type { Cell, Data, Storage, View } from '@/src/backend/storage.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 
 /**
  * The pair of lens maps a function keeps, `loans` and `held`, which paths copy, restore and
@@ -96,16 +97,13 @@ export const joinData = <L extends { layout: string; heap?: boolean }>(
 ): void => {
     const kept = (data: Data<L>, previous: Data<L> | undefined): boolean =>
         keep === 'scoped'
-            ? JSON.stringify(data) === JSON.stringify(previous)
+            ? structuralEqual(data, previous)
             : paths.length > 1 ||
-              JSON.stringify(data) === JSON.stringify(previous) ||
+              structuralEqual(data, previous) ||
               // Live storage that outlives the frame needs no copy out of the arm.
               (keep === 'owner' && !Array.isArray(data) && !!data.heap);
     const merge = (data: Data<L>[], previous?: Data<L>): Data<L> => {
-        if (
-            data.every((d) => JSON.stringify(d) === JSON.stringify(data[0])) &&
-            kept(data[0]!, previous)
-        )
+        if (data.every((d) => structuralEqual(d, data[0])) && kept(data[0]!, previous))
             return data[0]!;
         const first = data[0]!;
         if (

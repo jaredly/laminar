@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Laminar Chat</title>
+        <style>
+            :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+            body { margin: 0; }
+            main { max-width: 48rem; margin: 2rem auto; padding: 0 1rem; }
+            h1 { margin: 0 0 0.5rem; }
+            header, form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+            #status { margin-right: auto; }
+            #log { box-sizing: border-box; height: clamp(14rem, 55vh, 38rem); overflow: auto; list-style: none; padding: 1rem; border: 1px solid GrayText; border-radius: 0.5rem; }
+            #log li { white-space: pre-wrap; overflow-wrap: anywhere; }
+            .error { color: light-dark(#a62033, #ff9caa); }
+            input, button { font: inherit; padding: 0.35rem 0.65rem; }
+            input { flex: 1 1 14rem; }
+            label { width: 100%; }
+            #help { overflow-wrap: anywhere; }
+        </style>
+    </head>
+    <body>
+        <main>
+            <h1>Laminar Chat</h1>
+            <header>
+                <span id="status" role="status">Disconnected</span>
+                <button id="connect" type="button">Connect</button>
+                <button id="disconnect" type="button" disabled>Disconnect</button>
+            </header>
+            <ul id="log" role="log" aria-label="Chat transcript"></ul>
+            <form id="command" autocomplete="off">
+                <label for="line">Message or command</label>
+                <input id="line" aria-describedby="help" spellcheck="false" disabled />
+                <button id="send" type="submit" disabled>Send</button>
+            </form>
+            <p id="help">
+                Use <code>/register name password</code> or <code>/login name password</code>, then
+                <code>/join lobby</code> and type a message. Other commands are <code>/rooms</code>,
+                <code>/create room</code>, <code>/who</code>, <code>/leave</code>, and
+                <code>/quit</code>.
+            </p>
+        </main>
+        <script type="module" src="./index.js"></script>
+    </body>
+</html>

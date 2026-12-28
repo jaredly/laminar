@@ -6,9 +6,9 @@
  * no expected output: the reference evaluator is the oracle. A program is determined by its
  * seed.
  */
-const header = `type Pair := [Pair(Int, Int)]
+const header = `type Pair = [Pair(Int, Int)]
 fn say(text) {try {print(text)} catch {_ -> ()}}
-fn check(n) { if n > 5 then throw Big(1) else () }
+fn check(n) { if n > 5 { throw Big(1) } else { () } }
 fn value(n) {
     check(n + 0)
     7

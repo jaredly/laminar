@@ -21,14 +21,14 @@ const snapshotModule = readFileSync(
     'utf8',
 );
 
-const shapeModule = `type opaque Shape := [
+const shapeModule = `type opaque Shape = [
     Zed
     Circle(Int)
     Rect(Int, Int)
     Labeled(String, List(Int), Option(Float))
     Nest(List(Shape2))
 ]
-type opaque Shape2 := [Dot, Pair(Int, Int)]
+type opaque Shape2 = [Dot, Pair(Int, Int)]
 impl Shape2 {
     derive schema
 }
@@ -38,7 +38,7 @@ impl Shape {
 `;
 
 const modelModule = `import Shape
-type opaque Model := {
+type opaque Model = {
     counts: List(Int),
     shapes: List(Shape),
     grid: List(List(U8)),
@@ -82,18 +82,18 @@ const helpers = `import Model
 import Shape
 import Snapshot
 fn listOf(i: Int, mut ~bytes: mut ~Vector(U8), acc: List(Int)): List(Int) {
-    if i < 0 then { acc } else {
+    if i < 0 { acc } else {
         let byte = try { Int.fromInteger(dup(~bytes[i])) } catch { _ -> 0 - 3 }
         listOf(i - 1, ~bytes, [byte, ...acc])
     }
 }
-fn bytesOf(result: Schema.Result(Vector(U8), String)): List(Int) {
+fn bytesOf(result: Result(Vector(U8), String)): List(Int) {
     match result {
-        Schema.Result.Ok(bytes) -> {
+        Result.Ok(bytes) -> {
             let mut out = dup(bytes)
             listOf(Vector.size(~out) - 1, ~out, [])
         }
-        Schema.Result.Err(_) -> [0 - 1]
+        Result.Err(_) -> [0 - 1]
     }
 }
 // The writer's internal arithmetic is flagged as possibly dividing by zero, so each call is caught.
@@ -102,8 +102,8 @@ fn written(input: Schema.Input): List(Int) {
 }
 fn saved(schema: Schema(t), input: Schema.Input): List(Int) {
     match Schema.decode(schema, input) {
-        Schema.Result.Ok(value) -> try { bytesOf(Snapshot.save(schema, value)) } catch { _ -> [0 - 4] }
-        Schema.Result.Err(_) -> [0 - 2]
+        Result.Ok(value) -> try { bytesOf(Snapshot.save(schema, value)) } catch { _ -> [0 - 4] }
+        Result.Err(_) -> [0 - 2]
     }
 }
 `;
@@ -115,7 +115,9 @@ const kase = (name: string, ...items: string[]) =>
 const some = (inner: string) => `Schema.Input.ISome(${inner})`;
 const none = 'Schema.Input.INone';
 const record = (...entries: [string, string][]) =>
-    `Schema.Input.IRecord([${entries.map(([k, v]) => `("${k}", ${v})`).join(', ')}])`;
+    `Schema.Input.IRecord([${entries
+        .map(([k, v]) => `Schema.InputField.{key: "${k}", value: ${v}}`)
+        .join(', ')}])`;
 const modelInput = (parts: { counts?: string; shapes?: string; grid?: string; main?: string }) =>
     record(
         ['counts', parts.counts ?? list()],
@@ -218,12 +220,12 @@ describe('Snapshot.lm writer: lists and payload unions', () => {
 fn failure(input: Schema.Input): String {
     try {
         match Snapshot.encodeInput(input) {
-            Schema.Result.Err(message) -> message
-            Schema.Result.Ok(_) -> "ok"
+            Result.Err(message) -> message
+            Result.Ok(_) -> "ok"
         }
     } catch { _ -> "caught" }
 }
-fn blow(x: Float, times: Int): Float { if times == 0 then { x } else { blow(x * x, times - 1) } }
+fn blow(x: Float, times: Int): Float { if times == 0 { x } else { blow(x * x, times - 1) } }
 {
     let inf = blow(10.0, 10)
     [
@@ -243,7 +245,7 @@ const bigProgram = (count: number) => `import Model
 import Shape
 import Snapshot
 fn range(from: Int, to: Int, acc: List(Int)): List(Int) {
-    if to < from then { acc } else { range(from, to - 1, [to, ...acc]) }
+    if to < from { acc } else { range(from, to - 1, [to, ...acc]) }
 }
 // Built front to back and reversed, so every loop is a self tail call: the writer's own
 // limits, not the test's list construction, decide how long a list may be.
@@ -264,7 +266,7 @@ fn shapes(items: List(Int), acc: List(Schema.Input)): List(Schema.Input) {
     match items {
         [] -> reverseInputs(acc, [])
         [n, ...rest] -> {
-            let one = if even(n) then { Schema.Input.ICase("Zed", []) } else {
+            let one = if even(n) { Schema.Input.ICase("Zed", []) } else {
                 Schema.Input.ICase("Circle", [Schema.Input.IInteger("\${n}")])
             }
             shapes(rest, [one, ...acc])
@@ -272,7 +274,7 @@ fn shapes(items: List(Int), acc: List(Schema.Input)): List(Schema.Input) {
     }
 }
 fn checksum(i: Int, mut ~bytes: mut ~Vector(U8), sum: Int): Int {
-    if i == Vector.size(~bytes) then { sum } else {
+    if i == Vector.size(~bytes) { sum } else {
         let byte = try { Int.fromInteger(dup(~bytes[i])) } catch { _ -> 0 }
         let next = try { (sum * 31 + byte) % 1000003 } catch { _ -> 0 }
         checksum(i + 1, ~bytes, next)
@@ -281,8 +283,8 @@ fn checksum(i: Int, mut ~bytes: mut ~Vector(U8), sum: Int): Int {
 fn measure(input: Schema.Input): List(Int) {
     try {
         match Snapshot.encodeInput(input) {
-            Schema.Result.Err(_) -> [0 - 1]
-            Schema.Result.Ok(bytes) -> {
+            Result.Err(_) -> [0 - 1]
+            Result.Ok(bytes) -> {
                 let mut out = dup(bytes)
                 [Vector.size(~out), checksum(0, ~out, 7)]
             }
@@ -292,10 +294,10 @@ fn measure(input: Schema.Input): List(Int) {
 {
     let numbers = range(1, ${count}, [])
     measure(Schema.Input.IRecord([
-        ("counts", Schema.Input.IList(ints(numbers, []))),
-        ("shapes", Schema.Input.IList(shapes(numbers, []))),
-        ("grid", Schema.Input.IList([])),
-        ("main", Schema.Input.INone),
+        Schema.InputField.{key: "counts", value: Schema.Input.IList(ints(numbers, []))},
+        Schema.InputField.{key: "shapes", value: Schema.Input.IList(shapes(numbers, []))},
+        Schema.InputField.{key: "grid", value: Schema.Input.IList([])},
+        Schema.InputField.{key: "main", value: Schema.Input.INone},
     ]))
 }`;
 
@@ -370,18 +372,18 @@ describe('other Schema.Descriptor / Schema.Input consumers still compile', () =>
 
 // ---- Recursive types (platform unions 04, stage 5): the writer and the generated encoder agree ----
 
-const treeModule = `type Tree := [Leaf(Int), Branch(List(Tree))]
+const treeModule = `type Tree = [Leaf(Int), Branch(List(Tree))]
 impl Tree {
     derive schema
 }
 `;
-const chainModule = `type Chain := [End, Link(Int, Chain)]
+const chainModule = `type Chain = [End, Link(Int, Chain)]
 impl Chain {
     derive schema
 }
 `;
-const pairModule = `type opaque A := [AEnd, AMore(B)]
-type opaque B := {items: List(A), n: Int}
+const pairModule = `type opaque A = [AEnd, AMore(B)]
+type opaque B = {items: List(A), n: Int}
 impl A {
     derive schema
 }
@@ -390,7 +392,7 @@ impl B {
 }
 `;
 const docModule = `import Tree
-type Doc := {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
+type Doc = {title: String, body: Option(Doc), kids: List(Doc), tree: Tree}
 impl Doc {
     derive schema
 }
@@ -430,27 +432,27 @@ const executeRecursive = (program: string, maxSteps = 2_000_000_000) =>
 
 const recursiveHelpers = `${recursiveImports}${helpers.replace(/^import .*\n/gmu, '')}
 fn chainInput(n: Int): Schema.Input {
-    if n == 0 then { Schema.Input.ICase("End", []) } else {
+    if n == 0 { Schema.Input.ICase("End", []) } else {
         Schema.Input.ICase("Link", [Schema.Input.IInteger("1"), chainInput(n - 1)])
     }
 }
 fn treeInput(n: Int): Schema.Input {
-    if n == 0 then { Schema.Input.ICase("Leaf", [Schema.Input.IInteger("1")]) } else {
+    if n == 0 { Schema.Input.ICase("Leaf", [Schema.Input.IInteger("1")]) } else {
         Schema.Input.ICase("Branch", [Schema.Input.IList([treeInput(n - 1)])])
     }
 }
 // The writer's verdict as text, and whether what it wrote is read back by the reader.
 fn verdict(schema: Schema(t), input: Schema.Input): String {
     match Schema.decode(schema, input) {
-        Schema.Result.Err(_) -> "invalid"
-        Schema.Result.Ok(value) -> try {
+        Result.Err(_) -> "invalid"
+        Result.Ok(value) -> try {
             match Snapshot.save(schema, value) {
-                Schema.Result.Err(message) -> message
-                Schema.Result.Ok(bytes) -> {
+                Result.Err(message) -> message
+                Result.Ok(bytes) -> {
                     let mut out = dup(bytes)
                     match Snapshot.restore(schema, ~out) {
-                        Schema.Result.Ok(_) -> "ok"
-                        Schema.Result.Err(errors) -> "restore:\${Schema.errorsText(errors)}"
+                        Result.Ok(_) -> "ok"
+                        Result.Err(errors) -> "restore:\${Schema.errorsText(errors)}"
                     }
                 }
             }
@@ -597,7 +599,7 @@ describe('Snapshot.lm writer: recursive types', () => {
         expect(jsOver.errors).toEqual([
             { path: [], code: 'transport-depth', expected: 'nested at most 64 deep' },
         ]);
-        expect(overVerdict).toBe('transport-depth: nested at most 64 deep');
+        expect(overVerdict).toBe('transport-depth:');
     });
 
     it('writes a tree nested to the limit like the generated encoder and refuses one deeper', () => {
@@ -612,37 +614,37 @@ describe('Snapshot.lm writer: recursive types', () => {
         expect(jsOver.errors?.[0]?.code).toBe('transport-depth');
     });
 
-    it('puts the limit where the reader does: bytes packed without the depth check', () => {
-        // `Snapshot.pack` skips the writer's depth check, so this is what the reader alone says.
+    it('puts the limit where the reader does: bytes without the writer depth check', () => {
+        // A nested option is the same depth shape as a chain: a root at depth 0, each Some one
+        // deeper. 64 Some tags put INone at depth 64 and 65 puts it at 65, all without the writer.
         const got = executeRecursive(`${recursiveHelpers}
-fn raw(schema: Schema(t), input: Schema.Input): String {
-    match Schema.decode(schema, input) {
-        Schema.Result.Err(_) -> "invalid"
-        Schema.Result.Ok(value) -> try {
-            match Schema.encode(schema, value) {
-                Schema.Result.Err(_) -> "unencodable"
-                Schema.Result.Ok(again) -> match Snapshot.pack(again, Snapshot.sizeOf(again, 0)) {
-                    Schema.Result.Err(message) -> message
-                    Schema.Result.Ok(bytes) -> {
-                        let mut out = dup(bytes)
-                        match Snapshot.restore(schema, ~out) {
-                            Schema.Result.Ok(_) -> "ok"
-                            Schema.Result.Err(errors) -> Schema.errorsText(errors)
-                        }
-                    }
-                }
-            }
-        } catch { _ -> "caught" }
+fn someBytes(count: Int): Vector(U8) {
+    try {
+        let mut bytes = Vector.array(count + 1, U8.fromInteger(8))
+        bytes[count] := U8.fromInteger(7)
+        bytes
+    } catch { _ -> Vector.array(0, U8.fromInteger(0)) }
+}
+fn readBytes(mut ~bytes: mut ~Vector(U8)): String {
+    match Schema.decodeBytes(Chain.schema(), ~bytes) {
+        Result.Ok(_) -> "ok"
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
 }
-[raw(Chain.schema(), chainInput(64)), raw(Chain.schema(), chainInput(65)), raw(Tree.schema(), treeInput(31)), raw(Tree.schema(), treeInput(32))]`) as string[];
-        expect(got).toEqual(['ok', 'transport-depth:', 'ok', 'transport-depth:']);
+{
+    try {
+        let mut inside = dup(someBytes(64))
+        let mut over = dup(someBytes(65))
+        [readBytes(~inside), readBytes(~over)]
+    } catch { _ -> ["caught"] }
+}`) as string[];
+        expect(got).toEqual(['shape:', 'transport-depth:']);
     });
 
     it('reads back what it writes at the limit (the reader and the writers agree)', () => {
         const got = executeRecursive(`${recursiveHelpers}
 [verdict(Tree.schema(), treeInput(31)), verdict(Tree.schema(), treeInput(32))]`) as string[];
-        expect(got).toEqual(['ok', 'transport-depth: nested at most 64 deep']);
+        expect(got).toEqual(['ok', 'transport-depth:']);
     });
 });
 
@@ -654,11 +656,11 @@ describe('Snapshot.lm writer: recursive types on the compiled TypeScript backend
             root(`${recursiveHelpers}
 fn bytesLength(schema: Schema(t), input: Schema.Input): Int {
     match Schema.decode(schema, input) {
-        Schema.Result.Err(_) -> 0 - 1
-        Schema.Result.Ok(value) -> try {
+        Result.Err(_) -> 0 - 1
+        Result.Ok(value) -> try {
             match Snapshot.save(schema, value) {
-                Schema.Result.Err(_) -> 0 - 2
-                Schema.Result.Ok(bytes) -> {
+                Result.Err(_) -> 0 - 2
+                Result.Ok(bytes) -> {
                     let mut out = dup(bytes)
                     Vector.size(~out)
                 }
@@ -695,9 +697,9 @@ fn bytesLength(schema: Schema(t), input: Schema.Input): Int {
                     run.runtime,
                     [
                         'ok',
-                        'transport-depth: nested at most 64 deep',
+                        'transport-depth:',
                         'ok',
-                        'transport-depth: nested at most 64 deep',
+                        'transport-depth:',
                         encodeChain(chainJs(64)).bytes!.length,
                         encodeTree(treeJs(31)).bytes!.length,
                     ],

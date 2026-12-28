@@ -1,1 +1,1 @@
-type S = [A, A]
+alias S = [A, A]

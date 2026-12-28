@@ -44,11 +44,11 @@ afterAll(() => {
 // The data fixture: shared and owned compound values, a call-scoped lens, a checked error.
 // ---------------------------------------------------------------------------------------------
 
-const MODULE = `type Err = [Bad(String)]
-type Probe := {}
+const MODULE = `alias Err = [Bad(String)]
+type Probe = {}
 impl Probe {
-    type Pt := {x: Int, y: Int}
-    type Bag := {name: String, nums: Vector(Int)}
+    type Pt = {x: Int, y: Int}
+    type Bag = {name: String, nums: Vector(Int)}
     echo :: (Pt) => Pt
     fn echo(p) { p }
     take :: (mut Bag) => Int
@@ -350,14 +350,16 @@ for (const optimize of [true, false])
         it('names the helper operations generated code uses for projections and lenses', () => {
             // Only the unoptimized program keeps the one-to-one lowering of each operation.
             if (optimize) return;
-            // An owned projection is a path lens over a local owner, through the nominal box.
-            expect(ctx.text).toMatch(/rt\.project<string,string>\(rt\.ref<unknown,unknown>\(/);
-            expect(ctx.text).toContain('["items",0,"name"]');
-            // A write through a lens swaps and returns the old value.
-            expect(ctx.text).toContain('rt.swap(');
-            // A call-scoped lens argument is a `rt.ref` over a local; the callee reborrows it.
+            // An owned projection points into the object of a local owner, through the nominal box.
+            expect(ctx.text).toMatch(
+                /rt\.slot\(rt\.getPath\(\w+,\["items",0\]\),"name"\)\.replace\(/,
+            );
+            // A write through a lens asks the lens for its part. Nobody uses the old value here, so
+            // neither write makes a swap.
+            expect(ctx.text).toMatch(/rt\.part\(\w+,\["items",0,"name"\]\)\.replace\(/);
+            // A call-scoped lens argument is a `rt.ref` over a local; the callee passes it on as it is.
             expect(ctx.text).toMatch(/rt\.ref<[^(]*>\(\(\)=>own as /);
-            expect(ctx.text).toContain('rt.borrow<');
+            expect(ctx.text).not.toMatch(/\brt\.(borrow|project|setPath)\b/);
             // Reading an owned value out of a place copies, moving it out empties the place.
             expect(ctx.text).toContain('rt.copy(rt.read(');
             expect(ctx.text).toMatch(/const value=own as [^;]*;own=EMPTY;return value;/);
@@ -408,27 +410,18 @@ function emitResource(app: string, exports: readonly string[]): EmittedBoundary 
             id: `${PACKAGE}/platform.json`,
             path: `${PACKAGE}/platform.json`,
             text: JSON.stringify({
-                schemaVersion: 1,
+                schemaVersion: 2,
                 id: 'local:resources',
-                root: '.',
-                adapters: [
-                    {
-                        id: 'local:resources/ts-node',
-                        profile: 'ts-node',
+                adapters: {
+                    'ts-node': {
                         abiVersion: 2,
-                        operations: {
-                            'Canvas.create': 'create',
-                            'Canvas.read': 'read',
-                            'Canvas.release': 'release',
-                        },
-                        exports: Object.fromEntries(exports.map((name) => [name, name])),
                         assembly: {
                             module: 'host/ts',
                             entry: 'driver.ts',
                             operations: 'host.ts',
                         },
                     },
-                ],
+                },
             }),
         },
         host: new MemoryModuleHost({ [`${PACKAGE}/Canvas.lm`]: CANVAS }),
@@ -451,9 +444,9 @@ function emitResource(app: string, exports: readonly string[]): EmittedBoundary 
 let resourceBoundary!: ValidatedBoundary;
 
 const RESOURCE_HOST = `export const stats = { reads: 0, releases: 0, handles: [] };
-export function create(n) { return 41n; }
-export function read(handle) { stats.reads += 1; stats.handles.push(handle); return Number(handle) + 1; }
-export function release(handle) { stats.releases += 1; }
+export function canvasCreate(n) { return 41n; }
+export function canvasRead(handle) { stats.reads += 1; stats.handles.push(handle); return Number(handle) + 1; }
+export function canvasRelease(handle) { stats.releases += 1; }
 `;
 
 describe('ABI 2 borrowed resource parameter on ts-node', () => {
@@ -496,8 +489,8 @@ describe('ABI 2 borrowed resource parameter on ts-node', () => {
 // Signatures that must keep being rejected (they have no faithful reference bridge yet).
 // ---------------------------------------------------------------------------------------------
 
-const PRELUDE = `type Pt := {x: Int, y: Int}
-type Bag := {name: String, nums: Vector(Int)}
+const PRELUDE = `type Pt = {x: Int, y: Int}
+type Bag = {name: String, nums: Vector(Int)}
 `;
 
 /**
@@ -509,7 +502,7 @@ const indent = (text: string) => text.replace(/^(?=.)/gm, '    ') + '\n';
 function wrapperOutcome(source: string, hosted = false): string[] {
     const inside = hosted ? `${indent(PRELUDE)}${indent(source)}` : '';
     const outside = hosted ? 'viaHost :: (Int) => Int\nfn viaHost(n) { n }\n' : source;
-    const hostedModule = `type Probe := {}\nimpl Probe {\n${inside}}\n${hosted ? '' : PRELUDE}${outside}`;
+    const hostedModule = `type Probe = {}\nimpl Probe {\n${inside}}\n${hosted ? '' : PRELUDE}${outside}`;
     const fixture = buildBoundaryFixture({
         root: '/main.lm',
         modules: { '/main.lm': 'import Probe\n()', '/Probe.lm': hostedModule },

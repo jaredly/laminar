@@ -143,7 +143,7 @@ for (const sample of samples)
         }
     }, 180_000);
 
-test('copy reads preserve opaque incoming lens preparation and parent completion', () => {
+test('copy reads leave an opaque incoming lens unwritten and unfinished', () => {
     const source = 'fn copy(mut ~x) {dup(~x)}\n{let mut x = (1,2)\ncopy(~x)}';
     for (const debug of [false, true]) {
         const run = (optimize: boolean) => {
@@ -175,7 +175,8 @@ test('copy reads preserve opaque incoming lens preparation and parent completion
             return { result, events };
         };
         expect(run(true)).toEqual(run(false));
-        expect(run(true).events).toEqual(['replace', 'finish']);
+        // Only the caller's own finish: the read neither writes the lens back nor ends it.
+        expect(run(true).events).toEqual(['finish']);
     }
 });
 

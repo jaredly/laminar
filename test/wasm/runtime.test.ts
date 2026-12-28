@@ -11,17 +11,17 @@ const run = (source: string) => runWasm(compileWasmSource(checkedEntry(source)).
 const cases: [string, string, unknown][] = [
     [
         'projects a nominal wrapper after a type-changing swap',
-        'type R := {a: Int}\n{let mut x = 0\n x := R.{a: 7}\n x.a}',
+        'type R = {a: Int}\n{let mut x = 0\n x := R.{a: 7}\n x.a}',
         7,
     ],
     [
         'projects a nominal wrapper after a type-changing call',
-        'type R := {a: Int}\nfn set(mut ~x) {x := R.{a: 9}}\n{let mut x = 0\n set(~x)\n x.a}',
+        'type R = {a: Int}\nfn set(mut ~x) {x := R.{a: 9}}\n{let mut x = 0\n set(~x)\n x.a}',
         9,
     ],
     [
         'projects a nested slot after changing its type',
-        'type R := {a: Int}\n{let mut x = {p: 0, q: true}\n x.p := R.{a: 11}\n (x.p.a, x.q)}',
+        'type R = {a: Int}\n{let mut x = {p: 0, q: true}\n x.p := R.{a: 11}\n (x.p.a, x.q)}',
         [11, true],
     ],
     [
@@ -147,7 +147,7 @@ describe('uncaught top-level errors', () => {
 
     it('traps when a top-level call throws beyond the entry row', () => {
         expect(
-            trap(`type E := [Gone]
+            trap(`type E = [Gone]
 fn f() { throw Gone }
 f()`),
         ).toMatchObject({ code: 'wasm-runtime' });
@@ -158,7 +158,7 @@ f()`),
         // uncaught throw trapped, the error leaked through the callback call (whose ABI has no
         // error) and the later `try` swallowed it, so the program exited normally.
         expect(
-            trap(`type E := [Gone]
+            trap(`type E = [Gone]
 fn f() { throw Gone }
 run :: (mut () ={}> mut ()) => mut ()
 fn run(mut cb) { cb() }

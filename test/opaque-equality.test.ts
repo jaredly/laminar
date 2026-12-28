@@ -10,7 +10,7 @@ import { reportingName } from '../src/reporting.ts';
 import { rootType } from './root-identity.ts';
 
 const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
-const module = (derive = false, backing = 'Int') => `type opaque Token := ${backing}
+const module = (derive = false, backing = 'Int') => `type opaque Token = ${backing}
 impl Token {
 ${derive ? 'derive eq' : ''}
 fn make(x) { Token.(x) }
@@ -61,8 +61,8 @@ describe('opaque equality contracts', () => {
         });
     }
     it('propagates parameter obligations through recursive derives', () => {
-        const declarations = `type opaque A(a) := [End(a), Next(B(a))]
-type opaque B(a) := [Next(A(a))]
+        const declarations = `type opaque A(a) = [End(a), Next(B(a))]
+type opaque B(a) = [Next(A(a))]
 impl A { derive eq }
 impl B { derive eq }
 fn same(a, b) { a == b }`;
@@ -76,7 +76,7 @@ fn same(a, b) { a == b }`;
         ).toContain('not-comparable');
     });
     it('exports generic equality obligations and compares transparent containers after opt-in', () => {
-        const source = `type opaque Token(a) := a
+        const source = `type opaque Token(a) = a
 impl Token { derive eq
 fn make(x) { Token.(x) }
 }`;
@@ -84,23 +84,23 @@ fn make(x) { Token.(x) }
             checkProgram(root(`import Token as T\n${body}`), {
                 host: new MemoryModuleHost({ '/app/Token.lm': source }),
             });
-        const p = check('type Holder := T(Int)\nHolder.(T.make(1)) == Holder.(T.make(1))');
+        const p = check('type Holder = T(Int)\nHolder.(T.make(1)) == Holder.(T.make(1))');
         verifyTypedProgram(p);
         expect(executeTypedProgram(p)).toBe(true);
         expect(codes(() => check('T.make(fn () { 1 }) == T.make(fn () { 1 })'))).toContain(
             'not-comparable',
         );
         const phantom = verified(
-            'type opaque Phantom(a) := Int\nimpl Phantom { derive eq }\nfn same(x: Phantom(() => Int), y: Phantom(() => Int)) { x == y }\nsame(Phantom.(1), Phantom.(1))',
+            'type opaque Phantom(a) = Int\nimpl Phantom { derive eq }\nfn same(x: Phantom(() => Int), y: Phantom(() => Int)) { x == y }\nsame(Phantom.(1), Phantom.(1))',
         );
         expect(executeTypedProgram(phantom)).toBe(true);
     });
     it('validates recursive derives and reports impossible ones at their item', () => {
         const valid =
-            'type opaque Chain := [End, Next(Chain)]\nimpl Chain { derive eq }\nChain.Next(Chain.End) == Chain.Next(Chain.End)';
+            'type opaque Chain = [End, Next(Chain)]\nimpl Chain { derive eq }\nChain.Next(Chain.End) == Chain.Next(Chain.End)';
         expect(executeTypedProgram(verified(valid))).toBe(true);
         const invalid =
-            'type opaque A := [Next(B)]\ntype opaque B := [Next(A), Callback(() ={![]}> Int)]\nimpl A { derive eq }\nimpl B { derive eq }';
+            'type opaque A = [Next(B)]\ntype opaque B = [Next(A), Callback(() ={![]}> Int)]\nimpl A { derive eq }\nimpl B { derive eq }';
         expect(codes(() => checkSource(invalid))).toContain('impossible-derive');
         try {
             checkSource(invalid);
@@ -113,15 +113,15 @@ fn make(x) { Token.(x) }
     });
     it('blocks transparent containers and hidden opaque children without opt-in', () => {
         for (const wrap of ['[T.make(1)]', '(T.make(1), 2)', 'Holder.(T.make(1))'])
-            expect(codes(() => imported(`type Holder := T\n${wrap} == ${wrap}`))).toContain(
+            expect(codes(() => imported(`type Holder = T\n${wrap} == ${wrap}`))).toContain(
                 'not-comparable',
             );
         const source =
-            'type opaque Hidden := Int\ntype opaque Outer := Hidden\nimpl Outer { derive eq }';
+            'type opaque Hidden = Int\ntype opaque Outer = Hidden\nimpl Outer { derive eq }';
         expect(codes(() => checkSource(source))).toContain('impossible-derive');
         expect(
             codes(() =>
-                checkSource('type opaque Callback := () ={![]}> Int\nimpl Callback { derive eq }'),
+                checkSource('type opaque Callback = () ={![]}> Int\nimpl Callback { derive eq }'),
             ),
         ).toContain('impossible-derive');
     });
@@ -134,7 +134,7 @@ fn make(x) { Token.(x) }
         );
     });
     it('retains dual linear restrictions despite derived equality', () => {
-        const source = 'type linear opaque R := Int\nimpl R { derive eq }\n';
+        const source = 'type linear opaque R = Int\nimpl R { derive eq }\n';
         expect(codes(() => checkSource(`${source}{ let mut x = R.(1)\ndup(~x) }`))).toContain(
             'dup-linear',
         );
@@ -151,7 +151,7 @@ fn make(x) { Token.(x) }
             verifyTypedProgram(p);
             expect(executeTypedProgram(p)).toBe(true);
         }
-        const source = 'type linear opaque R := Int\nimpl R { derive eq }\n';
+        const source = 'type linear opaque R = Int\nimpl R { derive eq }\n';
         for (const body of [
             'R.(1) == R.(1)',
             '{ let mut x = R.(1)\nlet mut f = fn () { x }\n1 }',
@@ -169,12 +169,12 @@ fn make(x) { Token.(x) }
     it('rejects missing empty-type metadata and impossible forged derives', () => {
         const empty = structuredClone(
             checkSource(
-                'type opaque Empty := []\nimpl Empty { derive eq }\nfn same(x: Empty, y: Empty) { x == y }',
+                'type opaque Empty = []\nimpl Empty { derive eq }\nfn same(x: Empty, y: Empty) { x == y }',
             ),
         );
         empty.nominalTypes = empty.nominalTypes!.filter((t) => reportingName(t.name) !== 'Empty');
         expect(() => verifyTypedProgram(empty)).toThrow();
-        const callback = structuredClone(checkSource('type opaque Callback := () ={![]}> Int'));
+        const callback = structuredClone(checkSource('type opaque Callback = () ={![]}> Int'));
         callback.nominalTypes!.find((t) => reportingName(t.name) === 'Callback')!.deriveEq = {
             loc: 0,
         };

@@ -14,12 +14,25 @@ import {
     type Backing,
 } from './representations.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
-import { type IRUnit, type IRBlock, positions, focusViewType } from '../typed-ir/typed-ir.ts';
+import {
+    type IRUnit,
+    type IRBlock,
+    type ValueId,
+    positions,
+    focusViewType,
+} from '../typed-ir/typed-ir.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import { typeKey } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
-import { memberKey, representationKey } from './representation-key.ts';
-import { escapes } from '../specialize/callable-escape.ts';
+import { nativeCallbacks } from './native-callbacks.ts';
+import {
+    dispatchKey,
+    functionIdentityKey,
+    memberKey,
+    representationKey,
+    representationVariantKey,
+} from './representation-key.ts';
+import { escapingValues } from '../specialize/callable-escape.ts';
 import { verifyRepresentations } from './verify-representations.ts';
 import {
     canonicalCallLensTopology,
@@ -69,6 +82,8 @@ export type RepresentationVariant = {
         /** The statically known callee of a direct call; absent for indirect calls,
          * which dispatch over every member of the callee's type. */
         callee?: CallableMember;
+        /** The function type called, where a native makes the call (see `nativeCallbacks`). */
+        callback?: string;
     }[];
 };
 export type LensTopology = { kind: 'thin' } | { kind: 'tuple'; items: LensTopology[] };
@@ -137,7 +152,10 @@ export function inferRepresentations(
             'Lens specialization selectors must name source definitions, function IDs, or *',
         );
     const specializeLenses = [...new Set(selected)].sort();
-    const limit = options.maxVariants ?? 256;
+    // A schema-bearing program reaches the compiler-supplied `Schema` and `Json` libraries as
+    // well as the generated codec; ordinary recursion still reuses one variant. The budget is a
+    // guard against nonconvergence, not a reachability limit.
+    const limit = options.maxVariants ?? 1024;
     if (!Number.isSafeInteger(limit) || limit < 1)
         throw new BackendDiagnostic(
             'invalid-representation-budget',
@@ -236,6 +254,12 @@ export function inferRepresentations(
     });
     const fail = (message: string): never => {
         throw new BackendDiagnostic('unsupported-representation', message);
+    };
+    const escapingBodies = new WeakMap<IRBlock, ReadonlySet<ValueId>>();
+    const escapingOf = (body: IRBlock): ReadonlySet<ValueId> => {
+        let escaping = escapingBodies.get(body);
+        if (!escaping) escapingBodies.set(body, (escaping = escapingValues(body)));
+        return escaping;
     };
     const containsCallable = (t: SemanticType): boolean =>
         t.tag === 'fn' || (t.tag === 'tuple' && t.items.some(containsCallable));
@@ -400,19 +424,19 @@ export function inferRepresentations(
                 result = { kind: 'lens', shape: joinedShape(resultType, results) };
             else result = join(results, true);
             const targets = calls.map((call) => call.target);
-            return { target: JSON.stringify(['dispatch', targets]), targets, result };
+            return { target: dispatchKey(targets), targets, result };
         }
         const unit = units.get(callee.unit) ?? fail('Unknown callable unit');
         const fn =
             unit.functions.find((f) => f.id === callee.function) ?? fail('Unknown callable body');
-        const identity = JSON.stringify([unit.id, fn.id]);
-        const variantKey = JSON.stringify([
-            'representation-variant',
+        const identity = functionIdentityKey(unit.id, fn.id);
+        const variantKey = representationVariantKey(
             targetKey(source.target),
-            identity,
-            callee.captures.map(key),
-            args.map(key),
-        ]);
+            unit.id,
+            fn.id,
+            callee.captures,
+            args,
+        );
         depend(variantKey);
         const cached = variants.get(variantKey);
         if (cached) {
@@ -450,7 +474,7 @@ export function inferRepresentations(
             });
             variant.values = [];
             variant.calls = [];
-            const result = block(unit, fn.body, state, variant, []);
+            const result = block(unit, fn.body, state, variant, [], escapingOf(fn.body));
             // A function that never returns keeps the result its type gives it.
             if (!fn.body.diverges && !equal(variant.result!, result!)) {
                 variant.result = result;
@@ -460,12 +484,36 @@ export function inferRepresentations(
         queue.add(variantKey);
         return { target: variant.id, result: variant.result! };
     };
+    /** Records the calls that `callee` makes of the functions among `args`. */
+    const callBack = (
+        out: string,
+        callee: CallableMember | undefined,
+        args: readonly ValueRepresentation[],
+        calls: RepresentationVariant['calls'],
+        chain: string[],
+    ): void => {
+        for (const { id, type } of nativeCallbacks(out, callee, args)) {
+            depend(`members:${type}`);
+            // Until some code makes a function of the type, there is none to call.
+            const signature = callableTypes.get(type)?.signature;
+            if (signature?.tag !== 'fn') continue;
+            if (signature.args.length) fail('A native calls a function that takes arguments');
+            const called = invoke(
+                { kind: 'dispatch', type, options: membersOf(type) },
+                [],
+                chain,
+                signature.result,
+            );
+            calls.push({ value: id, ...called, arguments: [], callback: type });
+        }
+    };
     function block(
         unit: IRUnit,
         body: IRBlock,
         s: State,
         record: Pick<RepresentationVariant, 'values' | 'calls'>,
         chain: string[],
+        escaping: ReadonlySet<ValueId>,
     ): ValueRepresentation | undefined {
         for (const i of body.instructions) {
             if (i.op === 'bind') {
@@ -505,12 +553,12 @@ export function inferRepresentations(
                     if (i.out.type.tag !== 'plain' || i.caught.type.tag !== 'plain')
                         return fail('A `try` produced a lens');
                     s.knownPlaces.clear();
-                    const body = block(unit, i.body, clone(s), record, chain);
+                    const body = block(unit, i.body, clone(s), record, chain, escaping);
                     const handling = clone(s),
                         caught = typeRep(i.caught.type.value);
                     handling.values.set(i.caught.id, caught);
                     record.values.push({ value: i.caught.id, representation: caught });
-                    const handled = block(unit, i.handler, handling, record, chain);
+                    const handled = block(unit, i.handler, handling, record, chain, escaping);
                     const reaching = [
                         ...(i.body.diverges ? [] : [body!]),
                         ...(i.handler.diverges ? [] : [handled!]),
@@ -519,6 +567,7 @@ export function inferRepresentations(
                     break;
                 }
                 case 'copy-read':
+                case 'borrow-read':
                 case 'scalar-read':
                 case 'constant':
                 case 'string':
@@ -561,7 +610,7 @@ export function inferRepresentations(
                         kind: 'lens',
                         shape: reps.thin(i.out.type.read, i.out.type.write),
                     };
-                    block(unit, i.cleanup, clone(s), record, chain);
+                    block(unit, i.cleanup, clone(s), record, chain, escaping);
                     break;
                 case 'give':
                     // It travels as one lens struct, whose restore field carries its cleanup.
@@ -611,7 +660,7 @@ export function inferRepresentations(
                     }
                     out = typeRep(i.out.type.value);
                     s.known.set(i.out.id, member);
-                    if (escapes(i.out.id, body)) addMember(i.out.type.value, member);
+                    if (escaping.has(i.out.id)) addMember(i.out.type.value, member);
                     break;
                 }
                 case 'native': {
@@ -630,6 +679,7 @@ export function inferRepresentations(
                         arguments: args,
                         result: out,
                     });
+                    callBack(i.out.id, callee, args, record.calls, chain);
                     break;
                 }
                 case 'call': {
@@ -670,12 +720,13 @@ export function inferRepresentations(
                         arguments: args,
                         result: out,
                     });
+                    callBack(i.out.id, direct, args, record.calls, chain);
                     break;
                 }
                 case 'scope': {
                     s.knownPlaces.clear();
                     const nested = clone(s);
-                    out = block(unit, i.body, nested, record, chain)!;
+                    out = block(unit, i.body, nested, record, chain, escaping)!;
                     // What a block that never returns ends in says nothing about its result.
                     if (i.body.diverges)
                         out =
@@ -697,7 +748,7 @@ export function inferRepresentations(
                                 arm.place,
                                 reps.thin(focusViewType(arm.pattern), focusViewType(arm.written)),
                             );
-                        return block(unit, arm.body, state, record, chain);
+                        return block(unit, arm.body, state, record, chain, escaping);
                     });
                     const reaching = branches.flatMap((branch, n) =>
                         i.cases[n]!.body.diverges ? [] : [branch!],
@@ -729,7 +780,7 @@ export function inferRepresentations(
             };
             const rootState = fresh();
             // What runs before a fatal trap still needs its storage.
-            const walked = block(unit, unit.entry, rootState, entry, []);
+            const walked = block(unit, unit.entry, rootState, entry, [], escapingOf(unit.entry));
             const result = unit.entry.diverges ? typeRep(unit.signature.type) : walked!;
             const incoming = options.entryArguments?.find(
                 (e) => e.unit === id && (e.entry === undefined || e.entry === rootIndex),

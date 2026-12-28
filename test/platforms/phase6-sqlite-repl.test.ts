@@ -4,13 +4,14 @@
 // policy for embedded native and node products, and a ts-node re-entry guard.
 //
 //   1. layout and contract     toolchain-free: adapters, product and entry policy, exposure, the
-//                              files shared byte for byte with `sqlite`, the manifest rules
-//   2. the compiler boundary   what the phase-6 opening compiler rejects (the work this stage
-//                              did), and what still stays rejected
-//   3. execution               C and ts-node, ordinary+strict and optimized+deferred, one table
+//                              files shared byte for byte with `sqlite`, the manifest rules,
+//                              and what the compiler rejects
+//   2. execution               C and ts-node, ordinary+strict and optimized+deferred, one table
 //                              of request scripts: state persisting between entries, failing
 //                              requests rolling back, stale and closed handles, overlapping
 //                              entries, an unexpected failure and a fresh instance
+//   3. what an entry leaves    a leaked statement is finalized with its entry and reported at
+//      behind                  exit; a refused entry ends nothing; a dishonest host proves both
 //
 // The embedding hosts (host/c/main.c, host/ts/driver.ts) are line-oriented repls with one
 // protocol; see the platform Readme. Execution is skipped per missing toolchain unless
@@ -25,11 +26,11 @@ import {
     readFileSync,
     realpathSync,
     rmSync,
-    symlinkSync,
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { foreignName } from '@/src/platform/foreign-names.ts';
 import {
     buildArtifact,
     emitProject,
@@ -43,7 +44,7 @@ import { BackendDiagnostic, tsTarget } from '@/src/backend/target.ts';
 import { CompileError } from '@/src/frontend.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
-import { openingSpelling } from './opening-spelling.ts';
+import { declaredOperations, resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(900_000);
 
@@ -176,10 +177,13 @@ handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Stri
 
 describe('the sqlite-repl platform: layout and contract', () => {
     const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'utf8'));
+    const resolved = resolvedAdapters(join(platformDir, 'platform.json'));
 
     it('advertises C and ts-node, both embedded products with a repeatable entry policy', () => {
         expect(manifest.id).toBe('local:sqlite-repl');
-        expect(manifest.adapters.map((a: any) => [a.profile, a.product, a.entryPolicy])).toEqual([
+        expect(
+            Object.entries(resolved).map(([profile, a]) => [profile, a.product, a.entryPolicy]),
+        ).toEqual([
             ['c-native', 'embedded', 'repeatable'],
             ['ts-node', 'embedded', 'repeatable'],
         ]);
@@ -187,32 +191,55 @@ describe('the sqlite-repl platform: layout and contract', () => {
     });
 
     it('binds no operation that opens or closes a database', () => {
-        for (const adapter of manifest.adapters)
-            expect(
-                Object.keys(adapter.operations).filter((name) => /\.(open|close)$/.test(name)),
-            ).toEqual([]);
+        for (const adapter of Object.values(manifest.adapters))
+            expect(adapter).not.toHaveProperty('operations');
+        // The part's host-side functions are exported beside the operations: none has the name of an
+        // operation, and the file with the hosted `Db.open` and `Db.close` is not part of this
+        // platform.
+        const part = readFileSync(join(platformDir, 'host/ts/sqlite_part.ts'), 'utf8');
+        const operations = declaredOperations(platformDir);
+        const symbols = operations.map((name) => foreignName(name, 'ts-node'));
+        for (const symbol of ['connect', 'openDatabase', 'closeDatabase', 'destroy', 'entryEnd']) {
+            expect(part).toMatch(new RegExp(`^export (function|const) ${symbol}\\b`, 'm'));
+            expect(symbols).not.toContain(symbol);
+        }
+        expect(operations.filter((name) => /\.(open|close)$/.test(name))).toEqual([]);
+        for (const file of ['c/sqlite_open.c', 'c/sqlite_open.h', 'ts/sqlite_open.ts'])
+            expect(existsSync(join(platformDir, 'host', file))).toBe(false);
         expect(readFileSync(join(platformDir, 'Db.lm'), 'utf8')).not.toMatch(
             /hosted (open|close)\b/,
         );
     });
 
     it('binds every operation and entry in both adapters (stage-0 finding F5)', () => {
-        const ts = readFileSync(join(platformDir, 'host/ts/host.ts'), 'utf8');
-        const exported = new Set(
-            [...ts.matchAll(/^export (?:function|const) ([A-Za-z0-9_]+)/gm)].map((m) => m[1]),
-        );
-        const driver = readFileSync(join(platformDir, 'host/ts/driver.ts'), 'utf8');
-        const c = readFileSync(join(platformDir, 'host/c/main.c'), 'utf8');
-        const [cAdapter, tsAdapter] = manifest.adapters;
-        const operations = Object.keys(cAdapter.operations);
-        expect(Object.keys(tsAdapter.operations)).toEqual(operations);
+        const read = (path: string) => readFileSync(join(platformDir, path), 'utf8');
+        // `host.ts` re-exports the part, so a symbol must be defined in exactly one of the two.
+        const ts = ['host/ts/host.ts', 'host/ts/sqlite_part.ts'].map(read);
+        expect(ts[0]).toContain("export * from './sqlite_part.js';");
+        const driver = read('host/ts/driver.ts');
+        const c: string[] = manifest.adapters['c-native'].assembly.sources
+            .filter((path: string) => !path.endsWith('sqlite_amalgamation.c'))
+            .map(read);
+        expect(c.length).toBe(2);
+        // The names come from the declarations: `Module.name` in each module file.
+        const operations = declaredOperations(platformDir);
         expect(operations.length).toBe(23);
         for (const name of operations) {
-            expect(exported.has(tsAdapter.operations[name])).toBe(true);
-            expect(c).toContain(`.${cAdapter.operations[name]} = ${cAdapter.operations[name]}`);
+            const tsSymbol = foreignName(name, 'ts-node')!;
+            const definition = new RegExp(`^export (function|const) ${tsSymbol}\\b`, 'm');
+            expect([tsSymbol, ts.filter((text) => definition.test(text)).length]).toEqual([
+                tsSymbol,
+                1,
+            ]);
+            // One source defines the C symbol, and the same source puts it in the host table (as
+            // an initializer in the shell, by assignment in the part's bind function).
+            const symbol = foreignName(name, 'c-native')!;
+            const defining = c.filter((text) => text.includes(`static lm_status ${symbol}(`));
+            expect([symbol, defining.length]).toEqual([symbol, 1]);
+            expect(defining[0]).toMatch(new RegExp(`(\\.|->)${symbol} = ${symbol}\\b`));
         }
         expect(driver).toContain('platformHandle(handle, request)');
-        expect(c).toContain('app_handle(r->instance');
+        expect(read('host/c/main.c')).toContain('platform_handle(r->instance');
     });
 
     it('rejects --target go with the adapter list, before any toolchain probe', () => {
@@ -232,8 +259,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
             expect(error).toBeInstanceOf(CompileError);
             const first = (error as CompileError).diagnostics[0]!;
             expect(first.code).toBe('platform/unsupported-adapter');
-            expect(first.message).toContain('local:sqlite-repl/c-native');
-            expect(first.message).toContain('local:sqlite-repl/ts-node');
+            expect(first.message).toEndWith('; supported: c-native, ts-node');
         }
         expect(probed).toBe(false);
     });
@@ -254,12 +280,16 @@ describe('the sqlite-repl platform: layout and contract', () => {
         expect(codeOf(join(appsDir, 'trap.lm'), 'ts', { typeErrors: 'strict' })).not.toBe('ok');
     });
 
-    it('shares its SQL modules and vendored sources byte for byte with the sqlite platform', () => {
+    it('shares its SQL modules, SQLite part and vendored sources byte for byte with the sqlite platform', () => {
         const shared = [
             'Sql.lm',
             'Value.lm',
             'Stmt.lm',
             'Query.lm',
+            'host/c/sqlite_part.h',
+            'host/c/sqlite_part_internal.h',
+            'host/c/sqlite_part.c',
+            'host/ts/sqlite_part.ts',
             'host/c/sqlite_amalgamation.c',
             'host/c/vendor/sqlite3.c',
             'host/c/vendor/sqlite3.h',
@@ -276,7 +306,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
     describe('the entry policy is validated against the product', () => {
         const edit = (change: (adapter: any) => void) =>
             workspace({
-                manifest: (json) => change(json.adapters.find((a: any) => a.profile === 'ts-node')),
+                manifest: (json) => change(json.adapters['ts-node']),
             });
         const app = (w: Workspace) =>
             w.app('main', `${HEADER}fn handle(mut ~db, request) { request }\n`);
@@ -382,81 +412,7 @@ describe('the sqlite-repl platform: layout and contract', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// 2. The compiler boundary: the compiler that opened phase 6 cannot build this platform
-// ---------------------------------------------------------------------------------------------
-
-const PHASE6_BASE = '22c11aab063f937eadcc5cf871c7bc056f988435';
-const git = (args: string[], input?: Buffer) =>
-    spawnSync('git', args, { cwd: repoRoot, input, maxBuffer: 1 << 30 });
-const baseAvailable = git(['cat-file', '-e', `${PHASE6_BASE}^{commit}`]).status === 0;
-if (!baseAvailable && process.env.LAMINAR_REQUIRE_SQLITE)
-    throw Error(`LAMINAR_REQUIRE_SQLITE is set but commit ${PHASE6_BASE} is not available`);
-
-/** The `node_modules` holding this checkout's dependencies (a worktree resolves them upward). */
-function dependencies(): string {
-    for (let dir = repoRoot; dir !== join(dir, '..'); dir = join(dir, '..'))
-        if (existsSync(join(dir, 'node_modules', 'oxfmt'))) return join(dir, 'node_modules');
-    return join(repoRoot, 'node_modules');
-}
-
-let pristineRoot: string | undefined;
-function pristine(): string {
-    if (pristineRoot) return pristineRoot;
-    const root = tmp('laminar-phase6-repl-base-');
-    const archive = git(['archive', '--format=tar', PHASE6_BASE]);
-    if (archive.status !== 0) throw Error(`git archive failed: ${archive.stderr}`);
-    const extract = spawnSync('tar', ['-x', '-C', root], {
-        input: archive.stdout,
-        maxBuffer: 1 << 30,
-    });
-    if (extract.status !== 0) throw Error(`tar failed: ${extract.stderr}`);
-    symlinkSync(dependencies(), join(root, 'node_modules'));
-    return (pristineRoot = root);
-}
-
-describe.skipIf(!baseAvailable)(
-    `the compiler of the opening commit (${PHASE6_BASE.slice(0, 7)}) cannot build sqlite-repl`,
-    () => {
-        // Host-owned lending is compiler work (src/boundary/transfer.ts and the C and TypeScript
-        // lowerings), unlike every stage before it: the platform is declarations plus adapters,
-        // but the entry wrapper needs a borrowed resource parameter. The pristine compiler says
-        // so with the stage-0 diagnostic.
-        for (const target of targets)
-            it(`rejects the lent handle on ${adapterName[target]} with boundary/lens`, () => {
-                const out = tmp('laminar-phase6-repl-pristine-');
-                // The opening commit reads the lens spellings of that time.
-                const old = join(out, 'sqlite-repl');
-                cpSync(replRoot, old, { recursive: true });
-                openingSpelling(old);
-                const result = spawnSync(
-                    process.execPath,
-                    [
-                        join(pristine(), 'cli/laminar.ts'),
-                        'emit',
-                        join(old, 'apps', 'repl.lm'),
-                        '--mode',
-                        'dual',
-                        '--type-errors',
-                        'strict',
-                        '--target',
-                        target,
-                        '-o',
-                        join(out, 'artifact'),
-                    ],
-                    {
-                        cwd: pristine(),
-                        encoding: 'utf8',
-                        env: { ...process.env, LAMINAR_BUILD_CACHE: '0' },
-                    },
-                );
-                expect(result.status).not.toBe(0);
-                expect(`${result.stdout}${result.stderr}`).toContain('boundary/lens');
-            });
-    },
-);
-
-// ---------------------------------------------------------------------------------------------
-// 3. Execution
+// 2. Execution
 // ---------------------------------------------------------------------------------------------
 
 type Mode = { optimize: boolean; typeErrors: 'strict' | 'defer' };
@@ -800,6 +756,120 @@ for (const target of targets)
         });
     });
 
+// ---------------------------------------------------------------------------------------------
+// 4. What an entry leaves behind: the host ends every entry that ran, and only those
+// ---------------------------------------------------------------------------------------------
+
+/** Replaces the one occurrence of `from` in a workspace's platform file. */
+function edit(w: Workspace, path: string, from: string, to: string): void {
+    const file = join(w.platform, path);
+    const text = readFileSync(file, 'utf8');
+    expect([path, text.split(from).length - 1]).toEqual([path, 1]);
+    writeFileSync(
+        file,
+        text.replace(from, () => to),
+    );
+}
+
+/** Makes `Stmt.finalize` report success without releasing the statement, or fail outright. */
+function dishonestFinalize(w: Workspace, how: 'forgets' | 'fails'): void {
+    edit(
+        w,
+        'host/c/sqlite_part.c',
+        '    release_stmt(t);\n    return OK(out);\n}\n\n/* ---- lifecycle',
+        `    ${how === 'forgets' ? 'return OK(out)' : 'return FATAL(ctx, out, "host", "finalize: broken")'};\n}\n\n/* ---- lifecycle`,
+    );
+    edit(
+        w,
+        'host/ts/sqlite_part.ts',
+        "    if (!s) return fatal('finalize: stale statement handle');\n    release(s);\n",
+        `    if (!s) return fatal('finalize: stale statement handle');\n${how === 'forgets' ? '' : "    fatal('finalize: broken');\n"}`,
+    );
+}
+
+/** Holds a statement with a current row across a `Log.line`, where `!hook` enters again. */
+const HOLDS_STATEMENT = `${HEADER}fn handle(mut ~db, request) {
+    let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 41 UNION ALL SELECT 42"))
+    Stmt.step(~s)
+    Log.line("holding")
+    let first = Stmt.columnInt(~s, 0)
+    Stmt.step(~s)
+    "\${first} \${Stmt.columnInt(~s, 0)} live \${Db.liveStatements(~db)}"
+}
+`;
+
+for (const target of targets)
+    describe.skipIf(!available[target])(
+        `what an entry leaves behind: ${adapterName[target]} adapter`,
+        () => {
+            const run = (
+                app: string,
+                script: string[],
+                prepare: (w: Workspace) => void = () => {},
+            ) => {
+                const w = workspace({ vendor: target === 'native' });
+                prepare(w);
+                const file = w.app('main', app);
+                return repl(build(file, target, MODES[0]!, { sourceId: file }), script);
+            };
+            const app = readFileSync(join(appsDir, 'repl.lm'), 'utf8');
+
+            it('a statement leaked by a successful request is finalized when the request ends and reported at exit', () => {
+                // `run` in repl.lm prepares one statement for the column count, and `Query.query`
+                // another one for a query: 1 + 2 + 0 leaked.
+                const result = run(
+                    app,
+                    [T, '!live', 'SELECT 7', '!live', '!ping', '!close', '!live'],
+                    (w) => dishonestFinalize(w, 'forgets'),
+                );
+                expect(result.stdout).toEqual([
+                    'ok ok 0',
+                    'live db=1 stmt=0',
+                    'ok 7',
+                    'live db=1 stmt=0',
+                    'ok pong',
+                    'closed 0',
+                    'live db=0 stmt=0',
+                ]);
+                expect(result.stderr).toBe('leaks: db=0 stmt=3\n');
+                expect(result.status).toBe(71);
+            });
+
+            it('a failed request reports the host failure and what was reclaimed, not a leak', () => {
+                const result = run(app, ['SELECT 7', '!live', '!ping'], (w) =>
+                    dishonestFinalize(w, 'fails'),
+                );
+                expect(result.stdout).toEqual(['fatal', 'live db=1 stmt=0', 'ok pong']);
+                expect(result.stderr).toBe('fatal: finalize: broken\nreclaimed: 1 statement(s)\n');
+                expect(result.status).toBe(0);
+            });
+
+            it('a refused nested entry leaves the statement of the running entry alone', () => {
+                const result = run(HOLDS_STATEMENT, [
+                    '!hook other',
+                    'go',
+                    'go',
+                    '!hook same',
+                    'go',
+                    '!live',
+                ]);
+                expect(result.stdout).toEqual([
+                    'hook other',
+                    'nested lifecycle entry is not available',
+                    'ok 41 42 live 1',
+                    'nested lifecycle entry is not available',
+                    'ok 41 42 live 1',
+                    'hook same',
+                    'nested refused connection in use',
+                    'ok 41 42 live 1',
+                    'live db=2 stmt=0',
+                ]);
+                expect(result.stderr).toBe('log: holding\n'.repeat(3));
+                expect(result.status).toBe(0);
+            });
+        },
+    );
+
 // Without `repeatable` a second entry on the same instance is refused: the policy is what lets
 // the host call again, not an accident of the adapters. (The ts-node module has no state to
 // finish, so the control is the C adapter.)
@@ -810,7 +880,7 @@ describe.skipIf(!available.native)(
             const w = workspace({
                 vendor: true,
                 manifest: (json) => {
-                    json.adapters.find((a: any) => a.profile === 'c-native').entryPolicy = 'single';
+                    json.adapters['c-native'].entryPolicy = 'single';
                 },
             });
             const file = w.app('repl', readFileSync(join(appsDir, 'repl.lm'), 'utf8'));

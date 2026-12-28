@@ -6,6 +6,7 @@ import { cachedBuild } from '@/src/build-cache.ts';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { parseRun } from '@/src/backend/protocol.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 
 export type GoBuildOptions = {
     compiler?: string;
@@ -43,6 +44,9 @@ function runProcess(command: string, args: string[], env = process.env, cwd?: st
                 });
             },
         );
+        // A program may exit without reading its input, which breaks the pipe. Its result says how
+        // it ended.
+        child.stdin?.on('error', () => {});
         child.stdin?.end(input);
     });
 }
@@ -142,7 +146,7 @@ export async function buildAndRunGo(
                 `Expected output ${JSON.stringify(options.output)}, got ${JSON.stringify(printed)}`,
             );
 
-        if (options.expected && JSON.stringify(results) !== JSON.stringify(options.expected)) {
+        if (options.expected && !structuralEqual(results, options.expected)) {
             throw Error(
                 `Expected ${JSON.stringify(options.expected)}, got ${JSON.stringify(results)}`,
             );

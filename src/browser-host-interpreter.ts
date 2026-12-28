@@ -33,9 +33,11 @@ export type OperationPlan = {
     params: CodecPlan[];
     result: CodecPlan;
     errors: Record<string, CodecPlan[]>;
+    /** Declared `!Async`: it is given a signal after its arguments, and may give a promise. */
+    waits?: true;
 };
 
-/** A plain hosted operation: plain arguments in, a plain result (or a generator of one) out. */
+/** A plain hosted operation: plain arguments in, a plain result, or a generator or promise of one, out. */
 export type PlainOperation = (...args: any[]) => unknown;
 
 /** The engine's value classes and, for the reference evaluator, its value constructors. */
@@ -57,7 +59,7 @@ export type HostRuntime = {
 
 /** One operation, converted for one engine: engine arguments in, an engine result out. */
 export type ConvertedOperation = {
-    /** Decode engine arguments into plain ones. */
+    /** Decode engine arguments into plain ones. A signal after them is passed on. */
     args(values: readonly unknown[]): unknown[];
     /** Call the plain operation, returning the engine's result or a generator of one. */
     call(plain: unknown[]): unknown;
@@ -101,6 +103,9 @@ const wordLimits: Record<string, bigint> = {
 };
 
 const wordTypes: Record<string, string> = { u8: 'U8', u32: 'U32', u64: 'U64' };
+
+const isPromise = (value: unknown): value is PromiseLike<unknown> =>
+    isObject(value) && typeof value.then === 'function';
 
 const isRun = (value: unknown): value is Generator<unknown, unknown, unknown> =>
     isObject(value) &&
@@ -272,7 +277,7 @@ export function createCodec(plan: CodecPlan, rt: HostRuntime): Codec {
             };
         }
         case 'wrapper': {
-            // A nominal wrapper (`type Rgb := {...}`) is transparent: it has the plain form of
+            // A nominal wrapper (`type Rgb = {...}`) is transparent: it has the plain form of
             // what it holds.
             const held = recur(plan.held);
             const name = plan.name;
@@ -338,13 +343,32 @@ export function convertOperation(
     };
     return {
         args: (values) =>
-            values.map((value, i) => params[i]!.decode(focus(value), where(`argument ${i + 1}`))),
+            values.map((value, i) =>
+                i < params.length
+                    ? params[i]!.decode(focus(value), where(`argument ${i + 1}`))
+                    : value,
+            ),
         call(plain) {
             let outcome: unknown;
             try {
                 outcome = operation(...plain);
             } catch (failure) {
                 throw raised(failure);
+            }
+            if (plan.waits && isPromise(outcome)) {
+                if (rt.engine === 'reference') {
+                    outcome.then(undefined, () => {});
+                    throw new rt.LaminarTrap(
+                        'host-promise',
+                        `hosted operation ${name} gave a promise, which the reference evaluator cannot wait for`,
+                    );
+                }
+                return outcome.then(
+                    (value) => result.encode(value, resultAt),
+                    (failure) => {
+                        throw raised(failure);
+                    },
+                );
             }
             if (!isRun(outcome)) return result.encode(outcome, resultAt);
             // A generator operation suspends the program: each request passes through to the

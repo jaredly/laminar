@@ -9,15 +9,15 @@ import { buildBoundaryFixture } from './fixture.ts';
 // ---------------------------------------------------------------------------------------------
 // The corpus. Types declared in an impl are public; the checked-error alias names `Lookup.Tree`.
 
-export const CORPUS = `type HostError = [Broken(String), Bad(Lookup.Tree)]
-type Lookup := {}
+export const CORPUS = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
+type Lookup = {}
 impl Lookup {
-    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
-    type A := [X(Int), Y(B)]
-    type B := [Z, W(A)]
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type A = [X(Int), Y(B)]
+    type B = [Z, W(A)]
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     tree :: (mut Tree) => mut Tree
     fn tree(mut t) { t }
     view :: (mut Node(Msg)) => mut Node(Msg)

@@ -155,10 +155,10 @@ describe('image-draw package', () => {
         expect(project.resolvedSchemas.map((schema) => schema.written)).toEqual(['Config']);
         const emitted = emitProject(project);
         const bindings = emitted.files.find((file) => file.path.endsWith('bindings.h'))!.text;
-        expect(bindings).toMatch(/app_run_args\(/);
-        expect(bindings).toMatch(/app_run_input\(/);
-        expect(bindings).toContain('host_put_pixel');
-        expect(bindings).toContain('host_report');
+        expect(bindings).toMatch(/platform_run_args\(/);
+        expect(bindings).toMatch(/platform_run_input\(/);
+        expect(bindings).toContain('canvas_put_pixel');
+        expect(bindings).toContain('driver_report');
     });
 
     it('keeps package modules outside the public contract private to the application', () => {
@@ -198,8 +198,8 @@ describe.skipIf(!hasC || !hasGo)('native conformance', () => {
                     join(artifacts[0]!.built.destination, goBindingsPath),
                     'utf8',
                 );
-                expect(goBindings).toContain('RunArgs');
-                expect(goBindings).toContain('RunInput');
+                expect(goBindings).toContain('PlatformRunArgs');
+                expect(goBindings).toContain('PlatformRunInput');
             }
 
             for (const entry of validCases) {

@@ -1,2 +1,2 @@
-type Shape = [Circle(Int)]
+alias Shape = [Circle(Int)]
 fn f() { Shape.Circle(1) }

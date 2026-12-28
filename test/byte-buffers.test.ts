@@ -25,7 +25,7 @@ const dual = (source: string) => `${source}`;
 const everyByte = Array.from({ length: 256 }, (_, i) => i);
 // The file round trip runs on the in-repo test platform, whose host keeps files in memory.
 const roundTrip = `fn fill(i, mut ~b) {
-    if i == Vector.size(~b) then () else {
+    if i == Vector.size(~b) { () } else {
         b[i] := U8.fromInteger(i)
         fill(i + 1, ~b)
     }
@@ -43,7 +43,7 @@ const roundTripOutput = [true, 0, everyByte];
 
 // Views at both ends and of nothing, views of views, writes through a view, and copies.
 const views = dual(`fn increment(i, mut ~s) {
-    if i == Vector.size(~s) then () else {
+    if i == Vector.size(~s) { () } else {
         let x = dup(~s[i])
         s[i] := x + U8.fromInteger(1)
         increment(i + 1, ~s)
@@ -77,7 +77,7 @@ const viewsOutput = [[0, 2, 0, 129, 7], [0, 0, 5], [2, 0], 2, 3, 0, [0, 2, 99, 4
 const outliving = dual(`fn middle(mut ~b) { ~Vector.slice(1, 4, ~b) }
 fn twice(mut ~b) { ~Vector.slice(1, 3, ~middle(~b)) }
 fn mark(i, mut ~b) {
-    if i == 100 then () else {
+    if i == 100 { () } else {
         // A scope of its own ends the view before the owner is passed on.
         {
             let view = ~twice(~b)

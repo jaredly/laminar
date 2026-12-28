@@ -1,0 +1,2 @@
+# Third-party Go modules, recreated with `go mod vendor`.
+platform/host/go/vendor/

@@ -12,8 +12,10 @@ import {
 } from '@/src/backend/boundary-wire.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
 import { goText } from './lower/code.ts';
+import { failureType, hotImports, hotName, hotTable } from './lower/hot.ts';
 import { unsupported } from './lower/layouts.ts';
 import type { GoLowering } from './lower/module.ts';
+import { cancelled } from './lower/native-failures.ts';
 import type { GoFile, GoFunction, Statement } from './syntax.ts';
 
 /** The conversions made so far between the wire types of one platform boundary and Go values. */
@@ -104,7 +106,15 @@ const wireVar = (marshal: BoundaryMarshal, base: string): string => `${base}${ma
 /** Declares what every platform boundary shares. */
 export function startMarshalling(low: GoLowering, boundary: GoBoundaryOptions): BoundaryMarshal {
     const { declare } = low.registry;
-    declare('lmBoundaryFailure', 'type lmBoundaryFailure struct { code string; message string }');
+    declare(
+        'lmBoundaryFailure',
+        failureType(
+            low,
+            'type lmBoundaryFailure struct { code string; message string }',
+            'lmBoundaryFailure',
+            ['f.code', 'f.message'],
+        ),
+    );
     // Platform unions 04: the deepest nesting of recursive values a conversion accepts (see
     // `LM_WIRE_MAX_DEPTH` in the generator). Only a recursive boundary has the constant.
     if (
@@ -719,19 +729,24 @@ export function addHostWrapper(
     marshal: BoundaryMarshal,
     w: Extract<ConcreteWrapper, { kind: 'host' }>,
 ): void {
-    const { natives, returns, type, use } = low.names;
+    const { natives, returns, taskParameters, type, use } = low.names;
     const plan =
         marshal.boundary.hosts.find((entry) => entry.definition === w.definition) ??
         unsupported(`Missing host plan for ${w.definition}`);
     const abi = low.layouts.abi(w.abi);
+    const interruptible = plan.waits === 'interruptible';
     const name = goText`native${natives.size}`;
     natives.set(w.id, name);
     low.registry.addHelper(
         name,
         () => {
             use('lmBoundaryFailure');
-            const parameters = abi.arguments.map((id, i) => goText`arg${i} ${type(id)}`).join(', ');
-            const signature = goText`func ${name}(_ any${parameters ? goText`, ${parameters}` : ''}) ${returns(abi)}`;
+            const parameters = [
+                '_ any',
+                ...taskParameters(abi),
+                ...abi.arguments.map((id, i) => goText`arg${i} ${type(id)}`),
+            ];
+            const signature = goText`func ${name}(${parameters.join(', ')}) ${returns(abi)}`;
             const body: Statement[] = [
                 '// Host dispatch captures the instance in the program closure.',
                 {
@@ -740,8 +755,15 @@ export function addHostWrapper(
                         'panic(lmBoundaryFailure{code: "host-fault", message: "no current instance"})',
                     ],
                 },
+                // A task that is cancelled does not get to an operation that may wait, unless that
+                // would lose what it was going to give it.
+                ...(interruptible
+                    ? [{ head: 'if task.Err() != nil', body: cancelled({ low, abi }) }]
+                    : []),
             ];
-            const wireArgs: string[] = [];
+            const wireArgs: string[] = !plan.waits
+                ? []
+                : [interruptible ? 'task' : String(low.names.noTask())];
             plan.signature.parameters.forEach((parameter, index) => {
                 if (parameter.kind === 'unit') return;
                 const helper = wireHelper(low, marshal, parameter, abi.arguments[index]!, 'out');
@@ -757,14 +779,28 @@ export function addHostWrapper(
             });
             const outcome = wireVar(marshal, 'outcome');
             body.push(
-                `${outcome} := instance.host.${plan.symbol}(${wireArgs.join(', ')})`,
+                `${outcome} := ${
+                    low.hot ? `${hotName(low.hot, 'HotHost')}(instance)` : 'instance.host'
+                }.${plan.symbol}(${wireArgs.join(', ')})`,
                 `switch ${outcome}.Status {`,
                 'case StatusOk:',
                 ...hostResult(low, marshal, plan, abi, outcome),
-                ...(abi.error
+                ...(abi.error && plan.signature.errors.cases.length
                     ? [
                           'case StatusDeclaredError:',
                           hostError(low, marshal, plan, abi, abi.error, outcome),
+                      ]
+                    : []),
+                ...(interruptible
+                    ? [
+                          'case StatusCancelled:',
+                          {
+                              head: 'if task.Err() == nil',
+                              body: [
+                                  'panic(lmBoundaryFailure{code: "host-fault", message: "a host operation was interrupted, but its task is not cancelled"})',
+                              ],
+                          },
+                          ...cancelled({ low, abi }),
                       ]
                     : []),
                 'default:',
@@ -886,7 +922,7 @@ export function addBoundaryExport(
                 });
                 callArgs.push(value);
             });
-            const call = String(low.code.callCode(codeId, () => 'nil', callArgs));
+            const call = String(low.code.callCode(codeId, () => 'nil', low.names.noTask, callArgs));
             const { result: plan } = entry.signature;
             const helper = wireHelper(low, marshal, plan, abi.result, 'out');
             const result = wireVar(marshal, 'result');
@@ -966,6 +1002,17 @@ function exportError(
     );
 }
 
+/** What a panic of any version of the program says of itself. */
+const hotPanicInfo: GoFunction = {
+    signature: 'func lmBoundaryPanicInfo(value any) (string, string)',
+    body: [
+        'if failure, ok := value.(interface{ HotFailure() (string, string) }); ok {',
+        '\treturn failure.HotFailure()',
+        '}',
+        'return "panic", "host or runtime panic"',
+    ],
+};
+
 const panicInfo: GoFunction = {
     signature: 'func lmBoundaryPanicInfo(value any) (string, string)',
     uses: ['lmBoundaryFailure', 'laminarDiagnostic'],
@@ -995,20 +1042,28 @@ export function boundaryProgram(
     const live = low.registry.finish(
         {
             packageName: boundary.packageName,
-            imports: ['fmt', 'math', 'strconv', 'strings', 'unicode/utf8'],
-            functions: [...functions, ...low.registry.helpers, ...marshal.functions, panicInfo],
+            imports: ['context', 'fmt', 'math', 'strconv', 'strings', 'unicode/utf8'],
+            functions: [
+                ...functions,
+                ...low.registry.helpers,
+                ...marshal.functions,
+                low.hot ? hotPanicInfo : panicInfo,
+            ],
         },
         [...boundary.exports.map((entry) => entry.runFunction), 'lmBoundaryPanicInfo'],
     );
-    return bindInstance(live, new Set(boundary.exports.map((entry) => entry.runFunction)));
+    return bindInstance(low, live, new Set(boundary.exports.map((entry) => entry.runFunction)));
 }
 
 /**
  * Bind the executable graph once per instance. Forward function variables support
  * recursion and first-class functions naturally capture this instance; no goroutine
  * identifier or process-global current host is needed.
+ *
+ * With hot reload the host also starts the instance's table with these functions, and a module
+ * is a function that makes its own for an instance and gives their table.
  */
-function bindInstance(live: GoFile, exported: ReadonlySet<string>): GoFile {
+function bindInstance(low: GoLowering, live: GoFile, exported: ReadonlySet<string>): GoFile {
     const shared = (f: GoFunction) => f.signature.startsWith('func lmBoundaryPanicInfo(');
     const parts = live
         .functions!.filter((f) => !shared(f))
@@ -1017,8 +1072,35 @@ function bindInstance(live: GoFile, exported: ReadonlySet<string>): GoFile {
             return { name: match[1]!, suffix: match[2]!, body: f.body };
         });
     const entries = parts.filter((f) => exported.has(f.name));
+    const bound: Statement[] = [
+        ...parts.map((f) => `var ${f.name} func${f.suffix}`),
+        ...parts.map((f) => ({
+            head: `${f.name} = func${f.suffix}`,
+            body: f.body,
+        })),
+    ];
+    const { hot } = low;
+    const table = hot && hotTable(low, new Set(parts.map((f) => f.name)));
+    const imports = [...live.imports!, ...(hot ? hotImports(hot) : [])];
+    if (hot?.version.module) {
+        // The host has the entries, whose calls come here through the table.
+        const signature = `func LmHotModule(instance *${
+            hot.packageName
+        }.Instance, hot *${hotName(hot, 'HotInstance')}) []unsafe.Pointer`;
+        const body = [...bound, ...entries.map((f) => `_ = ${f.name}`), `return ${table}`];
+        return {
+            ...live,
+            packageName: 'main',
+            imports,
+            functions: [
+                { signature, body },
+                { signature: 'func main()', body: [] },
+            ],
+        };
+    }
     return {
         ...live,
+        imports,
         declarations: [
             ...live.declarations!,
             `type lmBoundaryProgram struct {\n${entries.map((f) => `\t${f.name} func${f.suffix}`).join('\n')}\n}`,
@@ -1028,12 +1110,12 @@ function bindInstance(live: GoFile, exported: ReadonlySet<string>): GoFile {
             {
                 signature: 'func lmBoundaryNewProgram(instance *Instance) *lmBoundaryProgram',
                 body: [
-                    ...parts.map((f) => `var ${f.name} func${f.suffix}`),
-                    ...parts.map((f) => ({
-                        head: `${f.name} = func${f.suffix}`,
-                        body: f.body,
-                    })),
-                    `return &lmBoundaryProgram{${entries.map((f) => `${f.name}:${f.name}`).join(', ')}}`,
+                    ...(hot ? ['hot := hotNew(instance)'] : []),
+                    ...bound,
+                    ...(hot ? [`hotStart(hot, ${table})`] : []),
+                    `return &lmBoundaryProgram{${entries
+                        .map((f) => `${f.name}:${f.name}`)
+                        .join(', ')}}`,
                 ],
             },
         ],

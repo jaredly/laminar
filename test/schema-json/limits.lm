@@ -1,0 +1,58 @@
+// Json parser/printer limits: nesting depth and the 1 MiB document byte limit. Platformless.
+import Json
+
+fn showError(error: Json.Error): String {
+    match error {
+        Json.Error.Syntax(failure) -> "syntax:${failure.offset}:${failure.message}"
+        Json.Error.InvalidNumber(token) -> "number:${token}"
+        Json.Error.TooDeep -> "deep"
+        Json.Error.TooLarge -> "large"
+    }
+}
+
+fn stringifyShow(value: Json.Value): String {
+    match Json.stringify(value) {
+        Result.Ok(out) -> "ok:${out}"
+        Result.Err(error) -> "write:${showError(error)}"
+    }
+}
+
+fn nestedText(n: Int, inner: String): String {
+    if n == 0 { inner } else { "[${nestedText(n - 1, inner)}]" }
+}
+
+fn nestedValue(n: Int, inner: Json.Value): Json.Value {
+    if n == 0 { inner } else { Json.Value.Array([nestedValue(n - 1, inner)]) }
+}
+
+fn repeatText(text: String, n: Int): String {
+    if n == 0 { text } else { repeatText("${text}${text}", n - 1) }
+}
+
+fn status(result: Result(Json.Value, Json.Error)): String {
+    match result {
+        Result.Ok(_) -> "ok"
+        Result.Err(error) -> showError(error)
+    }
+}
+
+fn writeStatus(result: Result(String, Json.Error)): String {
+    match result {
+        Result.Ok(_) -> "ok"
+        Result.Err(error) -> showError(error)
+    }
+}
+
+{
+    [
+        stringifyShow(nestedValue(64, Json.Value.Number("0"))),
+        stringifyShow(nestedValue(65, Json.Value.Number("0"))),
+        status(Json.parse(nestedText(64, "0"))),
+        status(Json.parse(nestedText(65, "0"))),
+        writeStatus(Json.stringify(nestedValue(64, Json.Value.Null))),
+        writeStatus(Json.stringify(nestedValue(65, Json.Value.Null))),
+        status(Json.parse("\"${repeatText("a", 20)}\"")),
+        writeStatus(Json.stringify(Json.Value.String(repeatText("a", 20)))),
+        status(Json.parse("{\"a\":\"${repeatText("a", 20)}\"}")),
+    ]
+}

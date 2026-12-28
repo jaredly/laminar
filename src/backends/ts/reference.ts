@@ -46,6 +46,44 @@ function __lm_ref_to(d: any, v: any, depth: number): any {
         case 'bytes': return Uint8Array.from(v.items as number[]);
     }
 }
+/**
+ * Debug builds: freezes a shared value before it is handed to a host, so a host write to it fails at
+ * once. Driven by the declared shape, so opaque parts (resources, functions, channels) are never
+ * touched. Iterative along lists: the tail is a loop, and the stack holds only pending children.
+ */
+function __lm_ref_freeze(d0: any, v0: any): any {
+    const pending: [any, any][] = [[d0, v0]];
+    while (pending.length) {
+        const [d, v] = pending.pop()!;
+        if (typeof d === 'string' || v === null || typeof v !== 'object') continue;
+        switch (d.t) {
+            case 'named': pending.push([__lm_ref_shapes[d.n], v]); break;
+            case 'box': Object.freeze(v); Object.freeze(v.items); pending.push([d.r, v.items[0]]); break;
+            case 'rec': Object.freeze(v); for (const [key, shape] of d.f) pending.push([shape, v[key]]); break;
+            case 'sum': {
+                Object.freeze(v); Object.freeze(v.items);
+                const payload = __lm_ref_has(d.c, v.tag) ? d.c[v.tag] : undefined;
+                if (payload) payload.forEach((shape: any, i: number) => pending.push([shape, v.items[i]]));
+                break;
+            }
+            case 'tuple': Object.freeze(v); d.i.forEach((shape: any, i: number) => pending.push([shape, v[i]])); break;
+            case 'list': {
+                for (let cell = v; ; cell = cell.items[1]) {
+                    Object.freeze(cell); Object.freeze(cell.items);
+                    if (cell.tag !== 'cons') break;
+                    pending.push([d.e, cell.items[0]]);
+                }
+                break;
+            }
+            case 'vector': case 'bytes': {
+                Object.freeze(v); Object.freeze(v.items);
+                if (d.t === 'vector') for (const item of v.items) pending.push([d.e, item]);
+                break;
+            }
+        }
+    }
+    return v0;
+}
 function __lm_ref_from(d: any, h: unknown, path: string, depth: number): any {
     if (typeof d === 'string') {
         switch (d) {
@@ -112,7 +150,7 @@ ${INTERPRETER}`,
         values: `{
     vector: <T>(items: T[]): any => new Vector<T>(items),
     borrow: <T>(value: T): any => rt.cell<unknown, unknown>(value),
-    finish: (place: any): any => { const value = rt.read(place); place.finish(); return value; },
+    finish: (place: any): any => rt.read(place),
     move: (place: any): any => rt.move(place),
     copyFromUint8Array: (bytes: Uint8Array): any => new Vector<number>(Array.from(bytes)),
     copyToUint8Array: (bytes: any): Uint8Array => Uint8Array.from(bytes.items as number[]),

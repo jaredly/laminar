@@ -35,9 +35,9 @@ fn double(mut ~shape) {
     }
 }
 
-// Recursive data goes through a type of its own, declared with `:=`, whose cases are built
+// Recursive data goes through a type of its own, declared with `=`, whose cases are built
 // and matched with its name wherever nothing else says what they are.
-type Tree := [Leaf(Int), Node(Tree, Tree)]
+type Tree = [Leaf(Int), Node(Tree, Tree)]
 
 fn total(mut tree) {
     match tree {

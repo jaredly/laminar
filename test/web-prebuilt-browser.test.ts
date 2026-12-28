@@ -44,6 +44,8 @@ type Index = { examples: Record<string, { chunks: string[] }> };
 type Selection = { id: number; source: string; path: string; example: string; timeoutMs: number };
 type Reply = { kind: string; error?: string; ms: number };
 
+const emptyPage = '/empty-page';
+
 /** The worker's script, as the page's own bundle names it. */
 function workerAsset(): string {
     const html = readFileSync(join(dist, 'index.html'), 'utf8');
@@ -122,6 +124,10 @@ suite('the built playground selects every picker example from its prebuilt chunk
             hostname: '127.0.0.1',
             fetch(request) {
                 const { pathname } = new URL(request.url);
+                if (pathname === emptyPage)
+                    return new Response('<!doctype html>', {
+                        headers: { 'content-type': 'text/html' },
+                    });
                 const relative =
                     pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
                 const file = join(dist, relative);
@@ -141,10 +147,9 @@ suite('the built playground selects every picker example from its prebuilt chunk
             headless: true,
         });
         page = await browser.newPage();
-        await page.goto(`${origin}/`, { waitUntil: 'load' });
-        // The app's own startup fetches are not this test's: wait them out, then clear the log.
-        await page.waitForLoadState('networkidle');
-        served.length = 0;
+        // The app checks its first example when it starts, and nothing says when those fetches are
+        // over. The worker needs only the origin, so run it in a page without the app.
+        await page.goto(`${origin}${emptyPage}`, { waitUntil: 'load' });
         await page.evaluate(startWorker, `${origin}${worker}`);
     }, 120_000);
 

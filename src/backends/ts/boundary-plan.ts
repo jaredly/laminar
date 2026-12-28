@@ -45,7 +45,6 @@ import {
     goPascal,
     reserveUnionNames,
     signaturePlan,
-    suffixOf,
     tsDerived,
     unique,
     wireFingerprint,
@@ -63,13 +62,13 @@ export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
     const taken = new Set<string>();
     const exports = boundary.roots.map((root) => ({
         symbol: root.binding.symbol,
-        base: unique(`Lm${goPascal(suffixOf(root.binding.symbol, 'export'))}`, taken, ''),
+        base: unique(`Lm${goPascal(root.binding.symbol)}`, taken, ''),
         signature: signaturePlan(root.wire, root.errors, wires, root.containers),
     }));
     const hosts = boundary.operations.map((operation) => ({
         definition: operation.id,
         symbol: operation.binding.symbol,
-        base: unique(`Lm${goPascal(suffixOf(operation.binding.symbol, 'host'))}`, taken, ''),
+        base: unique(`Lm${goPascal(operation.binding.symbol)}`, taken, ''),
         signature: signaturePlan(operation.wire, operation.errors, wires, operation.containers),
     }));
     // After every signature: a recursive nominal's entry is its first expansion at a position.
@@ -203,6 +202,21 @@ class ReferencePlans {
                           }
                         : { kind: 'union', fingerprint, cases: this.cases(shape.cases) };
                 break;
+            case 'fn':
+                plan = {
+                    kind: 'fn',
+                    fingerprint,
+                    call: shape.kind,
+                    parameters: shape.parameters.map((parameter) => ({
+                        mode: parameter.ownership,
+                        plan: this.plan(parameter.type),
+                    })),
+                    result: {
+                        mode: shape.result.ownership,
+                        plan: this.plan(shape.result.type),
+                    },
+                };
+                break;
             default:
                 plan = { kind: shape.tag, fingerprint };
         }
@@ -308,7 +322,12 @@ export function planReferenceBoundary(boundary: ValidatedBoundary): ReferenceBou
         definition: string,
         symbol: string,
         entry: ValidatedOperation | ValidatedWrapper,
-    ): ReferenceCallPlan => ({ definition, symbol, signature: plans.signature(entry) });
+    ): ReferenceCallPlan => ({
+        definition,
+        symbol,
+        signature: plans.signature(entry),
+        ...(entry.waits ? { waits: true } : {}),
+    });
     return {
         abiVersion: boundary.abiVersion,
         layoutVersion: REFERENCE_LAYOUT_VERSION,

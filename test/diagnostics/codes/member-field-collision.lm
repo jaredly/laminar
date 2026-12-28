@@ -1,4 +1,4 @@
-type Point := {x: Int, y: Int}
+type Point = {x: Int, y: Int}
 impl Point {
     fn x(mut p) p
 }

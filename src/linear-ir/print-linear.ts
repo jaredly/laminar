@@ -115,8 +115,17 @@ const tryView = (block: Block, uses: ReadonlyMap<string, number>): TryView | und
     if (arms.length !== 2) return undefined;
     const okArm = arms[0]!,
         raisedArm = arms[1]!;
-    if (okArm.pattern.kind !== 'construct' || okArm.pattern.name !== 'Ok') return undefined;
-    if (raisedArm.pattern.kind !== 'construct' || raisedArm.pattern.name !== 'Raised')
+    if (
+        okArm.pattern.kind !== 'construct' ||
+        (okArm.pattern.outcome !== 'ok' &&
+            (okArm.pattern.constructorId || okArm.pattern.name !== 'Ok'))
+    )
+        return undefined;
+    if (
+        raisedArm.pattern.kind !== 'construct' ||
+        (raisedArm.pattern.outcome !== 'raised' &&
+            (raisedArm.pattern.constructorId || raisedArm.pattern.name !== 'Raised'))
+    )
         return undefined;
     const [errorPattern, ...payloadPatterns] = raisedArm.pattern.items;
     if (!errorPattern || errorPattern.kind !== 'bind') return undefined;
@@ -128,7 +137,12 @@ const tryView = (block: Block, uses: ReadonlyMap<string, number>): TryView | und
     const final = raisedBody.statements.at(-1);
     if (!final || final.op !== 'let' || final.pattern.kind !== 'bind') return undefined;
     if (raisedBody.result.id !== final.pattern.var.id) return undefined;
-    if (final.value.op !== 'construct' || final.value.name !== 'Raised') return undefined;
+    if (
+        final.value.op !== 'construct' ||
+        (final.value.outcome !== 'raised' &&
+            (final.value.constructorId || final.value.name !== 'Raised'))
+    )
+        return undefined;
     const [errorUse, ...out] = final.value.items;
     if (!errorUse || errorUse.id !== error.id) return undefined;
     // Only drops may come before the re-raise.

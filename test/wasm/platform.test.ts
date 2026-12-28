@@ -117,9 +117,9 @@ function echoBoundary(): ValidatedBoundary {
     );
 }
 
-const CONSOLE_MODULE = (throws = false) => `type Console := {}
+const CONSOLE_MODULE = (throws = false) => `type Console = {}
 impl Console {
-    ${throws ? 'type OutputError = [OutputFailed]' : ''}
+    ${throws ? 'alias OutputError = [OutputFailed]' : ''}
     line :: (String) ={${throws ? 'OutputError, ' : ''}!Stdout}> ()
     fn line(text) { () }
 }`;
@@ -147,7 +147,7 @@ function hostedBoundary(source = HOSTED_RUN, throws = false): ValidatedBoundary 
     );
 }
 
-const TWO_OPERATION_CONSOLE = `type Console := {}
+const TWO_OPERATION_CONSOLE = `type Console = {}
 impl Console {
     line :: (String) ={!Stdout}> ()
     fn line(text) { () }
@@ -1162,8 +1162,8 @@ describe('wasm-direct-node: generated loader codec vs bridge.ts (differential fu
 // Compound entries, outcomes, declarations and aliasing on a real binary
 
 const COMPOUND_ROW = '{id: Int, tag: String}';
-const COMPOUND_SOURCE = `type HostError = [Broken(String), Pair(Int, String), Plain]
-type Lookup := {}
+const COMPOUND_SOURCE = `alias HostError = [Broken(String), Pair(Int, String), Plain]
+type Lookup = {}
 impl Lookup {
     sum :: (Vector(Int)) => Int
     fn sum(values) { 0 }
@@ -1583,17 +1583,17 @@ requires { main :: () ={Console.OutputError, !Console.Stdout}> () }
 exposes [Console, Driver]
 `;
 
-const CONSOLE_LM = `type Console := {}
+const CONSOLE_LM = `type Console = {}
 impl Console {
     effect Stdout
-    type OutputError = [OutputFailed]
+    alias OutputError = [OutputFailed]
     hosted line :: (String) ={OutputError, !Stdout}> ()
 }
 `;
 
 const DRIVER_LM = `import Console
 
-type Driver := {}
+type Driver = {}
 impl Driver {
     // The application callback is closed over by the linking wrapper.
     run :: (() ={Console.OutputError, !Console.Stdout}> ()) ={!Console.Stdout}> Int
@@ -1615,10 +1615,10 @@ fn platformRun() { Driver.run(main) }
 
 const DRIVER_MJS = `import { readFileSync } from 'node:fs';
 import { createProgram } from '../../laminar_generated/loader.mjs';
-import { line } from './host.mjs';
+import { consoleLine } from './host.mjs';
 
 const source = readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url));
-const program = createProgram(source, { line });
+const program = createProgram(source, { consoleLine });
 try {
     process.exitCode = Number(program.platformRun());
 } catch (error) {
@@ -1627,7 +1627,7 @@ try {
 }
 `;
 
-const HOST_MJS = `export function line(text) {
+const HOST_MJS = `export function consoleLine(text) {
     if (process.argv.includes('--fail-output'))
         return { status: 'declared-error', error: { tag: 'OutputFailed' } };
     process.stdout.write(text + '\\n');
@@ -1641,19 +1641,14 @@ function platformWorkspace(options: { host?: string; abiVersion?: number } = {})
     mkdirSync(join(pf, 'host/wasm'), { recursive: true });
     mkdirSync(join(root, 'app'));
     const manifest = {
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:wasm-direct',
-        root: '.',
         modules: ['Console', 'Driver'],
         entries: ['platformRun'],
-        link: { imports: ['Driver'], source: 'entry.lm' },
-        adapters: [
-            {
-                id: 'local:wasm-direct/wasm-direct-node',
-                profile: 'wasm-direct-node',
+        linkImports: ['Driver'],
+        adapters: {
+            'wasm-direct-node': {
                 abiVersion: options.abiVersion ?? 1,
-                operations: { 'Console.line': 'line' },
-                exports: { platformRun: 'platformRun' },
                 product: 'executable',
                 assembly: {
                     module: 'host/wasm',
@@ -1661,7 +1656,7 @@ function platformWorkspace(options: { host?: string; abiVersion?: number } = {})
                     operations: 'host.mjs',
                 },
             },
-        ],
+        },
     };
     writeFileSync(join(pf, 'platform.json'), JSON.stringify(manifest, null, 2));
     writeFileSync(join(pf, 'platform.lm'), PLATFORM_LM);

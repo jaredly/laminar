@@ -29,6 +29,7 @@ import {
     type AssemblyInput,
     type EmittedBoundary,
 } from '@/src/boundary/index.ts';
+import { tsAssemblyDriver } from '@/src/backends/ts/assembly.ts';
 import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { backendAvailable } from '../backend/backends.ts';
 import { goNativeTarget } from './helpers.ts';
@@ -195,6 +196,107 @@ describe('assembly declaration validation', () => {
                 ],
             }).ok,
         ).toBe(false);
+    });
+});
+
+describe('ts-browser page declaration', () => {
+    const browser = (extra: Record<string, unknown>) =>
+        validateAssemblyDeclaration(
+            {
+                root: '/assembly',
+                profile: 'ts-browser',
+                declaration: { module: 'host/ts-browser', entry: 'index.ts', ...extra },
+            },
+            'ts-browser',
+        );
+    const codes = (result: ReturnType<typeof browser>) =>
+        result.ok ? [] : result.diagnostics.map((entry) => entry.code);
+
+    it('accepts an .html page inside the module and keeps its normalized path', () => {
+        const result = browser({ page: 'pages/index.html' });
+        expect(result.ok).toBe(true);
+        if (result.ok && result.value.profile === 'ts-browser')
+            expect(result.value.section.page).toBe('pages/index.html');
+    });
+
+    it('omits the page field when the declaration has none', () => {
+        const result = browser({});
+        expect(result.ok).toBe(true);
+        if (result.ok && result.value.profile === 'ts-browser')
+            expect(result.value.section).not.toHaveProperty('page');
+    });
+
+    it('rejects a page that is not an .html file, escapes the module, or is not a string', () => {
+        for (const page of ['index.htm', 'index.js', 'index', '../index.html', '/abs/index.html'])
+            expect(browser({ page }).ok).toBe(false);
+        expect(browser({ page: 3 }).ok).toBe(false);
+        expect(codes(browser({ page: 'index.js' }))).toContain('assembly/page-extension');
+    });
+
+    it('rejects a page on every other profile as an unknown field', () => {
+        for (const profile of ['ts-node', 'wasm-direct-node'] as const) {
+            const result = validateAssemblyDeclaration(
+                {
+                    root: '/assembly',
+                    profile,
+                    declaration: {
+                        module: 'host/ts-browser',
+                        entry: profile === 'ts-node' ? 'index.ts' : 'index.mjs',
+                        page: 'index.html',
+                    },
+                },
+                profile,
+            );
+            expect(result.ok).toBe(false);
+            expect(codes(result as ReturnType<typeof browser>)).toContain('assembly/unknown-field');
+        }
+    });
+});
+
+describe('ts-browser page staging', () => {
+    const emittedWithPage = (page?: string) =>
+        ({
+            recipe: {
+                profile: 'ts-browser',
+                module: 'host/ts-browser',
+                entry: 'host/ts-browser/index.ts',
+                ...(page !== undefined ? { page: `host/ts-browser/${page}` } : {}),
+                inputs: { module: 'host/ts-browser' },
+            },
+        }) as unknown as EmittedBoundary;
+    const host = (paths: readonly string[]) =>
+        memoryInputMaterializer({
+            files: paths.map((path) => ({ path, bytes: bytes('') })),
+        });
+
+    it('stages the declared page with the module tree', () => {
+        const result = tsAssemblyDriver.stage!(emittedWithPage('index.html'), {
+            materializer: host(['host/ts-browser/index.ts', 'host/ts-browser/index.html']),
+        });
+        expect(result.problems).toEqual([]);
+        expect(result.entries.map((entry) => entry.stagedPath)).toContain(
+            'host/ts-browser/index.html',
+        );
+    });
+
+    it('reports a declared page that is missing from the module tree', () => {
+        const result = tsAssemblyDriver.stage!(emittedWithPage('index.html'), {
+            materializer: host(['host/ts-browser/index.ts']),
+        });
+        expect(result.problems.map((problem) => problem.code)).toContain(
+            'assembly/ts-missing-module',
+        );
+        expect(result.problems.map((problem) => problem.message).join('\n')).toContain('page');
+    });
+
+    it('stages nothing extra for a recipe without a page', () => {
+        const result = tsAssemblyDriver.stage!(emittedWithPage(), {
+            materializer: host(['host/ts-browser/index.ts']),
+        });
+        expect(result.problems).toEqual([]);
+        expect(result.entries.map((entry) => entry.stagedPath)).toEqual([
+            'host/ts-browser/index.ts',
+        ]);
     });
 });
 

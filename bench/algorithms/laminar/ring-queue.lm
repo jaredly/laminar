@@ -1,7 +1,7 @@
 // q = (owned buffer, head, length)
 // capacity doubles from 2.
 fn copyQueue(i, count, head, mut ~old, mut ~next) {
-    if i == count then () else {
+    if i == count { () } else {
         next[i] := dup(~old[(head + i) % Vector.size(~old)])
         copyQueue(i + 1, count, head, ~old, ~next)
     }
@@ -19,7 +19,7 @@ fn full(mut ~q) {
     dup(~count) == Vector.size(~buf)
 }
 fn push(value, mut ~q) {
-    if full(~q) then grow(~q) else ()
+    if full(~q) { grow(~q) } else { () }
     let (buf, head, count) = ~q
     buf[(dup(~head) + dup(~count)) % Vector.size(~buf)] := dup(value)
     count := dup(dup(~count) + 1)
@@ -27,7 +27,7 @@ fn push(value, mut ~q) {
 }
 fn pop(mut ~q) {
     let (buf, head, count) = ~q
-    if dup(~count) == 0 then -1 else {
+    if dup(~count) == 0 { -1 } else {
         let value = dup(~buf[dup(~head)])
         head := dup((dup(~head) + 1) % Vector.size(~buf))
         count := dup(dup(~count) - 1)
@@ -35,9 +35,9 @@ fn pop(mut ~q) {
     }
 }
 fn trace(i, mut ~ops, mut ~out, mut ~q) {
-    if i == Vector.size(~ops) then () else {
+    if i == Vector.size(~ops) { () } else {
         let op = dup(~ops[i])
-        out[i] := dup(if op < 0 then pop(~q) else { push(op, ~q)
+        out[i] := dup(if op < 0 { pop(~q) } else { push(op, ~q)
  -2 })
         trace(i + 1, ~ops, ~out, ~q)
     }
@@ -50,7 +50,7 @@ fn kernel(mut ~ops) {
     (out, d)
 }
 fn batch(b, mut ~ops, acc) {
-    if b == 1 then {
+    if b == 1 {
         let (out, d) = kernel(~ops)
         (out, (acc + d) % 1000000007)
     } else {

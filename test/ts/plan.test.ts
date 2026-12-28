@@ -21,7 +21,7 @@ function planned(source: string, name: string, options: TsOptions = {}) {
     return { m, fn, plan, names };
 }
 
-const loop = `fn loop(mut n, mut ~x) {if dup(~n) == 0 then dup(~x) else loop(n - 1, ~x)}
+const loop = `fn loop(mut n, mut ~x) {if dup(~n) == 0 { dup(~x) } else { loop(n - 1, ~x) }}
 {let mut x = 7
 (loop(3, ~x), x)}`;
 

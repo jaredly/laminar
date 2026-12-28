@@ -1,4 +1,4 @@
-type Point := Int
+type Point = Int
 impl Point {
     fn add(mut a, mut b) { a + b }
 }

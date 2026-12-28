@@ -11,10 +11,12 @@ import type { AssemblyRecipe, EmitOptions, RecipeInputs } from '@/src/boundary/e
 import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
 import type { AssemblyGoNativeSection, ValidatedBoundary } from '@/src/boundary/types.ts';
 import { generateGo } from './boundary-bindings.ts';
+import { hotSource } from './hot-runtime.ts';
 import { lowerGo } from './lower.ts';
+import { withBindingNames } from './lower/hot.ts';
 import { printGo } from './syntax.ts';
 
-type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo'>;
+type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'hot'>;
 
 const goInputs = (section: AssemblyGoNativeSection): RecipeInputs => ({
     bindings: section.bindings,
@@ -32,6 +34,9 @@ export const goBoundaryTarget: BoundaryTarget = {
             textFile('laminar_generated/bindings/bindings.go', 'binding', generated.bindings),
             textFile('laminar_generated/bindings/program.go', 'source', generated.program),
             textFile('laminar_generated/bindings/bindings.json', 'binding', ctx.bindingsJson),
+            ...(options.hot
+                ? [textFile('laminar_generated/bindings/hot.go', 'binding', generated.hot!)]
+                : []),
         ];
         const g = assembly?.profile === 'go-native' ? assembly.section : undefined;
         // With a caller manifest the whole module is staged under `host/<module>`, and the
@@ -64,11 +69,22 @@ export const goBoundaryTarget: BoundaryTarget = {
     },
 };
 
-/** Emit a Go program and its generated bindings package. */
+/** Emit a Go program and its generated bindings package. A hot module is a package of its own. */
 export function emitGoBoundarySource(boundary: ValidatedBoundary, options: SourceOptions = {}) {
     if (boundary.profile !== 'go-native')
         throw Error(`Cannot emit Go boundary source for profile ${boundary.profile}`);
     const { optimized, concrete, go } = compileBoundary(boundary, options);
-    const file = lowerGo(concrete, { boundary: go });
-    return { program: printGo(file), bindings: generateGo(go), optimized, concrete };
+    const { hot } = options;
+    const file = lowerGo(concrete, { boundary: go, hot });
+    const bindings = generateGo(go);
+    const program = printGo(
+        hot?.module ? withBindingNames(file, printGo(file), bindings, go.packageName) : file,
+    );
+    return {
+        program,
+        bindings,
+        ...(hot && { hot: hotSource(go.packageName) }),
+        optimized,
+        concrete,
+    };
 }

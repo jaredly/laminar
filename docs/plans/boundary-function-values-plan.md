@@ -1,11 +1,12 @@
 # Function values across the platform boundary
 
-Status: draft. This proposes boundary and runtime work; callbacks are currently rejected by
+Status: draft for C and Go. This proposes boundary and runtime work; callbacks are currently rejected by
 `src/boundary/transfer.ts`. Examples below illustrate the proposed API.
 
-> **2026-12-24:** for the TypeScript profiles this is replaced by
-> [functions across the TypeScript boundary](ts-boundary-functions-plan.md), which passes functions directly
-> and trusts the host. What follows remains the proposal for C and Go.
+> **2026-12-24:** this plan now applies only to **C and Go**. The TypeScript profiles have direct function
+> values under ABI 3, covered by the completed
+> [functions across the TypeScript boundary](../done/ts-boundary-functions-plan.md) plan, which passes functions
+> directly and trusts the host. Everything that follows is the proposal for C and Go.
 
 ## Goal
 

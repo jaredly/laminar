@@ -36,6 +36,7 @@ export function nativeScheme(
     if (compares) scheme.bounds = [{ predicate: 'Comparable', parameter: 0 }];
     if (['dup', 'array'].includes(entry.name) || compares)
         (scheme.bounds ??= []).push({ predicate: 'Copyable', parameter: 0 });
+    if (entry.callsOnce) scheme.callsOnce = [...entry.callsOnce];
     return scheme;
 }
 
@@ -73,37 +74,43 @@ function numberEffects(scheme: Scheme): void {
 }
 
 /**
- * The built-in `:=` types, as these would declare them:
- * `type List(a) := [nil, cons(a, List(a))]` and `type Option(a) := [Some(a), None]`.
+ * The built-in nominal types, as these would declare them:
+ * `type List(a) = [nil, cons(a, List(a))]`, `type Option(a) = [Some(a), None]` and
+ * `type Result(a, e) = [Ok(a), Err(e)]`.
  * Only `List` may have lowercase cases, and its order is the order of its tags.
  */
 export function preludeTypes(): Map<string, NominalDefinition> {
     const nominal = (
         name: string,
-        cases: (element: Ty, self: Ty) => [string, Ty[]][],
+        params: readonly string[],
+        cases: (elements: readonly Ty[], self: Ty) => [string, Ty[]][],
     ): [string, NominalDefinition] => {
-        // The parameter's variable is only ever replaced, never bound, so any will do.
-        const element: Ty = { tag: 'meta', id: 0 },
-            declared = cases(element, con(name, element));
+        // A parameter's variable is only ever replaced, never bound, so these will do.
+        const elements: Ty[] = params.map((_, id) => ({ tag: 'meta', id })),
+            declared = cases(elements, con(name, ...elements));
         return [
             name,
             {
                 kind: 'nominal',
-                params: ['a'],
-                quantified: [0],
+                params: [...params],
+                quantified: params.map((_, id) => id),
                 backing: unionOf(declared.map(([name, args]) => ({ name, args }))),
                 cases: declared.map(([name]) => name),
             },
         ];
     };
     return new Map([
-        nominal('List', (a, list) => [
+        nominal('List', ['a'], (a, list) => [
             ['nil', []],
-            ['cons', [a, list]],
+            ['cons', [a[0]!, list]],
         ]),
-        nominal('Option', (a) => [
-            ['Some', [a]],
+        nominal('Option', ['a'], ([a]) => [
+            ['Some', [a!]],
             ['None', []],
+        ]),
+        nominal('Result', ['a', 'e'], ([a, e]) => [
+            ['Ok', [a!]],
+            ['Err', [e!]],
         ]),
     ]);
 }
@@ -114,16 +121,16 @@ export function preludeTypes(): Map<string, NominalDefinition> {
  */
 export function preludeConstructors(): Map<string, Scheme> {
     return new Map(
-        [...preludeTypes()].flatMap(([name, { backing, cases }]) => {
+        [...preludeTypes()].flatMap(([name, { params, backing, cases }]) => {
             const solver = new Solver(),
-                // The first variable, which is the one the backing type names.
-                element = solver.fresh(),
+                // The first variables, which are the ones the backing type names.
+                elements = params.map(() => solver.fresh()),
                 row = backing.tag === 'union' && backing.row;
             return cases.map((tag): [string, Scheme] => {
                 const payload =
                     row && row.tag === 'record' && row.fields.find((f) => f.name === tag)?.type;
                 if (!payload || payload.tag !== 'tuple') throw new Error(`No case ${tag}`);
-                const made = fn(payload.items.map(reads), plain(con(name, element)));
+                const made = fn(payload.items.map(reads), plain(con(name, ...elements)));
                 return [constructorKey(name, tag), solver.generalize(made)];
             });
         }),

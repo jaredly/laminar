@@ -164,6 +164,11 @@ function bindEdge(scope: Building, edge: ImportEdge, dependency: ModuleInterface
         scope.schemaImports.set(identity, member);
     const name = edge.item.alias?.text ?? edge.target.typeName!;
     const nameLoc = edge.item.alias?.loc ?? edge.item.loc;
+    for (const [key, value] of dependency.checked.values) {
+        scope.importedValues.set(key, value);
+        scope.outer.members.set(key, edge.item.loc);
+    }
+    if (edge.item.implicit && (scope.bound.has(name) || scope.declarations.has(name))) return;
     const rootExport = dependency.exports.get('');
     if (rootExport) bind(scope, name, rootExport, nameLoc);
     for (const [path, exp] of dependency.exports) {
@@ -174,10 +179,6 @@ function bindEdge(scope: Building, edge: ImportEdge, dependency: ModuleInterface
     for (const [path, cause] of dependency.poisoned)
         poison(scope, path ? `${name}.${path}` : name, identityOf(edge, path), cause, nameLoc);
     bindExposing(scope, edge, dependency);
-    for (const [key, value] of dependency.checked.values) {
-        scope.importedValues.set(key, value);
-        scope.outer.members.set(key, edge.item.loc);
-    }
 }
 
 /** Binds each name in an import's `exposing` list to its own meaning, or refuses it. */

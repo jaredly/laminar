@@ -11,6 +11,7 @@
  */
 import { BackendDiagnostic } from '../backend/target.ts';
 import type { LoweringMemo } from '../cache-types.ts';
+import { child, key, structureKey } from '../keys.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { stableHash } from '../stable-hash.ts';
@@ -117,22 +118,24 @@ export function resolveMethodEvidence<P extends TypedProgram>(
             );
             return (t: SemanticType) => mapSemantic(t, (id) => names.get(id));
         };
-        const identity = (i: Instance): unknown => [
-            i.definition,
-            i.arguments.map((a) => typeKey(a.type)),
-            (i.evidence ?? []).map(identity),
-        ];
-        const key = JSON.stringify(identity(mapInstance(use, renamed('$'))));
-        let definition = made.get(key);
+        const identity = (i: Instance): string =>
+            key(
+                'method-identity',
+                i.definition,
+                child(key('arguments', ...i.arguments.map((a) => child(typeKey(a.type))))),
+                child(key('evidence', ...(i.evidence ?? []).map((e) => child(identity(e))))),
+            );
+        const instanceKey = identity(mapInstance(use, renamed('$')));
+        let definition = made.get(instanceKey);
         if (definition === undefined) {
             if (made.size >= maxInstances)
                 throw new BackendDiagnostic(
                     'specialization-budget',
                     `Method evidence needs more than ${maxInstances} instances: ${use.definition}`,
                 );
-            definition = `${use.definition}~${stableHash(key)}`;
+            definition = `${use.definition}~${stableHash(instanceKey)}`;
             // Reserved before its body is read: a recursive use has the same evidence.
-            made.set(key, definition);
+            made.set(instanceKey, definition);
             build(
                 definition,
                 mapInstance(use, renamed(`${definition}/q`)),
@@ -197,7 +200,11 @@ export function resolveMethodEvidence<P extends TypedProgram>(
         settleThrows(unit);
         freezeTree(unit);
         // The members' types say what they throw and need, which the key above leaves out.
-        lowering?.refine(from, unit, JSON.stringify(['method-evidence', use, constraints]));
+        lowering?.refine(
+            from,
+            unit,
+            key('method-evidence', child(structureKey(use)), child(structureKey(constraints))),
+        );
         instances.push(unit);
     };
     const direct = (i: Instance): Instance => (constrained.has(i.definition) ? instantiate(i) : i);

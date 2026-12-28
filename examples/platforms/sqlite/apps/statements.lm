@@ -10,13 +10,20 @@ import pf.Stmt
 
 fn describe(err) {
     match err {
+        Db(failure) -> describeFailure(failure)
+        _ -> "other error"
+    }
+}
+
+describeFailure :: (Db.Failure) => String
+fn describeFailure(failure) {
+    match failure {
         Syntax(m) -> "Syntax: ${m}"
         Constraint(m) -> "Constraint: ${m}"
         Busy -> "Busy"
         Misuse(m) -> "Misuse: ${m}"
         Io(m) -> "Io: ${m}"
         Range(m) -> "Range: ${m}"
-        _ -> "other error"
     }
 }
 

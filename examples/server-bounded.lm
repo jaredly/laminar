@@ -10,8 +10,9 @@
 // server-workers.lm has long-running workers instead, which one loop sends connections to.
 //
 // What the language guarantees here, with no locks:
-// - `Task.spawn(task)` runs a closure on its own task. A closure moves or shares what it
-//   captures and can never borrow, so a task cannot reach another task's mutable data.
+// - `~async f(x)` runs a call on its own task, and `Task.detach` lets that outlive the scope that
+//   started it. The arguments move or are shared, and are never borrowed, so a task cannot
+//   reach another task's mutable data.
 // - A connection is a lens that `connection` produces, and `connection` owns its cleanup.
 //   It moves into the task that serves it, and `handle` takes it from there, so it is
 //   closed by the time `handle` returns. The accept loop cannot use it again.
@@ -26,7 +27,6 @@
 app { pf: platform "./platforms/demo-net" }
 import pf.Console
 import pf.Network
-import pf.Task
 import pf.Channel
 import pf.Clock
 
@@ -56,25 +56,25 @@ fn pathOf(request) { untilSpace(afterMethod(String.charList(request))) }
 // ---- the pages ----
 
 fn glyph(steps) {
-    if steps >= 30 then "#" else if steps >= 12 then "+" else if steps >= 5 then "." else " "
+    if steps >= 30 { "#" } else if steps >= 12 { "+" } else if steps >= 5 { "." } else { " " }
 }
 
 // how many steps z -> z*z + c takes to leave the circle of radius 2
 fn escape(cr, ci, zr, zi, n) {
-    if n >= 40 || zr * zr + zi * zi > 4.0 then n else {
+    if n >= 40 || zr * zr + zi * zi > 4.0 { n } else {
         escape(cr, ci, zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, n + 1)
     }
 }
 
 fn artRow(x, y) {
-    if x >= 64 then "" else {
+    if x >= 64 { "" } else {
         let steps = escape(Float.fromInt(x) * 0.046875 - 2.2, 1.2 - Float.fromInt(y) * 0.1, 0, 0, 0)
         "${glyph(steps)}${artRow(x + 1, y)}"
     }
 }
 
 fn art(y) {
-    if y >= 24 then "" else "${artRow(0, y)}\n${art(y + 1)}"
+    if y >= 24 { "" } else { "${artRow(0, y)}\n${art(y + 1)}" }
 }
 
 // the request counter lives in one task: it is a parameter, so nothing else can touch it
@@ -115,7 +115,7 @@ fn report(error) {
 }
 
 // a connection cannot be copied: dup(~conn) is a type error
-type linear Conn := Int
+type linear Conn = Int
 
 // these borrow the connection. A lens argument comes last.
 fn recvFrom(mut ~conn) {
@@ -144,22 +144,24 @@ fn handle(requests, own ~conn) {
     sendTo("HTTP/1.1 ${status}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${body}", ~conn)
 }
 
+fn handleInSlot(requests, slots, slot, own ~conn) {
+    // `handle` takes the connection and closes it, so the slot is free only after that
+    try {handle(requests, ~conn)} catch {error -> report(error)}
+    Channel.send(slots, dup(slot))
+}
+
 // at most `limit` connections are open because the loop takes a slot before it accepts
 fn serve(listener, requests, slots) {
     let slot = Channel.recv(slots)
     let conn = ~connection(listener)
-    Task.spawn(fn () {
-        // `handle` takes the connection and closes it, so the slot is free only after that
-        try {handle(requests, ~conn)} catch {error -> report(error)}
-        Channel.send(slots, dup(slot))
-    })
+    Task.detach(~async handleInSlot(requests, slots, slot, ~conn))
     serve(listener, requests, slots)
 }
 
 // channels hold nothing, so each free slot is a small task waiting to hand itself over
 fn openSlots(limit, slots) {
-    if limit == 0 then () else {
-        Task.spawn(fn () { Channel.send(slots, dup(limit)) })
+    if limit == 0 { () } else {
+        Task.detach(~async Channel.send(slots, dup(limit)))
         openSlots(limit - 1, slots)
     }
 }
@@ -169,7 +171,7 @@ fn main() {
     let requests = Channel.new()
     let slots = Channel.new()
     Console.print("listening on http://localhost:8080, with at most 8 connections open")
-    Task.spawn(fn () { counter(requests, 0) })
+    Task.detach(~async counter(requests, 0))
     openSlots(8, slots)
     serve(listener, requests, slots)
 }

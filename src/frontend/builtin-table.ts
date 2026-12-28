@@ -2,7 +2,7 @@
 // checker and the builtin module table share it without importing either.
 export type BuiltinSourceEntry = { native: string } & (
     | { visibility: 'member'; owner: string; member: string }
-    | { visibility: 'global' | 'intrinsic' | 'service' }
+    | { visibility: 'global' | 'intrinsic' | 'service' | 'library' | 'internal' }
 );
 
 /** Every native must have an explicit source-visibility decision, including retained globals. */
@@ -12,6 +12,16 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     { native: 'swapElements', visibility: 'member', owner: 'Vector', member: 'swapElements' },
     { native: 'slice', visibility: 'member', owner: 'Vector', member: 'slice' },
     { native: 'charList', visibility: 'member', owner: 'String', member: 'charList' },
+    { native: 'stringCharCount', visibility: 'member', owner: 'String', member: 'charCount' },
+    { native: 'stringByteCount', visibility: 'member', owner: 'String', member: 'byteCount' },
+    { native: 'stringSplit', visibility: 'member', owner: 'String', member: 'split' },
+    { native: 'stringJoin', visibility: 'member', owner: 'String', member: 'join' },
+    {
+        native: 'stringStripPrefix',
+        visibility: 'member',
+        owner: 'String',
+        member: 'stripPrefix',
+    },
     { native: 'charCode', visibility: 'member', owner: 'Char', member: 'code' },
     { native: 'charFromCode', visibility: 'member', owner: 'Char', member: 'fromCode' },
     { native: 'toFloat', visibility: 'member', owner: 'Float', member: 'fromInt' },
@@ -60,17 +70,18 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
     ].map((native): BuiltinSourceEntry => ({ native, visibility: 'global' })),
     // Compiler runtime-service templates. Only an explicit platform's runtimeServices table
     // binds these names; they are never part of the default source prelude.
-    ...[
-        'getInput',
-        'print',
-        'write',
-        'heapsize',
-        'spawn',
-        'sleep',
-        'chanNew',
-        'chanSend',
-        'chanRecv',
-    ].map((native): BuiltinSourceEntry => ({ native, visibility: 'service' })),
+    ...['getInput', 'print', 'write', 'heapsize', 'sleep', 'chanNew', 'chanSend', 'chanRecv'].map(
+        (native): BuiltinSourceEntry => ({ native, visibility: 'service' }),
+    ),
+    // What the compiler's own `Task` library is written with. Only that module sees them.
+    ...['taskStart', 'taskWait', 'taskWaitAll', 'taskEnd', 'taskDetach'].map(
+        (native): BuiltinSourceEntry => ({
+            native,
+            visibility: 'library',
+        }),
+    ),
+    // Only the compiler names it, once a program is checked: `src/specialize/held-sends.ts`.
+    { native: 'chanSendLinear', visibility: 'internal' },
 ];
 
 /** Old spellings are diagnostic hints only, never source bindings. */

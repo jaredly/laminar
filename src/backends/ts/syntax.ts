@@ -31,6 +31,8 @@ export type Statement =
     | { kind: 'return'; value?: Expression }
     | { kind: 'throw'; value: Expression }
     | { kind: 'try'; body: Statement[]; caught: string; handler: Statement[] }
+    /** `always` runs however `body` is left. */
+    | { kind: 'finally'; body: Statement[]; always: Statement[] }
     | {
           kind: 'switch';
           value: Expression;
@@ -177,6 +179,9 @@ function statement(s: Statement, depth: number): string {
         case 'try':
             text = `try ${block(s.body, depth)} catch (${s.caught}) ${block(s.handler, depth)}`;
             break;
+        case 'finally':
+            text = `try ${block(s.body, depth)} finally ${block(s.always, depth)}`;
+            break;
         case 'throw':
             text = `throw ${printExpression(s.value, depth)};`;
             break;
@@ -291,7 +296,8 @@ function statementReads(s: Statement): string[] | undefined {
  * absent; checked arithmetic, throws and generator delegation remain ordered. */
 export function simplifyValues(body: Statement[], contextual = true): Statement[] {
     const nested = body.map((s): Statement => {
-        if (s.kind === 'block') return { ...s, body: simplifyValues(s.body, contextual) };
+        if (s.kind === 'block' || s.kind === 'finally')
+            return { ...s, body: simplifyValues(s.body, contextual) };
         if (s.kind === 'if')
             return {
                 ...s,

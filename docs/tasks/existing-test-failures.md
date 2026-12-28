@@ -1,7 +1,6 @@
 # Fix the tests that already fail
 
-**Status:** done, except that section 2 is a known gap rather than a fix. What was found, where it differs from the
-notes below:
+**Status:** done; section 2 is also fixed now (see the note there). What was found, where it differs from the notes below:
 
 - **1.** Any read of an opaque constant threw, in a single file too. Values are now marked before they are frozen,
   including opaque values nested in a constant, which would otherwise have been shown in reports.
@@ -12,6 +11,10 @@ notes below:
   test now requires equal tokens and error status for every edit, allows 2 different shapes in 1,500, and
   keeps the reduced edit as a fixed case. To close the gap, stop the type rules of `laminar.cst` from overlapping
   (`effectful_type` with `dotted_type`, and `tuple_type` with `type_arguments`).
+  Later, the priorities of the two `type_identifier`s were lowered so that the wrong reading is not ahead early. The
+  reduced edit now agrees, 2 of the 45,000 edits still differ, and the test allows 1 in 1,500. The rest was
+  [a task of its own](non-overlapping-type-grammar.md), which removed the overlapping type rules and the three
+  type priorities; now 0 of the 45,000 edits differ and the test allows none.
 - **8.** Evaluation was quadratic in the depth of a value: each step walked the whole value again, and keeping it copied
   the path to each part. Both are now linear, and the chain of 15,000 takes about 0.1 s instead of 4 s.
 
@@ -99,7 +102,8 @@ today's compiler. There `bytes: ~A` was writable and is now read-only, so `Schem
 
 Respell the extracted copy: `~A` to `mut ~A`, and `mut ~A` to `own ~A`. That is the inverse of
 `inOpeningSpelling` in `test/platforms/opening-spelling.ts`. If the ABI 1 comparison is no longer useful,
-delete the harness and its test instead.
+delete the harness and its test instead. (Later, every test that needed an earlier commit was removed. The
+harness stays, with its respelling in `bench/opening-spelling.ts`.)
 
 ## 6. The Go race test does not compile
 
@@ -110,7 +114,7 @@ Go is selected:
 LAMINAR_BACKENDS=go bun test ./test/function-conversion-execution.test.ts -t 'race detector'
 ```
 
-In `sharedAcrossTasks`, the signatures of `deliver` and `work` end in `=> ()`, but `spawn` needs an owned
+In `sharedAcrossTasks`, the signatures of `deliver` and `work` end in `=> ()`, but starting a task needed an owned
 result. Change both to `=> mut ()`. This was tried, and the test passes.
 
 ## 7. No snippet covers an annotated `own` parameter

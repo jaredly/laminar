@@ -41,7 +41,6 @@ import {
     goWireType,
     reserveUnionNames,
     signaturePlan,
-    suffixOf,
     unique,
     type AliasSite,
 } from '@/src/boundary/emit/wire-plan.ts';
@@ -156,6 +155,7 @@ export function lowerConcreteBoundary(
     boundary: ValidatedBoundary,
     optimization: EmitOptions['optimization'],
     optimizationMemo: EmitOptions['optimizationMemo'],
+    hot = false,
 ): LoweredConcreteBoundary {
     const optimized = prepareProgram(boundary.program, optimization, optimizationMemo);
     const roots = boundary.roots.map((root) => ({
@@ -165,6 +165,8 @@ export function lowerConcreteBoundary(
     }));
     const concrete = compileOptimizedConcreteProgram(optimized, boundary.target, roots, {
         hostOperations: boundary.operations.map((operation) => operation.id),
+        // A function's slot goes with how it is called, which editing its body must not change.
+        lendsAlways: hot,
     });
     return { optimized, concrete };
 }
@@ -185,6 +187,7 @@ export function compileBoundary(
         boundary,
         options.optimization,
         options.optimizationMemo,
+        !!options.hot,
     );
     const wires = new WirePlans(boundary.wireTypes);
     const errors = new Map<string, BoundaryErrorPlan>();
@@ -234,9 +237,9 @@ export function compileBoundary(
         noteBytes(signature.result, abi.result);
         noteErrorBytes(abi.error, signature);
 
-        const suffix = suffixOf(root.binding.symbol, 'export');
-        const base = unique(`lm_${suffix}`, cTaken);
-        const goBase = unique(`Lm${goPascal(suffix)}`, goTaken, '');
+        const symbol = root.binding.symbol;
+        const base = unique(`lm_${symbol}`, cTaken);
+        const goBase = unique(`Lm${goPascal(symbol)}`, goTaken, '');
         const errorType = cErrorType(signature.errors);
         const goError = goErrorType(signature.errors);
         cSites.push(...aliasSites(root.binding.symbol, base, signature));
@@ -288,9 +291,9 @@ export function compileBoundary(
             }
         }
 
-        const suffix = suffixOf(operation.binding.symbol, 'host');
-        const base = unique(`lm_${suffix}`, cTaken);
-        const goBase = unique(`Lm${goPascal(suffix)}`, goTaken, '');
+        const symbol = operation.binding.symbol;
+        const base = unique(`lm_${symbol}`, cTaken);
+        const goBase = unique(`Lm${goPascal(symbol)}`, goTaken, '');
         const errorType = cErrorType(signature.errors);
         cSites.push(...aliasSites(operation.binding.symbol, base, signature));
         goSites.push(...aliasSites(operation.binding.symbol, goBase, signature));
@@ -312,6 +315,7 @@ export function compileBoundary(
             errorType: goErrorType(signature.errors),
             outcomeAlias: `${goBase}Outcome`,
             ownership: operation.ownership.parameters,
+            ...(operation.waits ? { waits: operation.waits } : {}),
         });
     });
 

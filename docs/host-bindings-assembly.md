@@ -90,38 +90,36 @@ never publishes `state: "built"`.
 
 ## Adapter assembly declaration
 
-A platform package declares one `assembly` object per adapter in `platform.json`. Only the
+A platform package declares an optional `assembly` object in each adapter of `platform.json`. Only the
 selected adapter's declaration is validated and assembled; the other adapters' declarations are
-not read. Unknown fields, wrong types and fields belonging to the other profile are rejected.
+not read. Unknown fields, wrong types and fields belonging to the other profile are rejected. A
+field that the declaration omits takes the default of its profile (see
+[the author guide](platform-author-guide.md#assembly-defaults)), so most adapters state none.
 
 ```json
-{
-    "adapters": [
-        {
-            "id": "local:cli/c-native",
-            "profile": "c-native",
-            "abiVersion": 1,
-            "assembly": {
-                "sources": ["host/c/main.c", "host/c/console.c"],
-                "sourceRoots": ["host/c"],
-                "includeRoots": ["host/c/include"],
-                "assets": [{ "source": "data/help.txt", "destination": "assets/help.txt" }]
-            }
-        },
-        {
-            "id": "local:cli/go-native",
-            "profile": "go-native",
-            "abiVersion": 1,
-            "assembly": { "module": "host/go", "assets": [] }
+"adapters": {
+    "c-native": {
+        "assembly": {
+            "sources": ["host/c/main.c", "host/c/console.c"],
+            "sourceRoots": ["host/c"],
+            "includeRoots": ["host/c/include"],
+            "assets": [{ "source": "data/help.txt", "destination": "assets/help.txt" }]
         }
-    ]
+    },
+    "go-native": {
+        "assembly": { "module": "host/go", "assets": [] }
+    }
 }
 ```
 
 | Profile | Required         | Optional                                                                                                                          |
 | ------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| C       | `sources` (non-empty) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`) |
-| Go      | `module`         | `assets` (default `[]`)                                                                                                           |
+| C       | `sources` (non-empty; defaults to `["host/c/main.c"]`) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`) |
+| Go      | `module` (defaults to `host/go`) | `assets` (default `[]`)                                                                                                           |
+
+A `ts-browser` declaration may also state `page`, an `.html` file inside `module` that the build copies beside the
+compiled entry. It has no default, and every other profile rejects it. See
+[the author guide](platform-author-guide.md#browser-playground-support).
 
 The platform coordinator derives the set of host bytes from the declaration: the listed C
 sources, the complete trees under `sourceRoots`/`includeRoots`, the complete Go module tree, and
@@ -134,9 +132,9 @@ The coordinator assigns the generated binding file the fixed path
 it: `bindings` is not an accepted declaration field, and the reserved path collides with any
 author file of the same name. Stage 1/2 already validated the resolved binding map.
 
-`platform.json` carries one top-level `"schemaVersion": 1`; `loadPlatformConfig` rejects other
-versions and duplicate JSON keys. Packages that still use the removed top-level `assembly` string,
-adapter `hostFiles` or adapter `output` fail with a migration diagnostic.
+`platform.json` is version 2 (`"schemaVersion": 2`). The loader rejects other versions, duplicate
+JSON keys and unknown fields, including the removed adapter `hostFiles` and `output`. The author
+guide lists every field and how to convert a version 1 manifest.
 
 ### Path policy (shared by disk and in-memory inputs)
 
@@ -180,6 +178,18 @@ the build. Builds force `GOWORK=off`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUM
 `CGO_ENABLED=0` and an empty `GOFLAGS`, using `-mod=vendor` when vendored and `-mod=readonly`
 otherwise. Assembly never fetches modules or toolchains.
 
+Preparing a Go platform's third-party modules is the explicit network step before assembly:
+`laminar deps <application.lm> [--target go]` locates the selected Go adapter's module, probes
+`go version` with `GOWORK=off`, `GOTOOLCHAIN=local`, `CGO_ENABLED=0` and an empty `GOFLAGS` (while
+keeping the caller's `GOPROXY`/`GOSUMDB`), downloads the required modules with `go mod download <module>@<version>` and runs `go mod vendor`, and is
+idempotent: an existing `vendor/` tree that passes the offline `go list -mod=vendor ./...` check is
+left untouched. Because `go mod vendor` scans host imports of `laminar_generated/bindings` that may
+not exist on a fresh checkout, preparation places a temporary placeholder package there and removes
+it afterwards when it created it. A missing vendor tree fails assembly with
+`assembly/go-vendor-required` and names the exact `laminar deps <app.lm> --target go` command;
+vendor contents are fingerprinted inputs, so a dependency version change changes the build cache
+key.
+
 The default `localToolchainResolver` delegates to the selected driver's `toolchain` hook: C probes
 `clang`/`gcc --version` (and the Apple SDK on macOS), Go probes `go version` and supplies its
 environment defaults, TypeScript probes the pinned `tsc` through `process.execPath`, and direct
@@ -213,7 +223,7 @@ C host snapshots are staged under `host/` + the declared input path (for example
         { "path": "bin/program", "role": "executable", "sha256": "...", "executable": true }
     ],
     "execution": { "command": "bin/program", "args": [], "cwd": "." },
-    "exports": ["app_0"],
+    "exports": [{ "definition": "...", "symbol": "platform_run" }],
     "requirements": {
         "toolchain": { "id": "clang", "fingerprint": "sha256:..." },
         "runtime": ["native"]

@@ -70,7 +70,7 @@ test('source error aliases survive both API and module checking and are reused i
 });
 
 test('exported structural aliases remain usable through generated declarations', () => {
-    const program = checkSource(dual('fn choose(x) {if x then Good(1) else Bad("no")}'));
+    const program = checkSource(dual('fn choose(x) {if x { Good(1) } else { Bad("no") }}'));
     const module = compileTs(program, { exports: [{ name: 'choose' }] });
     const build = buildTsPackage({
         packageName: '@laminar/rows',
@@ -129,8 +129,8 @@ test('Stage 5 retains the decomposed records and reduces types and routing indep
 
 test('module display names disambiguate same-named imports, keywords and specializations', () => {
     const host = new MemoryModuleHost({
-        '/app/left/Cell.lm': 'type Cell := Int\nimpl Cell {fn get(Cell.(x)) {x}}',
-        '/app/right/Cell.lm': 'type Cell := Int\nimpl Cell {fn get(Cell.(x)) {x + 1}}',
+        '/app/left/Cell.lm': 'type Cell = Int\nimpl Cell {fn get(Cell.(x)) {x}}',
+        '/app/right/Cell.lm': 'type Cell = Int\nimpl Cell {fn get(Cell.(x)) {x + 1}}',
     });
     const source =
         'import left/Cell as A\nimport right/Cell as B\nfn id(x) {x}\nfn func(range) {let range = range + 1\nrange}\n(A.get(A.(1)), B.get(B.(2)), id(3), id(true), func(4))';

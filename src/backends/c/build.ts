@@ -6,6 +6,7 @@ import { cachedBuild } from '@/src/build-cache.ts';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { parseRun } from '@/src/backend/protocol.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 export type BuildOptions = {
     compiler: string;
     target?: TargetConfig;
@@ -40,6 +41,9 @@ function runProcess(command: string, args: string[], env = process.env, input = 
                 });
             },
         );
+        // A program may exit without reading its input, which breaks the pipe. Its result says how
+        // it ended.
+        child.stdin?.on('error', () => {});
         child.stdin?.end(input);
     });
 }
@@ -52,8 +56,20 @@ function version(command: string): Promise<string> {
     }
     return result;
 }
+export type CRun = {
+    /** What each entry returned. */
+    results: unknown[];
+    /** What the program itself wrote to stdout. */
+    output: string;
+    stderr: string;
+};
+
+/** Build and run a test program, for its entries' results. */
+export const buildAndRun = async (source: string, options: BuildOptions): Promise<unknown[]> =>
+    (await runC(source, options)).results;
+
 /** Compilation and execution are separate from emission. Failure directories are retained. */
-export async function buildAndRun(source: string, options: BuildOptions): Promise<unknown[]> {
+export async function runC(source: string, options: BuildOptions): Promise<CRun> {
     const directory = await mkdtemp(join(tmpdir(), 'laminar-c-'));
     const input = join(directory, 'program.c'),
         output = join(directory, 'program');
@@ -118,7 +134,7 @@ export async function buildAndRun(source: string, options: BuildOptions): Promis
                 `${command}: ${result.error ?? result.stderr}\nArtifacts: ${directory}`,
             );
         }
-        return result.stdout;
+        return result;
     };
     const buildEnv = { ...process.env };
     delete buildEnv.CPATH;
@@ -136,15 +152,15 @@ export async function buildAndRun(source: string, options: BuildOptions): Promis
         },
         () => run(options.compiler, args, 'c-build'),
     );
-    const text = await run(output, [], 'c-runtime', options.stdin);
+    const { stdout: text, stderr } = await run(output, [], 'c-runtime', options.stdin);
     try {
         const { results, output } = parseRun(text);
-        if (options.expected && JSON.stringify(results) !== JSON.stringify(options.expected))
+        if (options.expected && !structuralEqual(results, options.expected))
             throw Error(`Expected ${JSON.stringify(options.expected)}`);
         if (options.output !== undefined && output !== options.output)
             throw Error(`Expected output ${JSON.stringify(options.output)}`);
         await rm(directory, { recursive: true });
-        return results;
+        return { results, output, stderr };
     } catch (e) {
         throw new BackendDiagnostic(
             'c-result',

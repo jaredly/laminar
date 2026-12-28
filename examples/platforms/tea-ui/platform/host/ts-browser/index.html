@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>Counter</title>
+        <style>
+            body { margin: 0; padding: 2rem; font: 16px/1.4 system-ui, sans-serif; background: #fafafa; color: #18181b; }
+            #app { max-width: 24rem; }
+            button { font: inherit; margin-right: 0.4rem; padding: 0.3rem 0.8rem; border-radius: 4px; border: 1px solid #a1a1aa; background: #fff; cursor: pointer; }
+            button:hover { background: #f4f4f5; }
+        </style>
+    </head>
+    <body>
+        <main id="app"></main>
+        <script type="module">
+            import { createApp, mount } from './index.js';
+
+            mount(document.getElementById('app'), createApp({ trace: false }));
+        </script>
+    </body>
+</html>

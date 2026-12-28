@@ -375,7 +375,7 @@ it('swaps the body of a function with a where clause, and of the member it calls
             output += text;
         },
     });
-    const source = (before: string, name: string) => `type Name := String
+    const source = (before: string, name: string) => `type Name = String
 impl Name { fn show(Name.(text)) { "\${text}${name}" } }
 render :: (a) => String where [a.show : (a) => String]
 fn render(x) { "${before}\${x.show()}" }

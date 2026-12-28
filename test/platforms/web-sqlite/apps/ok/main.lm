@@ -1,0 +1,14 @@
+app { pf: platform "../.." }
+import pf.Db
+import pf.Http
+import pf.Log
+import pf.Query
+import pf.Sql
+
+handle :: (mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
+fn handle(mut ~db, mut request) {
+    Log.line("request")
+    Query.execute(~db, "CREATE TABLE IF NOT EXISTS hits (n INTEGER)", [])
+    let rows = Query.query(~db, "SELECT count(*) FROM hits", [])
+    Http.text(200, request.path)
+}

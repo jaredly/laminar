@@ -39,18 +39,21 @@ it('marks a lone brace block as braced, and nothing else', () => {
         expect(ifPart(plain)).toMatchObject({ kind: 'value', braced: false });
 });
 
-it('takes braced blocks as the branches of an `if` without `then`', () => {
+it('takes braced blocks as the branches of an `if`', () => {
     const items = (source: string) => parseSource(source).items.map((item) => item.kind);
     expect(items('fn f(c) { if c { 1 } else { 2 } }')).toEqual(['valid']);
     expect(items('fn f(c) { if c {} else {} }')).toEqual(['valid']);
-    expect(items('fn f(c) { if c then 1 else 2 }')).toEqual(['valid']);
+    expect(items('fn f(c) { if c { 1 }\nelse { 2 } }')).toEqual(['valid']);
+    expect(parseSource('fn f(c) { if c then 1 else 2 }').diagnostics.map((d) => d.message)).toEqual(
+        ['`if` branches use braces, not `then`'],
+    );
     // Wrapped, adjoined or spread over several atoms, a `{ }` is not a block of its own.
     for (const source of [
         'fn f(c) { if c ({ 1 }) else { 2 } }',
         'fn f(c) { if c { 1 }.x else { 2 } }',
     ])
         expect(parseSource(source).diagnostics.map((d) => d.message)).toEqual([
-            '`if` needs `then`, or a `{...}` block after its condition',
+            '`if` needs a `{...}` block after its condition',
         ]);
 });
 
@@ -71,7 +74,7 @@ it('explains an item from its source range without building grouped nodes', () =
     expect(messages('const x: Int = 1')).toBe(
         'the type of a constant is written as a signature on the line before',
     );
-    expect(messages('type T := [a, B]')).toBe(
+    expect(messages('type T = [a, B]')).toBe(
         'the name of a constructor starts with a capital letter',
     );
 });
@@ -92,7 +95,7 @@ it('finds the arms of a match that are wrong one by one', () => {
 
 it('explains a `;` island among the atoms of a source sequence, as the item it is', () => {
     // The `;` makes one line a fixed list, which stands among the atoms of the file.
-    const source = 'fn f() { 1 }\ntype X ;:= {a: Int}\nfn use(x: X) { x }';
+    const source = 'fn f() { 1 }\ntype X ;= {a: Int}\nfn use(x: X) { x }';
     const root = sequence(source);
     const island = root.tail.findIndex(({ atom }) => atom.type === 'list') + 1;
     expect(island).toBeGreaterThan(0);
@@ -123,7 +126,7 @@ it('poisons the names an unparsed item would have defined, from its written atom
     };
     expect(poisoned('fn foo(x')).toEqual([['foo'], []]);
     expect(poisoned('let mut y = (')).toEqual([['y'], []]);
-    expect(poisoned('type linear T := [A, B(')).toEqual([[], ['T', 'A', 'B']]);
+    expect(poisoned('type linear T = [A, B(')).toEqual([[], ['T', 'A', 'B']]);
     // A signature that does not parse takes its function with it.
     expect(poisoned('foo :: Int =>')).toEqual([['foo'], []]);
     expect(poisoned('foo bar baz')).toEqual([[], []]);

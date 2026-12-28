@@ -20,6 +20,7 @@ import type { RecordOp } from '../frontend/ast.ts';
 import type { Span } from '../diagnostics.ts';
 import type { ConstantEntry } from '../constants.ts';
 import { constructorDefinition, constructorPrefix } from '../definition-names.ts';
+import { child, key, structureKey } from '../keys.ts';
 
 export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
@@ -177,9 +178,6 @@ export type Instruction =
           instance: Instance;
           args: ValueId[];
           share?: true;
-          detached?: true;
-          /** Checked spawn operation retained when its wrapper is inlined. */
-          taskOperation?: string;
           unwind?: UnwindStep[];
           /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
           uncaught?: true;
@@ -192,6 +190,14 @@ export type Instruction =
      * scalar-read additionally proves scalar identity in the TS representation.
      * The slot reference owns no restoration, even for an incoming/scoped source. */
     | (Output & { op: 'scalar-read' | 'copy-read'; slot: SlotRef; copy: Instance })
+    /**
+     * The shared value in a place, without a reference of its own. Only a `case` may take it,
+     * or a call that borrows this argument (`borrowedArguments`). Until that ends, nothing
+     * moves, writes or drops the place, and what the arms bind is borrowed too: its scope does
+     * not drop it. Keeping either takes a `copy-read`. `src/optimized-ir/borrow.ts` makes
+     * these, in specialized programs.
+     */
+    | (Output & { op: 'borrow-read'; slot: SlotRef })
     | (Output & { op: 'lens-tuple'; items: ValueId[] })
     /**
      * A constructor of lenses: a tag plus one lens per field, with no storage of its own.
@@ -240,15 +246,14 @@ export type Instruction =
           callee: ValueId;
           args: ValueId[];
           share?: true;
-          detached?: true;
-          /** Checked spawn operation retained when its wrapper is inlined. */
-          taskOperation?: string;
           /**
            * This call reads the constant defined by this unit (`IRUnit.constant`): the callee
            * takes no arguments, and `out` is the value read, at the type it is used at. Until
            * constants are finalized the read still runs the initializer, as any call.
            */
           constant?: DefinitionId;
+          /** The callee is known, and this is its `IRFunction.handed`. */
+          handed?: number[];
           unwind?: UnwindStep[];
           /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
           uncaught?: true;
@@ -269,8 +274,15 @@ export type Instruction =
     /**
      * Run `body`. An error thrown in it and not caught further in is bound to `caught`, a
      * union of everything `body` can throw, and `handler` runs. Both give the result.
+     * `masked` marks a cleanup that may wait: a task cancelled during `body` is told only after it.
      */
-    | (Output & { op: 'try'; body: IRBlock; caught: IRValue; handler: IRBlock })
+    | (Output & {
+          op: 'try';
+          body: IRBlock;
+          caught: IRValue;
+          handler: IRBlock;
+          masked?: true;
+      })
     | (Output & { op: 'closure'; function: string; captures: { place: string; value: ValueId }[] })
     | (Output & { op: 'scope'; body: IRBlock })
     | (Output & {
@@ -390,8 +402,20 @@ export type IRFunction = {
         lens?: { write: SemanticType; effects?: SemanticEffects };
     }[];
     parameters: { pattern: IRPattern; lensPlace?: string }[];
+    /**
+     * The shared parameters, by position, that this function owns though its type says that it
+     * borrows them: a call that names the function gives it a reference to each. A call that does
+     * not, as through a function value, lends them as ever, and a wrapper adds the reference.
+     * `src/optimized-ir/handed.ts` decides, in specialized programs. Absent when there are none.
+     */
+    handed?: number[];
     body: IRBlock;
 };
+/** The function that a definition makes, which a `global` of it stands for. */
+export function definedFunction(u: IRUnit): IRFunction | undefined {
+    const made = u.entry.instructions[0];
+    return made?.op === 'closure' ? u.functions.find((f) => f.id === made.function) : undefined;
+}
 export type IRUnit = {
     id: string;
     definition?: string;
@@ -491,7 +515,7 @@ export function nominalCase(
     );
 }
 /**
- * Whether `step` goes from a `:=` type to the one value it wraps, as `UNWRAP` or, once record
+ * Whether `step` goes from a nominal type to the one value it wraps, as `UNWRAP` or, once record
  * erasure has made it one, position 0. It does where the type has the one case named like it,
  * and the type is returned as it is whole.
  */
@@ -548,6 +572,12 @@ export type TypedProgram = {
     ints?: 'default' | 'exact';
     /** `eraseEffects` has run, so the types no longer say what anything performs. */
     effectsErased?: true;
+    /**
+     * Calls borrow their shared arguments (`borrowedArguments` in `place-semantics.ts`), and
+     * functions do not drop them. `src/optimized-ir/borrow.ts` sets this, once, on every
+     * specialized program. Before it, a function owns each argument and drops it.
+     */
+    borrowsShared?: true;
     nominalTypes?: IRNominalType[];
     imports: IRScheme[];
     units: IRUnit[];
@@ -645,7 +675,7 @@ export function eraseEffects(value: unknown): boolean {
 }
 /** A type as text, with everything it says except effects. */
 export const withoutEffects = (type: unknown): string | undefined =>
-    JSON.stringify(type, (key, value) => (key === 'effects' ? undefined : value));
+    type === undefined ? undefined : structureKey(type, (name) => name === 'effects');
 /**
  * Types are structural; property insertion order, solver-local identities and effects do not
  * participate. So no specialization or layout depends on what a function performs.
@@ -653,46 +683,56 @@ export const withoutEffects = (type: unknown): string | undefined =>
 export function typeKey(type: SemanticType): string {
     switch (type.tag) {
         case 'variable':
-            return JSON.stringify(['variable', type.id, type.rigid]);
+            return key('variable', type.id, type.rigid);
         case 'con':
-            return JSON.stringify(['con', type.name, type.args.map(typeKey)]);
+            return key('con', type.name, ...type.args.map((arg) => child(typeKey(arg))));
         case 'tuple':
-            return JSON.stringify(['tuple', type.items.map(typeKey)]);
+            return key('tuple', ...type.items.map((item) => child(typeKey(item))));
         case 'record':
-            return JSON.stringify([
+            return key(
                 'record',
-                type.fields.map((f) => [f.name, typeKey(f.type)]),
-                type.rest ? typeKey(type.rest) : null,
-            ]);
+                ...type.fields.flatMap((field) => [field.name, child(typeKey(field.type))]),
+                type.rest ? child(typeKey(type.rest)) : null,
+            );
         case 'union':
-            return JSON.stringify(['union', typeKey(type.row)]);
+            return key('union', child(typeKey(type.row)));
         case 'fn':
-            return JSON.stringify([
+            return key(
                 'fn',
-                type.args.map(positionKey),
-                positionKey(type.result),
-                ...(type.needs ? [typeKey(type.needs)] : []),
-                ...(type.throws ? ['throws', typeKey(type.throws)] : []),
-            ]);
+                ...type.args.map((arg) => child(positionKey(arg))),
+                child(positionKey(type.result)),
+                type.needs ? child(typeKey(type.needs)) : null,
+                type.throws ? child(typeKey(type.throws)) : null,
+            );
         case 'needs':
-            return JSON.stringify([
+            return key(
                 'needs',
-                type.entries.map((e) => [e.name, typeKey(e.type)]),
-                type.rest ? typeKey(type.rest) : null,
-            ]);
+                ...type.entries.flatMap((entry) => [entry.name, child(typeKey(entry.type))]),
+                type.rest ? child(typeKey(type.rest)) : null,
+            );
     }
 }
 /** Whether the whole value of a lens can be replaced, as far as that is known. */
 const permissionKey = (type: SemanticFlow & { tag: 'flow' }): string =>
-    `${type.replaceable === false ? '!' : ''}${type.replaceability ? '?' + typeKey(type.replaceability) : ''}`;
+    key(
+        'permission',
+        type.replaceable === false,
+        type.replaceability ? child(typeKey(type.replaceability)) : null,
+    );
 /**
  * A lens that is only read is passed on just as one that is written, so `~A` and `mut ~A` are
  * one here: see `ownershipKey`. An owned one is not, being its holder's to end.
  */
 export const flowKey = (type: SemanticFlow): string =>
     type.tag === 'plain'
-        ? `value:${typeKey(type.value)}`
-        : `lens${permissionKey(type)}${type.lensMode === 'own' ? 'own' : ''}:${typeKey(type.read)}:${typeKey(type.write)}`;
+        ? key('value', child(typeKey(type.value)))
+        : key(
+              'lens',
+              child(permissionKey(type)),
+              type.lensMode === 'own',
+              child(typeKey(type.read)),
+              child(typeKey(type.write)),
+          );
 /**
  * A position of a function type. Whether the whole value of its lens can be replaced is, like
  * what may be done through it, for the checker alone: a function that gives a constructor of

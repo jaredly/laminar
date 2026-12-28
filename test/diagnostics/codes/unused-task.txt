@@ -1,0 +1,5 @@
+type error [unused-task]: `right` is a task that nothing uses, so it would be cancelled here. Wait for it with `Task.await(~right)`, say that it is to stop with `Task.cancel(~right)`, or let it go on with `Task.detach(~right)`
+  --> codes/unused-task.lm:4:9
+    |
+  4 |     let right = ~async fetch(2)
+    |         ^^^^^

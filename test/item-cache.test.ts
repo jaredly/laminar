@@ -85,10 +85,10 @@ function both(
 }
 
 const files = (overrides: Record<string, string> = {}): Record<string, string> => ({
-    '/app/Base.lm': 'type Base := Int\nimpl Base {\n    fn one() { 1 }\n    fn two() { 2 }\n}\n',
+    '/app/Base.lm': 'type Base = Int\nimpl Base {\n    fn one() { 1 }\n    fn two() { 2 }\n}\n',
     '/app/Mid.lm':
-        'import Base\ntype Mid := Int\nimpl Mid {\n    fn three() { Base.one() + Base.two() }\n}\n',
-    '/app/Side.lm': 'type Side := Int\nimpl Side {\n    fn four() { 4 }\n}\n',
+        'import Base\ntype Mid = Int\nimpl Mid {\n    fn three() { Base.one() + Base.two() }\n}\n',
+    '/app/Side.lm': 'type Side = Int\nimpl Side {\n    fn four() { 4 }\n}\n',
     ...overrides,
 });
 const main = 'import Mid\nimport Side\nMid.three() + Side.four()';
@@ -129,9 +129,9 @@ describe('item cache over modules', () => {
 
     it('an interface edit in a dependency reaches the functions that use it', () => {
         const sources = (one: string) => ({
-            '/app/Base.lm': `type Base := Int\nimpl Base {\n    fn one() { ${one} }\n    fn two() { 2 }\n}\n`,
+            '/app/Base.lm': `type Base = Int\nimpl Base {\n    fn one() { ${one} }\n    fn two() { 2 }\n}\n`,
             '/app/Mid.lm':
-                'import Base\ntype Mid := Int\nimpl Mid {\n    fn three() { Base.one() }\n    fn four() { three() }\n    fn five() { Base.two() }\n}\n',
+                'import Base\ntype Mid = Int\nimpl Mid {\n    fn three() { Base.one() }\n    fn four() { three() }\n    fn five() { Base.two() }\n}\n',
         });
         const text = 'import Mid\nMid.four()';
         const before = both(text, sources('1'), cache);
@@ -236,7 +236,7 @@ describe('editing one item of a large file', () => {
 });
 
 /** Types, an impl, a constant, a signature, a test and an expression: every kind of item. */
-const richFile = `type Pt := { x: Int, y: Int }
+const richFile = `type Pt = { x: Int, y: Int }
 impl Pt {
     fn make(x: Int, y: Int) { Pt.{x: x, y: y} }
     fn sum(Pt.{x: x, y: y}) { x + y }
@@ -262,7 +262,7 @@ describe('items of every kind', () => {
         const moved = richFile
             .replace(/\n/g, '\n\n// between the items\n')
             .replace('fn add(a, b) { a + b }', 'fn add(a,   b) {\n    a + b\n}')
-            .replace('type Pt := { x: Int, y: Int }', 'type Pt := {\n    x: Int,\n    y: Int,\n}');
+            .replace('type Pt = { x: Int, y: Int }', 'type Pt = {\n    x: Int,\n    y: Int,\n}');
         const after = both(moved, {}, cache);
         expect(after.cached).toBe(0);
         expect(cache.stats.rebased).toBeGreaterThan(5);
@@ -319,8 +319,8 @@ describe('what is never cached', () => {
     });
 
     it('does not let a type that clashes with a cached one pass', () => {
-        both('type Pair := { a: Int }\n1\n', {}, cache);
-        const text = 'type Pair := { a: Int }\ntype Pair := { b: Int }\n1\n';
+        both('type Pair = { a: Int }\n1\n', {}, cache);
+        const text = 'type Pair = { a: Int }\ntype Pair = { b: Int }\n1\n';
         expect(() => check(text, {}, { session: sessionOf(cache) })).toThrow();
         both(text, {}, cache, { typeErrors: 'defer' });
     });
@@ -476,13 +476,13 @@ describe('over every example', () => {
 
 describe('where clauses', () => {
     const clause = (type: string) => ({
-        '/app/Access.lm': `type Access := []
+        '/app/Access.lm': `type Access = []
 impl Access {
     read :: (c) => ${type} where [c.get : (c) => ${type}]
     fn read(c) { c.get() }
 }
 `,
-        '/app/Box.lm': 'type Box(a) := a\nimpl Box {\n    fn get(Box.(x)) { x }\n}\n',
+        '/app/Box.lm': 'type Box(a) = a\nimpl Box {\n    fn get(Box.(x)) { x }\n}\n',
     });
     const text = 'import Access\nimport Box\nfn use() { Access.read(Box.(3)) }\nuse()';
 

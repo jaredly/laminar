@@ -3,7 +3,7 @@
 extract :: (c) => item where [c.get : (c) => item]
 fn extract(c) { c.get() }
 
-type Box(a) := a
+type Box(a) = a
 impl Box { fn get(Box.(value)) { value } }
 
 // `item` is whatever the member found gives back.
@@ -23,7 +23,7 @@ fn each(items) {
     }
 }
 
-type Line := String
+type Line = String
 impl Line { fn visit(Line.(text)) { Console.print(text) } }
 
 Console.print("${extract(Box.(4)) + 3}")

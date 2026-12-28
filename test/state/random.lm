@@ -1,0 +1,115 @@
+import ../../lib/state/Seq
+import ../../lib/state/History
+import ./Item
+import ./State
+
+// What the walk did. `commits` counts the commits that added a node, so the node count is
+// `commits + 1`, since the root is node 0.
+type Tally = {commits: Int, undos: Int, redos: Int, jumps: Int, previews: Int, shown: Int}
+
+fn item(title) { Item.{title: title, done: false} }
+
+// Pseudorandom, so every backend runs the same script. The product stays below 2^53.
+fn next(seed: Int): Int { (seed * 16807) % 2147483647 }
+
+fn roll(seed: Int, sides: Int): Int { try { (seed / 65536) % sides } catch { _ -> 0 } }
+
+fn anchor(seed: Int): Option(Int) {
+    let n = roll(seed, 6)
+    if n == 0 { None } else { Some(n) }
+}
+
+fn choose(seed: Int): State.Edit {
+    let id = roll(next(seed), 5) + 1
+    let more = next(next(seed))
+    let n = roll(seed, 6)
+    if n == 0 { State.Edit.Title("t${more}") } else {
+        if n == 1 { State.Edit.Items(Insert(id, anchor(more), item("i${more}"))) } else {
+            if n == 2 { State.Edit.Items(Remove(id)) } else {
+                if n == 3 { State.Edit.Items(Move(id, anchor(more))) } else {
+                    if n == 4 { State.Edit.Items(At(id, Title("n${more}"))) } else {
+                        State.Edit.Items(At(id, Done(roll(more, 2) == 0)))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn saved(snapshots: List((Int, State)), id: Int): Option(State) {
+    match snapshots {
+        [] -> None
+        [(key, state), ...rest] -> if key == id { Some(state) } else { saved(rest, id) }
+    }
+}
+
+// Every node must always show the state it had when it was made.
+fn walk(steps: Int, seed: Int, mut ~state: mut ~State, mut ~history: mut ~History(State.Edit), snapshots: List((Int, State)), tally: Tally): Tally {
+    if steps == 0 { tally } else {
+        let kind = roll(seed, 10)
+        let a = next(seed)
+        let b = next(a)
+        let stepped = if kind < 4 {
+            let made = History.commit(~state, ~history, [choose(a), choose(b)])
+            // A commit that adds a node takes the next number, so the new node is the count.
+            if made { assertEqual(History.current(~history), tally.commits + 1) } else { () }
+            Tally.{...tally, commits = tally.commits + (if made { 1 } else { 0 })}
+        } else {
+            if kind < 6 {
+                let moved = History.undo(~state, ~history)
+                Tally.{...tally, undos = tally.undos + (if moved { 1 } else { 0 })}
+            } else {
+                if kind < 7 {
+                    let moved = History.redo(~state, ~history)
+                    Tally.{...tally, redos = tally.redos + (if moved { 1 } else { 0 })}
+                } else {
+                    if kind < 8 {
+                        assert(History.jump(~state, ~history, roll(a, tally.commits + 1)))
+                        Tally.{...tally, jumps = tally.jumps + 1}
+                    } else {
+                        // Nothing is previewed when a step starts, so the state is the current node's.
+                        let before = !state
+                        History.preview(~state, ~history, [choose(a), choose(b)])
+                        let shown = !state
+                        History.cancel(~state, ~history)
+                        assertEqual(!state, before)
+                        Tally.{...tally, previews = tally.previews + 1, shown = tally.shown + (if shown == before { 0 } else { 1 })}
+                    }
+                }
+            }
+        }
+        let here = History.current(~history)
+        let now = !state
+        match saved(snapshots, here) {
+            Some(expected) -> {
+                assertEqual(now, expected)
+                walk(steps - 1, next(b), ~state, ~history, snapshots, stepped)
+            }
+            None -> walk(steps - 1, next(b), ~state, ~history, [(here, now), ...snapshots], stepped)
+        }
+    }
+}
+
+fn play(seed: Int, steps: Int): Tally {
+    let items = match Seq.fromRows([(1, item("milk"))]) {
+        Some(found) -> found
+        None -> {
+            assert(false)
+            Seq.empty()
+        }
+    }
+    let first = State.{title: "list", items: items}
+    let mut state = dup(first)
+    let mut history = History.empty()
+    walk(steps, seed, ~state, ~history, [(0, first)], Tally.{commits: 0, undos: 0, redos: 0, jumps: 0, previews: 0, shown: 0})
+}
+
+fn report(label: String, t: Tally): String {
+    "${label}: nodes ${t.commits + 1} commits ${t.commits} undos ${t.undos} redos ${t.redos} jumps ${t.jumps} previews ${t.previews} shown ${t.shown}"
+}
+
+{
+    print(report("seed 7", play(7, 120)))
+    print(report("seed 12345", play(12345, 120)))
+    ()
+}

@@ -26,6 +26,30 @@ export function profileForTarget(target: string): BoundaryProfile {
     );
 }
 
+/** The CLI target name that selects a boundary profile. */
+export function targetForProfile(profile: BoundaryProfile): string {
+    switch (profile) {
+        case 'c-native':
+            return 'native';
+        case 'go-native':
+            return 'go';
+        case 'ts-node':
+            return 'ts';
+        case 'ts-browser':
+            return 'ts-browser';
+        case 'wasm-direct-node':
+            return 'wasm';
+        case 'wasm-direct-browser':
+            return 'wasm-direct-browser';
+        default:
+            throw new CompileError(
+                'usage',
+                'platform/unsupported-target',
+                `Platform profile ${profile} has no CLI target`,
+            );
+    }
+}
+
 /** The chosen profile's target for contract checks and previews, not for builds. */
 export function contractCheckTarget(profile: BoundaryProfile): TargetConfig {
     const version = 'check-only';

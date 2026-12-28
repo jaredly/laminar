@@ -1,5 +1,6 @@
 import type { Statement } from '../syntax.ts';
 import { cText } from './code.ts';
+import { countCopy } from './counters.ts';
 import { drop, duplicate } from './ownership.ts';
 import type { CLowering } from './module.ts';
 
@@ -80,6 +81,7 @@ export function vectorPush(low: CLowering, id: string): string {
                             head: 'for (size_t i = 0; i < value.length; i++)',
                             body: ['elements[i] = value.elements[i];'],
                         },
+                        ...countCopy(low, 'value.length * sizeof *elements'),
                         {
                             head: 'if (value.elements)',
                             body: [cc`${use('release_context')}(value.elements);`],
@@ -120,6 +122,7 @@ export function vectorArray(low: CLowering, id: string): string {
                     head: 'for (size_t i = 0; i + 1 < value.length; i++)',
                     body: [cc`value.elements[i] = ${duplicate(low, 'init', element(id))};`],
                 },
+                ...countCopy(low, '(value.length - 1) * sizeof init'),
                 'value.elements[value.length - 1] = init;',
                 'return value;',
             );

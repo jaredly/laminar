@@ -9,8 +9,8 @@ import (
 
 type console struct{ failOutput bool }
 
-func (h *console) Line(text string) bindings.LmLineOutcome {
-	out := bindings.LmLineOutcome{Status: bindings.StatusOk}
+func (h *console) ConsoleLine(text string) bindings.LmConsoleLineOutcome {
+	out := bindings.LmConsoleLineOutcome{Status: bindings.StatusOk}
 	if h.failOutput {
 		out.Status = bindings.StatusDeclaredError
 		out.Error.Case = 1 // OutputFailed
@@ -29,7 +29,7 @@ func run() int {
 	if fatal != nil {
 		return 70
 	}
-	out := instance.Run()
+	out := instance.PlatformRun()
 	destroyed := instance.Destroy()
 	if out.Status != bindings.StatusOk || destroyed != nil {
 		return 70

@@ -1,0 +1,12 @@
+app { pf: platform "../.." }
+import pf.Db
+import pf.Http
+import pf.Log
+import pf.Sql
+
+handle :: (mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
+fn handle(mut ~db, mut request) {
+    let mut other = Db.open(":memory:")
+    Db.close(other)
+    Http.text(200, request.path)
+}

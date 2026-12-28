@@ -52,14 +52,19 @@ const runtime = new Set([
     'hostChanNew',
     'hostChanSend',
     'hostChanRecv',
+    'hostTask',
+    'hostTaskWait',
+    'hostTaskEnd',
+    'hostTaskDetach',
+    'hostRelease',
     'hostListen',
     'hostAccept',
     'hostRecv',
     'hostSend',
     'hostClose',
-    'hostSpawn',
     'net',
     'hostWriteFile',
+    'hostRandomMu',
     'hostRandomState',
     'hostKey',
     'hostKeys',
@@ -73,14 +78,16 @@ const runtime = new Set([
     'strconv',
     'os',
     'bufio',
+    'context',
     'environment',
+    'task',
     'replacement',
     'focus',
     'write',
     'result',
 ]);
 const generated =
-    /^(?:L\d+|A\d+|v\d+|arg\d+|back\d+|Backing\d+|native\d+|result\d+|result_adapter\d+|(?:hostPrint|hostWrite|char_list|print)_[A-Za-z_0-9]+|Backing_[A-Za-z_0-9]+)$/;
+    /^(?:L\d+|A\d+|v\d+|arg\d+|back\d+|Backing\d+|native\d+|result\d+|result_adapter\d+|(?:hostPrint|hostWrite|hostTaskStart|char_list|print)_[A-Za-z_0-9]+|Backing_[A-Za-z_0-9]+)$/;
 
 export const goNameRules = { reserved: [...keywords, ...builtins, ...runtime], generated };
 
@@ -91,5 +98,5 @@ export class GoNames extends NameAllocator {
     }
 }
 
-export const functionNames = (program: ConcreteProgram) =>
-    sharedFunctionNames(program, new GoNames());
+export const functionNames = (program: ConcreteProgram, reserved: Iterable<string> = []) =>
+    sharedFunctionNames(program, new GoNames(reserved));

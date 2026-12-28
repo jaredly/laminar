@@ -3,12 +3,7 @@
 import { Glob } from 'bun';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-    importFilename,
-    ModuleHostError,
-    moduleDirectory,
-    normalizeModulePath,
-} from '../src/module-path.ts';
+import { importFilename, ModuleHostError, moduleDirectory } from '../src/module-path.ts';
 import { parseSource } from '../src/parse.ts';
 
 const root = join(import.meta.dir, '..');
@@ -51,14 +46,6 @@ export function collectPlaygroundFiles(): Record<string, string> {
     for (const manifest of manifests) {
         const directory = moduleDirectory(manifest);
         for (const file of candidates) if (file.startsWith(`${directory}/`)) files.add(file);
-        // Unlike adapter assembly inputs, the link source is read by the compiler itself.
-        const link = (JSON.parse(text(manifest)) as { link?: { source: string } }).link;
-        if (link) {
-            const path = normalizeModulePath(`${directory}/${link.source}`);
-            if (!path.startsWith(`${directory}/`))
-                throw new Error(`Link source escapes platform package: ${manifest}`);
-            files.add(path);
-        }
     }
 
     // The editor supplies each example's root text. Include its ordinary imported modules, some

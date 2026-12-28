@@ -130,6 +130,7 @@ function materialize(
     emitted: EmittedBoundary,
     driver: AssemblyDriver,
     materializer: InputMaterializer,
+    options?: BuildOptions,
 ): { entries: StagedEntry[]; problems: readonly InputProblem[]; state: AssemblyStageState } {
     const entries: StagedEntry[] = [];
     const problems: InputProblem[] = [];
@@ -138,7 +139,7 @@ function materialize(
         entries.push(staged('', stagedPath(driver, emitted, file.path), file.role, file.bytes));
     }
 
-    const contribution = driver.stage(emitted, { materializer });
+    const contribution = driver.stage(emitted, { materializer, ...(options ? { options } : {}) });
     entries.push(...contribution.entries);
     problems.push(...contribution.problems);
 
@@ -350,7 +351,7 @@ function assembleInternal(
         return failure([diag('assembly/destination', `${destination}: ${problem}`, 'publish')]);
 
     // 1. Materialize and validate all declared inputs without touching the destination.
-    const materialized = materialize(emitted, driver, options.inputs);
+    const materialized = materialize(emitted, driver, options.inputs, options);
     if (materialized.problems.length)
         return failure(inputDiagnostics(materialized.problems, 'input'));
 

@@ -28,7 +28,7 @@
 //
 // Everything runs on Node and the pinned TypeScript compiler; there is no native toolchain. Nothing
 // here executes in a browser: the DOM mounting is compiled and driven against a minimal stand-in
-// document.
+// document (the Chromium tests in test/dev/browser.test.ts run it in a real page).
 import { afterAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import {
     appendFileSync,
@@ -71,6 +71,7 @@ import {
     type Model,
     type Script,
 } from './tea-ui-corpus.ts';
+import { resolvedAdapters } from './resolved-manifest.ts';
 
 setDefaultTimeout(900_000);
 
@@ -143,6 +144,7 @@ type App = {
     send(msg: unknown): Frame;
     sendHost(msg: unknown): Frame;
     click(index: number): Frame;
+    refresh(): void;
     model(): any;
     snapshot(): Uint8Array | undefined;
     view(): any;
@@ -285,30 +287,28 @@ const frames = (run: Run): Frame[] => run.stdout.map((line) => JSON.parse(line) 
 
 describe('the tea-ui platform: layout and contract', () => {
     const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'utf8'));
+    const resolved = resolvedAdapters(join(platformDir, 'platform.json'));
 
     it('advertises ts-browser and ts-node, both embedded and repeatable, and binds no host operation', () => {
         expect(manifest.id).toBe('local:tea-ui');
-        expect(manifest.adapters.map((a: any) => [a.profile, a.product])).toEqual([
+        expect(Object.entries(resolved).map(([profile, a]) => [profile, a.product])).toEqual([
             ['ts-browser', 'embedded'],
             ['ts-node', 'embedded'],
         ]);
         // ts-browser is repeatable by its profile; ts-node declares it.
-        expect(manifest.adapters[1].entryPolicy).toBe('repeatable');
+        expect(resolved['ts-node']!.entryPolicy).toBe('repeatable');
         expect(manifest.entries).toEqual([
             'platformStart',
             'platformStep',
             'platformSave',
             'platformLoad',
+            'platformView',
         ]);
-        for (const adapter of manifest.adapters) {
+        for (const adapter of Object.values(resolved)) {
             expect(adapter.abiVersion).toBe(3);
-            expect(adapter.operations).toEqual({});
-            expect(adapter.exports).toEqual({
-                platformStart: 'platformStart',
-                platformStep: 'platformStep',
-                platformSave: 'platformSave',
-                platformLoad: 'platformLoad',
-            });
+            // No symbol tables: the entries are named by their Laminar names.
+            expect(adapter).not.toHaveProperty('operations');
+            expect(adapter).not.toHaveProperty('exports');
         }
         // No `hosted` declaration anywhere: the whole platform is Laminar code plus two host loops.
         for (const name of ['Node', 'Ui', 'Snapshot', 'Driver', 'entry', 'platform'])
@@ -325,7 +325,7 @@ describe('the tea-ui platform: layout and contract', () => {
                 /hexOf|Render\./,
             );
         for (const file of ['driver.ts', 'view.ts', 'index.ts', 'vdom.ts', 'dom.ts']) {
-            const dir = file === 'driver.ts' ? 'ts-node' : 'ts-browser';
+            const dir = file === 'driver.ts' ? 'ts' : 'ts-browser';
             expect(readFileSync(join(platformDir, 'host', dir, file), 'utf8')).not.toMatch(
                 /parseView|JSON\.parse\(result|platformRestore/,
             );
@@ -339,7 +339,7 @@ describe('the tea-ui platform: layout and contract', () => {
     it('instantiates the generated program once per host loop and keeps retained-value concepts out of src/', () => {
         const hostFile = (dir: string, file: string) =>
             readFileSync(join(platformDir, 'host', dir, file), 'utf8');
-        const driver = hostFile('ts-node', 'driver.ts');
+        const driver = hostFile('ts', 'driver.ts');
         const index = hostFile('ts-browser', 'index.ts');
         // The program is a factory (ABI 3): neither host imports the module as a namespace of entries.
         for (const text of [driver, index]) {
@@ -349,7 +349,7 @@ describe('the tea-ui platform: layout and contract', () => {
         }
         // The shared loop reads the generated declarations; it never decodes or encodes a message
         // or a model, and builds no wire object by hand.
-        const view = hostFile('ts-node', 'view.ts');
+        const view = hostFile('ts', 'view.ts');
         expect(view).toContain("from '../../laminar_generated/bindings.js'");
         expect(view).not.toMatch(/\.Node\.(toHost|fromHost)|\.Model\.(toHost|fromHost)/);
         // Nothing in the compiler knows this platform.
@@ -379,7 +379,7 @@ describe('the tea-ui platform: layout and contract', () => {
     it('keeps the two hosts on one copy of the shared host file', () => {
         // The assembler does not follow symlinks and a manifest has no shared root, so the file is
         // copied; this is what keeps the copies from drifting.
-        expect(readFileSync(join(platformDir, 'host/ts-node/view.ts'), 'utf8')).toBe(
+        expect(readFileSync(join(platformDir, 'host/ts/view.ts'), 'utf8')).toBe(
             readFileSync(join(platformDir, 'host/ts-browser/view.ts'), 'utf8'),
         );
     });
@@ -421,8 +421,7 @@ describe('the tea-ui platform: layout and contract', () => {
                 expect(error).toBeInstanceOf(CompileError);
                 const first = (error as CompileError).diagnostics[0]!;
                 expect(first.code).toBe('platform/unsupported-adapter');
-                expect(first.message).toContain('local:tea-ui/ts-browser');
-                expect(first.message).toContain('local:tea-ui/ts-node');
+                expect(first.message).toEndWith('; supported: ts-browser, ts-node');
             }
             expect(probed).toBe(false);
         }
@@ -515,7 +514,7 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
             expect(files(target)).toContain('laminar_generated/schema/model.ts');
             expect(files(target)).toContain('laminar_generated/schema/msg.ts');
             expect(files(target)).toContain(
-                `host/${target === 'ts' ? 'ts-node' : 'ts-browser'}/view.ts`,
+                `host/${target === 'ts' ? 'ts' : 'ts-browser'}/view.ts`,
             );
         }
         expect(files('ts-browser')).toContain('host/ts-browser/vdom.ts');
@@ -621,7 +620,7 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
         expect(seen).toBe(5);
     });
 
-    it('type-checks the DOM mounting, which no test executes', () => {
+    it('type-checks the DOM mounting, which a stand-in document and the Chromium tests run', () => {
         const built = build(app('counter'), 'ts-browser');
         // dom.ts is part of the compiled product (the build ran tsc over it with the DOM library).
         expect(existsSync(join(built.destination, 'dist/host/ts-browser/dom.js'))).toBe(true);
@@ -737,6 +736,24 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
         stop();
         buttons(root)[1]!.listeners.click![0]!({});
         expect(sent).toHaveLength(1);
+    });
+
+    it('refresh renders the held model again with platformView: no message, the same model', async () => {
+        const built = build(app('counter'), 'ts-browser', OPTIMIZED);
+        const browser = (await browserModule(built)) as Browser;
+        const instance = browser.createApp({ trace: false });
+        // Before the first entry there is no model and nothing to render.
+        instance.refresh();
+        expect(instance.view()).toBeUndefined();
+        instance.start();
+        const model = instance.model();
+        const sent: unknown[] = [];
+        const send = instance.send.bind(instance);
+        instance.send = (msg: unknown) => (sent.push(msg), send(msg));
+        instance.refresh();
+        expect(instance.model()).toBe(model);
+        expect(sent).toEqual([]);
+        expect(instance.actions().map((action) => action.label)).toEqual(['-', '+', 'x2', 'reset']);
     });
 });
 
@@ -1156,7 +1173,7 @@ describe("what crosses: the program's own values", () => {
                 file,
                 original.slice(0, original.indexOf('view :: (Model)')) +
                     `fn nest(depth: Int, inner: Node(Msg)): Node(Msg) {
-    if depth == 0 then { inner } else { nest(depth - 1, Node.Column([inner])) }
+    if depth == 0 { inner } else { nest(depth - 1, Node.Column([inner])) }
 }
 
 view :: (Model) ={![]}> Node(Msg)
@@ -1468,7 +1485,7 @@ const variants: Variant[] = [
                 'Msg.Increment -> accepted(model, model.count + 1)',
                 'Msg.Increment -> accepted(model, true)',
             )
-            .replace('if model.count == 0 then', 'if false then')
+            .replace('if model.count == 0 {', 'if false {')
             .replace('accepted(model, model.count - 1)', 'accepted(model, false)')
             .replace(
                 'Msg.Double -> accepted(model, model.count * 2)',

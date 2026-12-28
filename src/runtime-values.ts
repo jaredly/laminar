@@ -37,6 +37,31 @@ export const mapItems = <T>(items: T[], f: (v: T, i: number) => T): T[] => {
 export const charList = (text: string): CharValue[] =>
     list([...text].map((c): CharValue => ({ kind: 'char', code: c.codePointAt(0)! })));
 
+/** The number of Unicode scalar values in a string. */
+export const stringCharCount = (text: string): number => [...text].length;
+
+/** The number of UTF-8 bytes in a string. */
+export const stringByteCount = (text: string): number => {
+    let count = 0;
+    for (const character of text) {
+        const code = character.codePointAt(0)!;
+        count += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+    }
+    return count;
+};
+
+/** Split on literal non-overlapping separator matches; an empty separator gives scalars. */
+export const stringSplit = (text: string, separator: string): string[] =>
+    separator === '' ? [...text] : text.split(separator);
+
+/** Join strings with a separator between neighbours. */
+export const stringJoin = (parts: readonly string[], separator: string): string =>
+    parts.join(separator);
+
+/** The rest after a prefix, or undefined when the text does not start with it. */
+export const stringStripPrefix = (text: string, prefix: string): string | undefined =>
+    text.startsWith(prefix) ? text.slice(prefix.length) : undefined;
+
 /** A constructed value: a list is the array of its elements, and anything else is tagged. */
 export const construct = <T>(name: string, args: T[]) =>
     name === 'nil'

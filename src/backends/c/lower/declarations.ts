@@ -5,6 +5,7 @@ import type { ConcreteLayout, ConcreteProgram } from '@/src/concrete-ir/concrete
 import { isScalarStorage } from '@/src/scalars.ts';
 import { stringType, type StringRuntime } from '../strings.ts';
 import { cText } from './code.ts';
+import { counterDeclaration } from './counters.ts';
 import { unsupported } from './layouts.ts';
 import type { CLowering } from './module.ts';
 
@@ -149,6 +150,7 @@ export function declareFunctions(low: CLowering, strings: StringRuntime | undefi
     // The allocation counter is a package symbol: only code that mentions it keeps it.
     declarations.push(
         new Declaration('live_contexts', 'static size_t live_contexts = 0;'),
+        ...(low.counters ? [counterDeclaration()] : []),
         new Declaration('lm_permanent', 'static int lm_permanent = 0;'),
         new Declaration(
             'laminar_out_of_memory',

@@ -1,1 +1,1 @@
-type Task := [Run(() => mut ())]
+type Task = [Run(() => mut ())]

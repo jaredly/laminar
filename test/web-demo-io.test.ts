@@ -138,23 +138,17 @@ fn main() {
 // file the editor does not show.
 registerBundledPlatform('repl-origin-test', {
     'platform.json': JSON.stringify({
-        schemaVersion: 1,
+        schemaVersion: 2,
         id: 'local:repl-origin-test',
-        root: '.',
         modules: ['Thing'],
         entries: [],
-        adapters: [
-            {
-                id: 'local:repl-origin-test/ts-node',
-                profile: 'ts-node',
-                abiVersion: 1,
-                exports: {},
-            },
-        ],
+        adapters: {
+            'ts-node': {},
+        },
     }),
     'platform.lm':
         'platform "local:repl-origin-test"\nrequires { main :: () => () }\nexposes [Thing]\n',
-    'Thing.lm': 'type Thing := {}\nfn oops(): Int { 1 + "x" }\n',
+    'Thing.lm': 'type Thing = {}\nfn oops(): Int { 1 + "x" }\n',
 });
 
 /** A demo-io document with an observable entry and a non-exported helper. */

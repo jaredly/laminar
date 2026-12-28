@@ -155,10 +155,10 @@ go()`,
     [
         'recursion under inject with a declaration',
         `f :: (mut Int) ={depth: Int}> Int
-fn f(mut n) { if !n > 0 then {
+fn f(mut n) { if !n > 0 {
     inject depth = !n
     f(n - 1)
-} else #depth }
+} else { #depth } }
 {
     inject depth = 100
     f(3)
@@ -179,7 +179,7 @@ fn g() { (f(), #b) }
     ],
     [
         'a closed parameter called with more entries',
-        `type Clock = {now: String}
+        `alias Clock = {now: String}
 f :: (() ={Clock}> mut String) ={Clock, a: String}> (String, String)
 fn f(g) { (#a, g()) }
 fn tick() { "tick \${#now}" }
@@ -223,7 +223,7 @@ main()`,
     [
         'dual: a callback that takes `mut`, written and stored',
         `fn first(mut v) { v[0] := "changed"\n v }
-type IndexError = [IndexOutOfBounds({index: Int, length: Int})]
+alias IndexError = [IndexOutOfBounds({index: Int, length: Int})]
 ap :: (mut (mut Vector(String)) ={IndexError}> Vector(String)) ={step: (mut Vector(String)) ={IndexError}> Vector(String), IndexError}> (Vector(String), Vector(String))
 fn ap(mut f) {
     let v = [:"a", "b":]
@@ -294,7 +294,7 @@ pick()`,
     ],
     [
         'entries read in branches',
-        `fn f(c) { if c then #a else #b }
+        `fn f(c) { if c { #a } else { #b } }
 {
     inject a = "A"
     inject b = "B"
@@ -329,7 +329,7 @@ go()`,
     ],
     [
         'a union with an unused needs row',
-        `type Job(e) := [Job(() ={e, ![]}> Int)]
+        `type Job(e) = [Job(() ={e, ![]}> Int)]
 fn run(j) { match j { Job.Job(f) -> f() } }
 fn one() { 1 }
 run(Job.Job(one))`,
@@ -337,7 +337,7 @@ run(Job.Job(one))`,
     ],
     [
         'a union with a needy function',
-        `type Job(e) := [Job(() ={e, ![]}> Int)]
+        `type Job(e) = [Job(() ={e, ![]}> Int)]
 fn run(j) { match j { Job.Job(f) -> f() } }
 fn needy() { #a + 0 }
 {
@@ -348,7 +348,7 @@ fn needy() { #a + 0 }
     ],
     [
         'inferred recursion',
-        'fn count(mut n) { if !n > 0 then count(n - #step) else !n }\n{\n    inject step = 2\n    count(7)\n}',
+        'fn count(mut n) { if !n > 0 { count(n - #step) } else { !n } }\n{\n    inject step = 2\n    count(7)\n}',
         -1,
     ],
     [
@@ -387,12 +387,12 @@ fn needy() { #a + 0 }
     ],
     [
         'function sent over a channel needs the receiver',
-        'fn worker(jobs, replies) {\n    let mut job = chanRecv(jobs)\n    inject who = "worker"\n    chanSend(replies, job())\n}\nfn go() {\n    let jobs = chanNew()\n    let replies = chanNew()\n    spawn(fn () { worker(jobs, replies) })\n    chanSend(jobs, fn () { "job run by ${#who}" })\n    chanRecv(replies)\n}\ngo()',
+        'fn worker(jobs, replies) {\n    let mut job = chanRecv(jobs)\n    inject who = "worker"\n    chanSend(replies, job())\n}\nfn go() {\n    let jobs = chanNew()\n    let replies = chanNew()\n    Task.detach(~async worker(jobs, replies))\n    chanSend(jobs, fn () { "job run by ${#who}" })\n    chanRecv(replies)\n}\ngo()',
         'job run by worker',
     ],
     [
-        'spawn passes ambient entries',
-        'fn report(replies) {\n    let v = #v\n    let mut own = dup(v)\n    chanSend(replies, try {Some("${#name}: ${dup(~own[1])}")} catch {IndexOutOfBounds(_) -> None})\n}\nfn go() {\n    inject name = "task"\n    inject v = [:"a", "b":]\n    let replies = chanNew()\n    spawn(fn () { report(replies) })\n    spawn(fn () { report(replies) })\n    (chanRecv(replies), chanRecv(replies), #name, #v)\n}\ngo()',
+        'a task gets ambient entries',
+        'fn report(replies) {\n    let v = #v\n    let mut own = dup(v)\n    chanSend(replies, try {Some("${#name}: ${dup(~own[1])}")} catch {IndexOutOfBounds(_) -> None})\n}\nfn go() {\n    inject name = "task"\n    inject v = [:"a", "b":]\n    let replies = chanNew()\n    Task.detach(~async report(replies))\n    Task.detach(~async report(replies))\n    (chanRecv(replies), chanRecv(replies), #name, #v)\n}\ngo()',
         [
             { kind: 'variant', name: 'Some', items: ['task: b'] },
             { kind: 'variant', name: 'Some', items: ['task: b'] },

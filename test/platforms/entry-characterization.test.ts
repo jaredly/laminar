@@ -106,7 +106,7 @@ describe('demo-io application with top-level expressions and no main', () => {
 
     it('does not wrap top-level expressions in an imported type module', () => {
         const failure = check(HEADER + 'import Helper\n()\n', {
-            'app/Helper.lm': 'type Helper := {}\n()\n',
+            'app/Helper.lm': 'type Helper = {}\n()\n',
         });
         expect(failure).toBeInstanceOf(CompileError);
         expect(failure!.diagnostics.map((d) => d.code)).toEqual(['module-expression']);

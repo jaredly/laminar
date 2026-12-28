@@ -38,7 +38,7 @@ fn next(mode: Mode): Mode {
 // `U8.fromInteger` is checked, so the range test comes first and the failure is a rejection.
 fn louder(model: Model, amount: Int): Model {
     let level = Int.fromInteger(model.volume) + amount
-    if level < 0 || level > 255 then { throw Rejected("volume out of range") } else {
+    if level < 0 || level > 255 { throw Rejected("volume out of range") } else {
         try {
             let volume = U8.fromInteger(level)
             Model.{ ...model, volume = volume }
@@ -75,7 +75,7 @@ fn shift(model: Model): Model {
 
 // There is no exponent literal.
 fn power(base: Float, exponent: Int): Float {
-    if exponent == 0 then { 1.0 } else { base * power(base, exponent - 1) }
+    if exponent == 0 { 1.0 } else { base * power(base, exponent - 1) }
 }
 
 fn scaled(model: Model, factor: Float): Model {
@@ -107,7 +107,7 @@ update :: (Model, Msg) ={Ui.Error, ![]}> Model
 fn update(model, msg) {
     match msg {
         Msg.Rename(name) -> {
-            if name == "" then { throw Rejected("name is empty") } else {
+            if name == "" { throw Rejected("name is empty") } else {
                 Model.{ ...model, name = name }
             }
         }

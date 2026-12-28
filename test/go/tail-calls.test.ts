@@ -10,7 +10,9 @@ const emit = (source: string) => compileSource(dual(source), { target: goTarget(
 const execute = executionEnabled('go') ? it : it.skip;
 
 it('turns a self call in tail position into a loop', () => {
-    const code = emit('fn sum(n, acc) {if n == 0 then acc else sum(n - 1, acc + n)}\nsum(10, 0)');
+    const code = emit(
+        'fn sum(n, acc) {if n == 0 { acc } else { sum(n - 1, acc + n) }}\nsum(10, 0)',
+    );
     const body = code.slice(code.indexOf('func sum('), code.indexOf('func entry'));
     expect(body).toContain('for {');
     expect(body).toContain('n, acc = n - int64(1), acc + n');
@@ -19,19 +21,19 @@ it('turns a self call in tail position into a loop', () => {
 });
 it('assigns every parameter at once', () => {
     const code = emit(
-        'fn fib(a, b, n) {if n == 0 then a else fib(b, a + b, n - 1)}\nfib(0, 1, 10)',
+        'fn fib(a, b, n) {if n == 0 { a } else { fib(b, a + b, n - 1) }}\nfib(0, 1, 10)',
     );
     expect(code).toContain('a, b, n = b, a + b, n - int64(1)');
 });
 it('loops a statement call in a function that returns unit', () => {
     const code = emit(
-        checkedEntry('fn count(n) {if n >= 3 then () else {print("x")\n count(n + 1)}}\ncount(0)'),
+        checkedEntry('fn count(n) {if n >= 3 { () } else {print("x")\n count(n + 1)}}\ncount(0)'),
     );
     expect(code).toContain('for {');
     expect(code).toContain('n = n + int64(1)');
 });
 it('leaves a call whose result is used', () => {
-    const code = emit('fn sum(n) {if n == 0 then 0 else n + sum(n - 1)}\nsum(10)');
+    const code = emit('fn sum(n) {if n == 0 { 0 } else { n + sum(n - 1) }}\nsum(10)');
     expect(code).not.toContain('for {');
     expect(code).toContain('sum(n - int64(1))');
 });
@@ -70,14 +72,14 @@ it('ignores signatures it cannot read', () => {
 for (const [name, source, expected] of [
     [
         'accumulator',
-        'fn sum(n, acc) {if n == 0 then acc else sum(n - 1, acc + n)}\nsum(1000, 0)',
+        'fn sum(n, acc) {if n == 0 { acc } else { sum(n - 1, acc + n) }}\nsum(1000, 0)',
         500500,
     ],
     [
         'swapped arguments',
-        'fn fib(a, b, n) {if n == 0 then a else fib(b, a + b, n - 1)}\nfib(0, 1, 20)',
+        'fn fib(a, b, n) {if n == 0 { a } else { fib(b, a + b, n - 1) }}\nfib(0, 1, 20)',
         6765,
     ],
-    ['non-tail recursion', 'fn sum(n) {if n == 0 then 0 else n + sum(n - 1)}\nsum(100)', 5050],
+    ['non-tail recursion', 'fn sum(n) {if n == 0 { 0 } else { n + sum(n - 1) }}\nsum(100)', 5050],
 ] as const)
     execute(`go runs ${name}`, () => expectRun('go', dual(source), { expected }), 60000);

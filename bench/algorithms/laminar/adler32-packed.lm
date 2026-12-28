@@ -1,15 +1,15 @@
 fn readBytesValues(i, mut ~v) {
-    if i == Vector.size(~v) then () else {
+    if i == Vector.size(~v) { () } else {
         v[i] := U8.fromInteger(readInt())
         readBytesValues(i + 1, ~v)
     }
 }
 fn byteDigest(i, mut ~v, acc) {
-    if i == Vector.size(~v) then acc else byteDigest(i + 1, ~v, (acc * 131 + Int.fromInteger(dup(~v[i])) + 3) % 1000000007)
+    if i == Vector.size(~v) { acc } else { byteDigest(i + 1, ~v, (acc * 131 + Int.fromInteger(dup(~v[i])) + 3) % 1000000007) }
 }
 // Packed U8 input; Int accumulators, same arithmetic as the control.
 fn checksum(i, a, b, mut ~bytes) {
-    if i == Vector.size(~bytes) then b * 65536 + a else {
+    if i == Vector.size(~bytes) { b * 65536 + a } else {
         let next = (a + Int.fromInteger(dup(~bytes[i]))) % 65521
         checksum(i + 1, next, (b + next) % 65521, ~bytes)
     }
@@ -17,7 +17,7 @@ fn checksum(i, a, b, mut ~bytes) {
 fn batch(b, mut ~bytes, acc) {
     let d = checksum(0, 1, 0, ~bytes)
     let total = (acc + d) % 1000000007
-    if b == 1 then (d, total) else batch(b - 1, ~bytes, total)
+    if b == 1 { (d, total) } else { batch(b - 1, ~bytes, total) }
 }
 { let n = readInt()
   let b = readInt()

@@ -395,5 +395,6 @@ describe('mutated linear IR', () => {
             }
             expect(tried).toBeGreaterThan(10);
             expect(accepted).toEqual([]);
-        }, 240_000);
+            // The kind with the most sites takes about four minutes on a busy CI machine.
+        }, 600_000);
 });

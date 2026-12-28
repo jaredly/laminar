@@ -52,7 +52,7 @@ describe('derive schema stage 5: application-supplied type resolution', () => {
         expect(missing.ok).toBe(false);
         if (!missing.ok) expect(missing.message).toContain('No type `Absent`');
 
-        const plain = `type opaque Plain := {n: U8}\nimpl Plain {\n fn nOf(value: Plain): U8 { let Plain.{n} = value\n n }\n}\n`;
+        const plain = `type opaque Plain = {n: U8}\nimpl Plain {\n fn nOf(value: Plain): U8 { let Plain.{n} = value\n n }\n}\n`;
         const without = analyze('import Plain as Config\n1', { '/app/Plain.lm': plain });
         const denied = resolveApplicationSchema(without, 'Config');
         expect(denied.ok).toBe(false);
@@ -80,15 +80,15 @@ import Form
         "--mode", "Full", "--note", "hi",
     ])
     let summary = match parsed {
-        Schema.Result.Ok(value) -> Config.summary(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Config.summary(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
     let rejected = match Cli.parse(schema, [
         "--title", "x", "--width", "1", "--height", "1", "--count", "1",
         "--preview", "yes", "--mode", "Wide",
     ]) {
-        Schema.Result.Ok(value) -> Config.summary(value)
-        Schema.Result.Err(errors) -> Schema.errorsText(errors)
+        Result.Ok(value) -> Config.summary(value)
+        Result.Err(errors) -> Schema.errorsText(errors)
     }
     (summary, rejected, Form.render(Form.controls(schema)))
 }`;

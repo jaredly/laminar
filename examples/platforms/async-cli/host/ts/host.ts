@@ -8,9 +8,25 @@ declare const process: {
 };
 
 /** `Console.line :: (String) ={OutputError, !Stdout}> ()` */
-export function line(text: string): null {
+export function consoleLine(text: string): null {
     if (process.argv.includes('--fail-output'))
         throw new LaminarThrow({ tag: 'OutputFailed', items: [] });
     process.stdout.write(`${text}\n`);
     return null;
+}
+
+/** `Http.fetch :: (String) ={Error, !Fetch, !Async}> String` */
+export async function httpFetch(url: string, signal: AbortSignal): Promise<string> {
+    try {
+        const response = await fetch(url, { signal });
+        if (response.ok) return await response.text();
+        // Nothing reads the body, so give the connection back.
+        await response.body?.cancel();
+        throw Error(`${response.status}`);
+    } catch (error) {
+        // The task was cancelled, and is to unwind.
+        if (signal.aborted) throw signal.reason;
+        const message = `${url}: ${error instanceof Error ? error.message : String(error)}`;
+        throw new LaminarThrow({ tag: 'FetchFailed', items: [message] });
+    }
 }

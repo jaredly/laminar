@@ -55,16 +55,16 @@ class Retained {
 const extra = `
 fn spikeRestore(mut snapshot) {
     match Snapshot.restore(Model.schema(), ~snapshot) {
-        Schema.Result.Ok(model) -> model
-        Schema.Result.Err(_) -> init()
+        Result.Ok(model) -> model
+        Result.Err(_) -> init()
     }
 }
-fn spikeSave(model: Model) { try { Snapshot.save(Model.schema(), model) } catch { _ -> Schema.Result.Err("internal") } }
+fn spikeSave(model: Model) { try { Snapshot.save(Model.schema(), model) } catch { _ -> Result.Err("internal") } }
 fn spikeRender(model: Model) { try { Render.view(Msg.schema(), view(model)) } catch { _ -> "internal" } }
 fn spikeStep(model: Model, mut message) {
     match Snapshot.restore(Msg.schema(), ~message) {
-        Schema.Result.Err(errors) -> {model: model, status: 2, message: Schema.errorsText(errors)}
-        Schema.Result.Ok(msg) -> {
+        Result.Err(errors) -> {model: model, status: 2, message: Schema.errorsText(errors)}
+        Result.Ok(msg) -> {
             try {
                 {model: update(model, msg), status: 0, message: ""}
             } catch {
@@ -85,7 +85,7 @@ cpSync(join(root, 'examples/platforms/tea-ui'), join(dir, 'tea-ui'), { recursive
 const platform = join(dir, 'tea-ui/platform');
 const manifestPath = join(platform, 'platform.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-manifest.link.imports.push('Snapshot', 'Render');
+manifest.linkImports.push('Snapshot', 'Render');
 writeFileSync(manifestPath, JSON.stringify(manifest));
 writeFileSync(join(platform, 'entry.lm'), readFileSync(join(platform, 'entry.lm'), 'utf8') + extra);
 const file = join(dir, 'tea-ui/apps/todo/main.lm');

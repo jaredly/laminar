@@ -6,20 +6,20 @@ fn slotKey(i, mut ~slots) { let (_, k, _) = ~slots[i]
 fn slotValue(i, mut ~slots) { let (_, _, v) = ~slots[i]
  dup(~v) }
 fn locate(key, i, steps, tomb, mut ~slots) {
-    if steps == Vector.size(~slots) then tomb else {
+    if steps == Vector.size(~slots) { tomb } else {
         let s = status(i, ~slots)
-        if s == 0 then (if tomb >= 0 then tomb else i) else if s == 1 && slotKey(i, ~slots) == key then i else locate(key, (i + 1) % Vector.size(~slots), steps + 1, (if s == 2 && tomb < 0 then i else tomb), ~slots)
+        if s == 0 { (if tomb >= 0 { tomb } else { i }) } else if s == 1 && slotKey(i, ~slots) == key { i } else { locate(key, (i + 1) % Vector.size(~slots), steps + 1, (if s == 2 && tomb < 0 { i } else { tomb }), ~slots) }
     }
 }
 fn find(key, mut ~slots) { locate(key, (key * 17) % Vector.size(~slots), 0, -1, ~slots) }
 fn rehash(i, mut ~old, mut ~next) {
-    if i == Vector.size(~old) then () else {
-        if status(i, ~old) == 1 then {
+    if i == Vector.size(~old) { () } else {
+        if status(i, ~old) == 1 {
             let k = slotKey(i, ~old)
             let at = find(k, ~next)
             next[at] := (1, dup(k), dup(slotValue(i, ~old)))
             ()
-        } else ()
+        } else { () }
         rehash(i + 1, ~old, ~next)
     }
 }
@@ -33,27 +33,27 @@ fn operate(code, mut ~slots, mut ~count) {
     let op = code % 3
     let key = (code / 3) % 23
     let value = code / 69
-    if op == 0 && dup(~count) * 2 >= Vector.size(~slots) then grow(~slots) else ()
+    if op == 0 && dup(~count) * 2 >= Vector.size(~slots) { grow(~slots) } else { () }
     let at = find(key, ~slots)
-    let present = if at < 0 then false else status(at, ~slots) == 1
-    if op == 0 then {
+    let present = if at < 0 { false } else { status(at, ~slots) == 1 }
+    if op == 0 {
         assert(at >= 0)
-        if present == false then { count := dup(dup(~count) + 1)
-                              () } else ()
+        if present == false { count := dup(dup(~count) + 1)
+                              () } else { () }
         slots[at] := (1, dup(key), dup(value))
         value
-    } else if present == false then -1 else {
+    } else if present == false { -1 } else {
         let old = slotValue(at, ~slots)
-        if op == 2 then {
+        if op == 2 {
             slots[at] := (2, 0, 0)
             count := dup(dup(~count) - 1)
             ()
-        } else ()
+        } else { () }
         old
     }
 }
 fn trace(i, mut ~ops, mut ~out, mut ~slots, mut ~count) {
-    if i == Vector.size(~ops) then () else {
+    if i == Vector.size(~ops) { () } else {
         out[i] := dup(operate(dup(~ops[i]), ~slots, ~count))
         trace(i + 1, ~ops, ~out, ~slots, ~count)
     }
@@ -67,7 +67,7 @@ fn kernel(mut ~ops) {
     (out, d)
 }
 fn batch(b, mut ~ops, acc) {
-    if b == 1 then {
+    if b == 1 {
         let (out, d) = kernel(~ops)
         (out, (acc + d) % 1000000007)
     } else {

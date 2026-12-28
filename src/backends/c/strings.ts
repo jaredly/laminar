@@ -1,6 +1,7 @@
 import { sourceEscapes } from '@/src/frontend/display.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printableAscii, spellBytes, utf8 } from '@/src/backend/text.ts';
+import { count, countersVariable } from './lower/counters.ts';
 import type { TranslationUnit } from './syntax.ts';
 
 /**
@@ -34,12 +35,19 @@ export type StringRuntime = {
     functions: RuntimeFunction[];
 };
 
-/** Runtime support emitted only when a program reaches a string layout. */
-export function stringRuntime(): StringRuntime {
+/**
+ * Runtime support emitted only when a program reaches a string layout. `counters` counts the
+ * bytes copied into new strings.
+ */
+export function stringRuntime(counters: boolean): StringRuntime {
     const functions: RuntimeFunction[] = [
         {
             name: 'string_new',
-            uses: ['allocate_context', 'laminar_out_of_memory'],
+            uses: [
+                'allocate_context',
+                'laminar_out_of_memory',
+                ...(counters ? [countersVariable] : []),
+            ],
             signature: `${stringType} *string_new(const char *bytes, size_t length)`,
             body: [
                 { head: 'if (!length)', body: ['return NULL;'] },
@@ -50,6 +58,7 @@ export function stringRuntime(): StringRuntime {
                 `${stringType} *s = allocate_context(sizeof *s + length);`,
                 's->length = length;',
                 'memcpy(s->bytes, bytes, length);',
+                ...(counters ? [count('copied_bytes', 'length')] : []),
                 'return s;',
             ],
         },
@@ -88,6 +97,35 @@ export function stringRuntime(): StringRuntime {
             body: [
                 'size_t n = s ? s->length : 0;',
                 'return n == length && (!length || memcmp(s->bytes, bytes, length) == 0);',
+            ],
+        },
+        {
+            name: 'string_byte_count',
+            uses: ['string_drop'],
+            signature: `int64_t string_byte_count(${stringType} *s)`,
+            body: [
+                'int64_t count = s ? (int64_t)s->length : 0;',
+                'string_drop(s);',
+                'return count;',
+            ],
+        },
+        {
+            name: 'string_char_count',
+            uses: ['string_drop'],
+            signature: `int64_t string_char_count(${stringType} *s)`,
+            body: [
+                'int64_t count = 0;',
+                {
+                    head: 'for (size_t i = 0; s && i < s->length; i++)',
+                    body: [
+                        {
+                            head: 'if ((s->bytes[i] & 0xC0) != 0x80)',
+                            body: ['count++;'],
+                        },
+                    ],
+                },
+                'string_drop(s);',
+                'return count;',
             ],
         },
         {

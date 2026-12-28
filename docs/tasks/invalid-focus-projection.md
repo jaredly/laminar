@@ -25,7 +25,7 @@ Using the `game-2d` example platform (`examples/platforms/game-2d`), save this a
 ```laminar
 // laminar: dual
 app { pf: platform "../platform" }
-type State := {ticks: Int}
+type State = {ticks: Int}
 width :: U32
 const width = 64
 height :: U32
@@ -38,7 +38,7 @@ init :: () ={![]}> State
 fn init(): State { State.{ticks: 0} }
 step :: (~State, Input) ={![]}> ()
 fn step(~state: ~State, input: Input) {
-    if input.quit then { () } else { () }
+    if input.quit { () } else { () }
     state.ticks := dup(~state.ticks) + 1
     ()
 }
@@ -57,7 +57,7 @@ bun run laminar build examples/platforms/game-2d/apps/focusrepro.lm --target c -
 Before the fix: compilation failed with `error [invalid-ir]: Invalid focus projection`.
 
 With the fix: the app builds and runs, with `input.quit` equivalent to the destructured
-`let { quit } = input; if quit ...` version.
+`let { quit } = input; if quit { ... }` version.
 
 Any target that went through specialization and record erasure was affected; the failure was
 target-neutral and occurred before the C backend. The game-2d example previously worked around it

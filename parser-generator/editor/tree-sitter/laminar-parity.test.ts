@@ -55,6 +55,24 @@ describe('accept parity', () => {
         }
     });
 
+    test('`async` where a value belongs is refused by the strict parser, and makes no node', () => {
+        // The strict parser reads these with the alternatives that `refused` in the metadata names,
+        // only to say what to write instead.
+        for (const text of [
+            'fn f() { async g(1) }',
+            'fn f() { g(async g(1)) }',
+            'fn f() { let t = async g(1)\n1 }',
+            'fn f() {\n    ~async g(1)\n    1\n}',
+        ]) {
+            const [first] = parseSource(text).diagnostics;
+            expect({ text, message: first?.message }).toEqual({
+                text,
+                message: expect.stringMatching(/^`~?async` gives a lens on a task/),
+            });
+            expect(shape(parser.parse(text)!)).not.toContain('async_expression');
+        }
+    });
+
     test('random files drawn from the grammar', () => {
         const texts = sampleFiles(400, 11);
         expect(texts.length).toBeGreaterThan(1000);
@@ -66,6 +84,25 @@ describe('accept parity', () => {
                 return error ? [describeError(JSON.stringify(text), text, error)] : [];
             }),
         ).toEqual([]);
+    });
+
+    test('binary expressions continue across line breaks', () => {
+        for (const text of [
+            'fn f(a, b) { a ||\n b }',
+            'fn f(a, b) { a\n || b }',
+            'fn f(a, b) { a +\n b * 2 }',
+            'fn f(a, b) { let x = a &&\n not b\n x }',
+            'fn f(a, b) { a || // comment\n b }',
+            'fn f(a, b) { a ||\n\n b }',
+            'fn f(a, b) { a\n +\n b }',
+            'fn f(a, b) { a -\n b }',
+        ]) {
+            expect({ text, diagnostics: parseSource(text).diagnostics }).toEqual({
+                text,
+                diagnostics: [],
+            });
+            expect(problem(text, text)).toBeNull();
+        }
     });
 
     test('the corpus and the snippets exercise every alternative that can be reached', () => {
@@ -175,18 +212,16 @@ describe('incomplete input', () => {
     /** What an edited tree and a fresh one must always agree on: the tokens, and whether any is wrong. */
     const tokens = (tree: Tree) => ({ error: tree.rootNode.hasError, leaves: leaves(tree) });
 
-    test('known gap: a parse after an edit may take another reading of an ambiguous type', () => {
-        // `H.R/` is the start of a `dotted_type`, which the strict parser takes, and of an
-        // `effectful_type`. Precedence chooses when the two readings meet. After an edit, the
-        // reading that tree-sitter works on first can reuse all that follows in one step, while the
-        // other parses it again and can be dropped before they meet. If the shapes start to agree,
-        // drop the allowance in the next test too.
+    test('a parse after an edit takes the same reading of an ambiguous type', () => {
+        // `H.R/` starts a `dotted_type`, which the strict parser takes, and the parts of an
+        // `effectful_type`, which needs a `!` later. After an edit, the reading that tree-sitter
+        // works on first can reuse all that follows in one step, while the other parses it again,
+        // so the reading that ends as a `dotted_type` must not be dropped before they meet.
         const source = 'd :: t)H.Re\nfn () {{} {)}}';
         const { text, tree } = parseIncrementally(parser, source, 10, 1, '/');
         const fresh = parser.parse(text)!;
-        expect(tokens(tree)).toEqual(tokens(fresh));
-        expect(shape(tree)).toContain('effectful_type[7,11)');
         expect(shape(fresh)).toContain('dotted_type[7,11)');
+        expect(shape(tree)).toBe(shape(fresh));
     });
 
     test('a parse after an edit equals a fresh parse', () => {
@@ -226,7 +261,7 @@ describe('incomplete input', () => {
             tree.delete();
             fresh.delete();
         }
-        // The known gap above. Over 45,000 edits (30 seeds) it was 7, and never more than one a seed.
-        expect(differing.length, differing.join('\n')).toBeLessThanOrEqual(2);
+        // Over 45,000 edits (30 seeds), no edit changed the reading.
+        expect(differing.length, differing.join('\n')).toBe(0);
     }, 60_000);
 });

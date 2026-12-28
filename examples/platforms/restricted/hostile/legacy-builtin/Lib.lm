@@ -1,4 +1,4 @@
-type Lib := {}
+type Lib = {}
 impl Lib {
     fn shout(text) { print(text) }
 }

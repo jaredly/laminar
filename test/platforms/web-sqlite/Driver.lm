@@ -1,0 +1,35 @@
+import http.Http
+import http.Log
+import sql.Db
+import sql.Sql
+
+type Driver = []
+
+// Opens the database at `path` for one request, lends it to `handler`, closes it on every exit,
+// and turns each checked error into a response. Nothing escapes: the host gets plain data.
+impl Driver {
+    serve :: ((mut ~Db, mut Http.Request) ={Http.Error, Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response, String, mut Http.Request) ={!Sql.Open, !Sql.Read, !Sql.Write, !Log.Write}> Http.Response
+    fn serve(handler, path, mut request) {
+        try {
+            let mut db = Db.open(path)
+            let response = try {
+                handler(~db, request)
+            } catch {
+                err -> {
+                    try { Db.close(db) } catch { _ -> () }
+                    throw err
+                }
+            }
+            Db.close(db)
+            response
+        } catch {
+            BadRequest(m) -> Http.failure(400, m)
+            Conflict(m) -> Http.failure(409, m)
+            Forbidden(m) -> Http.failure(403, m)
+            Internal(m) -> Http.failure(500, m)
+            MethodNotAllowed(m) -> Http.failure(405, m)
+            NotFound(m) -> Http.failure(404, m)
+            Db(_) -> Http.failure(500, "database error")
+        }
+    }
+}

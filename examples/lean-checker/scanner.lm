@@ -1,0 +1,65 @@
+type Token = [Delimiter, Text]
+type Tokens = [Empty, Next(Token, Tokens)]
+type ScanResult = [Scanned((Tokens, Bool)), Recovered((Tokens, Bool))]
+
+fn first(mut ~(tokens, flag): mut ~(Tokens, Bool)) { ~tokens }
+
+// Advance past the candidate delimiter, leaving recovery at the next token.
+fn scanDelimiter(mut ~tokens: mut ~Tokens): () {
+    match dup(~tokens) {
+        Tokens.Empty -> throw Bad
+        Tokens.Next(token, rest) -> {
+            tokens := dup(rest)
+            match token {
+                Token.Delimiter -> ()
+                Token.Text -> throw Bad
+            }
+        }
+    }
+}
+
+fn scanOrRecover(mut input: (Tokens, Bool)): ScanResult {
+    try {
+        scanDelimiter(~first(~input))
+        ScanResult.Scanned(input)
+    } catch { Bad -> ScanResult.Recovered(input) }
+}
+
+fn consumeBoth(mut ~left: mut ~Tokens, mut ~right: mut ~Tokens, fail: Bool): () {
+    left := dup(Tokens.Empty)
+    right := dup(Tokens.Next(Token.Delimiter, Tokens.Empty))
+    if fail { throw Bad } else { () }
+}
+
+fn recoverBoth(mut left: (Tokens, Bool), mut right: (Tokens, Bool), fail: Bool): ((Tokens, Bool), (Tokens, Bool)) {
+    try {
+        consumeBoth(~first(~left), ~first(~right), fail)
+    } catch { Bad -> () }
+    (left, right)
+}
+
+test "scanning a delimiter returns the unconsumed tokens" {
+    let tail = Tokens.Next(Token.Text, Tokens.Empty)
+    assert(scanOrRecover((Tokens.Next(Token.Delimiter, dup(tail)), false)) == ScanResult.Scanned((tail, false)))
+}
+
+test "a failed scan restores the unconsumed tokens before recovery" {
+    let tail = Tokens.Next(Token.Delimiter, Tokens.Empty)
+    assert(scanOrRecover((Tokens.Next(Token.Text, dup(tail)), true)) == ScanResult.Recovered((tail, true)))
+}
+
+test "recovery on empty input preserves the empty stream" {
+    assert(scanOrRecover((Tokens.Empty, true)) == ScanResult.Recovered((Tokens.Empty, true)))
+}
+
+test "a checked error restores both lens owners" {
+    let input = Tokens.Next(Token.Text, Tokens.Empty)
+    let expected = ((Tokens.Empty, true), (Tokens.Next(Token.Delimiter, Tokens.Empty), false))
+    assert(recoverBoth((dup(input), true), (dup(input), false), true) == expected)
+}
+
+test "success restores both lens owners" {
+    let input = Tokens.Next(Token.Text, Tokens.Empty)
+    let expected = ((Tokens.Empty, true), (Tokens.Next(Token.Delimiter, Tokens.Empty), false))
+    assert(recoverBoth((dup(input), true), (dup(input), false), false) == expected)
+}

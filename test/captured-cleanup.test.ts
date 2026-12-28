@@ -70,34 +70,34 @@ it('prints the complete captured callable environment lifecycle', () => {
       #include <stdbool.h>
       #include <errno.h>
       typedef struct Unit Unit;
-      typedef struct Callable_Value_475c0aaa32 Callable_Value_475c0aaa32;
-      typedef struct Environment_int64_t_b9cd51b7a2 Environment_int64_t_b9cd51b7a2;
-      typedef Unit (*Func_to_Unit_7c760fc1f2)(void *);
+      typedef struct Environment_int64_t_720732b75b Environment_int64_t_720732b75b;
+      typedef struct Callable_Value_a856410f93 Callable_Value_a856410f93;
+      typedef Unit (*Func_to_Unit_0692a4f275)(void *);
       struct Unit { unsigned char inhabitant; };
-      struct Callable_Value_475c0aaa32 { void *environment; Func_to_Unit_7c760fc1f2 dispose; };
-      struct Environment_int64_t_b9cd51b7a2 { int64_t capture0; };
+      struct Environment_int64_t_720732b75b { int64_t capture0; };
+      struct Callable_Value_a856410f93 { void *environment; Func_to_Unit_0692a4f275 dispose; };
       static size_t live_contexts = 0;
       void laminar_out_of_memory(const char *operation);
       void *allocate_context(size_t size);
       void release_context(void *context);
       int64_t cleanup(void *environment);
       int64_t entry(void *environment);
-      Unit dispose0(void *environment);
+      Unit dispose1(void *environment);
       void print_int(int64_t value);
       int64_t cleanup(void *environment) {
-          int64_t resource = ((Environment_int64_t_b9cd51b7a2 *)environment)->capture0;
+          int64_t resource = ((Environment_int64_t_720732b75b *)environment)->capture0;
           release_context(environment);
           return resource;
       }
       int64_t entry(void *environment) {
           (void)environment;
-          Environment_int64_t_b9cd51b7a2 *v2 = allocate_context(sizeof *v2);
+          Environment_int64_t_720732b75b *v2 = allocate_context(sizeof *v2);
           v2->capture0 = 2;
-          Callable_Value_475c0aaa32 cleanup_2 = (Callable_Value_475c0aaa32){.environment=v2, .dispose=dispose0};
+          Callable_Value_a856410f93 cleanup_2 = (Callable_Value_a856410f93){.environment=v2, .dispose=dispose1};
           return cleanup(cleanup_2.environment);
       }
-      Unit dispose0(void *environment) {
-          Environment_int64_t_b9cd51b7a2 *captured = environment;
+      Unit dispose1(void *environment) {
+          Environment_int64_t_720732b75b *captured = environment;
           release_context(captured);
           return (Unit){0};
       }
@@ -107,23 +107,24 @@ it('prints the complete captured callable environment lifecycle', () => {
           exit(71);
       }
       void *allocate_context(size_t size) {
-          if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+          if (size > SIZE_MAX - sizeof(uint64_t)) {
               laminar_out_of_memory("a heap allocation");
           }
-          size_t *context = malloc(size + 2 * sizeof *context);
+          uint64_t *context = malloc(size + sizeof *context);
           if (!context) {
               laminar_out_of_memory("a heap allocation");
           }
           ++live_contexts;
-          *context = 1;
-          return context + 2;
+          *context = 256;
+          return context + 1;
       }
       void release_context(void *context) {
           if (!context || live_contexts == 0) {
               abort();
           }
-          size_t *refs = (size_t *)context - 2;
-          if (--*refs) {
+          uint64_t *refs = (uint64_t *)context - 1;
+          *refs -= 256;
+          if (*refs >= 256) {
               return;
           }
           --live_contexts;

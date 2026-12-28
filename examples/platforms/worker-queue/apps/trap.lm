@@ -27,10 +27,10 @@ fn onMessage(message) {
 
 onTimer :: (Timer.Tick) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
 fn onTimer(tick) {
-    if tick.name == "trap" then { Log.line("${1 + "oops"}") } else { Log.line("timer ${tick.name}") }
+    if tick.name == "trap" { Log.line("${1 + "oops"}") } else { Log.line("timer ${tick.name}") }
 }
 
 onSignal :: (Worker.Signal) ={Worker.Error, !Log.Write, !Queue.Publish, !Timer.Schedule, !Worker.Control, !Stats.Count}> ()
 fn onSignal(signal) {
-    if signal.name == "HUP" then { Log.line("${1 + "oops"}") } else { Log.line("signal ${signal.name}") }
+    if signal.name == "HUP" { Log.line("${1 + "oops"}") } else { Log.line("signal ${signal.name}") }
 }

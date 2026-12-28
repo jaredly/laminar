@@ -43,17 +43,17 @@ if (unavailable) {
 }
 
 // Types declared in an impl are public. The checked-error alias names `Lookup.Tree`.
-const HOST_MODULE = `type HostError = [Broken(String), Bad(Lookup.Tree)]
-type Lookup := {}
+const HOST_MODULE = `alias HostError = [Broken(String), Bad(Lookup.Tree)]
+type Lookup = {}
 impl Lookup {
-    type Tree := [Leaf(Int), Branch(List(Tree))]
-    type Chain := [End, Link(Int, Chain)]
-    type Named := [Done, Then(String, Named)]
-    type Dir := {name: String, kids: List(Dir)}
-    type A := [X(Int), Y(B)]
-    type B := [Z, W(A)]
-    type Msg := [Add(String), Done, Remove(Int)]
-    type Node(m) := [Text(String), Column(List(Node(m))), Button(String, m)]
+    type Tree = [Leaf(Int), Branch(List(Tree))]
+    type Chain = [End, Link(Int, Chain)]
+    type Named = [Done, Then(String, Named)]
+    type Dir = {name: String, kids: List(Dir)}
+    type A = [X(Int), Y(B)]
+    type B = [Z, W(A)]
+    type Msg = [Add(String), Done, Remove(Int)]
+    type Node(m) = [Text(String), Column(List(Node(m))), Button(String, m)]
     tree :: (Tree) => Tree
     fn tree(t) { t }
     chain :: (Chain) => Chain
@@ -205,11 +205,11 @@ function declaredTypes(header: string) {
         if (!match) throw Error(`No union with cases ${cases}`);
         return `lm_u_${match[1]}`;
     };
-    const tree = alias('lm_echoTree_arg0');
-    const chain = alias('lm_echoChain_arg0');
-    const a = alias('lm_echoMutual_arg0');
-    const named = alias('lm_echoNamed_arg0');
-    const node = alias('lm_echoView_arg0');
+    const tree = alias('lm_app_echoTree_arg0');
+    const chain = alias('lm_app_echoChain_arg0');
+    const a = alias('lm_app_echoMutual_arg0');
+    const named = alias('lm_app_echoNamed_arg0');
+    const node = alias('lm_app_echoView_arg0');
     const dirMatch =
         /field map: f_6b696473=kids, f_6e616d65=name \*\/\nstruct (lm_t_[0-9a-f]+) \{/.exec(header);
     if (!dirMatch) throw Error('No Dir record');
@@ -466,10 +466,10 @@ static Tree copy_tree(Pool *pool, const Tree *t, long depth) {
     if (depth == g_poison) out.tag = 9;
     return out;
 }
-static lm_status h_tree(void *context, const Tree *a0, lm_h_tree_outcome *out) {
+static lm_status h_tree(void *context, const Tree *a0, lm_host_h_tree_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_tree_outcome){0};
+    *out = (lm_host_h_tree_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     if (strcmp(g_case, "deep") == 0) {
@@ -489,10 +489,10 @@ static lm_status h_tree(void *context, const Tree *a0, lm_h_tree_outcome *out) {
     out->as.ok.value = copy_tree(pool, a0, 0);
     return out->status;
 }
-static lm_status h_chain(void *context, const Chain *a0, lm_h_chain_outcome *out) {
+static lm_status h_chain(void *context, const Chain *a0, lm_host_h_chain_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_chain_outcome){0};
+    *out = (lm_host_h_chain_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     size_t links = 0;
@@ -520,10 +520,10 @@ static Dir copy_dir(Pool *pool, const Dir *d) {
     }
     return out;
 }
-static lm_status h_dir(void *context, const Dir *a0, lm_h_dir_outcome *out) {
+static lm_status h_dir(void *context, const Dir *a0, lm_host_h_dir_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_dir_outcome){0};
+    *out = (lm_host_h_dir_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     out->as.ok.value = copy_dir(pool, a0);
@@ -547,10 +547,10 @@ static NodeA copy_a(Pool *pool, const NodeA *a) {
     *copy = copy_b(pool, b);
     return A_Y(copy);
 }
-static lm_status h_mutual(void *context, const NodeA *a0, lm_h_mutual_outcome *out) {
+static lm_status h_mutual(void *context, const NodeA *a0, lm_host_h_mutual_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_mutual_outcome){0};
+    *out = (lm_host_h_mutual_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     out->as.ok.value = copy_a(pool, a0);
@@ -575,20 +575,20 @@ static Node copy_node(Pool *pool, const Node *n) {
     assert(N_GET_BUTTON(n, &label, &m));
     return N_BUTTON(pool_view(pool, label, 1), copy_msg(pool, &m));
 }
-static lm_status h_view(void *context, const Node *a0, lm_h_view_outcome *out) {
+static lm_status h_view(void *context, const Node *a0, lm_host_h_view_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_view_outcome){0};
+    *out = (lm_host_h_view_outcome){0};
     Pool *pool = pool_new(&out->owner);
     out->status = LM_STATUS_OK;
     out->as.ok.value = copy_node(pool, a0);
     return out->status;
 }
 /* Error row: 1=Bad(Tree), 2=Broken(String). */
-static lm_status h_failing(void *context, int64_t a0, lm_h_failing_outcome *out) {
+static lm_status h_failing(void *context, int64_t a0, lm_host_h_failing_outcome *out) {
     (void)context;
     g_calls++;
-    *out = (lm_h_failing_outcome){0};
+    *out = (lm_host_h_failing_outcome){0};
     Pool *pool = pool_new(&out->owner);
     if (strcmp(g_case, "bad") == 0 || strcmp(g_case, "badbad") == 0) {
         Tree *kids = pool_alloc(pool, 3 * sizeof *kids);
@@ -626,21 +626,24 @@ static lm_instance *start(void) {
     assert(lm_create(&host, &instance, &failure) == LM_STATUS_OK);
     return instance;
 }
-/* Every program-side allocation made during a scenario is freed once its outcome is released.
-   The instance tracks each runtime allocation and frees what is left when it is destroyed, so a
-   leak is only visible BEFORE the destroy. A program's own result is never released by the entry
-   (it stays on the instance until destroy, by design), so the check "the instance holds nothing"
-   is made where only the input conversion ran: an export whose argument was refused. The counting
-   allocator (see alloc_hook.h) also covers what the instance does not track, the output arenas. */
-static void settle_at(lm_instance *instance, lm_status status, int checked, int line) {
-    if (checked && status == LM_STATUS_FATAL && instance->allocations) {
-        fprintf(stderr, "leak: a refused argument left runtime allocations (line %d)\n", line);
+/* Every program-side allocation made during a scenario is freed by the generated glue: the entry
+   drops its result once copied out and any argument it only borrowed, and a hosted operation's
+   wrapper drops the arguments it owns. The instance tracks each runtime allocation and frees
+   what is left only when it is destroyed, so a leak is visible BEFORE the destroy: a successful
+   entry must leave nothing. A refused argument is checked too, where only the input conversion
+   ran; a fatal exit after the call may keep what it held until destroy. The counting allocator
+   (see alloc_hook.h) also covers what the instance does not track, the output arenas. */
+static void settle_at(lm_instance *instance, lm_status status, int refused, int line) {
+    /* A pool keeps freed blocks until its instance goes, which the last check covers. */
+    if (!LM_POOLED && instance->allocations &&
+        (status == LM_STATUS_OK || (refused && status == LM_STATUS_FATAL))) {
+        fprintf(stderr, "leak: the instance still held runtime allocations (line %d)\n", line);
         abort();
     }
     assert(lm_destroy(instance) == LM_STATUS_OK);
     if (g_allocs != g_frees) { fprintf(stderr, "leak: %ld allocations, %ld frees\n", g_allocs, g_frees); abort(); }
 }
-#define settle(instance) settle_at(instance, LM_STATUS_OK, 0, __LINE__)
+#define settle(instance, status) settle_at(instance, status, 0, __LINE__)
 #define settle_input(instance, status) settle_at(instance, status, 1, __LINE__)
 #define RELEASE(out) do { if ((out).owner.release) (out).owner.release((out).owner.context); } while (0)
 #define EXPECT_FATAL(status, out, expected) do { \
@@ -651,8 +654,8 @@ static void settle_at(lm_instance *instance, lm_status status, int checked, int 
 /* One call of an export taking one parameter; N makes the names unique within a block. */
 #define CALL(NAME, ARG, N) \
     lm_instance *instance##N = start(); \
-    lm_##NAME##_args args##N = {ARG}; \
-    lm_##NAME##_outcome out##N = {0}; \
+    lm_app_##NAME##_args args##N = {ARG}; \
+    lm_app_##NAME##_outcome out##N = {0}; \
     lm_status status##N = app_##NAME(instance##N, &args##N, &out##N);
 
 int main(void) {
@@ -678,7 +681,7 @@ int main(void) {
         Tree input = sample_tree();
         assert(tree_eq(&input, &out1.as.ok.value, 1));
         RELEASE(out1);
-        settle(instance1);
+        settle(instance1, status1);
     }
     {
         /* A leaf, an empty branch and a wide branch. */
@@ -702,7 +705,7 @@ int main(void) {
         CALL(runTree, wide, 1)
         assert(status1 == LM_STATUS_OK && tree_eq(&wide, &out1.as.ok.value, 1));
         RELEASE(out1);
-        settle(instance1);
+        settle(instance1, status1);
     }
 
     /* ---- Chain: direct recursion is a pointer field ---- */
@@ -718,7 +721,7 @@ int main(void) {
         assert(status2 == LM_STATUS_OK);
         assert(chain_check(&out2.as.ok.value, 1, 0) == (long)links); /* the host returned 1..n */
         RELEASE(out2);
-        settle(instance2);
+        settle(instance2, status2);
     }
 
     /* ---- a case with owned items before the recursive one: a failure releases the earlier items ---- */
@@ -786,7 +789,7 @@ int main(void) {
         back = out2.as.ok.value;
         assert(view_is(back.NAME, "root!") && view_is(back.KIDS.data[1].KIDS.data[0].NAME, "leaf!"));
         RELEASE(out2);
-        settle(instance2);
+        settle(instance2, status2);
     }
 
     /* ---- mutual recursion: each member is a pointer to the other ---- */
@@ -799,7 +802,7 @@ int main(void) {
         CALL(runMutual, a, 2)
         assert(status2 == LM_STATUS_OK && a_eq(&a, &out2.as.ok.value, 1));
         RELEASE(out2);
-        settle(instance2);
+        settle(instance2, status2);
     }
 
     /* ---- Node(Msg): a generic recursive sum with a nominal sum payload ---- */
@@ -836,7 +839,7 @@ int main(void) {
         assert(N_GET_BUTTON(&top.data[1], &label, &m) && view_is(label, "add!"));
         assert(M_GET_ADD(&m, &s) && view_is(s, "milk"));
         RELEASE(out2);
-        settle(instance2);
+        settle(instance2, status2);
         /* A bad string in a button deep in the tree. */
         inner[1] = N_BUTTON((lm_view){BAD, 2}, M_DONE());
         CALL(echoView, root, 3)
@@ -885,7 +888,7 @@ int main(void) {
             assert(status1 == LM_STATUS_OK && chain_check(&out1.as.ok.value, 1, 0) == (long)links);
             RELEASE(out1);
         } else EXPECT_FATAL(status1, out1, "invalid-value");
-        settle(instance1);
+        settle(instance1, status1);
     }
     for (size_t branches = MAX_DEPTH - 1; branches <= MAX_DEPTH; branches++) {
         g_case = "deep"; g_n = branches;
@@ -899,7 +902,7 @@ int main(void) {
             assert(tree_eq(&expected, &out1.as.ok.value, 0));
             RELEASE(out1);
         } else EXPECT_FATAL(status1, out1, "invalid-value");
-        settle(instance1);
+        settle(instance1, status1);
     }
     /* The depth is checked on the way out too: the program makes the value one level deeper. */
     for (size_t links = MAX_DEPTH - 2; links <= MAX_DEPTH - 1; links++) {
@@ -914,7 +917,7 @@ int main(void) {
             assert(n == (long)links + 1 && C_IS_END(cur));
             RELEASE(out1);
         } else EXPECT_FATAL(status1, out1, "invalid-value");
-        settle(instance1);
+        settle(instance1, status1);
     }
 
     /* ---- a host-built cyclic pointer graph is rejected at the cap, not looped on ---- */
@@ -948,12 +951,12 @@ int main(void) {
         CALL(runChain, nodes[0], 5)
         g_case = "";
         EXPECT_FATAL(status5, out5, "invalid-value");
-        settle(instance5);
+        settle(instance5, status5);
         g_case = "cyclic";
         CALL(runTree, T_LEAF(0), 6)
         g_case = "";
         EXPECT_FATAL(status6, out6, "invalid-value");
-        settle(instance6);
+        settle(instance6, status6);
     }
 
     /* ---- invalid input anywhere in the value releases the partly built copy exactly once ---- */
@@ -1030,19 +1033,19 @@ int main(void) {
             g_poison = -1;
             assert(g_releases == before + 1);
             EXPECT_FATAL(status1, out1, "invalid-value");
-            settle(instance1);
+            settle(instance1, status1);
         }
         g_case = "nulldata";
         CALL(runTree, sample_tree(), 2)
         g_case = "";
         EXPECT_FATAL(status2, out2, "invalid-value");
-        settle(instance2);
+        settle(instance2, status2);
         Chain *c = chain_nodes(5, 0);
         g_case = "nullref";
         CALL(runChain, c[0], 3)
         g_case = "";
         EXPECT_FATAL(status3, out3, "invalid-value");
-        settle(instance3);
+        settle(instance3, status3);
     }
 
     /* ---- a recursive value in a checked-error payload ---- */
@@ -1062,26 +1065,26 @@ int main(void) {
         assert(T_GET_LEAF(&low.data[0], &leaf) && leaf == 2);
         assert(T_GET_BRANCH(&low.data[1], &low) && low.length == 0);
         RELEASE(out1);
-        settle(instance1);
+        settle(instance1, status1);
         g_case = "broken";
         CALL(runFailing, 9, 2)
         g_case = "";
         assert(status2 == LM_STATUS_DECLARED_ERROR && out2.as.declared.error.tag == 2);
         assert(view_is(out2.as.declared.error.as.c2.v0, "boom"));
         RELEASE(out2);
-        settle(instance2);
+        settle(instance2, status2);
         CALL(runFailing, 9, 3)
         assert(status3 == LM_STATUS_OK);
         Tree nine = T_LEAF(9);
         assert(tree_eq(&nine, &out3.as.ok.value, 0));
         RELEASE(out3);
-        settle(instance3);
+        settle(instance3, status3);
         /* A malformed recursive payload in the error: the host's outcome is rejected. */
         g_case = "badbad";
         CALL(runFailing, 9, 4)
         g_case = "";
         EXPECT_FATAL(status4, out4, "invalid-value");
-        settle(instance4);
+        settle(instance4, status4);
     }
 
     /* ---- the output outlives the instance and the producer's storage ---- */
@@ -1144,7 +1147,7 @@ describe('C recursive types: generated declarations', () => {
             root: '/main.lm',
             modules: {
                 '/main.lm': 'import Lookup\n()',
-                '/Lookup.lm': `type Lookup := {}
+                '/Lookup.lm': `type Lookup = {}
 impl Lookup {
     step :: (Int) => Int
     fn step(n) { n }
@@ -1184,8 +1187,13 @@ fn run(n) { Lookup.step(n) }
 });
 
 describe('C recursive types: conformance under sanitizers', () => {
-    for (const optimize of [false, true])
-        it(`converts recursive values in both directions (optimized=${optimize})`, () => {
+    // The sanitizers turn the instance's block pool off, so one build turns it on.
+    for (const [optimize, pooled] of [
+        [false, false],
+        [true, false],
+        [true, true],
+    ])
+        it(`converts recursive values in both directions (optimized=${optimize}, pooled=${pooled})`, () => {
             if (unavailable) {
                 console.warn(`[c-recursive] UNAVAILABLE optimized=${optimize}: ${unavailable}`);
                 return;
@@ -1199,7 +1207,18 @@ describe('C recursive types: conformance under sanitizers', () => {
             const compile = (sources: string[], out: string, extra: string[] = []) =>
                 run(
                     'clang',
-                    [...cFlags, level, '-Igenerated', '-I.', ...extra, '-c', ...sources, '-o', out],
+                    [
+                        ...cFlags,
+                        level,
+                        `-DLM_POOLED=${Number(pooled)}`,
+                        '-Igenerated',
+                        '-I.',
+                        ...extra,
+                        '-c',
+                        ...sources,
+                        '-o',
+                        out,
+                    ],
                     root,
                 );
             // Only the generated sources see the counting allocator.

@@ -47,9 +47,8 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `languagePolicy`        | Carries `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
 | `authorizedOpaqueTypes` | Deprecated compatibility input; never permits an opaque transfer. Use checked conversion wrappers.                                                                                                                                             |
-| `suspendingEffects`     | Additional suspending effect names. Suspension and tasks reachable through runtime-service operations are rejected, from validated service metadata and independently of effect spelling, unless the adapter sets `scheduler: true` (a runtime that implements the task services itself, such as Go's goroutines and timers). Programs without resolved runtime authority also reject the bundled package's suspending effects, derived from the same service behavior.                                                                                      |
-| `scheduler`             | Optional adapter capability. When `true`, an exported entry may reach the task runtime services even on a native profile; the host still calls the entry synchronously, so the version-1 foreign-operation contract is unchanged.                                                                                      |
-| `generatorVersion`      | Generated binding format version; defaults to the current version (5). Other versions are rejected.                                                                                                                                                                           |
+| `scheduler`             | Set by a `go-native` adapter whose programs may perform `!Async`; the host still calls the entry synchronously. The TypeScript profiles always may, and the others never (`boundary/no-scheduler`). |
+| `generatorVersion`      | Generated binding format version; defaults to the current version (7). Other versions are rejected.                                                                                                                                                                           |
 | `adapterId`, `ownerId`  | Opaque identities carried to later artifact stages.                                                                                                                                                                        |
 
 ### `ValidatedBoundary`
@@ -87,7 +86,8 @@ For ABI 1 and 2, both directions use exactly this subset (ABI 3 differs: see bel
 Rejected with field-qualified diagnostics: open records, recursive nominal shapes, `Char`,
 non-empty tuples, open or empty unions, function fields, `List`/`Option`/`Chan` and other
 collections, lens/borrow positions, `capture`d function values, linear resources and opaque
-values, residual `needs`, unresolved type parameters and suspending operations/effects.
+values, residual `needs`, unresolved type parameters and functions that perform
+`!Async`.
 
 Records retain the checker's field sequence exactly, including when callers supply an
 explicitly ordered checked structural record.
@@ -102,12 +102,13 @@ never transferable; owner-authored checked wrappers convert them to public wire 
 
 The validated model encodes the version-1 protocol before code generation:
 
-- statuses `Ok = 0`, `DeclaredError = 1`, `Fatal = 2`, `LifecycleError = 3`;
+- statuses `Ok = 0`, `DeclaredError = 1`, `Fatal = 2`, `LifecycleError = 3`; Go also has `Cancelled = 4`, which only an
+  `!Async` operation may give;
 - fatal codes `invalid-value`, `host-fault`, `allocation`, `panic`, `deferred-type-error`,
   `lifecycle`;
 - lifecycle states `Ready`, `Running`, `Finished`, `Failed`, `Destroyed`;
 - error-case discriminators are one-based in canonical case-name order; zero is invalid;
-- inputs are borrowed only for the synchronous call, outputs are producer-owned, transfers are
+- inputs are borrowed only for the call, outputs are producer-owned, transfers are
   deep copies, a fatal outcome poisons the instance, a lifecycle error executes no user code,
   and one entry may run once per instance.
 
@@ -128,7 +129,7 @@ Wasm (the `c-native`, `go-native` and direct Wasm profiles) have no reference in
 | --- | --- | --- |
 | Validate | `validateBoundary(program, { abiVersion: 3, profile: 'ts-node' \| 'ts-browser', ... })` | The same validator with a reference transfer policy: non-empty tuples, `Vector(t)` as its own node, declared opaque nominals, `Option`, and call-scoped `mut ~T` borrows are admitted; `Char`, owned lenses, lens results, function values, unresolved generics and dependency rows are still refused, and a wrapper that can throw is `boundary/wrapper-throws` |
 | Plan | `planReferenceBoundary(validated)` | A position-independent `ReferenceBoundaryPlan`: declarations (record, union, opaque; sorted, with their runtime tags and `recursive` flag), and per signature the semantic mode of every parameter and result (`shared`, `owned`, `borrowed`) |
-| Emit | `emitBoundary(validated, ...)` | `laminar_generated/bindings.ts` (declarations, constructors, guards, `LmList`, `LmProgram`, `LmHostOperations`, `LmValues`) and a program module whose only entry is `createProgram(hostOperations)`. There is no wire plan, no wire adapter and no `setHost` module export |
+| Emit | `emitBoundary(validated, ...)` | `laminar_generated/bindings.ts` (declarations, constructors, guards, `LmList`, `LmProgram`, `LmHostOperations`, `LmValues`) and a program module whose only entry is `createProgram(hostOperations)`. The module also exports `hot`, declared as `LmHot` in the bindings: always `undefined` in a build. There is no wire plan, no wire adapter and no `setHost` module export |
 
 Conventions (`REFERENCE_CONVENTIONS`): `inputs` and `outputs` are `runtime-reference`, `copies` is `none`,
 `representation` is `runtime-reference` and `ownedArguments` is `transfer` (ABI 1 and 2: `wire-copy` and
@@ -144,6 +145,11 @@ and `fromHost`, `copyToUint8Array`, `copyFromUint8Array`) are the only operation
 called.
 
 ## Binding files (version 1)
+
+A platform package does not write this file: its loader derives each symbol from the Laminar name
+(see [the author guide](platform-author-guide.md#names-come-from-the-laminar-name)). The file is the
+compiler's input, so it takes the symbols its caller chose. Generated names use the whole symbol, so
+`host_line` gives `lm_host_line_outcome`.
 
 The exact shape is:
 
@@ -185,9 +191,9 @@ expected)` accepts text, a raw value or a parsed file.
 - owner/definition identities and the complete operation/wrapper tables;
 - wire types, including nominal identity and ordered record fields;
 - checked errors (names, one-based discriminators, payload wire types);
-- effects, ownership and synchronous conventions;
+- effects (`Async` among them, which says how a call completes) and ownership;
 - the binding maps (sorted by identity, so entry order does not matter);
-- target layout (`TargetConfig` plus `targetKey`) and the generator version (currently 5);
+- target layout (`TargetConfig` plus `targetKey`) and the generator version (currently 7);
 - the ABI-specific conventions: `inputs`, `outputs`, `copies`, `representation` and `ownedArguments`, and for ABI 3 the
   `reference` layout and helper API versions, so changing how values cross or what the generated helpers
   promise changes the fingerprint and every build key derived from it.
@@ -267,7 +273,7 @@ Laminar modules:
 
 ```laminar
 // /app/Console.lm
-type Console := {}
+type Console = {}
 impl Console {
     line :: (String) ={!Stdout}> ()
     fn line(text) { () }

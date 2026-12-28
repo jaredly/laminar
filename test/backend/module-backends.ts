@@ -2,18 +2,21 @@
 // result. Schema tests use this because their programs need a module host (the Schema library).
 import { expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { compileProgram, compileTs } from '@/src/compiler.ts';
+import { compileProgram, compileTs, compileWasmProgram } from '@/src/compiler.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { goTarget } from '@/src/backend/target.ts';
 import { buildAndRun } from '@/src/backends/c/build.ts';
 import { buildAndRunGo } from '@/src/backends/go/build.ts';
 import { buildTs } from '@/src/backends/ts/build.ts';
+import { runWasm } from '@/src/backends/wasm/run.ts';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
 import type { TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 import { backendAvailable, normalize } from './backends.ts';
 
-export type ModuleBackend = 'reference' | 'native' | 'go' | 'ts';
+export type ModuleBackend = 'reference' | 'native' | 'go' | 'ts' | 'wasm';
 export const moduleBackends: readonly ModuleBackend[] = ['reference', 'native', 'go', 'ts'];
+/** The module backends plus direct Wasm, for fixtures that cover both. */
+export const moduleBackendsWithWasm: readonly ModuleBackend[] = [...moduleBackends, 'wasm'];
 
 /**
  * Run `program` on one backend and check its entry result. `undefined` means the backend's
@@ -40,6 +43,15 @@ export async function runModuleBackend(
         } finally {
             build.cleanup();
         }
+    }
+    if (name === 'wasm') {
+        // The JSON fixtures build 1 MiB documents, whose arena allocations need room beyond the
+        // 16 MiB default.
+        const compiled = compileWasmProgram(program, '', { maxMemoryPages: 1024 });
+        const run = runWasm(compiled.bytes, {});
+        if (run.results.length !== 1)
+            throw Error(`Wasm returned ${run.results.length} results, expected 1`);
+        return normalize(run.results[0]);
     }
     if (!backendAvailable(name)) return undefined;
     if (name === 'native') {

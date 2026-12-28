@@ -1,7 +1,7 @@
 import ./Mode
 import pf.Rgb
 
-type Settings := {
+type Settings = {
     /// Canvas background.
     background: Rgb,
     /// Canvas foreground.

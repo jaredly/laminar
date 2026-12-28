@@ -386,12 +386,18 @@ export function collectTypeFingerprintTypes(unit: IRUnit): Map<string, SemanticT
     return found;
 }
 
+/** The name of a type as its declaration writes it, without the module it is in. */
+export const typeDisplayName = (name: string): string =>
+    decodeDeclarationIdentity(name)?.path.join('.') ?? name;
+
 /** A readable rendering of a scheme type, for messages that name a disagreement. */
 export function readableSignature(scheme: SchemeShape): string {
-    return printSemanticType(scheme.type, scheme.quantified ?? []);
+    return readableType(scheme.type, scheme.quantified ?? []);
 }
 
 /** A readable rendering of one semantic type. */
 export function readableType(type: SemanticType, quantified: readonly string[] = []): string {
-    return printSemanticType(type, quantified);
+    return printSemanticType(type, quantified, (name, kind) =>
+        kind === 'type' ? typeDisplayName(name) : name,
+    );
 }

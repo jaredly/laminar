@@ -1,4 +1,4 @@
-type P := {a: String, b: String}
+type P = {a: String, b: String}
 {
     let mut p = P.{a: "1", b: "2"}
     let mut count = 0

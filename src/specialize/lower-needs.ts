@@ -224,18 +224,11 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
             origin: string,
             ambient: Ambient,
             wanted: Entry[],
-            copies: boolean,
         ): Map<string, ValueId> =>
             new Map(
                 wanted.map((e) => [
                     e.name,
-                    read(
-                        into,
-                        origin,
-                        entrySlot(ambient, e.name, origin),
-                        e.type,
-                        copies ? irPlain(e.type) : shared(e.type),
-                    ),
+                    read(into, origin, entrySlot(ambient, e.name, origin), e.type, shared(e.type)),
                 ]),
             );
         const record = (
@@ -254,18 +247,11 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
             origin: string,
             ambient: Ambient,
             wanted: Entry[],
-            copies: boolean,
         ): ValueId => {
             const type = recordOf(wanted);
             if (ambient.place && typeKey(type) === typeKey(recordOf(ambient.entries)))
-                return read(
-                    into,
-                    origin,
-                    { place: ambient.place, path: [] },
-                    type,
-                    copies ? irPlain(type) : shared(type),
-                );
-            return record(into, origin, wanted, reads(into, origin, ambient, wanted, copies));
+                return read(into, origin, { place: ambient.place, path: [] }, type, shared(type));
+            return record(into, origin, wanted, reads(into, origin, ambient, wanted));
         };
 
         /**
@@ -413,7 +399,7 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                     const entries = [entry, ...kept];
                     const place = fresh('record');
                     const setup: Instruction[] = [];
-                    const values = reads(setup, i.origin, ambient, kept, false);
+                    const values = reads(setup, i.origin, ambient, kept);
                     values.set(i.name, i.value);
                     const value = record(setup, i.origin, entries, values);
                     setup.push({
@@ -449,7 +435,7 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                     if (!wanted.length && !wider) renamed.set(i.out.id, i.value);
                     else if (i.op === 'widen') adapter(out, i.origin, i.out, i.value);
                     else {
-                        const value = supplyRecord(out, i.origin, ambient, wanted, false);
+                        const value = supplyRecord(out, i.origin, ambient, wanted);
                         adapter(out, i.origin, i.out, i.value, {
                             value,
                             type: recordOf(wanted),
@@ -460,8 +446,7 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                     const wanted = readable(callee.needs);
                     if (!wanted.length) out.push(i);
                     else {
-                        // A spawned task shares nothing that its spawner could change.
-                        const value = supplyRecord(out, i.origin, ambient, wanted, !!i.detached);
+                        const value = supplyRecord(out, i.origin, ambient, wanted);
                         out.push({ ...i, args: [value, ...i.args] });
                     }
                 } else if (i.op === 'scope') out.push({ ...i, body: block(i.body, ambient) });

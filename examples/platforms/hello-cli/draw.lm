@@ -2,7 +2,7 @@ app { pf: platform "../image-draw" }
 import pf.Canvas
 import pf.Rgb
 
-type Config := {
+type Config = {
     width: Int,
     height: Int
 }

@@ -32,6 +32,16 @@ import {
     PatPart,
     PathPart,
     TypePart,
+    TypeSegment,
+    EffectfulRun,
+    EffectfulName,
+    EffectfulSegmentName,
+    EffectfulAfterName,
+    EffectfulAfterDotted,
+    EffectfulContinuation,
+    TypeTuple,
+    TypeUnion,
+    TypeRecord,
     LensPart,
     TypeField,
     Needs,
@@ -47,6 +57,7 @@ import {
     Lens,
     LensOp,
     Linear,
+    TightOperand,
     IfPart,
     LinearOps,
     FnArg,
@@ -55,6 +66,8 @@ import {
     LensCase,
     LinearInterp,
     HeaderItem,
+    UsesEntry,
+    Exposure,
     Requirement,
     Derivation,
 } from './ast.ts';
@@ -65,13 +78,13 @@ export const grammar = new Grammar(
         reserved: [
             'import',
             'inject',
+            'async',
             'let',
             'lens',
             'mut',
             'linear',
             'not',
             'if',
-            'then',
             'else',
             '~',
             '<-',
@@ -82,6 +95,7 @@ export const grammar = new Grammar(
             '=>',
             '_',
             '@',
+            'alias',
         ],
     },
     { statement: ['\n', ' ', ':'], value: ['\n', ':', ' '] },
@@ -584,11 +598,29 @@ grammar.add('ImplItem', [
     ),
     // ImplItem:2
     option(
-        list(' ', lit('impl'), b('name', 'id'), wrapper('{', b('one', 'FileItem'))),
-        ({ name, one, node }: { name: Id; one: FileItem; node: Node }): ImplItem => ({
+        list(
+            ' ',
+            lit('impl'),
+            b('name', 'id'),
+            wrapper(
+                '{',
+                list('\n', b('first', 'LinearLetStatement'), many('rest', 'LinearStatement')),
+            ),
+        ),
+        ({
+            name,
+            first,
+            rest,
+            node,
+        }: {
+            name: Id;
+            first: BlockStatement;
+            rest: BlockStatement[];
+            node: Node;
+        }): ImplItem => ({
             type: 'impl',
             name,
-            items: [one],
+            items: [foldLinearRest([first, ...rest], node)],
             loc: node.loc,
         }),
     ),
@@ -623,9 +655,18 @@ grammar.add('RejectedItems', [
         ({ items }: { items: FileItem[] }): RejectedItems => items,
     ),
     // RejectedItems:2
-    option(wrapper('{', b('one', 'FileItem')), ({ one }: { one: FileItem }): RejectedItems => [
-        one,
-    ]),
+    option(
+        wrapper('{', list('\n', b('first', 'LinearLetStatement'), many('rest', 'LinearStatement'))),
+        ({
+            first,
+            rest,
+            node,
+        }: {
+            first: BlockStatement;
+            rest: BlockStatement[];
+            node: Node;
+        }): RejectedItems => [foldLinearRest([first, ...rest], node)],
+    ),
 ]);
 
 grammar.add('TypeParams', [
@@ -671,7 +712,7 @@ grammar.add('TypeDecl', [
     ),
     // TypeDecl:2
     option(
-        list(' ', lit('type'), b('name', 'id'), lit('='), rest('alias', 'Type', false)),
+        list(' ', lit('alias'), b('name', 'id'), lit('='), rest('alias', 'Type', false)),
         ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
             type: 'type-alias',
             name,
@@ -683,7 +724,7 @@ grammar.add('TypeDecl', [
     option(
         list(
             ' ',
-            lit('type'),
+            lit('alias'),
             list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
             rest('alias', 'Type', false),
@@ -708,19 +749,11 @@ grammar.add('TypeDecl', [
     ),
     // TypeDecl:4
     option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            b('name', 'id'),
-            lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
-            type: 'type-alias',
+        list(' ', lit('type'), b('name', 'id'), lit('='), rest('backing', 'Type', false)),
+        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
+            type: 'nominal',
             name,
-            alias,
-            linear: true,
+            backing,
             loc: node.loc,
         }),
     ),
@@ -729,37 +762,43 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
-            lit('linear'),
             list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
-            rest('alias', 'Type', false),
+            rest('backing', 'Type', false),
         ),
         ({
             name,
             args,
-            alias,
+            backing,
             node,
         }: {
             name: Id;
             args: Id[];
-            alias: Type;
+            backing: Type;
             node: Node;
         }): TypeDecl => ({
-            type: 'type-alias',
+            type: 'nominal',
             name,
             args,
-            alias,
-            linear: true,
+            backing,
             loc: node.loc,
         }),
     ),
     // TypeDecl:6
     option(
-        list(' ', lit('type'), b('name', 'id'), lit(':='), rest('backing', 'Type', false)),
+        list(
+            ' ',
+            lit('type'),
+            lit('linear'),
+            b('name', 'id'),
+            lit('='),
+            rest('backing', 'Type', false),
+        ),
         ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
             type: 'nominal',
             name,
             backing,
+            linear: true,
             loc: node.loc,
         }),
     ),
@@ -768,8 +807,9 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
+            lit('linear'),
             list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit(':='),
+            lit('='),
             rest('backing', 'Type', false),
         ),
         ({
@@ -787,6 +827,7 @@ grammar.add('TypeDecl', [
             name,
             args,
             backing,
+            linear: true,
             loc: node.loc,
         }),
     ),
@@ -795,16 +836,16 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
-            lit('linear'),
+            lit('opaque'),
             b('name', 'id'),
-            lit(':='),
+            lit('='),
             rest('backing', 'Type', false),
         ),
         ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
             type: 'nominal',
             name,
             backing,
-            linear: true,
+            opaque: true,
             loc: node.loc,
         }),
     ),
@@ -813,9 +854,9 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
-            lit('linear'),
+            lit('opaque'),
             list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit(':='),
+            lit('='),
             rest('backing', 'Type', false),
         ),
         ({
@@ -833,7 +874,7 @@ grammar.add('TypeDecl', [
             name,
             args,
             backing,
-            linear: true,
+            opaque: true,
             loc: node.loc,
         }),
     ),
@@ -842,15 +883,17 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
+            lit('linear'),
             lit('opaque'),
             b('name', 'id'),
             lit('='),
-            rest('alias', 'Type', false),
+            rest('backing', 'Type', false),
         ),
-        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
-            type: 'type-alias',
+        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
+            type: 'nominal',
             name,
-            alias,
+            backing,
+            linear: true,
             opaque: true,
             loc: node.loc,
         }),
@@ -860,157 +903,10 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
-            lit('opaque'),
-            list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            alias,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            alias: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'type-alias',
-            name,
-            args,
-            alias,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:12
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            lit('opaque'),
-            b('name', 'id'),
-            lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({ name, alias, node }: { name: Id; alias: Type; node: Node }): TypeDecl => ({
-            type: 'type-alias',
-            name,
-            alias,
-            linear: true,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:13
-    option(
-        list(
-            ' ',
-            lit('type'),
             lit('linear'),
             lit('opaque'),
             list('', b('name', 'id'), b('args', 'TypeParams')),
             lit('='),
-            rest('alias', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            alias,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            alias: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'type-alias',
-            name,
-            args,
-            alias,
-            linear: true,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:14
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('opaque'),
-            b('name', 'id'),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            backing,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:15
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('opaque'),
-            list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            backing,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            backing: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            args,
-            backing,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:16
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            lit('opaque'),
-            b('name', 'id'),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            backing,
-            linear: true,
-            opaque: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:17
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            lit('opaque'),
-            list('', b('name', 'id'), b('args', 'TypeParams')),
-            lit(':='),
             rest('backing', 'Type', false),
         ),
         ({
@@ -1046,6 +942,18 @@ function pcons(items: Pat[], loc: number) {
         };
     }
     return last;
+}
+
+function lensCons(items: Lens[], tail: Lens | undefined, loc: number): Lens {
+    return items.reduceRight<Lens>(
+        (rest, item) => ({
+            type: 'constructor',
+            name: 'cons',
+            args: [item, rest],
+            loc,
+        }),
+        tail ?? { type: 'constructor', name: 'nil', args: [], loc },
+    );
 }
 
 function spread(list: Linear): Linear {
@@ -1351,86 +1259,351 @@ grammar.add('NominalTypeSegment', [
 grammar.add('TypePart', [
     // TypePart:1
     option(
-        list('', lit('!'), b('name', 'id')),
-        ({ name, node }: { name: Id; node: Node }): TypePart =>
-            ({
-                kind: 'effects',
-                effects: [{ name, loc: name.loc }],
-                bare: true,
-                loc: node.loc,
-            }) as TypePart,
-    ),
-    // TypePart:2
-    option(
-        list('', lit('!'), wrapper('[', null)),
-        ({ node }: { node: Node }): TypePart =>
-            ({ kind: 'effects', effects: [], loc: node.loc }) as TypePart,
-    ),
-    // TypePart:3
-    option(
-        list('', lit('!'), wrapper('[', list(',', many('effects', 'EffectTerm')))),
-        ({ effects, node }: { effects: EffectTerm[]; node: Node }): TypePart =>
-            ({ kind: 'effects', effects, loc: node.loc }) as TypePart,
-    ),
-    // TypePart:4
-    option(
-        list('', lit('!'), wrapper('[', list('\n', many('effects', 'EffectTerm')))),
-        ({ effects, node }: { effects: EffectTerm[]; node: Node }): TypePart =>
-            ({ kind: 'effects', effects, loc: node.loc }) as TypePart,
-    ),
-    // TypePart:5
-    option(
-        list('', lit('!'), wrapper('[', b('one', 'EffectTerm'))),
-        ({ one, node }: { one: EffectTerm; node: Node }): TypePart =>
-            ({ kind: 'effects', effects: [one], loc: node.loc }) as TypePart,
-    ),
-    // TypePart:6
-    option(
         list('', lit('.'), b('name', /^[A-Z]/)),
         ({ name, node }: { name: Id; node: Node }): TypePart =>
             ({ kind: 'segment', name, loc: node.loc }) as TypePart,
     ),
-    // TypePart:7
+    // TypePart:2
     option(
         list('', lit('/')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'over', fixed: false, loc: node.loc }) as TypePart,
     ),
-    // TypePart:8
+    // TypePart:3
     option(
         list('', lit('/=')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'over', fixed: true, loc: node.loc }) as TypePart,
     ),
-    // TypePart:9
-    option(
-        list('', lit('~')),
-        ({ node }: { node: Node }): TypePart =>
-            ({ kind: 'borrow', fixed: false, loc: node.loc }) as TypePart,
-    ),
-    // TypePart:10
-    option(
-        list('', lit('=')),
-        ({ node }: { node: Node }): TypePart =>
-            ({ kind: 'borrow', fixed: true, loc: node.loc }) as TypePart,
-    ),
-    // TypePart:11
+    // TypePart:4
     option(
         list('', b('args', 'TypeArgs')),
         ({ args, node }: { args: Type[]; node: Node }): TypePart =>
             ({ kind: 'args', args, loc: node.loc }) as TypePart,
     ),
-    // TypePart:12
+    // TypePart:5
     option(
         list('', b('name', 'id')),
         ({ name, node }: { name: Id; node: Node }): TypePart =>
             ({ kind: 'word', name, loc: node.loc }) as TypePart,
     ),
-    // TypePart:13
+    // TypePart:6
     option(
-        list('', b('type', 'Type')),
-        ({ type, node }: { type: Type; node: Node }): TypePart =>
-            ({ kind: 'type', type, loc: node.loc }) as TypePart,
+        list('', b('union', 'TypeUnion')),
+        ({ union, node }: { union: TypeUnion; node: Node }): TypePart =>
+            ({ kind: 'type', type: union, loc: node.loc }) as TypePart,
+    ),
+    // TypePart:7
+    option(
+        list('', b('record', 'TypeRecord')),
+        ({ record, node }: { record: TypeRecord; node: Node }): TypePart =>
+            ({ kind: 'type', type: record, loc: node.loc }) as TypePart,
+    ),
+]);
+
+grammar.add('TypeSegment', [
+    // TypeSegment:1
+    option(
+        list('', lit('.'), b('name', /^[A-Z]/)),
+        ({ name, node }: { name: Id; node: Node }): TypeSegment =>
+            ({ kind: 'segment', name, loc: node.loc }) as TypePart,
+    ),
+]);
+
+grammar.add('EffectfulRun', [
+    // EffectfulRun:1
+    option(
+        list('', lit('~'), rest('rest', 'EffectfulRun', false)),
+        ({ rest, node }: { rest: EffectfulRun; node: Node }): EffectfulRun =>
+            [{ kind: 'borrow', fixed: false, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:2
+    option(
+        list('', lit('='), rest('rest', 'EffectfulRun', false)),
+        ({ rest, node }: { rest: EffectfulRun; node: Node }): EffectfulRun =>
+            [{ kind: 'borrow', fixed: true, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:3
+    option(
+        list(
+            '',
+            b('head', 'id'),
+            lit('.'),
+            b('second', /^[A-Z]/),
+            rest('rest', 'EffectfulAfterDotted', false),
+        ),
+        ({
+            head,
+            second,
+            rest,
+        }: {
+            head: Id;
+            second: Id;
+            rest: EffectfulAfterDotted;
+        }): EffectfulRun =>
+            [
+                { kind: 'word', name: head, loc: head.loc },
+                { kind: 'segment', name: second, loc: second.loc },
+                ...rest,
+            ] as TypePart[],
+    ),
+    // EffectfulRun:4
+    option(
+        list('', b('word', 'EffectfulName'), rest('rest', 'EffectfulAfterName', false)),
+        ({ word, rest }: { word: EffectfulName; rest: EffectfulAfterName }): EffectfulRun =>
+            [word, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:5
+    option(
+        list('', b('tuple', 'TypeTuple'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            tuple,
+            rest,
+            node,
+        }: {
+            tuple: TypeTuple;
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulRun => [{ kind: 'type', type: tuple, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:6
+    option(
+        list('', b('union', 'TypeUnion'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            union,
+            rest,
+            node,
+        }: {
+            union: TypeUnion;
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulRun => [{ kind: 'type', type: union, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulRun:7
+    option(
+        list('', b('record', 'TypeRecord'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            record,
+            rest,
+            node,
+        }: {
+            record: TypeRecord;
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulRun => [{ kind: 'type', type: record, loc: node.loc }, ...rest] as TypePart[],
+    ),
+]);
+
+grammar.add('EffectfulName', [
+    // EffectfulName:1
+    option(
+        b('name', 'id'),
+        ({ name, node }: { name: Id; node: Node }): EffectfulName =>
+            ({ kind: 'word', name, loc: node.loc }) as TypePart,
+    ),
+]);
+
+grammar.add('EffectfulSegmentName', [
+    // EffectfulSegmentName:1
+    option(
+        b('name', /^[A-Z]/),
+        ({ name, node }: { name: Id; node: Node }): EffectfulSegmentName =>
+            ({ kind: 'segment', name, loc: node.loc }) as TypePart,
+    ),
+]);
+
+grammar.add('EffectfulAfterName', [
+    // EffectfulAfterName:1
+    option(
+        list('', b('args', 'TypeArgs'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            args,
+            rest,
+            node,
+        }: {
+            args: Type[];
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulAfterName => [{ kind: 'args', args, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulAfterName:2
+    option(
+        b('c', 'EffectfulContinuation'),
+        ({ c }: { c: EffectfulContinuation }): EffectfulAfterName => c,
+    ),
+]);
+
+grammar.add('EffectfulAfterDotted', [
+    // EffectfulAfterDotted:1
+    option(
+        list(
+            '',
+            lit('.'),
+            b('seg', 'EffectfulSegmentName'),
+            rest('rest', 'EffectfulAfterDotted', false),
+        ),
+        ({
+            seg,
+            rest,
+        }: {
+            seg: EffectfulSegmentName;
+            rest: EffectfulAfterDotted;
+        }): EffectfulAfterDotted => [seg, ...rest] as TypePart[],
+    ),
+    // EffectfulAfterDotted:2
+    option(
+        list('', b('args', 'TypeArgs'), rest('rest', 'EffectfulContinuation', false)),
+        ({
+            args,
+            rest,
+            node,
+        }: {
+            args: Type[];
+            rest: EffectfulContinuation;
+            node: Node;
+        }): EffectfulAfterDotted => [{ kind: 'args', args, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulAfterDotted:3
+    option(
+        b('c', 'EffectfulContinuation'),
+        ({ c }: { c: EffectfulContinuation }): EffectfulAfterDotted => c,
+    ),
+]);
+
+grammar.add('EffectfulContinuation', [
+    // EffectfulContinuation:1
+    option(
+        list('', lit('/'), rest('rest', 'EffectfulRun', false)),
+        ({ rest, node }: { rest: EffectfulRun; node: Node }): EffectfulContinuation =>
+            [{ kind: 'over', fixed: false, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulContinuation:2
+    option(
+        list('', lit('/='), rest('rest', 'EffectfulRun', false)),
+        ({ rest, node }: { rest: EffectfulRun; node: Node }): EffectfulContinuation =>
+            [{ kind: 'over', fixed: true, loc: node.loc }, ...rest] as TypePart[],
+    ),
+    // EffectfulContinuation:3
+    option(
+        list('', lit('!'), b('name', 'id'), rest('extra', 'TypeSegment', true)),
+        ({
+            name,
+            extra,
+            node,
+        }: {
+            name: Id;
+            extra: TypeSegment[];
+            node: Node;
+        }): EffectfulContinuation => effectPart(name, extra, true, node.loc),
+    ),
+    // EffectfulContinuation:4
+    option(
+        list('', lit('!'), wrapper('[', null), rest('extra', 'TypeSegment', true)),
+        ({ extra, node }: { extra: TypeSegment[]; node: Node }): EffectfulContinuation =>
+            effectPart(undefined, extra, false, node.loc),
+    ),
+    // EffectfulContinuation:5
+    option(
+        list(
+            '',
+            lit('!'),
+            wrapper('[', list(',', many('effects', 'EffectTerm'))),
+            rest('extra', 'TypeSegment', true),
+        ),
+        ({
+            effects,
+            extra,
+            node,
+        }: {
+            effects: EffectTerm[];
+            extra: TypeSegment[];
+            node: Node;
+        }): EffectfulContinuation => effectPart(undefined, extra, false, node.loc, effects),
+    ),
+    // EffectfulContinuation:6
+    option(
+        list(
+            '',
+            lit('!'),
+            wrapper('[', list('\n', many('effects', 'EffectTerm'))),
+            rest('extra', 'TypeSegment', true),
+        ),
+        ({
+            effects,
+            extra,
+            node,
+        }: {
+            effects: EffectTerm[];
+            extra: TypeSegment[];
+            node: Node;
+        }): EffectfulContinuation => effectPart(undefined, extra, false, node.loc, effects),
+    ),
+    // EffectfulContinuation:7
+    option(
+        list(
+            '',
+            lit('!'),
+            wrapper('[', b('one', 'EffectTerm')),
+            rest('extra', 'TypeSegment', true),
+        ),
+        ({
+            one,
+            extra,
+            node,
+        }: {
+            one: EffectTerm;
+            extra: TypeSegment[];
+            node: Node;
+        }): EffectfulContinuation => effectPart(undefined, extra, false, node.loc, [one]),
+    ),
+]);
+
+grammar.add('TypeTuple', [
+    // TypeTuple:1
+    option(
+        wrapper('(', list(',', many('items', 'Type'))),
+        ({ items, node }: { items: Type[]; node: Node }): TypeTuple =>
+            items.length === 1 ? items[0] : ({ type: 'tuple', items, loc: node.loc } as Type),
+    ),
+    // TypeTuple:2
+    option(wrapper('(', null), ({ node }: { node: Node }): TypeTuple => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
+]);
+
+grammar.add('TypeUnion', [
+    // TypeUnion:1
+    option(wrapper('[', null), ({ node }: { node: Node }): TypeUnion => tunion([], node.loc)),
+    // TypeUnion:2
+    option(
+        wrapper('[', list(',', many('items', 'UnionPart'))),
+        ({ items, node }: { items: UnionPart[]; node: Node }): TypeUnion => tunion(items, node.loc),
+    ),
+    // TypeUnion:3
+    option(
+        wrapper('[', list('\n', many('items', 'UnionPart'))),
+        ({ items, node }: { items: UnionPart[]; node: Node }): TypeUnion => tunion(items, node.loc),
+    ),
+    // TypeUnion:4
+    option(
+        wrapper('[', b('one', 'UnionPart')),
+        ({ one, node }: { one: UnionPart; node: Node }): TypeUnion => tunion([one], node.loc),
+    ),
+]);
+
+grammar.add('TypeRecord', [
+    // TypeRecord:1
+    option(
+        wrapper('{', list(',', many('fields', 'TypeField'))),
+        ({ fields, node }: { fields: TypeField[]; node: Node }): TypeRecord =>
+            trecord(fields, node.loc),
+    ),
+    // TypeRecord:2
+    option(
+        wrapper('{', b('one', 'TypeField')),
+        ({ one, node }: { one: TypeField; node: Node }): TypeRecord => trecord([one], node.loc),
     ),
 ]);
 
@@ -2139,70 +2312,36 @@ grammar.add('Type', [
     // Type:16
     option(list('', b('one', 'Type')), ({ one }: { one: Type }): Type => one),
     // Type:17
-    option(
-        list('', rest('parts', 'TypePart', true)),
-        ({ parts, node }: { parts: TypePart[]; node: Node }): Type => effected(parts, node.loc),
+    option(b('run', 'EffectfulRun'), ({ run, node }: { run: EffectfulRun; node: Node }): Type =>
+        effected(run, node.loc),
     ),
     // Type:18
-    option(
-        wrapper('(', list(',', many('items', 'Type'))),
-        ({ items, node }: { items: Type[]; node: Node }): Type =>
-            items.length === 1 ? items[0] : ({ type: 'tuple', items, loc: node.loc } as Type),
-    ),
+    option(b('t', 'TypeTuple'), ({ t }: { t: TypeTuple }): Type => t),
     // Type:19
-    option(wrapper('[', null), ({ node }: { node: Node }): Type => tunion([], node.loc)),
+    option(b('u', 'TypeUnion'), ({ u }: { u: TypeUnion }): Type => u),
     // Type:20
-    option(
-        wrapper('[', list(',', many('items', 'UnionPart'))),
-        ({ items, node }: { items: UnionPart[]; node: Node }): Type => tunion(items, node.loc),
-    ),
+    option(b('r', 'TypeRecord'), ({ r }: { r: TypeRecord }): Type => r),
     // Type:21
-    option(
-        wrapper('[', list('\n', many('items', 'UnionPart'))),
-        ({ items, node }: { items: UnionPart[]; node: Node }): Type => tunion(items, node.loc),
-    ),
-    // Type:22
-    option(
-        wrapper('[', b('one', 'UnionPart')),
-        ({ one, node }: { one: UnionPart; node: Node }): Type => tunion([one], node.loc),
-    ),
-    // Type:23
-    option(
-        wrapper('{', list(',', many('fields', 'TypeField'))),
-        ({ fields, node }: { fields: TypeField[]; node: Node }): Type => trecord(fields, node.loc),
-    ),
-    // Type:24
-    option(
-        wrapper('{', b('one', 'TypeField')),
-        ({ one, node }: { one: TypeField; node: Node }): Type => trecord([one], node.loc),
-    ),
-    // Type:25
-    option(wrapper('(', null), ({ node }: { node: Node }): Type => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
-    // Type:26
     option(
         list(' ', lit('mut'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => mutType(value, node.loc),
     ),
-    // Type:27
+    // Type:22
     option(
         list(' ', lit('own'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => ownType(value, node.loc),
     ),
-    // Type:28
+    // Type:23
     option(
         list(' ', lit('once'), rest('value', 'Type', false)),
         ({ value }: { value: Type }): Type => kinded(value, 'once'),
     ),
-    // Type:29
+    // Type:24
     option(
         list(' ', lit('linear'), rest('value', 'Type', false)),
         ({ value }: { value: Type }): Type => kinded(value, 'linear'),
     ),
-    // Type:30
+    // Type:25
     option(
         list(
             ' ',
@@ -2217,7 +2356,7 @@ grammar.add('Type', [
             loc: node.loc,
         }),
     ),
-    // Type:31
+    // Type:26
     option(
         list(
             ' ',
@@ -2237,7 +2376,7 @@ grammar.add('Type', [
             node: Node;
         }): Type => ({ type: 'fn', args, needs, body, loc: node.loc }),
     ),
-    // Type:32
+    // Type:27
     option(list(' ', b('one', 'Type')), ({ one }: { one: Type }): Type => one),
 ]);
 
@@ -2255,6 +2394,22 @@ grammar.add('Term', [
         ({ lens }: { lens: Lens }): Term => ({ type: 'lens', lens }),
     ),
     // Term:4
+    option(
+        list(' ', list('', lit('~'), lit('async')), rest('call', 'Linear', false)),
+        ({ call, node }: { call: Linear; node: Node }): Term => ({
+            type: 'lens',
+            lens: asyncCall(call, node.loc),
+        }),
+    ),
+    // Term:5
+    option(
+        wrapper('{', list(' ', list('', lit('~'), lit('async')), rest('call', 'Linear', false))),
+        ({ call, node }: { call: Linear; node: Node }): Term => ({
+            type: 'lens',
+            lens: asyncCall(call, node.loc),
+        }),
+    ),
+    // Term:6
     option(b('linear', 'Linear'), ({ linear }: { linear: Linear }): Term => linear),
 ]);
 
@@ -2381,107 +2536,80 @@ grammar.add('Lens', [
             dottedLens(first, second, parts),
     ),
     // Lens:14
+    option(wrapper('[', null), ({ node }: { node: Node }): Lens =>
+        lensCons([], undefined, node.loc),
+    ),
+    // Lens:15
+    option(
+        wrapper('[', list(',', many('items', 'Lens'))),
+        ({ items, node }: { items: Lens[]; node: Node }): Lens =>
+            lensCons(items, undefined, node.loc),
+    ),
+    // Lens:16
+    option(
+        wrapper(
+            '[',
+            list(',', many('items', 'Lens'), list('', lit('...'), rest('tail', 'Lens', false))),
+        ),
+        ({ items, tail, node }: { items: Lens[]; tail: Lens; node: Node }): Lens =>
+            lensCons(items, tail, node.loc),
+    ),
+    // Lens:17
     option(
         wrapper('(', list(',', many('items', 'Lens'))),
         ({ items, node }: { items: Lens[]; node: Node }): Lens =>
             items.length === 1 ? items[0] : { type: 'tuple', items, loc: node.loc },
     ),
-    // Lens:15
-    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
-    // Lens:16
-    option(wrapper('{', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
-    // Lens:17
-    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
     // Lens:18
-    option(
-        wrapper(
-            '{',
-            list(
-                '\n',
-                list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
-                rest('body', 'Lens', false),
-            ),
-        ),
-        ({ pat, value, body, node }: { pat: Pat; value: Term; body: Lens; node: Node }): Lens => ({
-            type: 'let',
-            pat,
-            value,
-            body,
-            loc: node.loc,
-        }),
-    ),
+    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
     // Lens:19
-    option(
-        wrapper(
-            '{',
-            list(
-                '\n',
-                list(
-                    ' ',
-                    lit('let'),
-                    lit('mut'),
-                    b('pat', 'Pat'),
-                    lit('='),
-                    rest('value', 'Term', false),
-                ),
-                rest('body', 'Lens', false),
-            ),
-        ),
-        ({ pat, value, body, node }: { pat: Pat; value: Term; body: Lens; node: Node }): Lens => ({
-            type: 'let',
-            pat,
-            value,
-            body,
-            mut: true,
-            loc: node.loc,
-        }),
-    ),
+    option(wrapper('{', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
     // Lens:20
+    option(
+        wrapper('{', list('\n', b('first', 'LensBlockFirst'), many('rest', 'LensStatement'))),
+        ({
+            first,
+            rest,
+            node,
+        }: {
+            first: LensBlockStatement;
+            rest: LensBlockStatement[];
+            node: Node;
+        }): Lens => foldLensBlockStatements([first, ...rest], node),
+    ),
+    // Lens:21
     option(
         wrapper(
             '{',
             list(
                 '\n',
                 list(' ', lit('lens'), b('pat', 'Pat'), lit('<-'), rest('value', 'Linear', false)),
-                rest('body', 'Linear', false),
+                many('rest', 'LinearStatement'),
             ),
         ),
         ({
             pat,
             value,
-            body,
+            rest,
             node,
         }: {
             pat: Pat;
             value: Linear;
-            body: Linear;
+            rest: BlockStatement[];
             node: Node;
-        }): Lens => ({ type: 'aslens', pat, value, body, loc: node.loc }),
-    ),
-    // Lens:21
-    option(wrapper('{', list('\n', b('one', 'Lens'))), ({ one }: { one: Lens }): Lens => one),
-    // Lens:22
-    option(list('\n', b('one', 'Lens')), ({ one }: { one: Lens }): Lens => one),
-    // Lens:23
-    option(
-        wrapper('{', list('\n', b('value', 'Term'), rest('body', 'Lens', false))),
-        ({ value, body, node }: { value: Term; body: Lens; node: Node }): Lens => ({
-            type: 'let',
-            pat: { type: 'drop', loc: node.loc },
+        }): Lens => ({
+            type: 'aslens',
+            pat,
             value,
-            body,
+            body: foldLinearRest(rest, node),
             loc: node.loc,
         }),
     ),
-    // Lens:24
+    // Lens:22
     option(
         list(
             ' ',
@@ -2496,7 +2624,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:25
+    // Lens:23
     option(
         list(
             ' ',
@@ -2511,7 +2639,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:26
+    // Lens:24
     option(
         list(' ', lit('match'), b('value', 'Term'), b('prefix', 'LensPrefixedMatch')),
         ({
@@ -2528,6 +2656,83 @@ grammar.add('Lens', [
             matchType: dottedName(prefix.names),
             cases: prefix.cases,
             loc: node.loc,
+        }),
+    ),
+    // Lens:25
+    option(
+        list(' ', lit('async'), rest('call', 'Linear', false)),
+        ({ call, node }: { call: Linear; node: Node }): Lens => asyncCall(call, node.loc),
+    ),
+]);
+
+grammar.add('LensBlockFirst', [
+    // LensBlockFirst:1
+    option(
+        list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LensBlockFirst:2
+    option(
+        list(' ', lit('let'), lit('mut'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            mut: true,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LensBlockFirst:3
+    option(
+        b('value', 'Term'),
+        ({ value, node }: { value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'expression',
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+]);
+
+grammar.add('LensStatement', [
+    // LensStatement:1
+    option(
+        list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LensStatement:2
+    option(
+        list(' ', lit('let'), lit('mut'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): LensBlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            mut: true,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LensStatement:3
+    option(
+        b('value', 'Lens'),
+        ({ value, node }: { value: Lens; node: Node }): LensBlockStatement => ({
+            kind: 'expression',
+            value,
+            loc: node.loc,
+            end: node.end,
         }),
     ),
 ]);
@@ -2686,28 +2891,43 @@ function dottedType(
     return partsType(all, loc);
 }
 
+function effectPart(
+    name: Id | undefined,
+    more: TypePart[],
+    bare: boolean,
+    loc: number,
+    effects?: EffectTerm[],
+): TypePart[] {
+    if (more.length && (!bare || name === undefined))
+        fault('this cannot follow the effects of a lens', more[0]);
+    const list =
+        name !== undefined
+            ? [
+                  {
+                      name: more.length
+                          ? dottedName([
+                                name,
+                                ...more.map((p) => (p as TypePart & { kind: 'segment' }).name),
+                            ])
+                          : name,
+                      loc: name.loc,
+                  },
+              ]
+            : (effects ?? []);
+    return [{ kind: 'effects', effects: list, bare, loc } as TypePart];
+}
+
 function effected(parts: TypePart[], loc: number): Type {
     const at = parts.findIndex((p) => p.kind === 'effects');
     if (at < 0) fault('this cannot follow a type', parts[1] ?? parts[0]);
     const suffix = parts[at] as TypePart & { kind: 'effects' };
-    let effects = suffix.effects;
-    const more = parts.slice(at + 1);
-    if (more.length) {
-        if (!suffix.bare || more.some((p) => p.kind !== 'segment'))
-            fault('this cannot follow the effects of a lens', more[0]);
-        const name = dottedName([
-            effects[0].name,
-            ...more.map((p) => (p as TypePart & { kind: 'segment' }).name),
-        ]);
-        effects = [{ name, loc: effects[0].loc }];
-    }
     const type = partsType(parts.slice(0, at), loc);
     if (type.type !== 'lens')
         fault(
             'only a lens type takes `!` after it; a function lists its effects in `={...}>`',
             suffix,
         );
-    return { ...type, effects };
+    return { ...type, effects: suffix.effects };
 }
 
 function partsType(parts: TypePart[], loc: number): Type {
@@ -2846,7 +3066,117 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target;
 }
 
-import { partition, ifExpr, infixOf, negate, decodeChar, fault, endOf } from './laminar-helpers.ts';
+import {
+    partition,
+    ifExpr,
+    infixOf,
+    negate,
+    decodeChar,
+    fault,
+    endOf,
+    asyncCall,
+    shortTry,
+    foldLinearRest,
+    foldBlockStatements,
+    foldLensBlockStatements,
+} from './laminar-helpers.ts';
+
+import type { BlockStatement, LensBlockStatement } from './laminar-helpers.ts';
+
+grammar.add('LinearLetStatement', [
+    // LinearLetStatement:1
+    option(
+        list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
+        ({ name, value, node }: { name: Id; value: Linear; node: Node }): BlockStatement => ({
+            kind: 'inject',
+            name: name.text,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearLetStatement:2
+    option(
+        list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): BlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearLetStatement:3
+    option(
+        list(' ', lit('let'), lit('mut'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): BlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            mut: true,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+]);
+
+grammar.add('LinearStatement', [
+    // LinearStatement:1
+    option(
+        list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
+        ({ name, value, node }: { name: Id; value: Linear; node: Node }): BlockStatement => ({
+            kind: 'inject',
+            name: name.text,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearStatement:2
+    option(
+        list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): BlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearStatement:3
+    option(
+        list(' ', lit('let'), lit('mut'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
+        ({ pat, value, node }: { pat: Pat; value: Term; node: Node }): BlockStatement => ({
+            kind: 'let',
+            pat,
+            value,
+            mut: true,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+    // LinearStatement:4
+    option(
+        b('value', 'Linear'),
+        ({ value, node }: { value: Linear; node: Node }): BlockStatement => ({
+            kind: 'expression',
+            value,
+            loc: node.loc,
+            end: node.end,
+        }),
+    ),
+]);
+
+function tightOperandId(text: Id, node: Node): Linear {
+    if (text.text === 'try' || text.text === 'catch' || text.text === 'throw')
+        fault('`' + text.text + '` is a keyword, so it cannot be the operand of `try`', text);
+    return {
+        type: 'id',
+        text: text.text,
+        loc: node.loc,
+        sourceName: sourceName(text),
+    };
+}
 
 grammar.add('Linear', [
     // Linear:1
@@ -3066,6 +3396,40 @@ grammar.add('Linear', [
     ),
     // Linear:24
     option(
+        list(' ', lit('try'), b('body', 'TightOperand'), rest('parts', 'IfPart', true)),
+        ({ body, parts, node }: { body: TightOperand; parts: IfPart[]; node: Node }): Linear =>
+            infixOf(
+                [
+                    {
+                        kind: 'value',
+                        value: shortTry(body, node.loc),
+                        loc: node.loc,
+                    },
+                    ...parts,
+                ],
+                node.loc,
+            ),
+    ),
+    // Linear:25
+    option(
+        list(' ', lit('async'), rest('call', 'Linear', false)),
+        ({ node }: { node: Node }): Linear =>
+            fault(
+                '`async` gives a lens on a task, not a value; write `~async`, as in `let task = ~async f()`',
+                node,
+            ),
+    ),
+    // Linear:26
+    option(
+        list(' ', list('', lit('~'), lit('async')), rest('call', 'Linear', false)),
+        ({ node }: { node: Node }): Linear =>
+            fault(
+                '`~async` gives a lens on a task, which is no value; name it with `let task = ~async f()`, or hand it to `Task.await`, `Task.cancel` or `Task.detach`',
+                node,
+            ),
+    ),
+    // Linear:27
+    option(
         list(' ', lit('throw'), rest('value', 'Linear', false)),
         ({ value, node }: { value: Linear; node: Node }): Linear => ({
             type: 'throw',
@@ -3073,14 +3437,14 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:25
+    // Linear:28
     option(wrapper('[', null), ({ node }: { node: Node }): Linear => ({
         type: 'constructor',
         name: 'nil',
         args: [],
         loc: node.loc,
     })),
-    // Linear:26
+    // Linear:29
     option(
         wrapper('[', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear =>
@@ -3097,7 +3461,7 @@ grammar.add('Linear', [
                 node.loc,
             ),
     ),
-    // Linear:27
+    // Linear:30
     option(
         wrapper(
             '[',
@@ -3106,7 +3470,7 @@ grammar.add('Linear', [
         ({ items, tail, node }: { items: Linear[]; tail: Linear; node: Node }): Linear =>
             spread(econs([...items, tail], node.loc)),
     ),
-    // Linear:28
+    // Linear:31
     option(
         wrapper('[:', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear => ({
@@ -3115,7 +3479,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:29
+    // Linear:32
     option(
         list(
             ' ',
@@ -3149,7 +3513,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:30
+    // Linear:33
     option(
         list(
             ' ',
@@ -3176,7 +3540,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:31
+    // Linear:34
     option(
         list(
             ' ',
@@ -3196,7 +3560,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'fn', args, ann, body, loc: node.loc }),
     ),
-    // Linear:32
+    // Linear:35
     option(
         list(' ', lit('fn'), wrapper('(', list(',', many('args', 'FnArg'))), b('body', 'Term')),
         ({ args, body, node }: { args: FnArg[]; body: Term; node: Node }): Linear => ({
@@ -3206,7 +3570,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:33
+    // Linear:36
     option(
         list(' ', b('lens', 'Lens'), lit(':='), rest('value', 'Linear', false)),
         ({ lens, value, node }: { lens: Lens; value: Linear; node: Node }): Linear => ({
@@ -3216,121 +3580,31 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:34
+    // Linear:37
     option(
         list(' ', b('left', 'Linear'), manyItems('right', [b('op', 'op'), b('right', 'Linear')])),
         ({ left, right }: { left: Linear; right: { op: Op; right: Linear }[] }): Linear =>
             partition(left, right),
     ),
-    // Linear:35
+    // Linear:38
     option(
         list(' ', lit('not'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'not', loc: node.loc }, ...parts], node.loc),
     ),
-    // Linear:36
+    // Linear:39
     option(
         list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
         ({ left, parts, node }: { left: Linear; parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'value', value: left, loc: left.loc }, ...parts], node.loc),
     ),
-    // Linear:37
+    // Linear:40
     option(
         list(' ', lit('if'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
-    // Linear:38
-    option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
-    // Linear:39
-    option(list('\n', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
-    // Linear:40
-    option(
-        list(
-            '\n',
-            list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
-            rest('body', 'Linear', false),
-        ),
-        ({
-            name,
-            value,
-            body,
-            node,
-        }: {
-            name: Id;
-            value: Linear;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'inject',
-            name: name.text,
-            value,
-            body,
-            loc: node.loc,
-        }),
-    ),
     // Linear:41
-    option(
-        list(
-            '\n',
-            list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
-            rest('body', 'Linear', false),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
-    ),
-    // Linear:42
-    option(
-        list(
-            '\n',
-            list(
-                ' ',
-                lit('let'),
-                lit('mut'),
-                b('pat', 'Pat'),
-                lit('='),
-                rest('value', 'Term', false),
-            ),
-            rest('body', 'Linear', false),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'let',
-            pat,
-            value,
-            body,
-            mut: true,
-            loc: node.loc,
-        }),
-    ),
-    // Linear:43
-    option(
-        list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
-        ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
-            type: 'let',
-            pat: { type: 'drop', loc: node.loc },
-            value,
-            body,
-            loc: node.loc,
-        }),
-    ),
+    option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
 ]);
 
 grammar.add('BraceBlock', [
@@ -3360,102 +3634,214 @@ grammar.add('BraceBlock', [
     ),
     // BraceBlock:4
     option(
-        wrapper(
-            '{',
-            list(
-                '\n',
-                list(' ', lit('inject'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
-                rest('body', 'Linear', false),
-            ),
-        ),
-        ({
-            name,
-            value,
-            body,
-            node,
-        }: {
-            name: Id;
-            value: Linear;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'inject',
-            name: name.text,
-            value,
-            body,
+        wrapper('{', list('\n', many('items', 'LinearStatement'))),
+        ({ items, node }: { items: BlockStatement[]; node: Node }): Linear =>
+            foldBlockStatements(items, node),
+    ),
+]);
+
+grammar.add('TightOperand', [
+    // TightOperand:1
+    option(
+        list('', b('one', /^[0-9]+$/), lit('.'), b('two', /^[0-9]+$/)),
+        ({ one, two, node }: { one: Id; two: Id; node: Node }): TightOperand => ({
+            type: 'number',
+            value: +(one.text + '.' + two.text),
             loc: node.loc,
         }),
     ),
-    // BraceBlock:5
-    option(
-        wrapper(
-            '{',
-            list(
-                '\n',
-                list(' ', lit('let'), b('pat', 'Pat'), lit('='), rest('value', 'Term', false)),
-                rest('body', 'Linear', false),
-            ),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
+    // TightOperand:2
+    option(re(/^[0-9]+$/), ({ node }: { node: Node }): TightOperand => ({
+        type: 'number',
+        value: +(node as Id).text,
+        int: (node as Id).text,
+        loc: node.loc,
+    })),
+    // TightOperand:3
+    option(re(/^0x[0-9a-fA-F]+$/), ({ node }: { node: Node }): TightOperand => ({
+        type: 'number',
+        value: Number((node as Id).text),
+        int: String(BigInt((node as Id).text)),
+        loc: node.loc,
+    })),
+    // TightOperand:4
+    option(re(/^true$|^false$/), ({ node }: { node: Node }): TightOperand => ({
+        type: 'bool',
+        value: (node as Id).text === 'true',
+        loc: node.loc,
+    })),
+    // TightOperand:5
+    option(re(/^'/), ({ node }: { node: Node }): TightOperand => ({
+        type: 'char',
+        value: decodeChar((node as Id).text),
+        loc: node.loc,
+    })),
+    // TightOperand:6
+    option(b('text', /^[A-Z]/), ({ text }: { text: Id }): TightOperand => ({
+        type: 'constructor',
+        name: text.text,
+        args: [],
+        loc: text.loc,
+    })),
+    // TightOperand:7
+    option(b('text', 'id'), ({ text, node }: { text: Id; node: Node }): TightOperand =>
+        tightOperandId(text, node),
     ),
-    // BraceBlock:6
+    // TightOperand:8
     option(
-        wrapper(
-            '{',
-            list(
-                '\n',
-                list(
-                    ' ',
-                    lit('let'),
-                    lit('mut'),
-                    b('pat', 'Pat'),
-                    lit('='),
-                    rest('value', 'Term', false),
-                ),
-                rest('body', 'Linear', false),
-            ),
-        ),
-        ({
-            pat,
-            value,
-            body,
-            node,
-        }: {
-            pat: Pat;
-            value: Term;
-            body: Linear;
-            node: Node;
-        }): Linear => ({
-            type: 'let',
-            pat,
-            value,
-            body,
-            mut: true,
+        list('', lit('!'), b('value', 'id')),
+        ({ value, node }: { value: Id; node: Node }): TightOperand => ({
+            type: 'apply',
+            fn: {
+                type: 'id',
+                text: 'dup',
+                invented: true,
+                loc: node.loc,
+            } as Id,
+            args: [
+                {
+                    type: 'lens',
+                    lens: { ...value, sourceName: sourceName(value) },
+                },
+            ],
             loc: node.loc,
         }),
     ),
-    // BraceBlock:7
-    option(wrapper('{', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
-    // BraceBlock:8
-    option(wrapper('{', list('\n', b('one', 'Linear'))), ({ one }: { one: Linear }): Linear => one),
-    // BraceBlock:9
+    // TightOperand:9
     option(
-        wrapper('{', list('\n', b('value', 'Linear'), rest('body', 'Linear', false))),
-        ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
-            type: 'let',
-            pat: { type: 'drop', loc: node.loc },
-            value,
-            body,
+        list('', lit('!'), b('target', 'id'), rest('ops', 'LensOp', true)),
+        ({ target, ops, node }: { target: Id; ops: LensOp[]; node: Node }): TightOperand => ({
+            type: 'apply',
+            fn: {
+                type: 'id',
+                text: 'dup',
+                invented: true,
+                loc: node.loc,
+            } as Id,
+            args: [
+                {
+                    type: 'lens',
+                    lens: handleLensOps(
+                        { ...target, sourceName: sourceName(target) },
+                        ops,
+                        node.loc,
+                    ),
+                },
+            ],
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:10
+    option(
+        list('"', b('text', 'chars')),
+        ({ text, node }: { text: Id; node: Node }): TightOperand => ({
+            type: 'string',
+            head: text.text,
+            interp: [],
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:11
+    option(
+        list('', lit('#'), b('name', 'id'), rest('suffixes', 'LinearOps', true)),
+        ({ name, suffixes, node }: { name: Id; suffixes: LinearOps[]; node: Node }): TightOperand =>
+            handleSuffixes({ type: 'need', name: name.text, loc: node.loc }, suffixes),
+    ),
+    // TightOperand:12
+    option(
+        list('', b('fn', /^[A-Z]/), wrapper('(', list(',', many('args', 'Linear')))),
+        ({ fn, args }: { fn: Id; args: Linear[] }): TightOperand => ({
+            type: 'constructor',
+            name: fn.text,
+            args,
+            loc: fn.loc,
+        }),
+    ),
+    // TightOperand:13
+    option(
+        list('', lit('-'), rest('arg', 'TightOperand', false)),
+        ({ arg, node }: { arg: TightOperand; node: Node }): TightOperand => negate(arg, node.loc),
+    ),
+    // TightOperand:14
+    option(
+        list('', b('target', 'TightOperand'), rest('suffixes', 'LinearOps', true)),
+        ({ target, suffixes }: { target: TightOperand; suffixes: LinearOps[] }): TightOperand =>
+            handleSuffixes(target, suffixes),
+    ),
+    // TightOperand:15
+    option(b('block', 'BraceBlock'), ({ block }: { block: Linear }): TightOperand => block),
+    // TightOperand:16
+    option(
+        wrapper('(', list(',', many('items', 'Linear'))),
+        ({ items, node }: { items: Linear[]; node: Node }): TightOperand => ({
+            type: 'tuple',
+            items,
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:17
+    option(wrapper('(', null), ({ node }: { node: Node }): TightOperand => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
+    // TightOperand:18
+    option(
+        list('"', b('head', 'chars'), rest('interp', 'LinearInterp', true)),
+        ({
+            head,
+            interp,
+            node,
+        }: {
+            head: Id;
+            interp: LinearInterp[];
+            node: Node;
+        }): TightOperand => ({
+            type: 'string',
+            head: head.text,
+            interp,
+            loc: node.loc,
+        }),
+    ),
+    // TightOperand:19
+    option(wrapper('[', null), ({ node }: { node: Node }): TightOperand => ({
+        type: 'constructor',
+        name: 'nil',
+        args: [],
+        loc: node.loc,
+    })),
+    // TightOperand:20
+    option(
+        wrapper('[', list(',', many('items', 'Linear'))),
+        ({ items, node }: { items: Linear[]; node: Node }): TightOperand =>
+            econs(
+                [
+                    ...items,
+                    {
+                        type: 'constructor',
+                        name: 'nil',
+                        args: [],
+                        loc: node.loc,
+                    },
+                ],
+                node.loc,
+            ),
+    ),
+    // TightOperand:21
+    option(
+        wrapper(
+            '[',
+            list(',', many('items', 'Linear'), list('', lit('...'), rest('tail', 'Linear', false))),
+        ),
+        ({ items, tail, node }: { items: Linear[]; tail: Linear; node: Node }): TightOperand =>
+            spread(econs([...items, tail], node.loc)),
+    ),
+    // TightOperand:22
+    option(
+        wrapper('[:', list(',', many('items', 'Linear'))),
+        ({ items, node }: { items: Linear[]; node: Node }): TightOperand => ({
+            type: 'vector',
+            items,
             loc: node.loc,
         }),
     ),
@@ -3473,27 +3859,17 @@ grammar.add('IfPart', [
         loc: node.loc,
     })),
     // IfPart:3
-    option(list('', lit('throw')), ({ node }: { node: Node }): IfPart => ({
-        kind: 'throw',
-        loc: node.loc,
-    })),
-    // IfPart:4
-    option(list('', lit('then')), ({ node }: { node: Node }): IfPart => ({
-        kind: 'then',
-        loc: node.loc,
-    })),
-    // IfPart:5
     option(list('', lit('else')), ({ node }: { node: Node }): IfPart => ({
         kind: 'else',
         loc: node.loc,
     })),
-    // IfPart:6
+    // IfPart:4
     option(list('', b('op', 'op')), ({ op, node }: { op: Op; node: Node }): IfPart => ({
         kind: 'op',
         op,
         loc: node.loc,
     })),
-    // IfPart:7
+    // IfPart:5
     option(
         list('', b('one', 'BraceBlock')),
         ({ one, node }: { one: Linear; node: Node }): IfPart => ({
@@ -3503,7 +3879,7 @@ grammar.add('IfPart', [
             loc: node.loc,
         }),
     ),
-    // IfPart:8
+    // IfPart:6
     option(list('', b('one', 'Linear')), ({ one, node }: { one: Linear; node: Node }): IfPart => ({
         kind: 'value',
         value: one,
@@ -4053,12 +4429,113 @@ grammar.add('HeaderItem', [
     ),
     // HeaderItem:6
     option(
-        list(' ', lit('exposes'), b('names', 'Exposures')),
-        ({ names, node }: { names: Exposures; node: Node }): HeaderItem => ({
-            type: 'exposes-header',
-            names,
+        list(' ', lit('uses'), wrapper('{', list('\n', many('entries', 'UsesEntry')))),
+        ({ entries, node }: { entries: UsesEntry[]; node: Node }): HeaderItem => ({
+            type: 'uses-header',
+            entries,
             loc: node.loc,
         }),
+    ),
+    // HeaderItem:7
+    option(
+        list(' ', lit('uses'), wrapper('{', b('entry', 'UsesEntry'))),
+        ({ entry, node }: { entry: UsesEntry; node: Node }): HeaderItem => ({
+            type: 'uses-header',
+            entries: [entry],
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:8
+    option(list(' ', lit('uses'), wrapper('{', null)), ({ node }: { node: Node }): HeaderItem => ({
+        type: 'uses-header',
+        entries: [],
+        loc: node.loc,
+    })),
+    // HeaderItem:9
+    option(
+        list(' ', lit('exposes'), wrapper('[', list(',', many('items', 'Exposure')))),
+        ({ items, node }: { items: Exposure[]; node: Node }): HeaderItem => ({
+            type: 'exposes-header',
+            items,
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:10
+    option(
+        list(' ', lit('exposes'), wrapper('[', b('item', 'Exposure'))),
+        ({ item, node }: { item: Exposure; node: Node }): HeaderItem => ({
+            type: 'exposes-header',
+            items: [item],
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:11
+    option(
+        list(' ', lit('exposes'), wrapper('[', null)),
+        ({ node }: { node: Node }): HeaderItem => ({
+            type: 'exposes-header',
+            items: [],
+            loc: node.loc,
+        }),
+    ),
+]);
+
+grammar.add('UsesEntry', [
+    // UsesEntry:1
+    option(
+        list(
+            ' ',
+            list(':', b('alias', 'id'), list('"', b('path', 'chars'))),
+            b('modules', 'Exposures'),
+        ),
+        ({
+            alias,
+            path,
+            modules,
+            node,
+        }: {
+            alias: Id;
+            path: Id;
+            modules: Exposures;
+            node: Node;
+        }): UsesEntry => ({ alias, path, modules, loc: node.loc }),
+    ),
+]);
+
+grammar.add('Exposure', [
+    // Exposure:1
+    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): Exposure => ({
+        name,
+        loc: node.loc,
+    })),
+    // Exposure:2
+    option(
+        b('module', 'UsedModule'),
+        ({ module, node }: { module: { alias: Id; name: Id }; node: Node }): Exposure => ({
+            ...module,
+            loc: node.loc,
+        }),
+    ),
+    // Exposure:3
+    option(
+        list(' ', b('module', 'UsedModule'), lit('as'), b('target', 'id')),
+        ({
+            module,
+            target,
+            node,
+        }: {
+            module: { alias: Id; name: Id };
+            target: Id;
+            node: Node;
+        }): Exposure => ({ ...module, as: target, loc: node.loc }),
+    ),
+]);
+
+grammar.add('UsedModule', [
+    // UsedModule:1
+    option(
+        list('', b('alias', 'id'), lit('.'), b('name', 'id')),
+        ({ alias, name }: { alias: Id; name: Id }): { alias: Id; name: Id } => ({ alias, name }),
     ),
 ]);
 

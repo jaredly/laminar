@@ -12,8 +12,13 @@ import { generateHostAdapter, needsHostAdapter } from './boundary-host-adapter.t
 import { runtimeSource, runtimeSupportFiles } from './build.ts';
 import { lowerTs } from './lower.ts';
 import { referenceExportTypes, referenceValuesSource } from './reference.ts';
+import { referenceNames, referenceShape } from '@/src/backend/boundary-reference.ts';
+import type { ReferenceBoundaryPlan, ReferenceValuePlan } from '@/src/backend/boundary-plan.ts';
 
-type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo'>;
+type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'debug'> & {
+    /** ABI 3: `TsOptions.reference.sharedRuntime`, where `runtime` imports what it does not hold. */
+    readonly sharedRuntime?: boolean;
+};
 
 export const tsBoundaryTarget: BoundaryTarget = {
     profiles: ['ts-node', 'ts-browser'],
@@ -30,26 +35,10 @@ export const tsBoundaryTarget: BoundaryTarget = {
         const moduleStage = ts ? ts.module : 'host';
         const entry = ts?.entry ?? 'main.ts';
         const operations = ts?.operations;
-        const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource('.js'), options);
         const files: EmittedFile[] = [
-            textFile('laminar_generated/program.ts', 'source', program),
-            // program.ts imports the runtime's throw vocabulary from a sibling file.
-            ...Object.entries(runtimeSupportFiles()).map(([name, text]) =>
-                textFile(`laminar_generated/${name}`, 'source', text),
-            ),
-            ...(bindings ? [textFile('laminar_generated/bindings.ts', 'binding', bindings)] : []),
+            ...tsProgramFiles(boundary, options),
             textFile('laminar_generated/program-bindings.json', 'binding', ctx.bindingsJson),
-            // ABI 3 hands operations to `createProgram`; the plain-value adapter spares a host
-            // from writing engine values (docs/plans/ts-browser-shared-host-ops.md).
-            ...(isReferenceAbi(boundary.abiVersion) && needsHostAdapter(boundary)
-                ? [
-                      textFile(
-                          'laminar_generated/host-adapter.ts',
-                          'source',
-                          generateHostAdapter(boundary, ctx.hostInterpreterSource()),
-                      ),
-                  ]
-                : []),
+            ...tsHostAdapterFiles(boundary, ctx.hostInterpreterSource),
         ];
         const stagedEntry = joinRelative(moduleStage, entry);
         const recipe: AssemblyRecipe = {
@@ -64,6 +53,7 @@ export const tsBoundaryTarget: BoundaryTarget = {
             module: moduleStage,
             entry: stagedEntry,
             ...(operations ? { operations: joinRelative(moduleStage, operations) } : {}),
+            ...(browser && ts?.page ? { page: joinRelative(moduleStage, ts.page) } : {}),
             bindings: 'laminar_generated/program-bindings.json',
             executable: `dist/${stagedEntry.replace(/\.tsx?$/, '.js')}`,
             assets: shared.assets,
@@ -74,6 +64,60 @@ export const tsBoundaryTarget: BoundaryTarget = {
         return { files, recipe };
     },
 };
+
+/** The generated program, with the modules it and its host import. */
+export function tsProgramFiles(
+    boundary: ValidatedBoundary,
+    options: SourceOptions = {},
+): EmittedFile[] {
+    const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource('.js'), options);
+    return [
+        textFile('laminar_generated/program.ts', 'source', program),
+        // program.ts imports the runtime's throw vocabulary from a sibling file.
+        ...Object.entries(runtimeSupportFiles()).map(([name, text]) =>
+            textFile(`laminar_generated/${name}`, 'source', text),
+        ),
+        ...(bindings ? [textFile('laminar_generated/bindings.ts', 'binding', bindings)] : []),
+    ];
+}
+
+/**
+ * ABI 3 hands operations to `createProgram`; the plain-value adapter spares a host from writing
+ * engine values (docs/plans/ts-browser-shared-host-ops.md).
+ */
+export function tsHostAdapterFiles(
+    boundary: ValidatedBoundary,
+    hostInterpreterSource: () => string,
+): EmittedFile[] {
+    if (!isReferenceAbi(boundary.abiVersion) || !needsHostAdapter(boundary)) return [];
+    const text = generateHostAdapter(boundary, hostInterpreterSource());
+    return [textFile('laminar_generated/host-adapter.ts', 'source', text)];
+}
+
+/**
+ * Debug builds: the declared shape of every export result and hosted parameter, as JSON literals the
+ * program passes to its freezer (`__lm_ref_freeze`). Shapes name declarations through the shape table.
+ */
+function referenceFreezeShapes(plan: ReferenceBoundaryPlan): {
+    results: Map<string, string>;
+    hostParameters: Map<string, (string | undefined)[]>;
+} {
+    const names = referenceNames(plan.declarations);
+    // Only `shared` values are frozen: an owned or lent value is one the host may write.
+    const shape = (value: ReferenceValuePlan) =>
+        value.mode === 'shared' ? JSON.stringify(referenceShape(value.plan, names)) : undefined;
+    return {
+        results: new Map(
+            plan.exports.flatMap((entry) => {
+                const text = shape(entry.signature.result);
+                return text === undefined ? [] : [[entry.symbol, text] as const];
+            }),
+        ),
+        hostParameters: new Map(
+            plan.hosts.map((entry) => [entry.definition, entry.signature.parameters.map(shape)]),
+        ),
+    };
+}
 
 /**
  * Emit TypeScript using caller-supplied runtime source. For a copy ABI with hosted operations,
@@ -134,10 +178,13 @@ export function emitTsBoundarySource(
                           ]),
                       ),
                       values: referenceSource!.values,
+                      ...(options.debug ? { freeze: referenceFreezeShapes(reference!) } : {}),
+                      ...(options.sharedRuntime ? { sharedRuntime: true } : {}),
                   },
               }
             : {}),
         ...(options.optimization !== undefined ? { optimization: options.optimization } : {}),
+        ...(options.debug ? { debug: true } : {}),
         ...(options.optimizationMemo !== undefined
             ? { optimizationMemo: options.optimizationMemo }
             : {}),
@@ -161,5 +208,10 @@ export function emitTsBoundarySource(
     const program = `// Generated by Laminar's TypeScript platform backend.\n${runtime}\n${lowered.code}${
         referenceSource ? referenceSource.module : ''
     }`;
-    return { program, bindings, optimized: lowered.optimized };
+    return {
+        program,
+        bindings,
+        optimized: lowered.optimized,
+        suspending: lowered.suspending,
+    };
 }

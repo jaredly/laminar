@@ -1,5 +1,5 @@
 import { MemoryModuleHost } from '@/src/modules.ts';
-export const stackModule = `type Stack(a) := List(a)
+export const stackModule = `type Stack(a) = List(a)
 impl Stack {
  fn empty() { Stack.([]) }
  fn push(mut stack, mut item) { let mut Stack.(items) = stack
@@ -21,20 +21,19 @@ export const moduleSamples: {
     expected: unknown;
     /** Equivalent qualification, checked for identical direct targets and execution. */
     qualifiedSource?: string;
-    linearError?: 'dependencies' | 'shared reads';
+    linearError?: 'dependencies' | 'the native `assertEqual`';
     compiledExpected?: unknown;
 }[] = [
     {
         name: 'generic recursion, nested records/unions and equal basenames',
-        linearError: 'shared reads',
         files: {
-            '/app/left/Cell.lm': `type Cell := []
-impl Cell { type Box := { value: Int }
-type Choice := [Yes(Box), No]
+            '/app/left/Cell.lm': `type Cell = []
+impl Cell { type Box = { value: Int }
+type Choice = [Yes(Box), No]
 fn make(n) { Choice.Yes(Box.{value: n}) }
 fn get(choice) { match choice { Choice.Yes(Box.{value}) -> value
  Choice.No -> 0 } } }`,
-            '/app/right/Cell.lm': 'type Cell := Int\nimpl Cell { fn get(Cell.(n)) { n } }',
+            '/app/right/Cell.lm': 'type Cell = Int\nimpl Cell { fn get(Cell.(n)) { n } }',
         },
         source: `import Stack as S
 import left/Cell as A
@@ -47,8 +46,8 @@ import right/Cell as B
         name: 'structural needs and throws across modules',
         linearError: 'dependencies',
         files: {
-            '/app/Config.lm': 'type Config := []\nimpl Config { fn read() { #setting + 1 } }',
-            '/app/Failure.lm': 'type Failure := []\nimpl Failure { fn fail(n) { throw Oops(n) } }',
+            '/app/Config.lm': 'type Config = []\nimpl Config { fn read() { #setting + 1 } }',
+            '/app/Failure.lm': 'type Failure = []\nimpl Failure { fn fail(n) { throw Oops(n) } }',
         },
         source: `import Config
 import Failure
@@ -59,9 +58,9 @@ import Failure
     {
         name: 'transparent linear resource through a transitive interface',
         files: {
-            '/app/Ticket.lm': 'type linear Ticket := Int',
+            '/app/Ticket.lm': 'type linear Ticket = Int',
             '/app/Facade.lm': `import Ticket
- type Facade := []
+ type Facade = []
  impl Facade {
  fn make() { Ticket.(5) }
  take :: (mut Ticket) => mut Int
@@ -78,19 +77,18 @@ import Failure
 {
     moduleSamples.push({
         name: `qualified builtin members across a diamond import`,
-        linearError: 'shared reads',
         files: {
-            '/app/Builtins.lm': `type Builtins := []
+            '/app/Builtins.lm': `type Builtins = []
 impl Builtins {
  fn make(n, item) { Vector.array(n, dup(item)) }
  fn count(mut ~v) { Vector.size(~v) }
  fn letters(s) { String.charList(s) }
 }`,
             '/app/Left.lm': `import Builtins
- type Left := []
+ type Left = []
  impl Left { fn make(n, item) { Builtins.make(n, item) } }`,
             '/app/Right.lm': `import Builtins
- type Right := []
+ type Right = []
  impl Right { fn count(mut ~v) { Builtins.count(~v) }
  fn letters(s) { Builtins.letters(s) } }`,
         },
@@ -119,7 +117,7 @@ try {
 }
 moduleSamples.push({
     name: 'dual: qualified vector views preserve linear elements after failure',
-    files: { '/app/Ticket.lm': 'type linear Ticket := Int' },
+    files: { '/app/Ticket.lm': 'type linear Ticket = Int' },
     source: `import Ticket
 { let mut v = [:Ticket.(1), Ticket.(2):]
  try { let s = ~Vector.slice(0, 2, ~v)
@@ -136,7 +134,7 @@ moduleSamples.push({
 
 /** Deliberately ordinary text: automatic output must never contain this backing. */
 export const opaqueSentinel = 'opaque-fixture-backing-7341';
-export const tokenModule = `type opaque Token(a) := a
+export const tokenModule = `type opaque Token(a) = a
 impl Token { derive eq
  fn make(mut value) { Token.(value) }
  fn reveal(mut Token.(value)) { value }
@@ -144,7 +142,7 @@ impl Token { derive eq
  fn secret() { Token.("${opaqueSentinel}") }
  fn touch(mut ~Token.(value)) { () }
 }`;
-export const resourceModule = `type linear opaque Resource := { payload: Int }
+export const resourceModule = `type linear opaque Resource = { payload: Int }
 impl Resource {
  fn scoped(mut ~closed) { ~{lens resource <- make()
  closed := close(resource)} }
@@ -160,11 +158,10 @@ impl Resource {
 moduleSamples.push(
     {
         name: 'opaque optimized wrappers, generic imported helpers and nested results',
-        linearError: 'shared reads',
         files: {
             '/app/Token.lm': tokenModule,
             '/app/Helper.lm':
-                'type Helper := []\nimpl Helper { fn nest(x) { { values: [x], extra: 7 } } }',
+                'type Helper = []\nimpl Helper { fn nest(x) { { values: [x], extra: 7 } } }',
         },
         source: `import Token as T exposing [make]
 import Helper
@@ -174,9 +171,9 @@ import Helper
     {
         name: 'opaque equal case names retain distinct nominal identities',
         files: {
-            '/app/Token.lm': `type opaque Token := [Same(String)]
+            '/app/Token.lm': `type opaque Token = [Same(String)]
 impl Token { fn make() { Token.Same("${opaqueSentinel}") } }`,
-            '/app/Visible.lm': `type Visible := [Same(Int)]
+            '/app/Visible.lm': `type Visible = [Same(Int)]
 impl Visible { fn make() { Visible.Same(3) } }`,
         },
         source: 'import Token\nimport Visible\n(Token.make(), Visible.make())',
@@ -184,10 +181,10 @@ impl Visible { fn make() { Visible.Same(3) } }`,
     },
     {
         name: 'opaque caught assertion strings and errors redact before becoming strings',
-        linearError: 'shared reads',
+        linearError: 'the native `assertEqual`',
         files: {
             '/app/Token.lm': tokenModule,
-            '/app/Helper.lm': `type Helper := []
+            '/app/Helper.lm': `type Helper = []
 impl Helper { fn compare(a, b) { try { assertEqual(a, b)
  "ok" } catch { AssertionFailed(message) -> message } } }`,
         },
@@ -200,7 +197,6 @@ try { throw Wrapped(Token.make("${opaqueSentinel}")) } catch { Wrapped(t) -> [t]
     },
     {
         name: 'linear opaque resource whole borrowing, transfer and close',
-        linearError: 'shared reads',
         files: { '/app/Resource.lm': resourceModule },
         source: `import Resource as R
 { let mut resource = R.make()
@@ -224,7 +220,6 @@ import right/Token as B
     },
     {
         name: 'linear opaque captured resource consumed before checked throw',
-        linearError: 'shared reads',
         files: { '/app/Resource.lm': resourceModule },
         source: `import Resource as R
 { let mut r = R.make()
@@ -245,7 +240,7 @@ moduleSamples.push(
         name: 'opaque zero-payload single-case entry',
         files: {
             '/app/Token.lm':
-                'type opaque Token := [Ready]\nimpl Token { fn make() { Token.Ready } }',
+                'type opaque Token = [Ready]\nimpl Token { fn make() { Token.Ready } }',
         },
         source: 'import Token\nToken.make()',
         expected: '<Token>',
@@ -267,7 +262,7 @@ moduleSamples.push(
     {
         name: 'opaque node inside transparent nominal output',
         files: { '/app/Token.lm': tokenModule },
-        source: 'import Token as T\ntype Holder := List(T(String))\nHolder.([T.secret()])',
+        source: 'import Token as T\ntype Holder = List(T(String))\nHolder.([T.secret()])',
         expected: { kind: 'variant', name: 'Holder', items: [['<Token>']] },
     },
 );
@@ -281,9 +276,8 @@ fn counted(mut ~count, n) { count := !count + 1
     moduleSamples.push(
         {
             name: `method chains, opaque generics, native receivers and single evaluation`,
-            linearError: 'shared reads',
             files: {
-                '/app/Box.lm': `type opaque Box(a) := a
+                '/app/Box.lm': `type opaque Box(a) = a
 impl Box {
  fn make(value) { Box.(value) }
  fn map(Box.(value), f) { Box.(f(value)) }
@@ -306,10 +300,9 @@ impl Box {
         },
         {
             name: `recursive same-name receiver methods`,
-            linearError: 'shared reads',
             files: {},
-            source: `type Tree := [Leaf, Node(Forest)]
-type Forest := [Empty, Cons(Tree, Forest)]
+            source: `type Tree = [Leaf, Node(Forest)]
+type Forest = [Empty, Cons(Tree, Forest)]
 impl Tree {
  fn size(t) { match t { Tree.Leaf -> 1; Tree.Node(f) -> f.size() } }
 }
@@ -323,11 +316,11 @@ Tree.Node(Forest.Cons(Tree.Leaf, Forest.Cons(Tree.Node(Forest.Cons(Tree.Leaf, Fo
             name: `methods preserve needs, checked-error restoration and lens results`,
             linearError: 'dependencies',
             files: {},
-            source: `type Flag := Bool
+            source: `type Flag = Bool
 impl Flag {
  fn pick(Flag.(f), mut ~a, mut ~b) ~{ match f { true -> a; false -> b } }
 }
-type Counter := Int
+type Counter = Int
 impl Counter {
  fn read(Counter.(n)) { #setting + n }
  fn fail(Counter.(n), mut ~x) { x := !x + n
@@ -346,7 +339,6 @@ impl Counter {
 }
 moduleSamples.push({
     name: 'dual: methods transfer linear opaque ownership before a checked throw',
-    linearError: 'shared reads',
     files: { '/app/Resource.lm': resourceModule },
     source: `import Resource as R
 { let mut r = R.make()
@@ -359,16 +351,15 @@ moduleSamples.push({
 // Evidence must link members in a third module and disappear before each backend.
 moduleSamples.push({
     name: 'where evidence, forwarding, function values and determined results',
-    linearError: 'shared reads',
     files: {
-        '/app/Access.lm': `type Access := []
+        '/app/Access.lm': `type Access = []
 impl Access {
  get :: (c) => item where [c.get : (c) => item]
  fn get(c) c.get()
  forward :: (c) => item where [c.get : (c) => item]
  fn forward(c) get(c)
 }`,
-        '/app/Box.lm': `type opaque Box(a) := a
+        '/app/Box.lm': `type opaque Box(a) = a
 impl Box { fn make(x) Box.(x)
  fn get(Box.(x)) x }`,
     },
@@ -382,15 +373,15 @@ moduleSamples.push({
     name: 'where shared dependency and checked throws restore lenses',
     linearError: 'dependencies',
     files: {
-        '/app/Visit.lm': `type Visit := []
+        '/app/Visit.lm': `type Visit = []
 impl Visit {
  run :: (a, mut ~Int) ={e}> Int where [a.visit : (a, mut ~Int) ={e}> Int]
  fn run(x, mut ~n) x.visit(~n)
 }`,
-        '/app/Counter.lm': `type Counter := Int
+        '/app/Counter.lm': `type Counter = Int
 impl Counter { fn visit(Counter.(n), mut ~x) {
  x := !x + dup(n)
- if #fail then { throw Failed(n) } else !x
+ if #fail { throw Failed(n) } else { !x }
 } }`,
     },
     source: `import Visit
@@ -403,16 +394,15 @@ import Counter
 });
 moduleSamples.push({
     name: 'where owned argument transfers a linear opaque resource',
-    linearError: 'shared reads',
     files: {
         '/app/Apply.lm': `import Resource
-type Apply := []
+type Apply = []
 impl Apply {
  run :: (a, mut Resource) => mut Int where [a.take : (a, mut Resource) => mut Int]
  fn run(x, mut r) x.take(r)
 }`,
         '/app/Worker.lm': `import Resource
-type Worker := Int
+type Worker = Int
 impl Worker { fn take(Worker.(n), mut r) { let mut value = Resource.close(r)
  value + n } }`,
         '/app/Resource.lm': resourceModule,

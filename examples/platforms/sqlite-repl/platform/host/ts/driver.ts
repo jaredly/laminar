@@ -6,12 +6,13 @@
 import { LifecycleError, platformHandle } from '../../laminar_generated/program.js';
 import {
     closeDatabase,
+    count,
+    destroy,
+    entryEnd,
     lend,
     loadSqlite,
     logging,
     openDatabase,
-    recover,
-    state,
     unlend,
 } from './host.js';
 
@@ -33,6 +34,9 @@ const out = (text: string): void => process.stdout.write(`${text}\n`);
 
 type Reply = { code: number; body: string };
 
+/** What the entries that ended normally left live, reported when the session ends. */
+const leaked = { dbs: 0, stmts: 0 };
+
 /** One entry. The host's own checks (`lend`) come first; `dishonest` skips them. */
 function enter(handle: bigint, request: string, dishonest = false): string {
     if (!dishonest) {
@@ -42,14 +46,18 @@ function enter(handle: bigint, request: string, dishonest = false): string {
     }
     try {
         const reply = platformHandle(handle, request) as Reply;
+        const left = entryEnd(false);
+        leaked.dbs += left.dbs;
+        leaked.stmts += left.stmts;
         return reply.code === 0
             ? `ok ${escape(reply.body)}`
             : `error ${CASES[reply.code]} ${escape(reply.body)}`;
     } catch (error) {
+        // This entry did not run: the statements that are live belong to the one that is running.
         if (error instanceof LifecycleError) return `lifecycle ${error.message}`;
         // An unexpected failure ends the entry without cleanup: reclaim what it left behind.
         process.stderr.write(`fatal: ${error instanceof Error ? error.message : String(error)}\n`);
-        const reclaimed = recover(handle);
+        const reclaimed = entryEnd(true).stmts;
         if (reclaimed) process.stderr.write(`reclaimed: ${reclaimed} statement(s)\n`);
         return 'fatal';
     } finally {
@@ -95,9 +103,10 @@ function main(): void {
         } else if (line === '!open') {
             handle = openDatabase(path);
             out('opened');
-        } else if (line === '!live')
-            out(`live db=${state.liveDatabases()} stmt=${state.liveStatements()}`);
-        else if (line.startsWith('!hook ')) {
+        } else if (line === '!live') {
+            const live = count();
+            out(`live db=${live.dbs} stmt=${live.stmts}`);
+        } else if (line.startsWith('!hook ')) {
             hook = line.slice(6) as typeof hook;
             out(`hook ${hook}`);
         } else if (line.startsWith('!stale ')) out(enter(closed ?? handle, line.slice(7), true));
@@ -105,14 +114,11 @@ function main(): void {
             out(enter(handle ^ KIND_STMT, line.slice(11), true));
         else out(enter(handle, line));
     }
-    // The host closes what it opened. A statement still live on a connection is the program's
-    // leak: it is finalized by the close and reported (exit 71), as the C host does.
-    const outstanding =
-        Math.max(0, closeDatabase(handle)) +
-        (other === undefined ? 0 : Math.max(0, closeDatabase(other)));
-    if (outstanding > 0) process.stderr.write(`leaks: db=0 stmt=${outstanding}\n`);
-    state.reclaim();
-    process.exitCode = outstanding > 0 ? 71 : 0;
+    const leaks = leaked.dbs > 0 || leaked.stmts > 0;
+    if (leaks) process.stderr.write(`leaks: db=${leaked.dbs} stmt=${leaked.stmts}\n`);
+    // The host closes what it opened.
+    destroy();
+    process.exitCode = leaks ? 71 : 0;
 }
 
 try {

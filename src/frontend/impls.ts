@@ -8,6 +8,7 @@
 import {
     isTypeDecl,
     names,
+    type AsyncCall,
     type EffectTerm,
     type ConstItem,
     type Decl,
@@ -208,6 +209,8 @@ export function expandImpls(
     schemaModule = true,
     /** The file's documentation index, for descriptions in generated schemas. */
     docs?: DocIndex,
+    /** A compiler-supplied bundled module may add members to a prelude type. */
+    preludeImpl = false,
 ): Expansion {
     const source = raw.map((item) => {
         if (
@@ -215,6 +218,7 @@ export function expandImpls(
             item.type === 'app-header' ||
             item.type === 'platform-header' ||
             item.type === 'requires-header' ||
+            item.type === 'uses-header' ||
             item.type === 'exposes-header'
         )
             throw new TypeDiagnostic(
@@ -305,6 +309,14 @@ export function expandImpls(
             full = block.prefix + name,
             declared = block.types.get(name);
         if (!declared) {
+            // Only the bundled standard-library source may attach members to a prelude or
+            // built-in type.
+            if (
+                preludeImpl &&
+                block.prefix === '' &&
+                (isPreludeTypeName(name) || isBuiltinTypeName(name))
+            )
+                return undefined;
             const meant = similarName(name, block.types.keys());
             const why = imported.types.has(name)
                 ? `\`${name}\` is imported; an imported type can only be implemented in its declaring file`
@@ -345,7 +357,7 @@ export function expandImpls(
                 `\`${full}\` is an alias, which is not a type of its own, so it cannot have an \`impl\``,
             );
             error.related.push({ loc: declared.loc, label: 'the alias is declared here' });
-            error.help.push('declare it with `:=` to make it a type of its own');
+            error.help.push('declare it with `type Name = ...` to make it a type of its own');
             return error;
         }
         const first = implemented.get(full);
@@ -1591,6 +1603,8 @@ export function resolveItem<Item extends Linear>(
                     args: n.args.map((v) => term(v, visible)),
                     ...(n.method ? { method: method(n.method) } : {}),
                 };
+            case 'async':
+                return { ...n, call: linear(n.call, visible) as AsyncCall };
             case 'aslens':
                 return {
                     ...n,

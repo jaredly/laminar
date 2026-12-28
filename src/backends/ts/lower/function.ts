@@ -19,9 +19,9 @@ export class FunctionState {
     private readonly names: TsNames;
     /** What to print for a value or a place, where that is not its own name. */
     readonly recipes = new Map<string, Expression>();
-    /** The views kept in places, and those that a loan ends. */
     readonly symbolicPlaces = new Map<string, SymbolicView>();
-    readonly symbolicLoans = new Map<string, Extract<SymbolicView, { kind: 'focus' }>>();
+    /** The arms that point into what they matched, by loan: the arm's place, and what ends it. */
+    readonly pointingLoans = new Map<string, { place: string; close: string }>();
     readonly symbolicValues = new Map<string, SymbolicView>();
     /** The places to declare as cells. They are declared before the body, but printed after it. */
     readonly locals: Set<string>;
@@ -60,6 +60,11 @@ export class FunctionState {
         return typeNames.get(id) ?? moduleNames.names.get(id) ?? this.names.get(id);
     }
 
+    /** A name for a variable that lowering adds. */
+    fresh(id: string, hint: string): string {
+        return this.names.get(id, hint);
+    }
+
     reference(id: string): Expression {
         return this.recipes.get(id) ?? { kind: 'reference', id, spelling: this.spelling(id) };
     }
@@ -78,7 +83,7 @@ export function fastReaderBody(f: FunctionState, reader: FastReader): string {
         return `return rt.scalarRead${typeArgs([type(reader.fieldType)])}(${lens}.peek(),[${reader.field}]);`;
     const at = f.parameterNames[reader.index]!;
     const guard = reader.guarded ? `if(${at}<0)return ${literal({ int: '0' })};` : '';
-    return `${guard}return rt.scalarRead${typeArgs([type(reader.fieldType)])}(rt.readElement${typeArgs([type(reader.element)])}(${at},${lens},${exact}),[${reader.field}]);`;
+    return `${guard}return rt.scalarRead${typeArgs([type(reader.fieldType)])}(rt.element${typeArgs([type(reader.element)])}(${at},${lens},${exact}).peek(),[${reader.field}]);`;
 }
 
 /** The statements that move the parameters into the places the body reads. */

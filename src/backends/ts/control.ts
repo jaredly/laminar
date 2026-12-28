@@ -24,8 +24,10 @@ export function matchStatements(
     imports: readonly IRScheme[],
     arms: { pattern: IRPattern; condition: Expression; body: Statement[] }[],
     terminal = true,
+    /** The variable that holds the matched value. */
+    name = 'matched',
 ): Statement[] {
-    const matched: Expression = { kind: 'verbatim-literal', source: 'matched' };
+    const matched: Expression = { kind: 'verbatim-literal', source: name };
     const trap: Statement = {
         kind: 'throw',
         value: { kind: 'opaque', source: "new LaminarTrap('unmatched-case')" },

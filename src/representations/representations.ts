@@ -2,6 +2,7 @@ import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { scatterVariants } from '../concrete-ir/layout-definitions.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { LayoutTable, type LayoutId } from '../concrete-ir/layouts.ts';
+import { backingKey, lensSumKey, lensTupleKey, thinShapeKey } from './representation-key.ts';
 
 export type LensRepId = string;
 export type BackingId = string;
@@ -31,7 +32,7 @@ export class RepresentationTable {
     thin(readType: SemanticType, replacementType: SemanticType): LensRepId {
         const read = this.layouts.intern(readType),
             replacement = this.layouts.intern(replacementType);
-        const backing = JSON.stringify(['backing', read, replacement]);
+        const backing = backingKey(read, replacement);
         if (!this.backings.has(backing))
             this.backings.set(
                 backing,
@@ -43,7 +44,7 @@ export class RepresentationTable {
                 }),
             );
         return this.add({
-            id: JSON.stringify(['thin', backing]),
+            id: thinShapeKey(backing),
             kind: 'thin',
             backing,
             read,
@@ -62,7 +63,7 @@ export class RepresentationTable {
             items: children.map((c) => this.layouts.get(c.replacement).type),
         });
         return this.add({
-            id: JSON.stringify(['lens-tuple', items]),
+            id: lensTupleKey(items),
             kind: 'tuple',
             items: [...items],
             read,
@@ -90,7 +91,7 @@ export class RepresentationTable {
             );
         const layout = this.layouts.intern(readType);
         return this.add({
-            id: JSON.stringify(['lens-sum', layout]),
+            id: lensSumKey(layout),
             kind: 'sum',
             read: layout,
             replacement: layout,

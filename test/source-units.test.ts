@@ -140,7 +140,7 @@ it('maps equal backend offsets in a combined program without mixing excerpts', (
 it('keeps checked snapshots independent and does not re-export imported metadata', () => {
     const sources = new SourceRegistry();
     const first = analyzeText(
-        { id: 'first', path: 'First.lm', text: 'type First := Int\nfn f(x) { x }' },
+        { id: 'first', path: 'First.lm', text: 'type First = Int\nfn f(x) { x }' },
         { sources },
     );
     const second = analyzeText(

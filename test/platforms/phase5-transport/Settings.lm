@@ -2,7 +2,7 @@
 // drives the generated JavaScript encoder, the canonical binary stream and the Laminar
 // decoder, so every backend must agree on the accepted values and stable error codes.
 
-type Mode := [
+type Mode = [
     /// Compact layout.
     Compact
     /// Full layout.
@@ -12,7 +12,7 @@ impl Mode {
     derive schema
 }
 
-type opaque Settings := {
+type opaque Settings = {
     /// The window title.
     title: String,
     i: Int,

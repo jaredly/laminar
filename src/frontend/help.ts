@@ -13,7 +13,7 @@ const help: Record<string, string> = {
     'effect-in-constant': 'declare it as a function instead, with `fn`, and call that',
     'field-target': 'bind the value with `let` first, then take the field of that name',
     'immutable-definition': 'a definition cannot change: copy it into a `let mut` binding',
-    'infinite-type': 'recursive data needs a type of its own, declared with `type Name := ...`',
+    'infinite-type': 'recursive data needs a type of its own, declared with `type Name = ...`',
     'throw-not-union': 'throw a named case, such as `throw NotFound`',
     'uncaught-error': 'handle it with `try ... catch`',
     'undeclared-throw': 'list it in the `={...}>` of the signature, or catch it first',

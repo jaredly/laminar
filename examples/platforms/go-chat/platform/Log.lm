@@ -1,0 +1,7 @@
+type Log = []
+
+impl Log {
+    effect Write
+
+    hosted line :: (String) ={!Write}> ()
+}

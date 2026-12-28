@@ -1,4 +1,4 @@
-import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarTrap, LaminarThrow, LaminarUncaught, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, markReported, reportedMarker, reportingName} from '../src/backends/ts/runtime.ts';
+import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarUncaught, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, markReported, reportedMarker, reportingName, LaminarThrow, LaminarTrap} from '../src/backends/ts/runtime.ts';
 import {Num, checkedInt, scalarError, numInt, numFloat, numExact, numU8, wordBits, scalarEqual, scalarDisplay, scalarDescribe, roundInt, scalarOrder, numU32, numU64} from '../src/backends/ts/numeric.ts';
 
 const rt = createRuntime({ debug: false });
@@ -23,18 +23,9 @@ function main_2(): { readonly age: number; readonly name: string } {
     {
         const tmp_4 = tmp_3;
 
-        const tmp_5: Lens<string, string> = rt.project<string, string>(
-            rt.ref<unknown, unknown>(
-                () => person,
-                (v) => {
-                    person = v;
-                },
-            ),
-            ['name'],
-        );
-        const tmp_6: string = 'Yes';
-        const tmp_7: string = rt.swap(tmp_5, tmp_6) as string;
-        tmp_4.finish();
+        const tmp_5: string = 'Yes';
+        const tmp_6: Lens<string, string> = rt.slot<string, string>(person, 'name');
+        const tmp_7: string = rt.exchange(tmp_6, tmp_5) as string;
     }
     const tmp_8: { readonly age: number; readonly name: string } = (() => {
         const value = person as { readonly age: number; readonly name: string };

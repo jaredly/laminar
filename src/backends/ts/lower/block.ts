@@ -93,6 +93,13 @@ export const finished = (block: Rendered): Outcome => ({ kind: 'finished', block
 /** One block while it is lowered: where it is, and the statements so far. */
 export class BlockState {
     private readonly statements: Statement[] = [];
+    /**
+     * The lenses that are made only where they are used. `f(~p.a.b, { p := q; 1 })` replaces what is
+     * in `p` after the first argument, and the lens is of what `p` holds when `f` is called. The
+     * checker allows this for a place that is lent directly, and refuses it for a computed lens.
+     * `after` names the lenses to make first, and an aggregate that needs no name has no `value`.
+     */
+    readonly waiting = new Map<string, { after: readonly string[]; out: IRValue; value?: Value }>();
 
     constructor(
         readonly f: FunctionState,

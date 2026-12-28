@@ -26,6 +26,8 @@ export class Names {
     readonly natives = new Map<string, string>();
     /** The function of each `adapt-lens-result` wrapper. */
     readonly resultAdapters: ReadonlyMap<string, string>;
+    /** The function of each `adapt-borrows` wrapper. */
+    readonly borrowAdapters: ReadonlyMap<string, string>;
     /** Each body's parameter and local names, which avoid every package name it can call. */
     readonly bodies: ReadonlyMap<string, ReturnType<typeof localNames>>;
     /** The function pointer type of each ABI. */
@@ -68,6 +70,11 @@ export class Names {
             program.wrappers
                 .filter((w) => w.kind === 'adapt-lens-result')
                 .map((w, n) => [w.id, `result_adapter${n}`]),
+        );
+        this.borrowAdapters = new Map(
+            program.wrappers
+                .filter((w) => w.kind === 'adapt-borrows')
+                .map((w, n) => [w.id, `borrow_adapter${n}`]),
         );
         this.nameOutcomes();
     }

@@ -79,6 +79,7 @@ function dependencies(unit: IRUnit): Set<string> {
                 case 'widen':
                 case 'variant':
                 case 'move':
+                case 'borrow-read':
                 case 'acquire':
                 case 'lens-tuple':
                 case 'lens-variant':

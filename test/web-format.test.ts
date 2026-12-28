@@ -100,12 +100,16 @@ it('formatting does not change which declarations doc comments attach to', () =>
     expect(attach(formatted)).toEqual(['Attached to f.', 'Attached to g.']);
 });
 
-it('formats every repository example without losing its lexer structure or comments', () => {
-    for (const path of new Glob('**/*.lm').scanSync('examples')) {
-        const source = readFileSync(`examples/${path}`, 'utf8');
-        const formatted = formatSource(source);
-        expect(formatSource(formatted)).toBe(formatted);
-        expect(declaredInts(formatted)).toEqual(declaredInts(source));
-        expect(commentsOf(formatted)).toEqual(commentsOf(source));
+// The check does not rewrite any file: hand-written layout, such as blank lines between members,
+// stays as it is. It only shows that formatting is stable and keeps comments and pragmas.
+it('formats every repository example and library module without losing its lexer structure or comments', () => {
+    for (const root of ['examples', 'lib']) {
+        for (const path of new Glob('**/*.lm').scanSync(root)) {
+            const source = readFileSync(`${root}/${path}`, 'utf8');
+            const formatted = formatSource(source);
+            expect(formatSource(formatted), `${root}/${path}`).toBe(formatted);
+            expect(declaredInts(formatted), `${root}/${path}`).toEqual(declaredInts(source));
+            expect(commentsOf(formatted), `${root}/${path}`).toEqual(commentsOf(source));
+        }
     }
 });

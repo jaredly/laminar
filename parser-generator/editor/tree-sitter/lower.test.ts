@@ -660,7 +660,7 @@ describe('the result', () => {
             Item: ['[" " "fn" s:Sig "=" ...body:*Expr]', '[" " "let" x:id "=" ...v:*Expr]'],
             Sig: ['["" n:id a:Args]'],
             Args: ['["(," ...args:id]'],
-            Expr: ['[" " l:Expr ...r:(op:op x:Atom)]', 'x:Atom', '[" " "if" c:Atom "then" t:Atom]'],
+            Expr: ['[" " l:Expr ...r:(op:op x:Atom)]', 'x:Atom', '[" " "if" c:Atom ["{" t:Atom]]'],
             Atom: ['x:id', '["(" e:Expr]', '["" f:Atom a:Args]'],
         }),
     );

@@ -120,7 +120,7 @@ export function leafMismatches(text: string, tree: Tree): string[] {
 export function loweredLaminar(): LoweredGrammar {
     const syntax = syntaxFromCst(readFileSync(laminarCstPath, 'utf8'));
     const table = buildTokenTable(defaultConfig, syntax, { docComment: laminarEditor.docComment });
-    return lowerGrammar(syntax, table, { entry: laminarEditor.entry });
+    return lowerGrammar(syntax, table, laminarEditor);
 }
 
 /** The matcher's tree root of a text, or null if it cannot be read. */

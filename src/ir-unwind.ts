@@ -256,10 +256,10 @@ export function insertUnwind(
             if (i.op === 'give') consume(given(i));
             if (i.op === 'throw') i.unwind = unwinding(mine, handler);
             else if (i.op === 'call') {
-                if (!i.detached && throwing(i.callee)) i.unwind = unwinding(mine, handler);
+                if (throwing(i.callee)) i.unwind = unwinding(mine, handler);
             } else if (i.op === 'native') {
                 const t = i.instance.type;
-                if (!i.detached && t.tag === 'fn' && t.throws) i.unwind = unwinding(mine, handler);
+                if (t.tag === 'fn' && t.throws) i.unwind = unwinding(mine, handler);
             } else if (i.op === 'aslens') {
                 // A cleanup can handle errors locally even though no error may escape it.
                 // It executes later, with its own backing and exception boundaries; walking

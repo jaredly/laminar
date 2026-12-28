@@ -29,7 +29,7 @@ type resource Canvas
 
 impl Canvas {
     effect Draw
-    type BoundsError = [OutOfBounds({x: Int, y: Int})]
+    alias BoundsError = [OutOfBounds({x: Int, y: Int})]
 
     hosted create   :: (Int, Int) => mut Canvas
     hosted putPixel :: (mut ~Canvas, Int, Int, Rgb) ={BoundsError, !Draw}> ()
@@ -48,9 +48,9 @@ result and releases the resource exactly once:
 runEntry :: ((t, mut ~Canvas) ={!Canvas.Draw}> (), t) => Int
 ```
 
-`Cli` tokenizes flags into the portable `Schema.Input` algebra and calls the same
-`Schema.decode` / `Schema.decodeBytes` decoder a browser host uses. It never names an
-application field.
+`Cli` tokenizes flags into the portable `Schema.Input` algebra (records are ordered
+`Schema.InputField` lists) and calls the same `Schema.decode` / `Schema.decodeBytes` decoder a browser
+host uses. It never names an application field.
 
 ## Native host entries
 
@@ -123,7 +123,7 @@ The native adapters use ABI 2, which carries the resource handles as wire values
 `ts-browser` uses ABI 3: it declares no operations module, and its `host/ts-browser/host.ts` binds
 the shared `host/ts-browser/operations.ts` through the generated `createHostOperations`.
 `platform.json` declares the complete module inventory, the two entry wrappers, the linker
-imports/`entry.lm`, all three adapters and their host sources. The linker-injected `Driver`
+imports, and all three adapters (their host files are the defaults). The linker-injected `Driver`
 import is package-private; only `Canvas` and
 `Rgb` are part of the documented application surface.
 

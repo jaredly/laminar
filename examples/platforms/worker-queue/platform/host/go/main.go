@@ -240,26 +240,26 @@ func lifecycleName(s bindings.Status, f *bindings.Fatal) string {
 	return fmt.Sprintf("status-%d", s)
 }
 
-func (h *host) Cancelled() bindings.LmCancelledOutcome {
-	return bindings.LmCancelledOutcome{Status: bindings.StatusOk, Value: h.w.closing.Load()}
+func (h *host) WorkerCancelled() bindings.LmWorkerCancelledOutcome {
+	return bindings.LmWorkerCancelledOutcome{Status: bindings.StatusOk, Value: h.w.closing.Load()}
 }
 
-func (h *host) Shutdown() bindings.LmShutdownOutcome {
+func (h *host) WorkerShutdown() bindings.LmWorkerShutdownOutcome {
 	h.w.beginShutdown("handler")
-	return bindings.LmShutdownOutcome{Status: bindings.StatusOk}
+	return bindings.LmWorkerShutdownOutcome{Status: bindings.StatusOk}
 }
 
-func (h *host) Pause(ms int64) bindings.LmPauseOutcome {
+func (h *host) WorkerPause(ms int64) bindings.LmWorkerPauseOutcome {
 	if ms > 0 {
 		select {
 		case <-h.w.closedCh:
 		case <-time.After(time.Duration(ms) * time.Millisecond):
 		}
 	}
-	return bindings.LmPauseOutcome{Status: bindings.StatusOk, Value: h.w.closing.Load()}
+	return bindings.LmWorkerPauseOutcome{Status: bindings.StatusOk, Value: h.w.closing.Load()}
 }
 
-func (h *host) Line(text string) bindings.LmLineOutcome {
+func (h *host) LogLine(text string) bindings.LmLogLineOutcome {
 	w := h.w
 	w.say("log %s", esc(text))
 	if name, ok := strings.CutPrefix(text, "wait:"); ok {
@@ -271,11 +271,11 @@ func (h *host) Line(text string) bindings.LmLineOutcome {
 	if text == "reenter" && reenter {
 		// A nested entry on the instance that is running: the lifecycle rejects it, and so it does
 		// `Destroy`. Neither disturbs the entry that is in progress.
-		nested := h.self.Message(bindings.LmMessageArgs{})
+		nested := h.self.PlatformMessage(bindings.LmPlatformMessageArgs{})
 		destroyed := h.self.Destroy()
 		w.say("nested entry=%s destroy=%s", lifecycleName(nested.Status, nested.Failure), lifecycleName(bindings.StatusOk, destroyed))
 	}
-	return bindings.LmLineOutcome{Status: bindings.StatusOk}
+	return bindings.LmLogLineOutcome{Status: bindings.StatusOk}
 }
 
 // wait suspends the entry (it is still Running) until its latch releases.
@@ -306,7 +306,7 @@ func (h *host) wait(name string) {
 }
 
 // Case numbers of Worker.Error are alphabetical: 1 Closed, 2 Invalid, 3 Reject, 4 Retry.
-func workerError(c uint32, message string) (out bindings.LmPublishOutcome) {
+func workerError(c uint32, message string) (out bindings.LmQueuePublishOutcome) {
 	out.Status = bindings.StatusDeclaredError
 	out.Error.Case = c
 	if c == 2 {
@@ -315,7 +315,7 @@ func workerError(c uint32, message string) (out bindings.LmPublishOutcome) {
 	return out
 }
 
-func (h *host) Publish(topic, body string) bindings.LmPublishOutcome {
+func (h *host) QueuePublish(topic, body string) bindings.LmQueuePublishOutcome {
 	if topic == "" {
 		return workerError(2, "empty topic")
 	}
@@ -323,48 +323,48 @@ func (h *host) Publish(topic, body string) bindings.LmPublishOutcome {
 		return workerError(1, "")
 	}
 	h.w.enqueueMessage(topic, body, "published")
-	return bindings.LmPublishOutcome{Status: bindings.StatusOk}
+	return bindings.LmQueuePublishOutcome{Status: bindings.StatusOk}
 }
 
-func (h *host) After(name string, delay int64) bindings.LmAfterOutcome {
+func (h *host) TimerAfter(name string, delay int64) bindings.LmTimerAfterOutcome {
 	if name == "" {
-		return bindings.LmAfterOutcome(workerError(2, "empty timer name"))
+		return bindings.LmTimerAfterOutcome(workerError(2, "empty timer name"))
 	}
 	if delay < 0 {
-		return bindings.LmAfterOutcome(workerError(2, "negative delay"))
+		return bindings.LmTimerAfterOutcome(workerError(2, "negative delay"))
 	}
 	w := h.w
 	w.mu.Lock()
 	w.timerSeq++
 	w.timers[name] = &timerEntry{name: name, due: w.now + delay, seq: w.timerSeq}
 	w.mu.Unlock()
-	return bindings.LmAfterOutcome{Status: bindings.StatusOk}
+	return bindings.LmTimerAfterOutcome{Status: bindings.StatusOk}
 }
 
-func (h *host) CancelTimer(name string) bindings.LmCancelTimerOutcome {
+func (h *host) TimerCancel(name string) bindings.LmTimerCancelOutcome {
 	w := h.w
 	w.mu.Lock()
 	_, found := w.timers[name]
 	delete(w.timers, name)
 	w.mu.Unlock()
-	return bindings.LmCancelTimerOutcome{Status: bindings.StatusOk, Value: found}
+	return bindings.LmTimerCancelOutcome{Status: bindings.StatusOk, Value: found}
 }
 
-func (h *host) Incr(key string) bindings.LmIncrOutcome {
+func (h *host) StatsIncr(key string) bindings.LmStatsIncrOutcome {
 	w := h.w
 	w.mu.Lock()
 	w.stats[key]++
 	value := w.stats[key]
 	w.mu.Unlock()
-	return bindings.LmIncrOutcome{Status: bindings.StatusOk, Value: value}
+	return bindings.LmStatsIncrOutcome{Status: bindings.StatusOk, Value: value}
 }
 
-func (h *host) Get(key string) bindings.LmGetOutcome {
+func (h *host) StatsGet(key string) bindings.LmStatsGetOutcome {
 	w := h.w
 	w.mu.Lock()
 	value := w.stats[key]
 	w.mu.Unlock()
-	return bindings.LmGetOutcome{Status: bindings.StatusOk, Value: value}
+	return bindings.LmStatsGetOutcome{Status: bindings.StatusOk, Value: value}
 }
 
 // ---- delivering events ------------------------------------------------------------------------
@@ -374,33 +374,33 @@ func (h *host) Get(key string) bindings.LmGetOutcome {
 func (w *worker) run(ev *event) {
 	h := &host{w: w}
 	instance, fatal := bindings.New(h)
-	var out bindings.LmMessageOutcome
+	var out bindings.LmPlatformMessageOutcome
 	if fatal != nil {
-		out = bindings.LmMessageOutcome{Status: bindings.StatusFatal, Failure: fatal}
+		out = bindings.LmPlatformMessageOutcome{Status: bindings.StatusFatal, Failure: fatal}
 	} else {
 		h.self = instance
 		w.created.Add(1)
 		switch ev.kind {
 		case "message":
-			var args bindings.LmMessageArgs
+			var args bindings.LmPlatformMessageArgs
 			args.A0.F_746f706963 = ev.name // topic
 			args.A0.F_626f6479 = ev.body   // body
 			args.A0.F_6964 = ev.num        // id
 			args.A0.F_617474656d7074 = ev.attempt
-			out = instance.Message(args)
+			out = instance.PlatformMessage(args)
 		case "timer":
-			var args bindings.LmTimerArgs
+			var args bindings.LmPlatformTimerArgs
 			args.A0.F_6e616d65 = ev.name // name
 			args.A0.F_647565 = ev.due    // due
 			w.mu.Lock()
 			args.A0.F_6e6f77 = w.now // now
 			w.mu.Unlock()
-			out = instance.Timer(args)
+			out = instance.PlatformTimer(args)
 		default:
-			var args bindings.LmSignalArgs
+			var args bindings.LmPlatformSignalArgs
 			args.A0.F_6e616d65 = ev.name // name
 			args.A0.F_6964 = ev.num      // id
-			out = instance.Signal(args)
+			out = instance.PlatformSignal(args)
 		}
 		if instance.Destroy() == nil {
 			w.destroyed.Add(1)
@@ -600,7 +600,7 @@ func (w *worker) outOfBand(line string) bool {
 		}
 		w.mu.Unlock()
 		for _, instance := range instances {
-			entry := instance.Message(bindings.LmMessageArgs{})
+			entry := instance.PlatformMessage(bindings.LmPlatformMessageArgs{})
 			destroyed := instance.Destroy()
 			w.say("poked entry=%s destroy=%s", lifecycleName(entry.Status, entry.Failure), lifecycleName(bindings.StatusOk, destroyed))
 		}

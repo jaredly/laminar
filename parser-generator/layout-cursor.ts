@@ -6,6 +6,7 @@
 import type { Node, SourceGap, SourceSequence } from './lexer.ts';
 import { layoutCounters, reportNoGrouping } from './layout-counters.ts';
 import { canonicalKind, type CompiledLayout, type PatternKind } from './layout.ts';
+import { gapContinues } from './line-continuation.ts';
 
 /**
  * `owner` atoms `start..end-1`. `boundary` is set only for an explicitly required list boundary
@@ -156,6 +157,21 @@ type RankIndex = {
 /** Ranges with at least this many inner gaps use the index instead of scanning. */
 const INDEXED_GAPS = 24;
 
+/**
+ * The rank of the gap before atom `k + 1`: a newline directly before `else` continues the
+ * conditional, and a newline next to a binary operator continues the expression, so they rank
+ * as a space rather than a statement break.
+ */
+const gapRank = (owner: SourceSequence, layout: CompiledLayout, k: number): number => {
+    const { gap, atom } = owner.tail[k];
+    if (gap.kind === '\n' && atom.type === 'id' && atom.text === 'else') return layout.ranks[' '];
+    if (gap.kind === '\n') {
+        const previous = k === 0 ? owner.head : owner.tail[k - 1]!.atom;
+        if (gapContinues(previous, atom, gap)) return layout.ranks[' '];
+    }
+    return layout.ranks[gap.kind];
+};
+
 function buildRankIndex(owner: SourceSequence, layout: CompiledLayout): RankIndex {
     const gaps = owner.tail.length;
     const classes = layout.classes.length;
@@ -163,7 +179,7 @@ function buildRankIndex(owner: SourceSequence, layout: CompiledLayout): RankInde
     const total = new Int32Array(classes);
     const ranks = new Int32Array(gaps);
     for (let k = 0; k < gaps; k++) {
-        const rank = layout.ranks[owner.tail[k].gap.kind];
+        const rank = gapRank(owner, layout, k);
         ranks[k] = rank;
         total[rank]++;
     }
@@ -298,7 +314,7 @@ export class LayoutSession {
         this.count('boundaryScans');
         this.charge?.(gaps + 1);
         for (let i = start; i < end - 1; i++) {
-            const rank = layout.ranks[owner.tail[i].gap.kind];
+            const rank = gapRank(owner, layout, i);
             if (weakest === undefined || rank < weakest) weakest = rank;
         }
         this.count('boundaryClassifications', gaps);
@@ -350,7 +366,7 @@ export class LayoutSession {
         const weakest = this.weakestRank(range, layout)!;
         const bounds = [start];
         for (let i = start; i < end - 1; i++)
-            if (layout.ranks[owner.tail[i].gap.kind] === weakest) bounds.push(i + 1);
+            if (gapRank(owner, layout, i) === weakest) bounds.push(i + 1);
         bounds.push(end);
         const result = new Partition(range, layout.classes[weakest][0], bounds);
         ranges.set(key, result);

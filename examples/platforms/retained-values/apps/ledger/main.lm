@@ -10,7 +10,7 @@ fn start() { State.{total: 0, entries: 0, history: [], name: "ledger"} }
 
 advance :: (State, Int) ={![]}> State
 fn advance(state, input) {
-    if input == 0 then state else {
+    if input == 0 { state } else {
         State.{
             total: state.total + input,
             entries: state.entries + 1,

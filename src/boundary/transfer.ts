@@ -4,7 +4,19 @@
 import type { IRNominalType, IRScheme } from '../typed-ir/typed-ir.ts';
 import { nominalCase, typeKey } from '../typed-ir/typed-ir.ts';
 import type { SemanticEffects, SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
+import { ASYNC, namedCases } from '../core/semantic.ts';
+import { onlyCancelled } from '../typed-ir/cancellation.ts';
+import { declaringPackage, decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { compareCodePoints } from '../core/text.ts';
+import { child, key } from '../keys.ts';
+import {
+    boundaryTypeKey,
+    closeEffects,
+    flipVariance,
+    functionEffects,
+    mentionsFunction,
+    type Variance,
+} from './function-types.ts';
 import { stronglyConnected, uninhabitedNodes } from './wire-graph.ts';
 import type {
     BoundaryDiagnostic,
@@ -15,6 +27,8 @@ import type {
     ParameterOwnership,
     SourceMark,
     WireCase,
+    WireFunctionPosition,
+    WireFunctionShape,
     WireShape,
     WireSignature,
     WireTypeGraph,
@@ -25,11 +39,8 @@ import { ERROR_CASE_DISCRIMINATOR_BASE, RESOURCE_ABI_VERSION, listContainerKey }
 
 export type TransferPolicy = {
     authorizedOpaqueTypes: ReadonlySet<string>;
-    suspendingEffects: ReadonlySet<string>;
-    /** Resource identities the selected platform package owns and authorizes. */
+    /** Resource identities the selected platform authorizes: its own and its dependencies'. */
     authorizedResources: ReadonlySet<string>;
-    /** Owner identity stamped onto resource wire nodes (the selected platform). */
-    resourceOwnerId: string;
     /** ABI 2 is required before any resource may cross. */
     abiVersion: number;
     /** Internal gate: accept declared nominal sums (see `BoundarySpec.allowNominalSums`). */
@@ -47,7 +58,22 @@ export type TransferPolicy = {
      * the graph. Only the TypeScript profiles set it.
      */
     reference?: boolean;
+    /**
+     */
+    unattributedTasks?: boolean;
+    /**
+     * The effects a function type may not carry: caller-declared suspending effects plus the
+     * program's attributed runtime service effects. Defaults to `suspendingEffects`.
+     */
+    functionSuspendingEffects?: ReadonlySet<string>;
 };
+
+/** Whether function types cross at all; only the reference interface has function values. */
+const admitsFunctions = (policy: TransferPolicy): boolean => policy.reference === true;
+
+/** Type identity under the policy; see `boundaryTypeKey` for what a function adds. */
+const identityKey = (type: SemanticType, policy: TransferPolicy): string =>
+    admitsFunctions(policy) ? boundaryTypeKey(type) : typeKey(type);
 
 export type SignatureRole = {
     id: string;
@@ -55,8 +81,6 @@ export type SignatureRole = {
     loc?: SourceMark;
     /** Quantified variables the checked declaration introduced. */
     quantified?: readonly string[];
-    /** Caller-stated completion convention. */
-    convention?: 'sync' | 'suspending';
 };
 
 export type SignatureCheck = {
@@ -103,7 +127,7 @@ export function describe(path: readonly string[]): string {
 
 type ScalarTag = Exclude<
     WireShape['tag'],
-    'record' | 'resource' | 'union' | 'list' | 'tuple' | 'vector' | 'opaque'
+    'record' | 'resource' | 'union' | 'list' | 'tuple' | 'vector' | 'opaque' | 'fn'
 >;
 
 /**
@@ -122,31 +146,49 @@ const recordId = (
     nominalId: string | undefined,
     fields: readonly { name: string; type: WireTypeId }[],
 ): WireTypeId =>
-    JSON.stringify([
+    key(
         nominalId === undefined ? 'record' : 'nominal',
         nominalId ?? null,
-        fields.map((field) => [field.name, field.type]),
-    ]);
+        child(key('fields', ...fields.map((field) => child(key('field', field.name, field.type))))),
+    );
 
 const unionId = (cases: readonly WireCase[], nominalId: string | undefined): WireTypeId => {
-    const rows = cases.map((entry) => [entry.name, entry.discriminator, entry.payload]);
-    return JSON.stringify(
-        nominalId === undefined ? ['union', rows] : ['nominal-union', nominalId, rows],
+    const rows = cases.map((entry) =>
+        child(
+            key('case', entry.name, entry.discriminator, child(key('payload', ...entry.payload))),
+        ),
     );
+    return nominalId === undefined
+        ? key('union', child(key('cases', ...rows)))
+        : key('nominal-union', nominalId, child(key('cases', ...rows)));
 };
 
-const listId = (element: WireTypeId): WireTypeId => JSON.stringify(['list', element]);
-const vectorId = (element: WireTypeId): WireTypeId => JSON.stringify(['vector', element]);
-const tupleId = (items: readonly WireTypeId[]): WireTypeId => JSON.stringify(['tuple', items]);
-const opaqueId = (nominalId: string): WireTypeId => JSON.stringify(['opaque', nominalId]);
+const listId = (element: WireTypeId): WireTypeId => key('list', element);
+const vectorId = (element: WireTypeId): WireTypeId => key('vector', element);
+const tupleId = (items: readonly WireTypeId[]): WireTypeId => key('tuple', ...items);
+const opaqueId = (nominalId: string): WireTypeId => key('opaque', nominalId);
+const functionPosition = (position: WireFunctionPosition): string =>
+    key('position', position.ownership, position.type);
+const functionId = (shape: WireFunctionShape): WireTypeId =>
+    key(
+        'fn',
+        shape.kind,
+        child(key('effects', ...shape.effects)),
+        child(
+            key(
+                'parameters',
+                ...shape.parameters.map((parameter) => child(functionPosition(parameter))),
+            ),
+        ),
+        child(functionPosition(shape.result)),
+    );
 
 /**
  * The id a nominal gets while it is being resolved, before its children exist: its name and
  * concrete type arguments (`Node(Msg)` and `Node(Int)` differ). Only a nominal on a cycle keeps
- * it as its final id; every other node's id is built from its children (see `finish`), exactly
- * as before recursion was accepted, so no acyclic id or fingerprint moves.
+ * it as its final id; every other node's id is built from its children (see `finish`).
  */
-const provisionalId = (key: string): WireTypeId => JSON.stringify(['nominal', key]);
+const provisionalId = (identity: string): WireTypeId => key('nominal', identity);
 
 /**
  * Collects wire nodes dependency-first and deduplicates by canonical shape. Nominal nodes are
@@ -176,7 +218,7 @@ class WireGraphBuilder {
     }
 
     resource(ownerId: string, identity: string) {
-        return this.add(JSON.stringify(['resource', ownerId, identity]), {
+        return this.add(key('resource', ownerId, identity), {
             tag: 'resource',
             ownerId,
             identity,
@@ -230,6 +272,11 @@ class WireGraphBuilder {
     /** Reference interface only: a declared opaque nominal, identified by name and arguments. */
     opaque(nominalId: string) {
         return this.add(opaqueId(nominalId), { tag: 'opaque', nominalId });
+    }
+
+    /** Reference interface only: a function over already-added parameter and result types. */
+    fn(shape: WireFunctionShape) {
+        return this.add(functionId(shape), shape);
     }
 
     /** A reference from inside a nominal to itself, recorded at the position that closed it. */
@@ -288,6 +335,17 @@ class WireGraphBuilder {
                 const items = shape.items.map(finalOf);
                 mapped = { tag: 'tuple', items };
                 out = tupleId(items);
+            } else if (shape.tag === 'fn') {
+                const position = (at: WireFunctionPosition): WireFunctionPosition => ({
+                    ...at,
+                    type: finalOf(at.type),
+                });
+                mapped = {
+                    ...shape,
+                    parameters: shape.parameters.map(position),
+                    result: position(shape.result),
+                };
+                out = functionId(mapped);
             }
             finals.set(id, out);
             shapes.set(id, mapped);
@@ -322,8 +380,14 @@ type ValueState = {
     /**
      * Nominal types currently being resolved, outermost first, by their provisional id. A nominal
      * met again while still open is a recursive reference; the depth bounds distinct nesting.
+     *
+     * `variance` is recorded only for an instantiation over a function type. A function inside the
+     * nominal's own declaration always states its effects, but one passed as a type argument may
+     * be closed only as a result, so such a nominal is walked again when met the other way round.
      */
-    open: readonly WireTypeId[];
+    open: readonly { readonly id: WireTypeId; readonly variance?: Variance }[];
+    /** Which way values at this position cross, seen from the signature. */
+    variance: Variance;
 };
 
 /** Distinct nominal types nested this deep are refused (guards runaway generic instantiation). */
@@ -416,9 +480,21 @@ function resolveValue(
             );
         }
         case 'fn':
-            return fail(
-                'boundary/function-field',
-                'function values cannot cross the foreign boundary',
+            if (!admitsFunctions(policy))
+                return fail(
+                    'boundary/function-field',
+                    'function values cannot cross the foreign boundary',
+                );
+            return resolveFunction(
+                type,
+                path,
+                role,
+                nominalTypes,
+                imports,
+                policy,
+                builder,
+                state,
+                diagnostics,
             );
         case 'needs':
             return fail(
@@ -532,7 +608,9 @@ function resolveValue(
                         'boundary/resource-placement',
                         `resource ${name} may appear only as a top-level parameter or result of a hosted operation`,
                     );
-                if (!policy.authorizedResources.has(name))
+                // The package that declares it, whichever platform is selected.
+                const ownerId = declaringPackage(decodeDeclarationIdentity(name)?.sourceId);
+                if (ownerId === undefined || !policy.authorizedResources.has(name))
                     return fail(
                         'boundary/resource-unauthorized',
                         `resource ${name} is not authorized by the selected platform package`,
@@ -542,7 +620,7 @@ function resolveValue(
                         'boundary/resource-abi',
                         `resource handles require boundary ABI ${RESOURCE_ABI_VERSION}`,
                     );
-                return builder.resource(policy.resourceOwnerId, name);
+                return builder.resource(ownerId, name);
             }
             if (nominal.linear)
                 return fail(
@@ -558,8 +636,9 @@ function resolveValue(
                 );
             // The nominal's identity is its name and concrete arguments. One already open is a
             // recursive reference: it names the node being built, whose shape is not known yet.
-            const identity = provisionalId(typeKey(type));
-            if (state.open.includes(identity)) {
+            const identity = provisionalId(identityKey(type, policy));
+            const variance = mentionsFunction(type) ? state.variance : undefined;
+            if (state.open.some((entry) => entry.id === identity && entry.variance === variance)) {
                 if (!policy.allowNominalSums)
                     return fail(
                         'boundary/recursive-type',
@@ -568,7 +647,10 @@ function resolveValue(
                 return builder.backEdge(identity, path);
             }
             const cases = nominal.cases;
-            const nextState: ValueState = { open: [...state.open, identity] };
+            const nextState: ValueState = {
+                ...state,
+                open: [...state.open, { id: identity, ...(variance ? { variance } : {}) }],
+            };
             if (cases.length !== 1 || cases[0] !== name) {
                 if (!policy.allowNominalSums)
                     return fail(
@@ -623,6 +705,120 @@ function resolveValue(
             return builder.record(name, fields, identity);
         }
     }
+}
+
+/**
+ * Resolve a function type (decisions 4 and 6 to 8 of docs/done/ts-boundary-functions-plan.md). The
+ * host calls it, or the program calls one the host wrote, with nothing in between: so its type
+ * must say everything a call does, and every position follows the rules an exported entry's do.
+ * Each independent problem is reported.
+ */
+function resolveFunction(
+    type: SemanticType & { tag: 'fn' },
+    path: readonly string[],
+    role: SignatureRole,
+    nominalTypes: ReadonlyMap<string, IRNominalType>,
+    imports: readonly IRScheme[],
+    policy: TransferPolicy,
+    builder: WireGraphBuilder,
+    state: ValueState,
+    diagnostics: BoundaryDiagnostic[],
+): WireTypeId | undefined {
+    let failed = false;
+    const fail = (
+        code: string,
+        message: string,
+        help: readonly string[] = [],
+        at: readonly string[] = path,
+    ) => {
+        diagnostics.push(diag(code, message, at, role.loc, help));
+        failed = true;
+    };
+    const effects = functionEffects(type, state.variance);
+    if (effects?.includes(ASYNC))
+        fail(
+            'boundary/async-function',
+            'a function that may wait (`!Async`) cannot be passed to or from the host yet: it runs on a scheduler and cannot be called directly',
+        );
+    if (type.capture === 'linear')
+        fail(
+            'boundary/function-linear',
+            'a linear function must be called exactly once, which the host cannot promise; only reusable and `once` functions can cross',
+        );
+    const { needs, throws } = type;
+    if (needs?.tag === 'variable')
+        fail('boundary/unresolved-parameter', 'dependency row was not discharged');
+    else if (needs)
+        fail(
+            'boundary/unsupported-needs',
+            'a function that still needs dependencies cannot cross the foreign boundary',
+        );
+    if (throws?.tag === 'variable')
+        fail('boundary/unresolved-parameter', 'error row was not discharged to concrete cases');
+    // One that may only be cancelled was refused above, as it waits.
+    else if (throws && !onlyCancelled(throws)) {
+        const cases =
+            throws.tag === 'record' ? namedCases(throws.fields).map((field) => field.name) : [];
+        fail(
+            'boundary/function-throws',
+            `a function that can throw${cases.length ? ` ${cases.join(', ')}` : ''} cannot cross the foreign boundary yet; return the failure as data`,
+        );
+    }
+    if (!effects)
+        fail(
+            'boundary/function-effects',
+            'a function that crosses the foreign boundary must say every effect it can have; its effect row is open',
+            ['State its effects, such as `={![]}>` for none or `={!Name}>`'],
+        );
+
+    const resolve = (value: SemanticType, at: readonly string[], variance: Variance) =>
+        resolveValue(
+            value,
+            at,
+            role,
+            nominalTypes,
+            imports,
+            policy,
+            builder,
+            { ...state, variance },
+            false,
+            diagnostics,
+        );
+    const parameters: WireFunctionPosition[] = [];
+    for (const [index, argument] of type.args.entries()) {
+        const at = [...path, `parameter ${index}`];
+        const borrow = argument.tag === 'flow';
+        if (borrow && !referenceBorrow(argument, policy)) {
+            fail('boundary/lens', lensMessage(argument, policy, at), [], at);
+            continue;
+        }
+        const resolved = borrow
+            ? resolve(argument.read, at, 'both')
+            : resolve(argument.value, at, flipVariance(state.variance));
+        if (resolved !== undefined)
+            parameters.push({
+                ownership: borrow ? 'borrowed' : argument.mode === 'shared' ? 'shared' : 'owned',
+                type: resolved,
+            });
+    }
+    const resultPath = [...path, 'result'];
+    if (type.result.tag === 'flow') {
+        fail('boundary/lens', lensMessage(type.result, policy, resultPath), [], resultPath);
+        return undefined;
+    }
+    const result = resolve(type.result.value, resultPath, state.variance);
+    if (failed || !effects || result === undefined || parameters.length !== type.args.length)
+        return undefined;
+    return builder.fn({
+        tag: 'fn',
+        kind: type.capture === 'state' ? 'once' : 'reusable',
+        effects,
+        parameters,
+        result: {
+            ownership: type.result.mode === 'shared' ? 'shared' : 'owned',
+            type: result,
+        },
+    });
 }
 
 /**
@@ -732,7 +928,7 @@ function resolvePayload(
 }
 
 /**
- * Resolve a declared nominal sum (`type Msg := [Add(String), Done]`) onto the union wire shape.
+ * Resolve a declared nominal sum (`type Msg = [Add(String), Done]`) onto the union wire shape.
  * Each case's payload is read from the program's checked constructors, with the type's arguments
  * filled in, and cases are ordered and numbered exactly like a structural union's. The result
  * carries the nominal's identity, so it never coincides with a structural union of the same
@@ -827,7 +1023,7 @@ export function referenceBorrow(flow: SemanticFlow, policy: TransferPolicy): boo
         flow.tag === 'flow' &&
         flow.lensMode !== 'own' &&
         flow.replaceable !== false &&
-        typeKey(flow.read) === typeKey(flow.write)
+        identityKey(flow.read, policy) === identityKey(flow.write, policy)
     );
 }
 
@@ -941,7 +1137,7 @@ function resolveErrors(
         return { cases: [] };
     }
     const cases: WireCase[] = [];
-    for (const { entry: field, discriminator } of numberCases(row.fields)) {
+    for (const { entry: field, discriminator } of numberCases(namedCases(row.fields))) {
         const path = [...pathPrefix, `errors.case ${JSON.stringify(field.name)}`];
         if (field.type.tag !== 'tuple') {
             diagnostics.push(
@@ -964,7 +1160,7 @@ function resolveErrors(
                 imports,
                 policy,
                 builder,
-                { open: [] },
+                { open: [], variance: 'result' },
                 false,
                 diagnostics,
             );
@@ -976,18 +1172,18 @@ function resolveErrors(
 }
 
 /**
- * Validate a checked function signature for the synchronous transfer subset. Both hosted
+ * Validate a checked function signature for the transfer subset. Both hosted
  * operations and exported wrappers use this; only the needs diagnostic differs.
  */
 export function checkSignature(
     program: CheckedProgram,
-    signature: SemanticType,
+    declared: SemanticType,
     role: SignatureRole,
     policy: TransferPolicy,
 ): SignatureCheck {
     const diagnostics: BoundaryDiagnostic[] = [];
     const builder = new WireGraphBuilder();
-    if (signature.tag !== 'fn') {
+    if (declared.tag !== 'fn') {
         diagnostics.push(
             diag(
                 'boundary/unsupported-type',
@@ -1002,6 +1198,9 @@ export function checkSignature(
             containers: builder.containers,
         };
     }
+    // Function types are compared and described apart from this signature, so their effect sets
+    // must not refer to its other ones.
+    const signature = admitsFunctions(policy) ? closeEffects(declared) : declared;
     if (signature.capture !== undefined)
         diagnostics.push(
             diag(
@@ -1011,27 +1210,9 @@ export function checkSignature(
                 role.loc,
             ),
         );
-    // Absent means the supported synchronous convention; only an explicit non-sync fails.
-    if (role.convention !== undefined && role.convention !== 'sync')
-        diagnostics.push(
-            diag(
-                'boundary/suspending',
-                'suspending operations are not supported in version 1',
-                ['signature'],
-                role.loc,
-            ),
-        );
-    const effects = signature.effects;
-    if (effects?.names.some((name) => policy.suspendingEffects.has(name)))
-        diagnostics.push(
-            diag(
-                'boundary/suspending',
-                'a suspending effect makes this signature unsupported in version 1',
-                ['signature'],
-                role.loc,
-                [`Suspending effects: ${[...policy.suspendingEffects].join(', ')}`],
-            ),
-        );
+    // An entry that calls a function it is given includes that function's effects, which are closed
+    // when the parameter states them. Any other set is published exactly as it was declared.
+    const effects = declared.effects?.includes.length ? signature.effects : declared.effects;
     if (effects?.includes.length)
         diagnostics.push(
             diag(
@@ -1092,7 +1273,7 @@ export function checkSignature(
                     program.imports,
                     policy,
                     builder,
-                    { open: [] },
+                    { open: [], variance: 'both' },
                     true,
                     diagnostics,
                 );
@@ -1110,7 +1291,7 @@ export function checkSignature(
                     program.imports,
                     policy,
                     builder,
-                    { open: [] },
+                    { open: [], variance: 'both' },
                     allowResources,
                     diagnostics,
                 );
@@ -1130,7 +1311,7 @@ export function checkSignature(
             program.imports,
             policy,
             builder,
-            { open: [] },
+            { open: [], variance: 'parameter' },
             allowResources,
             diagnostics,
         );
@@ -1155,7 +1336,7 @@ export function checkSignature(
             program.imports,
             policy,
             builder,
-            { open: [] },
+            { open: [], variance: 'result' },
             allowResources,
             diagnostics,
         );
@@ -1183,13 +1364,27 @@ export function checkSignature(
     // Resolution handed out provisional ids; settle them into the final graph.
     const { graph, remap } = builder.finish();
     reportUnproductiveCycles(graph, builder.backEdges, role, diagnostics);
+    // Only with every parameter and the operation's own effects known, so that paths and names are.
+    if (
+        role.role === 'operation' &&
+        admitsFunctions(policy) &&
+        wireParameters.length === signature.args.length &&
+        !effects?.includes.length
+    )
+        reportHiddenEffects(
+            graph,
+            wireParameters.map(remap),
+            new Set(effects?.names),
+            role,
+            diagnostics,
+        );
     const wire =
         wireResult !== undefined && wireParameters.length === signature.args.length
             ? { parameters: wireParameters.map(remap), result: remap(wireResult) }
             : undefined;
     return {
         diagnostics,
-        signature,
+        signature: declared,
         wire,
         ownership: ownershipModel,
         errors: {
@@ -1205,8 +1400,8 @@ export function checkSignature(
 }
 
 /**
- * A cycle needs a way out. In a recursive group where no value can be built (`type T := {next:
- * T}`, `type U := [Only(U)]`, or a group whose every union case leads back into it), no host or
+ * A cycle needs a way out. In a recursive group where no value can be built (`type T = {next:
+ * T}`, `type U = [Only(U)]`, or a group whose every union case leads back into it), no host or
  * program value exists to transfer. Reported once per group, at the position that closed it.
  */
 function reportUnproductiveCycles(
@@ -1240,6 +1435,77 @@ function reportUnproductiveCycles(
         );
     }
 }
+
+/**
+ * A hosted operation may call any function it receives, so its own effects must cover theirs
+ * (decision 8). It receives the functions in its parameters at any depth, what those return, and
+ * what they pass to a function the host gives them; a function it supplies itself is not one.
+ * An opaque value is not looked into: the host cannot call what it cannot see.
+ */
+function reportHiddenEffects(
+    graph: WireTypeGraph,
+    parameters: readonly WireTypeId[],
+    declared: ReadonlySet<string>,
+    role: SignatureRole,
+    diagnostics: BoundaryDiagnostic[],
+): void {
+    const seen = { received: new Set<WireTypeId>(), supplied: new Set<WireTypeId>() };
+    const visit = (id: WireTypeId, path: readonly string[], received: boolean): void => {
+        const visited = received ? seen.received : seen.supplied;
+        const shape = graph.nodes.get(id)?.shape;
+        if (!shape || visited.has(id)) return;
+        visited.add(id);
+        switch (shape.tag) {
+            case 'record':
+                for (const field of shape.fields)
+                    visit(field.type, [...path, `field ${JSON.stringify(field.name)}`], received);
+                return;
+            case 'union':
+                for (const entry of shape.cases)
+                    entry.payload.forEach((payload, index) =>
+                        visit(
+                            payload,
+                            [...path, `case ${JSON.stringify(entry.name)}`, `payload ${index}`],
+                            received,
+                        ),
+                    );
+                return;
+            case 'list':
+            case 'vector':
+                return visit(shape.element, [...path, 'element'], received);
+            case 'tuple':
+                return shape.items.forEach((item, index) =>
+                    visit(item, [...path, `item ${index}`], received),
+                );
+            case 'fn': {
+                const hidden = received ? shape.effects.filter((name) => !declared.has(name)) : [];
+                if (hidden.length) {
+                    const names = hidden.map(effectDisplayName).join(', ');
+                    diagnostics.push(
+                        diag(
+                            'boundary/hidden-effects',
+                            `the hosted operation receives a function with effects it does not declare: ${names}`,
+                            path,
+                            role.loc,
+                            [`Add ${names} to the effects of the hosted operation`],
+                        ),
+                    );
+                }
+                shape.parameters.forEach((parameter, index) =>
+                    visit(parameter.type, [...path, `parameter ${index}`], !received),
+                );
+                return visit(shape.result.type, [...path, 'result'], received);
+            }
+            default:
+                return;
+        }
+    };
+    parameters.forEach((id, index) => visit(id, [`parameter ${index}`], true));
+}
+
+/** Readable source spelling of an effect identity (`Console.Stdout`). */
+const effectDisplayName = (identity: string): string =>
+    decodeDeclarationIdentity(identity)?.path.join('.') ?? identity;
 
 /**
  * Merge per-signature graphs, keeping dependency order and dropping duplicate nodes. Final ids

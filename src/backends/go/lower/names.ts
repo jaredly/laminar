@@ -4,6 +4,7 @@ import { boxedUnion } from '@/src/backend/storage.ts';
 import { unionTagNames } from '@/src/backend/type-names.ts';
 import { functionNames, GoNames } from '../names.ts';
 import { goTypes } from '../types.ts';
+import { importNode } from '../reachable.ts';
 import type { Layouts } from './layouts.ts';
 
 /** What a call with this ABI gives back. */
@@ -38,10 +39,14 @@ export class Names {
     private readonly types: ReadonlyMap<string, string>;
     private readonly tags: ReadonlyMap<string, string[]>;
 
-    constructor(private readonly layouts: Layouts) {
+    constructor(
+        private readonly layouts: Layouts,
+        /** Names that the program's own must avoid, beside those of every program. */
+        avoid: readonly string[] = [],
+    ) {
         const { program } = layouts;
-        this.codes = functionNames(program);
-        const { names, abis, allocator } = goTypes(program, this.codes.values());
+        this.codes = functionNames(program, avoid);
+        const { names, abis, allocator } = goTypes(program, [...avoid, ...this.codes.values()]);
         this.package = allocator;
         this.types = names;
         this.abis = abis;
@@ -50,12 +55,14 @@ export class Names {
             if (w.kind === 'invoke' && !layouts.usesEnvironment(w.code))
                 this.callables.set(w.id, allocator.unique(`${this.codes.get(w.code)}_callable`));
         const reserved = [
+            ...avoid,
             ...this.codes.values(),
             ...this.callables.values(),
             ...names.values(),
             ...abis.values(),
             ...[...this.tags.values()].flat(),
             'environment',
+            'task',
             'replacement',
             'focus',
             'write',
@@ -83,6 +90,22 @@ export class Names {
     /** A type's name as part of another name, which is not a mention of the type. */
     readonly spelling = (id: string): string => this.refs.ignoring(() => this.type(id));
     readonly tagValue = (id: string, n: number): string => this.use(this.tags.get(id)![n]!);
+    /**
+     * The hidden parameter of a function that may be cancelled where it waits: the context of the
+     * task that runs it, which is done once the task is cancelled. See `noTask`.
+     */
+    readonly taskParameters = (abi: { error?: string }): string[] =>
+        this.layouts.takesTask(abi) ? [`task ${this.context('Context')}`] : [];
+    /**
+     * What is given for a task where nothing cancels what is called: in the main task, and in a
+     * cleanup, where a cancel is only seen after it. So a mask needs no state at run time.
+     */
+    readonly noTask = (): string => `${this.context('Background')}()`;
+    /** A name of the package `context`. */
+    readonly context = (name: string): string => {
+        this.use(importNode('context'));
+        return `context.${name}`;
+    };
     /** What a function returns: with errors, its result, the error, and whether it threw. */
     readonly returns = (abi: Returned): string =>
         abi.error

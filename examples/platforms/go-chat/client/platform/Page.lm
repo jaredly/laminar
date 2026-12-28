@@ -1,0 +1,9 @@
+type Page = []
+impl Page {
+    effect Ui
+
+    hosted ready :: () ={!Ui}> ()
+    hosted line :: (String, Bool) ={!Ui}> ()
+    hosted command :: () ={!Ui, !Async}> String
+    hosted disconnect :: () ={!Ui, !Async}> ()
+}

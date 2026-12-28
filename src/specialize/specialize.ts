@@ -1,5 +1,9 @@
+import { reachableArms } from '../typed-ir/cancellation.ts';
 import { verifyIR } from '../verification.ts';
 import { pruneDeadCode } from '../ir-unwind.ts';
+import { moveLastUses } from '../optimized-ir/last-use.ts';
+import { borrowProgramMatches, borrowSharedParameters } from '../optimized-ir/borrow.ts';
+import { handParameters } from '../optimized-ir/handed.ts';
 import { canonicalizeCopyReads } from '../optimized-ir/copy-read.ts';
 import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
@@ -16,6 +20,7 @@ import {
     targetKey,
     type TargetConfig,
 } from '../backend/target.ts';
+import { child, key as encodeKey } from '../keys.ts';
 import {
     type IRBlock,
     nestedBlocks,
@@ -24,6 +29,7 @@ import {
     typeKey,
     eraseEffects,
     type Instance,
+    type Instruction,
     type IRScheme,
     type IRUnit,
     type TypedProgram,
@@ -136,8 +142,9 @@ export function withEmptyNeeds(
 }
 
 /**
- * With every row known, drop what only matters where something can be thrown: the unwinding
- * of calls that turn out to throw nothing, and a `try` whose body cannot reach its `catch`.
+ * With every row known, drop what only matters where something can be thrown: the arm for a
+ * reserved case that turns out not to be there, the unwinding of calls that turn out to throw
+ * nothing, and a `try` whose body cannot reach its `catch`.
  */
 export function settleThrows(unit: IRUnit): void {
     const types = new Map<string, SemanticFlow>();
@@ -149,6 +156,7 @@ export function settleThrows(unit: IRUnit): void {
         });
     const thrown = (b: IRBlock): boolean =>
         b.instructions.some((i) => i.op === 'throw' || nestedBlocks(i).some(thrown));
+    /** Whether something turned out never to give control back. */
     let ends = false;
     const visit = (b: IRBlock): void => {
         b.instructions = b.instructions.map((i) => {
@@ -156,6 +164,11 @@ export function settleThrows(unit: IRUnit): void {
                 const callee = types.get(i.callee);
                 if (callee?.tag === 'plain' && callee.value.tag === 'fn' && !callee.value.throws)
                     delete i.unwind;
+            }
+            if (i.op === 'case') {
+                const goesOn = !i.cases.every((c) => c.body.diverges);
+                i.cases = reachableArms(i.cases);
+                ends ||= goesOn && i.cases.every((c) => c.body.diverges);
             }
             nestedBlocks(i).forEach(visit);
             if (i.op !== 'try' || i.caught.type.tag !== 'plain') return i;
@@ -244,7 +257,11 @@ export function specializeOptimizedProgram(
     optimized: OptimizedProgram,
     target: TargetConfig,
     roots: readonly SpecializationRoot[],
-    options: { maxInstances?: number } = {},
+    options: {
+        maxInstances?: number;
+        /** Every function borrows its shared parameters, whatever its body does with them. */
+        lendsAlways?: boolean;
+    } = {},
 ): SpecializedProgram {
     if (verifyIR) verifyOptimizedProgram(optimized);
     if (verifyIR) verifyTypedProgram(optimized.body);
@@ -262,11 +279,11 @@ export function specializeOptimizedProgram(
     const linear = linearUnions(input.imports);
     const config = targetConfig(target),
         targetIdentity = targetKey(config);
-    // A schema-bearing program reaches the whole compiler-supplied `Schema` library plus the
-    // generated codec and the canonical byte parser. That graph is larger than the original
-    // 256-instance default, while ordinary recursion still reuses one instance. The budget
-    // remains a loop/nonconvergence guard, not a reachability limit.
-    const limit = options.maxInstances ?? 512;
+    // A schema-bearing program reaches the whole compiler-supplied `Schema` and `Json` libraries
+    // plus the generated codec. That graph is larger than the original 256-instance default,
+    // while ordinary recursion still reuses one instance. The budget remains a
+    // loop/nonconvergence guard, not a reachability limit.
+    const limit = options.maxInstances ?? 2048;
     if (!Number.isSafeInteger(limit) || limit < 1)
         throw new BackendDiagnostic(
             'invalid-specialization-budget',
@@ -336,13 +353,13 @@ export function specializeOptimizedProgram(
                 );
         }
         const identity = unit?.definition ?? unit?.id ?? source;
-        const key = JSON.stringify([
+        const specializationKey = encodeKey(
             'semantic-specialization',
             targetIdentity,
             identity,
-            args.map(typeKey),
-        ]);
-        const existing = cache.get(key);
+            child(encodeKey('arguments', ...args.map((arg) => child(typeKey(arg))))),
+        );
+        const existing = cache.get(specializationKey);
         if (existing) return existing;
         if (!imported && chain.includes(identity))
             throw new BackendDiagnostic(
@@ -358,8 +375,8 @@ export function specializeOptimizedProgram(
         const substitute = (t: SemanticType) =>
             defaulted(mapSemantic(t, (id) => substitutions.get(id)));
         const record: SemanticSpecialization = {
-            id: `spec_${stableHash(key)}`,
-            key,
+            id: `spec_${stableHash(specializationKey)}`,
+            key: specializationKey,
             source: identity,
             arguments: args,
             type: substitute(scheme.type),
@@ -367,7 +384,7 @@ export function specializeOptimizedProgram(
             dependencies: [],
         };
         // Reserve before walking the body: recursive requests reuse this instance.
-        cache.set(key, record);
+        cache.set(specializationKey, record);
         if (imported) {
             usedImports.add(source);
             return record;
@@ -441,6 +458,16 @@ export function specializeOptimizedProgram(
     if (optimized.passesEnabled) {
         canonicalizeCopyReads(program);
         canonicalizeNativeCalls(program);
+    }
+    const apart: ReadonlySet<Instruction> =
+        optimized.passesEnabled && !options.lendsAlways
+            ? handParameters(program, new Set(rootIds))
+            : new Set();
+    // Not an optimization: this is how functions are called from here on.
+    borrowSharedParameters(program);
+    if (optimized.passesEnabled) {
+        borrowProgramMatches(program, apart);
+        moveLastUses(program);
     }
     // Self recursion is visible before verification of a unit; dependencies precede consumers.
     if (verifyIR) verifyTypedProgram(program);

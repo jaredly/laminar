@@ -480,15 +480,33 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
             return {
                 message: 'type modifiers are written in the order `linear opaque`',
                 at: v.span(parts[2]!),
-                help: ['write `type linear opaque Name := Backing`'],
+                help: ['write `type linear opaque Name = Backing`'],
             };
+        const assign = v.operator(part, ':=');
+        if (assign) {
+            const written = parts
+                .slice(1)
+                .map((p) => v.firstWord(p))
+                .find(
+                    (word) =>
+                        word !== undefined &&
+                        /^[A-Za-z_]/.test(word) &&
+                        !['linear', 'opaque', 'resource'].includes(word),
+                );
+            const name = written ?? 'X';
+            return {
+                message: `use \`type ${name} =\` for a nominal type or \`alias ${name} =\` for an alias`,
+                at: v.span(assign),
+                help: ['`:=` only updates a location; declare a type with `=`'],
+            };
+        }
         const body = parts.find((p) => v.isWrapper(p, '{'));
         // The cases written in braces after the name, with nothing between them.
-        if (body && !parts.some((p) => v.text(p) === '=' || v.text(p) === ':='))
+        if (body && !parts.some((p) => v.text(p) === '='))
             return {
-                message: 'a type is declared with `:=` and what it wraps',
+                message: 'a type is declared with `=` and what it wraps',
                 at: v.span(body),
-                help: ['write `type Name := [A, B(Int)]`, or `type Name := Int`'],
+                help: ['write `type Name = [A, B(Int)]`, or `type Name = Int`'],
             };
         const block = parts.find((p) => v.isWrapper(p, '['));
         const lower =
@@ -532,8 +550,14 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
             return { message: `an operand is missing after ${operatorAt()}`, at };
         if (fault.reason === 'Expected an operand before an operator')
             return { message: `an operand is missing before ${operatorAt()}`, at };
+        if (fault.reason === '`if` branches use braces, not `then`')
+            return {
+                message: '`if` branches use braces, not `then`',
+                at,
+                help: ['write `if condition { ... } else { ... }`'],
+            };
         const help = fault.reason.startsWith('`if`')
-            ? ['add `else`, or write the branch as a block: `if condition { ... }`']
+            ? ['write each branch as a block: `if condition { ... } else { ... }`']
             : [];
         return { message: fault.reason, at, help };
     }

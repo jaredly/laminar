@@ -1,0 +1,15 @@
+// What the server tells a client, in the same `{"tag": ..., "items": [...]}` shape as a command.
+type Event = [
+    LoggedIn(String)
+    Rooms(List(String))
+    Joined(String, String)  // room, user
+    Left(String, String)    // room, user
+    Present(List(String))
+    Message(Int, String, String, String) // id, room, author, body
+    Ok
+    Failed(String)
+]
+
+impl Event {
+    derive schema
+}

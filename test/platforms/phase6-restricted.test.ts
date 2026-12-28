@@ -68,15 +68,15 @@ const fixedTarget = {
 } as const;
 
 /**
- * The platform's `link` declaration rewrites the application root before checking: it inserts
+ * Linking the platform rewrites the application root before checking: it inserts
  * `import pf.<Name>` lines after the header and appends the entry wrapper. Diagnostics in the root
  * are positioned in that rewritten text (a stage 2 finding), so the tests read them there.
  */
 function linkedText(text: string): string {
     const manifest = JSON.parse(readFileSync(join(platformDir, 'platform.json'), 'utf8'));
     const header = text.indexOf('\n') + 1;
-    const imports = manifest.link.imports.map((name: string) => `import pf.${name}\n`).join('');
-    const wrapper = readFileSync(join(platformDir, manifest.link.source), 'utf8');
+    const imports = manifest.linkImports.map((name: string) => `import pf.${name}\n`).join('');
+    const wrapper = readFileSync(join(platformDir, 'entry.lm'), 'utf8');
     return `${text.slice(0, header)}${imports}${text.slice(header)}\n${wrapper}\n`;
 }
 
@@ -150,18 +150,11 @@ describe('the restricted platform grants only reading and printing', () => {
         expect(hosted('Privileged')).toEqual(['Privileged.writeFile']);
     });
 
-    it('binds the private write operation in every adapter, so only exposure protects it', () => {
-        expect(manifest.adapters.map((a: { profile: string }) => a.profile).sort()).toEqual([
-            'c-native',
-            'go-native',
-            'ts-node',
-        ]);
-        for (const adapter of manifest.adapters)
-            expect(Object.keys(adapter.operations).sort()).toEqual([
-                'Console.line',
-                'Fs.readFile',
-                'Privileged.writeFile',
-            ]);
+    it('adapters bind no symbol tables, and only exposure protects the private write operation', () => {
+        expect(Object.keys(manifest.adapters).sort()).toEqual(['c-native', 'go-native', 'ts-node']);
+        // The names come from the declarations, so no adapter states a symbol table.
+        for (const adapter of Object.values(manifest.adapters))
+            expect(adapter).not.toHaveProperty('operations');
     });
 
     it('does not let the driver re-export what it imports', () => {

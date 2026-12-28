@@ -30,7 +30,7 @@ function rewriteRoot(root: IRBlock): void {
                     scalarCopyType(i.out.type.value)
                 )
                     return { ...i, op: 'scalar-read' };
-                if (i.op !== 'call' || i.detached || i.unwind || i.args.length !== 1) return i;
+                if (i.op !== 'call' || i.unwind || i.args.length !== 1) return i;
                 const callee = definitions.get(i.callee),
                     lens = definitions.get(i.args[0]!);
                 if (

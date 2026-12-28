@@ -115,6 +115,8 @@ export class FunctionState {
     readonly writebacks: Writeback[] = [];
     /** The result local of each call that may throw, which is bound only if something reads it. */
     readonly checkedResults: { name: string; bind: (needed: boolean) => void }[] = [];
+    /** Whether what is being lowered is a cleanup that may wait, which is not cancelled itself. */
+    masked = false;
     /** How many locals `fresh` has named. */
     temporaries = 0;
 
@@ -136,6 +138,10 @@ export class FunctionState {
         markReturned(this.returned, code.body, code.body.result);
     }
 }
+
+/** The task that what is being lowered runs on, for a call that may be cancelled. */
+export const currentTask = ({ abi, low, masked }: FunctionState): Expr =>
+    masked || !low.layouts.takesTask(abi) ? low.names.noTask() : 'task';
 
 /** The name of a new local. */
 export const fresh = (f: FunctionState): string => f.locals.reference(`v${f.temporaries++}`);

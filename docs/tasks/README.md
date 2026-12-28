@@ -54,6 +54,10 @@ It splits into six tasks:
 
 ## Other tasks
 
+- Host boundary, from the [declarative UI note](../spikes/declarative-ui.md): [C leaks](c-boundary-leaks.md),
+  [read-only lens parameters](readonly-lens-parameters.md),
+  [functions in TypeScript programs that use tasks](functions-in-task-programs.md) and
+  [data lenses and functions on C, Go and Wasm](native-boundary-lending.md).
 - [Hot reload next steps](hot-reload-next-steps.md): TypeScript hot reload in the CLI, then the
   control channel and dynamic-code story for compiled C (and optionally Go or Wasm).
 - [Mutable box benchmark follow-ups](mutable-boxes-benchmark-followups.md):
@@ -66,3 +70,19 @@ It splits into six tasks:
   [comments in generated code](compiler-output-comments.md),
   [highlighting large files](highlight-large-files.md) and
   [measuring async coloring in TypeScript](ts-async-coloring-measurement.md).
+
+## go-chat follow-ups
+
+From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar).
+The compiler-bug, standard-library, codec and typed-row items (1–8) are covered by the
+[standard-library plan](../done/standard-library-from-go-chat.md). The rest:
+
+- [Line breaks around binary operators](operator-line-breaks.md) (9)
+- [Name and reuse effect rows across a platform contract and driver](effect-row-reuse.md) (10)
+- [Or-patterns in match and catch arms](catch-or-patterns.md) (11)
+- [Mutual tail calls become loops](mutual-tail-calls.md) (12)
+- [Check and test explicit platform applications without a forced C target](platform-check-test-targets.md) (13–14)
+- [Supply fake hosted operations to platform test blocks](fake-hosted-operations-in-tests.md) (13)
+- [Readable generated names for nested boundary types](nested-type-binding-names.md) (15)
+- [Shared state across connections: one long-running instance](shared-state-server-orchestration.md) (16)
+- [Prepare third-party Go modules without hand-running `go mod vendor`](go-module-vendoring.md) (17)

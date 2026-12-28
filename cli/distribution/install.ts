@@ -30,6 +30,7 @@ import {
     type BundleFile,
 } from './archive.ts';
 import { BlobCache, fetchBytes, normalizeSource, type FetchOptions } from './fetch.ts';
+import { headerItems } from '../../src/platform/link.ts';
 import {
     LOCKFILE,
     PACKAGE_MANIFEST,
@@ -72,6 +73,30 @@ const bad = (code: string, message: string): never => {
     throw new DistributionError(`distribution/${code}`, message);
 };
 
+/**
+ * A platform bundle is self-contained, so one whose contract has a `uses` header cannot be packed or
+ * opened: the packages it names are not in the bundle. A contract that does not parse is reported
+ * where the application is checked, so it is not refused here.
+ */
+export function refuseCompositeBundle(files: readonly BundleFile[], label: string): void {
+    const contract = files.find((file) => file.path === 'platform.lm');
+    if (!contract) return;
+    const text = new TextDecoder().decode(contract.bytes);
+    let composite: boolean;
+    try {
+        composite = headerItems({ id: label, path: label, text }).some(
+            (item) => item.type === 'uses-header',
+        );
+    } catch {
+        return;
+    }
+    if (composite)
+        bad(
+            'composite-platform',
+            `${label} is a composite platform: its contract has a \`uses\` header, and a platform bundle must be self-contained`,
+        );
+}
+
 /** Steps 2 to 3: hash first, then the archive. `expected` undefined is only for `lock`. */
 export function openBundle(
     bytes: Uint8Array,
@@ -92,6 +117,7 @@ export function openBundle(
         `${label} ${PACKAGE_MANIFEST}`,
     );
     if (manifest.kind === 'platform') {
+        refuseCompositeBundle(files, label);
         const config = files.find((file) => file.path === 'platform.json');
         if (!config)
             return bad('bad-archive', `${label} is a platform bundle without platform.json`);

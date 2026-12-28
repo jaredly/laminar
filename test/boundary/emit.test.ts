@@ -23,11 +23,11 @@ const file = (files: readonly { path: string; text: string }[], path: string) =>
 
 describe('boundary source preview with only virtual compiler inputs', () => {
     it.each([
-        ['native', 'host_read', 'app_run', { sources: ['host/main.c'] }, 'generated/program.c'],
-        ['go', 'Read', 'Run', { module: 'host/go' }, 'laminar_generated/bindings/program.go'],
+        ['native', 'host_read', 'run', { sources: ['host/main.c'] }, 'generated/program.c'],
+        ['go', 'HostRead', 'Run', { module: 'host/go' }, 'laminar_generated/bindings/program.go'],
         [
             'ts',
-            'read',
+            'hostRead',
             'run',
             { module: 'host/ts', entry: 'main.ts', operations: 'operations.ts' },
             'laminar_generated/program.ts',
@@ -40,34 +40,28 @@ describe('boundary source preview with only virtual compiler inputs', () => {
             const source = (path: string, text: string) => ({ id: path, path, text });
             const root = source(
                 '/playground/main.lm',
-                'app { pf: platform "./pf" }\nimport pf.Host\nfn main() { Host.read() }',
+                'app { pf: platform "./pf" }\nimport pf.Host\nfn run() { Host.read() }',
             );
             const contract = source(
                 '/playground/pf/platform.lm',
-                'platform "fixture"\nrequires { main :: () => Int }\nexposes [Host]',
+                'platform "fixture"\nrequires { run :: () => Int }\nexposes [Host]',
             );
             const config = source(
                 '/playground/pf/platform.json',
                 JSON.stringify({
-                    schemaVersion: 1,
+                    schemaVersion: 2,
                     id: 'fixture',
-                    root: '.',
                     modules: ['Host'],
-                    entries: ['main'],
-                    adapters: [
-                        {
-                            id: profile,
-                            profile,
-                            abiVersion: 1,
-                            operations: { 'Host.read': operation },
-                            exports: { main: entry },
+                    entries: ['run'],
+                    adapters: {
+                        [profile]: {
                             assembly: declaration,
                         },
-                    ],
+                    },
                 }),
             );
             const host = new MemoryModuleHost({
-                '/playground/pf/Host.lm': 'type Host := {}\nimpl Host { hosted read :: () => Int }',
+                '/playground/pf/Host.lm': 'type Host = {}\nimpl Host { hosted read :: () => Int }',
             });
             const checked = preparePlatformProject({
                 root,
@@ -105,6 +99,49 @@ describe('boundary source preview with only virtual compiler inputs', () => {
             if (command === 'ts') expect(generated.program).toContain('../host/ts/operations.js');
         },
     );
+
+    it('emits the Go string runtime for a platform build that interpolates a Float', () => {
+        const source = (path: string, text: string) => ({ id: path, path, text });
+        const root = source(
+            '/playground/main.lm',
+            'app { pf: platform "./pf" }\nfn text(x: Float): String { "${x}" }\nfn run() { text(1.5) }',
+        );
+        const contract = source(
+            '/playground/pf/platform.lm',
+            'platform "fixture"\nrequires { run :: () => String }\nexposes [Host]',
+        );
+        const config = source(
+            '/playground/pf/platform.json',
+            JSON.stringify({
+                schemaVersion: 2,
+                id: 'fixture',
+                modules: ['Host'],
+                entries: ['run'],
+                adapters: { 'go-native': { assembly: { module: 'host/go' } } },
+            }),
+        );
+        const host = new MemoryModuleHost({
+            '/playground/pf/Host.lm': 'type Host = {}\nimpl Host { hosted read :: () => Int }',
+        });
+        const checked = preparePlatformProject({
+            root,
+            contract,
+            config,
+            host,
+            profile: 'go-native',
+            target: contractCheckTarget('go-native'),
+            assembly: {
+                root: '/playground/pf',
+                profile: 'go-native',
+                declaration: { module: 'host/go' },
+            },
+        });
+        const result = checked.validate();
+        if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
+        const generated = emitGoBoundarySource(result.value, { optimization: { optimize: false } });
+        expect(generated.program).toContain('formatNumber(');
+        expect(generated.program).toContain('formatNumber = func(x float64) string');
+    });
 });
 
 describe('emitBoundary: generated file inventory and recipe', () => {

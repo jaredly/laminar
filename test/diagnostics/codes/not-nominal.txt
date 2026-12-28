@@ -1,4 +1,4 @@
-type error [not-nominal]: Shape is an alias, so its cases are written without it; declare it with `:=` to make it a type of its own
+type error [not-nominal]: Shape is an alias, so its cases are written without it; declare it with `type Shape = ...` to make it a type of its own
   --> codes/not-nominal.lm:2:10
     |
   2 | fn f() { Shape.Circle(1) }
