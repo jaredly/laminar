@@ -57,7 +57,7 @@ export function normalizeVectors(source: Linear): Linear {
 function childIsLens(node: { type?: string }, key: string, lens: boolean): boolean {
     switch (node.type) {
         case 'lens': // Term wrapper
-            return key === 'lens';
+        case 'elements':
         case 'assign':
             return key === 'lens';
         case 'index':

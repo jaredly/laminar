@@ -1,0 +1,4 @@
+fn changesType() {
+    let mut value = 1
+    for i in 0..2 { value := "text" }
+}

@@ -123,8 +123,7 @@ export class PlaceEnvironment implements RootEnds {
             for (const [key, revision] of state) {
                 const held = joined.get(key);
                 if (!held) joined.set(key, revision);
-                else if (revision.count > held.count)
-                    joined.set(key, { path: held.path, count: revision.count });
+                else if (revision.count > held.count) joined.set(key, revision);
             }
         return joined;
     }
@@ -439,6 +438,7 @@ export class PlaceEnvironment implements RootEnds {
         b.root.revisions.set(revisionPath, {
             path: prior?.path ?? [...b.path],
             count: (prior?.count ?? 0) + 1,
+            at: this.solver.at,
         });
         b.root.empty = b.root.empty.filter((path) => !this.overlaps(path, b.path));
         // While moving out, `vacate` has yet to say what is empty.
@@ -627,7 +627,11 @@ export class PlaceEnvironment implements RootEnds {
      * One state for the places `roots` after any of several paths, each given as how they
      * leave them. A place a path emptied is empty, and what the others kept there is dropped.
      */
-    joinStates(states: PathState[][], loc: number): PathState[] {
+    joinStates(
+        states: PathState[][],
+        loc: number,
+        mismatch?: (error: TypeDiagnostic) => never,
+    ): PathState[] {
         return states.slice(1).reduce((joined, next) => {
             return joined.map((before, i) => {
                 const after = next[i]!;
@@ -659,6 +663,7 @@ export class PlaceEnvironment implements RootEnds {
                         moved: before.moved || after.moved,
                     };
                 } catch (e) {
+                    if (mismatch && e instanceof TypeDiagnostic) mismatch(e);
                     this.explain.explainBranchStates(e);
                     if (e instanceof TypeDiagnostic)
                         this.context.error(

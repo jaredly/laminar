@@ -24,6 +24,7 @@ import { PlaceEnvironment } from './infer/places.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 import type { InferVisitContext } from './infer/visit/context.ts';
 import { caseBody, lensCase } from './infer/visit/case.ts';
+import { forBody } from './infer/visit/for.ts';
 import { lambda } from './infer/visit/lambda.ts';
 import { alias, letBody } from './infer/visit/let.ts';
 import { throwValue, tryBody } from './infer/visit/try.ts';
@@ -2528,7 +2529,7 @@ export class Inferencer implements InferVisitContext {
             case 'case':
                 return caseBody(this, n, env, expected);
             case 'for':
-                return this.error('unsupported-for', n.loc, '`for` loops are not supported yet');
+                return forBody(this, n, env);
             case 'throw':
                 return throwValue(this, n, env);
             case 'try':

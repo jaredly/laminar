@@ -3,7 +3,7 @@
 Add a `for` form that walks a range of integers or the elements of a vector, and lowers to a real
 loop on every target.
 
-Status: Phase 1 complete. Written 2026-12-28 against `9f063b6f`.
+Status: Phases 1–2 complete. Written 2026-12-28 against `9f063b6f`.
 
 ## Why
 

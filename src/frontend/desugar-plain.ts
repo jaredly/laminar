@@ -182,6 +182,24 @@ export function desugarPlain(source: Linear): PlainResult {
                     body: linear(n.body, letScope(n, scope)),
                 };
             }
+            case 'for': {
+                const source = n.source;
+                return {
+                    ...n,
+                    source:
+                        source.type === 'range'
+                            ? {
+                                  ...source,
+                                  start: linear(source.start, scope),
+                                  end: linear(source.end, scope),
+                              }
+                            : { ...source, lens: lens(source.lens, scope) },
+                    body: linear(
+                        n.body,
+                        bind(scope, n.pat, source.type === 'range' ? 'plain' : 'mut'),
+                    ),
+                };
+            }
             case 'case':
                 return {
                     ...n,

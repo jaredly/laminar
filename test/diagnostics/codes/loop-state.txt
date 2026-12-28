@@ -1,0 +1,6 @@
+type error [loop-state]: A `for` body must leave `value` with the same type as at the start of the pass. It starts as `Int` and ends as `String`
+  --> codes/loop-state.lm:3:5
+    |
+  3 |     for i in 0..2 { value := "text" }
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |                     --------------- it is written here

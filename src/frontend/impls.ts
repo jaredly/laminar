@@ -1523,6 +1523,22 @@ export function resolveItem<Item extends Linear>(
                     value: term(n.value, visible),
                     body: linear(n.body, letScope(n, visible)),
                 };
+            case 'for': {
+                const source = n.source;
+                return {
+                    ...n,
+                    pat: pattern(n.pat),
+                    source:
+                        source.type === 'range'
+                            ? {
+                                  ...source,
+                                  start: linear(source.start, visible),
+                                  end: linear(source.end, visible),
+                              }
+                            : { ...source, lens: lens(source.lens, visible) },
+                    body: linear(n.body, bind(visible, n.pat)),
+                };
+            }
             case 'case':
                 return {
                     ...n,

@@ -100,6 +100,13 @@ export function captureUses(
             case 'let':
                 linear(n.body, letScope(n, scope));
                 return;
+            case 'for':
+                if (n.source.type === 'range') {
+                    linear(n.source.start, scope);
+                    linear(n.source.end, scope);
+                } else lens(n.source.lens, scope);
+                linear(n.body, bind(scope, n.pat));
+                return;
             case 'case':
                 term(n.value, scope);
                 n.cases.forEach((c) => linear(c.body, bind(scope, c.pat)));

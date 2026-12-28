@@ -82,6 +82,8 @@ export function nonLiteral(value: Linear): NonLiteral | undefined {
                 return { node: n, reason: 'this is a spread or a record update' };
             case 'case':
                 return { node: n, reason: 'this chooses, with `if`, `match`, `&&` or `||`' };
+            case 'for':
+                return { node: n, reason: 'this is a loop' };
             case 'fn':
                 return { node: n, reason: 'this is a function' };
             case 'need':

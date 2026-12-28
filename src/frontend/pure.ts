@@ -123,6 +123,13 @@ export function rewritePure(source: File) {
                 n.value = expression(n.value);
                 n.body = expression(n.body);
                 break;
+            case 'for':
+                if (n.source.type === 'range') {
+                    n.source.start = expression(n.source.start);
+                    n.source.end = expression(n.source.end);
+                } else n.source.lens = expression(n.source.lens);
+                n.body = expression(n.body);
+                break;
             case 'case':
             case 'try':
                 for (const arm of n.cases) {

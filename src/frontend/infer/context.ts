@@ -22,7 +22,7 @@ export type Borrow = {
 };
 export type OnceParameters = readonly number[] | undefined;
 /** A write path and how many times it was written; the path is kept beside its key. */
-export type Revision = { readonly path: Step[]; readonly count: number };
+export type Revision = { readonly path: Step[]; readonly count: number; readonly at?: Spot };
 /** A moved-out path and what it held. */
 export type Vacated = { readonly path: Step[]; readonly type: Ty };
 /** A moved-out path and where it was moved from. */
