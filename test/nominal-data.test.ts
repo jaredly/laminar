@@ -43,6 +43,15 @@ it('derives complete ordered union schemas from constructor imports', () => {
                 ['None', false],
             ],
         ],
+        // The prelude's Result, which every program imports.
+        [
+            'Result',
+            ['p0', 'p1'],
+            [
+                ['Ok', false],
+                ['Err', false],
+            ],
+        ],
         [
             'Tree',
             ['p0'],
@@ -55,7 +64,7 @@ it('derives complete ordered union schemas from constructor imports', () => {
         ['Vector', ['p0'], [['elements', true]]],
     ]);
     // Multi-argument payloads are tuples; single payloads are the argument itself.
-    const node = defs[2]!.fields[1]!.type;
+    const node = defs[3]!.fields[1]!.type;
     expect(node.tag === 'tuple' && node.items.length).toBe(3);
     expect(defs[1]!.fields[0]!.type).toEqual({ tag: 'variable', id: 'p0', rigid: false });
 });
