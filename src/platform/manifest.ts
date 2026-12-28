@@ -72,6 +72,11 @@ export type LocalPlatform = {
     entries?: readonly string[];
     /** Modules (from the package inventory) imported into the application root. */
     linkImports: readonly string[];
+    /**
+     * The platform reads or draws on the terminal itself, so nothing else may share it:
+     * `laminar run --repl` then puts the prompt in another terminal. Default false.
+     */
+    usesStdio?: boolean;
 };
 export function fail(source: SourceUnit, code: string, message: string): never {
     throw CompileError.inSources(new SourceRegistry([source]), [
@@ -267,6 +272,9 @@ function configReader(source: SourceUnit, code: string) {
                 ? (value as number)
                 : invalid(`${what} must be an integer`);
         },
+        boolean(value: unknown, what: string): boolean {
+            return typeof value === 'boolean' ? value : invalid(`${what} must be true or false`);
+        },
         strings(value: unknown, what: string): readonly string[] {
             return Array.isArray(value) && value.every((item) => typeof item === 'string')
                 ? value
@@ -383,6 +391,7 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
         'modules',
         'entries',
         'linkImports',
+        'usesStdio',
         'adapters',
     ]);
     const id = read.string(data.id, '"id"');
@@ -395,6 +404,9 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
         ...(data.modules !== undefined && { modules: read.strings(data.modules, '"modules"') }),
         ...(data.entries !== undefined && { entries: read.strings(data.entries, '"entries"') }),
         linkImports: read.strings(data.linkImports ?? [], '"linkImports"'),
+        ...(data.usesStdio !== undefined && {
+            usesStdio: read.boolean(data.usesStdio, '"usesStdio"'),
+        }),
         adapters: Object.entries(read.object(data.adapters, '"adapters"')).map(([profile, value]) =>
             loadAdapter(source, id, profile, value),
         ),

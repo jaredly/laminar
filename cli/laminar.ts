@@ -27,6 +27,7 @@ import { typeIdentifier } from '../src/module-path.ts';
  *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
  *   laminar run   <file> --hot-reload [--target reference|native|go] | --repl
+ *   laminar attach <socket>
  *   printf 'xyz' | laminar run <file> --target ts   (piped stdin reaches the application)
  *   laminar cache stats [--json] | clear [<store>...]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
@@ -123,6 +124,7 @@ const usage = `usage: laminar check <file> [--published]
        laminar deps <file> [--target go]   fetch and vendor a Go platform's third-party modules (uses the network)
        laminar run <file> --hot-reload [--target reference|native|go] [--optimize]
        laminar run <file> --repl [--target reference]
+       laminar attach <socket>        attach a REPL to a waiting or running --repl program
        laminar lsp [--stdio]          start the editor language server
        laminar dev <file> [--port <n>] [--page <file.html>] [--no-cache]
                                       serve a ts-browser application on 127.0.0.1; each edit swaps or reloads the page
@@ -130,11 +132,12 @@ const usage = `usage: laminar check <file> [--published]
        laminar cache clear [<store>...]   empty them (build: native C and Go builds; items: checked items)
        --no-cache: check without the on-disk item store ($LAMINAR_CACHE, default node_modules/.cache/laminar)
        --hot-reload re-checks and swaps top-level definitions in the running program;
-       --repl also attaches a terminal REPL. Both are in-process reference runs by default, with
-       the laminar:default, local:demo-io and local:text-game platform hosts. With --target
-       native or go, --hot-reload runs the compiled program with any platform, on Linux and
-       macOS (go needs a C compiler too); --repl needs reference. Other targets are not
-       hot-reloadable in the CLI.
+       --repl also attaches a terminal REPL; a platform that uses the terminal itself prints an
+       \`laminar attach\` command to run in another one, and starts once it attaches. Both are
+       in-process reference runs by default, with the laminar:default, local:demo-io and
+       local:text-game platform hosts. With --target native or go, --hot-reload runs the compiled
+       program with any platform, on Linux and macOS (go needs a C compiler too); --repl needs
+       reference. Other targets are not hot-reloadable in the CLI.
        applications: files without a header select laminar:default; an app header takes precedence.
            For an explicit platform, --target may be left out when the platform declares one
            adapter: that adapter is used. A multi-adapter platform checks every declared profile
@@ -659,6 +662,11 @@ async function main(argv: string[]): Promise<number> {
             const { runStdio } = await import('../src/lsp/node.ts');
             return runStdio();
         }
+        if (argv[0] === 'attach') {
+            if (argv.length !== 2) throw new Error('usage: laminar attach <socket>');
+            const { runReplClient } = await import('./repl/client.ts');
+            return await runReplClient(argv[1]!);
+        }
         if (argv[0] === 'dev') return await runDev(argv.slice(1));
         const args = parseArgs(argv);
         file = args.file;
@@ -696,10 +704,11 @@ async function main(argv: string[]): Promise<number> {
         // a terminal host; they never build a platform artifact.
         if (args.hotReload && args.target === 'reference') {
             const { runHotCommand } = await import('../src/hot/cli-runner.ts');
-            return runHotCommand({
+            return await runHotCommand({
                 file,
                 source,
                 repl: args.repl,
+                openRepl: async () => (await import('./repl/socket.ts')).openReplSocket(),
                 pure: args.pure,
             });
         }
@@ -845,7 +854,7 @@ async function main(argv: string[]): Promise<number> {
                 splitDocumentCells(source)
             ) {
                 const { runHotCommand } = await import('../src/hot/cli-runner.ts');
-                return runHotCommand({
+                return await runHotCommand({
                     file,
                     source,
                     repl: false,
@@ -857,9 +866,8 @@ async function main(argv: string[]): Promise<number> {
             // evaluator, with the platform's contract and modules and the selected adapter's
             // profile checked. It does not assemble a compiled test binary.
             const checksOnly = (requestTarget: string) =>
-                requestTarget === 'reference' ||
                 args.command === 'check' ||
-                (!bundled && args.command === 'test');
+                (!bundled && (args.command === 'test' || requestTarget === 'reference'));
             const requestFor = (text: string, requestTarget = target): PlatformProjectRequest => ({
                 file,
                 text,
@@ -867,8 +875,7 @@ async function main(argv: string[]): Promise<number> {
                 target: requestTarget,
                 defaultPlatform: isBundled(text),
                 // Plain source checking and in-process platform tests need no target toolchain.
-                resolveTarget:
-                    !bundled && checksOnly(requestTarget) ? contractCheckTarget : undefined,
+                resolveTarget: checksOnly(requestTarget) ? contractCheckTarget : undefined,
                 sourceRoot: args.sourceRoot,
                 ints: args.ints,
                 typeErrors,

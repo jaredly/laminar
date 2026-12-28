@@ -50,6 +50,7 @@ function playgroundHosted(project: ReturnType<typeof prepareBundledPlatform>) {
         operations: project.operations,
         resources: project.authorizedResources,
         hostOperations,
+        usesStdio: project.platform.usesStdio ?? false,
     };
 }
 

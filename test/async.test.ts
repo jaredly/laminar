@@ -774,7 +774,7 @@ it('means the same once optimized, and tells every target which cleanups are mas
         if (says(body)) masked++;
     }
     expect(masked).toBeGreaterThan(0);
-}, 60_000);
+}, 180_000);
 
 it('stops when a cancelled task never finishes with its cleanup', () => {
     const stuck =

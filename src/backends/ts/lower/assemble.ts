@@ -11,6 +11,7 @@ import {
 import { functionCode } from './instructions.ts';
 import { authoredDefinitionName, checksHost, tableKey, type TsModule } from './module.ts';
 import type { lowerExports } from './exports.ts';
+import { typeParameters } from './type-parameters.ts';
 
 const q = JSON.stringify;
 
@@ -280,7 +281,8 @@ function permanent(
     const head = suspending ? 'function*' : 'function';
     if (!code.startsWith(`${head} ${id}`))
         throw new BackendDiagnostic('ts-unsupported', 'A constant is not a plain function');
-    const generic = u.signature.quantified.length ? typeArgs(u.signature.quantified.map(name)) : '';
+    const parameters = typeParameters(u.signature);
+    const generic = parameters.length ? typeArgs(parameters.map(name)) : '';
     const result = flow(f.type.result);
     const made = suspending ? `yield* ${build}()` : `${build}()`;
     return `${head} ${build}${code.slice(`${head} ${id}`.length)}

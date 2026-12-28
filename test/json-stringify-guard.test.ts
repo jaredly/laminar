@@ -122,6 +122,7 @@ const ALLOWED_GROUPS: readonly { reason: string; files: readonly string[] }[] = 
             'src/concrete-ir/print-concrete.ts',
             'src/dev/swap-key.ts',
             'src/entry-boundary.ts',
+            'src/go-deps.ts',
             'src/linear-ir/print-linear.ts',
             'src/linear-ir/verify-linear-types.ts',
             'src/optimized-ir/print.ts',

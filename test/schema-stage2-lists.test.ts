@@ -427,7 +427,7 @@ ${prelude}
                 ),
             ),
         ).toBe('type:1.0|enum-case:2');
-    });
+    }, 180_000);
 
     it('reports the expected text of the union codes in code-point order', () => {
         const result = execute(

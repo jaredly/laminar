@@ -14,6 +14,7 @@ import {
     type TsExport,
     type TsModule,
 } from './module.ts';
+import { typeParameters } from './type-parameters.ts';
 
 const q = JSON.stringify;
 
@@ -242,8 +243,9 @@ function printExport(
         rigid: false,
     });
     const dictionaries = dictParams.map((p) => dictionary(sub(variableType(p))));
-    const typeArguments = quantified.length
-        ? `<${quantified.map((p) => (chosen ? type(sub(variableType(p))) : name(p))).join(', ')}>`
+    const parameters = typeParameters(signature);
+    const typeArguments = parameters.length
+        ? `<${parameters.map((p) => (chosen ? type(sub(variableType(p))) : name(p))).join(', ')}>`
         : '';
     // A borrowed resource arrives as its bare handle; the program sees the ordinary lens over
     // the one-case resource wrapper, which only this call can reach.
@@ -269,7 +271,6 @@ function printExport(
         ...dictionaries,
         ...fn.args.map(argument),
     ].join(',')})`;
-    const clean = quantified.map(name);
     // In suspending mode the definition is a generator. The exported wrapper drives the
     // program's scheduler to completion, so a host gets an ordinary value and language
     // control flow, not a half-run generator. A host that needs to answer input requests
@@ -304,7 +305,7 @@ function printExport(
         : publicResult
           ? tsWireType(publicResult)
           : result;
-    const wrapper = `${options.reference ? '' : 'export '}${async ? 'async ' : ''}function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
+    const wrapper = `${options.reference ? '' : 'export '}${async ? 'async ' : ''}function ${publicName}${chosen || !parameters.length ? '' : `<${parameters.map(name).join(', ')}>`}(${fn.args
         .map(
             (a, k) =>
                 `${publicParameters[k]}: ${referenceSignature ? referenceSignature.parameters[k]! : borrowedHandle(m, a) ? 'bigint' : publicParameter(k) ? tsWireType(publicParameter(k)!, true) : flow(subFlow(a))}`,
