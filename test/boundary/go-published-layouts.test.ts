@@ -348,10 +348,12 @@ type V1 = [L1(Int), A1]`,
         expect(text).not.toContain('List_Int_make');
     });
 
-    it('refuse a function, also one that an opaque type hides', () => {
+    it('publish a function, but only the record of one that an opaque type hides', () => {
         const hidden = 'type opaque F = [F((Int) ={![]}> Int)]';
-        for (const program of [entry('(Int) ={![]}> Int'), entry('Probe.F', '', hidden)])
-            expect(() => bindings(program)).toThrow('cannot be published yet');
+        expect(bindings(entry('(Int) ={![]}> Int'))).toContain('type Fn_Int_to_Int_outcome = ');
+        const text = bindings(entry('Probe.F', '', hidden));
+        expect(text).toContain('type Hidden_Fn_Int_to_Int struct {');
+        expect(text).not.toContain('Fn_Int_to_Int_outcome');
     });
 });
 

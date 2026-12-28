@@ -17,7 +17,7 @@ import type { Statement, TranslationUnit } from '../syntax.ts';
 import { unsupported } from './layouts.ts';
 import type { CLowering } from './module.ts';
 import { shareValue } from './ownership.ts';
-import { hostType, outcomeName } from './published.ts';
+import { crossingType, hostType, outcomeName } from './published.ts';
 
 type CFunction = TranslationUnit['functions'][number];
 
@@ -45,7 +45,9 @@ const parameterTypes = (low: CLowering, entry: ReferenceEntry, abi: ConcreteABI)
     abi.arguments.map((id, n) => {
         const how = entry.parameters[n]!;
         if (how === 'handle') return 'uint64_t';
-        return how === 'lens' ? `${hostType(low)(lentLayout(low, id))} *` : hostType(low)(id);
+        const whole = how === 'lens' ? lentLayout(low, id) : id;
+        const type = crossingType(low, entry.types.parameters[n]!, whole);
+        return how === 'lens' ? `${type} *` : type;
     });
 
 /** The declaration of a parameter `name`. */
@@ -87,7 +89,7 @@ function declareEntry(
                 `typedef struct ${outcome} {`,
                 '    lm_status status;',
                 '    union {',
-                `        struct { ${type(abi.result)} value; } ok;`,
+                `        struct { ${crossingType(low, entry.types.result, abi.result)} value; } ok;`,
                 ...(abi.error ? [`        struct { ${type(abi.error)} error; } declared;`] : []),
                 '        lm_failure failure;',
                 '    } as;',

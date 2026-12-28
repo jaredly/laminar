@@ -1,19 +1,6 @@
 // The Go side of `host-invariants-c-host.ts`: a host in a package of its own, which has only the
 // published types, functions and entries.
 
-/**
- * Functions do not cross yet. The program's are locals of one Go function, so what calls them is put
- * at the end of that function.
- */
-export const GO_PROBE = String.raw`
-	HostFunctions = func() string {
-		f := adder(made(3))
-		g := once(4)
-		number := func(n int64) string { return strconv.FormatInt(n, 10) }
-		return number(f.invoke0(f.environment, 1)) + " " + number(f.invoke0(f.environment, 2)) + " " + g.invoke0(g.environment)
-	}
-`;
-
 export const GO_MAIN = String.raw`package main
 
 import (
@@ -63,7 +50,11 @@ func text(s lm.State) string {
 
 func main() {
 	i := create()
-	out := map[string]string{"functions": lm.HostFunctions()}
+	out := map[string]string{}
+
+	f, g := value(i.Adder(value(i.Made(3)))), value(i.Once(4))
+	out["functions"] = fmt.Sprint(value(lm.Fn_Int_to_Int_call(i, f, 1)), " ",
+		value(lm.Fn_Int_to_Int_call(i, f, 2)), " ", value(lm.Once_to_String_call(i, g)))
 
 	// Keeping a pointer is a hold.
 	a := value(i.Made(3))

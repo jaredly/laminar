@@ -333,10 +333,12 @@ fn f(mut ~p, mut ~t, xs) { throw Bad(dup(~p)) }`,
         expect(text).not.toContain('lm_List_Int_drop');
     });
 
-    it('refuse a function, also one that an opaque type hides', () => {
+    it('publish a function, but only the record of one that an opaque type hides', () => {
         const hidden = 'impl Probe {\n    type opaque F = [F((Int) ={![]}> Int)]\n}';
-        for (const input of [entry('(Int) ={![]}> Int'), entry('Probe.F', hidden)])
-            expect(() => header(input)).toThrow('cannot be published yet');
+        expect(header(entry('(Int) ={![]}> Int'))).toContain('lm_status lm_Fn_Int_to_Int_call(');
+        const text = header(entry('Probe.F', hidden));
+        expect(text).toContain('struct lm_Hidden_Fn_Int_to_Int {');
+        expect(text).not.toContain('Fn_Int_to_Int_call(');
     });
 
     it.skipIf(!native)('let an export have the name of its own function, on every ABI', () => {

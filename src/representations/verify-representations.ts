@@ -15,6 +15,7 @@ import {
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { boundaryFunctions } from './boundary-functions.ts';
 import { nativeCallbacks } from './native-callbacks.ts';
 import {
     backingKey,
@@ -123,6 +124,9 @@ export function verifyRepresentations(
     const definitions = new Map(
         source.program.units.filter((u) => u.definition).map((u) => [u.definition!, u]),
     );
+    const crossing = boundaryFunctions(source, schemas).filter((f) => f.crosses);
+    /** The types whose functions a host may make besides. */
+    const open = new Set(crossing.map((f) => typeKey(f.type)));
     const imports = new Map(source.program.imports.map((i) => [i.definition, i]));
     // Callable member sets: the analysis lists them; verification derives every
     // escaping member from the verified code and requires the same sets.
@@ -698,7 +702,9 @@ export function verifyRepresentations(
                             (i.op === 'native'
                                 ? { kind: 'native' as const, definition: i.instance.definition }
                                 : s.known.get(i.callee)) ??
-                            (members.length === 1 && members[0]!.kind === 'native'
+                            (members.length === 1 &&
+                            members[0]!.kind === 'native' &&
+                            !open.has(calleeValue.type)
                                 ? members[0]
                                 : undefined);
                         requireEqual(
@@ -936,6 +942,43 @@ export function verifyRepresentations(
             .map((c) => [c.type, c.members.map(memberKey)]),
         'Callable member sets changed',
     );
+    // The host calls functions of each type that crosses, whether or not the program does.
+    requireEqual(
+        analysis.boundary?.map((c) => c.type) ?? [],
+        crossing.map((f) => typeKey(f.type)),
+        'Boundary call coverage mismatch',
+    );
+    edges.set('boundary', new Set());
+    analysis.boundary?.forEach((call, i) => {
+        const { type } = crossing[i]!;
+        const members = membersOf(call.type);
+        if (call.arguments.length !== type.args.length) fail('Boundary call arity mismatch');
+        call.arguments.forEach((a, n) => {
+            fit(a, type.args[n]!);
+            requireEqual(
+                a,
+                canonicalArgument(a, call.type, n, false),
+                'Boundary call lens changed',
+            );
+        });
+        fit(call.result, type.result);
+        if (call.targets.length !== members.length) fail('Boundary call target coverage mismatch');
+        requireEqual(call.target, dispatchKey(call.targets), 'Boundary call identity mismatch');
+        members.forEach((member, n) => {
+            const id = call.targets[n]!;
+            if (member.kind === 'native') {
+                if (id !== member.definition) fail('Boundary call selects the wrong native');
+                return;
+            }
+            const target = variants.get(id) ?? fail('Boundary call references an absent variant');
+            if (target.unit !== member.unit || target.function !== member.function)
+                fail('Boundary call selects the wrong callable body');
+            requireEqual(target.captures, member.captures, 'Boundary call captures changed');
+            requireEqual(target.arguments, call.arguments, 'Boundary call arguments changed');
+            requireEqual(target.result, call.result, 'Boundary call result changed');
+            edges.get('boundary')!.add(id);
+        });
+    });
     const reached = new Set<string>();
     const visit = (id: string): void => {
         if (reached.has(id)) return;
@@ -943,5 +986,6 @@ export function verifyRepresentations(
         edges.get(id)?.forEach(visit);
     };
     analysis.entries.forEach((_, i) => visit(`entry:${i}`));
+    visit('boundary');
     for (const id of variants.keys()) if (!reached.has(id)) fail('Unreachable function variant');
 }

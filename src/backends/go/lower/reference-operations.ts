@@ -5,13 +5,14 @@
  */
 import type { ReferenceOperation } from '@/src/backend/boundary-plan.ts';
 import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
-import type { ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
+import type { WireTypeId } from '@/src/boundary/types.ts';
+import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { unsupported, type Layouts } from './layouts.ts';
 import type { GoLowering, GoReference } from './module.ts';
-import { outcomeName } from './published.ts';
+import { crossingType, outcomeName } from './published.ts';
 import { flush, readLens } from './storage.ts';
 
 /** The outcome of each operation, and the interface of them all. */
@@ -20,11 +21,11 @@ export function declareHost(
     operations: readonly ReferenceOperation[],
 ): PublishedDeclaration[] {
     /** A type as the host has it, where a resource is a handle. */
-    const crossing = (layout: string | undefined): string =>
-        layout === undefined ? 'uint64' : low.names.type(layout);
+    const crossing = (type: WireTypeId, layout: string | undefined): string =>
+        layout === undefined ? 'uint64' : crossingType(low, type, layout);
     const held = (layout: string | undefined): boolean =>
         layout !== undefined && !isScalarStorage(low.layouts.layout(layout).kind);
-    const methods = operations.map(({ symbol, parameters, result }) => {
+    const methods = operations.map(({ symbol, parameters, result, types }) => {
         const which = (how: string) =>
             parameters
                 .flatMap((p, n) =>
@@ -37,7 +38,8 @@ export function declareHost(
             ...(result.alone && held(result.layout) ? ['Its result must be alone.'] : []),
         ];
         const list = parameters.map(
-            ({ how, layout }, n) => `a${n} ${how === 'lens' ? '*' : ''}${crossing(layout)}`,
+            ({ how, layout }, n) =>
+                `a${n} ${how === 'lens' ? '*' : ''}${crossing(types.parameters[n]!, layout)}`,
         );
         return [
             ...(notes.length ? [`\t// ${notes.join(' ')}`] : []),
@@ -45,9 +47,9 @@ export function declareHost(
         ];
     });
     return [
-        ...operations.map(({ symbol, result, error }, n): PublishedDeclaration => ({
+        ...operations.map(({ symbol, result, error, types }, n): PublishedDeclaration => ({
             ...(n ? {} : { apart: true }),
-            text: `type ${outcomeName(symbol)} = Outcome[${crossing(result.layout)}, ${error ? crossing(error) : 'struct{}'}]`,
+            text: `type ${outcomeName(symbol)} = Outcome[${crossing(types.result, result.layout)}, ${error ? low.names.type(error) : 'struct{}'}]`,
         })),
         {
             apart: true,
@@ -71,63 +73,77 @@ export function resource(low: GoLowering, id: string, handle: string): string {
     return String(low.code.tagged(id, 0, handle));
 }
 
+/** A function of the host's that the program calls. */
+type HostCall = Pick<ReferenceOperation, 'parameters' | 'result' | 'error'> & { called: string };
+
+/** The body of a function of the program that calls the host's, with the lenses of one ABI. */
+export function callHost(
+    low: GoLowering,
+    { called, parameters, result, error }: HostCall,
+    abi: ConcreteABI,
+): Statement[] {
+    const { layout: layoutOf } = low.layouts;
+    const { caseMember } = low.names;
+    const { returning, zero } = low.code;
+    /** Whether the lens `id` is one pointer. */
+    const thin = (id: string) => layoutOf(id).fields.some((f) => f.name === 'read');
+    const before: Statement[] = [];
+    const after: Statement[] = [];
+    const passed = parameters.map(({ how, layout }, n) => {
+        const argument = `arg${n}`;
+        const id = abi.arguments[n]!;
+        if (how === 'handle')
+            return layoutOf(id).fields.some((f) => f.name === 'restore')
+                ? `${argument}.read.${caseMember(lentLayout(low.layouts, id), 0)}`
+                : `${argument}.${caseMember(id, 0)}`;
+        if (how !== 'lens') return argument;
+        if (thin(id)) return `${argument}.read`;
+        // A lens on a tuple may have its items apart, but the host is lent one variable.
+        const whole = `whole${n}`;
+        before.push(goText`${whole} := ${readLens(low, argument, id, layout!)}`);
+        flush(low, argument, id, { expression: whole, layout: layout! }, after);
+        return `&${whole}`;
+    });
+    const made = result.layout ? 'out.Value' : resource(low, abi.result, 'out.Value');
+    return [
+        ...before,
+        'instance.hosting = true',
+        `out := ${called}(${passed.join(', ')})`,
+        `instance.returned(out.Status, out.Failure, ${!!error})`,
+        ...after,
+        ...(error
+            ? [
+                  {
+                      head: 'if out.Status == StatusDeclaredError',
+                      body: [goText`return ${zero(abi.result)}, out.Error, true`],
+                  },
+              ]
+            : []),
+        goText`return ${returning(abi, made)}`,
+    ];
+}
+
 /** The function that the program calls for a hosted operation, with the lenses of one wrapper. */
 export function addHostedOperation(
     low: GoLowering,
     { operations }: GoReference,
     w: Extract<ConcreteWrapper, { kind: 'host' }>,
 ): void {
-    const { layout: layoutOf } = low.layouts;
-    const { caseMember, natives, returns, taskParameters, type } = low.names;
-    const { returning, zero } = low.code;
+    const { natives, returns, taskParameters, type } = low.names;
     const operation = operations.get(w.definition)!;
     const abi = low.layouts.abi(w.abi);
     const name = `native${natives.size}`;
     natives.set(w.id, name);
-    /** Whether the lens `id` is one pointer. */
-    const thin = (id: string) => layoutOf(id).fields.some((f) => f.name === 'read');
     low.registry.addHelper(name, () => {
         const parameters = [
             '_ any',
             ...taskParameters(abi),
             ...abi.arguments.map((id, n) => `arg${n} ${type(id)}`),
         ];
-        const before: Statement[] = [];
-        const after: Statement[] = [];
-        const passed = operation.parameters.map(({ how, layout }, n) => {
-            const argument = `arg${n}`;
-            const id = abi.arguments[n]!;
-            if (how === 'handle')
-                return layoutOf(id).fields.some((f) => f.name === 'restore')
-                    ? `${argument}.read.${caseMember(lentLayout(low.layouts, id), 0)}`
-                    : `${argument}.${caseMember(id, 0)}`;
-            if (how !== 'lens') return argument;
-            if (thin(id)) return `${argument}.read`;
-            // A lens on a tuple may have its items apart, but the host is lent one variable.
-            const whole = `whole${n}`;
-            before.push(goText`${whole} := ${readLens(low, argument, id, layout!)}`);
-            flush(low, argument, id, { expression: whole, layout: layout! }, after);
-            return `&${whole}`;
-        });
-        const made = operation.result.layout ? 'out.Value' : resource(low, abi.result, 'out.Value');
         return {
             signature: `func ${name}(${parameters.join(', ')}) ${returns(abi)}`,
             uses: ['lmBoundaryFailure'],
-            body: [
-                ...before,
-                `out := instance.host.${operation.symbol}(${passed.join(', ')})`,
-                `lmBoundaryReturned(out.Status, out.Failure, ${!!operation.error})`,
-                ...after,
-                ...(operation.error
-                    ? [
-                          {
-                              head: 'if out.Status == StatusDeclaredError',
-                              body: [goText`return ${zero(abi.result)}, out.Error, true`],
-                          },
-                      ]
-                    : []),
-                goText`return ${returning(abi, made)}`,
-            ],
+            body: callHost(low, { ...operation, called: `instance.host.${operation.symbol}` }, abi),
         };
     });
 }

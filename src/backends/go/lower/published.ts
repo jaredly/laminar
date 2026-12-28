@@ -3,9 +3,9 @@
  * case constants are exported, and the functions for their values.
  * `src/backend/boundary-published.ts` says which types they are, and what each is named after.
  *
- * The declarations are part of the bindings and use nothing of the program, so they are the whole
- * interface. Only `_dup` is in the program's file, because it uses the functions of the program that
- * copy a value.
+ * The declarations are part of the bindings and are the whole interface. They use nothing of the
+ * program but the types of its code, in the fields of a function, which are not exported. `_dup`
+ * and what calls and makes a function are in the program's file, because they use more of it.
  */
 import type {
     CrossingTypes,
@@ -16,11 +16,13 @@ import {
     describeType,
     publish as publishTypes,
     type Field,
+    type FunctionView,
     type Published,
     type PublishedDeclaration,
     type RecordView,
 } from '@/src/backend/boundary-published.ts';
 import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
+import type { WireTypeId } from '@/src/boundary/types.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import { exported, GoNames } from '../names.ts';
 import type { GoFunction } from '../syntax.ts';
@@ -37,6 +39,10 @@ const fixedNames = [
 
 /** The outcome type of the entry or the hosted operation with this symbol. */
 export const outcomeName = (symbol: string): string => `Lm${symbol}Outcome`;
+
+/** A type of a signature, where a function has the name that says how it is called. */
+export const crossingType = (low: GoLowering, type: WireTypeId, layout: string): string =>
+    low.reference!.published.functionName(type) ?? low.names.type(layout);
 
 export const publish = (
     layouts: Layouts,
@@ -55,6 +61,13 @@ export const publish = (
         unsupported,
     });
 
+/** What the host has for one way that a function crosses, by names for its `T_<suffix>`. */
+type FunctionHelpers = (
+    low: GoLowering,
+    view: FunctionView,
+    name: (suffix: string) => string,
+) => { declaration: PublishedDeclaration; functions: GoFunction[] };
+
 /**
  * The declarations of the published types, with the functions that make and look into values, and
  * the program's `_dup` of each type that a host can hold. All are kept. None needs an instance.
@@ -62,6 +75,7 @@ export const publish = (
 export function publishedTypes(
     low: GoLowering,
     published: Published,
+    functionHelpers: FunctionHelpers,
 ): { declarations: PublishedDeclaration[]; functions: GoFunction[] } {
     const { layouts, names } = low;
     const { field, tagValue, type } = names;
@@ -76,7 +90,7 @@ export function publishedTypes(
     const api = new GoNames([
         ...published.fixed,
         ...published.types.values(),
-        ...published.records.map((record) => record.name),
+        ...[...published.records, ...published.functions].map((entry) => entry.name),
         ...[...published.tags.values()].flat(),
     ]);
     const define = (name: string, parameters: readonly string[], result: string, value: string) =>
@@ -84,19 +98,37 @@ export function publishedTypes(
             text: `func ${api.source(name)}(${parameters.join(', ')}) ${result} { return ${value} }`,
         });
     const item = (n: number) => field(`item${n}`);
-    const held = published.layouts.filter((l) => published.views.has(l.id));
+    // A function is only ever shared, which takes nothing on Go.
+    const held = published.layouts.filter(
+        (l) => (published.views.get(l.id)?.kind ?? 'function') !== 'function',
+    );
+    const functions: GoFunction[] = [];
+    const addFunction = (view: FunctionView) => {
+        const made = functionHelpers(low, view, (suffix) => api.source(`${view.name}_${suffix}`));
+        add(made.declaration);
+        functions.push(...made.functions);
+    };
     const copies = new Map(held.map((l) => [l.id, api.source(`${type(l.id)}_dup`)]));
 
     const declare = (l: ConcreteLayout): void => {
         const T = type(l.id);
         const view = published.views.get(l.id);
         const comment =
-            view && (l.kind === 'union' || view.kind === 'opaque')
+            view && (l.kind === 'union' || view.kind === 'opaque' || view.kind === 'function')
                 ? { comment: describeType(published, l.id, item) }
                 : {};
         if (l.kind === 'unit') return add({ ...comment, text: `type ${T} struct{}` });
         if (l.kind === 'vector')
             return add({ ...comment, text: `type ${T} []${type(layouts.element(l.id))}` });
+        if (l.origin.kind === 'callable') {
+            // Nothing disposes of a function here.
+            const code = l.fields.flatMap((f) =>
+                f.kind === 'code' && f.name !== 'dispose'
+                    ? [`${f.name} ${names.use(names.abis.get(f.abi)!)}`]
+                    : [],
+            );
+            return add({ ...comment, text: struct(T, ['environment any', ...code]) });
+        }
         if (l.kind === 'record')
             return add({
                 ...comment,
@@ -162,6 +194,8 @@ export function publishedTypes(
         } else if (view?.kind === 'record') {
             construct(`${T}_make`, l.id, 0, view.record.fields, true);
             accessors(view.record);
+        } else if (view?.kind === 'function') {
+            published.functions.filter((f) => f.name === T).forEach(addFunction);
         } else if (view?.kind === 'union')
             view.cases.forEach((c, n) =>
                 construct(`${T}_make_${c.name}`, l.id, n, c.items, c.items.length !== 1),
@@ -180,11 +214,19 @@ export function publishedTypes(
         );
         accessors(record);
     }
-    const functions = held.map(({ id }) => ({
-        signature: goText`func ${names.use(copies.get(id)!)}(value ${type(id)}) ${type(id)}`,
-        shared: true as const,
-        body: [goText`return ${duplicate(low, 'value', id)}`],
-    }));
+    for (const view of published.functions) {
+        if (view.name === type(view.layout)) continue;
+        first = true;
+        add({ text: `type ${view.name} = ${type(view.layout)}` });
+        addFunction(view);
+    }
+    functions.push(
+        ...held.map(({ id }) => ({
+            signature: goText`func ${names.use(copies.get(id)!)}(value ${type(id)}) ${type(id)}`,
+            shared: true as const,
+            body: [goText`return ${duplicate(low, 'value', id)}`],
+        })),
+    );
     return { declarations, functions };
 }
 

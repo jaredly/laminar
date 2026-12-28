@@ -1,6 +1,5 @@
 // A C host that works on the program's own values through the published types, helpers and entries.
-// Entries cannot give functions yet, so this one is compiled with `program.c` and calls the code that
-// does: `ENTERED` does what a generated entry has to.
+// It is compiled with `program.c` to look at counts that a host does not have.
 export const C_HOST = String.raw`
 #include "program.c"
 #include <assert.h>
@@ -39,20 +38,6 @@ static void end(lm_instance *instance) {
         lm_##name##_outcome out; \
         assert(name(__VA_ARGS__, &out) == LM_STATUS_OK); \
     } while (0)
-/* Runs CALL as an entry. */
-#define ENTERED(instance, CALL) \
-    do { \
-        jmp_buf jump; \
-        assert(!lm_current() && lm_enter(instance)); \
-        lm_set_current(instance); \
-        (instance)->jump = &jump; \
-        assert(!setjmp(jump)); \
-        CALL; \
-        (instance)->jump = NULL; \
-        lm_set_current(NULL); \
-        lm_complete(instance, 0); \
-    } while (0)
-
 /* Every drop was made: with the pool off, each value is an allocation of its own. */
 static void finish(lm_instance *instance) {
     if (!LM_POOLED) assert(!instance->allocations);
@@ -236,24 +221,26 @@ static void ends(void) {
 static void functions(void) {
     lm_instance *instance = create();
     lm_State s;
+    lm_Fn_Int_to_Int f;
+    lm_Once_to_String g, unused;
+    lm_Fn_Int_to_Int_outcome sums[2];
+    lm_Once_to_String_outcome said;
     ENTRY(s, made, instance, 3);
-    __typeof__(adder(NULL, s)) f, held;
-    __typeof__(once(NULL, 1)) g, unused;
-    ENTERED(instance, f = adder(NULL, s));
-    int64_t n[2];
-    /* A call gives up one hold, so a function that is called again is held again first. */
-    ENTERED(instance, retain_context(f.environment); held = f; n[0] = held.invoke0(held.environment, 1));
-    ENTERED(instance, n[1] = f.invoke0(f.environment, 2));
-    ENTERED(instance, g = once(NULL, 4));
-    ENTERED(instance, unused = once(NULL, 5));
-    lm_String text;
-    ENTERED(instance, text = g.invoke0(g.environment));
-    printf("%lld %lld %.*s", (long long)n[0], (long long)n[1], (int)lm_String_length(text),
-        lm_String_bytes(text));
+    ENTRY(f, adder, instance, s);
+    ENTRY(g, once, instance, 4);
+    ENTRY(unused, once, instance, 5);
+    /* A call of an ordinary function leaves the host its hold, and one of a once function ends it. */
+    for (int n = 0; n < 2; n++)
+        assert(lm_Fn_Int_to_Int_call(instance, f, n + 1, &sums[n]) == LM_STATUS_OK);
+    assert(lm_Once_to_String_call(instance, g, &said) == LM_STATUS_OK);
+    lm_String text = said.as.ok.value;
+    printf("%lld %lld %.*s", (long long)sums[0].as.ok.value, (long long)sums[1].as.ok.value,
+        (int)lm_String_length(text), lm_String_bytes(text));
     begin(instance);
     lm_String_drop(text);
+    lm_Fn_Int_to_Int_drop(f);
     /* One that is never called is released instead. */
-    unused.dispose(unused.environment);
+    lm_Once_to_String_drop(unused);
     lm_State_drop(s);
     end(instance);
     finish(instance);

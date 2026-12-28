@@ -6,7 +6,7 @@
 //   3. names        what an application cannot change
 //   4. resources    created, borrowed and released through their handles
 //   5. a build      through the CLI
-//   6. refusals     what waits, and what holds functions
+//   6. refusals     what waits, and lenses
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { join } from 'node:path';
 import { executeTypedProgram } from '@/src/eval-typed.ts';
@@ -292,13 +292,6 @@ describe('what a Go host of ABI 3 cannot do', () => {
         expect(codes(waits, wait, { scheduler: true, abiVersion: 2 })).toEqual([]);
         // One that is only declared is never called, so the host just has it.
         expect(codes('fn f() { 0 }', wait)).toEqual([]);
-    });
-
-    it('is to take functions, called or not', () => {
-        const probe = module('each :: ((Int) ={![]}> Int) => ()');
-        expect(() => emitted({ app: 'fn f() { 0 }', exports: ['f'], module: probe })).toThrow(
-            'A type that holds functions cannot be published yet on go-native',
-        );
     });
 
     it('is to give out a lens or keep one', () => {

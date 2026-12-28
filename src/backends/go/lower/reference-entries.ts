@@ -13,7 +13,8 @@ import { GoNames } from '../names.ts';
 import type { GoEntryMethod, GoFile, GoFunction, Statement } from '../syntax.ts';
 import { instanceProgram } from './instance.ts';
 import type { GoLowering, GoReferenceOptions } from './module.ts';
-import { outcomeName, publishedTypes } from './published.ts';
+import { crossingType, outcomeName, publishedTypes } from './published.ts';
+import { functionHelpers } from './reference-functions.ts';
 import { declareHost, lentLayout, resource } from './reference-operations.ts';
 
 type Run = {
@@ -35,7 +36,7 @@ export function referenceProgram(
     const { abi, code, program } = low.layouts;
     const { addHelper, declare, helpers } = low.registry;
     declare('lmBoundaryFailure', 'type lmBoundaryFailure struct { code string; message string }');
-    const types = publishedTypes(low, low.reference!.published);
+    const types = publishedTypes(low, low.reference!.published, functionHelpers);
     const runs = entries.map((entry, n): Run => {
         const id = program.entries[n]!;
         return { name: `lmBoundaryRun${n}`, entry, code: id, abi: abi(code(id).abi) };
@@ -55,16 +56,17 @@ export function referenceProgram(
 }
 
 /** What the host passes for each parameter. */
-const parameterTypes = ({ layouts, names }: GoLowering, { abi, entry }: Run): string[] =>
+const parameterTypes = (low: GoLowering, { abi, entry }: Run): string[] =>
     abi.arguments.map((id, n) => {
         const how = entry.parameters[n]!;
         if (how === 'handle') return 'uint64';
-        return how === 'lens' ? `*${names.type(lentLayout(layouts, id))}` : names.type(id);
+        const whole = how === 'lens' ? lentLayout(low.layouts, id) : id;
+        return `${how === 'lens' ? '*' : ''}${crossingType(low, entry.types.parameters[n]!, whole)}`;
     });
 
 /** What the outcome of an entry has: its result, and its error. */
-const outcomeTypes = ({ names: { type } }: GoLowering, { abi }: Run): string =>
-    `${type(abi.result)}, ${abi.error ? type(abi.error) : 'struct{}'}`;
+const outcomeTypes = (low: GoLowering, { abi, entry }: Run): string =>
+    `${crossingType(low, entry.types.result, abi.result)}, ${abi.error ? low.names.type(abi.error) : 'struct{}'}`;
 
 const outcome = (low: GoLowering, run: Run): PublishedDeclaration => ({
     text: `type ${outcomeName(run.entry.symbol)} = Outcome[${outcomeTypes(low, run)}]`,

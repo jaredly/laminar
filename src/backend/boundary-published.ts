@@ -7,6 +7,10 @@
  * the same field types share the struct of the tuple of them, so a host is given a function for
  * each field that says where it is.
  *
+ * A function is a record of code that only the program looks into. A host has functions that call
+ * one and that make one from its own code, for each way that a type of the boundary passes the
+ * arguments: types that differ only there share the record.
+ *
  * A type that crosses inside an opaque one is declared, because its size matters, but has no
  * constructors: a Laminar program could not make one either.
  */
@@ -15,8 +19,18 @@ import { commentSafe } from '@/src/backend/boundary-wire.ts';
 import type { NameAllocator } from '@/src/backend/names.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import { concreteOrder } from '@/src/boundary/emit/wire-plan.ts';
-import type { ErrorRow, WireShape, WireTypeId } from '@/src/boundary/types.ts';
-import type { ConcreteLayout, ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
+import type {
+    ErrorRow,
+    WireFunctionShape,
+    WireSignature,
+    WireShape,
+    WireTypeId,
+} from '@/src/boundary/types.ts';
+import type {
+    ConcreteLayout,
+    ConcreteProgram,
+    PublishedFunction,
+} from '@/src/concrete-ir/concrete-ir.ts';
 import { spellNominal } from '@/src/concrete-ir/layout-definitions.ts';
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import { decodeDeclarationIdentity, declaringPackage } from '@/src/frontend/identity.ts';
@@ -80,6 +94,17 @@ export type RecordView = {
     struct: string;
     fields: Field[];
 };
+/** A function type as a host uses it: a name for the record, and what crosses in a call. */
+export type FunctionView = {
+    /** Its name, which those of its functions start with. It is the record's own if it can be. */
+    name: string;
+    layout: string;
+    /** It is called at most once, which ends the hold on it. */
+    once: boolean;
+    call: NonNullable<PublishedFunction['call']>;
+    /** What its parameters and its result are. */
+    types: WireSignature;
+};
 export type CaseView = { name: string; items: Field[] };
 /** What a host can do with a type, beyond holding it. */
 export type View =
@@ -88,6 +113,7 @@ export type View =
     | { kind: 'union'; cases: CaseView[] }
     | { kind: 'vector'; element: string }
     | { kind: 'string' }
+    | { kind: 'function' }
     | { kind: 'opaque' };
 
 export type Published = PublishedNames & {
@@ -99,9 +125,16 @@ export type Published = PublishedNames & {
     readonly views: ReadonlyMap<string, View>;
     /** Structural records, which are other names for the struct of a tuple. */
     readonly records: readonly RecordView[];
+    /** Each way that a function crosses. */
+    readonly functions: readonly FunctionView[];
+    /**
+     * The name of a function type where a signature has it. Another name of the record would do, but
+     * this one says how the function is called. None for other types.
+     */
+    functionName(type: WireTypeId): string | undefined;
 };
 
-/** A type as part of a name. */
+/** A type as part of a name. How a function takes its arguments is left out, except for lenses. */
 function spell(type: SemanticType): string {
     if (type.tag === 'con')
         return spellNominal(
@@ -110,8 +143,29 @@ function spell(type: SemanticType): string {
         ).join('_');
     if (type.tag === 'tuple')
         return type.items.length ? ['Tuple', ...type.items.map(spell)].join('_') : 'Unit';
+    if (type.tag === 'fn')
+        return [
+            'Fn',
+            ...type.args.map((a) => (a.tag === 'flow' ? `ref_${spell(a.read)}` : spell(a.value))),
+            'to',
+            spell(type.result.tag === 'flow' ? type.result.read : type.result.value),
+        ].join('_');
     throw Error('A published type has no name');
 }
+
+/** `spell` for the way that a function crosses, which is the same if no part has to be alone. */
+const spellCall = (type: SemanticType & { tag: 'fn' }, once: boolean, call: FunctionView['call']) =>
+    [
+        once ? 'Once' : 'Fn',
+        ...type.args.map((a, n) =>
+            a.tag === 'flow'
+                ? `ref_${spell(a.read)}`
+                : `${call.parameters[n]!.how === 'given' ? 'mut_' : ''}${spell(a.value)}`,
+        ),
+        'to',
+        ...(call.result.alone ? ['mut'] : []),
+        type.result.tag === 'plain' ? spell(type.result.value) : '',
+    ].join('_');
 
 /** A case as a host names it. The one of a nominal record has the identity of its type. */
 const caseName = (name: string): string => decodeDeclarationIdentity(name)?.path.at(-1) ?? name;
@@ -124,6 +178,10 @@ const builtin = ['String', 'Unit'];
 /** Whether only platform packages and the language declare `type`, whatever the application is. */
 const ofPlatform = (type: SemanticType): boolean => {
     if (type.tag === 'tuple') return type.items.every(ofPlatform);
+    if (type.tag === 'fn')
+        return [...type.args, type.result].every((flow) =>
+            ofPlatform(flow.tag === 'flow' ? flow.read : flow.value),
+        );
     if (type.tag !== 'con') return false;
     const declared = decodeDeclarationIdentity(type.name);
     return (!declared || !!declaringPackage(declared.sourceId)) && type.args.every(ofPlatform);
@@ -172,6 +230,9 @@ export function publish(
     const views = new Map<string, View>();
     /** Structural records, by the id of their type. */
     const structural = new Map<WireTypeId, RecordView>();
+    /** Each way that a function crosses, by what tells them apart, and its type. */
+    const functions = new Map<string, { view: FunctionView; type: PublishedFunction['type'] }>();
+    const functionTypes = new Map<WireTypeId, FunctionView>();
     const seen = new Set<string>();
     const shapeOf = (type: WireTypeId): WireShape => crossing.types.nodes.get(type)!.shape;
     const fieldLayout = (id: string, n: number): string =>
@@ -236,10 +297,50 @@ export function publish(
             case 'string':
                 views.set(id, { kind: 'string' });
                 return;
-            case 'fn':
+            case 'fn': {
+                const { type: semantic, call } = calledAs(shape, id);
+                const types = {
+                    parameters: shape.parameters.map((p) => p.type),
+                    result: shape.result.type,
+                };
+                const view = { name: '', layout: id, once: shape.kind === 'once', call, types };
+                const hows = call.parameters.map((p) => p.how);
+                const way = JSON.stringify([id, view.once, hows, call.result.alone]);
+                if (!functions.has(way)) functions.set(way, { view, type: semantic });
+                functionTypes.set(type, functions.get(way)!.view);
+                views.set(id, { kind: 'function' });
+                shape.parameters.forEach((p, n) => visit(p.type, call.parameters[n]!.layout));
+                return visit(shape.result.type, call.result.layout);
+            }
             case 'resource':
                 return unsupported(`A ${shape.tag} has no published layout`);
         }
+    };
+    /** Nothing has to be alone in a scalar, whatever its type says. */
+    const scalar = (id: string): boolean => {
+        const { kind } = layout(id);
+        return kind === 'unit' || (kind !== 'string' && isScalarStorage(kind));
+    };
+    /** What the program says of calls of a function of this shape in the record `id`. */
+    const calledAs = (shape: WireFunctionShape, id: string) => {
+        const how = { owned: 'given', shared: 'lent', borrowed: 'lens' } as const;
+        for (const { type, layout, call } of layouts.program.publishedFunctions ?? []) {
+            if (layout !== id || !call || call.parameters.length !== shape.parameters.length)
+                continue;
+            const parameters = call.parameters.map((p) =>
+                p.how === 'given' && scalar(p.layout) ? { ...p, how: 'lent' as const } : p,
+            );
+            const alone = shape.result.ownership === 'owned' && !scalar(call.result.layout);
+            const same = shape.parameters.every(({ ownership }, n) => {
+                const { how: passed, layout } = parameters[n]!;
+                return (
+                    passed === (ownership === 'owned' && scalar(layout) ? 'lent' : how[ownership])
+                );
+            });
+            if (same)
+                return { type, call: { ...call, parameters, result: { ...call.result, alone } } };
+        }
+        return unsupported('A function that crosses has no call for its host');
     };
     const itemsOf = (id: string, count: number): Field[] =>
         Array.from({ length: count }, (_, n) => ({ name: `item${n}`, layout: fieldLayout(id, n) }));
@@ -269,25 +370,45 @@ export function publish(
     const reach = (id: string): void => {
         if (reached.has(id)) return;
         reached.add(id);
+        if (layout(id).origin.kind === 'callable') return;
         for (const f of layout(id).fields)
-            if (f.kind === 'code' || !f.layout) unsupported('A function has no published layout');
+            if (f.kind === 'code' || !f.layout) unsupported('A published layout holds code');
             else reach(f.layout);
     };
     [...crossing.values, ...crossing.errors].forEach((entry) => reach(entry.layout));
+    // What only passes through a function's calls.
+    for (const { view } of functions.values())
+        [...view.call.parameters, view.call.result].forEach((part) => reach(part.layout));
     const unsorted = layouts.program.layouts.filter(
         (l) => reached.has(l.id) && spelling.declares(l),
     );
 
+    /** The type that a layout is named after. Records of functions may have several. */
+    const typeOf = (id: string): SemanticType => {
+        const { origin } = layout(id);
+        if (origin.kind === 'data') return origin.type;
+        if (origin.kind === 'aggregate') return { tag: 'tuple', items: origin.items.map(typeOf) };
+        const [first] = (layouts.program.publishedFunctions ?? [])
+            .filter((f) => f.layout === id)
+            // One that crosses comes first, and then the order of their names.
+            .map((f) => ({ type: f.type, order: `${f.call ? 0 : 1}${spell(f.type)}` }))
+            .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0));
+        return first?.type ?? unsupported('A published layout is not of data');
+    };
+    const ways = [...functions].map(([key, { view, type }]) => {
+        const readable = spellCall(type, view.once, view.call);
+        return { key, view, type, readable, own: readable === spell(typeOf(view.layout)) };
+    });
     const names = nameTypes(
         [
             ...unsorted.map((l) => {
-                if (l.origin.kind !== 'data')
-                    return unsupported('A published layout is not of data');
-                const { type } = l.origin;
+                const type = typeOf(l.id);
+                // A function that only an opaque type holds takes no name from one that crosses.
+                const hidden = l.origin.kind === 'callable' && !views.has(l.id);
                 const own = l.kind === 'string' || l.kind === 'unit';
                 return {
                     id: l.id,
-                    readable: spell(type),
+                    readable: hidden ? `Hidden_${spell(type)}` : spell(type),
                     identity: own ? undefined : typeKey(type),
                     platform: ofPlatform(type),
                 };
@@ -298,6 +419,14 @@ export function publish(
                 identity: type,
                 platform: false,
             })),
+            ...ways
+                .filter((way) => !way.own)
+                .map(({ key, type, readable }) => ({
+                    id: key,
+                    readable,
+                    identity: `${readable} ${typeKey(type)}`,
+                    platform: ofPlatform(type),
+                })),
         ],
         spelling,
     );
@@ -331,11 +460,15 @@ export function publish(
     );
     for (const [id, view] of views) if (view.kind === 'record') view.record.name = types.get(id)!;
     for (const [type, record] of structural) record.name = claimed.get(type)!;
+    for (const { key, view, own } of ways) view.name = claimed.get(own ? view.layout : key)!;
+    const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
     return {
         fixed: spelling.fixed,
         layouts: declared,
         views,
-        records: [...structural.values()].sort((a, b) => (a.name < b.name ? -1 : 1)),
+        records: [...structural.values()].sort(byName),
+        functions: ways.map((way) => way.view).sort(byName),
+        functionName: (type) => functionTypes.get(type)?.name,
         types,
         tags,
         members,
@@ -354,6 +487,8 @@ export function describeType(
         fields
             .map((f, n) => (f.name === `item${n}` ? member(n) : `${member(n)} is ${f.name}`))
             .join(', ');
+    if (view.kind === 'function')
+        return 'A function: call it and pass it on with what is below, and do not look inside.';
     return commentSafe(
         view.kind === 'record'
             ? `A record: ${list(view.record.fields) || 'no fields'}.`
@@ -362,3 +497,17 @@ export function describeType(
               : 'Opaque in Laminar: hold it and pass it on, and do not look inside.',
     );
 }
+
+/** What a host has to know of a call of `view` beyond its types, in either direction. */
+export const describeCall = ({ once, call }: FunctionView, scalar: (id: string) => boolean) => {
+    const which = (how: string) =>
+        call.parameters
+            .flatMap((p, n) => (p.how === how && !scalar(p.layout) ? [`a${n}`] : []))
+            .join(' and ');
+    return [
+        ...(once ? ['It is called at most once, which ends the hold on it.'] : []),
+        ...(which('given') ? [`It is given ${which('given')}.`] : []),
+        ...(which('lens') ? [`It may write through ${which('lens')}.`] : []),
+        ...(call.result.alone ? ['Its result is alone.'] : []),
+    ].join(' ');
+};

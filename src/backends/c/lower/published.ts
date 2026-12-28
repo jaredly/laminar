@@ -12,11 +12,13 @@ import {
     describeType,
     publish as publishTypes,
     type Field,
+    type FunctionView,
     type Published as SharedPublished,
     type PublishedDeclaration,
     type RecordView,
 } from '@/src/backend/boundary-published.ts';
 import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
+import type { WireTypeId } from '@/src/boundary/types.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import { CNames, cScalars } from '../names.ts';
 import { stringType } from '../strings.ts';
@@ -28,7 +30,7 @@ import { drop, duplicate, shareValue } from './ownership.ts';
 
 /** Names of the header that are not of a type: no type's name may be one of them. */
 const fixedNames = [
-    ...['instance', 'status', 'failure', 'host', 'create', 'destroy', 'begin', 'end'].map(
+    ...['instance', 'status', 'failure', 'host', 'create', 'destroy', 'begin', 'end', 'code'].map(
         (name) => `lm_${name}`,
     ),
     ...['OK', 'DECLARED_ERROR', 'FATAL', 'LIFECYCLE_ERROR'].map((name) => `LM_STATUS_${name}`),
@@ -96,6 +98,15 @@ export function declarePublished(low: CLowering, published: Published): Publishe
                     text: `struct ${type(l.id)} { ${type(low.layouts.element(l.id))} *elements; size_t length; size_t capacity; };`,
                 },
             ];
+        if (l.origin.kind === 'callable') {
+            const code = l.fields.slice(1).map((f) => `    lm_code ${f.name};`);
+            const text = block(`struct ${type(l.id)}`, ['    void *environment;', ...code]);
+            // One that only an opaque type holds is never apart from it.
+            const comment = published.views.has(l.id)
+                ? describeType(published, l.id, (n) => `item${n}`)
+                : 'A function that an opaque type hides.';
+            return [{ comment, text }];
+        }
         if (l.kind === 'record') {
             const fields = l.fields.map((_, n) => {
                 const held = (l.fields[n] as { layout: string }).layout;
@@ -138,15 +149,24 @@ export function declarePublished(low: CLowering, published: Published): Publishe
                       text: `typedef struct ${stringType} { size_t length; unsigned char bytes[]; } *lm_String;`,
                   },
               ]),
+        ...(structs.some((l) => l.origin.kind === 'callable')
+            ? [
+                  {
+                      comment: 'Code that only the program calls.',
+                      text: 'typedef void (*lm_code)(void);',
+                      apart: true as const,
+                  },
+              ]
+            : []),
         ...group(structs.map((l) => ({ text: `typedef struct ${type(l.id)} ${type(l.id)};` }))),
         ...structs.flatMap((l): PublishedDeclaration[] => {
             const parts = declaration(l);
             return l.kind === 'union' ? group(parts) : parts;
         }),
         ...group(
-            published.records.map(({ name, layout }) => ({
-                text: `typedef ${type(layout)} ${name};`,
-            })),
+            [...published.records, ...published.functions].flatMap(({ name, layout }) =>
+                name === type(layout) ? [] : [{ text: `typedef ${type(layout)} ${name};` }],
+            ),
         ),
     ];
 }
@@ -164,17 +184,32 @@ export const hostType =
     (id: string): string =>
         low.layouts.layout(id).kind === 'string' ? 'lm_String' : low.names.type(id);
 
+/** A type of a signature, where a function has the name that says how it is called. */
+export const crossingType = (low: CLowering, type: WireTypeId, layout: string): string =>
+    low.published!.functionName(type) ?? hostType(low)(layout);
+
 /** The functions for published values: what the header says of them, and what the program defines. */
 export type PublishedHelpers = {
     readonly header: PublishedDeclaration[];
     readonly functions: TranslationUnit['functions'];
 };
 
+/** What the host has for one way that a function crosses, by names for its `T_<suffix>`. */
+type FunctionHelpers = (
+    low: CLowering,
+    view: FunctionView,
+    name: (suffix: string) => string,
+) => PublishedHelpers;
+
 /**
  * `_share`, `_dup`, `_drop` and the constructors of every type that crosses. Each is a root, so all
  * are kept. What allocates or counts is defined in the program; the rest is inline in the header.
  */
-export function publishedHelpers(low: CLowering, published: Published): PublishedHelpers {
+export function publishedHelpers(
+    low: CLowering,
+    published: Published,
+    functionHelpers: FunctionHelpers,
+): PublishedHelpers {
     const { variant } = low.layouts;
     const { tagValue, use } = low.names;
     const { cc } = low.code;
@@ -191,6 +226,7 @@ export function publishedHelpers(low: CLowering, published: Published): Publishe
     const names = new CNames([
         ...published.fixed,
         ...published.types.values(),
+        ...[...published.records, ...published.functions].map((entry) => entry.name),
         ...[...published.tags.values()].flat(),
     ]);
     const spaced = (t: string) => (t.endsWith('*') ? t : `${t} `);
@@ -209,6 +245,11 @@ export function publishedHelpers(low: CLowering, published: Published): Publishe
         add({
             text: `static inline ${spaced(result)}${names.source(name)}(${parameters.join(', ') || 'void'}) { ${result === 'void' ? '' : 'return '}${value}; }`,
         });
+    const addFunction = (view: FunctionView) => {
+        const made = functionHelpers(low, view, (suffix) => names.source(`${view.name}_${suffix}`));
+        made.header.forEach(add);
+        functions.push(...made.functions);
+    };
     /** The parameters for `fields`, by names that C allows. */
     const parametersOf = (fields: readonly Field[]) => {
         const taken = new CNames(published.reserved);
@@ -258,7 +299,9 @@ export function publishedHelpers(low: CLowering, published: Published): Publishe
         const dropped: Statement[] = [];
         drop(low, { expression: 'value', layout: id }, dropped);
         define(T, `${T}_share`, [`${T} value`], [cc`return ${shareValue(low, 'value', id)};`]);
-        define(T, `${T}_dup`, [`${T} value`], [cc`return ${duplicate(low, 'value', id)};`]);
+        // A function is only ever shared.
+        if (view.kind !== 'function')
+            define(T, `${T}_dup`, [`${T} value`], [cc`return ${duplicate(low, 'value', id)};`]);
         define('void', `${T}_drop`, [`${T} value`], dropped.length ? dropped : ['(void)value;']);
         if (view.kind === 'string') {
             define(
@@ -301,6 +344,8 @@ export function publishedHelpers(low: CLowering, published: Published): Publishe
             const { record } = view;
             construct(`${T}_make`, id, 0, record.fields, true);
             accessors(record);
+        } else if (view.kind === 'function') {
+            published.functions.filter((f) => f.name === T).forEach(addFunction);
         } else if (view.kind === 'union')
             view.cases.forEach((c, n) =>
                 construct(`${T}_make_${c.name}`, id, n, c.items, c.items.length > 1),
@@ -320,6 +365,20 @@ export function publishedHelpers(low: CLowering, published: Published): Publishe
         inline('void', `${record.name}_drop`, [`${record.name} value`], `${struct}_drop(value)`);
         inline(record.name, `${record.name}_make`, list, `(${record.name}){${given.join(', ')}}`);
         accessors(record);
+    }
+    for (const view of published.functions) {
+        const struct = type(view.layout);
+        if (view.name === struct) continue;
+        first = true;
+        if (!view.once)
+            inline(
+                view.name,
+                `${view.name}_share`,
+                [`${view.name} value`],
+                `${struct}_share(value)`,
+            );
+        inline('void', `${view.name}_drop`, [`${view.name} value`], `${struct}_drop(value)`);
+        addFunction(view);
     }
     return { header, functions };
 }

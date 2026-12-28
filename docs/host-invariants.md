@@ -2,7 +2,7 @@
 
 Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
 
-Status: C and Go programs of ABI 3 can be built, with entries and hosted operations. Types that hold functions and hot reload are not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+Status: C and Go programs of ABI 3 can be built, with entries, hosted operations and functions. Hot reload is not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
 
 ## Words
 
@@ -39,7 +39,9 @@ On Go there is nothing to count, so "lent", "hold" and "end" only say who may st
 | `Vector(T)` | `elements`, `length` and `capacity` |
 | An opaque type | Its struct, to hold it by value. The host has no constructor for it and should not look inside |
 
-For each type `T` that a host can hold there are `T_share`, `T_dup`, `T_drop`, and constructors that start with `T_make`.
+| A function | A record of code that only the program calls. Hold it by value, and use the helpers [below](#functions-on-c). One that an opaque type hides is an `lm_Hidden_…`, without helpers |
+
+For each type `T` that a host can hold there are `T_share`, `T_dup`, `T_drop`, and constructors that start with `T_make`. A function has no `T_dup`, because copying a value shares the functions in it.
 
 An entry is a function of the instance, its arguments by value, and an outcome to fill in:
 
@@ -90,13 +92,33 @@ static lm_status shop_buy(void *context, lm_Cart *cart, lm_Item item, lm_shop_bu
 
 The status that it returns is the only one: this outcome has no `status`. Another status, or a declared error from an operation that has none, ends the entry with `invalid-value`. The header says of each operation which arguments the host is given, which it may write through, and whether the result must be alone. `lm_create` needs every member of the table, also those that the program never calls.
 
-- The operation needs no `lm_begin`, which is refused in it, as are the entries of its instance. Another instance can be used.
+- The operation needs no `lm_begin`, which is refused in it, as are the entries of its instance. It can call functions of the instance. Another instance can be used.
 - It has to return. Do not jump out of it, and in C++ let no exception leave it.
 - A `mut ~(A, B)` argument may be of two variables of the program that lie apart. The host still gets one struct: the glue puts the items together before the call, and writes them back after it.
 - A resource is its handle, a `uint64_t`, whether it is given, lent or returned.
 - It runs on the thread of the entry and holds it up. There is no scheduler on C, so an entry that performs `!Async` is refused when it is checked (`boundary/no-scheduler`).
 
-`LM_ABI_FINGERPRINT` names the interface: the signatures and all these declarations. It differs when an opaque type holds something else, and not when only the code of the program does.
+### Functions on C
+
+A function type is named after how it is called: `(Int) => String` is `lm_Fn_Int_to_String`, `(mut ~State) => ()` is `lm_Fn_ref_State_to_Unit`, and `once (mut State) => mut State` is `lm_Once_mut_State_to_mut_State`. Types that differ only in `once` and `mut` are names for one struct, so C does not tell them apart. Take the name that the signature has, because its helpers follow the rules of that type.
+
+```c
+lm_Fn_ref_State_to_Unit_outcome done;
+if (lm_Fn_ref_State_to_Unit_call(instance, handler, &state, &done) == LM_STATUS_OK) draw(&state);
+
+static lm_status add(void *context, int64_t a0, lm_Fn_Int_to_Int_outcome *out) {
+    out->as.ok.value = a0 + ((Adder *)context)->by;
+    return LM_STATUS_OK;
+}
+lm_Fn_Int_to_Int f = lm_Fn_Int_to_Int_make(add, adder, free);
+```
+
+- **`T_call`** takes its arguments as an entry does. An ordinary function stays the host's. The call of a `once` function ends the hold on it. It is allowed between entries, between `lm_begin` and `lm_end`, in a hosted operation, and in a function of the host that the program called. With `LM_STATUS_LIFECYCLE_ERROR` nothing ran and nothing was taken.
+- **A fault in a call** gives `LM_STATUS_FATAL` there, so it never jumps over a frame of the host. The instance has failed all the same: from then on every call is refused, and when the operation, the host's function or the span that the call was made in is over, the entry ends with that same fault, or the instance is failed. What the host returns then does not matter.
+- **`T_make`** makes a function from one of the host's and a context, inside a span or an operation. The program calls it as it calls a hosted operation: the same arguments, statuses and rules. It cannot throw.
+- **`release`** gets the context when the last hold ends, and at the latest in `lm_destroy`, exactly once. It may be `NULL`. It may drop values of the program that the context holds, except those that rule 5 leaves unusable. It cannot call anything in `lm_destroy`.
+
+`LM_ABI_FINGERPRINT` names the interface: the signatures and all these declarations. It differs when an opaque type holds something else, and not when only the code of the program does. The record of a function has a pointer for each way that the program calls functions of the type, so a program that uses one in a new way can change it too.
 
 ## What the Go package has
 
@@ -111,8 +133,18 @@ The status that it returns is the only one: this outcome has no `status`. Anothe
 | `Vector(T)` | A slice type, `Vector_Int`. A conversion of a slice makes one, with no copy |
 | `()` | `Unit` |
 | An opaque type | Its struct. The host has no constructor for it and should not look inside |
+| A function | A struct whose fields are not exported. It has the name that it has on C, such as `Fn_Int_to_String` |
 
-For each type `T` that a host can hold there are `T_dup` and constructors that start with `T_make`. They need no instance.
+For each type `T` that a host can hold there are `T_dup` and constructors that start with `T_make`. They need no instance, except for functions.
+
+A function is called with `T_call(instance, f, ...)`, which gives an outcome, and made with `T_make(instance, call)` from a Go function that gives one. When a call is allowed, and what a fault in it does, is as [on C](#functions-on-c). There is no hold to end and nothing to release, and a Go function has its own context:
+
+```go
+double := bindings.Fn_Int_to_Int_make(instance, func(a0 int64) bindings.Fn_Int_to_Int_outcome {
+    return bindings.Fn_Int_to_Int_outcome{Value: 2 * a0}
+})
+called := bindings.Fn_Int_to_Int_call(instance, double, 21)
+```
 
 An entry is a method of the instance, and a hosted operation is a method of the `Host` interface. Both take their arguments by value, and give an outcome:
 
@@ -182,9 +214,9 @@ A **declared error** is not a fault. The lent variable is whole and alone, and k
 - After the call, start again from the variable. The boxes that it pointed at may be freed.
 - A pointer that a hosted operation receives for `mut ~T` ends when the operation returns. To replace the value, drop the old one and store one that is alone. The value must be whole however the operation ends, except after a fault.
 
-### 7. A call ends a hold on the function
+### 7. Call a `once` function at most once
 
-A function's environment is counted, and calling an entry of its record gives up one hold. To call an ordinary function and keep it, share it first. Call a `once` function at most once and never share it. Release a function that is not called.
+Calling it with the helpers of its `once` type ends the hold on it, so do not use it again, and never share it. Drop it if it is not called. An ordinary function is called any number of times and dropped at the end, like any value. A function belongs to its instance, and cannot be called once that has failed.
 
 ### Building valid values
 

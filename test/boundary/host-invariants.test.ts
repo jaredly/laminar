@@ -3,11 +3,10 @@
 // pin down what the program checks: a lens write and an owned match test no reference count, and
 // AddressSanitizer turns off the pool that catches a drop outside an instance.
 //
-// The hosts use the published types, helpers and entries. Functions, which entries do not have yet,
-// they call directly: the C host is compiled with `program.c`, and a part of the Go host is put into
-// `program.go`.
+// The hosts use the published types, helpers and entries. The C host is compiled with `program.c`,
+// to look at counts too.
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -22,7 +21,7 @@ import { typedProgram } from '../backend/typed-program.ts';
 import { cNativeTarget, goNativeTarget } from './helpers.ts';
 import { C_HOST } from './host-invariants-c-host.ts';
 import { APP, DEFINITIONS, PROBE, SCENARIOS } from './host-invariants-corpus.ts';
-import { GO_MAIN, GO_PROBE } from './host-invariants-go-host.ts';
+import { GO_MAIN } from './host-invariants-go-host.ts';
 
 setDefaultTimeout(300_000);
 
@@ -61,7 +60,7 @@ function stage(profile: 'c-native' | 'go-native', optimize: boolean): string {
         // As an entry, `sameState` borrows its argument however the program is optimized.
         exports: [
             ...['keepAll', 'sameState', 'made', 'fresh', 'constant', 'prepend', 'rest'],
-            ...['step', 'bumpList', 'renew', 'stop', 'fault'],
+            ...['step', 'bumpList', 'renew', 'stop', 'fault', 'adder', 'once'],
         ],
         profile,
         target: profile === 'c-native' ? cNativeTarget : goNativeTarget,
@@ -192,14 +191,6 @@ for (const optimize of [false, true])
 for (const optimize of [false, true])
     it.skipIf(!backendAvailable('go'))(`Go hosts (optimized=${optimize})`, () => {
         const root = stage('go-native', optimize);
-        const generated = join(root, 'laminar_generated/bindings');
-        const program = readFileSync(join(generated, 'program.go'), 'utf8');
-        const end = '\treturn &lmBoundaryProgram{';
-        expect(program.split(end)).toHaveLength(2);
-        writeFileSync(
-            join(generated, 'program.go'),
-            program.replace(end, () => GO_PROBE + end) + '\nvar HostFunctions func() string\n',
-        );
         writeFileSync(join(root, 'go.mod'), 'module host\n\ngo 1.24\n');
         writeFileSync(join(root, 'main.go'), GO_MAIN);
         const out = checked(root, 'go', ['run', '.'], {

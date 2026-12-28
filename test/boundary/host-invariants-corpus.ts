@@ -95,19 +95,19 @@ fn rest(mut xs) {
     }
 }
 
-once :: (Int) => once () => String
+once :: (Int) => mut once () ={![]}> String
 fn once(n) {
     let mut s = fresh(n)
     fn () { show(s) }
 }
 
-adder :: (State) => (Int) => Int
+adder :: (State) => (Int) ={![]}> Int
 fn adder(s) { fn (n) { n + total(s.items) } }
 
-runOnce :: (mut once () => String) => String
+runOnce :: (mut once () ={![]}> String) => String
 fn runOnce(mut f) { f() }
 
-runAdder :: ((Int) => Int, Int) => Int
+runAdder :: ((Int) ={![]}> Int, Int) => Int
 fn runAdder(f, n) { f(n) }
 `;
 

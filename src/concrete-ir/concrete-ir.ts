@@ -247,6 +247,21 @@ export type ConcreteCode = {
     parameters: { pattern: IRPattern; lensPlace?: string; layout: string }[];
     body: ConcreteBlock;
 };
+/** A function type in the published types, whose record a host holds. */
+export type PublishedFunction = {
+    type: SemanticType & { tag: 'fn' };
+    /** The record, which types that are called alike can share. */
+    layout: string;
+    /** How the host calls one, and is called itself. Absent if it only holds them. */
+    call?: {
+        /** The entry of the record that lends and gives what the type does. */
+        abi: string;
+        field: string;
+        /** Each argument, by the layout of the whole variable where it is a lens. */
+        parameters: { how: 'given' | 'lent' | 'lens'; layout: string }[];
+        result: { layout: string; alone: boolean };
+    };
+};
 export type ConcreteProgram = {
     schemaVersion: 1;
     target: TargetConfig;
@@ -271,4 +286,6 @@ export type ConcreteProgram = {
     hostOperations?: readonly string[];
     /** The layout of each type of `semantic.published`, in its order. */
     published?: readonly string[];
+    /** The function types that those hold: see `boundaryFunctions`. */
+    publishedFunctions?: readonly PublishedFunction[];
 };

@@ -127,6 +127,13 @@ export class Names {
     /** The member of a union that holds case `n`. See `Code.caseMember`, for expressions. */
     readonly caseMember = (id: string, n: number): string =>
         this.published?.members.get(id)?.[n] ?? `v${n}`;
+    readonly isPublished = (id: string): boolean => !!this.published?.types.has(id);
+    /** The type of the code in `field` of the record `id`, if the host is not told it. */
+    readonly untypedCode = (id: string, field: string): string | undefined => {
+        if (!this.isPublished(id)) return undefined;
+        const code = this.layouts.layout(id).fields.find((f) => f.name === field);
+        return code?.kind === 'code' ? this.typeName(this.abis.get(code.abi)!) : undefined;
+    };
     /** The C type a function with this ABI returns. */
     readonly returns = (abi: Returned): string =>
         abi.error ? this.typeName(this.outcomes.get(outcomeKey(abi))!.name) : this.type(abi.result);

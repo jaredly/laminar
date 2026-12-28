@@ -45,6 +45,18 @@ export class Code {
         this.activeLocals ? this.activeLocals.deref(operand) : derefText(operand);
     readonly zero = (id: string): Expr => this.cc`(${this.names.type(id)}){0}`;
     readonly field = (expr: Expr, n: number): Expr => this.dot(expr, `item${n}`);
+    /**
+     * The code in `field` of the closure record `value`. A host sees the record of a published
+     * function, but not what its code takes, so there it has a type that says nothing.
+     */
+    readonly entry = (value: Expr, id: string, field: string): Expr => {
+        const code = this.dot(value, field);
+        const abi = this.names.untypedCode(id, field);
+        return abi === undefined ? code : this.cc`((${abi})${code})`;
+    };
+    /** The function `name` as a member of a closure record of the layout `id`. */
+    readonly asEntry = (name: string, id: string): Expr =>
+        this.names.isPublished(id) ? this.cc`(lm_code)${name}` : this.cc`${name}`;
     /** The member of a union's `as` that holds what case `n` does. */
     readonly caseMember = (id: string, n: number): Expr =>
         this.member(this.names.caseMember(id, n));

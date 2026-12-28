@@ -44,10 +44,14 @@ import {
 } from '../specialize/specialize.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
-import { borrowedParameters, lentArguments } from '../typed-ir/place-semantics.ts';
-import { errorTypes } from '../lowering/error-types.ts';
 import {
-    holdsFunction,
+    borrowedArguments,
+    borrowedParameters,
+    lentArguments,
+} from '../typed-ir/place-semantics.ts';
+import { errorTypes } from '../lowering/error-types.ts';
+import { boundaryFunctions } from '../representations/boundary-functions.ts';
+import {
     layoutDefinitionsKey,
     relevantDefinitions,
     type NominalLayoutDefinition,
@@ -62,7 +66,9 @@ import type {
     ConcreteInstruction,
     ConcreteCode,
     ConcreteField,
+    PublishedFunction,
 } from './concrete-ir.ts';
+import { publishedCall } from './published-calls.ts';
 import { verifyConcreteProgram } from './verify-concrete.ts';
 import { nativeDefinition } from '../definition-names.ts';
 
@@ -252,6 +258,19 @@ export function lowerConcreteProgram(
         else if (t.tag === 'tuple') t.items.forEach(discoverType);
     };
     analysis.layouts.forEach((l) => discoverType(l.type));
+    const functions = boundaryFunctions(semantic, analysis.layoutDefinitions);
+    functions.forEach(({ type }) => discoverType(type));
+    /** The host's call of each function type that crosses. */
+    const hostCalls = new Map<SemanticType, Contract>();
+    functions
+        .filter((f) => f.crosses)
+        .forEach(({ type }, n) => {
+            const { type: _, ...call } = analysis.boundary![n]!;
+            const contract = { ...call, borrowed: borrowedArguments(type) };
+            [...call.arguments, call.result].forEach(discover);
+            addContract(typeGroup(typeKey(type)), contract);
+            hostCalls.set(type, contract);
+        });
     // Names the whole program. Every code and wrapper key holds it, so it is hashed: with the full
     // description in each key, lowering would cost references times program size.
     const graphKey = graphKeyOf(
@@ -747,13 +766,16 @@ export function lowerConcreteProgram(
         });
     });
     groups.forEach(callable);
-    const published = semantic.published?.map((type) => {
-        if (holdsFunction(analysis.layoutDefinitions, type))
-            throw new BackendDiagnostic(
-                'unsupported-layout',
-                'A type that holds functions cannot be published yet',
-            );
-        return table.data(type);
+    const published = semantic.published?.map((type) => table.data(type));
+    const publishedFunctions = functions.map(({ type }): PublishedFunction => {
+        const g = typeGroup(typeKey(type));
+        const contract = hostCalls.get(type);
+        const called = { type, layout: callable(g).layout };
+        if (!contract) return called;
+        const key = contractKey(contract);
+        const { abi, field } =
+            callable(g).entries[sortedContracts(g).findIndex((c) => contractKey(c) === key)]!;
+        return { ...called, call: publishedCall(type, abi, field, (t) => table.data(t)) };
     });
     const finished = table.finish();
     const output: ConcreteProgram = {
@@ -774,6 +796,7 @@ export function lowerConcreteProgram(
             code: code.map((c) => c.id).sort(),
         },
         ...(published ? { published } : {}),
+        ...(publishedFunctions.length ? { publishedFunctions } : {}),
         ...(hostOperations.size ? { hostOperations: [...hostOperations].sort() } : {}),
     };
     if (verifyIR) verifyConcreteProgram(output);

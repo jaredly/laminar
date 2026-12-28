@@ -17,6 +17,7 @@ import {
 import { stringRuntime } from './strings.ts';
 import { declarePublished, publishedHelpers } from './lower/published.ts';
 import { referenceEntries } from './lower/reference-entries.ts';
+import { addHostedClosures, functionHelpers } from './lower/reference-functions.ts';
 import { declareHost } from './lower/reference-operations.ts';
 import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
 import type { TranslationUnit } from './syntax.ts';
@@ -41,6 +42,7 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
     addNativeWrappers(low, marshal);
     addResultAdapters(low);
     addBorrowAdapters(low);
+    addHostedClosures(low);
     const constants = declareConstants(low);
     const hot = options.hot && startHot(options.hot, program);
     const functions = lowerCodes(low, constants, !!options.optimize, hot);
@@ -60,7 +62,7 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
         for (const entry of marshal.boundary.exports) addBoundaryExport(low, marshal, entry);
         functions.push(...helpers.slice(emittedHelpers), ...marshal.functions);
     } else if (low.published) {
-        const shared = publishedHelpers(low, low.published);
+        const shared = publishedHelpers(low, low.published, functionHelpers);
         const entries = referenceEntries(low, options.reference!.entries);
         published = [
             ...declarePublished(low, low.published),

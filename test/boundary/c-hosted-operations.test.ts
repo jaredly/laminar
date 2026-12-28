@@ -6,7 +6,7 @@
 //   3. names        what an application cannot change
 //   4. resources    created, borrowed and released through their handles
 //   5. a build      through the CLI
-//   6. refusals     what waits, and what holds functions
+//   6. refusals     what waits, and lenses
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -399,13 +399,6 @@ describe('what a C host of ABI 3 cannot do', () => {
         expect(codes(task, wait)).toContain('boundary/no-scheduler');
         // One that is only declared is never called, so the host just has it in its table.
         expect(codes('fn f() { 0 }', wait)).toEqual([]);
-    });
-
-    it('is to take functions, called or not', () => {
-        const probe = module('each :: ((Int) ={![]}> Int) => ()');
-        expect(() => emitted('fn f() { 0 }\nfn main() { 0 }', ['f'], probe)).toThrow(
-            'A type that holds functions cannot be published yet on c-native',
-        );
     });
 
     it('is to give out a lens or keep one', () => {

@@ -160,7 +160,7 @@ function callWith(
     args: Expr[],
 ): Call {
     const { low } = f;
-    const { cc, dot, joinCode } = low.code;
+    const { cc, dot, entry, joinCode } = low.code;
     const rest = joinCode(
         args.map((a) => cc`, ${a}`),
         '',
@@ -171,7 +171,10 @@ function callWith(
         effect: true,
     });
     if (i.field !== undefined)
-        return calling(dot(value(f, callee(i)), i.field), dot(value(f, callee(i)), 'environment'));
+        return calling(
+            entry(value(f, callee(i)), f.outputLayouts.get(callee(i))!, i.field),
+            dot(value(f, callee(i)), 'environment'),
+        );
     if (w?.kind === 'adapt-borrows' && !w.dropped.length) {
         const source = low.layouts.program.wrappers.find((x) => x.id === w.source);
         const given = args.map((a, n) =>

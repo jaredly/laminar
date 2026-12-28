@@ -25,7 +25,6 @@ import type {
     WireValuePlan,
 } from '@/src/backend/boundary-plan.ts';
 import { cUnionTypeName, goUnionTypeName, mapConcreteCase } from '@/src/backend/boundary-wire.ts';
-import { BackendDiagnostic } from '@/src/core/errors.ts';
 import { isReferenceAbi } from '@/src/boundary/types.ts';
 import type {
     ErrorRow,
@@ -195,12 +194,6 @@ export function compileReferenceBoundary(
     readonly entries: readonly ReferenceEntry[];
     readonly operations: readonly ReferenceOperation[];
 } {
-    // Lowering finds one that an opaque type hides, which the graph does not have.
-    if ([...boundary.wireTypes.nodes.values()].some((node) => node.shape.tag === 'fn'))
-        throw new BackendDiagnostic(
-            'unsupported-boundary-abi',
-            `A type that holds functions cannot be published yet on ${boundary.profile}`,
-        );
     const values: { type: WireTypeId; semantic: SemanticType }[] = [];
     const errors: { row: ErrorRow; semantic: SemanticType }[] = [];
     const isResource = (type: WireTypeId): boolean =>
@@ -249,6 +242,7 @@ export function compileReferenceBoundary(
             return {
                 definition: id,
                 symbol: binding.symbol,
+                types: wire,
                 parameters: wire.parameters.map((type, index) => ({
                     how: argument(type, ownership.parameters[index]!),
                     ...held(index),
@@ -265,6 +259,7 @@ export function compileReferenceBoundary(
         ...lowered,
         entries: boundary.roots.map(({ binding, wire, ownership }) => ({
             symbol: binding.symbol,
+            types: wire,
             parameters: wire.parameters.map((type, n) => argument(type, ownership.parameters[n]!)),
             alone: ownership.result === 'owned',
         })),

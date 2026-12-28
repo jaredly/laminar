@@ -77,7 +77,7 @@ Breaking one of these corrupts memory without an error, so they are the real int
 4. **Nothing outlives `lm_destroy`.**
 5. **After a fault, only destroy.** After a declared error the lent value is whole.
 6. **While a value is lent, leave it alone**, and afterwards start again from the variable.
-7. **A call ends a hold on the function**, and a `once` function is called at most once.
+7. **A `once` function is called at most once**, which ends the hold on it.
 
 ### Go
 
@@ -123,7 +123,7 @@ Left for later phases:
 - **6 (done):** lend through the real entries, and add a value whose lens is made of parts: a lens on a tuple is a struct of one pointer for each item.
 - **7 (done):** test the hosted column of the contract. The pieces of a `mut ~(A, B)` argument may lie apart (`~(a, b)`), so the glue has to put them together for the host and write them back. Running out of memory in a helper that a hosted operation calls would jump across the host's frames.
 - **8 (done):** move the Go probe to a host in another package.
-- **9:** replace the direct use of closure records. Calling a function that is still held copies what it captured each time, shared captures too, as the risk below supposed.
+- **9 (done):** replace the direct use of closure records. Calling a function that is still held copies what it captured each time, shared captures too, as the risk below supposed.
 
 Verify: a hand-written host program per rule that follows it runs clean under AddressSanitizer and matches the reference evaluator.
 
@@ -167,7 +167,7 @@ Left for later phases:
 - **5 (done):** `lm_host` has only the context, and `lowerC` keeps the code of the entries without entries around it (`low.published` in `src/backends/c/lower.ts`). The target has to return `abiFingerprint` and put the same one into its recipe.
 - **7 (done):** a hosted operation that the program calls is a stand-in that faults (`addMissingHost`). `bindings.c` has no `lm_boundary_host_fail` under ABI 3 yet. If the glue clears `jump` while the host runs, a helper that runs out of memory ends the process there too, instead of jumping across the host's frames.
 - **8 (done):** `compileReferenceBoundary` (`src/backend/boundary-compile.ts`) knows nothing of C, so Go can use it.
-- **9:** a type that holds functions is refused, also one inside an opaque type.
+- **9 (done):** a type that holds functions is refused, also one inside an opaque type.
 - **Hot reload:** nothing compares `LM_ABI_FINGERPRINT` yet.
 
 Move the type declarations into the shared header, with stable readable names, for ABI 3 only. Emit and keep the helpers for every type that crosses. Add `lm_begin` and `lm_end`, and put the layouts into the interface fingerprint.
@@ -238,7 +238,7 @@ Status: done, except that `game-2d` was not run with real SDL2, which the machin
 Left for later phases:
 
 - **8 (done):** `ReferenceOperation` (`src/backend/boundary-plan.ts`) knows nothing of C. Go needs the same gathering of a lens on a tuple. `nameTypes` is only for C, and Go may need the same rule for platform types.
-- **9:** a platform that declares an operation with a function in it is refused whole, called or not. `jump` is cleared while the host runs, so a call of a function from inside an operation has to set its own, and end the outer entry after the operation returned.
+- **9 (done):** a platform that declares an operation with a function in it is refused whole, called or not. `jump` is cleared while the host runs, so a call of a function from inside an operation has to set its own, and end the outer entry after the operation returned.
 - **Structural records** that share their field names still both get a digest, also if one is the platform's.
 
 The host reads arguments in place, takes a hold on what it keeps, builds results with the constructors and writes through `mut ~T` pointers.
@@ -263,7 +263,7 @@ Status: done.
 
 Left for later phases:
 
-- **9:** a Go host calls a function only from inside `program.go`, in `host-invariants.test.ts`. Published types cannot hold a closure record: `publish` refuses code fields, and the names of ABI types (`func_...`) are not exported. Copying treats a record with code as shared (`src/backend/last-self.ts` and `duplicate`).
+- **9 (done):** a Go host calls a function only from inside `program.go`, in `host-invariants.test.ts`. Published types cannot hold a closure record: `publish` refuses code fields, and the names of ABI types (`func_...`) are not exported. Copying treats a record with code as shared (`src/backend/last-self.ts` and `duplicate`).
 - **Hot reload** of a Go program of ABI 3 needs a check of the published layouts first, as on C.
 - **No example platform** uses ABI 3 on Go yet.
 
@@ -272,6 +272,26 @@ Export fields and case constants under ABI 3, then entries, lending, hosted oper
 Verify: the C scenarios ported to Go and compared with the reference evaluator.
 
 ### 9. Functions, C then Go (complex)
+
+Status: done.
+
+- **Call entries.** `boundaryFunctions` (`src/representations/boundary-functions.ts`) finds every function type in the published types, and the analysis lists one call by the host of each that crosses (`RepresentationAnalysis.boundary`). Lowering then builds its entry for every function of the type, as it does for calls in the program, and `ConcreteProgram.publishedFunctions` says which entry it is. This was as small as tried first: no other part of lowering changed.
+- **A host can make functions of a type too**, so the program's are not all there are. A call of a type with one function, a native one, went straight to it. It does not for a type that crosses.
+- **What the host has** is `T_call`, `T_make`, `T_share` and `T_drop` on C, and `T_call` and `T_make` on Go, in `reference-functions.ts` of each backend. The contract has [the rules](../host-invariants.md#functions-on-c).
+- **A call leaves the host its hold**, except on a `once` function. The plan had every call end one, but a host between entries would have to begin, share and end around each call. The helper takes the hold that the program's code gives up.
+- **Names say how a function is called** (`lm_Once_mut_State_to_Unit`). `once`, `mut` and effects do not change the record, so such names are for one struct. Signatures use the name with the right rules.
+- **The host does not see what code takes.** On C the header has `lm_code` pointers and the program casts them to call them. On Go the fields are not exported. A function that an opaque type hides is a record with a name and nothing else, whatever its type.
+- **A nested call** has its own `jump`, or `recover` on Go. A fault there marks the instance as broken, every later call is refused, and what called the host ends the entry when it is back, whatever the host returned.
+- **A host's function** has a record with code like the program's. On C its environment is in a list of the instance, so that `lm_destroy` can release those that are still held, after a fault too. This list is not a registry: nothing is looked up in it.
+- **Between entries** a call works on a `single` instance as well, after its one entry. Such a call is not an entry.
+- **Copying per call was real, and is fixed.** A call of a function that is still held copied each capture deeply: 61 ns with a captured list of 10, 7.2 µs with 1,000 and 867 µs with 100,000 (optimized, measured once). Only a reusable function can be shared, and the checker lets no reusable function capture what may be written, so the call takes a hold instead: about 25 ns for each. This is `bindCaptures`, so it holds for every C program. Go never copied.
+- **Measured once**, optimized on C: a call from the host takes about 25 ns, and an entry that calls a function of the host three times takes 28 ns. A call allocates nothing on Go.
+- **Tested** by `test/boundary/c-functions.test.ts` and `go-functions.test.ts`, which run one program and compare it with the reference evaluator. `host-invariants.test.ts` calls functions through the helpers now.
+
+Left out:
+
+- **Hot reload** is still refused. The record of a function has one pointer for each way that the program calls the type, so a new version can change a published layout by using a function in a new way.
+- **A function belongs to one instance.** Nothing checks that, as for every other value.
 
 First register a boundary call for every function type that crosses, much as `representations/native-callbacks.ts` does for natives that call their arguments. Then publish the records and helpers.
 
@@ -291,8 +311,8 @@ The contract and examples in the platform author guide, the backend feature matr
 
 - **Silent memory corruption:** a host that breaks an invariant gets no error. Tests can use AddressSanitizer, which also turns the pool off.
 - **Layout coupling:** a program or compiler change can change the header. A rebuilt host fails to compile where it no longer fits, but hot reload has to refuse a swap that changes a published layout.
-- **Function entry points:** by my reading the C and Go lowering only builds the call entries the program uses. This changes representation analysis and lowering as well as glue, so try it small before phase 9.
-- **Copying per call:** calling a function that the host still holds duplicates its non-scalar captures each time (`bindCaptures` in `src/backends/c/lower/functions.ts`). Measure it.
+- **Function entry points (settled in phase 9):** by my reading the C and Go lowering only builds the call entries the program uses. This changes representation analysis and lowering as well as glue, so try it small before phase 9.
+- **Copying per call (fixed in phase 9):** calling a function that the host still holds duplicates its non-scalar captures each time (`bindCaptures` in `src/backends/c/lower/functions.ts`). Measure it.
 - **Nearby work:** read-only `~T` at the boundary (a task, and a plan for hosted operations on an unmerged branch) touches the same glue. `Option` (task 07) and tuples (task 08) are still rejected on C and Go.
 
 ## Basis

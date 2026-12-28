@@ -272,7 +272,7 @@ function dropLastByLooping(
 export function drop(low: CLowering, data: Data, body: Statement[]): void {
     const { element, layout, unit, variant } = low.layouts;
     const { tagValue, type, use } = low.names;
-    const { caseMember, cc, dot, field, payload, zero } = low.code;
+    const { caseMember, cc, dot, entry, field, payload, zero } = low.code;
     const { unionHelper, usesImport, vectorHelper } = low.registry;
     if (Array.isArray(data)) {
         const box = boxPart(data);
@@ -362,7 +362,9 @@ export function drop(low: CLowering, data: Data, body: Statement[]): void {
     } else if (l.fields.some((f) => f.name === 'dispose')) {
         body.push({
             head: cc`if (${dot(data.expression, 'dispose')})`,
-            body: [cc`${dot(data.expression, 'dispose')}(${dot(data.expression, 'environment')});`],
+            body: [
+                cc`${entry(data.expression, data.layout, 'dispose')}(${dot(data.expression, 'environment')});`,
+            ],
         });
     } else if (l.kind === 'record') {
         l.fields.forEach((f, i) => {

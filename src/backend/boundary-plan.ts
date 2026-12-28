@@ -3,7 +3,13 @@
 // generate conversions. They carry only plain data and generated type spellings, never file or
 // process state.
 
-import type { EntryPolicy, ErrorRow, WireTypeGraph, WireTypeId } from '@/src/boundary/types.ts';
+import type {
+    EntryPolicy,
+    ErrorRow,
+    WireSignature,
+    WireTypeGraph,
+    WireTypeId,
+} from '@/src/boundary/types.ts';
 
 export type WireValueKind =
     | 'unit'
@@ -537,6 +543,8 @@ export type ReferenceEntry = {
     /** The public symbol of the entry. */
     readonly symbol: string;
     readonly parameters: readonly ReferenceArgument[];
+    /** What its parameters and its result are, for the names that a host has for functions. */
+    readonly types: WireSignature;
     /** The result is `mut`: nothing else holds any of it. */
     readonly alone: boolean;
 };
@@ -552,6 +560,8 @@ export type ReferenceOperation = {
     /** Its member of the host table. */
     readonly symbol: string;
     readonly parameters: readonly { readonly how: ReferenceArgument; readonly layout?: string }[];
+    /** See `ReferenceEntry.types`. */
+    readonly types: WireSignature;
     /** `alone`: the result is `mut`, so nothing else may hold any of it. */
     readonly result: { readonly layout?: string; readonly alone: boolean };
     /** The union of what it throws, if it throws. */

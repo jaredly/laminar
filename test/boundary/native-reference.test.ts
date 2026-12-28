@@ -18,7 +18,6 @@ import {
     validateBoundary,
     type ValidatedBoundary,
 } from '@/src/boundary/index.ts';
-import { BackendDiagnostic } from '@/src/core/errors.ts';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { preparePlatformProject } from '@/src/platform/prepare.ts';
 import { buildBoundaryFixture } from './fixture.ts';
@@ -264,29 +263,17 @@ describe('reference conventions of C and Go', () => {
     });
 });
 
-describe('emission is refused until it exists', () => {
-    const message = (run: () => unknown): string => {
-        try {
-            run();
-        } catch (error) {
-            if (error instanceof BackendDiagnostic) return `${error.code}: ${error.message}`;
-            throw error;
-        }
-        return 'emitted';
-    };
-
-    // What C builds is in `c-reference-entries.test.ts` and `c-hosted-operations.test.ts`, and what
-    // Go does in the tests of the same names.
+// What C builds is in `c-reference-entries.test.ts`, `c-hosted-operations.test.ts` and
+// `c-functions.test.ts`, and what Go does in the tests of the same names.
+describe('emission', () => {
     for (const profile of NATIVE)
-        it(`says so on ${profile} for a type that holds functions`, () => {
+        it(`parts from the copying versions on ${profile}, also for functions`, () => {
             for (const boundary of [
                 accepted(entry('((Int) ={![]}> Int) => Int'), profile),
                 accepted(RICH, profile),
             ]) {
-                expect(message(() => emitBoundary(boundary, defaultBoundaryTargets))).toBe(
-                    `unsupported-boundary-abi: A type that holds functions cannot be published yet on ${profile}`,
-                );
-                // The path of the copying versions does not take it.
+                const { files } = emitBoundary(boundary, defaultBoundaryTargets);
+                expect(files.some((file) => /Fn_Int_to_Int_call\(/.test(file.text))).toBe(true);
                 expect(() => compileBoundary(boundary, {})).toThrow('compileReferenceBoundary');
                 expect(() => planReferenceBoundary(boundary)).toThrow(profile);
             }

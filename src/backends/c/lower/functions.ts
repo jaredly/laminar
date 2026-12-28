@@ -124,13 +124,16 @@ function hold(f: FunctionState, place: string, name: string, layout: string): vo
 }
 
 /**
- * The sole holder moves its captures out; a holder of a shared environment copies
- * them, so each call owns what it uses and the others still see theirs.
+ * The sole holder moves its captures out. A holder of a shared environment takes a hold on each, so
+ * the others still see theirs: only a function that can be called again is shared, and nothing
+ * writes what one captured. A capture that may be written makes its function `once` or `linear`,
+ * so such an environment has one holder. A copy keeps that safe if some code gets this wrong.
  */
 function bindCaptures(f: FunctionState, body: Statement[]): void {
     const { low, code } = f;
     const { type, use } = low.names;
     const { cc, zero } = low.code;
+    const other = f.source?.type.capture ? duplicate : shareValue;
     // Unit captures carry no information or ownership. Keep the concrete ABI and
     // verifier contract intact; reconstruct these values at the C boundary.
     const erased =
@@ -149,7 +152,7 @@ function bindCaptures(f: FunctionState, body: Statement[]): void {
             erased
                 ? zero(layout)
                 : reaches(low.layouts, layout)
-                  ? cc`(${use('unique_context')}(${'environment'}) ? ${captured} : ${duplicate(low, captured, layout)})`
+                  ? cc`(${use('unique_context')}(${'environment'}) ? ${captured} : ${other(low, captured, layout)})`
                   : captured,
             body,
             base ? f.locals.reference(f.sourceNames.versionName(base)) : fresh(f),
