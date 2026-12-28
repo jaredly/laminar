@@ -24,12 +24,23 @@ import {
     textGamePlatformId,
 } from '@/examples/platforms/text-game/host/browser/host.ts';
 import { createBrowserHostAdapter } from '../browser-host-adapter.ts';
-import { runHotCli, type HotCliHost } from './cli.ts';
+import { runHotCli, type HotCliHost, type HotReplLink } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session-core.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
-import { attachCommand } from './repl-client.ts';
-import { openReplSocket, type ReplSocket } from './repl-socket.ts';
 import { openTimedInput, parseSeedText, type TimedInput } from './timed-input.ts';
+
+/**
+ * A REPL served to another terminal. The CLI supplies it (`cli/repl`), since serving one listens
+ * on a socket and nothing under `src` uses the network.
+ */
+export type ReplListener = HotReplLink & {
+    /** The shell command that attaches to it. */
+    readonly command: string;
+    /** Resolve once a client is attached. Only this phase leaves the event loop running. */
+    attached(): Promise<void>;
+    /** Tell the client the program ended and stop listening. Idempotent. */
+    close(): void;
+};
 
 export type HotCommandRequest = {
     /** The document path as the user gave it; re-read at every safe point. */
@@ -37,6 +48,8 @@ export type HotCommandRequest = {
     /** Its initial text. */
     source: string;
     repl: boolean;
+    /** Where the REPL goes when the program's platform uses this terminal. */
+    openRepl?: () => Promise<ReplListener>;
     /** Re-read the file at safe points and hot-swap changes; implied by `repl`. Default true. */
     watch?: boolean;
     pure?: boolean;
@@ -110,11 +123,14 @@ function renderDiagnostics(
 }
 
 /**
- * Open the REPL's socket, say how to attach and wait until someone does. An interrupt while
- * waiting returns its exit status, so the caller can remove the socket.
+ * Open a REPL for another terminal, say how to attach and wait until someone does. An interrupt
+ * while waiting returns its exit status, after closing the listener.
  */
-async function awaitRepl(platform: string): Promise<{ link: ReplSocket } | { status: number }> {
-    const link = await openReplSocket();
+async function awaitRepl(
+    platform: string,
+    open: () => Promise<ReplListener>,
+): Promise<{ link: ReplListener } | { status: number }> {
+    const link = await open();
     const signals = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
     const remove: (() => void)[] = [];
     // These handlers must not outlive the wait: the hot loop never yields to run them, and a
@@ -128,7 +144,7 @@ async function awaitRepl(platform: string): Promise<{ link: ReplSocket } | { sta
     });
     process.stderr.write(
         `${platform} uses this terminal, so the REPL needs its own. In a new terminal, run:\n\n` +
-            `  ${attachCommand(link.path)}\n\n` +
+            `  ${link.command}\n\n` +
             'The program starts when the REPL attaches.\n',
     );
     try {
@@ -215,7 +231,7 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
     };
 
     /** The REPL's own terminal, once one is attached. */
-    let link: ReplSocket | undefined;
+    let link: ReplListener | undefined;
     /** Whether the document's platform uses stdio, from the latest check. */
     let usesStdio = false;
 
@@ -281,7 +297,9 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
     // that same result.
     let first: ReturnType<HotDocumentLoader> | undefined = loadDocument(request.source, path);
     if (request.repl && first.ok && usesStdio) {
-        const waited = await awaitRepl(first.info.platform ?? defaultPlatformId);
+        const platform = first.info.platform ?? defaultPlatformId;
+        if (!request.openRepl) throw new Error(`${platform} needs a REPL in another terminal`);
+        const waited = await awaitRepl(platform, request.openRepl);
         if ('status' in waited) return waited.status;
         link = waited.link;
     }

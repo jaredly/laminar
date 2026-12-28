@@ -1,5 +1,5 @@
 /**
- * The socket side of a detached REPL (`./repl-socket.ts`), on its own thread.
+ * The socket side of a detached REPL (`./socket.ts`), on its own thread.
  *
  * The hot loop is synchronous and never returns to its event loop, so it cannot serve a socket
  * itself. This worker owns the listener and at most one client, and forwards messages both ways.
@@ -15,7 +15,7 @@ import {
     type LinkCommand,
     type LinkEvent,
     type ReplSocketWorkerData,
-} from './repl-socket-protocol.ts';
+} from './protocol.ts';
 
 const { path, port, shared } = workerData as ReplSocketWorkerData;
 const signals = new Int32Array(shared);

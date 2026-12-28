@@ -3,13 +3,14 @@
  * manifest). The program listens on a Unix socket and `laminar attach <socket>` connects to it.
  *
  * The hot loop reads this link synchronously, as it does the terminal; a worker thread
- * (`./repl-socket-worker.ts`) owns the socket.
+ * (`./socket-worker.ts`) owns the socket.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';
-import type { HotReplLink } from './cli.ts';
+import type { ReplListener } from '../../src/hot/cli-runner.ts';
+import { attachCommand } from './client.ts';
 import {
     FLUSHED,
     RECEIVED,
@@ -17,21 +18,13 @@ import {
     type LinkEvent,
     type ReplClientMessage,
     type ReplSocketWorkerData,
-} from './repl-socket-protocol.ts';
+} from './protocol.ts';
 
 /** How long to let the last output leave before exiting anyway. */
 const FLUSH_MS = 1_000;
 
-export type ReplSocket = HotReplLink & {
-    readonly path: string;
-    /** Resolve once a client is attached. Only this phase leaves the event loop running. */
-    attached(): Promise<void>;
-    /** Tell the client the program ended and remove the socket. Idempotent. */
-    close(): void;
-};
-
 /** Listen on a fresh socket in a directory only this user can enter. */
-export async function openReplSocket(): Promise<ReplSocket> {
+export async function openReplSocket(): Promise<ReplListener> {
     // `mkdtemp` creates the directory with mode 0700: connecting to the socket runs code.
     const directory = mkdtempSync(join(tmpdir(), 'laminar-repl-'));
     const path = join(directory, 'repl.sock');
@@ -39,7 +32,7 @@ export async function openReplSocket(): Promise<ReplSocket> {
     const shared = new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT);
     const signals = new Int32Array(shared);
     const data: ReplSocketWorkerData = { path, port: port2, shared };
-    const worker = new Worker(new URL('./repl-socket-worker.ts', import.meta.url), {
+    const worker = new Worker(new URL('./socket-worker.ts', import.meta.url), {
         workerData: data,
         transferList: [port2],
     });
@@ -111,7 +104,7 @@ export async function openReplSocket(): Promise<ReplSocket> {
     await until(() => listening);
 
     return {
-        path,
+        command: attachCommand(path),
         attached: () => until(() => connected),
         poll,
         line: () => block(poll),

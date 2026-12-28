@@ -664,7 +664,7 @@ async function main(argv: string[]): Promise<number> {
         }
         if (argv[0] === 'attach') {
             if (argv.length !== 2) throw new Error('usage: laminar attach <socket>');
-            const { runReplClient } = await import('../src/hot/repl-client.ts');
+            const { runReplClient } = await import('./repl/client.ts');
             return await runReplClient(argv[1]!);
         }
         if (argv[0] === 'dev') return await runDev(argv.slice(1));
@@ -708,6 +708,7 @@ async function main(argv: string[]): Promise<number> {
                 file,
                 source,
                 repl: args.repl,
+                openRepl: async () => (await import('./repl/socket.ts')).openReplSocket(),
                 pure: args.pure,
             });
         }

@@ -1,6 +1,6 @@
 /**
  * `laminar attach <socket>`: the terminal of a REPL whose program uses its own terminal
- * (`./repl-socket.ts`). Ctrl-D leaves the program running, and a later attach returns to it.
+ * (`./socket.ts`). Ctrl-D leaves the program running, and a later attach returns to it.
  */
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -10,19 +10,14 @@ import {
     messageReader,
     type ReplClientMessage,
     type ReplServerMessage,
-} from './repl-socket-protocol.ts';
+} from './protocol.ts';
 
 const quote = (text: string): string =>
     /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 
 /** A shell command that attaches to `path` from any directory, with this same CLI. */
 export const attachCommand = (path: string): string =>
-    [
-        process.execPath,
-        fileURLToPath(new URL('../../cli/laminar.ts', import.meta.url)),
-        'attach',
-        path,
-    ]
+    [process.execPath, fileURLToPath(new URL('../laminar.ts', import.meta.url)), 'attach', path]
         .map(quote)
         .join(' ');
 
