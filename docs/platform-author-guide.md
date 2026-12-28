@@ -1547,8 +1547,8 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 ### Availability and what stays out
 
 ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native` and `go-native` accept it when a program is
-checked. `c-native` builds a platform without hosted operations whose entries take plain and `mut` arguments: the host
-works on the program's own structs, by the rules in [what a native host must keep true](host-invariants.md). Everything
+checked. `c-native` builds a platform without hosted operations: the host works on the program's own
+structs and lends its variables to `mut ~T` parameters, by the rules in [what a native host must keep true](host-invariants.md). Everything
 else on C, and any build for Go, fails with `unsupported-boundary-abi` until the
 [C and Go plan](plans/c-go-abi3-plan.md) is further along. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
@@ -1897,8 +1897,8 @@ requires {
     fps :: U32
     init :: () ={![]}> State
     step :: (mut ~State, Input) ={![]}> ()
-    draw :: (State) ={!Draw.Draw}> ()
-    done :: (State) ={![]}> Bool
+    draw :: (~State) ={!Draw.Draw}> ()
+    done :: (~State) ={![]}> Bool
 }
 exposes [Draw, Input, Driver]
 ```
@@ -1915,14 +1915,14 @@ exposes [Draw, Input, Driver]
   returns, then releases it. This shape also works for browsers, where the
   page cannot block its main thread. ABI 2 copies `State` at each crossing; extending retained
   values to C is a separate follow-up.
-- **`step` mutates through a lens; `draw` and `done` read a value.** `step :: (mut ~State, Input)` takes
+- **`step` mutates through a lens; `draw` and `done` look through a read-only one.** `step :: (mut ~State, Input)` takes
   a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY := ...`,
   `dup(~state.field)` for repeated reads) without rebuilding the record each frame. `draw` and
-  `done` take an ordinary `State`, so the driver copies it with `dup(~state)`; a read-only `~State`
-  parameter would let them read the lens instead, and is the cleaner signature for a renderer. The driver holds an owned mutable local (`dup(init())` / `dup(model)`), lends `~state`
-  to `step`, then duplicates the value for `draw` and `done`; the lens borrow ends before those
-  reads. The lens is entirely inside the program: the exported wrappers still take and return
-  `State` by value, so the boundary is unchanged. Applications use ordinary Laminar
+  `done` take `~State`, so they read scalars with `dup(~state.field)` and match on the rest in place.
+  The driver lends one `~state` to all three and copies nothing. The lens is still inside the
+  program: `platformStep` takes and returns `State` by value, so the boundary copies it, until hosted
+  operations are built on C for ABI 3 and the host can lend its own variable
+  ([plan](plans/c-go-abi3-plan.md)). Applications use ordinary Laminar
   and annotate value requirements (`width :: U32` above `const width = 800`); an unannotated
   integer literal infers `Int`. Because the module and effect share a name, the contract spells the
   Draw effect `!Draw.Draw`.

@@ -3,8 +3,8 @@
 // pin down what the program checks: a lens write and an owned match test no reference count, and
 // AddressSanitizer turns off the pool that catches a drop outside an instance.
 //
-// The C host uses the published types, helpers and entries. What entries do not have yet (lending
-// and functions) it calls directly, compiled with `program.c`. ABI 3 is not emitted for Go at all,
+// The C host uses the published types, helpers and entries. Functions, which entries do not have yet,
+// it calls directly, compiled with `program.c`. ABI 3 is not emitted for Go at all,
 // so the Go host is put into `program.go`. Later phases move the rest to entries.
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -61,7 +61,12 @@ function stage(profile: 'c-native' | 'go-native', optimize: boolean): string {
         // As an entry, `sameState` borrows its argument however the program is optimized.
         exports: [
             ...['keepAll', 'sameState'],
-            ...(profile === 'c-native' ? ['made', 'fresh', 'constant', 'prepend', 'rest'] : []),
+            ...(profile === 'c-native'
+                ? [
+                      ...['made', 'fresh', 'constant', 'prepend', 'rest'],
+                      ...['step', 'bumpList', 'renew', 'stop', 'fault'],
+                  ]
+                : []),
         ],
         profile,
         target: profile === 'c-native' ? cNativeTarget : goNativeTarget,

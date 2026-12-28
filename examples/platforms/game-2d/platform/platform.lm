@@ -9,7 +9,7 @@ requires {
     fps :: U32
     init :: () ={![]}> State
     step :: (mut ~State, Input) ={![]}> ()
-    draw :: (State) ={!Draw.Draw}> ()
-    done :: (State) ={![]}> Bool
+    draw :: (~State) ={!Draw.Draw}> ()
+    done :: (~State) ={![]}> Bool
 }
 exposes [Draw, Input, Driver]

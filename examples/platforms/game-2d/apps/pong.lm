@@ -12,12 +12,12 @@ app { pf: platform "../platform" }
 //   fps :: U32       const fps = 60
 //   init :: () ={![]}> State
 //   step :: (mut ~State, Input) ={![]}> ()
-//   draw :: (State) ={!Draw.Draw}> ()
-//   done :: (State) ={![]}> Bool
+//   draw :: (~State) ={!Draw.Draw}> ()
+//   done :: (~State) ={![]}> Bool
 // The value requirements need the `:: U32`/`:: String` annotations (an
 // unannotated integer literal infers Int), and the Draw effect is named
-// `Draw.Draw`. `step` borrows the host-held state as a lens and mutates its
-// fields in place; `draw` and `done` read the state as an ordinary value.
+// `Draw.Draw`. `step` borrows the state as a lens and mutates its fields in
+// place; `draw` and `done` look at it through a read-only lens.
 // linkImports brings Draw, Input and Driver into this root automatically.
 
 type State = {
@@ -158,20 +158,20 @@ fn step(mut ~state: mut ~State, input: Input) {
     ()
 }
 
-draw :: (State) ={!Draw.Draw}> ()
-fn draw(state: State) {
+draw :: (~State) ={!Draw.Draw}> ()
+fn draw(~state: ~State) {
     Draw.clear(Draw.rgb(12, 12, 24))
     Draw.rect(widthF() * 0.5 - 1.0, 0.0, 2.0, heightF(), true, Draw.rgb(60, 60, 80))
-    Draw.rect(leftX(), state.leftY, paddleW(), paddleH(), true, Draw.white())
-    Draw.rect(rightX(), state.rightY, paddleW(), paddleH(), true, Draw.blue())
-    Draw.circle(state.ballX, state.ballY, ballR(), true, Draw.yellow())
+    Draw.rect(leftX(), dup(~state.leftY), paddleW(), paddleH(), true, Draw.white())
+    Draw.rect(rightX(), dup(~state.rightY), paddleW(), paddleH(), true, Draw.blue())
+    Draw.circle(dup(~state.ballX), dup(~state.ballY), ballR(), true, Draw.yellow())
     let scoreSize = 4.0
-    let leftScore = "${state.leftScore}"
-    let rightScore = "${state.rightScore}"
+    let leftScore = "${dup(~state.leftScore)}"
+    let rightScore = "${dup(~state.rightScore)}"
     let leftTextX = widthF() * 0.5 - 80.0 - Draw.textWidth(leftScore, scoreSize)
     Draw.text(leftTextX, 32.0, scoreSize, leftScore, Draw.white())
     Draw.text(widthF() * 0.5 + 80.0, 32.0, scoreSize, rightScore, Draw.blue())
 }
 
-done :: (State) ={![]}> Bool
-fn done(state: State): Bool { state.leftScore >= 5 || state.rightScore >= 5 }
+done :: (~State) ={![]}> Bool
+fn done(~state: ~State): Bool { dup(~state.leftScore) >= 5 || dup(~state.rightScore) >= 5 }

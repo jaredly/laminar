@@ -1,6 +1,6 @@
 // A C host that works on the program's own values through the published types, helpers and entries.
-// Entries cannot lend data or give functions yet, so this one is compiled with `program.c` and calls
-// the functions that do: `ENTER` does what a generated entry has to.
+// Entries cannot give functions yet, so this one is compiled with `program.c` and calls the code that
+// does: `ENTERED` does what a generated entry has to.
 export const C_HOST = String.raw`
 #include "program.c"
 #include <assert.h>
@@ -26,30 +26,24 @@ static void end(lm_instance *instance) {
         assert(name(__VA_ARGS__, &out) == LM_STATUS_OK); \
         variable = out.as.ok.value; \
     } while (0)
-/* Runs CALL as an entry, and sets STATUS to whether a fault stopped it. */
-#define ENTER(instance, status, CALL) \
+/* Calls the entry NAME, which gives nothing back. */
+#define UPDATE(name, ...) \
+    do { \
+        lm_##name##_outcome out; \
+        assert(name(__VA_ARGS__, &out) == LM_STATUS_OK); \
+    } while (0)
+/* Runs CALL as an entry. */
+#define ENTERED(instance, CALL) \
     do { \
         jmp_buf jump; \
         assert(!lm_current() && lm_enter(instance)); \
         lm_set_current(instance); \
         (instance)->jump = &jump; \
-        if (setjmp(jump)) { \
-            lm_set_current(NULL); \
-            lm_complete(instance, 1); \
-            status = LM_STATUS_FATAL; \
-        } else { \
-            CALL; \
-            lm_set_current(NULL); \
-            lm_complete(instance, 0); \
-            status = LM_STATUS_OK; \
-        } \
+        assert(!setjmp(jump)); \
+        CALL; \
         (instance)->jump = NULL; \
-    } while (0)
-#define ENTERED(instance, CALL) \
-    do { \
-        lm_status entered; \
-        ENTER(instance, entered, CALL); \
-        assert(entered == LM_STATUS_OK); \
+        lm_set_current(NULL); \
+        lm_complete(instance, 0); \
     } while (0)
 
 /* Every drop was made: with the pool off, each value is an allocation of its own. */
@@ -117,7 +111,7 @@ static void writes(void) {
     end(instance);
     /* The host is the only holder of what it copied, so it may write it too. */
     *lm_State_at_count(&s) = 100;
-    for (int i = 0; i < 2; i++) ENTERED(instance, step(NULL, (Lens_State){.read = &s}, 5));
+    for (int i = 0; i < 2; i++) UPDATE(step, instance, &s, 5);
     put(before);
     printf(", ");
     put(s);
@@ -136,7 +130,7 @@ static void constants(void) {
     assert(!unique_context(shared.as.cons));
     xs = lm_List_Int_dup(shared);
     end(instance);
-    ENTERED(instance, bumpList(NULL, (Lens_List_Int){.read = &xs}));
+    UPDATE(bump_list, instance, &xs);
     printf("%lld %lld", (long long)total_of(shared), (long long)total_of(xs));
     begin(instance);
     lm_List_Int_drop(shared);
@@ -149,9 +143,9 @@ static void replaces(void) {
     lm_instance *instance = create();
     lm_State s;
     ENTRY(s, fresh, instance, 3);
-    ENTERED(instance, renew(NULL, (Lens_State){.read = &s}, 20));
+    UPDATE(renew, instance, &s, 20);
     /* Read again from the variable: the old boxes are gone. */
-    ENTERED(instance, step(NULL, (Lens_State){.read = &s}, 1));
+    UPDATE(step, instance, &s, 1);
     put(s);
     begin(instance);
     lm_State_drop(s);
@@ -162,12 +156,11 @@ static void replaces(void) {
 static void throws(void) {
     lm_instance *instance = create();
     lm_State s;
-    Outcome0 outcome;
+    lm_stop_outcome stopped;
     ENTRY(s, fresh, instance, 3);
-    ENTERED(instance, outcome = stop(NULL, (Lens_State){.read = &s}, 5));
-    assert(outcome.failed);
-    printf("%lld ", (long long)outcome.as.error.as.v0);
-    ENTERED(instance, step(NULL, (Lens_State){.read = &s}, 1));
+    assert(stop(instance, &s, 5, &stopped) == LM_STATUS_DECLARED_ERROR);
+    printf("%lld ", (long long)stopped.as.declared.error.as.Stop);
+    UPDATE(step, instance, &s, 1);
     put(s);
     begin(instance);
     lm_State_drop(s);
@@ -210,9 +203,8 @@ static void faults(void) {
     begin(instance);
     s = lm_State_dup(kept);
     end(instance);
-    lm_status status;
-    ENTER(instance, status, fault(NULL, (Lens_State){.read = &s}, 5));
-    assert(status == LM_STATUS_FATAL);
+    lm_fault_outcome failed;
+    assert(fault(instance, &s, 5, &failed) == LM_STATUS_FATAL);
     /* Nothing more can begin, so nothing is dropped: the instance frees all of it. */
     assert(lm_begin(instance) == LM_STATUS_LIFECYCLE_ERROR);
     put(kept);
@@ -271,7 +263,7 @@ static void lends_shared(void) {
     other = lm_State_share(s);
     end(instance);
     assert(!unique_context(s.as.State));
-    ENTERED(instance, step(NULL, (Lens_State){.read = &s}, 5));
+    UPDATE(step, instance, &s, 5);
     put(other);
     begin(instance);
     lm_State_drop(s);

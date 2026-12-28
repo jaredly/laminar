@@ -3,11 +3,14 @@
 fn platformConfig(): Driver.Config {
     Driver.Config.{width: width, height: height, title: title, fps: fps}
 }
-fn platformStart(input: Input): Driver.Frame(State) {
+platformStart :: (Input) ={!Draw.Draw}> mut Driver.Frame(State)
+fn platformStart(input) {
     Driver.start(init, draw, done, input)
 }
-fn platformStep(state: State, input: Input): Driver.Frame(State) {
-    Driver.step(step, draw, done, state, input)
+platformStep :: (mut State, Input) ={!Draw.Draw}> mut Driver.Frame(State)
+fn platformStep(mut state, input) {
+    let finished = Driver.step(step, draw, done, ~state, input)
+    Driver.Frame.{state: state, done: dup(finished)}
 }
 
 ()

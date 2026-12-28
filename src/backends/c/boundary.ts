@@ -109,10 +109,7 @@ function emitReferenceProduct(boundary: ValidatedBoundary, options: SourceOption
     };
     if (options.hot) refuse('Hot reload');
     if (boundary.operations.length) refuse('A hosted operation');
-    const source = emitCReferenceSource(boundary, options);
-    if (source.entries.some((entry) => entry.parameters.includes('lens')))
-        refuse('An entry that borrows data (`mut ~`)');
-    return source;
+    return emitCReferenceSource(boundary, options);
 }
 
 /** Emit C for the native C boundary profile. */
@@ -135,8 +132,8 @@ export function emitCBoundarySource(
 
 /**
  * Emit C for a boundary that passes the program's own values (ABI 3): the published layouts, the
- * helpers for them, the instance and the entries. An entry that lends data and a hosted operation
- * have no glue yet, so the target refuses to build a boundary with one.
+ * helpers for them, the instance and the entries. A hosted operation has no glue yet, so the target
+ * refuses to build a boundary with one.
  */
 export function emitCReferenceSource(
     boundary: ValidatedBoundary,

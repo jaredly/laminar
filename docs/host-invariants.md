@@ -2,7 +2,7 @@
 
 Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
 
-Status: a C program of ABI 3 can be built if its entries take plain and `mut` arguments and its platform has no hosted operation. Lending with `mut ~T`, hosted operations, functions and Go are not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+Status: a C program of ABI 3 can be built if its platform has no hosted operation. Hosted operations, functions and Go are not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
 
 ## Words
 
@@ -46,14 +46,23 @@ lm_step_outcome stepped;
 if (step(instance, state, msg, &stepped) == LM_STATUS_OK) state = stepped.as.ok.value;
 ```
 
-| Status | The outcome has | Arguments given as `mut` |
-| --- | --- | --- |
-| `LM_STATUS_OK` | `as.ok.value`, a hold for the host to end | Gone |
-| `LM_STATUS_DECLARED_ERROR` | `as.declared.error`, a union of the errors and also a hold | Gone |
-| `LM_STATUS_FATAL` | `as.failure`, whose text lasts until `lm_destroy` | Gone: see rule 5 |
-| `LM_STATUS_LIFECYCLE_ERROR` | `as.failure`. The entry did not run, because the instance was busy, finished or failed, or an argument it needs was `NULL` | Still the host's |
+A `mut ~T` argument is a pointer to the host's variable, which the program updates where it is:
 
-The header says of each entry which arguments it takes from the host, and whether the result is alone. An entry is called outside `lm_begin` and `lm_end` of its instance. A resource is passed as the host's handle, a `uint64_t`.
+```c
+lm_tick_outcome ticked;
+if (tick(instance, &state, &ticked) == LM_STATUS_OK) draw(&state);
+```
+
+A variable of a tuple or a record is lent whole, as one struct.
+
+| Status | The outcome has | Arguments given as `mut` | Variables lent as `mut ~T` |
+| --- | --- | --- | --- |
+| `LM_STATUS_OK` | `as.ok.value`, a hold for the host to end | Gone | Updated |
+| `LM_STATUS_DECLARED_ERROR` | `as.declared.error`, a union of the errors and also a hold | Gone | Whole, with what was written |
+| `LM_STATUS_FATAL` | `as.failure`, whose text lasts until `lm_destroy` | Gone: see rule 5 | Not to be used: see rule 5 |
+| `LM_STATUS_LIFECYCLE_ERROR` | `as.failure`. The entry did not run, because the instance was busy, finished or failed, or an argument it needs was `NULL` | Still the host's | Untouched |
+
+The header says of each entry which arguments it takes from the host, which it writes through, and whether the result is alone. An entry is called outside `lm_begin` and `lm_end` of its instance. A resource is passed as the host's handle, a `uint64_t`.
 
 `LM_ABI_FINGERPRINT` names the interface: the signatures and all these declarations. It differs when an opaque type holds something else, and not when only the code of the program does.
 

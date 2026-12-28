@@ -2,8 +2,8 @@
 
 The `local:game-2d` platform gives an application one fixed window, shape and text drawing through
 hosted `Draw` calls, per-frame mouse and keyboard `Input`, and a host-owned frame loop. State lives in the
-host between frames and is updated in place through a lens in `step`; `draw` and `done` read it as
-an ordinary value. The first adapter is `c-native`, backed by SDL2 through a pkg-config module. The
+host between frames. `step` updates it in place through a lens, and `draw` and `done` look at it
+through a read-only one. The first adapter is `c-native`, backed by SDL2 through a pkg-config module. The
 contract is library-neutral, so Go and browser adapters can follow without changing applications.
 
 - Plan: [A 2D game platform (C first)](../../../docs/done/2d-game-platform.md)
@@ -21,8 +21,8 @@ requires {
     fps :: U32
     init :: () ={![]}> State
     step :: (mut ~State, Input) ={![]}> ()
-    draw :: (State) ={!Draw.Draw}> ()
-    done :: (State) ={![]}> Bool
+    draw :: (~State) ={!Draw.Draw}> ()
+    done :: (~State) ={![]}> Bool
 }
 exposes [Draw, Input, Driver]
 ```
@@ -58,17 +58,17 @@ fn step(mut ~state: mut ~State, input: Input) {
     ()
 }
 
-draw :: (State) ={!Draw.Draw}> ()
-fn draw(state: State) {
+draw :: (~State) ={!Draw.Draw}> ()
+fn draw(~state: ~State) {
     Draw.clear(Draw.black())
-    Draw.circle(state.x, 10.0, 8.0, true, Draw.white())
+    Draw.circle(dup(~state.x), 10.0, 8.0, true, Draw.white())
 }
 
-done :: (State) ={![]}> Bool
-fn done(state: State): Bool { false }
+done :: (~State) ={![]}> Bool
+fn done(~state: ~State): Bool { false }
 ```
 
-Reading the state through the lens more than once uses `dup(~state.field)` (for example
+Reading a field through a lens uses `dup(~state.field)` (for example
 `state.x := dup(~state.x) + dup(~state.dx) * dt`; a plain function result assigned into the lens
 also needs `dup(...)`). Destructure `Input` (`let {dt, mouseY} = input`) rather than projecting
 `input.field` directly: the typed IR verifier currently rejects direct field projections on the
@@ -170,7 +170,8 @@ Other limits and deferrals:
   retained values for C/Go, and the Go, `ts-browser` and `wasm-direct-browser` adapters are
   follow-ups.
 - ABI 2 copies `State` at each crossing; the lens lives entirely inside the program and the
-  exported wrappers stay value-to-value.
+  exported wrappers stay value-to-value. The host can lend its own variable once hosted operations
+  are built on C for ABI 3 ([plan](../../../docs/plans/c-go-abi3-plan.md)).
 
 ## Headless scripted mode
 

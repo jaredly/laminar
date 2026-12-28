@@ -120,7 +120,7 @@ Left for later phases:
 
 - **4 (done):** compile the C host against the published header and replace its struct and helper names, `begin` and `end`. `_dup` recurses along lists (the stack overflowed between 100,000 and 200,000 cells on an 8 MB stack), so it should loop as `_drop` does. An export symbol that equals a function's own name, such as `step`, gives C that does not compile, because the package's names do not avoid it.
 - **5 (done):** replace `ENTER` with real entries. An entry must not drop plain arguments, which its ABI 1 and 2 glue does because it made them.
-- **6:** lend through the real entries, and add a value whose lens is made of parts: a lens on a tuple is a struct of one pointer for each item.
+- **6 (done):** lend through the real entries, and add a value whose lens is made of parts: a lens on a tuple is a struct of one pointer for each item.
 - **7:** test the hosted column of the contract. The pieces of a `mut ~(A, B)` argument may lie apart (`~(a, b)`), so the glue has to put them together for the host and write them back. Running out of memory in a helper that a hosted operation calls would jump across the host's frames.
 - **8:** move the Go probe to a host in another package.
 - **9:** replace the direct use of closure records. Calling a function that is still held copies what it captured each time, shared captures too, as the risk below supposed.
@@ -141,7 +141,7 @@ Left for later phases:
 
 - **4 (done):** the interface fingerprint is made at validation, before layouts exist, so putting layouts into it needs a second step after lowering. An opaque type crosses with no shape in the graph, but a C host needs its struct to hold it by value. The graph has one node for `Vector(U8)` (`bytes`), which on C is a vector.
 - **5 (done):** the graph is no wire plan: `signaturePlan` and `WirePlans` have no tuple, vector, opaque or function, so the ABI 3 path should part from the copying one before them.
-- **6 and 8:** ownership is `borrowed` for data and for resources alike; the parameter's node (`resource` or not) tells them apart. `wrapperParameters` makes every lens thin, which is wrong for one on a tuple.
+- **6 (done) and 8:** ownership is `borrowed` for data and for resources alike; the parameter's node (`resource` or not) tells them apart. `wrapperParameters` makes every lens thin, which is wrong for one on a tuple.
 - **8:** an adapter with `"scheduler": true` is accepted under ABI 3, but its tasks call the host at the same time, while the contract lets one goroutine at a time use the values.
 
 Change the profile rules, validation, transfer rules and conventions (`abi-profiles.ts`, `boundary/validate.ts`, `boundary/transfer.ts`, `boundary/types.ts`). Separate what "by reference" means from what only TypeScript does. Refuse emission until phase 4.
@@ -189,7 +189,7 @@ Status: done.
 
 Left for later phases:
 
-- **6:** `ReferenceEntry.parameters` says `lens` where an entry lends data. `referenceEntries` skips such an entry and only keeps its code, and `emitReferenceProduct` (`src/backends/c/boundary.ts`) refuses it. The rest of the glue does not change.
+- **6 (done):** `ReferenceEntry.parameters` says `lens` where an entry lends data. `referenceEntries` skips such an entry and only keeps its code, and `emitReferenceProduct` (`src/backends/c/boundary.ts`) refuses it. The rest of the glue does not change.
 - **7:** the check on `boundary.operations` in `emitReferenceProduct`, and the stand-in `addMissingHost`. An entry copies `instance->pending`, so the text of a host's failure has to stay with the instance.
 - **8:** `compileBoundary` now refuses only Go.
 - **Hot reload** of a C program of ABI 3 needs a check of the published layouts first.
@@ -199,6 +199,21 @@ Arguments and results are the program's structs, with no converters. `boundary-c
 Verify: a value returned unchanged keeps its pointers, and thousands of calls leave the heap flat. Run under AddressSanitizer and UBSan, and optimized.
 
 ### 6. C lending for `mut ~T` (complex)
+
+Status: lending is done. `game-2d` is ported except for its boundary, which needs phase 7.
+
+- **An entry** takes a `mut ~T` parameter as `T *`, a pointer to the host's variable, and the program writes there directly. Nothing is copied before or after the call. A `NULL` pointer is refused like a `NULL` outcome, before anything runs. Any `T` that can be published can be lent, scalars, strings, vectors and tuples included.
+- **A lens on a tuple stays thin** in an entry. The phase 3 note called that wrong, but the host lends one whole variable, so its items are never apart, and the program splits it where it needs to. Items lie apart only when the program lends to the host, in phase 7.
+- **Read-only `~T`** is still refused as a parameter of an entry (`boundary/lens`). `game-2d` does not need it: `draw` and `done` are called inside the program, where `~State` works, and only `platformStep` crosses.
+- **`game-2d`:** `draw` and `done` take `~State`, in the contract, the apps and the driver. The driver lends one `mut ~State` to a frame, so its only `dup` is of what `init` gives, which may be a constant. `platformStart` already gives a `mut` result.
+- **Tested** by `test/boundary/c-lending.test.ts`: an update in place, a replacement, a declared error and a trap against the reference evaluator, and a platform shaped as `game-2d` will be. `test/boundary/host-invariants.test.ts` now lends through real entries.
+- **Measured once**, optimized: a step that writes two fields takes 19 ns, whether the state's list has 10 or 1,000,000 items.
+
+Left for later phases:
+
+- **7, to finish `game-2d`:** it declares six hosted `Draw` operations, so ABI 3 cannot build it yet. Set `abiVersion` to 3. Make the last entry `platformStep :: (mut ~State, Input) ={!Draw.Draw}> Bool`, with the body `Driver.step(step, draw, done, ~state, input)`. Then move `main.c` to the published types: keep one `lm_State`, lend it, and build `Input` with the constructors. With these two Laminar changes the program was checked, and its C compiled, but it was not run. `main.c` was not touched.
+- **SDL2:** the build and run cases of `test/platforms/game-2d.test.ts` skip without it.
+- **Found, not fixed:** with deferred type errors, an ill-typed value assigned to a field (`s.count := by + "oops"`) stops C emission with `record-erasure` instead of trapping. It does so on `main` too.
 
 Then port `game-2d`: `platformStep` takes `mut ~State`, and `draw` and `done` take `~State`, so the driver stops calling `dup`. Apps' signatures and the C host change with it.
 

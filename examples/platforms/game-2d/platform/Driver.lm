@@ -10,29 +10,27 @@ impl Driver {
 
     fn start(
         init: () ={![]}> model,
-        draw: (model) ={!Draw.Draw}> (),
-        done: (model) ={![]}> Bool,
-        input: Input,
-    ): Frame(model) {
+        draw: (~model) ={!Draw.Draw}> (),
+        done: (~model) ={![]}> Bool,
+        _input: Input,
+    ) {
+        // What `init` gives may be a constant. The host keeps a copy that nothing else holds.
         let mut state = dup(init())
-        // The draw/done calls read the state as a value after init produced it.
-        draw(dup(~state))
-        let finished = done(dup(~state))
-        Frame.{state: state, done: finished}
+        draw(~state)
+        let finished = done(~state)
+        Frame.{state: state, done: dup(finished)}
     }
 
     fn step(
         step: (mut ~model, Input) ={![]}> (),
-        draw: (model) ={!Draw.Draw}> (),
-        done: (model) ={![]}> Bool,
-        model: model,
+        draw: (~model) ={!Draw.Draw}> (),
+        done: (~model) ={![]}> Bool,
+        mut ~state: mut ~model,
         input: Input,
-    ): Frame(model) {
-        let mut state = dup(model)
-        // The step lens borrow ends before draw and done read the value.
+    ): Bool {
+        // The app's `step` writes the state where it is, and `draw` and `done` only look at it.
         step(~state, input)
-        draw(dup(~state))
-        let finished = done(dup(~state))
-        Frame.{state: state, done: finished}
+        draw(~state)
+        done(~state)
     }
 }

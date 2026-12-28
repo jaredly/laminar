@@ -63,8 +63,9 @@ export type CompiledBoundary = LoweredConcreteBoundary & {
 };
 
 /**
- * Data parameters are ordinary values. The one lens a wrapper accepts is a call-scoped borrow of
- * a resource (host-owned lending), a thin lens over the one-case resource cell the entry makes.
+ * Data parameters are ordinary values. A lens that a wrapper accepts lasts for the call and is thin:
+ * one pointer, to the resource cell that the entry makes or to the host's variable (ABI 3). The
+ * variable is whole, a tuple's too, so its items are never apart.
  */
 const wrapperParameters = (
     signature: SemanticType,

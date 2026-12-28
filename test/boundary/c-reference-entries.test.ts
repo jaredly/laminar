@@ -357,12 +357,6 @@ describe('what has no glue yet', () => {
             'A hosted operation cannot',
         ],
         [
-            'an entry that borrows data',
-            entry('(mut ~Int) => ()', '(mut ~n) { n := n + 1 }'),
-            {},
-            'An entry that borrows data',
-        ],
-        [
             'hot reload',
             entry('(Int) => Int', '(n) { n }'),
             { hot: new HotVersion(new HotSlots(), false) },
