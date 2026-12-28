@@ -1,4 +1,4 @@
-import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarUncaught, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, markReported, reportedMarker, reportingName, LaminarThrow, LaminarTrap} from '../src/backends/ts/runtime.ts';
+import {Char, Vector, EMPTY, Empty, Path, Tagged, LaminarUncaught, HostRequest, HostReply, Request, Run, SchedulerTask, Channel, Lens, TsHost, RuntimeOptions, createRuntime, resultProtocol, caughtValue, recordRest, RuntimeList, stringChars, stringCharCount, stringByteCount, stringSplit, stringJoin, stringStripPrefix, markReported, reportedMarker, reportingName, LaminarThrow, LaminarTrap} from '../src/backends/ts/runtime.ts';
 import {Num, checkedInt, scalarError, numInt, numFloat, numExact, numU8, wordBits, scalarEqual, scalarDisplay, scalarDescribe, roundInt, scalarOrder, numU32, numU64} from '../src/backends/ts/numeric.ts';
 
 type List<T> =
@@ -150,36 +150,33 @@ function program(): List<number> {
         },
     );
     const tmp_8: Lens<Option<number>, Option<number>> = find<number>(3, tmp_7);
+    const tmp_9 = tmp_8;
+
+    tmp_10 = tmp_9;
+
+    const tmp_11: Lens<Option<number>, Option<number>> = tmp_10 as unknown as Lens<
+        Option<number>,
+        Option<number>
+    >;
+    let tmp_12: null;
     {
-        const tmp_9 = tmp_8;
-
-        tmp_10 = tmp_9;
-
-        const tmp_11: Lens<Option<number>, Option<number>> = tmp_10 as unknown as Lens<
-            Option<number>,
-            Option<number>
-        >;
-        let tmp_12: null;
-        {
-            const cell: Option<number> = rt.target(tmp_11) as Option<number>;
-            switch (cell['tag']) {
-                case 'Some': {
-                    rt.slot(cell.items, 0).replace(3);
-                    let tmp_13: null;
-                    {
-                        tmp_13 = null;
-                    }
-                    tmp_12 = tmp_13;
-                    break;
-                }
-                case 'None': {
-                    tmp_12 = null;
-                    break;
-                }
+        const cell: Option<number> = rt.target(tmp_11) as Option<number>;
+        switch (cell['tag']) {
+            case 'Some': {
+                rt.slot(cell.items, 0).replace(3);
+                let tmp_13: null;
+                tmp_13 = null;
+                tmp_12 = tmp_13;
+                break;
+            }
+            case 'None': {
+                tmp_12 = null;
+                break;
             }
         }
-        tmp_9.finish();
     }
+    tmp_9.finish();
+
     const tmp_14: List<number> = (() => {
         const value = x as List<number>;
         x = EMPTY;

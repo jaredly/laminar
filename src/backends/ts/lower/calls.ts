@@ -21,6 +21,7 @@ import { closeFn, finishView, pendingEntry, unwindActions, wrap } from './places
 import { endingArguments, signatureOf as typeOfCallee } from './endings.ts';
 import { effectiveUnwind } from './plan.ts';
 import { isNative } from '@/src/definition-names.ts';
+import { typeParameters } from './type-parameters.ts';
 
 const q = JSON.stringify;
 
@@ -56,7 +57,7 @@ export function globalReference(m: TsModule, i: Instance): string {
     const ds = [...required.get(i.definition)!].map((p) =>
         dictionary(i.arguments.find((a) => a.parameter === p)!.type),
     );
-    const ts = u.signature.quantified.map((p) =>
+    const ts = typeParameters(u.signature).map((p) =>
         type(i.arguments.find((a) => a.parameter === p)!.type),
     );
     // Instantiation expressions retain the Instance even when contextual inference
