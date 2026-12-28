@@ -3,7 +3,7 @@
 
 @config {
     defaultLayout: statement
-    reserved: [import inject async let lens mut linear not if else ~ <- = := case :: => _ @ alias]
+    reserved: [import inject async let lens mut linear not if else for ~ <- = := case :: => _ @ alias]
 }
 
 function sourceName(token: { text: string; loc: number; end?: number }) {
@@ -780,6 +780,9 @@ Linear {
     @tuple_expression ["(," ...items:Linear] -> ({type: "tuple", items,loc:node.loc})
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
     @string ["\"" head:chars ...interp:**LinearInterp] -> ({type: "string", head: head.text, interp,loc:node.loc})
+    // A range is recognized in the header before an ordinary expression can take `..`.
+    @for_expression [" " "for" name:id "in" ...tail:*ForRangeBody] -> ({type: "for", pat: {type: "id", text: name.text, loc: name.loc, sourceName: sourceName(name)}, source: tail.range, body: tail.body, loc: node.loc})
+    @for_expression [" " "for" ["" "~" name:id] "in" ["" "~" ...lens:*Lens] body:BraceBlock] -> ({type: "for", pat: {type: "lens", inner: {type: "id", text: name.text, loc: name.loc, sourceName: sourceName(name)}, loc: name.loc - 1}, source: {type: "elements", lens}, body, loc: node.loc})
     @match_expression [" " "match" value:Term ["{\n" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
     @match_expression [" " "match" value:Term ["{;" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
     @match_expression [" " "match" value:Term prefix:LinearPrefixedMatch] -> ({type: "case", value, matchType: dottedName(prefix.names), cases: prefix.cases, loc: node.loc})
@@ -810,6 +813,33 @@ Linear {
     // expression and each branch a braced block. `else if` chains, and `else` may be left out.
     @if_expression [" " "if" ...parts:**IfPart] -> ifExpr(parts, node.loc)
     [" " one:Linear] -> one
+}
+
+// Bounds admit postfix calls and fields, and infix operators other than the range delimiter.
+ForRange {
+    @range_expression ["" start:TightOperand ...suffixes:ForStartPart ".." ...end:*Linear] -> ({type: "range", start: handleSuffixes(start, suffixes), end})
+}
+ForRangePrefix:Linear {
+    ["" start:TightOperand ...suffixes:ForStartPart ".."] -> handleSuffixes(start, suffixes)
+    [" " left:TightOperand op:op ...right:*ForRangePrefix] -> partition(left, [{op, right}])
+}
+ForRangeBody:{range: ForRange; body: Linear} {
+    [" " start:TightOperand ".." ...tail:*ForEndBody] -> ({range: {type: "range", start, end: tail.end}, body: tail.body})
+    [" " start:ForRangePrefix ...tail:*ForEndBody] -> ({range: {type: "range", start, end: tail.end}, body: tail.body})
+    [" " range:ForRange body:BraceBlock] -> ({range, body})
+    [" " range:ForRange op:op ...tail:*ForEndBody] -> ({range: {...range, end: partition(range.end, [{op, right: tail.end}])}, body: tail.body})
+    [" " left:TightOperand op:op ...tail:*ForRangeBody] -> ({range: {...tail.range, start: partition(left, [{op, right: tail.range.start}])}, body: tail.body})
+}
+ForEndBody:{end: Linear; body: Linear} {
+    [" " end:TightOperand body:BraceBlock] -> ({end, body})
+    [" " left:TightOperand op:op ...tail:*ForEndBody] -> ({end: partition(left, [{op, right: tail.end}]), body: tail.body})
+}
+ForStartPart:LinearOps {
+    @subscript ["[" index:Linear] -> ({type: "index", index, loc: node.loc, ...endOf(node)})
+    @arguments ["(," ...args:Term] -> ({type: "apply", args, loc: node.loc, ...endOf(node)})
+    ["("] -> ({type: "apply", args: [], loc: node.loc, ...endOf(node)})
+    "." -> ({type: "dot", loc: node.loc})
+    name:id -> ({type: "name", text: name.text, loc: node.loc, ...endOf(node)})
 }
 
 // A lone `{ ... }`. An `if` takes one as the block of each branch, so `IfPart` asks for it by

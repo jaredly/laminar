@@ -32,6 +32,7 @@ export const syntax: SyntaxDescription = {
         'not',
         'if',
         'else',
+        'for',
         '~',
         '<-',
         '=',
@@ -71,6 +72,7 @@ export const syntax: SyntaxDescription = {
         'not',
         'if',
         'else',
+        'for',
         'true',
         'false',
     ],
@@ -106,6 +108,7 @@ export const syntax: SyntaxDescription = {
         { rule: 'RecordField', bindings: { name: 'field' } },
         { rule: 'RecordItem', bindings: { name: 'field' } },
         { rule: 'FnArg', bindings: { typ: 'type' } },
+        { rule: 'Linear', when: 'for', bindings: { name: 'identifier' } },
     ],
     labels: {
         TopItem: [
@@ -316,6 +319,8 @@ export const syntax: SyntaxDescription = {
             'tuple_expression',
             null,
             'string',
+            'for_expression',
+            'for_expression',
             'match_expression',
             'match_expression',
             'match_expression',
@@ -339,6 +344,8 @@ export const syntax: SyntaxDescription = {
             'if_expression',
             null,
         ],
+        ForRange: ['range_expression'],
+        ForStartPart: ['subscript', 'arguments', null, null, null],
         BraceBlock: ['record_expression', 'record_expression', 'record_expression', 'block'],
         TightOperand: [
             'float',
@@ -1085,6 +1092,15 @@ export const syntax: SyntaxDescription = {
             wrapper('(', list(',', many('items', 'Linear'))),
             wrapper('(', null),
             list('"', b('head', 'chars'), rest('interp', 'LinearInterp', true)),
+            list(' ', lit('for'), b('name', 'id'), lit('in'), rest('tail', 'ForRangeBody', false)),
+            list(
+                ' ',
+                lit('for'),
+                list('', lit('~'), b('name', 'id')),
+                lit('in'),
+                list('', lit('~'), rest('lens', 'Lens', false)),
+                b('body', 'BraceBlock'),
+            ),
             list(
                 ' ',
                 lit('match'),
@@ -1147,6 +1163,47 @@ export const syntax: SyntaxDescription = {
             list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
             list(' ', lit('if'), rest('parts', 'IfPart', true)),
             list(' ', b('one', 'Linear')),
+        ],
+        ForRange: [
+            list(
+                '',
+                b('start', 'TightOperand'),
+                many('suffixes', 'ForStartPart'),
+                lit('..'),
+                rest('end', 'Linear', false),
+            ),
+        ],
+        ForRangePrefix: [
+            list('', b('start', 'TightOperand'), many('suffixes', 'ForStartPart'), lit('..')),
+            list(
+                ' ',
+                b('left', 'TightOperand'),
+                b('op', 'op'),
+                rest('right', 'ForRangePrefix', false),
+            ),
+        ],
+        ForRangeBody: [
+            list(' ', b('start', 'TightOperand'), lit('..'), rest('tail', 'ForEndBody', false)),
+            list(' ', b('start', 'ForRangePrefix'), rest('tail', 'ForEndBody', false)),
+            list(' ', b('range', 'ForRange'), b('body', 'BraceBlock')),
+            list(' ', b('range', 'ForRange'), b('op', 'op'), rest('tail', 'ForEndBody', false)),
+            list(
+                ' ',
+                b('left', 'TightOperand'),
+                b('op', 'op'),
+                rest('tail', 'ForRangeBody', false),
+            ),
+        ],
+        ForEndBody: [
+            list(' ', b('end', 'TightOperand'), b('body', 'BraceBlock')),
+            list(' ', b('left', 'TightOperand'), b('op', 'op'), rest('tail', 'ForEndBody', false)),
+        ],
+        ForStartPart: [
+            wrapper('[', b('index', 'Linear')),
+            wrapper('(', list(',', many('args', 'Term'))),
+            wrapper('(', null),
+            lit('.'),
+            b('name', 'id'),
         ],
         BraceBlock: [
             wrapper('{', null),

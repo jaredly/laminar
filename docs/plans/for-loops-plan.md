@@ -3,7 +3,7 @@
 Add a `for` form that walks a range of integers or the elements of a vector, and lowers to a real
 loop on every target.
 
-Status: not started. Written 2026-12-28 against `9f063b6f`.
+Status: Phase 1 complete. Written 2026-12-28 against `9f063b6f`.
 
 ## Why
 
@@ -118,7 +118,7 @@ after the usual cleanup of the pass it is in.
 Each phase leaves the tree passing. Until a backend's phase lands, it rejects a program with a
 `loop` with a diagnostic that names the target, and never emits a recursive stand-in.
 
-### Phase 1 — Syntax (simple)
+### Phase 1 — Syntax (simple) ✅
 
 - Add the two headers to [`laminar.cst`](../../src/frontend/laminar.cst), with tree-sitter labels,
   and a `for` node to [`ast.ts`](../../src/frontend/ast.ts) and its walkers. Run

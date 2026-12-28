@@ -77,7 +77,6 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     // The parentheses in `f(a)` are those of a lens call or a suffix, and in `A.B(a)` those of a
     // constructor or a part of a longer dotted name.
     ['Lens_constructor_expression', 'Linear_constructor_expression'],
-    ['Lens_call_expression', 'LinearOps_arguments'],
     // Types: an effectful flat type and a plain one start alike and only part ways at the `!`.
     [
         'EffectfulName_type_identifier',
@@ -111,6 +110,13 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     ['EffectfulContinuation__tight', 'TypePart_one__none'],
     ['EffectfulAfterDotted_statement', 'TypePart_one__none'],
     ['EffectfulSegmentName_type_segment', 'TypePart_type_segment'],
+    // Range headers share operands and calls with the ordinary expression rules.
+    ['ForStartPart_arguments', 'Lens_call_expression'],
+    ['Linear_float', 'TightOperand__with_boolean'],
+    ['TightOperand__with_boolean', 'TightOperand_constructor_expression'],
+    ['ForRangeBody__space_colon_tight', 'operator'],
+    ['ForStartPart__none', 'LinearOps_one__none'],
+    ['ForRangePrefix__colon_tight', 'ForRange_range_expression'],
 ];
 
 /**

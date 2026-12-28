@@ -334,6 +334,7 @@ export type LensOp = { loc: Loc; end?: Loc } & (
 );
 
 export type Op = { type: 'op'; text: string; loc: Loc };
+export type ForRange = { type: 'range'; start: Linear; end: Linear };
 /** `mut` makes the parameter exclusive and lensable; otherwise it is plain. */
 /**
  * `shared` is set by the binding-mode desugar on a plain parameter, whose value is shared and
@@ -371,6 +372,14 @@ export type Linear =
     | Id
     | Op
     | { type: 'assign'; lens: Lens; value: Linear; loc: Loc }
+    /** A range binds a value; an element loop binds a lens for the duration of each pass. */
+    | {
+          type: 'for';
+          pat: Pat;
+          source: { type: 'range'; start: Linear; end: Linear } | { type: 'elements'; lens: Lens };
+          body: Linear;
+          loc: Loc;
+      }
     /**
      * A number literal. `int` is the digits, with any sign, of one written without a point: it
      * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.
@@ -521,6 +530,16 @@ export const free = (expr: Term | Lens): string[] => {
         case 'bool':
         case 'number':
             return [];
+        case 'for': {
+            const source =
+                expr.source.type === 'range'
+                    ? free(expr.source.start).concat(free(expr.source.end))
+                    : free(expr.source.lens);
+            const bound = names(expr.pat);
+            return source.concat(
+                free(expr.body).filter((name) => !bound.includes(name) && !source.includes(name)),
+            );
+        }
         case 'let': {
             const one = free(expr.value);
             const bound = names(expr.pat);
@@ -615,6 +634,16 @@ export const getFree = (
         case 'bool':
         case 'number':
             return;
+        case 'for': {
+            if (expr.source.type === 'range') {
+                getFree(bound, expr.source.start, ref, deref);
+                getFree(bound, expr.source.end, ref, deref);
+            } else {
+                getFree(bound, expr.source.lens, deref, new Set());
+            }
+            getFree(bound.union(new Set(names(expr.pat))), expr.body, ref, deref);
+            return;
+        }
         case 'let': {
             getFree(bound, expr.value, ref, deref);
             const lbound = names(expr.pat);

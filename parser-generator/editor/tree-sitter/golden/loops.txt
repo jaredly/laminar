@@ -1,0 +1,62 @@
+===
+range with calls and fields
+===
+for i in start()..state.count {
+    visit(i)
+}
+---
+(source_file
+  (for_expression
+    name: (lower_identifier "i")
+    tail: (range_expression
+      start: (lower_identifier "start")
+      suffixes: (arguments "()")
+      end: (postfix_expression
+        target: (lower_identifier "state")
+        suffixes: "."
+        suffixes: (lower_identifier "count")))
+    tail: (block
+      items: (postfix_expression
+        target: (lower_identifier "visit")
+        suffixes: (arguments
+          args: (lower_identifier "i"))))))
+
+===
+element lens
+===
+for ~x in ~Vector.slice(0, count, ~values) {
+    x := 1
+}
+---
+(source_file
+  (for_expression
+    name: (lower_identifier "x")
+    lens: (call_expression
+      of: (upper_identifier "Vector")
+      name: (lower_identifier "slice")
+      args: (decimal "0")
+      args: (lower_identifier "count")
+      args: (lens_expression
+        lens: (lower_identifier "values")))
+    body: (block
+      items: (assignment_expression
+        lens: (lower_identifier "x")
+        value: (decimal "1")))))
+
+===
+range with arithmetic
+===
+for i in a + b..c + d { i }
+---
+(source_file
+  (for_expression
+    name: (lower_identifier "i")
+    tail: (lower_identifier "a")
+    tail: (operator "+")
+    tail: (range_expression
+      start: (lower_identifier "b")
+      end: (lower_identifier "c"))
+    tail: (operator "+")
+    tail: (lower_identifier "d")
+    tail: (block
+      items: (lower_identifier "i"))))

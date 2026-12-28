@@ -214,7 +214,6 @@ const foreign: Record<string, string> = {
     return: 'leave out `return`: a block has the value of its last expression',
     pub: 'every member is public, so leave out `pub`',
     while: 'there are no loops: write a function that calls itself',
-    for: 'there are no loops: write a function that calls itself',
 };
 
 /** Whether the parts around the one at fault make it an arm of a `match` or a `catch`. */
@@ -462,6 +461,12 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
             message: 'expected `->` after the pattern of this arm',
             at: parts[1] ? v.span(parts[1]) : v.span(part),
             label: 'expected `->`',
+        };
+    if (head === 'for')
+        return {
+            message: 'a `for` needs a range or a borrowed vector and a body',
+            at: v.span(part),
+            help: ['write `for i in start..end { ... }` or `for ~x in ~vector { ... }`'],
         };
     if (head === 'match' && !parts.some((p) => v.isWrapper(p, '{')))
         return {

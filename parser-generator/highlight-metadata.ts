@@ -58,6 +58,7 @@ export const laminarCaptures: CaptureSpec[] = [
     { rule: 'RecordField', bindings: { name: 'field' } },
     { rule: 'RecordItem', bindings: { name: 'field' } },
     { rule: 'FnArg', bindings: { typ: 'type' } },
+    { rule: 'Linear', when: 'for', bindings: { name: 'identifier' } },
 ];
 export const laminarKeywords = [
     'import',
@@ -87,6 +88,7 @@ export const laminarKeywords = [
     'not',
     'if',
     'else',
+    'for',
     'true',
     'false',
 ];
