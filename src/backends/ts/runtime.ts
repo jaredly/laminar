@@ -423,6 +423,12 @@ export type RuntimeOptions = {
     suspending?: boolean;
 };
 
+/**
+ * How Laminar's call bridge reaches the raw generator behind a direct wrapper. It is shared by the
+ * runtimes of one module, since a hot session calls definitions made by one from another.
+ */
+const rawInvokes = new WeakMap<Function, (...args: never[]) => unknown>();
+
 export function createRuntime(options: RuntimeOptions = {}) {
     const debug = options.debug ?? false;
     const suspending = options.suspending ?? false;
@@ -439,8 +445,6 @@ export function createRuntime(options: RuntimeOptions = {}) {
     // Keep ordinary callable signatures; ownership metadata never appears in the ABI.
     const closures = new WeakMap<Function, ClosureState>();
     const suppliedCopies = new WeakMap<Function, () => unknown>();
-    /** How Laminar's call bridge reaches the raw generator behind a direct wrapper. */
-    const rawInvokes = new WeakMap<Function, (...args: never[]) => unknown>();
     /** Plain wrappers for first-class globals, cached by raw callee. */
     const directWrappers = new WeakMap<Function, Function>();
     const copy = <T>(value: T): T => {
