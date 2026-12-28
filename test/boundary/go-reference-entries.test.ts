@@ -1,4 +1,4 @@
-// Phase 8 of docs/plans/c-go-abi3-plan.md: Go entries under ABI 3, whose arguments and results are
+// Phase 8 of docs/done/c-go-abi3-plan.md: Go entries under ABI 3, whose arguments and results are
 // the program's own values. The program is the one of the C host.
 //
 //   1. a host       in another package, plain and optimized

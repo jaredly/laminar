@@ -184,8 +184,9 @@ subscription to. In order of effort:
 3. **Named regions.** The application splits its view into regions and says which one each edit
    affects. This works on every backend, but adds work for the author.
 
-A view tree cannot hold functions for the host to call later, because function values cannot yet
-[cross the platform boundary](../plans/boundary-function-values-plan.md).
+A view tree can hold functions for the host to call later under ABI 3, on
+[TypeScript](../platform-author-guide.md#functions) and on
+[C and Go](../platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3), but not on Wasm.
 
 ## Adding CRDTs
 

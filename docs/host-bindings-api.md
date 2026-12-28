@@ -9,7 +9,7 @@ complete artifact caching and runner integration.
 The sections below describe the **data and resource interface (ABI 1 and 2)**, which every profile
 implements and which copies values at the boundary. The two TypeScript profiles (`ts-node`,
 `ts-browser`) also have the **reference interface (ABI 3)**, which passes the program's runtime values
-unchanged; it is described in [ABI 3: the TypeScript reference interface](#abi-3-the-typescript-reference-interface).
+unchanged, and so do C and Go, by [their own rules](host-invariants.md). The TypeScript one is described in [ABI 3: the TypeScript reference interface](#abi-3-the-typescript-reference-interface).
 Where a statement below says values are copied, it is about ABI 1 and 2.
 
 ## Entry point
@@ -123,14 +123,14 @@ Plan: [platform values by reference](done/platform-retained-value-bindings.md); 
 
 Validation accepts `abiVersion: 3` on every profile but the direct Wasm ones (`abiAvailableOnProfile`), where the
 validator reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`. On `c-native` and
-`go-native` a boundary validates by the same rules, except that an exported wrapper may throw. C emits entries with
-plain and `mut` arguments; a data lens, a hosted operation or a function on C, and all of Go, fail at emission with
-`unsupported-boundary-abi`; see the [plan](plans/c-go-abi3-plan.md) and
+`go-native` a boundary validates by the same rules, except that an exported wrapper may throw. Both emit entries,
+hosted operations, data lenses and functions. Hot reload fails at emission with `unsupported-boundary-abi`, and a
+scheduler on Go is `boundary/reference-scheduler`. See the [plan](done/c-go-abi3-plan.md) and
 [what a native host must keep true](host-invariants.md). The rest of this section is about TypeScript.
 
 | Stage | API | What it does |
 | --- | --- | --- |
-| Validate | `validateBoundary(program, { abiVersion: 3, profile: 'ts-node' \| 'ts-browser', ... })` | The same validator with a reference transfer policy: non-empty tuples, `Vector(t)` as its own node, declared opaque nominals, `Option`, and call-scoped `mut ~T` borrows are admitted; `Char`, owned lenses, lens results, function values, unresolved generics and dependency rows are still refused, and a wrapper that can throw is `boundary/wrapper-throws` |
+| Validate | `validateBoundary(program, { abiVersion: 3, profile: 'ts-node' \| 'ts-browser', ... })` | The same validator with a reference transfer policy: non-empty tuples, `Vector(t)` as its own node, declared opaque nominals, `Option`, and call-scoped `mut ~T` borrows are admitted; `Char`, owned lenses, read-only `~T` parameters, lens results, `linear` or throwing functions, unresolved generics and dependency rows are still refused, and a wrapper that can throw is `boundary/wrapper-throws` |
 | Plan | `planReferenceBoundary(validated)` | A position-independent `ReferenceBoundaryPlan`: declarations (record, union, opaque; sorted, with their runtime tags and `recursive` flag), and per signature the semantic mode of every parameter and result (`shared`, `owned`, `borrowed`) |
 | Emit | `emitBoundary(validated, ...)` | `laminar_generated/bindings.ts` (declarations, constructors, guards, `LmList`, `LmProgram`, `LmHostOperations`, `LmValues`) and a program module whose only entry is `createProgram(hostOperations)`. The module also exports `hot`, declared as `LmHot` in the bindings: always `undefined` in a build. There is no wire plan, no wire adapter and no `setHost` module export |
 

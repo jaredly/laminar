@@ -1,4 +1,4 @@
-// Phase 4 of docs/plans/c-go-abi3-plan.md: the C layouts, helpers and spans that a host of ABI 3
+// Phase 4 of docs/done/c-go-abi3-plan.md: the C layouts, helpers and spans that a host of ABI 3
 // compiles against. The host calls the program's functions; `c-reference-entries.test.ts` has entries.
 //
 //   1. a host       every shape, built, read, counted and copied, with warnings as errors

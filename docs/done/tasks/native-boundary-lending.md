@@ -1,8 +1,24 @@
 # Data lenses and functions across the C, Go and Wasm boundaries
 
-Status: open; needs a plan. From the
-[declarative UI note](../spikes/declarative-ui.md#signatures-the-boundary-rejects). This is the
-[roadmap's](../roadmap.md#general-direction) "retained values for C and Go".
+Status: done on C and Go, 2026-12-28, by [ABI 3 for C and Go](../c-go-abi3-plan.md). Not done on Wasm. From the
+[declarative UI note](../../spikes/declarative-ui.md#signatures-the-boundary-rejects). This is the
+[roadmap's](../../roadmap.md#general-direction) "retained values for C and Go".
+
+## What was done
+
+The handle of part 1 was not built. The host has the program's own structs, whose layouts are published, and is trusted to
+keep [the rules](../../host-invariants.md). Functions cross as the program's own closure records, also inside data.
+
+| Done-when item | Evidence |
+| --- | --- |
+| `game-2d` keeps its state, and a step costs what the update costs | It lends its own variable to `platformStep`. A step that writes two fields took 19 ns with a list of 10 or of 1,000,000 items in the state (measured once, in a test program) |
+| Flat heap under AddressSanitizer | `c-lending`, `c-hosted-operations`, `c-functions` and `host-invariants` in `test/boundary/` |
+| The guide and the matrix say what each backend accepts | [Guide](../../platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3), [matrix](../../backend-feature-matrix.md#host-boundary-and-platform-profiles) |
+
+**Wasm** still copies everything. Its arena is rewound before each entry, so it first needs storage that outlives one.
+Read-only `~T` has [its own task](../../tasks/readonly-lens-parameters.md).
+
+The rest is the task as it was written.
 
 ## Problem
 
@@ -12,7 +28,7 @@ On C, Go and Wasm a host can only exchange copies of data:
 - **A function** is `boundary/function-field`, or `boundary/unresolved-parameter` for some callback parameters.
 
 So a host that holds a program's state copies it in and out of every entry. On C, an entry that returns its
-1,000-row argument unchanged takes 69 µs, or about 38 µs without the [leak](c-boundary-leaks.md). An in-place
+1,000-row argument unchanged takes 69 µs, or about 38 µs without the [leak](../../tasks/c-boundary-leaks.md). An in-place
 update of a list that size takes under 3 µs. `step :: (mut ~State, Input)` in `game-2d` is written to update in place,
 but its driver copies the state several times around it. A native UI could not hold its event handlers at all.
 
@@ -54,7 +70,7 @@ To decide:
 
 ## Part 2: call a function
 
-The [existing plan](../plans/boundary-function-values-plan.md) covers this for C and Go, with a registry,
+The [existing plan](../boundary-function-values-plan.md) covers this for C and Go, with a registry,
 generation-tagged tokens and call counts. It was written before TypeScript shipped functions with none of those, by
 trusting the host. Revise it before implementing:
 
@@ -69,7 +85,7 @@ trusting the host. Revise it before implementing:
 
 ## Suggested order
 
-1. Fix the [leaks](c-boundary-leaks.md). Handles make an instance live longer, which makes them worse.
+1. Fix the [leaks](../../tasks/c-boundary-leaks.md). Handles make an instance live longer, which makes them worse.
 2. Write a plan for part 1 on C, using `game-2d` as the example. Go can follow.
 3. Revise the function plan on top of it.
 
@@ -78,8 +94,8 @@ trusting the host. Revise it before implementing:
 - `game-2d` holds its state by handle, and a step on a large state costs what the update costs, not what the state
   weighs.
 - The handle and function tests run in a loop with a flat heap, under AddressSanitizer.
-- The type table in the [platform author guide](../platform-author-guide.md#the-wire-subset-what-an-operation-may-mention)
-  and the [feature matrix](../backend-feature-matrix.md#host-boundary-and-platform-profiles) say what each
+- The type table in the [platform author guide](../../platform-author-guide.md#the-wire-subset-what-an-operation-may-mention)
+  and the [feature matrix](../../backend-feature-matrix.md#host-boundary-and-platform-profiles) say what each
   backend accepts.
 
-Plan: [ABI 3 for C and Go](../plans/c-go-abi3-plan.md).
+Plan: [ABI 3 for C and Go](../c-go-abi3-plan.md).

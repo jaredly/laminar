@@ -276,6 +276,9 @@ definition: each version is the whole program.
 - Go: a task that waits in `Channel.recv` when the type of the messages changes ends the program
   with a panic if it is then sent one of the new type.
 - Compiled programs have no REPL.
+- A platform of [ABI 3](platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3) on C or Go, such as
+  `game-2d`, is refused with `unsupported-boundary-abi`. Its host holds the program's own structs, so a swap would have
+  to compare their layouts first.
 
 ## Safety
 
@@ -312,7 +315,7 @@ definition: each version is the whole program.
 - A busy loop has no host request to pause on; hot mode inserts poll yields (every 1,000 evaluator
   steps by default), so a swap applies at the next yield.
 - `demo-net` and other compiled-only platforms have no Node host, so a reference CLI run and
-  `--repl` refuse them. A compiled hot run takes any platform. The reference CLI hosts are
+  `--repl` refuse them. A compiled hot run takes any platform of ABI 1 or 2. The reference CLI hosts are
   `laminar:default`, `local:demo-io` and `local:text-game`.
 - Compiled Wasm runs from the CLI are separate processes with no live evaluator, and cannot be
   hot-reloaded. Compiled C and Go runs can be hot-reloaded, but have no REPL; see

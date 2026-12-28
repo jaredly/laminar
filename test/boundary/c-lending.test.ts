@@ -1,4 +1,4 @@
-// Phase 6 of docs/plans/c-go-abi3-plan.md: a C host lends its variable to an entry as `mut ~T`, and
+// Phase 6 of docs/done/c-go-abi3-plan.md: a C host lends its variable to an entry as `mut ~T`, and
 // the program updates it in place.
 //
 //   1. a host       under sanitizers and optimized, compared with the reference evaluator

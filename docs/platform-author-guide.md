@@ -6,7 +6,8 @@ alone, and where compiler work begins; stage 3 added a section on resources and 
 (`sqlite`) and stage 4 one on lending a host-owned resource to repeated entries (`sqlite-repl`) and stage 5 one on a single-backend request handler (`go-http`) and stage 6 one on application-supplied types and a host-held model (`tea-ui`) and stage 7 one on concurrent entries and host-triggered callbacks (`go-http`'s opt-in, `worker-queue`). Stage 8 added a section on distributing
 bundles (a lockfile, verification, diamond dependencies). The retained-value bindings work added
 [Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3), the reference interface
-(ABI 3) that `tea-ui` now uses. The runnable material is
+(ABI 3) that `tea-ui` now uses, and later work
+[the same on C and Go](#passing-values-by-reference-on-c-and-go-abi-3). The runnable material is
 [`examples/platforms/author-walkthrough`](../examples/platforms/author-walkthrough/Readme.md); the
 CI check that keeps this guide honest is `test/platforms/phase6-extensibility.test.ts`.
 
@@ -98,8 +99,7 @@ Each adapter:
 
 An adapter that needs no setting is written as an empty object: `"ts-node": {}`. An `abiVersion`
 that the profile does not have fails with `platform/abi-version`, so `abiVersion: 3` on
-`wasm-direct-node` is refused. On `go-native` it can be checked but not built yet, and on `c-native`
-only [some platforms](#availability-and-what-stays-out) can be built (`unsupported-boundary-abi`).
+`wasm-direct-node` is refused.
 
 ### Assembly defaults
 
@@ -193,7 +193,9 @@ a manifest change that adds exactly one module and leaves the adapters as they a
 
 ### The wire subset (what an operation may mention)
 
-At a hosted signature the boundary accepts:
+This is what ABI 1 and 2 accept. ABI 3 also takes tuples, `Option(t)`, opaque types, functions and `mut ~T`; see it on
+[TypeScript](#passing-values-by-reference-on-typescript-abi-3) and on
+[C and Go](#passing-values-by-reference-on-c-and-go-abi-3). At a hosted signature the boundary accepts:
 
 - unit, `Bool`, `U8`, `U32`, `Int`, `U64`, `Float`, `String`;
 - `Vector(U8)` as bytes;
@@ -223,7 +225,7 @@ the guest converts its nil/cons chain with loops, so a list's length costs arena
 stack. A recursive type costs stack per level of nesting (one frame in the guest, one in the
 loader), which is why the depth cap exists and was measured against the engines' stacks.
 
-Per profile, at a hosted signature (the first column covers `c-native`, `go-native` and `ts-node`; the
+Per profile, at a hosted signature under ABI 1 and 2 (the first column covers `c-native`, `go-native` and `ts-node`; the
 two direct Wasm profiles take the same JavaScript values):
 
 | Type at a hosted signature | C / Go / `ts-node` | `wasm-direct-node` (JavaScript value) | `wasm-direct-browser` (JavaScript value) |
@@ -238,7 +240,7 @@ two direct Wasm profiles take the same JavaScript values):
 | nominal record or non-recursive nominal sum (`type T = ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) | yes (same) |
 | closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) | yes (same) |
 | recursive type (depth cap 1000) | yes | yes (the same objects and `{ tag, items }` unions) | yes (same; the cap is measured on V8 only) |
-| `Option(t)` | no (`boundary/unsupported-nominal`); a nominal sum on `ts-node` | no (`boundary/unsupported-nominal`) | no (same) |
+| `Option(t)` | no (`boundary/unsupported-nominal`), but yes under ABI 3; a nominal sum on `ts-node` | no (`boundary/unsupported-nominal`) | no (same) |
 | resource | yes | no, ABI 2 | no, ABI 2 |
 
 The direct profiles' defaults differ in one place: `wasm-direct-browser` is always `embedded` and
@@ -264,11 +266,12 @@ option `maxMemoryPages` (default 256 pages, 16 MiB; the frame cap is 64 MiB); se
 | String in | a call-borrowed `lm_view`: copy it if you keep it | a Go `string` | a JS `string` |
 | String out | a `lm_view` plus `out->owner = {pointer, release}`; the generated code releases it | a Go `string` | a JS `string` |
 
-The TypeScript column describes ABI 1 and 2 (a static module and wire-shaped objects). An ABI 3 adapter on `ts-node`
+The table describes ABI 1 and 2. For C and Go under ABI 3, see
+[Passing values by reference on C and Go](#passing-values-by-reference-on-c-and-go-abi-3). An ABI 3 adapter on `ts-node`
 or `ts-browser` implements an object typed `LmHostOperations` and receives and returns the program's own runtime
 values instead; see [Passing values by reference on TypeScript](#passing-values-by-reference-on-typescript-abi-3).
 
-Case numbers are one-based and ordered **alphabetically by case name** (in `Env.Error`,
+Under ABI 1 and 2, case numbers are one-based and ordered **alphabetically by case name** (in `Env.Error`,
 `Invalid` is 1 and `NotFound` is 2), not by declaration order. The generated header or bindings
 file names the exact types; do not rely on their hash-like identifiers, reach them through the
 outcome (`out->as.declared.error`, `outcome.Error`). A string payload is owned like a string
@@ -730,8 +733,8 @@ When a natural shape is outside the subset, prefer the domain's own handle API o
 wire format:
 
 - A value that may be absent is a closed union (`[Found(String), Missing]`, the walkthrough's `Env.lookup`),
-  which every profile now supports. `Option(t)` is still rejected on the C and Go profiles (the TypeScript profiles
-  accept it as an ordinary nominal sum, a stop-gap); use a closed union, a closed record with a presence flag
+  which every profile now supports. `Option(t)` is still rejected on C and Go under ABI 1 and 2 (the TypeScript profiles
+  accept it as an ordinary nominal sum, a stop-gap, and so does ABI 3 everywhere); use a closed union, a closed record with a presence flag
   (`{found: Bool, value: String}`) or two operations (`has` and `get`).
 - A list is a `List(t)` or `Vector(t)` and crosses as an ordinary sequence (see
   [Lists and vectors](#lists-and-vectors-at-the-boundary)). Keep a resource handle with typed accessors
@@ -1011,8 +1014,8 @@ entry* (what a host may pass in, how often it may enter) is the compiler's.
   accepts a `~R` parameter at the top level and nothing else resource-shaped: `mut R` parameters, resources
   in records or error payloads and resource results stay `boundary/resource-placement`. The host passes
   the `uint64` handle (`bigint` on ts-node); the program sees an ordinary lens over a cell that exists
-  only for the call, so it cannot store, duplicate or release it. Go is not supported yet
-  (`boundary/unsupported-lending`).
+  only for the call, so it cannot store, duplicate or release it. On Go this needs ABI 3
+  (`boundary/unsupported-lending` otherwise). ABI 3 can lend data in the same way, not only resources.
 - **Return data, never throw.** ts-node rejects any thrown error in an exported wrapper, so the wrapper
   catches every checked error and returns a record (here `{code, body}`); one signature then works on
   every adapter. Do the catching and any per-request transaction in an unexposed or `Driver` function
@@ -1546,11 +1549,9 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 
 ### Availability and what stays out
 
-ABI 3 is built in full for `ts-node` and `ts-browser`. On `c-native` and `go-native` the host works on the program's
-own structs, in entries and in hosted operations, and lends its variables to `mut ~T` parameters, by the rules in
-[what a native host must keep true](host-invariants.md). [`game-2d`](#a-2d-game-platform-c-first) is a platform that
-does, on C. A Go adapter of ABI 3 cannot have a scheduler. Hot reload fails with `unsupported-boundary-abi` until the
-[C and Go plan](plans/c-go-abi3-plan.md) is further along. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
+ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native` and `go-native` have it
+[by their own rules](#passing-values-by-reference-on-c-and-go-abi-3), without hot reload and, on Go, without a scheduler;
+[the plan](done/c-go-abi3-plan.md#what-is-not-done) lists what is missing. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
 functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
@@ -1587,6 +1588,284 @@ entry that only passes a model or a view takes about 5 ns whatever its size (the
 is about 2 times faster, partly because the structural renderer also built JSON text for every message. A renderer
 still pays for the nodes it visits, and explicit materialization of everything each frame costs about what the
 structural ABI did. Persistence is unchanged and dominates a step by two orders of magnitude at 1000 items.
+
+## Passing values by reference on C and Go (ABI 3)
+
+`"abiVersion": 3` gives a C or Go host the same thing that it gives a TypeScript host: the program's own values,
+unchanged, in both directions. The layouts of the structs are published in the generated `bindings.h`
+or `bindings.go`, so the host reads and builds them directly. Nothing is converted, and nothing is checked. What
+the host has to keep true instead, such as the reference counts on C, is in
+**[What a native host must keep true](host-invariants.md)**. Read it before you write a host: a broken rule
+usually corrupts memory without an error. [`game-2d`](#a-2d-game-platform-c-first) is a complete platform on C.
+
+| | ABI 1 and 2 | ABI 3 |
+| --- | --- | --- |
+| Values | Copied and checked at each crossing | The program's own structs, by value |
+| `mut ~T` on data | `boundary/lens` | A pointer to the host's variable, written in place |
+| Functions, tuples, `Option`, opaque types | Rejected | Cross, also inside data |
+| Arguments of an entry on C | One struct, by pointer | Each by value, then the outcome |
+| Outcome of an operation on C | Has a `status` and maybe an `owner` | Has neither: what the operation returns is its status |
+| Memory on C | Release the outcome's `owner` | `T_share`, `T_dup` and `T_drop`, between `lm_begin` and `lm_end` or in an operation |
+| Tags of a union | One-based, in the order of their names | The generated constants, such as `LM_Ui_View_State_Button`. Do not write the numbers |
+| `"scheduler": true` on Go | Yes | No (`boundary/reference-scheduler`) |
+| `--hot-reload` | Yes | No (`unsupported-boundary-abi`) |
+
+### An example with functions
+
+A platform whose application gives a view with a function in each button. The host shows the view, and presses
+the last button by calling its function on the state that the host keeps. `platform.lm`:
+
+```laminar
+platform "local:clicker"
+requires {
+    type State
+    init :: () ={![]}> mut State
+    view :: (~State) ={!Ui.Read}> Ui.View(State)
+}
+exposes [Ui]
+```
+
+`Ui.lm`, with one operation that gives the program a function of the host's:
+
+```laminar
+type Ui = []
+impl Ui {
+    effect Read
+    type View(s) = [Text(String), Button(String, (mut ~s) ={![]}> ()), Column(List(View(s)))]
+    // A function of the host's, which adds the bonus.
+    hosted bonus :: (Int) ={!Read}> (Int) ={![]}> Int
+}
+```
+
+`entry.lm`:
+
+```laminar
+platformStart :: () ={![]}> mut State
+fn platformStart() { init() }
+// Lent, not given: what the view keeps of the state is then a copy.
+platformView :: (mut ~State) ={!Ui.Read}> Ui.View(State)
+fn platformView(mut ~state) { view(~state) }
+
+()
+```
+
+`platform.json`:
+
+```json
+{
+    "schemaVersion": 2,
+    "id": "local:clicker",
+    "modules": ["Ui"],
+    "entries": ["platformStart", "platformView"],
+    "linkImports": ["Ui"],
+    "adapters": {
+        "c-native": { "abiVersion": 3, "entryPolicy": "repeatable" },
+        "go-native": { "abiVersion": 3, "entryPolicy": "repeatable" }
+    }
+}
+```
+
+An application, `apps/score.lm`:
+
+```laminar
+app { pf: platform "../platform" }
+
+type State = {score: Int, log: List(String)}
+
+init :: () ={![]}> mut State
+fn init() { dup(State.{score: 0, log: []}) }
+
+view :: (~State) ={!Ui.Read}> Ui.View(State)
+fn view(~state) {
+    let add = Ui.bonus(5)
+    let seen = dup(~state.score)
+    Column([
+        Text("score ${seen}"),
+        Button("add", fn (mut ~s) {
+            s.score := dup(add(dup(~s.score)))
+            s.log := ["was ${seen}", ...s.log]
+            ()
+        }),
+    ])
+}
+```
+
+**Lend the state to `view`, as here.** If the entry took a plain `State`, the view and its functions could hold
+parts of the state itself, and then the host must not lend the state to a handler, which would write those parts too. With
+`~State` the application has to `dup` what it keeps, so the state stays alone. The entry says `mut ~State`,
+because an entry cannot take a read-only lens yet.
+
+The C host, `host/c/main.c`:
+
+```c
+#include "bindings.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+static void must(lm_status status, const lm_failure *failure) {
+    if (status == LM_STATUS_OK) return;
+    fprintf(stderr, "%s: %s\n", failure->code, failure->message);
+    exit(70);
+}
+
+/* A function of the host's: a call of it, and what it needs. */
+static lm_status add(void *context, int64_t score, lm_Fn_Int_to_Int_outcome *out) {
+    out->as.ok.value = score + *(int64_t *)context;
+    return LM_STATUS_OK;
+}
+
+/* The operation `Ui.bonus`, which gives the program that function. */
+static lm_status ui_bonus(void *context, int64_t by, lm_ui_bonus_outcome *out) {
+    (void)context;
+    int64_t *own = malloc(sizeof *own);
+    if (own == NULL) {
+        out->as.failure = (lm_failure){"allocation", "out of memory"};
+        return LM_STATUS_FATAL;
+    }
+    *own = by;
+    out->as.ok.value = lm_Fn_Int_to_Int_make(add, own, free);
+    return LM_STATUS_OK;
+}
+
+/* Prints the view, and gives its last button, which the view still holds. */
+static const lm_Fn_ref_State_to_Unit *show(const lm_Ui_View_State *view) {
+    const lm_Fn_ref_State_to_Unit *found = NULL;
+    lm_String text;
+    switch (view->tag) {
+    case LM_Ui_View_State_Text:
+        text = view->as.Text;
+        printf("%.*s\n", (int)lm_String_length(text), lm_String_bytes(text));
+        break;
+    case LM_Ui_View_State_Button:
+        text = view->as.Button.item0;
+        printf("[%.*s]\n", (int)lm_String_length(text), lm_String_bytes(text));
+        found = &view->as.Button.item1;
+        break;
+    case LM_Ui_View_State_Column:
+        for (lm_List_Ui_View_State rest = *view->as.Column; rest.tag == LM_List_Ui_View_State_cons;
+             rest = rest.as.cons->item1) {
+            const lm_Fn_ref_State_to_Unit *inner = show(&rest.as.cons->item0);
+            if (inner != NULL) found = inner;
+        }
+        break;
+    }
+    return found;
+}
+
+int main(void) {
+    lm_host host = {.ui_bonus = ui_bonus};
+    lm_instance *instance;
+    lm_failure failure;
+    must(lm_create(&host, &instance, &failure), &failure);
+
+    lm_platform_start_outcome started;
+    must(platform_start(instance, &started), &started.as.failure);
+    lm_State state = started.as.ok.value; /* `mut State`: alone, so it can be lent */
+
+    for (int frame = 0; frame < 3; frame++) {
+        lm_platform_view_outcome viewed;
+        must(platform_view(instance, &state, &viewed), &viewed.as.failure);
+        lm_Ui_View_State view = viewed.as.ok.value;
+
+        const lm_Fn_ref_State_to_Unit *press = show(&view);
+        if (press != NULL) {
+            lm_Fn_ref_State_to_Unit_outcome pressed; /* the handler writes `state` where it is */
+            must(lm_Fn_ref_State_to_Unit_call(instance, *press, &state, &pressed), &pressed.as.failure);
+        }
+
+        if (lm_begin(instance) != LM_STATUS_OK) abort(); /* only while an entry runs, or after a fault */
+        lm_Ui_View_State_drop(view); /* and the functions in it */
+        (void)lm_end(instance);
+    }
+    printf("ends with %lld\n", (long long)*lm_State_at_score(&state));
+    return lm_destroy(instance) == LM_STATUS_OK ? 0 : 70; /* frees `state` too */
+}
+```
+
+The Go host, `host/go/main.go`, in a module named `clicker`:
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"clicker/laminar_generated/bindings"
+)
+
+type host struct{ instance *bindings.Instance }
+
+// UiBonus is the operation `Ui.bonus`, which gives the program a function of the host's.
+func (h *host) UiBonus(by int64) bindings.LmUiBonusOutcome {
+	return bindings.LmUiBonusOutcome{Value: bindings.Fn_Int_to_Int_make(h.instance,
+		func(score int64) bindings.Fn_Int_to_Int_outcome {
+			return bindings.Fn_Int_to_Int_outcome{Value: score + by}
+		})}
+}
+
+func must(failure *bindings.Fatal) {
+	if failure != nil {
+		fmt.Fprintf(os.Stderr, "%s: %s\n", failure.Code, failure.Message)
+		os.Exit(70)
+	}
+}
+
+// show prints the view, and gives its last button.
+func show(view *bindings.Ui_View_State) (press *bindings.Fn_ref_State_to_Unit) {
+	switch view.Tag {
+	case bindings.Ui_View_State_Text:
+		fmt.Println(view.Text)
+	case bindings.Ui_View_State_Button:
+		fmt.Printf("[%s]\n", view.Button.Item0)
+		press = &view.Button.Item1
+	case bindings.Ui_View_State_Column:
+		for rest := *view.Column; rest.Tag == bindings.List_Ui_View_State_cons; rest = rest.Cons.Item1 {
+			if inner := show(&rest.Cons.Item0); inner != nil {
+				press = inner
+			}
+		}
+	}
+	return press
+}
+
+func main() {
+	h := &host{}
+	instance, failure := bindings.New(h)
+	must(failure)
+	h.instance = instance
+
+	started := instance.PlatformStart()
+	must(started.Failure)
+	state := started.Value // `mut State`: alone, so it can be lent
+
+	for frame := 0; frame < 3; frame++ {
+		viewed := instance.PlatformView(&state)
+		must(viewed.Failure)
+		if press := show(&viewed.Value); press != nil {
+			// The handler writes `state` where it is.
+			must(bindings.Fn_ref_State_to_Unit_call(instance, *press, &state).Failure)
+		}
+	}
+	fmt.Println("ends with", *bindings.State_at_score(&state))
+	must(instance.Destroy())
+}
+```
+
+Both print `score 0`, `score 5` and `score 10`, each with an `[add]` below it, and then `ends with 15`.
+
+- **Names** come from the types: `(mut ~State) ={![]}> ()` is `lm_Fn_ref_State_to_Unit` on C and
+  `bindings.Fn_ref_State_to_Unit` on Go. The host can write `State` because the contract makes every application
+  declare a type of that name. A type that the contract does not name, such as one inside `State`, is the application's
+  own business: reach it with `__typeof__` on C, as `game-2d` does with its state.
+- **The function stays in the view.** A call of an ordinary function leaves the host its hold, so dropping the view ends
+  it. To keep a function for longer, `T_share` it before the drop and `T_drop` it later. A `once` function is used up by its call.
+- **When a call is allowed:** between entries, in a hosted operation, and in a function of the host's that the
+  program called. An entry can be called only between entries.
+- **A fault in a handler** comes back from the call as `LM_STATUS_FATAL` or `StatusFatal`, and the instance has failed. After
+  that only destroy it, and do not read the state that was lent.
+- **Effects** are checked as on TypeScript: a function type states its effects, and `linear` functions, and those that
+  throw or name `!Async`, are [rejected](#functions).
 
 ## Distributing a platform or library
 
@@ -1916,7 +2195,7 @@ exposes [Draw, Input, Driver]
   `State` struct and lends it to each `platformStep`, which writes it where it is. Nothing is copied, however
   large the state is. The host never names the application's type: it declares the variable with `__typeof__`.
   It builds each frame's `Input` with the generated constructors, between `lm_begin` and `lm_end`, and drops it
-  after the call. See [what a native host must keep true](host-invariants.md).
+  after the call. Hot reload is refused, as for every platform of ABI 3 on C and Go. See [what a native host must keep true](host-invariants.md).
 - **`step` mutates through a lens; `draw` and `done` look through a read-only one.** `step :: (mut ~State, Input)` takes
   a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY := ...`,
   `dup(~state.field)` for repeated reads) without rebuilding the record each frame. `draw` and
@@ -2072,7 +2351,8 @@ support list (design decision 11 of
 ## Hot reload of compiled programs
 
 `run --hot-reload --target native` and `--target go` reload an edited program in the running
-process (see [hot reload](hot-reload.md#compiled-programs)). A host needs no change for this: the
+process (see [hot reload](hot-reload.md#compiled-programs)). An adapter of ABI 3, such as `game-2d`'s, is refused
+with `unsupported-boundary-abi`. Under ABI 1 and 2 a host needs no change for this: the
 binary's control thread or goroutine publishes the new code, so a blocking host call keeps working.
 Changing the host's own files, or a hosted operation's scheme, is not a swap. The CLI asks for a
 restart, and without a terminal it keeps the running program.

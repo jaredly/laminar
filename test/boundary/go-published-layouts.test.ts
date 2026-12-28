@@ -1,4 +1,4 @@
-// Phase 8 of docs/plans/c-go-abi3-plan.md: the Go types and functions that a host of ABI 3 has.
+// Phase 8 of docs/done/c-go-abi3-plan.md: the Go types and functions that a host of ABI 3 has.
 //
 //   1. a host       in another package, which reads and builds a value of every shape
 //   2. names        stable, readable, and apart from each other and from the program's

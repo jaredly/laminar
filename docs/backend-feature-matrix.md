@@ -1,6 +1,6 @@
 # Language feature × backend matrix
 
-Status as of **2026-12-26**, after the [async plan](done/async-plan.md). This is a hand-maintained overview
+Status as of **2026-12-28**, after [ABI 3 for C and Go](done/c-go-abi3-plan.md). This is a hand-maintained overview
 for comparing the backends at a glance. The detailed and authoritative sources remain:
 
 - [`docs/architecture.md`](architecture.md) — pipeline stages and which IR each backend consumes
@@ -145,7 +145,7 @@ explain the non-obvious cells.
 23. Standalone Wasm has no public library exports. Explicit platforms expose entry wrappers
     through the generated loader (`wasm-direct-node`/`wasm-direct-browser`).
 24. CLI `run --hot-reload --target native` or `--target go` swaps whole-program versions into the
-    running process, with no REPL. See [hot reload](hot-reload.md#compiled-programs).
+    running process, with no REPL. A platform of ABI 3 is refused. See [hot reload](hot-reload.md#compiled-programs).
 
 ## Host boundary and platform profiles
 
@@ -157,10 +157,13 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | --- | --- | --- | --- | --- | --- |
 | Scalars, `String`, `Vector(U8)`, records, closed unions, nominal sums/records, recursive types, checked-error payloads | Yes | Yes | Yes | Yes | Playground hooks |
 | `List(t)` / `Vector(t)` crossing as sequences | Yes | Yes | Yes | Yes (list length uses arena, not stack) | Playground hooks |
-| `Option(t)` at a hosted signature | No (`boundary/unsupported-nominal`) | No | Yes (nominal-sum stop-gap) | No | — |
+| `Option(t)` at a hosted signature | Only with ABI 3 (`boundary/unsupported-nominal`) | Only with ABI 3 | Yes (nominal-sum stop-gap) | No | — |
 | Host-boundary resources | Yes (ABI 2; handles under ABI 3) | Yes (ABI 2; handles under ABI 3, which an entry can borrow too) | Yes (ABI 2; handles under ABI 3) | No (ABI 2; `boundary/wasm-wire-resource`) | — |
-| ABI 3 pass-by-reference (`values`/`LmHostOperations`) | Yes, except hot reload (`unsupported-boundary-abi`) | Yes, except hot reload (`unsupported-boundary-abi`) and a scheduler (`boundary/reference-scheduler`) | Yes (`ts-node`, `ts-browser`) | No | — |
-| Boundary callbacks/closures/tuples | No (`boundary/unsupported-tuple`, unresolved parameter) | No | No | No | — |
+| ABI 3, values by reference ([guide](platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3)) | Yes, except hot reload (`unsupported-boundary-abi`) | Yes, except hot reload (`unsupported-boundary-abi`) and a scheduler (`boundary/reference-scheduler`) | Yes (`ts-node`, `ts-browser`) | No | — |
+| Lending data to `mut ~T` | Only with ABI 3 (`boundary/lens`) | Only with ABI 3 | Only with ABI 3 | No | — |
+| Tuples, opaque types | Only with ABI 3 (`boundary/unsupported-tuple`) | Only with ABI 3 | Only with ABI 3 | No | — |
+| Functions, reusable and `once`, both ways and in data | Only with ABI 3 (`boundary/function-field`) | Only with ABI 3 | Only with ABI 3 | No | — |
+| Read-only `~T` of data, owned lenses, lens results, `linear` or throwing functions | No | No | No | No | — |
 | Scheduler / runtime services at the boundary | Rejected (`boundary/no-scheduler`) | Yes (adapter `"scheduler": true`, e.g. `demo-net`), not with ABI 3; an `!Async` operation takes a context | Yes (suspending mode); an `!Async` operation may give a promise, and an `!Async` entry does | Rejected (`boundary/no-scheduler`) | — |
 | Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl`, `game-2d` (ABI 3) | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper` | Playground hooks for `demo-io`/bundled platform |
 

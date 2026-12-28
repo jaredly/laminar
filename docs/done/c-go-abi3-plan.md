@@ -1,15 +1,15 @@
 # ABI 3 for C and Go
 
-Status: proposed. Written 2026-12-26 against `5a910b0`. It plans the C and Go parts of
-[data lenses and functions across the C, Go and Wasm boundaries](../tasks/native-boundary-lending.md).
+Status: done, all ten phases, 2026-12-28. [What is not done](#what-is-not-done) is at the end. Written 2026-12-26 against `5a910b0`, before any of it was built, so the text above the phases and the text below each status note say what was planned. It covers the C and Go parts of
+[data lenses and functions across the C, Go and Wasm boundaries](tasks/native-boundary-lending.md).
 
 ## Short answer
 
-ABI 3 is the boundary mode where a host gets the program's own values and functions instead of converted copies. Only `ts-node` and `ts-browser` have it today.
+ABI 3 is the boundary mode where a host gets the program's own values and functions instead of converted copies. Only `ts-node` and `ts-browser` had it when this was written.
 
 C and Go can do the same, with **the real layouts published** so host code works on the program's own structs. The host is trusted to keep the invariants, including reference counts on C.
 
-The main gain is that a C host can keep `State` and let `step` update it in place. The [lending task](../tasks/native-boundary-lending.md) measures 69 µs for a C entry that hands a 1,000-row value straight back (about 38 µs without a leak that is now fixed), against under 3 µs for an in-place update of a list that size.
+The main gain is that a C host can keep `State` and let `step` update it in place. The [lending task](tasks/native-boundary-lending.md) measures 69 µs for a C entry that hands a 1,000-row value straight back (about 38 µs without a leak that is now fixed), against under 3 µs for an in-place update of a list that size.
 
 The two hardest parts are stating the host's invariants exactly, and functions.
 
@@ -28,7 +28,7 @@ The two hardest parts are stating the host's invariants exactly, and functions.
 - Trusts the host. There is no handle table and no ownership check.
 - Still rejects read-only `~T` parameters, owned lenses, lens results and `Char`.
 
-## Where C and Go stand
+## Where C and Go stood
 
 |  | C | Go |
 | --- | --- | --- |
@@ -299,6 +299,13 @@ Verify: a function called zero, one and many times, after its entry returned and
 
 ### 10. Documentation (simple)
 
+Status: done.
+
+- **The guide** has [a section for C and Go](../platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3), with one small platform whose view holds functions, and a C and a Go host that call them and give the program one of theirs. It was built and run on both from outside the repository, as were the snippets of the [contract](../host-invariants.md). The C ran under AddressSanitizer and UBSan, with the pool off and on, and the Go under `go vet` and the race detector.
+- **No test builds these examples**, so a change of the generated names can make them wrong without a failure.
+- **Found while writing it:** an entry that takes the state as a plain `State` can give a view that shares boxes with it, and the state must not be lent after that. The guide lends the state to `view` and has the application take `~State`, so that the view holds copies.
+- The [lending task](tasks/native-boundary-lending.md) is closed, and the [function plan](boundary-function-values-plan.md) is retired in favour of phase 9.
+
 The contract and examples in the platform author guide, the backend feature matrix and the roadmap. Close the native lending task and retire the older function plan.
 
 ## Left out for now
@@ -322,3 +329,17 @@ The contract and examples in the platform author guide, the backend feature matr
 **Inferred:** the design, the phases and their difficulty, and the function entry point risk. Phase 2 confirmed how lens writes treat shared boxes and that calls copy captures.
 
 **Not done:** nothing was built or run for this plan. Timings come from the repository's notes.
+
+## What is not done
+
+- **Hot reload** is refused under ABI 3 on C and Go (`unsupported-boundary-abi`). It needs a comparison of the published layouts first, which nothing makes yet. **`game-2d` lost hot reload** when it moved from ABI 2 in phase 7. It is in the [hot reload task](../tasks/hot-reload-next-steps.md#4-c-and-go-platforms-of-abi-3).
+- **Concurrency:** `"scheduler": true` is refused under ABI 3 on Go, and C has no scheduler, so no entry can perform `!Async` on either.
+- **Direct Wasm** has no ABI 3. That part of the lending task was left out.
+- **Still rejected at the boundary**, as on TypeScript: [read-only `~T` parameters](../tasks/readonly-lens-parameters.md), owned lenses, lens results, `Char`, and functions that are `linear`, throw, have an open effect row or name `!Async`.
+- **`game-2d` was not run with real SDL2**, which the machine did not have. Its headless mode and its window mode ran against a stand-in header that draws nothing.
+- **Go's race detector** was run on the guide's example only, not on the tests of ABI 3. ThreadSanitizer was not run on C.
+- **No example platform in the repository uses ABI 3 on Go**, or passes functions on C or Go. Only tests and the guide do.
+- **Nothing checks a host.** That was the decision. The [contract](../host-invariants.md#what-checks-the-rules) says which mistakes a tool can find, and that none finds a shared value that is lent.
+- **Copy helpers** like `toHost` and `fromHost` do not exist on C and Go.
+- **Small things left:** two structural records with the same field names both get a digest in their name, also if one is the platform's. With deferred type errors, an ill-typed value assigned to a field stops C emission with `record-erasure` instead of trapping, as it did before this work.
+- **The timings** were each measured once, on one machine.

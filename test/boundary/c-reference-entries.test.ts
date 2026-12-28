@@ -1,4 +1,4 @@
-// Phase 5 of docs/plans/c-go-abi3-plan.md: C entries under ABI 3, whose arguments and results are
+// Phase 5 of docs/done/c-go-abi3-plan.md: C entries under ABI 3, whose arguments and results are
 // the program's own values.
 //
 //   1. a host       built from what `emitBoundary` gives, under sanitizers and optimized

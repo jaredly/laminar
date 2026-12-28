@@ -2,7 +2,7 @@
 
 Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
 
-Status: C and Go programs of ABI 3 can be built, with entries, hosted operations and functions. Hot reload is not built yet ([plan](plans/c-go-abi3-plan.md)). The rules describe what compiled programs already rely on. The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+Status: C and Go programs of ABI 3 can be built, with entries, hosted operations and functions, but not hot-reloaded ([what is not done](done/c-go-abi3-plan.md#what-is-not-done)). For a whole platform with both hosts, see the [platform author guide](platform-author-guide.md#an-example-with-functions). The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
 
 ## Words
 
@@ -38,17 +38,18 @@ On Go there is nothing to count, so "lent", "hold" and "end" only say who may st
 | A record | The struct of the tuple of its fields in name order, and `lm_State_at_count(&state)` for where each field is. Use the function: it stays right when a field is added or a box appears |
 | `Vector(T)` | `elements`, `length` and `capacity` |
 | An opaque type | Its struct, to hold it by value. The host has no constructor for it and should not look inside |
-
 | A function | A record of code that only the program calls. Hold it by value, and use the helpers [below](#functions-on-c). One that an opaque type hides is an `lm_Hidden_…`, without helpers |
 
 For each type `T` that a host can hold there are `T_share`, `T_dup`, `T_drop`, and constructors that start with `T_make`. A function has no `T_dup`, because copying a value shares the functions in it.
 
-An entry is a function of the instance, its arguments by value, and an outcome to fill in:
+An entry is a function of the instance, its arguments by value, and an outcome to fill in. For `step :: (mut State, Msg) ={![]}> mut State`:
 
 ```c
 lm_step_outcome stepped;
 if (step(instance, state, msg, &stepped) == LM_STATUS_OK) state = stepped.as.ok.value;
 ```
+
+With a plain `State` argument the host would still have its hold on the old state, and would have to drop it.
 
 A `mut ~T` argument is a pointer to the host's variable, which the program updates where it is:
 
@@ -146,7 +147,7 @@ double := bindings.Fn_Int_to_Int_make(instance, func(a0 int64) bindings.Fn_Int_t
 called := bindings.Fn_Int_to_Int_call(instance, double, 21)
 ```
 
-An entry is a method of the instance, and a hosted operation is a method of the `Host` interface. Both take their arguments by value, and give an outcome:
+An entry is a method of the instance, and a hosted operation is a method of the `Host` interface. Both take their arguments by value, and give an outcome. Here the entry is `step :: (mut ~State, Msg) ={![]}> Bool`:
 
 ```go
 stepped := instance.Step(&state, msg)          // mut ~State: updated where it is

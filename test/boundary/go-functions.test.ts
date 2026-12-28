@@ -1,4 +1,4 @@
-// Phase 9 of docs/plans/c-go-abi3-plan.md: functions that cross to and from a Go host under ABI 3.
+// Phase 9 of docs/done/c-go-abi3-plan.md: functions that cross to and from a Go host under ABI 3.
 // The program and its scenarios are those of the C host.
 //
 //   1. a host       plain and optimized, compared with the reference evaluator

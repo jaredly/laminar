@@ -1,11 +1,14 @@
 # Function values across the platform boundary
 
-Status: draft for C and Go. This proposes boundary and runtime work; callbacks are currently rejected by
-`src/boundary/transfer.ts`. Examples below illustrate the proposed API.
+Status: retired 2026-12-28, never implemented. C and Go pass functions under ABI 3 without the tokens, registry and
+call counts proposed here: the host is trusted, and gets the program's own closure record. See phase 9 of
+[ABI 3 for C and Go](c-go-abi3-plan.md#9-functions-c-then-go-complex) and
+[the contract](../host-invariants.md#functions-on-c). `linear` functions, which stage 3 covers, are still rejected.
+What follows is the old proposal.
 
 > **2026-12-24:** this plan now applies only to **C and Go**. The TypeScript profiles have direct function
 > values under ABI 3, covered by the completed
-> [functions across the TypeScript boundary](../done/ts-boundary-functions-plan.md) plan, which passes functions
+> [functions across the TypeScript boundary](ts-boundary-functions-plan.md) plan, which passes functions
 > directly and trusts the host. Everything that follows is the proposal for C and Go.
 
 ## Goal
@@ -352,7 +355,7 @@ do not use the full repository suite as a substitute for adversarial host fixtur
 
 ## Related and deferred work
 
-[Return borrow annotations](return-borrow-annotations-plan.md) describe which input lenses a
+[Return borrow annotations](../plans/return-borrow-annotations-plan.md) describe which input lenses a
 returned lens retains. Callback retention describes a function value's foreign lifetime. Keep
 them separate: `borrows []` does not by itself authorize keeping a closure after an entry ends.
 The initial lens-free callback signature subset does not depend on that proposal landing.

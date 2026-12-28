@@ -167,6 +167,19 @@ second compiled target rather than native binaries specifically, Wasm is likely 
 than Go. The current browser Direct Wasm runner is the starting point; the CLI has a direct-Wasm
 runner too.
 
+## 4. C and Go platforms of ABI 3
+
+`--hot-reload` refuses a platform of [ABI 3](../host-invariants.md) on C and Go with `unsupported-boundary-abi`. The host
+holds the program's own structs and functions between entries, so a version with another layout cannot be swapped in.
+`game-2d` could be hot-reloaded until it moved to ABI 3.
+
+- Compare the fingerprint of the published interface (`LM_ABI_FINGERPRINT`, `LmAbiFingerprint`) of both versions, and
+  ask for a restart when they differ. Nothing compares them yet.
+- The record of a function has one pointer for each way that the program calls functions of its type. So an edit that
+  calls one in a new way changes the layout, without any change of a type.
+- A function that the host still holds has the code of the version that made it. Old modules are never unloaded, so
+  that should go on working, but it is not tested.
+
 ## A convincing browser demonstration — small, worth doing early
 
 The playground has only two browser hosts: `laminar:default` (console output) and `local:demo-io`

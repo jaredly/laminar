@@ -1,4 +1,4 @@
-// Phase 9 of docs/plans/c-go-abi3-plan.md: functions that cross to and from a C host under ABI 3.
+// Phase 9 of docs/done/c-go-abi3-plan.md: functions that cross to and from a C host under ABI 3.
 //
 //   1. a host       under sanitizers and optimized, compared with the reference evaluator
 //   2. the header   how a function is declared, and one that an opaque type hides

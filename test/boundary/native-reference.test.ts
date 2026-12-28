@@ -1,4 +1,4 @@
-// Phase 3 of docs/plans/c-go-abi3-plan.md: `c-native` and `go-native` accept the reference
+// Phase 3 of docs/done/c-go-abi3-plan.md: `c-native` and `go-native` accept the reference
 // interface (ABI 3). Validation, conventions and fingerprints only.
 //
 //   1. shared rules   C and Go describe a signature exactly as TypeScript does, and refuse the same

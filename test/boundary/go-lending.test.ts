@@ -1,4 +1,4 @@
-// Phase 8 of docs/plans/c-go-abi3-plan.md: a Go host lends its variable to an entry as `mut ~T`, and
+// Phase 8 of docs/done/c-go-abi3-plan.md: a Go host lends its variable to an entry as `mut ~T`, and
 // the program updates it in place. The program and its scenarios are those of the C host.
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { join } from 'node:path';

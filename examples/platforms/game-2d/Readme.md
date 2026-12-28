@@ -95,6 +95,9 @@ The `c-native` adapter declares `"pkgConfig": ["sdl2"]`. Building needs `clang`,
 an installed SDL2; a missing tool or module is a build diagnostic (`assembly/tool-missing` or
 `assembly/library-missing`). See [Native libraries on C](../../../docs/platform-author-guide.md#native-libraries-on-c).
 
+`--hot-reload` does not work with this platform (`unsupported-boundary-abi`), because its host holds the program's own
+values. See [the task](../../../docs/tasks/hot-reload-next-steps.md#4-c-and-go-platforms-of-abi-3).
+
 ## FPS debug overlay
 
 Set `LAMINAR_GAME2D_DEBUG=1` (any non-empty value except `0`) to draw a small host-side overlay in

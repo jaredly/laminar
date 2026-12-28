@@ -1,4 +1,4 @@
-// Phase 7 of docs/plans/c-go-abi3-plan.md: hosted operations of a C host under ABI 3, which work on
+// Phase 7 of docs/done/c-go-abi3-plan.md: hosted operations of a C host under ABI 3, which work on
 // the program's own values.
 //
 //   1. a host       under sanitizers and optimized, compared with the reference evaluator

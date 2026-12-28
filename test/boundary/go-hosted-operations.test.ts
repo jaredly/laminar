@@ -1,4 +1,4 @@
-// Phase 8 of docs/plans/c-go-abi3-plan.md: hosted operations of a Go host under ABI 3, which work on
+// Phase 8 of docs/done/c-go-abi3-plan.md: hosted operations of a Go host under ABI 3, which work on
 // the program's own values. The program and its scenarios are those of the C host.
 //
 //   1. a host       plain and optimized, compared with the reference evaluator
