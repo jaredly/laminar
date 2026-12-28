@@ -10,8 +10,8 @@ export type BoundaryProfile =
     | 'ts-browser'
     /**
      * The direct Wasm backend driven by an authored Node host module. Its host side is
-     * JavaScript, but its ABI is the private binary bridge, not the TypeScript reference
-     * interface: it supports only boundary ABI 1.
+     * JavaScript, but its ABI is the private binary bridge, not a reference interface: it
+     * supports only boundary ABI 1.
      */
     | 'wasm-direct-node'
     /**
@@ -29,7 +29,7 @@ export const isBrowserProfile = (profile: BoundaryProfile): boolean =>
 export const isDirectWasmProfile = (profile: BoundaryProfile): boolean =>
     profile === 'wasm-direct-node' || profile === 'wasm-direct-browser';
 
-/** The TypeScript profiles; the only ones that can pass runtime values by reference (ABI 3). */
+/** The TypeScript profiles: the program and its host are both JavaScript. */
 export const isTsProfile = (profile: BoundaryProfile): boolean =>
     profile === 'ts-node' || profile === 'ts-browser';
 
@@ -38,8 +38,8 @@ export const isCProfile = (profile: BoundaryProfile): boolean => profile === 'c-
 
 /**
  * ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows; ABI 3
- * (TypeScript profiles only) passes the program's runtime values by reference instead of
- * converting them to and from a structural public form.
+ * passes the program's runtime values by reference instead of converting them to and from a
+ * structural public form.
  */
 export const SUPPORTED_ABI_VERSIONS = [1, 2, 3] as const;
 export const REFERENCE_ABI_VERSION = 3;
@@ -47,6 +47,10 @@ export const REFERENCE_ABI_VERSION = 3;
 /** True for the ABI that passes runtime values by reference. */
 export const isReferenceAbi = (abiVersion: number): boolean => abiVersion >= REFERENCE_ABI_VERSION;
 
-/** Which profiles an ABI version exists on. ABI 1 and 2 serve every profile; ABI 3 only TypeScript. */
+/**
+ * Whether a profile can have the reference interface, which needs a host that works on the
+ * program's values where they are. The direct Wasm bridge encodes them instead; validation holds
+ * it to ABI 1.
+ */
 export const abiAvailableOnProfile = (abiVersion: number, profile: BoundaryProfile): boolean =>
-    !isReferenceAbi(abiVersion) || isTsProfile(profile);
+    !isReferenceAbi(abiVersion) || !isDirectWasmProfile(profile);

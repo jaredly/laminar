@@ -36,10 +36,11 @@ So the work is in admitting, describing and testing these types, not in a new ca
 
 ## Relation to the existing plan
 
-[Function values across the platform boundary](../plans/boundary-function-values-plan.md) proposes callback handles
+[Function values across the platform boundary](boundary-function-values-plan.md) proposes callback handles
 with a registry, generation-tagged tokens and call counting on every profile. This plan replaces it **for the
 TypeScript profiles**. C and Go still need an answer for how a host calls a closure and keeps its captures
-alive, so that plan stays open for them.
+alive, so that plan stays open for them. (Since then C and Go have one too, in
+[ABI 3 for C and Go](c-go-abi3-plan.md), and the older plan is retired.)
 
 ## Design decisions
 

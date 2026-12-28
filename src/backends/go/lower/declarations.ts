@@ -6,13 +6,14 @@ import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 
 /**
- * Every type, then the type of each ABI. What they mention is their declarations' dependencies
+ * Every type that the bindings do not have, then the type of each ABI. What they mention is their declarations' dependencies
  * already.
  */
 export function declareTypes(low: GoLowering): void {
     const { program } = low.layouts;
     low.names.refs.ignoring(() => {
-        for (const l of program.layouts) declareLayout(low, l);
+        const inBindings = new Set(low.reference?.published.layouts);
+        for (const l of program.layouts) if (!inBindings.has(l)) declareLayout(low, l);
         declareFunctionTypes(low);
     });
 }
@@ -20,7 +21,7 @@ export function declareTypes(low: GoLowering): void {
 function declareLayout(low: GoLowering, l: ConcreteLayout): void {
     const { element } = low.layouts;
     const { abis, tagValue, type } = low.names;
-    const { go, joinCode, member } = low.code;
+    const { caseMember, go, joinCode, member } = low.code;
     const { declare } = low.registry;
     if (l.kind === 'unit') declare(type(l.id), goText`type ${type(l.id)} struct{}`);
     else if (l.kind === 'record') {
@@ -43,14 +44,14 @@ function declareLayout(low: GoLowering, l: ConcreteLayout): void {
         // Tagged union; boxed variants share immutable payloads under Go's GC.
         const variants = l.fields.map((f, n) =>
             f.kind === 'value'
-                ? go`\tv${n} ${type(f.layout)}`
+                ? go`\t${caseMember(l.id, n)} ${type(f.layout)}`
                 : f.kind === 'pointer' && f.layout
-                  ? go`\tv${n} *${type(f.layout)}`
+                  ? go`\t${caseMember(l.id, n)} *${type(f.layout)}`
                   : unsupported('Union variant requires data storage'),
         );
         declare(
             type(l.id),
-            goText`type ${type(l.id)} struct {\n\ttag uint32\n${joinCode(variants, '\n')}\n}`,
+            goText`type ${type(l.id)} struct {\n\t${member('tag')} uint32\n${joinCode(variants, '\n')}\n}`,
         );
     }
 }

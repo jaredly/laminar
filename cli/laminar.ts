@@ -113,7 +113,7 @@ import {
     runProject,
     type PlatformProjectRequest,
 } from '../src/platform-project.ts';
-import { compileBoundary } from '../src/boundary-targets.ts';
+import { compileConcreteBoundary } from '../src/boundary-targets.ts';
 
 const usage = `usage: laminar check <file> [--published]
        laminar emit <file> [--target native|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
@@ -956,10 +956,10 @@ async function main(argv: string[]): Promise<number> {
                 return 0;
             }
             if (args.command === 'emit' && args.concrete && !directWasm) {
-                const concrete = compileBoundary(validateProject(project), {
+                const concrete = compileConcreteBoundary(validateProject(project), {
                     optimization: { optimize: args.optimize },
                     optimizationMemo: project.moduleOptions.optimization,
-                }).concrete;
+                });
                 const text = printConcreteProgram(concrete) + '\n';
                 if (args.output) writeFileSync(args.output, text);
                 else process.stdout.write(text);

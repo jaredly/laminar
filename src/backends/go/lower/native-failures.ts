@@ -25,8 +25,7 @@ export function failure(
     payload?: Expr,
 ): Statement[] {
     const { tagOf, variant } = low.layouts;
-    const { tagValue, type } = low.names;
-    const { go, zero } = low.code;
+    const { go, tagged, zero } = low.code;
     if (!abi.error) return unsupported('A checked native requires an error ABI');
     const statements: Statement[] = [];
     const n = tagOf(abi.error, label);
@@ -36,9 +35,7 @@ export function failure(
         statements.push(go`failurePayload := ${contents}`);
         contents = '&failurePayload';
     }
-    statements.push(
-        go`return ${zero(abi.result)}, ${type(abi.error)}{tag: ${tagValue(abi.error, n)}, v${n}: ${contents}}, true`,
-    );
+    statements.push(go`return ${zero(abi.result)}, ${tagged(abi.error, n, contents)}, true`);
     return statements;
 }
 

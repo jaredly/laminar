@@ -24,6 +24,7 @@ import {
 import { errorTypes } from '../lowering/error-types.ts';
 import { typeKey } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { boundaryFunctions } from './boundary-functions.ts';
 import { nativeCallbacks } from './native-callbacks.ts';
 import {
     dispatchKey,
@@ -86,6 +87,14 @@ export type RepresentationVariant = {
         callback?: string;
     }[];
 };
+/** A call that the host makes of a function of the type `type` (see `boundaryFunctions`). */
+export type BoundaryCall = {
+    type: string;
+    target: string;
+    targets: string[];
+    arguments: ValueRepresentation[];
+    result: ValueRepresentation;
+};
 export type LensTopology = { kind: 'thin' } | { kind: 'tuple'; items: LensTopology[] };
 export type EntryRepresentationArgument =
     | { kind: 'data' }
@@ -94,6 +103,8 @@ export type RepresentationAnalysis = {
     schemaVersion: 1;
     /** Absent/empty uses canonical call ABIs; selectors opt into legal topology variants. */
     specializeLenses?: readonly string[];
+    /** Whether functions can come from another version of the program: see `inferRepresentations`. */
+    replaceable?: true;
     layoutDefinitions: readonly NominalLayoutDefinition[];
     roots: { unit: string; result: ValueRepresentation }[];
     variants: RepresentationVariant[];
@@ -108,6 +119,8 @@ export type RepresentationAnalysis = {
         values: RepresentationVariant['values'];
         calls: RepresentationVariant['calls'];
     }[];
+    /** One for each of `boundaryFunctions` that crosses, in that order. Absent without any. */
+    boundary?: BoundaryCall[];
     /** Callable types with the members that may occupy their values, in canonical order. */
     callables: { type: string; signature: SemanticType; members: CallableMember[] }[];
     layouts: readonly Layout[];
@@ -130,6 +143,11 @@ export function inferRepresentations(
         maxVariants?: number;
         maxWorkItems?: number;
         layoutDefinitions?: readonly NominalLayoutDefinition[];
+        /**
+         * Whether other versions of the program can take over its values while it runs. Then a
+         * function of any type may be one that this version does not make.
+         */
+        replaceable?: boolean;
         entryArguments?: {
             unit: string;
             entry?: number;
@@ -152,6 +170,7 @@ export function inferRepresentations(
             'Lens specialization selectors must name source definitions, function IDs, or *',
         );
     const specializeLenses = [...new Set(selected)].sort();
+    const replaceable = options.replaceable || undefined;
     // A schema-bearing program reaches the compiler-supplied `Schema` and `Json` libraries as
     // well as the generated codec; ordinary recursion still reuses one variant. The budget is a
     // guard against nonconvergence, not a reachability limit.
@@ -196,6 +215,12 @@ export function inferRepresentations(
     // A call ABI returns an error by its layout, which nothing else may mention.
     thrown.forEach((type) => layouts.intern(type));
     const units = new Map(source.program.units.map((u) => [u.id, u]));
+    const crossing = boundaryFunctions(source, layouts.definitions).flatMap((f) =>
+        f.crosses ? [{ type: f.type, key: typeKey(f.type) }] : [],
+    );
+    /** The types whose functions a host may make, so that the program's are not all there are. */
+    const open = new Set(crossing.map((f) => f.key));
+    source.published?.forEach((type) => layouts.intern(type));
     const definitions = new Map(
         source.program.units.filter((u) => u.definition).map((u) => [u.definition!, u]),
     );
@@ -322,7 +347,7 @@ export function inferRepresentations(
             r.items.map((child, i) => retype(child, read.items[i]!, write.items[i]!)),
         );
     };
-    const canonicalPolicies = canonicalLensPolicies(source);
+    const canonicalPolicies = canonicalLensPolicies(source, replaceable);
     const canonicalArgument = (
         v: ValueRepresentation,
         type: string,
@@ -691,7 +716,10 @@ export function inferRepresentations(
                     const options = membersOf(value.type);
                     const direct =
                         s.known.get(i.callee) ??
-                        (options.length === 1 && options[0]!.kind === 'native'
+                        (options.length === 1 &&
+                        options[0]!.kind === 'native' &&
+                        !replaceable &&
+                        !open.has(value.type)
                             ? options[0]
                             : undefined);
                     const args =
@@ -818,7 +846,8 @@ export function inferRepresentations(
                 };
                 const args = contract.arguments.map((a, i): ValueRepresentation => {
                     const expected = fn.type.args[i]!;
-                    if (a.kind === 'data' && expected.tag === 'plain') return data(expected.value);
+                    if (a.kind === 'data' && expected.tag === 'plain')
+                        return typeRep(expected.value);
                     if (a.kind === 'lens' && expected.tag === 'flow')
                         return {
                             kind: 'lens',
@@ -838,6 +867,38 @@ export function inferRepresentations(
             roots[rootIndex] = { unit: id, result };
         });
         queue.add(task);
+    }
+    let boundary: BoundaryCall[] | undefined;
+    if (crossing.length) {
+        tasks.set('boundary', () => {
+            boundary = crossing.map(({ type, key }) => {
+                depend(`members:${key}`);
+                const args = type.args.map((a, n) =>
+                    a.tag === 'plain'
+                        ? typeRep(a.value)
+                        : canonicalArgument(
+                              { kind: 'lens', shape: reps.thin(a.read, a.write) },
+                              key,
+                              n,
+                          ),
+                );
+                const options = membersOf(key);
+                const called = invoke(
+                    { kind: 'dispatch', type: key, options },
+                    args,
+                    [],
+                    type.result,
+                );
+                return {
+                    type: key,
+                    target: called.target,
+                    targets: called.targets!,
+                    arguments: args,
+                    result: called.result,
+                };
+            });
+        });
+        queue.add('boundary');
     }
     let workItems = 0;
     while (queue.size) {
@@ -865,11 +926,13 @@ export function inferRepresentations(
         v.calls.forEach((c) => (c.targets ?? [c.target]).forEach(visit));
     };
     entries.forEach((e) => e.calls.forEach((c) => (c.targets ?? [c.target]).forEach(visit)));
+    boundary?.forEach((c) => c.targets.forEach(visit));
     const finalExports = exports.filter(Boolean);
     finalExports.forEach((e) => visit(e.variant));
     const analysis: RepresentationAnalysis = {
         schemaVersion: 1,
         ...(specializeLenses.length ? { specializeLenses } : {}),
+        ...(replaceable ? { replaceable } : {}),
         layoutDefinitions: layouts.definitions,
         roots,
         entries,
@@ -878,6 +941,7 @@ export function inferRepresentations(
             .filter((v) => reachable.has(v.id))
             .map((v) => ({ ...v, result: v.result ?? fail('Unsolved variant result') }))
             .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+        ...(boundary ? { boundary } : {}),
         callables: [...callableTypes.keys()].sort().map((type) => ({
             type,
             signature: callableTypes.get(type)!.signature,

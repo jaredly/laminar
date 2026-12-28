@@ -67,6 +67,6 @@ the success path, and was not run under a sanitizer.
 
 ## Not included
 
-Avoiding the copies themselves. That is [values and functions across C, Go and Wasm](native-boundary-lending.md), and
+Avoiding the copies themselves. That is [values and functions across C, Go and Wasm](../done/tasks/native-boundary-lending.md), and
 the cheaper string and arena fixes are in the
 [note](../spikes/declarative-ui.md#work-that-could-be-skipped).

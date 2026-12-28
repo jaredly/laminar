@@ -91,7 +91,7 @@ function focusCopy(f: FunctionState, context: Context, view: View, id: string, p
     const { low, storage } = f;
     const { layout, sumParts } = low.layouts;
     const { type } = low.names;
-    const { cc, joinCode, member } = low.code;
+    const { caseMember, cc, joinCode, member } = low.code;
     const { local: ctx, fields, initial } = context;
     const scattered = sumParts(id);
     if (scattered) {
@@ -103,7 +103,7 @@ function focusCopy(f: FunctionState, context: Context, view: View, id: string, p
         return cc`(${type(id)}){.tag=${ctx}->${r}.tag, ${joinCode(
             scattered.pointers.map(
                 (p) =>
-                    cc`.${member(p.name)}=&${ctx}->${r}.as.v${p.variant}${p.name.includes('_') ? cc`.item${p.index}` : ''}`,
+                    cc`.${member(p.name)}=&${ctx}->${r}.as.${caseMember(scattered.union, p.variant)}${p.name.includes('_') ? cc`.item${p.index}` : ''}`,
             ),
             ', ',
         )}}`;

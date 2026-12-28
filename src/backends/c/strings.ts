@@ -30,7 +30,9 @@ export type RuntimeFunction = TranslationUnit['functions'][number] & {
 };
 
 export type StringRuntime = {
-    /** Type definitions the rest of the runtime is written against. */
+    /** The type of a string's cell, unless a host's header has it. */
+    string: string;
+    /** The other type definitions the runtime is written against. */
     types: string[];
     functions: RuntimeFunction[];
 };
@@ -349,8 +351,8 @@ export function stringRuntime(counters: boolean): StringRuntime {
         },
     ];
     return {
+        string: `typedef struct ${stringType} { size_t length; unsigned char bytes[]; } ${stringType};`,
         types: [
-            `typedef struct ${stringType} { size_t length; unsigned char bytes[]; } ${stringType};`,
             'typedef struct { unsigned char *bytes; size_t length; size_t capacity; } string_builder;',
         ],
         functions,

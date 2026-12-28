@@ -31,9 +31,17 @@ export class Code {
             : goText(strings, ...parts);
     readonly joinCode = (parts: readonly unknown[], separator: string): Expr =>
         this.activeLocals ? this.activeLocals.join(parts, separator) : parts.join(separator);
+    private readonly field = (name: string): string => identifier(this.names.field(name));
     /** Member names are syntax, even when a source local has the same spelling. */
     readonly member = (name: string): Expr =>
-        this.activeLocals ? this.activeLocals.literal(identifier(name)) : identifier(name);
+        this.activeLocals ? this.activeLocals.literal(this.field(name)) : this.field(name);
+    /** The member of a union that holds what case `n` does. */
+    readonly caseMember = (id: string, n: number): Expr =>
+        this.member(this.names.caseMember(id, n));
+    /** A value of the union `id` that is its case `n`, with `contents`, in a box if it needs one. */
+    readonly tagged = (id: string, n: number, contents: Expr): Expr =>
+        this
+            .go`${this.names.type(id)}{${this.member('tag')}: ${this.names.tagValue(id, n)}, ${this.caseMember(id, n)}: ${contents}}`;
     /** A constructor's tag, as text of a string. A nested wrapper's has dots, as in `G.R`. */
     readonly tagText = (name: string): Expr => {
         const text = reportingName(name);
@@ -43,7 +51,7 @@ export class Code {
     readonly dot = (base: Expr, name: string): Expr =>
         this.activeLocals
             ? this.activeLocals.access(base, '.', this.member(name))
-            : memberText(base, '.', identifier(name));
+            : memberText(base, '.', this.field(name));
     readonly star = (operand: Expr): Expr =>
         this.activeLocals ? this.activeLocals.deref(operand) : derefText(operand);
     readonly zero = (id: string): Expr => {
@@ -64,8 +72,8 @@ export class Code {
      */
     readonly payload = (expr: Expr, id: string, n: number): Expr =>
         this.layouts.variant(id, n).boxed
-            ? this.star(this.dot(expr, `v${n}`))
-            : this.dot(expr, `v${n}`);
+            ? this.star(this.dot(expr, this.names.caseMember(id, n)))
+            : this.dot(expr, this.names.caseMember(id, n));
     /** The values a function with this ABI returns when it does not throw. */
     readonly returning = (abi: { error?: string }, value: Expr): Expr =>
         abi.error ? this.go`${value}, ${this.zero(abi.error)}, false` : value;

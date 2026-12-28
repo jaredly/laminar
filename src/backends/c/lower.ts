@@ -15,12 +15,18 @@ import {
     addResultAdapters,
 } from './lower/wrappers.ts';
 import { stringRuntime } from './strings.ts';
+import { declarePublished, publishedHelpers } from './lower/published.ts';
+import { referenceEntries } from './lower/reference-entries.ts';
+import { addHostedClosures, functionHelpers } from './lower/reference-functions.ts';
+import { declareHost } from './lower/reference-operations.ts';
+import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
 import type { TranslationUnit } from './syntax.ts';
 
 /**
  * Lower to C. Without exports, the translation unit is a test program whose `main`
  * prints each entry's result. With exports, it is a library: each export is a public
- * function with a host ABI, described by the returned header, and there is no `main`.
+ * function with a host ABI, described by the returned header, and there is no `main`. A host
+ * boundary has no `main` either.
  */
 export function lowerC(program: ConcreteProgram, options: COptions = {}): TranslationUnit {
     const low = startModule(program, options);
@@ -28,7 +34,7 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
         ? stringRuntime(low.counters)
         : undefined;
     // The order of these steps is the order of what they declare.
-    declareHeaders(low, options.boundary);
+    declareHeaders(low, options);
     declareTypes(low, strings);
     declareFunctions(low, strings);
     addDisposers(low);
@@ -36,6 +42,7 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
     addNativeWrappers(low, marshal);
     addResultAdapters(low);
     addBorrowAdapters(low);
+    addHostedClosures(low);
     const constants = declareConstants(low);
     const hot = options.hot && startHot(options.hot, program);
     const functions = lowerCodes(low, constants, !!options.optimize, hot);
@@ -45,14 +52,26 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
     functions.push(
         ...helpers,
         ...addRuntime(low, strings, {
-            boundary: options.boundary,
-            constants: constants.size > 0,
+            boundary: !!(options.boundary ?? options.reference),
+            // Another version may have made a value of its constants.
+            constants: constants.size > 0 || !!hot,
         }),
     );
     let header: string[] | undefined;
+    let published: PublishedDeclaration[] | undefined;
     if (marshal) {
         for (const entry of marshal.boundary.exports) addBoundaryExport(low, marshal, entry);
         functions.push(...helpers.slice(emittedHelpers), ...marshal.functions);
+    } else if (low.published) {
+        const shared = publishedHelpers(low, low.published, functionHelpers);
+        const entries = referenceEntries(low, options.reference!.entries);
+        published = [
+            ...declarePublished(low, low.published),
+            ...shared.header,
+            ...declareHost(low, options.reference!.operations),
+            ...entries.header,
+        ];
+        functions.push(...helpers.slice(emittedHelpers), ...shared.functions, ...entries.functions);
     } else if (options.exports) {
         const library = libraryExports(low, options.exports, constants);
         header = library.header;
@@ -62,6 +81,10 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
         functions.push(...helpers.slice(emittedHelpers));
     }
     functions.push(...constantLoader(low, constants));
-    const unit = { ...low.registry.finish(functions), ...(header && { header }) };
+    const unit = {
+        ...low.registry.finish(functions),
+        ...(header && { header }),
+        ...(published && { published }),
+    };
     return hot ? withHotTable(low, hot, unit) : unit;
 }

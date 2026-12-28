@@ -15,7 +15,7 @@ This brief covers the next three steps, in recommended order:
 
 **Status.** C and Go hot reload from the CLI is done: `laminar run app.lm --hot-reload --target
 native` and `--target go`. See [docs/hot-reload.md](../hot-reload.md#compiled-programs) for what it
-does and its limits. Still open: `--repl` on compiled targets, TypeScript in the CLI (item 1), and
+does and its limits. That includes platforms of ABI 3 (item 4). Still open: `--repl` on compiled targets, TypeScript in the CLI (item 1), and
 Wasm (item 3).
 
 The first is a small, self-contained landing. The others are runtime projects; the ordering below
@@ -166,6 +166,29 @@ linear memory and imported host, and install the new module's function table. Th
 second compiled target rather than native binaries specifically, Wasm is likely a better next step
 than Go. The current browser Direct Wasm runner is the starting point; the CLI has a direct-Wasm
 runner too.
+
+## 4. C and Go platforms of ABI 3
+
+**Done.** A platform of [ABI 3](../host-invariants.md) hot-reloads, `game-2d` included. An edit that changes what the
+running host was compiled against asks for a restart. See
+[hosts that hold the program's values](../hot-reload.md#hosts-that-hold-the-programs-values).
+
+What it took, beyond comparing `LM_ABI_FINGERPRINT` and `LmAbiFingerprint` of both versions:
+
+- **The fingerprint says how functions are called** (`src/concrete-ir/callable-structure.ts`). The C header has only
+  `lm_code` pointers, so the way that an entry of a function's record takes its arguments could change with the same
+  header.
+- **Slots say it too**, on every ABI. The id of a nominal type does not change when the record of a function in it
+  does, so a new version could have read such a value of an old one wrongly.
+- **Bodies no longer decide how a lens on a tuple is passed** in a build for hot reload (`replaceable`). Before, an
+  edit of one body could change the record of every function of the type.
+- **No call assumes that it knows all functions of a type.** If the only function of a type was a native one, calls went
+  straight to it, also for a function that an older version had made.
+- **On Go** a module declares the published types itself, because the fields of a function are not exported.
+- **On C** `hot.c` calls `read`, `write` and others, which an application could define. Their names are reserved now.
+
+Tested by `test/boundary/hot-reference.test.ts`, on C under AddressSanitizer and UBSan. `game-2d` was run without a
+window and with a stand-in for SDL2, not with SDL2 itself.
 
 ## A convincing browser demonstration — small, worth doing early
 

@@ -383,9 +383,12 @@ took 1.5 µs.
 
 ### Signatures the boundary rejects
 
+**Update, 2026-12-28:** C and Go have [ABI 3](../done/c-go-abi3-plan.md) now, which lends data as `mut ~T` and passes
+functions, `Option` and tuples. `game-2d` uses it. What is said below about them holds for ABI 1 and 2, and for Wasm.
+
 Tasks: [read-only lens parameters](../tasks/readonly-lens-parameters.md),
 [functions in programs that use tasks](../tasks/functions-in-task-programs.md), and
-[data lenses and functions on C, Go and Wasm](../tasks/native-boundary-lending.md).
+[data lenses and functions on C, Go and Wasm](../done/tasks/native-boundary-lending.md).
 
 - **A read-only lens (`~T`), on every backend.** The natural type of `view`, `draw` and `save`. On TypeScript it only
   needs `values.borrow` and the lens the program already uses, and it would let the host pass a model without giving
@@ -395,7 +398,7 @@ Tasks: [read-only lens parameters](../tasks/readonly-lens-parameters.md),
 - **Functions in a program that uses tasks or channels**, on TypeScript (`boundary/async-function`). The test looks at
   the whole program, so one timer anywhere stops a UI from having handlers. That will matter if `Request`
   is ever built out of Laminar tasks instead of host requests.
-- **Functions on C, Go and Wasm.** The [callback plan](../plans/boundary-function-values-plan.md) covers C and Go with
+- **Functions on C, Go and Wasm.** The [callback plan](../done/boundary-function-values-plan.md) covers C and Go with
   tokens, a registry and call counts. TypeScript shipped without any of that by trusting the host. That plan should be
   reconsidered in the same light: a function pointer, its captures and a release call may be enough.
 - **`Option(t)` on C, Go and Wasm**, and tuples everywhere but ABI 3. `Option` has a
@@ -460,7 +463,7 @@ For the host boundary, whether or not the UI goes ahead:
 
 1. **[Fix the two C leaks](../tasks/c-boundary-leaks.md)** (simple), with a test that calls an entry many times and checks that the heap stays flat.
 2. **Lend strings and bytes to C hosts** (simple) instead of checking and copying them.
-3. **[Let a C host hold a value by handle](../tasks/native-boundary-lending.md)** (complex). This is the roadmap's "retained values" item for C. It removes
+3. **[Let a C host hold a value by handle](../done/tasks/native-boundary-lending.md)** (complex). This is the roadmap's "retained values" item for C. It removes
    the model copies and makes `mut ~State` possible.
 4. **Move the remaining TypeScript adapters to ABI 3 and delete ABI 1 and 2 there** (simple, but long).
 

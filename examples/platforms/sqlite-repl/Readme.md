@@ -25,15 +25,14 @@ and adapters; three compiler capabilities make the product possible (details in 
   host's handle as `mut ~Db`. Owned (`mut Db`) parameters, resources in records and any resource result
   stay rejected (`boundary/resource-placement`).
 - **`entryPolicy` on an adapter.** `"product": "embedded"` plus `"entryPolicy": "repeatable"`: after
-  an entry that ends normally the instance is ready again. Only an embedded product may declare it
-  (`platform/entry-policy`); an executable's own startup makes one entry.
+  an entry that ends normally the instance is ready again. An embedded product or a C or
+  Go executable may declare it; any other executable's startup makes one entry (`platform/entry-policy`).
 - **A ts-node re-entry guard.** An exported wrapper entered while another entry is running throws
   `LifecycleError("entry is not available")`, as C returns `LM_STATUS_LIFECYCLE_ERROR` with the same
   message.
 
-Not advertised: Go (as in `sqlite`; the Go lifecycle does not implement `repeatable` and the Go entry
-conversion for a borrowed handle is not written, so both are rejected with a diagnostic:
-`platform/entry-policy` and `boundary/unsupported-lending`), Windows, browsers.
+Not advertised: Go (as in `sqlite`; the Go entry conversion for a borrowed handle is not written, so it
+is rejected with `boundary/unsupported-lending`), Windows, browsers.
 
 ## Contract
 

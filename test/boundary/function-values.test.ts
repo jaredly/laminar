@@ -8,7 +8,7 @@
 //   4. hidden effects a hosted operation declares the effects of the functions it receives
 //   5. tasks          the validator's test is the TypeScript backend's
 //   6. fingerprints   every part of a function type is ABI, and nothing else moves
-//   7. other ABIs     function types cross only on ABI 3, and no other profile is affected by it
+//   7. other ABIs     function types cross only on ABI 3
 import { describe, expect, it } from 'bun:test';
 import { MemoryModuleHost } from '@/src/modules.ts';
 import { preparePlatformProject } from '@/src/platform/prepare.ts';

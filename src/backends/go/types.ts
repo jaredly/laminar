@@ -15,7 +15,13 @@ export const goScalars = {
     string: 'string',
 };
 
-export function goTypes(program: ConcreteProgram, reserved: Iterable<string>) {
-    const allocator = new GoNames(reserved);
-    return { ...layoutNames(program, allocator, goScalars), allocator };
+export function goTypes(
+    program: ConcreteProgram,
+    reserved: Iterable<string>,
+    unexported = false,
+    /** Names already settled. */
+    given?: ReadonlyMap<string, string>,
+) {
+    const allocator = new GoNames(reserved, unexported);
+    return { ...layoutNames(program, allocator, goScalars, given), allocator };
 }

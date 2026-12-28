@@ -11,7 +11,8 @@ duplicate logs/handoffs are not separate tasks.
 
 ## General direction
 
-- [ ] the 'retained values' work should be extended to C and Go (and maybe wasm)
+- [x] the 'retained values' work should be extended to C and Go: [ABI 3 for C and Go](done/c-go-abi3-plan.md)
+- [ ] and maybe to wasm, which first needs storage that outlives an entry
 - the repl is something I want to lean into more maybe
 - I'm really interested in hot reloading ... maybe we maintain a deep hash of all definitions so we know what to rebuild / update? and given that we know types, we can be smart about when to throw away state. even cooler would be to have like a way to indicate that 'in order to hot reload, state will be blown away, and do you want to do that'
 - lettttts see if we can get some games going y'all. Like give me a little reprocessing style goodness, and a Platform that can build to SDL or WebGL or Android/iOS native app pleeeeease
@@ -44,7 +45,7 @@ duplicate logs/handoffs are not separate tasks.
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 - [ ] [Compound platforms](spikes/compound-platforms.md) (2/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), and [step 2](done/platform-composition-plan.md), re-exporting modules from other platforms, have landed. [Step 3](plans/platform-parts-plan.md), reusing a dependency's host files on TypeScript, is planned in phases 1–5. Steps 4–5 need plans.
 
-- [ ] [Function values across the platform boundary](plans/boundary-function-values-plan.md) — Now applies to C and Go only. Draft stages 0–4: validate and describe callback contracts, ship scoped reusable/affine and must-call callbacks, then add explicitly retained callbacks once lifetimes are settled. Callbacks are currently rejected by the boundary. The TypeScript profiles have direct function values under ABI 3, covered by the completed [functions across the TypeScript boundary](done/ts-boundary-functions-plan.md) plan.
+- [x] [ABI 3 for C and Go](done/c-go-abi3-plan.md) — Phases 1–10: a C or Go host works on the program's own values, lends its variables to `mut ~T` and passes functions both ways, by a [written contract](host-invariants.md) that nothing checks. `game-2d` uses it. Replaces the [function values plan](done/boundary-function-values-plan.md). It [hot-reloads](hot-reload.md#hosts-that-hold-the-programs-values) as long as the layouts that the host has stay the same. [Not done](done/c-go-abi3-plan.md#what-is-not-done): Wasm, and tasks on C. Go [runs tasks](host-invariants.md#tasks-on-go).
 
 - [x] [Async calls and tasks](done/async-plan.md) — Phases 1–8: a builtin `!Async` effect, `async f()` as an owned lens on a task, and cancellation when it leaves scope, on the reference evaluator, TypeScript and Go. Replaces the platform `spawn` service.
 
@@ -72,13 +73,11 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Open tasks
 
-- [ ] [Free entry results and hosted-call arguments on C](tasks/c-boundary-leaks.md) — A leak: both stay allocated until the instance is destroyed, so memory grows with every entry of a repeatable platform and with every hosted call that passes a new value.
+- [x] [Free entry results and hosted-call arguments on C](tasks/c-boundary-leaks.md) — Fixed. Both stayed allocated until the instance is destroyed, so memory grew with every entry of a repeatable platform and with every hosted call that passes a new value.
 
-- [ ] [Accept read-only `~T` parameters at the boundary](tasks/readonly-lens-parameters.md) — ABI 3 takes only `mut ~T`, so an entry that just reads the model must borrow it for writing.
+- [ ] [Accept read-only `~T` parameters at the boundary](tasks/readonly-lens-parameters.md) — ABI 3 takes only `mut ~T`, on TypeScript, C and Go, so an entry that just reads the model must borrow it for writing.
 
 - [ ] [Let functions cross in TypeScript programs that use tasks](tasks/functions-in-task-programs.md) — One task anywhere in a program stops every function from crossing, even handlers that cannot suspend.
-
-- [ ] [Data lenses and functions across the C, Go and Wasm boundaries](tasks/native-boundary-lending.md) — Let a C host hold a value by handle and lend it, then call functions. Needs a plan. **Depends on:** the C leaks above; its second part revises [function values across the platform boundary](plans/boundary-function-values-plan.md).
 
 - [ ] [Long lists on TypeScript](done/ts-pointer-lenses-plan.md#phase-5-copy-long-lists-without-recursion-simple) — Left over from making lenses pointers. A list constant of about 5,000 items overflows Bun's loader, and evaluating one of 100,000 at compile time runs out of memory. In debug builds, building a list takes quadratic time, about 7.5 seconds for 4,000 items.
 

@@ -325,17 +325,46 @@ export const RESOURCE_ABI_VERSION = 2;
 export const SUPPORTED_ABI_VERSION = 1;
 export const BINDING_SCHEMA_VERSION = 1;
 /**
- * Version of the exposed runtime layouts a reference interface commits to (record objects,
- * nominal boxes, `{tag, items}` unions, cons-cell lists, `Vector` storage, tuple arrays). It is
- * in every ABI 3 fingerprint, so a layout change in the emitter invalidates builds and hosts.
+ * What one language's reference interface commits to. Each emitter has its own runtime layouts and
+ * helpers, so each has its own versions. They are in every ABI 3 fingerprint, so a change in an
+ * emitter invalidates the builds and hosts of its own profiles and no others.
  */
-export const REFERENCE_LAYOUT_VERSION = 1;
+export type ReferenceVersions = {
+    /** How the program's values are laid out for the host to read and build. */
+    readonly layoutVersion: number;
+    /** The generated helpers for those values. */
+    readonly helperApiVersion: number;
+};
 /**
- * Version of the optional generated helper API (constructors, traversal, materializers; 2 adds the
+ * TypeScript. Layouts: record objects, nominal boxes, `{tag, items}` unions, cons-cell lists,
+ * `Vector` storage, tuple arrays. Helpers: constructors, traversal, materializers; 2 adds the
  * call-scoped borrow helpers `borrow`, `finish`, `move` and `LmBorrow`; 3 moves the program and its
- * `values` into the `createProgram(hostOperations)` factory, one runtime per instance).
+ * `values` into the `createProgram(hostOperations)` factory, one runtime per instance.
  */
-export const REFERENCE_HELPER_API_VERSION = 3;
+export const TS_REFERENCE_VERSIONS: ReferenceVersions = { layoutVersion: 1, helperApiVersion: 3 };
+/**
+ * C and Go. Layouts and helpers are the declarations of the generated header or package, which are in
+ * the fingerprint themselves (`publishedFingerprint`): these versions are for a change of meaning
+ * that leaves the declarations as they were.
+ */
+export const C_REFERENCE_VERSIONS: ReferenceVersions = { layoutVersion: 1, helperApiVersion: 1 };
+export const GO_REFERENCE_VERSIONS: ReferenceVersions = { layoutVersion: 1, helperApiVersion: 1 };
+
+/** The versions of a profile's reference interface; none for a profile that cannot have one. */
+const referenceVersions = (profile: BoundaryProfile): ReferenceVersions | undefined => {
+    switch (profile) {
+        case 'ts-node':
+        case 'ts-browser':
+            return TS_REFERENCE_VERSIONS;
+        case 'c-native':
+            return C_REFERENCE_VERSIONS;
+        case 'go-native':
+            return GO_REFERENCE_VERSIONS;
+        case 'wasm-direct-node':
+        case 'wasm-direct-browser':
+            return undefined;
+    }
+};
 
 /** The conventions every validated boundary encodes, independent of profile. */
 export type BoundaryConventions = {
@@ -356,11 +385,8 @@ export type BoundaryConventions = {
      * the host's value intact. ABI 3 transfers ownership: the host must stop using it.
      */
     ownedArguments: 'defensive-copy' | 'transfer';
-    /** ABI 3 only: the runtime layout and helper API versions the host interface commits to. */
-    reference?: {
-        readonly layoutVersion: number;
-        readonly helperApiVersion: number;
-    };
+    /** ABI 3 only: what the profile's own emitter publishes to the host. */
+    reference?: ReferenceVersions;
     fatalPoisonsInstance: true;
     lifecycleErrorsDoNotExecute: true;
     /**
@@ -378,10 +404,12 @@ export type BoundaryConventions = {
 export type EntryPolicy = 'single' | 'repeatable';
 
 /**
- * The reference interface's conventions (ABI 3): values cross unchanged, nothing is copied
- * implicitly, and an owned argument is transferred to the callee.
+ * What "by reference" means on every profile (ABI 3): values cross unchanged, nothing is copied
+ * implicitly, and an owned argument is transferred to the callee. How a host keeps a value alive
+ * is the language's own affair (counted in C, see docs/host-invariants.md). `conventionsFor` adds
+ * the versions of what the profile publishes.
  */
-export const REFERENCE_CONVENTIONS: BoundaryConventions = {
+export const REFERENCE_CONVENTIONS: Omit<BoundaryConventions, 'reference'> = {
     outcomeStatus: OUTCOME_STATUS,
     fatalCodes: FATAL_CODES,
     lifecycleStates: LIFECYCLE_STATES,
@@ -392,10 +420,6 @@ export const REFERENCE_CONVENTIONS: BoundaryConventions = {
     copies: 'none',
     representation: 'runtime-reference',
     ownedArguments: 'transfer',
-    reference: {
-        layoutVersion: REFERENCE_LAYOUT_VERSION,
-        helperApiVersion: REFERENCE_HELPER_API_VERSION,
-    },
     fatalPoisonsInstance: true,
     lifecycleErrorsDoNotExecute: true,
     entryPolicy: 'single',
@@ -415,8 +439,10 @@ export const conventionsFor = (
     abiVersion: number = SUPPORTED_ABI_VERSION,
 ): BoundaryConventions => {
     const policy = entryPolicy ?? (isBrowserProfile(profile) ? 'repeatable' : 'single');
-    const base = isReferenceAbi(abiVersion) ? REFERENCE_CONVENTIONS : BOUNDARY_CONVENTIONS;
-    return policy === base.entryPolicy ? base : { ...base, entryPolicy: policy };
+    if (!isReferenceAbi(abiVersion)) return { ...BOUNDARY_CONVENTIONS, entryPolicy: policy };
+    const reference = referenceVersions(profile);
+    if (!reference) throw Error(`Profile ${profile} has no reference interface`);
+    return { ...REFERENCE_CONVENTIONS, reference, entryPolicy: policy };
 };
 
 export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
@@ -487,7 +513,7 @@ export type WireShape =
      * Reference interface (ABI 3) shapes. The structural wire ABIs never produce them: they either
      * refuse the type (a tuple, an opaque nominal) or fold it into `list` (a vector).
      *
-     * A non-empty tuple, a JavaScript array of its items in the program.
+     * A non-empty tuple.
      */
     | { tag: 'tuple'; items: readonly WireTypeId[] }
     /**
@@ -649,6 +675,8 @@ export type ValidatedBoundary = {
     readonly assembly?: AssemblyInput;
     /** The selected profile's validated assembly declaration section, when one was supplied. */
     readonly assemblySection?: ValidatedAssemblySection;
+    /** Several tasks may call the host at the same time: see `BoundarySpec.scheduler`. */
+    readonly scheduler?: true;
     readonly languagePolicy: BoundaryLanguagePolicy;
     readonly sources?: SourceRegistry;
     readonly adapterId?: string;

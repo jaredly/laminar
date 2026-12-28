@@ -260,7 +260,7 @@ const ALL_PROFILES: readonly BoundaryProfile[] = [
 ];
 
 /**
- * Which cases each profile must cover. ABI 3 (runtime values by reference) is available only on
+ * Which cases each profile must cover. ABI 3 (runtime values by reference) is emitted only on
  * the TypeScript profiles; every other profile carries the scalar, union/list, recursive and
  * hosted-operation cases.
  */

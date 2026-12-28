@@ -19,9 +19,12 @@ export function equalValues(low: GoLowering, left: Expr, right: Expr, id: string
         }))}(${left}, ${right})`;
     if (l.kind === 'union')
         return helper(() => [
-            { head: 'if left.tag != right.tag', body: ['return false'] },
+            {
+                head: go`if ${dot('left', 'tag')} != ${dot('right', 'tag')}`,
+                body: ['return false'],
+            },
             ...l.fields.map((_, n): Statement => ({
-                head: go`if left.tag == ${tagValue(id, n)}`,
+                head: go`if ${dot('left', 'tag')} == ${tagValue(id, n)}`,
                 body: [
                     go`return ${equalValues(low, payload('left', id, n), payload('right', id, n), variant(id, n).layout)}`,
                 ],

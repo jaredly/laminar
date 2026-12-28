@@ -2,6 +2,7 @@
 // `laminar_generated/bindings` directory. This file declares the wire types, host interface,
 // lifecycle and `Outcome[T,E]` protocol; `program.go` (emitted by the Go lowerer) holds the
 // Laminar implementation, conversions and host-call glue. No cgo and no import cycle.
+import type { EntryPolicy } from '@/src/boundary/types.ts';
 import type {
     BoundaryErrorPlan,
     GoBoundaryOptions,
@@ -14,6 +15,8 @@ import {
     goUnionNames,
     goUnionTypeName,
 } from '@/src/backend/boundary-wire.ts';
+import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
+import type { GoEntryMethod, GoFile } from './syntax.ts';
 
 const goWireType = (plan: WireValuePlan): string => {
     switch (plan.kind) {
@@ -221,6 +224,404 @@ const outcomeAliases = (
         `type ${call.outcomeAlias} = Outcome[${call.resultType}, ${call.errorType}]`,
     ]);
 
+const outcomeStruct: readonly string[] = [
+    'type Outcome[T any, E any] struct {',
+    '\tStatus Status',
+    '\tValue T',
+    '\tError E',
+    '\tFailure *Fatal',
+    '}',
+];
+
+/**
+ * The types of ABI 3 that a hot module has for itself. A function that it makes has fields of its
+ * own types, which only its package can fill in, so it cannot use those of the bindings.
+ */
+export const moduleDeclarations = ({
+    declarations,
+}: NonNullable<GoFile['published']>): PublishedDeclaration[] => [
+    { text: outcomeStruct.join('\n') },
+    ...declarations.filter(({ text }) => /^(?:type|const) (?!Host )/.test(text)),
+];
+
+/** The status of an operation that takes a context. */
+const interruption: readonly string[] = [
+    '\t// An operation was interrupted, as the context it was given is done.',
+    '\tStatusCancelled Status = 4',
+];
+
+/** The instance's call protocol, which both kinds of values cross by. */
+const protocol = (statuses: readonly string[] = []): string[] => [
+    'type Status uint32',
+    '',
+    'const (',
+    '\tStatusOk Status = 0',
+    '\tStatusDeclaredError Status = 1',
+    '\tStatusFatal Status = 2',
+    '\tStatusLifecycleError Status = 3',
+    ...statuses,
+    ')',
+    '',
+    'type Fatal struct {',
+    '\tCode string',
+    '\tMessage string',
+    '}',
+    '',
+    ...outcomeStruct,
+    '',
+];
+
+/** What an instance has besides, and what its methods do about it. */
+type InstanceParts = {
+    readonly fields?: readonly string[];
+    /** What `New` does with the new instance before it makes its program. */
+    readonly start?: readonly string[];
+    /** What `Destroy` does last. */
+    readonly end: readonly string[];
+    /** What gives the outcome of an entry that does not run. */
+    readonly refuses: readonly string[];
+};
+
+const copying: InstanceParts = {
+    end: ['\t\t\ti.program = nil', '\t\t\ti.host = nil'],
+    refuses: [
+        'func lmBoundaryLifecycle[T any, E any]() Outcome[T, E] {',
+        '\treturn Outcome[T, E]{Status: StatusLifecycleError, Failure: &Fatal{Code: "lifecycle", Message: "entry is not available"}}',
+        '}',
+        '',
+    ],
+};
+
+/** The parts of an instance whose host is called by one goroutine at a time (ABI 3). */
+const hosting: InstanceParts = {
+    ...copying,
+    fields: [
+        '\t// Whether the host is running for the program, which can be called then.',
+        '\thosting bool',
+        '\t// What stopped a call that the host made then: nothing goes on after it.',
+        '\tbroken *Fatal',
+    ],
+};
+
+/**
+ * The parts of an instance with tasks (ABI 3). These may still run after `Destroy`, so the program
+ * and the host stay. All else that several goroutines use is atomic.
+ */
+const working: InstanceParts = {
+    fields: [
+        '\t// What stopped the instance, for good: a panic, or Destroy. Nothing goes on after it.',
+        '\tstopped atomic.Pointer[Fatal]',
+        '\t// The context of all tasks, which is done once the instance is stopped.',
+        '\twork context.Context',
+        '\tcancel context.CancelFunc',
+    ],
+    start: ['\tinstance.work, instance.cancel = context.WithCancel(context.Background())'],
+    end: ['\t\t\ti.stop(&Fatal{Code: "lifecycle", Message: "the instance was destroyed"})'],
+    refuses: [
+        'func lmBoundaryLifecycle[T any, E any](i *Instance) Outcome[T, E] {',
+        '\treturn Outcome[T, E]{Status: StatusLifecycleError, Failure: i.refusal("entry is not available")}',
+        '}',
+        '',
+        '// Says why a call does not run, if it is that the instance has stopped.',
+        'func (i *Instance) refusal(message string) *Fatal {',
+        '\tif i != nil {',
+        '\t\tif stopped := i.stopped.Load(); stopped != nil {',
+        '\t\t\tmessage += ": " + stopped.Message',
+        '\t\t}',
+        '\t}',
+        '\treturn &Fatal{Code: "lifecycle", Message: message}',
+        '}',
+        '',
+    ],
+};
+
+/** The instance, and when it can be entered. */
+const lifecycle = (
+    entryPolicy: EntryPolicy,
+    { fields, start, end, refuses }: InstanceParts,
+): string[] => [
+    'const (',
+    '\tlmStateReady int32 = 0',
+    '\tlmStateRunning int32 = 1',
+    '\tlmStateFinished int32 = 2',
+    '\tlmStateFailed int32 = 3',
+    '\tlmStateDestroyed int32 = 4',
+    ')',
+    '',
+    'type Instance struct {',
+    '\thost Host',
+    '\tstate int32',
+    '\tprogram *lmBoundaryProgram',
+    ...(fields ?? []),
+    '}',
+    '',
+    '// New rejects nil and typed-nil hosts and captures the implementation for the instance.',
+    'func New(host Host) (*Instance, *Fatal) {',
+    '\tif host == nil {',
+    '\t\treturn nil, &Fatal{Code: "invalid-value", Message: "New requires a host implementation"}',
+    '\t}',
+    '\tvalue := reflect.ValueOf(host)',
+    '\tswitch value.Kind() {',
+    '\tcase reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:',
+    '\t\tif value.IsNil() {',
+    '\t\t\treturn nil, &Fatal{Code: "invalid-value", Message: "New requires a non-nil host implementation"}',
+    '\t\t}',
+    '\t}',
+    '\tinstance := &Instance{host: host, state: lmStateReady}',
+    ...(start ?? []),
+    '\tinstance.program = lmBoundaryNewProgram(instance)',
+    '\treturn instance, nil',
+    '}',
+    '',
+    'func (i *Instance) enter() bool {',
+    '\treturn atomic.CompareAndSwapInt32(&i.state, lmStateReady, lmStateRunning)',
+    '}',
+    '',
+    'func (i *Instance) complete(completed bool) {',
+    '\tstate := lmStateFailed',
+    '\tif completed {',
+    `\t\tstate = ${entryPolicy === 'repeatable' ? 'lmStateReady' : 'lmStateFinished'}`,
+    '\t}',
+    '\tatomic.StoreInt32(&i.state, int32(state))',
+    '}',
+    '',
+    '// Destroy is idempotent and is rejected while an entry is running.',
+    'func (i *Instance) Destroy() *Fatal {',
+    '\tif i == nil {',
+    '\t\treturn &Fatal{Code: "lifecycle", Message: "nil instance"}',
+    '\t}',
+    '\tfor {',
+    '\t\tstate := atomic.LoadInt32(&i.state)',
+    '\t\tif state == lmStateDestroyed {',
+    '\t\t\treturn nil',
+    '\t\t}',
+    '\t\tif state == lmStateRunning {',
+    '\t\t\treturn &Fatal{Code: "lifecycle", Message: "cannot destroy a running instance"}',
+    '\t\t}',
+    '\t\tif atomic.CompareAndSwapInt32(&i.state, state, lmStateDestroyed) {',
+    ...end,
+    '\t\t\treturn nil',
+    '\t\t}',
+    '\t}',
+    '}',
+    '',
+    ...refuses,
+    'func lmBoundaryFatalCode(code string) bool {',
+    '\tswitch code {',
+    '\tcase "invalid-value", "host-fault", "allocation", "panic", "deferred-type-error", "lifecycle":',
+    '\t\treturn true',
+    '\t}',
+    '\treturn false',
+    '}',
+    '',
+];
+
+/** What ends the program's code if the host failed, or returned what it cannot. */
+const statusChecks: readonly string[] = [
+    '\tif status == StatusFatal && failure != nil {',
+    '\t\tpanic(lmBoundaryFailure{code: failure.Code, message: failure.Message})',
+    '\t}',
+    '\tif status == StatusFatal {',
+    '\t\tpanic(lmBoundaryFailure{code: "host-fault", message: "host operation failed"})',
+    '\t}',
+    '\tif status != StatusOk && !(declares && status == StatusDeclaredError) {',
+    '\t\tpanic(lmBoundaryFailure{code: "invalid-value", message: "invalid host outcome status"})',
+    '\t}',
+];
+
+/** What the outcome of a call that panicked says of it. */
+const faultOf: readonly string[] = [
+    'func lmBoundaryFault(recovered any) *Fatal {',
+    '\tcode, message := lmBoundaryPanicInfo(recovered)',
+    '\tif !lmBoundaryFatalCode(code) {',
+    '\t\tcode = "host-fault"',
+    '\t}',
+    '\tif !utf8.ValidString(message) {',
+    '\t\tmessage = "host operation failed"',
+    '\t}',
+    '\treturn &Fatal{Code: code, Message: message}',
+    '}',
+    '',
+];
+
+/**
+ * The program's calls of the host, and the host's of functions. One of these is nested if the host
+ * is running for the instance. If it fails, the state is not touched, since what called the host
+ * ends the entry once the host has returned.
+ */
+const hostCalls: readonly string[] = [
+    '// Ends the entry if the host failed, or returned what it cannot.',
+    'func (i *Instance) returned(status Status, failure *Fatal, declares bool) {',
+    '\ti.hosting = false',
+    '\tif i.broken != nil {',
+    '\t\tpanic(lmBoundaryFailure{code: i.broken.Code, message: i.broken.Message})',
+    '\t}',
+    ...statusChecks,
+    '}',
+    '',
+    'func (i *Instance) enterCall() (resumes int32, entered bool) {',
+    '\tresumes = atomic.LoadInt32(&i.state)',
+    '\tswitch resumes {',
+    '\tcase lmStateRunning:',
+    '\t\tentered = i.hosting && i.broken == nil',
+    '\t\tif entered {',
+    '\t\t\ti.hosting = false',
+    '\t\t}',
+    '\tcase lmStateReady, lmStateFinished:',
+    '\t\tentered = atomic.CompareAndSwapInt32(&i.state, resumes, lmStateRunning)',
+    '\t}',
+    '\treturn',
+    '}',
+    '',
+    '// Is deferred by a call, whose panic it stops.',
+    'func (i *Instance) leaveCall(resumes int32, status *Status, failure **Fatal) {',
+    '\tif recovered := recover(); recovered != nil {',
+    '\t\t*status, *failure = StatusFatal, lmBoundaryFault(recovered)',
+    '\t\ti.broken = *failure',
+    '\t}',
+    '\tif resumes == lmStateRunning {',
+    '\t\ti.hosting = true',
+    '\t\treturn',
+    '\t}',
+    '\tif i.broken != nil {',
+    '\t\tresumes = lmStateFailed',
+    '\t}',
+    '\tatomic.StoreInt32(&i.state, resumes)',
+    '}',
+    '',
+    'func lmBoundaryUncalled[T any](out Outcome[T, struct{}]) Outcome[T, struct{}] {',
+    '\tout.Status = StatusLifecycleError',
+    '\tout.Failure = &Fatal{Code: "lifecycle", Message: "function cannot be called now"}',
+    '\treturn out',
+    '}',
+    '',
+    ...faultOf,
+];
+
+/**
+ * The same for a program with tasks, which call the host at the same time, as goroutines of the
+ * host's may call functions. The first panic in any of them stops the instance: whatever waits, or
+ * is about to call the host, panics with it too, down to its entry, call or task.
+ */
+const taskCalls: readonly string[] = [
+    '// Ends all that runs in the instance, unless it has been stopped already.',
+    'func (i *Instance) stop(fault *Fatal) {',
+    '\tif i.stopped.CompareAndSwap(nil, fault) {',
+    '\t\ti.cancel()',
+    '\t}',
+    '}',
+    '',
+    '// Stops the instance after a panic, and gives what stopped it first.',
+    'func (i *Instance) failed(recovered any) *Fatal {',
+    '\ti.stop(lmBoundaryFault(recovered))',
+    '\tfault := *i.stopped.Load()',
+    '\treturn &fault',
+    '}',
+    '',
+    '// Whether a task stopped the instance before the entry that has begun.',
+    'func (i *Instance) halted() bool {',
+    '\tif i.stopped.Load() == nil {',
+    '\t\treturn false',
+    '\t}',
+    '\ti.complete(false)',
+    '\treturn true',
+    '}',
+    '',
+    '// Ends the goroutine, or the call that it is in, if the instance is stopped.',
+    'func (i *Instance) proceed() {',
+    '\tif stopped := i.stopped.Load(); stopped != nil {',
+    '\t\tpanic(lmBoundaryFailure{code: stopped.Code, message: stopped.Message})',
+    '\t}',
+    '}',
+    '',
+    '// Stops the instance if the host failed, or returned what it cannot.',
+    'func (i *Instance) returned(status Status, failure *Fatal, declares bool) {',
+    '\ti.proceed()',
+    ...statusChecks,
+    '}',
+    '',
+    '// Whether an operation was interrupted, which it can be only if its task is cancelled.',
+    'func (i *Instance) interrupted(status Status, task context.Context) bool {',
+    '\ti.proceed()',
+    '\tif status == StatusCancelled && task.Err() == nil {',
+    '\t\tpanic(lmBoundaryFailure{code: "host-fault", message: "a host operation was interrupted, but its task is not cancelled"})',
+    '\t}',
+    '\treturn status == StatusCancelled',
+    '}',
+    '',
+    '// Is deferred by a task, with what it recovered.',
+    'func (i *Instance) leaveTask(recovered any, cancel func()) {',
+    '\tif recovered != nil {',
+    '\t\ti.failed(recovered)',
+    '\t}',
+    '\tcancel()',
+    '}',
+    '',
+    '// Is deferred by a call, whose panic it stops.',
+    'func (i *Instance) leaveCall(status *Status, failure **Fatal) {',
+    '\tif recovered := recover(); recovered != nil {',
+    '\t\t*status, *failure = StatusFatal, i.failed(recovered)',
+    '\t}',
+    '}',
+    '',
+    'func lmBoundaryUncalled[T any](i *Instance, out Outcome[T, struct{}]) Outcome[T, struct{}] {',
+    '\tout.Status = StatusLifecycleError',
+    '\tout.Failure = i.refusal("function cannot be called now")',
+    '\treturn out',
+    '}',
+    '',
+    ...faultOf,
+];
+
+/** What a host sees of an entry. */
+export const methodSignature = ({ outcome, parameters, symbol }: GoEntryMethod): string =>
+    `func (i *Instance) ${symbol}(${parameters.map((p) => `${p.name} ${p.type}`).join(', ')}) (out ${outcome})`;
+
+/** The method of an entry, with what is only to be done for outcomes that may not be valid. */
+const entryMethod = (entry: GoEntryMethod, check: readonly string[] = []): string[] => [
+    ...(entry.comment ? [comment(entry.comment)] : []),
+    `${methodSignature(entry)} {`,
+    `\tif ${(entry.needed ?? []).map((name) => `${name} == nil || `).join('')}i == nil || !i.enter() {`,
+    `\t\treturn lmBoundaryLifecycle[${entry.types}]()`,
+    '\t}',
+    '\tdefer func() {',
+    '\t\tif recovered := recover(); recovered != nil {',
+    '\t\t\ti.complete(false)',
+    '\t\t\tcode, message := lmBoundaryPanicInfo(recovered)',
+    '\t\t\tif !lmBoundaryFatalCode(code) { code = "host-fault" }',
+    '\t\t\tif !utf8.ValidString(message) { message = "host operation failed" }',
+    `\t\t\tout = ${entry.outcome}{Status: StatusFatal, Failure: &Fatal{Code: code, Message: message}}`,
+    '\t\t}',
+    '\t}()',
+    `\tout = i.program.${entry.run}`,
+    ...check,
+    '\ti.complete(out.Status != StatusFatal)',
+    '\treturn',
+    '}',
+    '',
+];
+
+/** The method of an entry of a program with tasks: a panic in any of them ends it too. */
+const taskEntryMethod = (entry: GoEntryMethod): string[] => [
+    ...(entry.comment ? [comment(entry.comment)] : []),
+    `${methodSignature(entry)} {`,
+    `\tif ${(entry.needed ?? []).map((name) => `${name} == nil || `).join('')}i == nil || !i.enter() || i.halted() {`,
+    `\t\treturn lmBoundaryLifecycle[${entry.types}](i)`,
+    '\t}',
+    '\tdefer func() {',
+    '\t\tif recovered := recover(); recovered != nil {',
+    `\t\t\tout = ${entry.outcome}{Status: StatusFatal, Failure: i.failed(recovered)}`,
+    '\t\t\ti.complete(false)',
+    '\t\t}',
+    '\t}()',
+    `\tout = i.program.${entry.run}`,
+    '\ti.proceed()',
+    '\ti.complete(true)',
+    '\treturn',
+    '}',
+    '',
+];
+
 /** Generate the Go `bindings` package publication file. */
 export function generateGo(plan: GoBoundaryOptions): string {
     const lines: string[] = [
@@ -234,29 +635,7 @@ export function generateGo(plan: GoBoundaryOptions): string {
         '\t"unicode/utf8"',
         ')',
         '',
-        'type Status uint32',
-        '',
-        'const (',
-        '\tStatusOk Status = 0',
-        '\tStatusDeclaredError Status = 1',
-        '\tStatusFatal Status = 2',
-        '\tStatusLifecycleError Status = 3',
-        '\t// An operation was interrupted, as the context it was given is done.',
-        '\tStatusCancelled Status = 4',
-        ')',
-        '',
-        'type Fatal struct {',
-        '\tCode string',
-        '\tMessage string',
-        '}',
-        '',
-        'type Outcome[T any, E any] struct {',
-        '\tStatus Status',
-        '\tValue T',
-        '\tError E',
-        '\tFailure *Fatal',
-        '}',
-        '',
+        ...protocol(interruption),
         ...aggregateDeclarations(plan.aggregates),
         ...unionAliasDeclarations(plan),
         ...errorDeclarations(plan.errors),
@@ -294,110 +673,97 @@ export function generateGo(plan: GoBoundaryOptions): string {
                   ]
                 : [],
         ),
-        'const (',
-        '\tlmStateReady int32 = 0',
-        '\tlmStateRunning int32 = 1',
-        '\tlmStateFinished int32 = 2',
-        '\tlmStateFailed int32 = 3',
-        '\tlmStateDestroyed int32 = 4',
+        ...lifecycle(plan.entryPolicy, copying),
+        ...plan.exports.flatMap((entry) =>
+            entryMethod(
+                {
+                    symbol: entry.symbol,
+                    parameters: entry.argsType ? [{ name: 'args', type: entry.argsType }] : [],
+                    outcome: entry.outcomeAlias,
+                    types: `${entry.resultType}, ${entry.errorType}`,
+                    run: `${entry.runFunction}(${entry.argsType ? 'args' : ''})`,
+                },
+                [
+                    '\tif out.Status > StatusFatal {',
+                    `\t\tout = ${entry.outcomeAlias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid outcome status"}}`,
+                    '\t}',
+                ],
+            ),
+        ),
+    ];
+    return lines.join('\n');
+}
+
+/**
+ * The bindings of a boundary that passes the program's own values (ABI 3). `published` is what the
+ * lowered program shares.
+ */
+export function generateReferenceGo(
+    packageName: string,
+    entryPolicy: EntryPolicy,
+    { declarations, entries }: NonNullable<GoFile['published']>,
+    abiFingerprint: string,
+    { scheduler, waits }: { scheduler: boolean; waits: boolean },
+): string {
+    const lines = [
+        '// Generated by the Laminar host-boundary generator. Do not edit.',
+        '',
+        '// Package bindings has the values that the program itself works on, and nothing checks what a',
+        '// host does with them. docs/host-invariants.md says what it must keep true. In short:',
+        '//',
+        '//   - Assigning a value copies its pointers and slices, so both are the same value.',
+        '//   - Write only what is alone: what nothing else reaches, constants of the program included.',
+        '//   - T_dup(v) is a deep copy of v, for any type T, which may be written, lent or given.',
+        '//   - T_make...(...) is a new value of what it is given, and T_at_f(&v) is where field f of the',
+        '//     record v is.',
+        ...(scheduler
+            ? [
+                  '//   - T_call(instance, f, ...) calls f, for a function type T, at any time and on any goroutine.',
+                  '//     T_make(instance, call) makes one of a function of the host, which is called as a method of',
+                  '//     the Host is. program.go has both, and T_dup.',
+              ]
+            : [
+                  '//   - T_call(instance, f, ...) calls f, for a function type T, between entries or in a method of',
+                  '//     the Host. T_make(instance, call) makes one of a function of the host, which is called as',
+                  '//     a method of the Host is. program.go has both, and T_dup.',
+              ]),
+        '//',
+        '// An entry only borrows its arguments, except for those that it says it takes. It writes through',
+        '// a pointer until it returns. With StatusLifecycleError it did not run, and took nothing. After',
+        '// StatusFatal what it was lent or given is not to be used.',
+        '//',
+        '// A method of the Host is the other way round: it only borrows its arguments, except for those',
+        ...(scheduler
+            ? [
+                  '// that it says it is given. Tasks call these methods, and functions of the host, at the same time,',
+                  '// and a detached one also between entries. What crosses without `mut` may be read by any of them',
+                  '// from then on, so write a T_dup of it. A panic in any task stops the instance, and so does Destroy.',
+              ]
+            : [
+                  '// that it says it is given. One goroutine at a time may use an instance and its values.',
+              ]),
+        `package ${packageName}`,
+        '',
+        'import (',
+        ...(scheduler || waits ? ['\t"context"'] : []),
+        '\t"reflect"',
+        '\t"sync/atomic"',
+        '\t"unicode/utf8"',
         ')',
         '',
-        'type Instance struct {',
-        '\thost Host',
-        '\tstate int32',
-        '\tprogram *lmBoundaryProgram',
-        '}',
+        '// LmAbiFingerprint names the signatures and the declarations that this file was generated from.',
+        `const LmAbiFingerprint = "${abiFingerprint}"`,
         '',
-        '// New rejects nil and typed-nil hosts and captures the implementation for the instance.',
-        'func New(host Host) (*Instance, *Fatal) {',
-        '\tif host == nil {',
-        '\t\treturn nil, &Fatal{Code: "invalid-value", Message: "New requires a host implementation"}',
-        '\t}',
-        '\tvalue := reflect.ValueOf(host)',
-        '\tswitch value.Kind() {',
-        '\tcase reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Ptr, reflect.Slice:',
-        '\t\tif value.IsNil() {',
-        '\t\t\treturn nil, &Fatal{Code: "invalid-value", Message: "New requires a non-nil host implementation"}',
-        '\t\t}',
-        '\t}',
-        '\tinstance := &Instance{host: host, state: lmStateReady}',
-        '\tinstance.program = lmBoundaryNewProgram(instance)',
-        '\treturn instance, nil',
-        '}',
+        ...protocol(scheduler || waits ? interruption : []),
+        ...declarations.flatMap(({ comment: note, text, apart }) => [
+            ...(apart ? [''] : []),
+            ...(note ? [comment(note)] : []),
+            text,
+        ]),
         '',
-        'func (i *Instance) enter() bool {',
-        '\treturn atomic.CompareAndSwapInt32(&i.state, lmStateReady, lmStateRunning)',
-        '}',
-        '',
-        'func (i *Instance) complete(completed bool) {',
-        '\tstate := lmStateFailed',
-        '\tif completed {',
-        '\t\tstate = lmStateFinished',
-        '\t}',
-        '\tatomic.StoreInt32(&i.state, int32(state))',
-        '}',
-        '',
-        '// Destroy is idempotent and is rejected while an entry is running.',
-        'func (i *Instance) Destroy() *Fatal {',
-        '\tif i == nil {',
-        '\t\treturn &Fatal{Code: "lifecycle", Message: "nil instance"}',
-        '\t}',
-        '\tfor {',
-        '\t\tstate := atomic.LoadInt32(&i.state)',
-        '\t\tif state == lmStateDestroyed {',
-        '\t\t\treturn nil',
-        '\t\t}',
-        '\t\tif state == lmStateRunning {',
-        '\t\t\treturn &Fatal{Code: "lifecycle", Message: "cannot destroy a running instance"}',
-        '\t\t}',
-        '\t\tif atomic.CompareAndSwapInt32(&i.state, state, lmStateDestroyed) {',
-        '\t\t\ti.program = nil',
-        '\t\t\ti.host = nil',
-        '\t\t\treturn nil',
-        '\t\t}',
-        '\t}',
-        '}',
-        '',
-        'func lmBoundaryLifecycle[T any, E any]() Outcome[T, E] {',
-        '\treturn Outcome[T, E]{Status: StatusLifecycleError, Failure: &Fatal{Code: "lifecycle", Message: "entry is not available"}}',
-        '}',
-        '',
-        'func lmBoundaryFatalCode(code string) bool {',
-        '\tswitch code {',
-        '\tcase "invalid-value", "host-fault", "allocation", "panic", "deferred-type-error", "lifecycle":',
-        '\t\treturn true',
-        '\t}',
-        '\treturn false',
-        '}',
-        '',
-        ...plan.exports.flatMap((entry) => {
-            const parameters = entry.argsType ? `args ${entry.argsType}` : '';
-            const value = entry.resultType;
-            const error = entry.errorType;
-            return [
-                `func (i *Instance) ${entry.symbol}(${parameters}) (out ${entry.outcomeAlias}) {`,
-                `\tif i == nil || !i.enter() {`,
-                `\t\treturn lmBoundaryLifecycle[${value}, ${error}]()`,
-                '\t}',
-                '\tdefer func() {',
-                '\t\tif recovered := recover(); recovered != nil {',
-                '\t\t\ti.complete(false)',
-                '\t\t\tcode, message := lmBoundaryPanicInfo(recovered)',
-                '\t\t\tif !lmBoundaryFatalCode(code) { code = "host-fault" }',
-                '\t\t\tif !utf8.ValidString(message) { message = "host operation failed" }',
-                `\t\t\tout = ${entry.outcomeAlias}{Status: StatusFatal, Failure: &Fatal{Code: code, Message: message}}`,
-                '\t\t}',
-                '\t}()',
-                `\tout = i.program.${entry.runFunction}(${entry.argsType ? 'args' : ''})`,
-                '\tif out.Status > StatusFatal {',
-                `\t\tout = ${entry.outcomeAlias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid outcome status"}}`,
-                '\t}',
-                '\ti.complete(out.Status != StatusFatal)',
-                '\treturn',
-                '}',
-                '',
-            ];
-        }),
+        ...lifecycle(entryPolicy, scheduler ? working : hosting),
+        ...(scheduler ? taskCalls : hostCalls),
+        ...entries.flatMap((entry) => (scheduler ? taskEntryMethod(entry) : entryMethod(entry))),
     ];
     return lines.join('\n');
 }

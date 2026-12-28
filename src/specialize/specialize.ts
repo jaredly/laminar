@@ -57,6 +57,8 @@ export type SpecializedProgram = {
     program: TypedProgram;
     roots: string[];
     instances: SemanticSpecialization[];
+    /** The types asked for by `published`, in its order, as the program's own types are. */
+    published?: SemanticType[];
 };
 
 function concrete(type: SemanticType): SemanticType {
@@ -261,6 +263,8 @@ export function specializeOptimizedProgram(
         maxInstances?: number;
         /** Every function borrows its shared parameters, whatever its body does with them. */
         lendsAlways?: boolean;
+        /** Closed types that a host sees the layouts of, whether or not the program uses them. */
+        published?: readonly SemanticType[];
     } = {},
 ): SpecializedProgram {
     if (verifyIR) verifyOptimizedProgram(optimized);
@@ -482,7 +486,10 @@ export function specializeOptimizedProgram(
                 })),
         ),
     );
-    // Taken last, to hold every union the instances reach.
+    const published = options.published && structuredClone([...options.published]);
+    if (published) eraseEffects(published);
+    const publishedTypes = published && eraseRecords(unions.types(published));
+    // Taken last, to hold every union the instances and the published types reach.
     const generic = freezeTree(
         eraseRecords({
             ...detached,
@@ -496,5 +503,6 @@ export function specializeOptimizedProgram(
         program,
         roots: rootIds,
         instances,
+        ...(publishedTypes ? { published: publishedTypes } : {}),
     });
 }

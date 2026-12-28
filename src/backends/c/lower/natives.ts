@@ -15,7 +15,7 @@ import type { CLowering } from './module.ts';
 function charList(low: CLowering, result: string): string {
     const { program, tagOf, variant } = low.layouts;
     const { tagValue, type, use } = low.names;
-    const { cc, zero } = low.code;
+    const { caseMember, cc, zero } = low.code;
     const { unionHelper } = low.registry;
     const nil = tagOf(result, 'nil'),
         cons = tagOf(result, 'cons'),
@@ -28,7 +28,7 @@ function charList(low: CLowering, result: string): string {
         (body) => {
             body.pop();
             body.push(
-                cc`${type(result)} out = (${type(result)}){.tag=${tagValue(result, nil)}, .as.v${nil}=${zero(variant(result, nil).layout)}};`,
+                cc`${type(result)} out = (${type(result)}){.tag=${tagValue(result, nil)}, .as.${caseMember(result, nil)}=${zero(variant(result, nil).layout)}};`,
                 // Decoded forward, then consed from the end.
                 'size_t length = value ? value->length : 0;',
                 'uint32_t *points = length <= SIZE_MAX / sizeof *points ? malloc(length ? length * sizeof *points : 1) : NULL;',
@@ -48,7 +48,7 @@ function charList(low: CLowering, result: string): string {
                     body: [
                         cc`${type(cell.layout)} *cell = ${use('allocate_context')}(sizeof *cell);`,
                         cc`*cell = (${type(cell.layout)}){points[--count], out};`,
-                        cc`out = (${type(result)}){.tag=${tagValue(result, cons)}, .as.v${cons}=cell};`,
+                        cc`out = (${type(result)}){.tag=${tagValue(result, cons)}, .as.${caseMember(result, cons)}=cell};`,
                     ],
                 },
                 'free(points);',
@@ -64,7 +64,7 @@ function charList(low: CLowering, result: string): string {
 function stringSplit(low: CLowering, result: string, parameters: readonly string[]): string {
     const { tagOf, variant } = low.layouts;
     const { type, use, tagValue } = low.names;
-    const { cc } = low.code;
+    const { caseMember, cc } = low.code;
     const stringId = parameters[0]!;
     const nil = tagOf(result, 'nil'),
         cons = tagOf(result, 'cons');
@@ -158,13 +158,13 @@ function stringSplit(low: CLowering, result: string, parameters: readonly string
                         cc`pieces[filled++] = ${stringNew}(base + start, n - start);`,
                     ],
                 },
-                cc`${type(result)} out = (${type(result)}){.tag = ${tagValue(result, nil)}, .as.v${nil} = ${nilZero}};`,
+                cc`${type(result)} out = (${type(result)}){.tag = ${tagValue(result, nil)}, .as.${caseMember(result, nil)} = ${nilZero}};`,
                 {
                     head: 'for (size_t k = filled; k > 0; k--)',
                     body: [
                         cc`${type(cell.layout)} *cell = ${allocate}(sizeof *cell);`,
                         cc`*cell = (${type(cell.layout)}){pieces[k - 1], out};`,
-                        cc`out = (${type(result)}){.tag = ${tagValue(result, cons)}, .as.v${cons} = cell};`,
+                        cc`out = (${type(result)}){.tag = ${tagValue(result, cons)}, .as.${caseMember(result, cons)} = cell};`,
                     ],
                 },
                 'free(pieces);',
@@ -180,7 +180,7 @@ function stringSplit(low: CLowering, result: string, parameters: readonly string
 function stringJoin(low: CLowering, parameters: readonly string[]): string {
     const { layout, tagOf, variant } = low.layouts;
     const { type, use, tagValue } = low.names;
-    const { cc } = low.code;
+    const { caseMember, cc } = low.code;
     const listId = parameters[0]!,
         stringId = parameters[1]!;
     const cons = tagOf(listId, 'cons');
@@ -205,7 +205,7 @@ function stringJoin(low: CLowering, parameters: readonly string[]): string {
                 {
                     head: cc`while (cursor.tag == ${tagValue(listId, cons)})`,
                     body: [
-                        cc`${type(cell.layout)} *cell = cursor.as.v${cons};`,
+                        cc`${type(cell.layout)} *cell = cursor.as.${caseMember(listId, cons)};`,
                         `if (!first) ${bytes}(&builder, separator ? (const char *)separator->bytes : "", separator ? separator->length : 0);`,
                         cc`${type(stringId)} piece = cell->${headField};`,
                         `if (piece) ${bytes}(&builder, (const char *)piece->bytes, piece->length);`,
@@ -226,7 +226,7 @@ function stringJoin(low: CLowering, parameters: readonly string[]): string {
 function stringStripPrefix(low: CLowering, result: string, parameters: readonly string[]): string {
     const { tagOf, variant } = low.layouts;
     const { type, use, tagValue } = low.names;
-    const { cc, zero } = low.code;
+    const { caseMember, cc, zero } = low.code;
     const stringId = parameters[0]!;
     const someN = tagOf(result, 'Some'),
         noneN = tagOf(result, 'None');
@@ -255,17 +255,17 @@ function stringStripPrefix(low: CLowering, result: string, parameters: readonly 
                             ? [
                                   cc`${type(some.layout)} *box = ${allocate}(sizeof *box);`,
                                   '*box = rest;',
-                                  cc`out = (${type(result)}){.tag = ${tagValue(result, someN)}, .as.v${someN} = box};`,
+                                  cc`out = (${type(result)}){.tag = ${tagValue(result, someN)}, .as.${caseMember(result, someN)} = box};`,
                               ]
                             : [
-                                  cc`out = (${type(result)}){.tag = ${tagValue(result, someN)}, .as.v${someN} = rest};`,
+                                  cc`out = (${type(result)}){.tag = ${tagValue(result, someN)}, .as.${caseMember(result, someN)} = rest};`,
                               ]),
                     ],
                 },
                 {
                     head: 'else',
                     body: [
-                        cc`out = (${type(result)}){.tag = ${tagValue(result, noneN)}, .as.v${noneN} = ${zero(none.layout)}};`,
+                        cc`out = (${type(result)}){.tag = ${tagValue(result, noneN)}, .as.${caseMember(result, noneN)} = ${zero(none.layout)}};`,
                     ],
                 },
             );

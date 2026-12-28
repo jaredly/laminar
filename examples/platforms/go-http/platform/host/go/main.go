@@ -4,7 +4,7 @@
 //
 // One request is one entry on one fresh instance:
 //
-//   - A Go instance serves one entry and is then finished (the `single` entry policy), so the
+//   - An instance serves one entry and is then finished (the `single` entry policy), so the
 //     server creates an instance per request and destroys it afterwards. No program state, handle
 //     or poisoned instance survives a request, which is what keeps an unexpected failure from
 //     affecting later ones.

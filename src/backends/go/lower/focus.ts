@@ -193,6 +193,7 @@ function openPayload(
 ): Data {
     const { low } = f;
     const { tagOf, variant } = low.layouts;
+    const { caseMember } = low.names;
     const { dot, go, payload, star, zero } = low.code;
     const n = tagOf(from, p.name),
         v = variant(from, n);
@@ -212,14 +213,14 @@ function openPayload(
             f.locals.declaration(
                 box,
                 goText`*${low.names.type(v.layout)}`,
-                dot(read(low, whole, from), `v${n}`),
+                dot(read(low, whole, from), caseMember(from, n)),
                 { pure: true },
             ),
         );
         return { expression: go`(*${box})`, layout: v.layout, address: box, heap: true };
     }
     if (!v.boxed && inPlace && !Array.isArray(data) && data.address) {
-        const place = dot(star(data.address), `v${n}`);
+        const place = dot(star(data.address), caseMember(from, n));
         return {
             expression: place,
             layout: v.layout,
@@ -242,8 +243,7 @@ function rebuild(
 ): Data {
     const { low } = f;
     const { tagOf, variant } = low.layouts;
-    const { tagValue, type } = low.names;
-    const { go, zero } = low.code;
+    const { tagged, zero } = low.code;
     const m = tagOf(to, name),
         w = variant(to, m);
     const made = snapshot(
@@ -262,7 +262,7 @@ function rebuild(
         (at) => {
             let contents: Expr = read(low, made, w.layout);
             if (w.boxed) contents = newBox(f, w.layout, contents, at);
-            return go`${type(to)}{tag: ${tagValue(to, m)}, v${m}: ${contents}}`;
+            return tagged(to, m, contents);
         },
         output,
     );

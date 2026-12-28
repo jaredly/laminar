@@ -5,6 +5,7 @@ import { testProgram } from './lower/entries.ts';
 import { lowerCodes } from './lower/functions.ts';
 import { startModule, type GoOptions } from './lower/module.ts';
 import { printInt, printNumber } from './lower/runtime.ts';
+import { referenceProgram } from './lower/reference-entries.ts';
 import { addCallables, addNativeWrappers, addResultAdapters } from './lower/wrappers.ts';
 import { goStringRuntime } from './strings.ts';
 import type { GoFile } from './syntax.ts';
@@ -24,6 +25,7 @@ export function lowerGo(program: ConcreteProgram, options: GoOptions = {}): GoFi
     // Unreachable helpers and their imports are pruned, so platform builds get them too.
     helpers.push(printNumber, ...goStringRuntime());
     if (marshal) return boundaryProgram(low, marshal, functions);
+    if (options.reference) return referenceProgram(low, options.reference, functions);
     const { main, tests } = testProgram(low, options.dispatch);
     return low.registry.finish({
         packageName: 'main',

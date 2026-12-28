@@ -32,9 +32,9 @@ It splits into six tasks:
   handles: [plan](../done/platform-retained-value-bindings.md), [measurements and completion
   checklist](../done/platform-retained-value-bindings-stage6.md), author-facing description in the
   [platform author guide](../platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3). tea-ui uses it
-  (ABI 3 on `ts-node` and `ts-browser`); C, Go and Wasm have no reference ABI; adding one is a possible follow-up, not implied.
-- 07 (`Option(t)`) is still open. Until it lands, `Option` crosses on the TypeScript profiles only, as an
-  ordinary nominal sum (`TransferPolicy.allowOption`, a stop-gap for tea-ui's `Model`), and C and Go reject it.
+  (ABI 3 on `ts-node` and `ts-browser`). C and Go have ABI 3 since, by [another plan](../done/c-go-abi3-plan.md); Wasm has none.
+- 07 (`Option(t)`) is still open. Until it lands, `Option` crosses under ABI 3 and on the TypeScript profiles only, as an
+  ordinary nominal sum (`TransferPolicy.allowOption`, a stop-gap for tea-ui's `Model`), and C and Go reject it under ABI 1 and 2.
 
 ## Suggested order
 
@@ -55,9 +55,9 @@ It splits into six tasks:
 ## Other tasks
 
 - Host boundary, from the [declarative UI note](../spikes/declarative-ui.md): [C leaks](c-boundary-leaks.md),
-  [read-only lens parameters](readonly-lens-parameters.md),
-  [functions in TypeScript programs that use tasks](functions-in-task-programs.md) and
-  [data lenses and functions on C, Go and Wasm](native-boundary-lending.md).
+  [read-only lens parameters](readonly-lens-parameters.md) and
+  [functions in TypeScript programs that use tasks](functions-in-task-programs.md).
+  [Data lenses and functions on C and Go](../done/tasks/native-boundary-lending.md) are done.
 - [Hot reload next steps](hot-reload-next-steps.md): TypeScript hot reload in the CLI, then the
   control channel and dynamic-code story for compiled C (and optionally Go or Wasm).
 - [Mutable box benchmark follow-ups](mutable-boxes-benchmark-followups.md):

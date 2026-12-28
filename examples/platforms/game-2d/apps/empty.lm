@@ -19,8 +19,8 @@ fn step(mut ~state: mut ~State, _input: Input) {
     ()
 }
 
-fn draw(state: State) {
+fn draw(~state: ~State) {
     Draw.clear(Draw.rgb(0, 0, 0))
 }
 
-fn done(state: State): Bool { state.ticks >= 3 }
+fn done(~state: ~State): Bool { dup(~state.ticks) >= 3 }

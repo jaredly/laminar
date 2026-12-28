@@ -59,8 +59,8 @@ exposes [Worker, Log, Queue, Timer, Stats, Driver]
 
 ## Concurrency rules (what the tests pin)
 
-1. **One entry per instance, instances in parallel.** A Go event gets a fresh instance (a Go instance
-   serves one entry), created and destroyed around the event. Nothing survives an event: no program
+1. **One entry per instance, instances in parallel.** A Go event gets a fresh instance (under the
+   Go adapter's `single` policy one serves one entry), created and destroyed around the event. Nothing survives an event: no program
    state, no handle, no borrow. The platform declares no resource and the wrappers take plain records, so
    no host can retain a borrow (a test checks the declarations and the generated bindings). With `-workers 1`
    events run one at a time in arrival order; with `-workers N` up to N events run at once.

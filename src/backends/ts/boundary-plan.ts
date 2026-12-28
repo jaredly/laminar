@@ -3,11 +3,7 @@
 import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalJson } from '@/src/boundary/fingerprint.ts';
 import { compareCodePoints } from '@/src/core/text.ts';
-import {
-    REFERENCE_HELPER_API_VERSION,
-    REFERENCE_LAYOUT_VERSION,
-    isReferenceAbi,
-} from '@/src/boundary/types.ts';
+import { TS_REFERENCE_VERSIONS, isReferenceAbi, isTsProfile } from '@/src/boundary/types.ts';
 import type {
     ErrorRow,
     ValidatedBoundary,
@@ -317,6 +313,8 @@ export function planReferenceBoundary(boundary: ValidatedBoundary): ReferenceBou
         throw Error(
             `Boundary ABI ${boundary.abiVersion} has no reference interface; plan it with planTsBoundary`,
         );
+    if (!isTsProfile(boundary.profile))
+        throw Error(`Cannot plan the TypeScript reference interface for ${boundary.profile}`);
     const plans = new ReferencePlans(boundary.wireTypes);
     const call = (
         definition: string,
@@ -330,8 +328,7 @@ export function planReferenceBoundary(boundary: ValidatedBoundary): ReferenceBou
     });
     return {
         abiVersion: boundary.abiVersion,
-        layoutVersion: REFERENCE_LAYOUT_VERSION,
-        helperApiVersion: REFERENCE_HELPER_API_VERSION,
+        ...TS_REFERENCE_VERSIONS,
         declarations: plans.declarations(),
         exports: boundary.roots.map((root) => call(root.definition, root.binding.symbol, root)),
         hosts: boundary.operations.map((operation) =>

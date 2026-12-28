@@ -18,7 +18,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { buildArtifact, prepareProject } from '@/src/platform-project.ts';
+import { HotSlots, HotVersion } from '@/src/backend/hot.ts';
+import { disagreements } from '@/src/hot/compiled/agreement.ts';
+import {
+    buildArtifact,
+    contractCheckTarget,
+    emitProject,
+    prepareProject,
+} from '@/src/platform-project.ts';
 import { runArtifact } from '@/src/boundary/index.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { CompileError } from '@/src/frontend.ts';
@@ -187,12 +194,17 @@ describe('game-2d platform contract diagnostics', () => {
 
     it('rejects a draw with the wrong arity or type', () => {
         const text = emptyText.replace(
-            'fn draw(state: State) {',
-            'fn draw(state: State, extra: Int) {',
+            'fn draw(~state: ~State) {',
+            'fn draw(~state: ~State, extra: Int) {',
         );
         const rendered = diagnostic('bad-draw', text);
         expect(rendered).toContain('draw');
         expect(rendered).toMatch(/arity|argument|expected|type/i);
+    });
+
+    it('rejects a draw that takes the state as a value', () => {
+        const text = emptyText.replace('fn draw(~state: ~State) {', 'fn draw(state: State) {');
+        expect(diagnostic('value-draw', text)).toContain('draw');
     });
 
     it('rejects a step without a state lens parameter', () => {
@@ -215,6 +227,38 @@ describe('game-2d platform contract diagnostics', () => {
             .replace('title :: String\n', '')
             .replace('const title = "empty"\n', '');
         expect(diagnostic('no-title', text)).toContain('title');
+    });
+
+    it('takes edits under hot reload that leave the state as it is', () => {
+        const text = readFileSync(join(appsDir, 'pong.lm'), 'utf8');
+        const w = workspace();
+        const file = w.app('pong', text);
+        const slots = new HotSlots();
+        const version = (source: string, module: boolean) => {
+            const project = prepareProject({
+                file,
+                text: source,
+                sourceId: file,
+                target: 'native',
+                typeErrors: 'strict',
+                writeGeneratedSources: false,
+                resolveTarget: contractCheckTarget,
+            });
+            const hot = new HotVersion(slots, module);
+            return { project, version: hot, emitted: emitProject(project, { hot }) };
+        };
+        const edited = (from: string, to: string) => {
+            expect(text).toContain(from);
+            return disagreements(first, version(text.replaceAll(from, to), true));
+        };
+        const first = version(text, false);
+        expect(edited('240.0', '480.0')).toEqual([]);
+        const grown = text
+            .replace('rightScore: Int,', 'rightScore: Int, wins: Int,')
+            .replace('rightScore: 0,', 'rightScore: 0, wins: 0,');
+        expect(disagreements(first, version(grown, true))).toMatchObject([
+            { kind: 'type', name: 'State' },
+        ]);
     });
 
     it('exposes Draw.text and Draw.textWidth to apps', () => {
@@ -328,15 +372,15 @@ fn step(mut ~state: mut ~State, input: Input) {
     ()
 }
 
-fn draw(state: State) {
+fn draw(~state: ~State) {
     Draw.clear(Draw.black())
-    Draw.rect(boolF(state.heldA), boolF(state.pressedA), boolF(state.releasedA), Float.fromInt(state.presses), true, Draw.white())
-    Draw.rect(boolF(state.mouseDown), boolF(state.mousePressed), boolF(state.mouseReleased), state.wheel, true, Draw.white())
-    Draw.rect(state.dt, state.time, u32F(state.width), u32F(state.height), true, Draw.white())
-    Draw.line(state.mouseX, state.mouseY, boolF(state.quit), 0.0, 1.0, Draw.white())
+    Draw.rect(boolF(dup(~state.heldA)), boolF(dup(~state.pressedA)), boolF(dup(~state.releasedA)), Float.fromInt(dup(~state.presses)), true, Draw.white())
+    Draw.rect(boolF(dup(~state.mouseDown)), boolF(dup(~state.mousePressed)), boolF(dup(~state.mouseReleased)), dup(~state.wheel), true, Draw.white())
+    Draw.rect(dup(~state.dt), dup(~state.time), u32F(dup(~state.width)), u32F(dup(~state.height)), true, Draw.white())
+    Draw.line(dup(~state.mouseX), dup(~state.mouseY), boolF(dup(~state.quit)), 0.0, 1.0, Draw.white())
 }
 
-fn done(state: State): Bool { state.ticks >= 100 }
+fn done(~state: ~State): Bool { dup(~state.ticks) >= 100 }
 `;
 
 const DRAWLOG_APP = `app { pf: platform "../platform" }
@@ -361,7 +405,7 @@ fn step(mut ~state: mut ~State, _input: Input) {
     ()
 }
 
-fn draw(_state: State) {
+fn draw(~_state: ~State) {
     Draw.clear(Draw.rgb(1, 2, 3))
     Draw.rect(10.0, 20.0, 30.0, 40.0, true, Draw.rgba(255, 0, 0, 128))
     Draw.rect(10.0, 20.0, 0.0, 40.0, true, Draw.white())
@@ -385,7 +429,7 @@ fn draw(_state: State) {
     Draw.text(3.0, 4.0, 1.0, "hé", Draw.white())
 }
 
-fn done(state: State): Bool { state.ticks >= 1 }
+fn done(~state: ~State): Bool { dup(~state.ticks) >= 1 }
 `;
 
 const TEXT_METRICS_APP = `app { pf: platform "../platform" }
@@ -410,7 +454,7 @@ fn step(mut ~state: mut ~State, _input: Input) {
     ()
 }
 
-fn draw(_state: State) {
+fn draw(~_state: ~State) {
     Draw.clear(Draw.black())
     Draw.rect(0.0, 0.0, Draw.textWidth("abc", 2.0), 1.0, true, Draw.white())
     Draw.rect(0.0, 0.0, Draw.textWidth("abc", 1.5), 1.0, true, Draw.white())
@@ -425,7 +469,7 @@ fn draw(_state: State) {
     Draw.rect(0.0, 0.0, Draw.textWidth("abc", 5000.0), 1.0, true, Draw.white())
 }
 
-fn done(state: State): Bool { state.ticks >= 1 }
+fn done(~state: ~State): Bool { dup(~state.ticks) >= 1 }
 `;
 
 const TRAP_APP = `app { pf: platform "../platform" }
@@ -449,11 +493,11 @@ fn step(mut ~state: mut ~State, _input: Input) {
     ()
 }
 
-fn draw(_state: State) {
+fn draw(~_state: ~State) {
     Draw.clear(Draw.black())
 }
 
-fn done(state: State): Bool { state.ticks >= 3 }
+fn done(~state: ~State): Bool { dup(~state.ticks) >= 3 }
 `;
 
 suite(suiteName, () => {

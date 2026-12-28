@@ -809,8 +809,8 @@ fn drawEdges(x: Float, y: Float, r: Float, shape: Int, k: Int, px: Float, py: Fl
     }
 }
 
-draw :: (State) ={!Draw.Draw}> ()
-fn draw(state: State) {
+draw :: (~State) ={!Draw.Draw}> ()
+fn draw(~state: ~State) {
     Draw.clear(Draw.rgb(8, 8, 18))
     try {
         drawAsteroids(~state.asteroids, 0, dup(~state.asteroidCount))
@@ -926,5 +926,5 @@ fn drawText(~state: ~State) {
     }
 }
 
-done :: (State) ={![]}> Bool
-fn done(state: State): Bool { state.quit }
+done :: (~State) ={![]}> Bool
+fn done(~state: ~State): Bool { dup(~state.quit) }

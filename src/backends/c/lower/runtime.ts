@@ -1,4 +1,3 @@
-import type { CBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
 import { outOfMemoryExitStatus, outOfMemoryPrefix } from '@/src/resource-limits.ts';
 import { intRuntime } from '../numbers.ts';
@@ -17,7 +16,7 @@ import type { CLowering } from './module.ts';
 type Functions = TranslationUnit['functions'];
 
 /** What the runtime functions are for: a platform's instances, and constants to leave alone. */
-export type RuntimeOptions = { boundary: CBoundaryOptions | undefined; constants: boolean };
+export type RuntimeOptions = { boundary: boolean; constants: boolean };
 
 /** The runtime functions, with what each mentions and the prototypes that come last. */
 export function addRuntime(
@@ -81,7 +80,7 @@ export function addRuntime(
 }
 
 /** The functions that stop the program. */
-const failures = (boundary: CBoundaryOptions | undefined): Functions => [
+const failures = (boundary: boolean): Functions => [
     {
         name: 'laminar_trap',
         signature:

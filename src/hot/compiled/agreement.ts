@@ -34,7 +34,7 @@ import {
 /** One version of the program, as far as another one has to agree with it. */
 export type HotBuild = {
     project: Pick<PreparedPlatformProject, 'program' | 'platform' | 'operations' | 'files'>;
-    emitted: Pick<EmittedBoundary, 'files'>;
+    emitted: Pick<EmittedBoundary, 'files' | 'abiFingerprint'>;
     version: HotVersion;
 };
 
@@ -46,7 +46,40 @@ export function disagreements(old: HotBuild, next: HotBuild): HotDisagreement[] 
         ...platformDisagreements(old, next),
     ];
     // The others are what a person wrote. This is only worth saying when none of them explains it.
-    return distinct(found.length ? found : abiDisagreements(old, next));
+    return distinct(
+        found.length
+            ? found
+            : [...interfaceDisagreements(old, next), ...abiDisagreements(old, next)],
+    );
+}
+
+/**
+ * What the running host was compiled against, if the new version has another interface. Under
+ * ABI 3 the fingerprint covers the layout of every value that the host may hold, and how the
+ * program calls the functions in them. That can change when no type does: the first call of a
+ * function type with a lens on two variables adds an entry to the record of all its functions.
+ */
+export function interfaceDisagreements(old: HotBuild, next: HotBuild): HotDisagreement[] {
+    if (old.emitted.abiFingerprint === next.emitted.abiFingerprint) return [];
+    const functions = [...old.version.held].filter(([key, { called }]) => {
+        const after = next.version.held.get(key);
+        return after && after.called !== called;
+    });
+    if (functions.length)
+        return functions.map(([, { type }]) => ({
+            kind: 'type',
+            name: readableType(type),
+            oldType: 'a function that the host may hold, laid out for the calls in the program',
+            newType: 'laid out for other calls',
+        }));
+    return [
+        {
+            kind: 'platform',
+            name: 'values that the host holds',
+            oldType: 'laid out as the host was built for',
+            newType: 'laid out in another way',
+        },
+    ];
 }
 
 const definitionUnits = (program: TypedProgram): Map<string, IRUnit> =>
@@ -166,7 +199,10 @@ export function platformDisagreements(old: HotBuild, next: HotBuild): HotDisagre
     if (operations.length) return operations;
     return [
         ...changedFiles(hostFiles(old), hostFiles(next)),
-        ...changedFiles(bindingFiles(old.emitted.files), bindingFiles(next.emitted.files)),
+        // With another interface they differ too, and `interfaceDisagreements` says more.
+        ...(old.emitted.abiFingerprint === next.emitted.abiFingerprint
+            ? changedFiles(bindingFiles(old.emitted.files), bindingFiles(next.emitted.files))
+            : []),
     ].map((name) => ({
         kind: 'platform',
         name,

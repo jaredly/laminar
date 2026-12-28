@@ -343,6 +343,21 @@ export function abiFingerprint(input: AbiFingerprintInput): string {
     return `sha256:${stableHash(canonicalJson(canonical))}`;
 }
 
+/**
+ * The ABI fingerprint of a boundary that publishes the program's own layouts (ABI 3 on C and Go).
+ * `abiFingerprint` is made when a boundary is validated, before anything is laid out, and says
+ * nothing of what an opaque type holds. So once the program is lowered, this adds `declarations`:
+ * all that a host compiles against, in order and without comments. A host does not see how the
+ * program calls the functions that it holds, so `called` says that apart. It is empty if it holds
+ * none.
+ */
+export const publishedFingerprint = (
+    abiFingerprint: string,
+    declarations: readonly string[],
+    called: string,
+): string =>
+    `sha256:${stableHash(canonicalJson({ schemaVersion: 1, abiFingerprint, declarations, ...(called ? { called } : {}) }))}`;
+
 /** Canonical checked IR constants for lowering keys. IR metadata numbers remain JSON integers. */
 export function canonicalCheckedProgram(value: unknown): unknown {
     if (typeof value === 'bigint') return encodeInteger(value);

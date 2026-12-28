@@ -3,6 +3,14 @@
 // generate conversions. They carry only plain data and generated type spellings, never file or
 // process state.
 
+import type {
+    EntryPolicy,
+    ErrorRow,
+    WireSignature,
+    WireTypeGraph,
+    WireTypeId,
+} from '@/src/boundary/types.ts';
+
 export type WireValueKind =
     | 'unit'
     | 'bool'
@@ -239,6 +247,8 @@ export type GoBoundaryHostPlan = GoBoundaryCallPlan & {
 
 export type GoBoundaryOptions = {
     readonly packageName: string;
+    /** Whether a successful entry leaves the instance ready for another or finished. */
+    readonly entryPolicy: EntryPolicy;
     readonly exports: readonly GoBoundaryExportPlan[];
     readonly hosts: readonly GoBoundaryHostPlan[];
     /** Wire record, union and list declarations in one dependency order: each follows its contents. */
@@ -510,13 +520,65 @@ export type ReferenceCallPlan = {
 /** The whole TypeScript reference interface of a validated ABI 3 boundary. */
 export type ReferenceBoundaryPlan = {
     readonly abiVersion: number;
-    /** Runtime layout contract version the declarations commit to (`REFERENCE_LAYOUT_VERSION`). */
+    /** Runtime layout contract version the declarations commit to (`TS_REFERENCE_VERSIONS`). */
     readonly layoutVersion: number;
-    /** Optional generated helper API version (`REFERENCE_HELPER_API_VERSION`). */
+    /** Optional generated helper API version (`TS_REFERENCE_VERSIONS`). */
     readonly helperApiVersion: number;
     readonly declarations: readonly ReferenceDeclarationPlan[];
     /** In validated wrapper order. */
     readonly exports: readonly ReferenceCallPlan[];
     /** In validated operation order. */
     readonly hosts: readonly ReferenceCallPlan[];
+};
+
+/**
+ * How an argument crosses by reference (ABI 3), to an entry or to a hosted operation: given for
+ * good, lent as a value that only its holder counts, as a lens on the caller's variable, or as the
+ * handle of a resource.
+ */
+export type ReferenceArgument = 'given' | 'lent' | 'lens' | 'handle';
+
+/** An entry whose values cross by reference (ABI 3). Its code says which layouts they have. */
+export type ReferenceEntry = {
+    /** The public symbol of the entry. */
+    readonly symbol: string;
+    readonly parameters: readonly ReferenceArgument[];
+    /** What its parameters and its result are, for the names that a host has for functions. */
+    readonly types: WireSignature;
+    /** The result is `mut`: nothing else holds any of it. */
+    readonly alone: boolean;
+};
+
+/**
+ * A hosted operation whose values cross by reference (ABI 3). The program may never call it, so its
+ * layouts are here, those of whole variables where it is lent one. A resource has none: only its
+ * handle crosses.
+ */
+export type ReferenceOperation = {
+    /** The identity that the program's wrappers of it have. */
+    readonly definition: string;
+    /** Its member of the host table. */
+    readonly symbol: string;
+    readonly parameters: readonly { readonly how: ReferenceArgument; readonly layout?: string }[];
+    /** See `ReferenceEntry.types`. */
+    readonly types: WireSignature;
+    /** `alone`: the result is `mut`, so nothing else may hold any of it. */
+    readonly result: { readonly layout?: string; readonly alone: boolean };
+    /** The union of what it throws, if it throws. */
+    readonly error?: string;
+    /** It is declared `!Async`: see `ValidatedOperation.waits`. */
+    readonly waits?: 'interruptible' | 'keeps';
+};
+
+/**
+ * What crosses a boundary by reference (ABI 3): each type of its signatures with the layout that
+ * the program gives it, once each. It names every declared operation and entry, so it does not
+ * depend on which operations the program calls. Resources are not here: they cross as handles.
+ */
+export type CrossingTypes = {
+    /** What the types are, with the field and case names that layouts do not have. */
+    readonly types: WireTypeGraph;
+    readonly values: readonly { readonly type: WireTypeId; readonly layout: string }[];
+    /** What entries and operations throw. A row's cases are those of a union. */
+    readonly errors: readonly { readonly row: ErrorRow; readonly layout: string }[];
 };

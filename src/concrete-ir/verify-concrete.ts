@@ -29,7 +29,11 @@ import {
 } from '../representations/representation-key.ts';
 import { verifyRepresentations } from '../representations/verify-representations.ts';
 import { nestedBlocks, typeKey, type IRBlock } from '../typed-ir/typed-ir.ts';
-import { borrowedParameters, lentArguments } from '../typed-ir/place-semantics.ts';
+import {
+    borrowedArguments,
+    borrowedParameters,
+    lentArguments,
+} from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
 import type {
@@ -46,7 +50,10 @@ import type {
     ConcreteWrapper,
     ConcreteInstruction,
     LayoutOrigin,
+    PublishedFunction,
 } from './concrete-ir.ts';
+import { publishedCall } from './published-calls.ts';
+import { boundaryFunctions } from '../representations/boundary-functions.ts';
 import { nativeDefinition } from '../definition-names.ts';
 
 const NATIVE_FST = nativeDefinition('fst');
@@ -417,6 +424,19 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         else if (t.tag === 'tuple') t.items.forEach(discoverType);
     };
     p.analysis.layouts.forEach((l) => discoverType(l.type));
+    const functions = boundaryFunctions(p.semantic, p.analysis.layoutDefinitions);
+    functions.forEach(({ type }) => discoverType(type));
+    const hostCalls = new Map(
+        functions
+            .filter((f) => f.crosses)
+            .map(({ type }, n) => {
+                const { type: _, ...call } = p.analysis.boundary![n]!;
+                [...call.arguments, call.result].forEach(discover);
+                const contract = { ...call, borrowed: borrowedArguments(type) };
+                addContract(typeKey(type), contract);
+                return [type, contract] as const;
+            }),
+    );
     const graphKey = graphKeyOf(
         layoutDefinitionsKey(
             relevantDefinitions(
@@ -1043,6 +1063,21 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         verifyBody(e.unit, units.get(e.unit)!.entry, c.body, e, p.analysis.roots[i]!.result);
     });
     eq(p.entries, expectedEntries, 'Entry code coverage mismatch');
+    eq(p.published, p.semantic.published?.map(data), 'Published layout mismatch');
+    eq(
+        p.publishedFunctions ?? [],
+        functions.map(({ type }): PublishedFunction => {
+            const k = typeKey(type);
+            const { layout, entries } = typeRecord(k);
+            const contract = hostCalls.get(type);
+            if (!contract) return { type, layout };
+            const key = contractKey(contract);
+            const { abi, field } =
+                entries[orderedContracts(k).findIndex((c) => contractKey(c) === key)]!;
+            return { type, layout, call: publishedCall(type, abi, field, data) };
+        }),
+        'Published function mismatch',
+    );
     eq(
         [...callableByGroup.keys()].sort(),
         [...descriptors].sort(),

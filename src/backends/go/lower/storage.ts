@@ -46,6 +46,7 @@ const parts = (low: GoLowering, data: Data): Data[] =>
 /** What a wrapper holds, as storage, then the box it is in if it is boxed. */
 function splitWrapper(low: GoLowering, s: Leaf, held: Variant): Data[] {
     const { sumParts } = low.layouts;
+    const { caseMember } = low.names;
     const { dot, go, member, star } = low.code;
     if (s.scattered) {
         // Its parts are what the lens points at, read and written where they are.
@@ -62,7 +63,7 @@ function splitWrapper(low: GoLowering, s: Leaf, held: Variant): Data[] {
         if (pointers.length)
             return [pointers[0]!.name.includes('_') ? pointers.map(leaf) : leaf(pointers[0]!)];
     }
-    const slot = () => dot(code(s.expression), 'v0');
+    const slot = () => dot(code(s.expression), caseMember(s.layout, 0));
     const key = goText`${s.key ?? s.expression}.v0`;
     if (held.boxed)
         return [
@@ -82,7 +83,7 @@ function splitWrapper(low: GoLowering, s: Leaf, held: Variant): Data[] {
             layout: held.layout,
             ...(s.address
                 ? {
-                      ...addressed(low, go`(*${s.address}).${member('v0')}`),
+                      ...addressed(low, go`(*${s.address}).${member(caseMember(s.layout, 0))}`),
                       ...(s.heap ? { heap: true } : {}),
                   }
                 : {}),
@@ -93,16 +94,16 @@ function splitWrapper(low: GoLowering, s: Leaf, held: Variant): Data[] {
 /** A split wrapper as a value again, in the box it came in if it has one. */
 function rewrap(low: GoLowering, data: Data[], id: string): Expr {
     const { onlyCase } = low.layouts;
-    const { tagValue, type } = low.names;
-    const { go } = low.code;
+    const { type } = low.names;
+    const { go, tagged } = low.code;
     const held = onlyCase(id)!;
     const contents = read(low, data[0]!, held.layout);
     const box = boxPart(data);
-    if (!box) return go`${type(id)}{tag: ${tagValue(id, 0)}, v0: ${contents}}`;
+    if (!box) return tagged(id, 0, contents);
     // A helper, so that what is held is all read before any of it is overwritten.
     const name = low.registry.unionHelper('rewrap', id, (name) => ({
         signature: goText`func ${name}(box ${type(boxLayout(id))}, value ${type(held.layout)}) ${type(id)}`,
-        body: ['*box = value', goText`return ${type(id)}{tag: ${tagValue(id, 0)}, v0: box}`],
+        body: ['*box = value', goText`return ${tagged(id, 0, 'box')}`],
     }));
     return go`${name}(${code(box.expression)}, ${contents})`;
 }
@@ -148,8 +149,8 @@ ${joinCode(
 /** For each case of the union that a scattered lens denotes, its value if the tag says so. */
 export function sumCases(low: GoLowering, expression: Expr, id: string): Expr[] {
     const { layout, sumParts, variant } = low.layouts;
-    const { tagValue, type } = low.names;
-    const { dot, go, joinCode, member, star, zero } = low.code;
+    const { type } = low.names;
+    const { dot, go, joinCode, member, star, tagged, zero } = low.code;
     const parts = sumParts(id)!;
     return layout(parts.union).fields.map((_, k) => {
         const v = variant(parts.union, k);
@@ -166,7 +167,7 @@ export function sumCases(low: GoLowering, expression: Expr, id: string): Expr[] 
                         ', ',
                     )}}`
                   : star(dot(expression, pointers[0]!.name));
-        return go`${type(parts.union)}{tag: ${tagValue(parts.union, k)}, v${k}: ${contents}}`;
+        return tagged(parts.union, k, contents);
     });
 }
 

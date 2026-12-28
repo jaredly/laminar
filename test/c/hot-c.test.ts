@@ -7,7 +7,9 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { HotSlots, HotVersion } from '@/src/backend/hot.ts';
-import { hotHostFlags, hotModuleFlags } from '@/src/backends/c/hot-runtime.ts';
+import { hotHostFlags, hotModuleFlags, hotSource } from '@/src/backends/c/hot-runtime.ts';
+import { hotReserved } from '@/src/backends/c/lower/hot.ts';
+import { CNames } from '@/src/backends/c/names.ts';
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
 import { emitArtifact, emitProject, prepareProject } from '@/src/platform-project.ts';
 import { executionEnabled } from '../backend/backends.ts';
@@ -180,6 +182,31 @@ describe('slots', () => {
         expect(after.index).toBeGreaterThanOrEqual(size);
     });
 
+    it('changes a slot when functions in what it takes have another record', () => {
+        // The type says nothing of how its function is called, and at first nothing calls one.
+        const held = (more = '0') => `
+app { pf: platform "${platform}" }
+import pf.Console
+type Held = {f: (Bool) ={![]}> Int, n: Int}
+keep :: (Held) => Int
+fn keep(held) { held.n }
+more :: ((Bool) => Int) => Int
+fn more(f) { ${more} }
+fn plain(n: Int): Int { n }
+fn main() {
+    let f = fn (b) { if b { 1 } else { 2 } }
+    Console.print("\${keep(Held.{f: f, n: 1})} \${more(f)} \${plain(1)}")
+}
+`;
+        const slots = new HotSlots();
+        const first = emit(held(), slots).hot;
+        expect(slotOf(emit(held('1'), slots, true).hot, 'keep')).toEqual(slotOf(first, 'keep'));
+        const called = emit(held('f(true)'), slots, true).hot;
+        expect(slotOf(called, 'keep').instance).toBe(slotOf(first, 'keep').instance);
+        expect(slotOf(called, 'keep').key).not.toBe(slotOf(first, 'keep').key);
+        expect(slotOf(called, 'plain')).toEqual(slotOf(first, 'plain'));
+    });
+
     it('changes a slot when a parameter is no longer lent', () => {
         const slots = new HotSlots();
         const first = emit(lending(), slots).hot;
@@ -222,6 +249,15 @@ describe('emission', () => {
         expect(text(host, 'generated/program.c')).not.toContain('lm_hot_module');
         expect(text(module, 'generated/program.c')).toContain('lm_hot_module');
         expect(text(module, 'generated/hot.c')).toBeUndefined();
+    });
+
+    it('keeps every function that the runtime calls out of the names of the program', () => {
+        const names = new CNames(hotReserved);
+        const called = [...hotSource.matchAll(/(?<![\w.])([a-z]\w*)\(/g)].map((m) => m[1]!);
+        expect(called).toContain('read');
+        const own = /^(?:hot_|atomic_|(?:if|while|for|return|sizeof|entry|defined|constructor)$)/;
+        const free = called.filter((name) => !own.test(name) && names.source(name) === name);
+        expect(free).toEqual([]);
     });
 
     it('leaves nothing of it in an ordinary build', () => {

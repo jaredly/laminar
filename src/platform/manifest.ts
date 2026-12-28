@@ -44,8 +44,8 @@ export type PlatformAdapter = {
     /**
      * `single` (the default for native and node products): an instance serves one entry.
      * `repeatable`: a successful entry returns the instance to Ready so the host can enter
-     * again. Supported on C executables (whose host supplies `main`) and embedded products,
-     * except on Go, which does not implement the repeatable lifecycle.
+     * again. Supported on C and Go executables (whose host supplies `main`) and embedded
+     * products.
      */
     entryPolicy?: 'single' | 'repeatable';
     /**
@@ -433,7 +433,7 @@ export function selectPlatformAdapter(
         fail(
             source,
             'abi-version',
-            `Adapter ${adapter.id} selects host ABI ${adapter.abiVersion} (runtime values by reference), which exists only on the ts-node and ts-browser profiles, not ${adapter.profile}`,
+            `Adapter ${adapter.id} selects host ABI ${adapter.abiVersion} (runtime values by reference), which the ${adapter.profile} profile does not have`,
         );
     return adapter;
 }

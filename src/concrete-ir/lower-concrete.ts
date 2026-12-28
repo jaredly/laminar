@@ -44,8 +44,13 @@ import {
 } from '../specialize/specialize.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
-import { borrowedParameters, lentArguments } from '../typed-ir/place-semantics.ts';
+import {
+    borrowedArguments,
+    borrowedParameters,
+    lentArguments,
+} from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
+import { boundaryFunctions } from '../representations/boundary-functions.ts';
 import {
     layoutDefinitionsKey,
     relevantDefinitions,
@@ -61,7 +66,9 @@ import type {
     ConcreteInstruction,
     ConcreteCode,
     ConcreteField,
+    PublishedFunction,
 } from './concrete-ir.ts';
+import { publishedCall } from './published-calls.ts';
 import { verifyConcreteProgram } from './verify-concrete.ts';
 import { nativeDefinition } from '../definition-names.ts';
 
@@ -251,6 +258,19 @@ export function lowerConcreteProgram(
         else if (t.tag === 'tuple') t.items.forEach(discoverType);
     };
     analysis.layouts.forEach((l) => discoverType(l.type));
+    const functions = boundaryFunctions(semantic, analysis.layoutDefinitions);
+    functions.forEach(({ type }) => discoverType(type));
+    /** The host's call of each function type that crosses. */
+    const hostCalls = new Map<SemanticType, Contract>();
+    functions
+        .filter((f) => f.crosses)
+        .forEach(({ type }, n) => {
+            const { type: _, ...call } = analysis.boundary![n]!;
+            const contract = { ...call, borrowed: borrowedArguments(type) };
+            [...call.arguments, call.result].forEach(discover);
+            addContract(typeGroup(typeKey(type)), contract);
+            hostCalls.set(type, contract);
+        });
     // Names the whole program. Every code and wrapper key holds it, so it is hashed: with the full
     // description in each key, lowering would cost references times program size.
     const graphKey = graphKeyOf(
@@ -746,6 +766,17 @@ export function lowerConcreteProgram(
         });
     });
     groups.forEach(callable);
+    const published = semantic.published?.map((type) => table.data(type));
+    const publishedFunctions = functions.map(({ type }): PublishedFunction => {
+        const g = typeGroup(typeKey(type));
+        const contract = hostCalls.get(type);
+        const called = { type, layout: callable(g).layout };
+        if (!contract) return called;
+        const key = contractKey(contract);
+        const { abi, field } =
+            callable(g).entries[sortedContracts(g).findIndex((c) => contractKey(c) === key)]!;
+        return { ...called, call: publishedCall(type, abi, field, (t) => table.data(t)) };
+    });
     const finished = table.finish();
     const output: ConcreteProgram = {
         schemaVersion: 1,
@@ -764,6 +795,8 @@ export function lowerConcreteProgram(
             abis: finished.abis.map((a) => a.id).sort(),
             code: code.map((c) => c.id).sort(),
         },
+        ...(published ? { published } : {}),
+        ...(publishedFunctions.length ? { publishedFunctions } : {}),
         ...(hostOperations.size ? { hostOperations: [...hostOperations].sort() } : {}),
     };
     if (verifyIR) verifyConcreteProgram(output);
@@ -777,6 +810,10 @@ export type ConcreteCompileOptions = {
     maxInstances?: number;
     /** See `specializeOptimizedProgram`. */
     lendsAlways?: boolean;
+    /** See `inferRepresentations`. */
+    replaceable?: boolean;
+    /** See `specializeOptimizedProgram`. Their layouts are `ConcreteProgram.published`. */
+    published?: readonly SemanticType[];
     maxVariants?: number;
     maxWorkItems?: number;
     layoutDefinitions?: readonly NominalLayoutDefinition[];
@@ -810,12 +847,14 @@ export function compileOptimizedConcreteProgram(
     const semantic = specializeOptimizedProgram(optimized, target, roots, {
         maxInstances: options.maxInstances,
         lendsAlways: options.lendsAlways,
+        published: options.published,
     });
     const analysis = inferRepresentations(semantic, {
         specializeLenses: options.specializeLenses,
         maxVariants: options.maxVariants,
         maxWorkItems: options.maxWorkItems,
         layoutDefinitions: options.layoutDefinitions,
+        replaceable: options.replaceable,
         entryArguments: roots.flatMap((r, i) =>
             r.parameters ? [{ unit: semantic.roots[i]!, entry: i, arguments: r.parameters }] : [],
         ),

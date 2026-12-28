@@ -53,9 +53,9 @@ function focusCopy(f: FunctionState, view: View, id: string, body: Statement[]):
         const contents = read(low, storage.get(view), scattered.union);
         const focus = declare(f, scattered.union, contents, body);
         locals.mutable(focus);
-        return go`${type(id)}{tag: ${dot(focus, 'tag')}, ${joinCode(
+        return go`${type(id)}{${member('tag')}: ${dot(focus, 'tag')}, ${joinCode(
             scattered.pointers.map((p) => {
-                const held = dot(focus, `v${p.variant}`);
+                const held = dot(focus, low.names.caseMember(scattered.union, p.variant));
                 return go`${member(p.name)}: &${p.name.includes('_') ? dot(held, `item${p.index}`) : held}`;
             }),
             ', ',

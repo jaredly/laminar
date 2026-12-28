@@ -4,6 +4,7 @@ import type { Syntax } from '@/src/backend/imperative/locals.ts';
 import type { Statement } from '@/src/backend/imperative/statements.ts';
 import { cScalars } from './names.ts';
 import { intOperators } from './numbers.ts';
+import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
 import type { WordType } from '@/src/scalars.ts';
 
 export type { Statement } from '@/src/backend/imperative/statements.ts';
@@ -12,6 +13,8 @@ export type TranslationUnit = {
     functions: { name?: string; signature: string; body: Statement[] }[];
     /** Library mode: the host-facing header for the exported functions. */
     header?: string[];
+    /** What a host shares with the program (ABI 3), for the header that the unit includes. */
+    published?: PublishedDeclaration[];
 };
 export function identifier(name: string): string {
     if (!/^[A-Za-z_][A-Za-z_0-9]*$/.test(name)) throw Error(`Invalid C identifier: ${name}`);

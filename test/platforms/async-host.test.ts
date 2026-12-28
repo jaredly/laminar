@@ -596,17 +596,32 @@ func main() {
 }
 `,
 };
-const probing = (body: string): string => {
+/** The host in Go is the same for ABI 2 and 3, as no value here has parts. */
+const probingWith = (body: string, goAbi: 2 | 3): string => {
     const root = temporary();
     const header = 'app { pf: platform "./pf" }\nimport pf.Probe\nimport pf.Conn\n';
-    write(root, { ...probe, 'main.lm': header + body });
+    const config = JSON.parse(probe['pf/platform.json']);
+    config.adapters['go-native'].abiVersion = goAbi;
+    write(root, {
+        ...probe,
+        'pf/platform.json': JSON.stringify(config),
+        'main.lm': header + body,
+    });
     return join(root, 'main.lm');
 };
+const probing = (body: string): string => probingWith(body, 2);
 
 describe('an operation whose task is cancelled', () => {
-    for (const target of targets) {
-        when(target)(`is interrupted, and finished with before its scope: ${target}`, async () => {
-            const file = probing(`
+    for (const [target, abi] of [
+        ['ts', 2],
+        ['go', 2],
+        ['go', 3],
+    ] as const) {
+        const probing = (body: string) => probingWith(body, abi);
+        when(target)(
+            `is interrupted, and finished with before its scope: ${target}, ABI ${abi}`,
+            async () => {
+                const file = probing(`
 fn main() {
     let t = ~async Probe.hang()
     Probe.hung()
@@ -617,15 +632,18 @@ fn main() {
       if false { Task.await(~u) } else { () } }
     Probe.line("left")
 }`);
-            expect(await run(file, target)).toEqual({
-                status: 0,
-                stdout: 'hang\nstopped\ncancelled\nhang\nstopped\nleft\n',
-                stderr: '',
-            });
-        });
+                expect(await run(file, target)).toEqual({
+                    status: 0,
+                    stdout: 'hang\nstopped\ncancelled\nhang\nstopped\nleft\n',
+                    stderr: '',
+                });
+            },
+        );
 
-        when(target)(`may give a result after all, which is kept: ${target}`, async () => {
-            const file = probing(`
+        when(target)(
+            `may give a result after all, which is kept: ${target}, ABI ${abi}`,
+            async () => {
+                const file = probing(`
 fn work() {
     Probe.line("given \${Probe.answer()}")
     Probe.hang()
@@ -637,14 +655,15 @@ fn main() {
     Task.cancel(~t)
     Probe.line("cancelled")
 }`);
-            expect(await run(file, target)).toEqual({
-                status: 0,
-                stdout: 'given 5\ncancelled\n',
-                stderr: '',
-            });
-        });
+                expect(await run(file, target)).toEqual({
+                    status: 0,
+                    stdout: 'given 5\ncancelled\n',
+                    stderr: '',
+                });
+            },
+        );
 
-        when(target)(`is not interrupted in a cleanup: ${target}`, async () => {
+        when(target)(`is not interrupted in a cleanup: ${target}, ABI ${abi}`, async () => {
             const file = probing(`
 fn slowly() ~{
     lens x <- 1
@@ -665,8 +684,10 @@ fn main() {
             });
         });
 
-        when(target)(`is performed if it was given what must not be lost: ${target}`, async () => {
-            const file = probing(`
+        when(target)(
+            `is performed if it was given what must not be lost: ${target}, ABI ${abi}`,
+            async () => {
+                const file = probing(`
 fn work() {
     let mut c = Conn.open()
     Conn.close(c)
@@ -677,14 +698,15 @@ fn main() {
     Task.cancel(~async work())
     Probe.line("cancelled")
 }`);
-            const { stdout, ...rest } = await run(file, target);
-            expect(rest).toEqual({ status: 0, stderr: '' });
-            // Go may have got further by then.
-            const lines = stdout.replace('hang\nstopped\n', '');
-            expect(target === 'go' ? lines : stdout).toBe('open\nclose 1\ncancelled\n');
-        });
+                const { stdout, ...rest } = await run(file, target);
+                expect(rest).toEqual({ status: 0, stderr: '' });
+                // Go may have got further by then.
+                const lines = stdout.replace('hang\nstopped\n', '');
+                expect(target === 'go' ? lines : stdout).toBe('open\nclose 1\ncancelled\n');
+            },
+        );
 
-        when(target)(`says so, and must not if it is not: ${target}`, async () => {
+        when(target)(`says so, and must not if it is not: ${target}, ABI ${abi}`, async () => {
             const { status, stdout, stderr } = await run(
                 probing('fn main() { Probe.lie()\n Probe.line("not reached") }'),
                 target,

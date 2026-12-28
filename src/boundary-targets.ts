@@ -40,4 +40,8 @@ export const defaultAssemblyDrivers: AssemblyDrivers = createAssemblyDrivers([
     tsAssemblyDriver,
 ]);
 
-export { compileBoundary, type CompiledBoundary } from './backend/boundary-compile.ts';
+export {
+    compileBoundary,
+    compileConcreteBoundary,
+    type CompiledBoundary,
+} from './backend/boundary-compile.ts';

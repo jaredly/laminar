@@ -45,7 +45,6 @@ import {
     isDirectWasmProfile,
     isReferenceAbi,
     isTsProfile,
-    REFERENCE_ABI_VERSION,
     SUPPORTED_ABI_VERSION,
     SUPPORTED_ABI_VERSIONS,
     invalid,
@@ -301,30 +300,12 @@ export function validateBoundary(
             ),
         );
     // The direct Wasm profile has one wire convention: ABI 1 (data only). Resources (ABI 2) and
-    // the TypeScript reference interface (ABI 3) are separate designs and are refused by name.
+    // the reference interface (ABI 3) are separate designs and are refused by name.
     if (isDirectWasmProfile(spec.profile) && spec.abiVersion !== SUPPORTED_ABI_VERSION)
         diagnostics.push(
             diag(
                 'boundary/unsupported-abi',
                 `Profile ${spec.profile} supports only boundary ABI ${SUPPORTED_ABI_VERSION}, not ${String(spec.abiVersion)}`,
-            ),
-        );
-    // The reference interface exists only where the program's values are the host's values, which
-    // is the TypeScript profiles; any other profile refuses it by name rather than silently
-    // falling back to the copying wire format.
-    if (
-        !isDirectWasmProfile(spec.profile) &&
-        (SUPPORTED_ABI_VERSIONS as readonly number[]).includes(spec.abiVersion) &&
-        !abiAvailableOnProfile(spec.abiVersion, spec.profile)
-    )
-        diagnostics.push(
-            diag(
-                'boundary/unsupported-abi',
-                `Boundary ABI ${spec.abiVersion} (runtime values by reference) is available only on the ts-node and ts-browser profiles, not ${spec.profile}`,
-                undefined,
-                [
-                    `Use ABI ${REFERENCE_ABI_VERSION - 1} or lower on ${spec.profile}; C, Go and WebAssembly reference interfaces are separate work`,
-                ],
             ),
         );
     const referenceInterface =
@@ -381,10 +362,9 @@ export function validateBoundary(
         // profiles that convert through C: stage 7, Go: stage 8). An explicit `false` restores the
         // old rejection (tests of the gate).
         allowNominalSums: spec.allowNominalSums ?? true,
-        // `Option` is an ordinary tagged value in the TypeScript program (`{tag: 'Some', items: [x]}`),
-        // so it crosses as a nominal sum there (tea-ui's `Model` holds options); the other profiles
-        // wait for task 07.
-        allowOption: spec.profile === 'ts-node' || spec.profile === 'ts-browser',
+        // By reference, `Option` is one more value of the program. The TypeScript copies carry it
+        // as a nominal sum too; the converters of the other profiles wait for task 07.
+        allowOption: referenceInterface || isTsProfile(spec.profile),
         reference: referenceInterface,
     };
 
@@ -556,8 +536,9 @@ export function validateBoundary(
         // The TypeScript backend refuses a wrapper that can throw (`ts-export`), because an exported
         // entry has no way to deliver a program-level checked error to the host: failures travel as
         // result data. Say so at validation too, so the reference interface never plans a wrapper
-        // the emitter would reject later; the two layers stay in agreement.
-        if (referenceInterface && check.errors?.cases.length)
+        // the emitter would reject later; the two layers stay in agreement. A native entry has an
+        // outcome that carries the error, under every ABI.
+        if (referenceInterface && isTsProfile(spec.profile) && check.errors?.cases.length)
             diagnostics.push(
                 diag(
                     'boundary/wrapper-throws',
@@ -569,9 +550,13 @@ export function validateBoundary(
                     ['signature', 'errors'],
                 ),
             );
-        // Host-owned lending is implemented for the C and TypeScript products; the Go entry
-        // conversion does not exist yet, so say so instead of failing inside the lowering.
-        if (spec.profile === 'go-native' && check.ownership?.parameters.includes('borrowed'))
+        // Go's copying entries cannot lend a resource, so say so instead of failing inside the
+        // lowering. By reference a borrow is a pointer to the host's variable, whatever it holds.
+        if (
+            spec.profile === 'go-native' &&
+            !referenceInterface &&
+            check.ownership?.parameters.includes('borrowed')
+        )
             diagnostics.push(
                 diag(
                     'boundary/unsupported-lending',
@@ -769,6 +754,7 @@ export function validateBoundary(
             errors,
             ...(spec.assembly ? { assembly: spec.assembly } : {}),
             ...(assemblySection ? { assemblySection } : {}),
+            ...(spec.scheduler ? { scheduler: true as const } : {}),
             languagePolicy,
             ...(spec.sources ? { sources: spec.sources } : {}),
             ...(spec.adapterId !== undefined ? { adapterId: spec.adapterId } : {}),

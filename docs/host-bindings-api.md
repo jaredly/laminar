@@ -9,7 +9,7 @@ complete artifact caching and runner integration.
 The sections below describe the **data and resource interface (ABI 1 and 2)**, which every profile
 implements and which copies values at the boundary. The two TypeScript profiles (`ts-node`,
 `ts-browser`) also have the **reference interface (ABI 3)**, which passes the program's runtime values
-unchanged; it is described in [ABI 3: the TypeScript reference interface](#abi-3-the-typescript-reference-interface).
+unchanged, and so do C and Go, by [their own rules](host-invariants.md). The TypeScript one is described in [ABI 3: the TypeScript reference interface](#abi-3-the-typescript-reference-interface).
 Where a statement below says values are copied, it is about ABI 1 and 2.
 
 ## Entry point
@@ -42,7 +42,7 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `bindings`              | Version-1 binding input: parsed file, raw value or text. Omitted means both maps are empty.                                                                                                                                |
 | `profile`               | `c-native` or `go-native`.                                                                                                                                                                                                 |
 | `target`                | Resolved `TargetConfig`. Validation checks it belongs to the profile; callers cannot override it during emission.                                                                                                          |
-| `abiVersion`            | Boundary ABI version: 1 (data), 2 (adds resource handles), or 3 (TypeScript profiles only: runtime values by reference, see [ABI 3](#abi-3-the-typescript-reference-interface)). ABI 3 on another profile is `boundary/unsupported-abi`. |
+| `abiVersion`            | Boundary ABI version: 1 (data), 2 (adds resource handles), or 3 (runtime values by reference, see [ABI 3](#abi-3-the-typescript-reference-interface); emitted for TypeScript, C and Go, and `boundary/unsupported-abi` on direct Wasm). |
 | `assembly`              | Assembly inputs: `{ root, profile, declaration?, bindings?, files?, assets? }`. The validator structurally validates `declaration` during validation (paths only, no I/O); `bindings` is the coordinator-assigned generated file; see [host-bindings-assembly.md](host-bindings-assembly.md). |
 | `languagePolicy`        | Carries `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
@@ -110,7 +110,7 @@ The validated model encodes the version-1 protocol before code generation:
 - error-case discriminators are one-based in canonical case-name order; zero is invalid;
 - inputs are borrowed only for the call, outputs are producer-owned, transfers are
   deep copies, a fatal outcome poisons the instance, a lifecycle error executes no user code,
-  and one entry may run once per instance.
+  and an instance serves one entry under `single` or one at a time, any number of times, under `repeatable`.
 
 These are exported as `OUTCOME_STATUS`, `FATAL_CODES`, `LIFECYCLE_STATES`,
 `ERROR_CASE_DISCRIMINATOR_BASE` and `BOUNDARY_CONVENTIONS`.
@@ -121,20 +121,24 @@ Plan: [platform values by reference](done/platform-retained-value-bindings.md); 
 [stage 6 note](done/platform-retained-value-bindings-stage6.md); the platform author's view in the
 [platform author guide](platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3).
 
-`abiVersion: 3` is accepted on `ts-node` and `ts-browser` only (`abiAvailableOnProfile`). Anywhere else the validator
-reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`, naming the profile. C, Go and
-Wasm (the `c-native`, `go-native` and direct Wasm profiles) have no reference interface, and none is implied.
+Validation accepts `abiVersion: 3` on every profile but the direct Wasm ones (`abiAvailableOnProfile`), where the
+validator reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`. On `c-native` and
+`go-native` a boundary validates by the same rules, except that an exported wrapper may throw. Both emit entries,
+hosted operations, data lenses and functions, and on Go
+[tasks](host-invariants.md#tasks-on-go). See the [plan](done/c-go-abi3-plan.md) and
+[what a native host must keep true](host-invariants.md). The rest of this section is about TypeScript.
 
 | Stage | API | What it does |
 | --- | --- | --- |
-| Validate | `validateBoundary(program, { abiVersion: 3, profile: 'ts-node' \| 'ts-browser', ... })` | The same validator with a reference transfer policy: non-empty tuples, `Vector(t)` as its own node, declared opaque nominals, `Option`, and call-scoped `mut ~T` borrows are admitted; `Char`, owned lenses, lens results, function values, unresolved generics and dependency rows are still refused, and a wrapper that can throw is `boundary/wrapper-throws` |
+| Validate | `validateBoundary(program, { abiVersion: 3, profile: 'ts-node' \| 'ts-browser', ... })` | The same validator with a reference transfer policy: non-empty tuples, `Vector(t)` as its own node, declared opaque nominals, `Option`, and call-scoped `mut ~T` borrows are admitted; `Char`, owned lenses, read-only `~T` parameters, lens results, `linear` or throwing functions, unresolved generics and dependency rows are still refused, and a wrapper that can throw is `boundary/wrapper-throws` |
 | Plan | `planReferenceBoundary(validated)` | A position-independent `ReferenceBoundaryPlan`: declarations (record, union, opaque; sorted, with their runtime tags and `recursive` flag), and per signature the semantic mode of every parameter and result (`shared`, `owned`, `borrowed`) |
 | Emit | `emitBoundary(validated, ...)` | `laminar_generated/bindings.ts` (declarations, constructors, guards, `LmList`, `LmProgram`, `LmHostOperations`, `LmValues`) and a program module whose only entry is `createProgram(hostOperations)`. The module also exports `hot`, declared as `LmHot` in the bindings: always `undefined` in a build. There is no wire plan, no wire adapter and no `setHost` module export |
 
 Conventions (`REFERENCE_CONVENTIONS`): `inputs` and `outputs` are `runtime-reference`, `copies` is `none`,
 `representation` is `runtime-reference` and `ownedArguments` is `transfer` (ABI 1 and 2: `wire-copy` and
-`defensive-copy`). They and the `reference.layoutVersion` / `reference.helperApiVersion` pair are part of the
-fingerprint. The generated declarations describe the real runtime layout, so a layout change is a layout version
+`defensive-copy`). They mean the same on every profile. `conventionsFor` adds the `reference.layoutVersion` /
+`reference.helperApiVersion` pair of the profile's language (`TS_REFERENCE_VERSIONS`, `C_REFERENCE_VERSIONS`,
+`GO_REFERENCE_VERSIONS`), and all of it is part of the fingerprint. The generated declarations describe the real runtime layout, so a layout change is a layout version
 change and host code is regenerated and typechecked with the program. Snapshot formats and schema fingerprints are
 unaffected by the call representation.
 

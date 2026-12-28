@@ -54,9 +54,11 @@ the first version. The UI design does not need them.
 - Update the ownership table in the
   [platform author guide](../platform-author-guide.md#ownership-and-borrows).
 
-ABI 1 and 2, C, Go and Wasm keep rejecting it here. Their values are copied, so `~T` could be accepted there as a
+C and Go have ABI 3 too, and reject `~T` as TypeScript does. There it would be a pointer that the program only reads.
+
+ABI 1 and 2 and Wasm keep rejecting it here. Their values are copied, so `~T` could be accepted there as a
 plain copied input, which would let one contract serve every backend. Decide that with
-[values and functions across C, Go and Wasm](native-boundary-lending.md).
+[values and functions across C, Go and Wasm](../done/tasks/native-boundary-lending.md).
 
 ## Done when
 

@@ -622,7 +622,7 @@ fn main() { Console.line("hi") }
 
         const wrongAbi = validateBoundary(fixture.program, {
             ...fixture.spec,
-            abiVersion: 3,
+            abiVersion: 4,
             bindings: bindingFile(fixture),
         });
         expect(wrongAbi.ok).toBe(false);

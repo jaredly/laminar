@@ -5,7 +5,9 @@
  * Every version of the program is compiled whole. A replaceable function starts by asking the
  * current table for its slot, and calls what it finds there if that is another function.
  */
+import { callableStructure } from '../concrete-ir/callable-structure.ts';
 import type { ConcreteCode, ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
+import type { SemanticType } from '../frontend/elaborated.ts';
 import { ownershipKey, typeKey } from '../typed-ir/typed-ir.ts';
 import type { IRUnit } from '../typed-ir/typed-ir.ts';
 import { child, key } from '../keys.ts';
@@ -13,7 +15,10 @@ import { child, key } from '../keys.ts';
 /** One replaceable function of one version. */
 export type HotSlot = {
     index: number;
-    /** What two functions must share to stand in for each other: the instance and its ABI. */
+    /**
+     * What two functions must share to stand in for each other: the instance, its ABI, and how
+     * the functions in what it takes and gives are called.
+     */
     key: string;
     /** The generic definition the function was made from. */
     definition: string;
@@ -42,6 +47,11 @@ export class HotSlots {
 export class HotVersion {
     /** The slots that this version's table fills, by index. The emitter sets them. */
     readonly claimed = new Map<number, HotSlot>();
+    /**
+     * How the program calls the functions of each type that a host holds (ABI 3), with the type.
+     * The bindings have more, but this can be put into words.
+     */
+    readonly held = new Map<string, { type: SemanticType; called: string }>();
 
     constructor(
         readonly slots: HotSlots,
@@ -57,6 +67,16 @@ export class HotVersion {
                 { index: this.slots.index(key.key), ...key },
             ]),
         );
+    }
+
+    /** Records what a host of ABI 3 holds of the program. */
+    hold({ abis, layouts, publishedFunctions = [] }: ConcreteProgram): void {
+        const structure = callableStructure({ abis, layouts });
+        for (const { type, layout } of publishedFunctions)
+            this.held.set(key('held', child(typeKey(type)), ownershipKey(type)), {
+                type,
+                called: structure([layout]),
+            });
     }
 
     /** Records that the emitted table fills these slots. */
@@ -93,6 +113,7 @@ export function hotRootCodes(program: ConcreteProgram): ConcreteCode[] {
 /** The key of each root code. Two codes with one key say which is which with their own ids. */
 function hotKeys(program: ConcreteProgram): [code: string, Omit<HotSlot, 'index'>][] {
     const instances = new Map(program.semantic.instances.map((i) => [i.id, i]));
+    const structure = callableStructure(program);
     const keyed = hotRootCodes(program).flatMap((code) => {
         const made = instances.get(code.unit);
         if (!made) return [];
@@ -107,7 +128,7 @@ function hotKeys(program: ConcreteProgram): [code: string, Omit<HotSlot, 'index'
                 code,
                 definition: made.source,
                 instance,
-                parts: key('hot-slot', child(instance), code.abi),
+                parts: key('hot-slot', child(instance), code.abi, structure([code.abi])),
             },
         ];
     });
@@ -116,8 +137,7 @@ function hotKeys(program: ConcreteProgram): [code: string, Omit<HotSlot, 'index'
     return keyed.map(({ code, definition, instance, parts }) => [
         code.id,
         {
-            key:
-                uses.get(parts) === 1 ? parts : key('hot-slot', child(instance), code.abi, code.id),
+            key: uses.get(parts) === 1 ? parts : key('hot-slot', child(parts), code.id),
             definition,
             instance,
         },
