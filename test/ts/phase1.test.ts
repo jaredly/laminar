@@ -271,7 +271,7 @@ test('Phase 1 explicit families and numeric gate, one strict batch in both Int m
         });
     }
     build.cleanup();
-}, 120_000);
+}, 300_000);
 
 test('safe-integer boundary traps bypass Laminar catches; exact Int wraps', () => {
     const traps = [

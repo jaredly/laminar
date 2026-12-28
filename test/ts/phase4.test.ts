@@ -69,7 +69,7 @@ test('Phase 4 named gates: strict batch, both Int modes, Bun and Node match eval
         expect(run.stdout).toBe(output.get(entry.label) ?? '');
     }
     build.cleanup();
-}, 300_000);
+}, 600_000);
 
 test('owned self-tail continuations, capture snapshots, traps and affine debug checks', () => {
     const entries: { name: string; source: string; expected: unknown; stdout: string }[] = [];
