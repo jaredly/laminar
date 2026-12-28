@@ -3,7 +3,7 @@
 Add a `for` form that walks a range of integers or the elements of a vector, and lowers to a real
 loop on every target.
 
-Status: Phases 1–3 complete. Written 2026-12-28 against `9f063b6f`.
+Status: Phases 1–4 complete. Written 2026-12-28 against `9f063b6f`.
 
 ## Why
 
@@ -156,7 +156,7 @@ Each phase leaves the tree passing. Until a backend's phase lands, it rejects a 
 - Tests: results, order and cleanup against the equivalent recursion, including a throw part way
   and a `for` inside a `match` inside a `for`; 1,000,000 passes.
 
-### Phase 4 — Optimized and concrete IR (complex)
+### Phase 4 — Optimized and concrete IR (complex) ✅
 
 - Audit every pass that assumes a block runs at most once. A place bound outside a loop is never
   at its last use inside it: `last-use.ts` is the first to change. Also check `borrow.ts`,

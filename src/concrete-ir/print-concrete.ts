@@ -412,7 +412,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     );
                     break;
                 case 'loop':
-                    expression = words('loop', block(i.body as ConcreteBlock));
+                    expression = words('loop', block(i.body));
                     break;
                 case 'scope':
                     expression = words('scope', block(i.body));

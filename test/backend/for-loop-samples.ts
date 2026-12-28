@@ -1,3 +1,24 @@
+export const ownedForLoop = {
+    name: 'retains strings, lists, and records across passes',
+    source: `type Card = {title: String}
+{
+    let text = "text"
+    let words = ["first", "second"]
+    let card = Card.{title: "card"}
+    let loopOnly = "copy again"
+    let mut seen = ""
+    for i in 0..3 {
+        let local = "\${loopOnly}\${i}"
+        let _ = (text, words, card, loopOnly)
+        seen := "\${local}"
+        let _ = [local]
+        ()
+    }
+    (text, words, card.title, seen)
+}`,
+    expected: ['text', ['first', 'second'], 'card', 'copy again2'],
+};
+
 /** Programs shared by the targets that execute loops. */
 export const forLoopSamples = [
     {
@@ -93,6 +114,7 @@ fn digits(mut ~result: mut ~Int, i: Int, end: Int) {
 }`,
         expected: [6, 3],
     },
+    ownedForLoop,
 ];
 
 export const cancelledForLoop = {

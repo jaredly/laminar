@@ -130,6 +130,7 @@ export type ConcreteInstruction =
                   | 'bind'
                   | 'borrow'
                   | 'scope'
+                  | 'loop'
                   | 'case'
                   | 'case-focus'
                   | 'call'
@@ -147,6 +148,12 @@ export type ConcreteInstruction =
     | ({
           op: 'scope';
           origin: string;
+          body: ConcreteBlock;
+      } & ConcreteOutput)
+    | ({
+          op: 'loop';
+          origin: string;
+          /** One pass of the loop. A Bool result of true begins another pass. */
           body: ConcreteBlock;
       } & ConcreteOutput)
     | ({
@@ -216,6 +223,7 @@ export type ConcreteInstruction =
 export function concreteBlocks(i: ConcreteInstruction): ConcreteBlock[] {
     switch (i.op) {
         case 'scope':
+        case 'loop':
             return [i.body];
         case 'aslens':
             return [i.cleanup];

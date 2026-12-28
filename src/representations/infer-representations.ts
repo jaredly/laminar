@@ -752,13 +752,12 @@ export function inferRepresentations(
                     break;
                 }
                 case 'loop': {
-                    const target = {
-                        c11: 'C',
-                        go: 'Go',
-                        esnext: 'TypeScript',
-                        wasm: 'Direct Wasm',
-                    };
-                    return fail(`${target[source.target.abi]} does not support for loops yet`);
+                    if (i.out.type.tag !== 'plain') return fail('A loop produced a lens');
+                    // Mutated places can hold a different callable on the next pass.
+                    s.knownPlaces.clear();
+                    block(unit, i.body, clone(s), record, chain, escaping);
+                    out = typeRep(i.out.type.value);
+                    break;
                 }
                 case 'scope': {
                     s.knownPlaces.clear();

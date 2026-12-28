@@ -754,6 +754,14 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                         'Temporary lens contract changed',
                     );
                     walk(i.cleanup, o.cleanup, divergentLayout);
+                } else if (i.op === 'loop') {
+                    if (o.op !== 'loop') return fail('Loop operation changed');
+                    eq(
+                        { ...o, out: undefined, body: undefined },
+                        { ...i, out: undefined, body: undefined },
+                        'Loop contract changed',
+                    );
+                    walk(i.body, o.body, storage(reps.get(i.out.id)!));
                 } else if (i.op === 'scope') {
                     if (o.op !== 'scope') return fail('Scope operation changed');
                     eq(o.origin, i.origin, 'Scope origin changed');

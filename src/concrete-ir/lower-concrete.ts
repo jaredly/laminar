@@ -588,7 +588,7 @@ export function lowerConcreteProgram(
                     return structuredClone(i);
                 const out = { ...i.out, layout: layout(values.get(i.out.id)!) };
                 if (i.op === 'aslens') return { ...i, out, cleanup: lower(i.cleanup) };
-                if (i.op === 'scope')
+                if (i.op === 'scope' || i.op === 'loop')
                     return {
                         ...i,
                         out,

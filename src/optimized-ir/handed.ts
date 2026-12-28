@@ -136,8 +136,9 @@ class Body {
             if (!inner.length) continue;
             const fate = join(inner.map((nested) => this.fate(nested, place)));
             if (fate === 'unread') continue;
-            // Whether a `try` that takes a value still holds it would depend on what threw. Nor
-            // can the arms of a match take the whole while they use its parts.
+            // A loop needs its incoming values for every pass. Whether a `try` still holds
+            // a value depends on what threw. A match cannot take the whole while using its parts.
+            if (i.op === 'loop') return 'lost';
             return fate !== 'gone' && (i.op === 'try' || used.length) ? 'lost' : fate;
         }
         return 'unread';
@@ -165,7 +166,13 @@ class Body {
         const from = this.results.get(id);
         if (from) {
             const owner = this.owners.get(from);
-            return !owner || ('out' in owner && owner.op !== 'aslens' && this.isKept(owner.out.id));
+            return (
+                !owner ||
+                ('out' in owner &&
+                    owner.op !== 'aslens' &&
+                    owner.op !== 'loop' &&
+                    this.isKept(owner.out.id))
+            );
         }
         const user = this.consumers.get(id);
         switch (user?.op) {

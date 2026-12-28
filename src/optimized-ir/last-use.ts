@@ -127,7 +127,8 @@ function lastReads(root: IRBlock, places: ReadonlySet<string>): ReadonlySet<Inst
             const kept = nested.length ? new Set([...after, ...read]) : after;
             for (const inner of nested) {
                 let fixed = kept;
-                if (i.op === 'try') {
+                // A loop may read a place from outside on its next pass.
+                if (i.op === 'try' || i.op === 'loop') {
                     const own = new Set(boundIn(inner));
                     fixed = new Set([...places].filter((place) => !own.has(place)));
                 }
@@ -160,6 +161,10 @@ function moveReads(root: IRBlock, last: ReadonlySet<Instruction>, parameters: st
             }
             if (i.op === 'bind') places.push(...boundPlaces(i.pattern));
             if ('unwind' in i && i.unwind) i.unwind = full(i.unwind);
+            if (i.op === 'loop') {
+                visit(i.body, places, empty);
+                return i;
+            }
             if (i.op !== 'case' && i.op !== 'case-focus') {
                 for (const nested of nestedBlocks(i))
                     visit(nested, places, empty).forEach((place) => empty.add(place));

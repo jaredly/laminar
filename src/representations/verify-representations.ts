@@ -600,6 +600,10 @@ export function verifyRepresentations(
                         );
                         break;
                     }
+                    case 'loop':
+                        s.knownPlaces.clear();
+                        block(i.body, clone(s));
+                        break;
                     case 'scope': {
                         s.knownPlaces.clear();
                         const nested = clone(s);

@@ -256,6 +256,9 @@ export function analyzeViews(body: TypedProgram): {
             } else if (i.op === 'case' || i.op === 'try') {
                 ownership = joinViews(nestedBlocks(i).map((b) => walk(b, clone(env))));
                 invalidate(env);
+            } else if (i.op === 'loop') {
+                invalidate(env);
+                walk(i.body, clone(env));
             } else if (i.op === 'scope' || i.op === 'inject') {
                 ownership = walk(i.body, env);
             } else if (i.op === 'call' || i.op === 'native') {
