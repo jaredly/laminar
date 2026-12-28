@@ -370,7 +370,8 @@ export type MethodCandidate = {
 export type Linear =
     | Id
     | Op
-    | { type: 'assign'; lens: Lens; value: Linear; loc: Loc }
+    /** `drops` marks a `place = value`, which drops what was there; `:=` returns it. */
+    | { type: 'assign'; lens: Lens; value: Linear; loc: Loc; drops?: true }
     /**
      * A number literal. `int` is the digits, with any sign, of one written without a point: it
      * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.

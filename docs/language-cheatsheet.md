@@ -23,7 +23,7 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 - A binary expression may break after a trailing operator (`a ||` newline `b`) or before an
   unambiguous leading operator (`a` newline `|| b`); blank lines/comments do not end it. A
   line-leading `-` or `not` is a new statement; a trailing `-` continues.
-- `let pattern = expression`; assignment/swap `place := expression`.
+- `let pattern = expression`; assignment `place = expression`; swap `place := expression`.
 - Unit `()`; empty record `{}`; tuple `(a, b)`; grouping `(a)`.
 - `fn f(x, ~y) { body }`; anonymous `fn (x) { body }`; calls `f(x, ~y)`.
 - `f(a, b)` = two args; `f((a, b))` = one tuple arg.
@@ -75,6 +75,8 @@ into tasks.
   [How to think about lenses](language-guide.md#how-to-think-about-lenses).
 - Closures may capture an owned lens (it moves in; the closure must be called), never a borrowed one.
 - `A/B` lens: starts with `A`, must finish with `B`. `~A` = `A/A`.
+- `place = expression` drops the old value (not linear) and is a statement: its own line, or a whole
+  function body, branch or arm, giving `()`. Not a value: `f(x = 1)` and `a = b = 1` are errors.
 - `:=` returns old contents STILL PRESENT at swap time. If RHS consumed them, returns `()`.
   `let mut x = 1` then `let old = x := 2` returns 1; `x := x + 1` returns unit.
   Append `()` to promise unit when the old value is not read first.

@@ -330,6 +330,25 @@ is not automatically reusable just because its syntax looks like a normal functi
 
 ## Assignment and lenses
 
+### `=` assigns
+
+`place = value` installs a value and drops what was there. It is a statement: write it on its own
+line, or as the whole body of a function, branch or `match` arm, where it gives `()`.
+
+```laminar
+{
+    let mut name = "old"
+    name = "new"
+    let mut count = 0
+    if true { count = 1 }
+    (name, count)
+}
+```
+
+Using it as a value, as in `f(x = 1)`, `a = b = 1` or `let y = x = 1`, is a parse error. Since it
+drops the old value, that value cannot be linear; use `:=` and consume what it returns. A new value
+made from the old one is fine, as in `token = step(token)`, because nothing is left to drop.
+
 ### `:=` is a swap
 
 `place := value` installs a value and returns the previous contents of the place at the moment
@@ -350,8 +369,8 @@ value, so the swap returns unit. This explains why `fn inc(mut ~x) { x := x + 1 
 whereas `fn take(mut ~x) { x := () }` returns the original value and changes the caller's storage
 to unit. A swap that does not read the old value first, such as `x := 2`, returns it.
 
-Assignment is not spelled `=`; `=` initializes a binding or appears in record-update syntax.
-Do not treat `:=` as a statement-only operation or assume it always returns unit.
+Use `:=` where you want the old value, and `=` otherwise. `:=` is an expression: do not assume it
+returns unit.
 
 ### Borrow storage with `~`
 
@@ -1576,8 +1595,8 @@ are converted by a checked decimal-to-binary64 conversion; overflowing/non-finit
   lens; `dup(value)` copies a shared value without a lens, and `dup(ownedValue)` is rejected.
 - **Writing with a read-only lens:** `~x` only reads. Use `mut ~x` to write through a parameter, and
   `own ~x` when the callee ends the lens.
-- **Assuming assignment returns unit:** `:=` returns the old contents, which are unit when a read
-  consumed them first.
+- **Assuming `:=` returns unit:** it returns the old contents, which are unit when a read consumed
+  them first. Write `=` to assign without them.
 - **Trying to put a lens in data:** a tuple, record or list cannot hold lenses. Make one lens on the larger
   thing, such as `~(a, b)` or `~[a, ...rest]`; see [How to think about lenses](#how-to-think-about-lenses).
 - **Keeping borrowed views live too long:** finish their nested block before accessing the owner.

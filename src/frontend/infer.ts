@@ -2519,6 +2519,12 @@ export class Inferencer implements InferVisitContext {
                     this.builder.discards.push(this.builder.node(n));
                     return tuple();
                 }
+                if (n.drops)
+                    this.dropped(
+                        previous,
+                        n.loc,
+                        '`=` drops the old value, so it cannot be linear; use `:=` and consume what it returns',
+                    );
                 return previous;
             }
             case 'let':

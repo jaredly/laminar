@@ -375,3 +375,58 @@ export const asyncCall = (call: Linear, loc: Linear['loc']): Lens & { type: 'asy
     call.type === 'apply' && call.fn.type !== 'op' && !(call.fn.type === 'id' && call.fn.invented)
         ? { type: 'async', call, loc, ...endOf(call) }
         : fault('`async` starts a call, so it needs one after it, as in `~async f(x)`', call);
+
+/**
+ * `place = value` assigns and drops what was there: it is `let _ = place := value` followed by
+ * `()`, with the assignment marked so that the checker can speak of `=`.
+ */
+export const droppingAssign = (lens: Lens, value: Linear, loc: number): Linear => ({
+    type: 'let',
+    pat: { type: 'drop', loc },
+    value: { type: 'assign', lens, value, drops: true, loc, ...endOf(value) },
+    body: { type: 'tuple', items: [], loc },
+    loc,
+    ...endOf(value),
+});
+
+/**
+ * Refuse a `place = value` that is written where a value goes, such as an argument or the right
+ * of a binding. It may be a line of a block, or the whole of a function body, branch, arm or
+ * test, where it gives `()`. A file can nest its blocks deeply, so this keeps its own stack.
+ */
+export function standaloneAssignments<T>(item: T): T {
+    const pending: [node: unknown, statement: boolean][] = [[item, true]];
+    const visit = (node: unknown, statement: boolean) => {
+        if (node && typeof node === 'object') pending.push([node, statement]);
+    };
+    while (pending.length) {
+        const [node, statement] = pending.pop()!;
+        if (Array.isArray(node)) {
+            for (const each of node) visit(each, statement);
+            continue;
+        }
+        const n = node as any;
+        if (n.type === 'let' && n.value?.type === 'assign' && n.value.drops) {
+            if (!statement)
+                fault(
+                    '`=` cannot be used as a value: put it on its own line, or write `:=` to get the old value',
+                    n.value,
+                );
+            visit(n.value.lens, false);
+            visit(n.value.value, false);
+            continue;
+        }
+        for (const [key, child] of Object.entries(n)) {
+            // The arms of a `match`, `if` or `catch`, and the items of an `impl` or `rejects` block.
+            if (key === 'cases' || (key === 'items' && (n.type === 'rejects' || n.type === 'impl')))
+                visit(child, true);
+            else if (key === 'body') visit(child, true);
+            else if (key === 'value' && n.type === 'let') visit(child, n.pat.type === 'drop');
+            // Parentheses around one thing only group it.
+            else if (key === 'items' && n.type === 'tuple' && n.items.length === 1)
+                visit(child, statement);
+            else visit(child, false);
+        }
+    }
+    return item;
+}
