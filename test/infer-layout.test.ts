@@ -64,6 +64,8 @@ const allowedImports: Record<string, readonly string[]> = {
     effects: [
         '../../effect-sightings',
         '../../effects',
+        '../../keys',
+        '../../structural-equal',
         '../../throws',
         '../../unwind',
         '../ast',
@@ -74,6 +76,7 @@ const allowedImports: Record<string, readonly string[]> = {
         'explain',
     ],
     places: [
+        '../../keys',
         '../ast',
         '../elaborated',
         '../mismatch',
@@ -116,7 +119,9 @@ const allowedImports: Record<string, readonly string[]> = {
         '../../effects',
         '../../unwind',
         '../ast',
+        '../captures',
         '../hints',
+        '../task-library',
         '../types',
         'context',
         'visit/context',
@@ -166,7 +171,14 @@ const allowedImports: Record<string, readonly string[]> = {
         'lens-mode',
         'visit/context',
     ],
-    'visit/update': ['../ast', '../elaborated', '../types', 'context', 'visit/context'],
+    'visit/update': [
+        '../../keys',
+        '../ast',
+        '../elaborated',
+        '../types',
+        'context',
+        'visit/context',
+    ],
     'visit/try': [
         '../../throws',
         '../../unwind',

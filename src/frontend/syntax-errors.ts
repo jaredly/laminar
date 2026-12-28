@@ -528,6 +528,18 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
     if (fault) {
         const at = { start: fault.loc, end: fault.end ?? fault.loc + 1 };
         const operatorAt = () => `\`${v.written(part, at)}\``;
+        // The body of an `impl` that opens with a `let` is read as statements, which then end
+        // with no expression.
+        if (
+            fault.reason === 'a block must end with an expression' &&
+            path.length === 2 &&
+            v.firstWord(path[0]!) === 'impl'
+        )
+            return {
+                message: 'an `impl` cannot hold a `let`',
+                at,
+                help: ['for a value that belongs to the type, write `const name = value`'],
+            };
         if (fault.reason === '`=` is not an operator')
             return {
                 message: '`=` is not an operator',
