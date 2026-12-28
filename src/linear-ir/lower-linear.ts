@@ -298,6 +298,7 @@ class Lowering {
         body: IRBlock,
         private readonly descriptors: ReadonlyMap<string, ReportingDescriptor>,
         private readonly runtime: (definition: string) => string,
+        private readonly extractingLean: boolean,
     ) {
         this.outcomes = outcomes;
         this.origin = body.origin;
@@ -1697,6 +1698,14 @@ class Lowering {
                 return unsupported('borrowed matches', i.origin);
             case 'native':
                 return unsupported('direct native calls', i.origin);
+            case 'loop':
+                if (this.extractingLean)
+                    throw new BackendDiagnostic(
+                        'unsupported-lean',
+                        'Lean does not support for loops',
+                        i.origin,
+                    );
+                return unsupported('for loops', i.origin);
             case 'scope': {
                 if (i.out.type.tag !== 'flow') return this.block(i.body) ?? UNIT;
                 if (!this.run(i.body.instructions)) return UNIT;
@@ -3080,8 +3089,15 @@ export function lowerLinearProgram(program: TypedProgram, root?: string): Linear
         return variant(instance.definition, empty).key;
     };
     const lowering = (unit: IRUnit, body: IRBlock) =>
-        new Lowering(program.imports, unit, refer, outcomes, body, descriptors, (d) =>
-            runtimeDefinition(program, d),
+        new Lowering(
+            program.imports,
+            unit,
+            refer,
+            outcomes,
+            body,
+            descriptors,
+            (d) => runtimeDefinition(program, d),
+            root !== undefined,
         );
     const drain = (): void => {
         for (let next = waiting.shift(); next; next = waiting.shift()) {

@@ -91,6 +91,7 @@ function dependencies(unit: IRUnit): Set<string> {
                 case 'try':
                 case 'closure':
                 case 'scope':
+                case 'loop':
                 case 'borrow':
                     break;
                 default:

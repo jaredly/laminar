@@ -84,7 +84,9 @@ export type Taken = { at: number; result: unknown };
  */
 export type Run<T> = Generator<Request, T, unknown>;
 
-/** Call `run` from another `Run`, giving its result. */
+/** Call `run` from another `Run`, giving its result.
+ * Each loop pass returns before the next enters.
+ */
 export function* enter<T>(run: Run<T>): Run<T> {
     return (yield { op: 'enter', run }) as T;
 }

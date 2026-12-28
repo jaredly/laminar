@@ -132,6 +132,8 @@ function lowerInstruction(
             return lowerLensConstruct(f, i, body);
         case 'swap':
             return lowerSwap(f, i, body, name, operands);
+        case 'loop':
+            return unsupported('Go does not support for loops yet');
         case 'scope':
             return lowerScope(f, i, body, lowerBlock);
         case 'aslens':

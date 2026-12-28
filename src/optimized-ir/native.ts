@@ -66,6 +66,7 @@ export function operands(i: Instruction): readonly ValueId[] {
         case 'give':
         case 'try':
         case 'scope':
+        case 'loop':
             return [];
     }
 }

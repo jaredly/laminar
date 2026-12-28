@@ -32,6 +32,7 @@ import {
     encodeInt,
     encodeNumber,
     type EncodedLiteral,
+    irCon,
     irPlain,
     subpatterns,
     type RecordPart,
@@ -60,7 +61,7 @@ import {
     irUnit,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
-import { CANCELLED } from '../core/semantic.ts';
+import { CANCELLED, FIXED_NAME, REPLACEABLE_NAME } from '../core/semantic.ts';
 import { discharging, withCancelled } from './cancellation.ts';
 import {
     nativeDefinition,
@@ -264,7 +265,7 @@ function markUncaughtThrows(block: IRBlock, caught: boolean): void {
         } else if (i.op === 'try') {
             markUncaughtThrows(i.body, true);
             markUncaughtThrows(i.handler, caught);
-        } else if (i.op === 'scope' || i.op === 'inject') {
+        } else if (i.op === 'scope' || i.op === 'loop' || i.op === 'inject') {
             markUncaughtThrows(i.body, caught);
         } else if (i.op === 'case' || i.op === 'case-focus') {
             for (const arm of i.cases) markUncaughtThrows(arm.body, caught);
@@ -1031,6 +1032,148 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     };
     /** The recovery trap that stands for `n`, which was never checked. */
     const trapOf = (n: object) => e.traps?.find((t) => t.node === id(n));
+    /** Set up the bounds once, then test them and run one pass in each loop block. */
+    const forLoop = (n: Linear & { type: 'for' }, b: IRBlock): IRValue => {
+        const int = irCon('Int');
+        const bool = irCon('Bool');
+        const unit = irPlain(irUnit());
+        const setup = block(n);
+        const test = block(n);
+        const pass = block(n.body);
+        const stop = block(n);
+        const counter: SlotRef = { place: `${e.id}/loop-counter${next++}`, path: [] };
+        const limit: SlotRef = { place: `${e.id}/loop-limit${next++}`, path: [] };
+        const bind = (into: IRBlock, value: IRValue, p: IRPattern): void => {
+            into.instructions.push({ op: 'bind', origin: id(n), value: value.id, pattern: p });
+        };
+        const literal = (into: IRBlock, value: bigint): IRValue =>
+            emit(into, n, { op: 'constant', value: encodeInt(value) }, irPlain(int));
+        const copy = specialize(nativeDefinition('dup'), [int]);
+        const read = (into: IRBlock, slot: SlotRef): IRValue =>
+            emit(into, n, { op: 'scalar-read', slot, copy }, irPlain(int));
+        const scalar = (
+            into: IRBlock,
+            name: '<' | '+',
+            args: IRValue[],
+            result: SemanticType,
+        ): IRValue =>
+            emit(
+                into,
+                n,
+                {
+                    op: 'native',
+                    instance: specialize(nativeDefinition(name), [int]),
+                    args: args.map((a) => a.id),
+                },
+                irPlain(result),
+            );
+        const borrow = (into: IRBlock, loan: string, value: IRValue): void => {
+            into.instructions.push({ op: 'borrow', origin: id(n), loan, lens: value.id });
+        };
+        const lowerPass = (): void => {
+            const outer = given;
+            given = new Map(outer);
+            const value = linear(n.body, pass);
+            bind(pass, value, { kind: 'drop', type: plainType(n.body) });
+            given = outer;
+        };
+        if (n.source.type === 'range') {
+            const start = linear(n.source.start, setup);
+            bind(setup, start, { kind: 'bind', slot: counter, type: int });
+            const end = linear(n.source.end, setup);
+            bind(setup, end, { kind: 'bind', slot: limit, type: int });
+            const index = pattern(n.pat);
+            bind(pass, read(pass, counter), index);
+            lowerPass();
+            pass.cleanup.push(...drops(index));
+        } else {
+            const source = n.source.lens;
+            const vector = lens(source, setup);
+            if (vector.type.tag !== 'flow' || vector.type.read.tag !== 'con')
+                return fail('An element loop needs a vector lens', n);
+            const vectorType = vector.type.read;
+            const element = vectorType.args[0]!;
+            const owner =
+                e.borrows.find((loan) => loan.node === id(source)) ??
+                fail('Missing vector loan', n);
+            const view =
+                e.borrows.find((loan) => loan.node === id(n)) ?? fail('Missing element loan', n);
+            borrow(setup, owner.id, vector);
+            const vectorSlot = { place: owner.place, path: [], permit: owner.id };
+            const vectorView: SemanticFlow = {
+                tag: 'flow',
+                read: vectorType,
+                write: vectorType,
+                ...(vector.type.replaceable === false ? { replaceable: false as const } : {}),
+            };
+            const acquireVector = (into: IRBlock): IRValue =>
+                emit(into, n, { op: 'acquire', slot: vectorSlot }, vectorView);
+            bind(setup, literal(setup, 0n), { kind: 'bind', slot: counter, type: int });
+            const size = specialize(nativeDefinition('size'), [element]);
+            const sizeCallee = emit(setup, n, { op: 'global', instance: size }, irPlain(size.type));
+            const end = emit(
+                setup,
+                n,
+                { op: 'call', callee: sizeCallee.id, args: [acquireVector(setup).id] },
+                irPlain(int),
+            );
+            bind(setup, end, { kind: 'bind', slot: limit, type: int });
+            const index = specialize(nativeDefinition('[]'), [
+                element,
+                irCon(vectorView.replaceable === false ? FIXED_NAME : REPLACEABLE_NAME),
+            ]);
+            if (index.type.tag !== 'fn') return fail('Indexing is not callable', n);
+            const at = read(pass, counter);
+            const place = acquireVector(pass);
+            // The guard guarantees the index is in bounds. A failure here cannot reach a catch.
+            const item = emit(
+                pass,
+                n,
+                { op: 'native', instance: index, args: [at.id, place.id], uncaught: true },
+                index.type.result,
+            );
+            borrow(pass, view.id, item);
+            lowerPass();
+            pass.cleanup.push({ kind: 'release', loan: view.id });
+            setup.cleanup.push({ kind: 'release', loan: owner.id });
+        }
+        const less = scalar(test, '<', [read(test, counter), read(test, limit)], bool);
+        const advanced = scalar(pass, '+', [read(pass, counter), literal(pass, 1n)], int);
+        const counterLens = emit(
+            pass,
+            n,
+            { op: 'acquire', slot: counter },
+            { tag: 'flow', read: int, write: int },
+        );
+        const previous = emit(
+            pass,
+            n,
+            { op: 'swap', lens: counterLens.id, value: advanced.id },
+            irPlain(int),
+        );
+        bind(pass, previous, { kind: 'drop', type: int });
+        pass.result = emit(pass, n, { op: 'constant', value: true }, irPlain(bool)).id;
+        stop.result = emit(stop, n, { op: 'constant', value: false }, irPlain(bool)).id;
+        test.result = emit(
+            test,
+            n,
+            {
+                op: 'case',
+                value: less.id,
+                cases: [
+                    { pattern: { kind: 'literal', type: bool, value: true }, body: pass },
+                    { pattern: { kind: 'literal', type: bool, value: false }, body: stop },
+                ],
+            },
+            irPlain(bool),
+        ).id;
+        setup.result = emit(setup, n, { op: 'loop', body: test }, unit).id;
+        setup.cleanup.unshift(
+            { kind: 'drop-place', slot: limit },
+            { kind: 'drop-place', slot: counter },
+        );
+        return emit(b, n, { op: 'scope', body: setup }, unit);
+    };
     const linear = (n: Linear, b: IRBlock): IRValue => {
         const trap = trapOf(n);
         if (trap)
@@ -1042,6 +1185,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 ),
             });
         switch (n.type) {
+            case 'for':
+                return forLoop(n, b);
             case 'number':
                 return emit(b, n, { op: 'constant', value: numberValue(n, plainType(n)) });
             case 'bool':
@@ -1327,8 +1472,6 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             case 'vector':
             case 'index':
                 return fail('Vector syntax is expanded before lowering', n);
-            case 'for':
-                return fail('For loops are not lowered yet', n);
             case 'case': {
                 if (n.value.type === 'lens')
                     return fail('Lens cases have not been semantically checked', n);

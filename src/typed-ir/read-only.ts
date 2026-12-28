@@ -49,6 +49,8 @@ export function readOnlyLenses(
     const step = (i: Instruction): void => {
         if (i.op === 'case-focus' && lenses.has(i.value))
             i.cases.forEach((c) => places.add(c.place));
+        // A loop visits the same lens definitions on each pass. The loans keep their
+        // read-only status through the vector loan and the element loan made from it.
         nestedBlocks(i).forEach(visit);
         if (i.op === 'bind') return;
         if (i.op === 'borrow') {

@@ -25,6 +25,7 @@ export function diverges(i: Instruction): boolean {
         case 'trap':
             return true;
         case 'scope':
+        case 'loop':
         case 'inject':
             return !!i.body.diverges;
         case 'case':
@@ -74,6 +75,7 @@ export function alsoDropping(block: IRBlock, drops: readonly Cleanup[], from = 0
             case 'native':
                 return i.unwind ? { ...i, unwind: [...i.unwind, ...drops] } : i;
             case 'scope':
+            case 'loop':
             case 'inject':
                 return { ...i, body: extend(i.body, 0) };
             case 'case':
@@ -272,6 +274,7 @@ export function insertUnwind(
                 local = surrounding;
             } else if (i.op === 'scope' || i.op === 'inject')
                 nested(i.body, handler).forEach(consume);
+            else if (i.op === 'loop') nested(i.body, handler);
             else if (i.op === 'case') {
                 const gone = i.cases.map((c) =>
                     nested(

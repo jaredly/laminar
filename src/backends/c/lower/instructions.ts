@@ -133,6 +133,8 @@ function lowerInstruction(
             return lowerLensConstruct(f, i, body);
         case 'swap':
             return lowerSwap(f, i, body, name);
+        case 'loop':
+            return unsupported('C does not support for loops yet');
         case 'scope':
             return lowerScope(f, i, body, lowerBlock);
         case 'aslens':

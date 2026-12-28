@@ -2013,6 +2013,15 @@ function* runTypedProgram(
                     result = inner;
                     break;
                 }
+                case 'loop': {
+                    for (;;) {
+                        const again = yield* enter(executeBlock(u, i.body, f));
+                        if (isRaised(again)) return again;
+                        if (data(again) === false) break;
+                    }
+                    result = null;
+                    break;
+                }
                 case 'trap':
                     throw new BackendDiagnostic(
                         constants ? 'constant-trap' : i.diagnostic.code,

@@ -295,6 +295,8 @@ function lowerInstruction(b: BlockState, i: ValueInstruction): Outcome {
             return lowerCall(b, i);
         case 'closure':
             return lowerClosure(f, i);
+        case 'loop':
+            return fail('TypeScript does not support for loops yet');
         case 'scope':
             return lowerScope(b, i, lowerBlock);
         case 'case':

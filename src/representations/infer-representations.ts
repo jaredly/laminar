@@ -751,6 +751,15 @@ export function inferRepresentations(
                     callBack(i.out.id, direct, args, record.calls, chain);
                     break;
                 }
+                case 'loop': {
+                    const target = {
+                        c11: 'C',
+                        go: 'Go',
+                        esnext: 'TypeScript',
+                        wasm: 'Direct Wasm',
+                    };
+                    return fail(`${target[source.target.abi]} does not support for loops yet`);
+                }
                 case 'scope': {
                     s.knownPlaces.clear();
                     const nested = clone(s);

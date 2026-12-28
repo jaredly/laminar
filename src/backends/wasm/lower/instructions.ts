@@ -224,6 +224,8 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
         }
         case 'give':
             return lowerGive(f, i);
+        case 'loop':
+            return unsupported('Direct Wasm does not support for loops yet');
         case 'scope': {
             const result = lowerBlock(f, i.body);
             // A diverging block has no result value; keep the nominal output representation

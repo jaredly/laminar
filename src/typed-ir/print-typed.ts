@@ -339,6 +339,9 @@ export function ltyped(program: TypedProgram): Node {
                 case 'scope':
                     expression = words('scope', block(i.body));
                     break;
+                case 'loop':
+                    expression = words('loop', block(i.body));
+                    break;
                 case 'aslens':
                     expression = words(
                         'aslens',
