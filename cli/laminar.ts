@@ -866,9 +866,8 @@ async function main(argv: string[]): Promise<number> {
             // evaluator, with the platform's contract and modules and the selected adapter's
             // profile checked. It does not assemble a compiled test binary.
             const checksOnly = (requestTarget: string) =>
-                requestTarget === 'reference' ||
                 args.command === 'check' ||
-                (!bundled && args.command === 'test');
+                (!bundled && (args.command === 'test' || requestTarget === 'reference'));
             const requestFor = (text: string, requestTarget = target): PlatformProjectRequest => ({
                 file,
                 text,
@@ -876,8 +875,7 @@ async function main(argv: string[]): Promise<number> {
                 target: requestTarget,
                 defaultPlatform: isBundled(text),
                 // Plain source checking and in-process platform tests need no target toolchain.
-                resolveTarget:
-                    !bundled && checksOnly(requestTarget) ? contractCheckTarget : undefined,
+                resolveTarget: checksOnly(requestTarget) ? contractCheckTarget : undefined,
                 sourceRoot: args.sourceRoot,
                 ints: args.ints,
                 typeErrors,

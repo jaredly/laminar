@@ -544,7 +544,8 @@ test "adds" {
         const unsupported = cli('test', chat, '--target', 'native');
         expect(unsupported.status).toBe(1);
         expect(unsupported.stderr).toContain('supported: go-native (--target go), reference');
-    }, 30_000);
+        // Five runs of the command line over go-chat take about 30 s on their own.
+    }, 120_000);
 
     test('multi-adapter check covers every declared profile and reports which one failed', () => {
         const w = workspace({
