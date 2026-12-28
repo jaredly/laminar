@@ -123,6 +123,18 @@ the host without extra flags.
   paddle moves with **ArrowUp/ArrowDown**, **a/d**, or **w/s**; the right paddle follows the mouse
   Y position. The two scores are drawn with `Draw.text` and measured with `Draw.textWidth`.
   Closing the window or setting `quit` renders that frame and exits 0.
+- `apps/asteroids.lm`: asteroids with flocking space-boids, and a stress test. **ArrowLeft/ArrowRight**
+  (or **a/d**) turn, **ArrowUp** (or **w**) thrusts, **space** or the left mouse button fires,
+  **Enter** restarts after the game ends and **Escape** quits. Shooting asteroids scores; each one
+  destroyed gives birth to a clump of boids, which flock and steer around the asteroids, and
+  shooting (-50) or ramming (-25) a boid costs points. **2** starts stress mode (2000 asteroids,
+  invulnerable ship, rapid fire), **=** and **-** double and halve the asteroids (250 to 32000), and
+  **1** returns to the classic game. Build with `--optimize` when measuring; the debug overlay
+  below shows frame times:
+
+  ```sh
+  LAMINAR_GAME2D_DEBUG=1 bun run laminar run examples/platforms/game-2d/apps/asteroids.lm --optimize
+  ```
 - `apps/empty.lm`: minimal smoke app that ticks until `done` after three steps.
 
 ## Input

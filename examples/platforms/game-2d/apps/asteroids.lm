@@ -1,0 +1,930 @@
+app { pf: platform "../platform" }
+
+// Asteroids with flocking space-boids, on the game-2d platform. It is also a stress test.
+//
+// Shoot asteroids for points; big ones split in two. Every asteroid destroyed gives birth to a
+// clump of boids, which flock and steer around the asteroids. Shooting or ramming a boid costs
+// points. Ramming an asteroid costs a life.
+//
+// Controls: left/right (or a/d) turn, up (or w) thrusts, space or the left mouse button fires, Enter
+// restarts after the game
+// ends, Escape quits.
+// Modes: "1" classic, "2" stress (thousands of asteroids, invulnerable ship, rapid fire).
+// In stress mode "=" doubles the number of asteroids and "-" halves it.
+//
+// Entities live in fixed-capacity vectors with a count of the live ones. Removing one moves the
+// last into its place. Each frame `step` builds two spatial grids, so a boid only looks at what
+// is near it.
+
+type Asteroid = {x: Float, y: Float, vx: Float, vy: Float, r: Float, size: Int, shape: Int}
+
+type Boid = {x: Float, y: Float, vx: Float, vy: Float}
+
+type Bullet = {x: Float, y: Float, vx: Float, vy: Float, life: Float}
+
+type State = {
+    seed: U32,
+    stress: Bool,
+    stressCount: Int,
+    score: Int,
+    lives: Int,
+    wave: Int,
+    over: Bool,
+    quit: Bool,
+    faults: Int,
+    time: Float,
+    frameMs: Float,
+    shipX: Float,
+    shipY: Float,
+    shipVX: Float,
+    shipVY: Float,
+    headX: Float,
+    headY: Float,
+    cooldown: Float,
+    safe: Float,
+    thrusting: Bool,
+    asteroids: Vector(Asteroid),
+    asteroidCount: Int,
+    boids: Vector(Boid),
+    boidCount: Int,
+    bullets: Vector(Bullet),
+    bulletCount: Int,
+}
+
+// The flocking sums of one boid, gathered from its neighbours.
+type Flock = {
+    count: Int,
+    towardX: Float,
+    towardY: Float,
+    velX: Float,
+    velY: Float,
+    awayX: Float,
+    awayY: Float,
+    dodgeX: Float,
+    dodgeY: Float,
+}
+
+width :: U32
+const width = 1200
+height :: U32
+const height = 800
+title :: String
+const title = "Asteroids"
+fps :: U32
+const fps = 60
+
+fn widthF(): Float { 1200.0 }
+fn heightF(): Float { 800.0 }
+
+fn defaultStressCount(): Int { 2000 }
+fn minStressCount(): Int { 250 }
+fn maxStressCount(): Int { 32000 }
+
+// ---- numbers ---------------------------------------------------------------------------------
+
+fn absF(v: Float): Float { if v < 0.0 { 0.0 - v } else { v } }
+
+fn minF(a: Float, b: Float): Float { if a < b { a } else { b } }
+
+fn maxF(a: Float, b: Float): Float { if a > b { a } else { b } }
+
+// The length of (x, y) to within a few percent, without a square root.
+fn length(x: Float, y: Float): Float {
+    let ax = absF(x)
+    let ay = absF(y)
+    0.96 * maxF(ax, ay) + 0.398 * minF(ax, ay)
+}
+
+fn wrap(v: Float, size: Float): Float {
+    if v < 0.0 { v + size } else if v >= size { v - size } else { v }
+}
+
+// The shortest way from one coordinate to another on a screen that wraps.
+fn across(d: Float, size: Float): Float {
+    if d > size * 0.5 { d - size } else if d < 0.0 - size * 0.5 { d + size } else { d }
+}
+
+// A linear congruential generator, kept in the state so headless runs repeat exactly.
+//
+// The functions below take lenses on the fields they use, not on the whole State. A loop over
+// entities is a recursion, and it must compile to a C loop or thousands of entities overflow the
+// stack. On the C backend today that needs two things: it passes on only lenses it was given (not
+// `~state`), and no record copied out of a vector is still in scope at the recursive call. So
+// each element is read in a small helper of its own.
+fn random(mut ~seed: mut ~U32): Float {
+    let next = dup(~seed) * 1664525 + 1013904223
+    seed := dup(next)
+    Float.fromInt(Int.fromInteger(next)) / 4294967296.0
+}
+
+fn between(mut ~seed: mut ~U32, low: Float, high: Float): Float {
+    low + random(~seed) * (high - low)
+}
+
+// ---- spawning and removing -------------------------------------------------------------------
+
+fn addAsteroid(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~seed: mut ~U32, x: Float, y: Float, r: Float, size: Int) {
+    let n = dup(~count)
+    if n < Vector.size(~rocks) {
+        let vx = between(~seed, -70.0, 70.0)
+        let vy = between(~seed, -70.0, 70.0)
+        let shape = try { Float.floor(between(~seed, 0.0, 4.0)) } catch { _ -> 0 }
+        rocks[n] := Asteroid.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy), r: dup(r), size: dup(size), shape: dup(shape)}
+        count := n + 1
+        ()
+    } else {
+        ()
+    }
+}
+
+fn addBoid(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, x: Float, y: Float, vx: Float, vy: Float) {
+    let n = dup(~count)
+    if n < Vector.size(~boids) {
+        boids[n] := Boid.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy)}
+        count := n + 1
+        ()
+    } else {
+        ()
+    }
+}
+
+fn addMembers(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut ~U32, x: Float, y: Float, vx: Float, vy: Float, left: Int) {
+    if left > 0 {
+        let bx = wrap(x + between(~seed, -14.0, 14.0), widthF())
+        let by = wrap(y + between(~seed, -14.0, 14.0), heightF())
+        let dvx = between(~seed, -15.0, 15.0)
+        let dvy = between(~seed, -15.0, 15.0)
+        addBoid(~boids, ~count, bx, by, vx + dvx, vy + dvy)
+        addMembers(~boids, ~count, ~seed, x, y, vx, vy, left - 1)
+    } else {
+        ()
+    }
+}
+
+// Boids born together start close and heading much the same way, so they flock at once.
+fn addClump(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut ~U32, x: Float, y: Float, members: Int) {
+    let vx = between(~seed, -110.0, 110.0)
+    let vy = between(~seed, -110.0, 110.0)
+    addMembers(~boids, ~count, ~seed, x, y, vx, vy, members)
+}
+
+fn removeAsteroid(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, i: Int) {
+    let last = dup(~count) - 1
+    rocks[i] := dup(~rocks[last])
+    count := dup(last)
+    ()
+}
+
+fn removeBoid(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, i: Int) {
+    let last = dup(~count) - 1
+    boids[i] := dup(~boids[last])
+    count := dup(last)
+    ()
+}
+
+fn removeBullet(mut ~bullets: mut ~Vector(Bullet), mut ~count: mut ~Int, i: Int) {
+    let last = dup(~count) - 1
+    bullets[i] := dup(~bullets[last])
+    count := dup(last)
+    ()
+}
+
+// A position away from the middle, where the ship starts.
+fn addFarAsteroid(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~seed: mut ~U32, r: Float, size: Int) {
+    let x = between(~seed, 0.0, widthF())
+    let y = between(~seed, 0.0, heightF())
+    let dx = x - widthF() * 0.5
+    let dy = y - heightF() * 0.5
+    let fx = if dx * dx + dy * dy < 62500.0 { wrap(x + widthF() * 0.5, widthF()) } else { x }
+    addAsteroid(~rocks, ~count, ~seed, fx, y, r, size)
+}
+
+fn addWave(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~seed: mut ~U32, left: Int) {
+    if left > 0 {
+        addFarAsteroid(~rocks, ~count, ~seed, 42.0, 3)
+        addWave(~rocks, ~count, ~seed, left - 1)
+    } else {
+        ()
+    }
+}
+
+// Mostly small asteroids, so that thousands of them still leave room to see.
+fn addStressAsteroids(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~seed: mut ~U32, left: Int) {
+    if left > 0 {
+        let pick = random(~seed)
+        let size = if pick < 0.02 { 3 } else if pick < 0.12 { 2 } else { 1 }
+        let r = if size == 3 { 22.0 } else if size == 2 { 12.0 } else { 6.0 }
+        addFarAsteroid(~rocks, ~count, ~seed, r, size)
+        addStressAsteroids(~rocks, ~count, ~seed, left - 1)
+    } else {
+        ()
+    }
+}
+
+fn addStressClumps(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut ~U32, left: Int) {
+    if left > 0 {
+        let x = between(~seed, 0.0, widthF())
+        let y = between(~seed, 0.0, heightF())
+        addClump(~boids, ~count, ~seed, x, y, 20)
+        addStressClumps(~boids, ~count, ~seed, left - 1)
+    } else {
+        ()
+    }
+}
+
+// ---- starting a game -------------------------------------------------------------------------
+
+fn centerShip(mut ~state: mut ~State) {
+    state.shipX := widthF() * 0.5
+    state.shipY := heightF() * 0.5
+    state.shipVX := 0.0
+    state.shipVY := 0.0
+    state.headX := 0.0
+    state.headY := -1.0
+    state.safe := 2.0
+    ()
+}
+
+fn reset(mut ~state: mut ~State, stress: Bool) {
+    let count = dup(~state.stressCount)
+    let asteroidRoom = if stress { count * 2 } else { 512 }
+    let boidRoom = if stress { 3000 } else { 600 }
+    state.stress := dup(stress)
+    state.score := 0
+    state.lives := 3
+    state.wave := 1
+    state.over := false
+    state.cooldown := 0.0
+    state.thrusting := false
+    state.asteroids := Vector.array(asteroidRoom, Asteroid.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, r: 0.0, size: 0, shape: 0})
+    state.asteroidCount := 0
+    state.boids := Vector.array(boidRoom, Boid.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0})
+    state.boidCount := 0
+    state.bullets := Vector.array(64, Bullet.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, life: 0.0})
+    state.bulletCount := 0
+    centerShip(~state)
+    if stress {
+        addStressAsteroids(~state.asteroids, ~state.asteroidCount, ~state.seed, count)
+        addStressClumps(~state.boids, ~state.boidCount, ~state.seed, 30)
+    } else {
+        addWave(~state.asteroids, ~state.asteroidCount, ~state.seed, 4)
+    }
+}
+
+init :: () ={![]}> State
+fn init(): State {
+    let mut state = State.{
+        seed: 12345,
+        stress: false,
+        stressCount: defaultStressCount(),
+        score: 0,
+        lives: 3,
+        wave: 1,
+        over: false,
+        quit: false,
+        faults: 0,
+        time: 0.0,
+        frameMs: 16.7,
+        shipX: 0.0,
+        shipY: 0.0,
+        shipVX: 0.0,
+        shipVY: 0.0,
+        headX: 0.0,
+        headY: -1.0,
+        cooldown: 0.0,
+        safe: 0.0,
+        thrusting: false,
+        asteroids: [::],
+        asteroidCount: 0,
+        boids: [::],
+        boidCount: 0,
+        bullets: [::],
+        bulletCount: 0,
+    }
+    try {
+        reset(~state, false)
+    } catch {
+        _ -> {
+            state.faults := 1
+            ()
+        }
+    }
+    state
+}
+
+// ---- the ship and its bullets ----------------------------------------------------------------
+
+// Rotate the heading by a small angle: short series for cosine and sine, then pull the length
+// back to one so error does not build up.
+fn turnShip(mut ~state: mut ~State, angle: Float) {
+    let a2 = angle * angle
+    let c = 1.0 - a2 * 0.5 + a2 * a2 / 24.0
+    let s = angle - angle * a2 / 6.0
+    let hx = dup(~state.headX)
+    let hy = dup(~state.headY)
+    let nx = hx * c - hy * s
+    let ny = hx * s + hy * c
+    let fix = 1.5 - 0.5 * (nx * nx + ny * ny)
+    state.headX := nx * fix
+    state.headY := ny * fix
+    ()
+}
+
+fn fire(mut ~state: mut ~State, spread: Float) {
+    let n = dup(~state.bulletCount)
+    if n < Vector.size(~state.bullets) {
+        let hx = dup(~state.headX)
+        let hy = dup(~state.headY)
+        let dx = hx - hy * spread
+        let dy = hy + hx * spread
+        let x = dup(~state.shipX) + hx * 14.0
+        let y = dup(~state.shipY) + hy * 14.0
+        let vx = dx * 560.0 + dup(~state.shipVX)
+        let vy = dy * 560.0 + dup(~state.shipVY)
+        state.bullets[n] := Bullet.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy), life: 1.1}
+        state.bulletCount := n + 1
+        ()
+    } else {
+        ()
+    }
+}
+
+fn flyShip(mut ~state: mut ~State, left: Bool, right: Bool, thrust: Bool, trigger: Bool, dt: Float) {
+    if left { turnShip(~state, 0.0 - 4.2 * dt) } else { () }
+    if right { turnShip(~state, 4.2 * dt) } else { () }
+    state.thrusting := dup(thrust)
+    let push = if thrust { 340.0 * dt } else { 0.0 }
+    let drag = 1.0 - 0.5 * dt
+    let vx = (dup(~state.shipVX) + dup(~state.headX) * push) * drag
+    let vy = (dup(~state.shipVY) + dup(~state.headY) * push) * drag
+    state.shipVX := dup(vx)
+    state.shipVY := dup(vy)
+    state.shipX := dup(wrap(dup(~state.shipX) + vx * dt, widthF()))
+    state.shipY := dup(wrap(dup(~state.shipY) + vy * dt, heightF()))
+    state.cooldown := dup(maxF(0.0, dup(~state.cooldown) - dt))
+    state.safe := dup(maxF(0.0, dup(~state.safe) - dt))
+    if trigger && dup(~state.cooldown) <= 0.0 {
+        fire(~state, 0.0)
+        if dup(~state.stress) {
+            fire(~state, 0.12)
+            fire(~state, -0.12)
+            state.cooldown := 0.07
+            ()
+        } else {
+            state.cooldown := 0.18
+            ()
+        }
+    } else {
+        ()
+    }
+}
+
+fn moveBullet(mut ~bullet: mut ~Bullet, dt: Float) {
+    bullet.life := dup(~bullet.life) - dt
+    bullet.x := dup(wrap(dup(~bullet.x) + dup(~bullet.vx) * dt, widthF()))
+    bullet.y := dup(wrap(dup(~bullet.y) + dup(~bullet.vy) * dt, heightF()))
+    ()
+}
+
+fn spent(~bullet: ~Bullet): Bool { dup(~bullet.life) <= 0.0 }
+
+fn moveBullets(mut ~bullets: mut ~Vector(Bullet), mut ~count: mut ~Int, i: Int, dt: Float) {
+    if i < dup(~count) {
+        moveBullet(~bullets[i], dt)
+        if spent(~bullets[i]) {
+            removeBullet(~bullets, ~count, i)
+            moveBullets(~bullets, ~count, i, dt)
+        } else {
+            moveBullets(~bullets, ~count, i + 1, dt)
+        }
+    } else {
+        ()
+    }
+}
+
+fn moveAsteroid(mut ~rock: mut ~Asteroid, dt: Float) {
+    rock.x := dup(wrap(dup(~rock.x) + dup(~rock.vx) * dt, widthF()))
+    rock.y := dup(wrap(dup(~rock.y) + dup(~rock.vy) * dt, heightF()))
+    ()
+}
+
+fn moveAsteroids(mut ~rocks: mut ~Vector(Asteroid), i: Int, count: Int, dt: Float) {
+    if i < count {
+        moveAsteroid(~rocks[i], dt)
+        moveAsteroids(~rocks, i + 1, count, dt)
+    } else {
+        ()
+    }
+}
+
+// ---- spatial grids ---------------------------------------------------------------------------
+
+// A grid is a list per cell, kept in two vectors: `head[cell]` is the first entity of the cell and
+// `next[i]` the one after entity i. -1 ends a list.
+//
+// Asteroid cells are 80 wide (15 by 10), boid cells 50 wide (24 by 16). Both exceed how far a boid
+// looks, so the 3 by 3 cells around it hold everything it needs.
+
+fn cellIndex(v: Float, size: Float, cells: Int): Int {
+    let c = try { Float.floor(v / size) } catch { _ -> 0 }
+    if c < 0 { 0 } else if c >= cells { cells - 1 } else { c }
+}
+
+fn wrapCell(c: Int, cells: Int): Int {
+    if c < 0 { c + cells } else if c >= cells { c - cells } else { c }
+}
+
+fn asteroidCell(~rock: ~Asteroid): Int {
+    cellIndex(dup(~rock.y), 80.0, 10) * 15 + cellIndex(dup(~rock.x), 80.0, 15)
+}
+
+fn boidCell(~boid: ~Boid): Int {
+    cellIndex(dup(~boid.y), 50.0, 16) * 24 + cellIndex(dup(~boid.x), 50.0, 24)
+}
+
+fn gridAsteroids(~rocks: ~Vector(Asteroid), i: Int, count: Int, mut ~head, mut ~next) {
+    if i < count {
+        let cell = asteroidCell(~rocks[i])
+        next[i] := dup(~head[cell])
+        head[cell] := dup(i)
+        gridAsteroids(~rocks, i + 1, count, ~head, ~next)
+    } else {
+        ()
+    }
+}
+
+fn gridBoids(~boids: ~Vector(Boid), i: Int, count: Int, mut ~head, mut ~next) {
+    if i < count {
+        let cell = boidCell(~boids[i])
+        next[i] := dup(~head[cell])
+        head[cell] := dup(i)
+        gridBoids(~boids, i + 1, count, ~head, ~next)
+    } else {
+        ()
+    }
+}
+
+// ---- boids -----------------------------------------------------------------------------------
+
+// Add one neighbour, seen from (x, y), to the sums.
+fn feelBoid(~other: ~Boid, x: Float, y: Float, mut ~flock: mut ~Flock) {
+    let dx = across(dup(~other.x) - x, widthF())
+    let dy = across(dup(~other.y) - y, heightF())
+    let d2 = dx * dx + dy * dy
+    if d2 < 2025.0 {
+        flock.count := dup(~flock.count) + 1
+        flock.towardX := dup(~flock.towardX) + dx
+        flock.towardY := dup(~flock.towardY) + dy
+        flock.velX := dup(~flock.velX) + dup(~other.vx)
+        flock.velY := dup(~flock.velY) + dup(~other.vy)
+        if d2 < 256.0 {
+            let close = 1.0 - d2 / 256.0
+            flock.awayX := dup(~flock.awayX) - dx * close
+            flock.awayY := dup(~flock.awayY) - dy * close
+            ()
+        } else {
+            ()
+        }
+    } else {
+        ()
+    }
+}
+
+fn feelAsteroid(~rock: ~Asteroid, x: Float, y: Float, mut ~flock: mut ~Flock) {
+    let dx = across(dup(~rock.x) - x, widthF())
+    let dy = across(dup(~rock.y) - y, heightF())
+    let reach = dup(~rock.r) + 34.0
+    let d2 = dx * dx + dy * dy
+    if d2 < reach * reach {
+        let close = 1.0 - d2 / (reach * reach)
+        flock.dodgeX := dup(~flock.dodgeX) - dx * close
+        flock.dodgeY := dup(~flock.dodgeY) - dy * close
+        ()
+    } else {
+        ()
+    }
+}
+
+// One neighbour list. `budget` bounds the work in a crowded cell.
+fn lookAtBoids(~boids: ~Vector(Boid), j: Int, self: Int, x: Float, y: Float, budget: Int, mut ~next, mut ~flock: mut ~Flock) {
+    if j >= 0 && budget > 0 {
+        if j != self {
+            feelBoid(~boids[j], x, y, ~flock)
+        } else {
+            ()
+        }
+        lookAtBoids(~boids, dup(~next[j]), self, x, y, budget - 1, ~next, ~flock)
+    } else {
+        ()
+    }
+}
+
+fn lookAtAsteroids(~rocks: ~Vector(Asteroid), j: Int, x: Float, y: Float, budget: Int, mut ~next, mut ~flock: mut ~Flock) {
+    if j >= 0 && budget > 0 {
+        feelAsteroid(~rocks[j], x, y, ~flock)
+        lookAtAsteroids(~rocks, dup(~next[j]), x, y, budget - 1, ~next, ~flock)
+    } else {
+        ()
+    }
+}
+
+// The nine cells around a boid, k = 0 to 8.
+fn lookAround(~rocks: ~Vector(Asteroid), ~boids: ~Vector(Boid), k: Int, self: Int, x: Float, y: Float, mut ~rockHead, mut ~rockNext, mut ~boidHead, mut ~boidNext, mut ~flock: mut ~Flock) {
+    if k < 9 {
+        let ox = (k % 3) - 1
+        let oy = k / 3 - 1
+        let bc = wrapCell(cellIndex(x, 50.0, 24) + ox, 24)
+        let br = wrapCell(cellIndex(y, 50.0, 16) + oy, 16)
+        lookAtBoids(~boids, dup(~boidHead[br * 24 + bc]), self, x, y, 12, ~boidNext, ~flock)
+        let rc = wrapCell(cellIndex(x, 80.0, 15) + ox, 15)
+        let rr = wrapCell(cellIndex(y, 80.0, 10) + oy, 10)
+        lookAtAsteroids(~rocks, dup(~rockHead[rr * 15 + rc]), x, y, 24, ~rockNext, ~flock)
+        lookAround(~rocks, ~boids, k + 1, self, x, y, ~rockHead, ~rockNext, ~boidHead, ~boidNext, ~flock)
+    } else {
+        ()
+    }
+}
+
+fn steerBoid(~rocks: ~Vector(Asteroid), mut ~boids: mut ~Vector(Boid), i: Int, dt: Float, mut ~rockHead, mut ~rockNext, mut ~boidHead, mut ~boidNext) {
+    let {x, y, vx, vy} = dup(~boids[i])
+    let mut flock = Flock.{count: 0, towardX: 0.0, towardY: 0.0, velX: 0.0, velY: 0.0, awayX: 0.0, awayY: 0.0, dodgeX: 0.0, dodgeY: 0.0}
+    lookAround(~rocks, ~boids, 0, i, x, y, ~rockHead, ~rockNext, ~boidHead, ~boidNext, ~flock)
+    let n = dup(~flock.count)
+    let share = if n > 0 { 1.0 / Float.fromInt(n) } else { 0.0 }
+    let alignX = if n > 0 { dup(~flock.velX) * share - vx } else { 0.0 }
+    let alignY = if n > 0 { dup(~flock.velY) * share - vy } else { 0.0 }
+    // cohesion, alignment, separation, then keeping clear of rocks, which matters most
+    let ax = dup(~flock.towardX) * share * 2.4 + alignX * 2.2 + dup(~flock.awayX) * 16.0 + dup(~flock.dodgeX) * 24.0
+    let ay = dup(~flock.towardY) * share * 2.4 + alignY * 2.2 + dup(~flock.awayY) * 16.0 + dup(~flock.dodgeY) * 24.0
+    let nvx = vx + ax * dt
+    let nvy = vy + ay * dt
+    let speed = length(nvx, nvy)
+    let scale = if speed > 150.0 {
+        150.0 / speed
+    } else if speed < 60.0 && speed > 0.001 {
+        60.0 / speed
+    } else {
+        1.0
+    }
+    let fvx = nvx * scale
+    let fvy = nvy * scale
+    boids[i] := Boid.{x: dup(wrap(x + fvx * dt, widthF())), y: dup(wrap(y + fvy * dt, heightF())), vx: dup(fvx), vy: dup(fvy)}
+    ()
+}
+
+fn steerBoids(~rocks: ~Vector(Asteroid), mut ~boids: mut ~Vector(Boid), i: Int, count: Int, dt: Float, mut ~rockHead, mut ~rockNext, mut ~boidHead, mut ~boidNext) {
+    if i < count {
+        steerBoid(~rocks, ~boids, i, dt, ~rockHead, ~rockNext, ~boidHead, ~boidNext)
+        steerBoids(~rocks, ~boids, i + 1, count, dt, ~rockHead, ~rockNext, ~boidHead, ~boidNext)
+    } else {
+        ()
+    }
+}
+
+fn flock(mut ~rocks: mut ~Vector(Asteroid), rockCount: Int, mut ~boids: mut ~Vector(Boid), boidCount: Int, dt: Float) {
+    let mut rockHead = Vector.array(150, -1)
+    let mut rockNext = Vector.array(dup(rockCount), -1)
+    let mut boidHead = Vector.array(384, -1)
+    let mut boidNext = Vector.array(dup(boidCount), -1)
+    gridAsteroids(~rocks, 0, rockCount, ~rockHead, ~rockNext)
+    gridBoids(~boids, 0, boidCount, ~boidHead, ~boidNext)
+    steerBoids(~rocks, ~boids, 0, boidCount, dt, ~rockHead, ~rockNext, ~boidHead, ~boidNext)
+}
+
+// ---- collisions ------------------------------------------------------------------------------
+
+// The first asteroid within `margin` of (x, y), or -1.
+fn touchesAsteroid(~rock: ~Asteroid, x: Float, y: Float, margin: Float): Bool {
+    let dx = across(dup(~rock.x) - x, widthF())
+    let dy = across(dup(~rock.y) - y, heightF())
+    let reach = dup(~rock.r) + margin
+    dx * dx + dy * dy < reach * reach
+}
+
+fn touchesBoid(~boid: ~Boid, x: Float, y: Float, reach: Float): Bool {
+    let dx = across(dup(~boid.x) - x, widthF())
+    let dy = across(dup(~boid.y) - y, heightF())
+    dx * dx + dy * dy < reach * reach
+}
+
+fn asteroidAt(~rocks: ~Vector(Asteroid), i: Int, count: Int, x: Float, y: Float, margin: Float): Int {
+    if i < count {
+        if touchesAsteroid(~rocks[i], x, y, margin) { i } else { asteroidAt(~rocks, i + 1, count, x, y, margin) }
+    } else {
+        -1
+    }
+}
+
+fn boidAt(~boids: ~Vector(Boid), i: Int, count: Int, x: Float, y: Float, reach: Float): Int {
+    if i < count {
+        if touchesBoid(~boids[i], x, y, reach) { i } else { boidAt(~boids, i + 1, count, x, y, reach) }
+    } else {
+        -1
+    }
+}
+
+fn destroyAsteroid(mut ~state: mut ~State, i: Int) {
+    let rock = dup(~state.asteroids[i])
+    let x = rock.x
+    let y = rock.y
+    let r = rock.r
+    let size = rock.size
+    removeAsteroid(~state.asteroids, ~state.asteroidCount, i)
+    let points = if size >= 3 { 20 } else if size == 2 { 50 } else { 100 }
+    state.score := dup(~state.score) + points
+    if size > 1 {
+        addAsteroid(~state.asteroids, ~state.asteroidCount, ~state.seed, x, y, r * 0.55, size - 1)
+        addAsteroid(~state.asteroids, ~state.asteroidCount, ~state.seed, x, y, r * 0.55, size - 1)
+    } else {
+        ()
+    }
+    addClump(~state.boids, ~state.boidCount, ~state.seed, x, y, 6)
+}
+
+fn shootThings(mut ~state: mut ~State, b: Int) {
+    if b < dup(~state.bulletCount) {
+        let bullet = dup(~state.bullets[b])
+        let x = bullet.x
+        let y = bullet.y
+        let rock = asteroidAt(~state.asteroids, 0, dup(~state.asteroidCount), x, y, 2.0)
+        if rock >= 0 {
+            removeBullet(~state.bullets, ~state.bulletCount, b)
+            destroyAsteroid(~state, rock)
+            shootThings(~state, b)
+        } else {
+            let boid = boidAt(~state.boids, 0, dup(~state.boidCount), x, y, 6.0)
+            if boid >= 0 {
+                removeBullet(~state.bullets, ~state.bulletCount, b)
+                removeBoid(~state.boids, ~state.boidCount, boid)
+                state.score := dup(~state.score) - 50
+                shootThings(~state, b)
+            } else {
+                shootThings(~state, b + 1)
+            }
+        }
+    } else {
+        ()
+    }
+}
+
+fn ramThings(mut ~state: mut ~State) {
+    let x = dup(~state.shipX)
+    let y = dup(~state.shipY)
+    let boid = boidAt(~state.boids, 0, dup(~state.boidCount), x, y, 12.0)
+    if boid >= 0 {
+        removeBoid(~state.boids, ~state.boidCount, boid)
+        state.score := dup(~state.score) - 25
+        ()
+    } else {
+        ()
+    }
+    if not dup(~state.stress) && dup(~state.safe) <= 0.0 && asteroidAt(~state.asteroids, 0, dup(~state.asteroidCount), x, y, 9.0) >= 0 {
+        state.lives := dup(~state.lives) - 1
+        if dup(~state.lives) <= 0 {
+            state.over := true
+            ()
+        } else {
+            centerShip(~state)
+        }
+    } else {
+        ()
+    }
+}
+
+// ---- the frame -------------------------------------------------------------------------------
+
+// The world goes on behind the "game over" text; only the ship is gone.
+fn advance(mut ~state: mut ~State, left: Bool, right: Bool, thrust: Bool, trigger: Bool, dt: Float) {
+    if not dup(~state.over) {
+        flyShip(~state, left, right, thrust, trigger, dt)
+    } else {
+        ()
+    }
+    moveBullets(~state.bullets, ~state.bulletCount, 0, dt)
+    moveAsteroids(~state.asteroids, 0, dup(~state.asteroidCount), dt)
+    flock(~state.asteroids, dup(~state.asteroidCount), ~state.boids, dup(~state.boidCount), dt)
+    shootThings(~state, 0)
+    if not dup(~state.over) {
+        ramThings(~state)
+    } else {
+        ()
+    }
+    if dup(~state.asteroidCount) == 0 {
+        if dup(~state.stress) {
+            addStressAsteroids(~state.asteroids, ~state.asteroidCount, ~state.seed, dup(~state.stressCount))
+        } else {
+            state.wave := dup(~state.wave) + 1
+            addWave(~state.asteroids, ~state.asteroidCount, ~state.seed, dup(~state.wave) + 3)
+        }
+    } else {
+        ()
+    }
+}
+
+fn chooseMode(mut ~state: mut ~State, classic: Bool, stress: Bool, more: Bool, fewer: Bool, again: Bool) {
+    if classic {
+        reset(~state, false)
+    } else if stress {
+        reset(~state, true)
+    } else if more && dup(~state.stress) && dup(~state.stressCount) < maxStressCount() {
+        state.stressCount := dup(~state.stressCount) * 2
+        reset(~state, true)
+    } else if fewer && dup(~state.stress) && dup(~state.stressCount) > minStressCount() {
+        state.stressCount := dup(~state.stressCount) / 2
+        reset(~state, true)
+    } else if again && dup(~state.over) {
+        reset(~state, false)
+    } else {
+        ()
+    }
+}
+
+step :: (mut ~State, Input) ={![]}> ()
+fn step(mut ~state: mut ~State, input: Input) {
+    let held = fn (key: String) { Input.held(input, key) }
+    let pressed = fn (key: String) { Input.pressed(input, key) }
+    let left = held("ArrowLeft") || held("a")
+    let right = held("ArrowRight") || held("d")
+    let thrust = held("ArrowUp") || held("w")
+    let trigger = held(" ") || pressed(" ") || Input.mouseHeld(input, "left")
+    let {dt} = input
+    // A slow frame slows the game down instead of letting things jump through each other.
+    let tick = minF(dt, 0.05)
+    state.time := dup(~state.time) + tick
+    state.frameMs := dup(~state.frameMs) * 0.95 + dt * 1000.0 * 0.05
+    if pressed("Escape") {
+        state.quit := true
+        ()
+    } else {
+        ()
+    }
+    try {
+        chooseMode(~state, pressed("1"), pressed("2"), pressed("=") || pressed("+"), pressed("-"), pressed("Enter"))
+        advance(~state, left, right, thrust, trigger, tick)
+    } catch {
+        // Every index is meant to be in range, so this counts bugs and shows them on screen.
+        _ -> {
+            state.faults := dup(~state.faults) + 1
+            ()
+        }
+    }
+}
+
+// ---- drawing ---------------------------------------------------------------------------------
+
+// Four jagged outlines: how far vertex k sticks out, as a share of the radius.
+fn bump(shape: Int, k: Int): Float {
+    let at = (k + shape * 3) % 8
+    if at == 0 { 1.0 }
+    else if at == 1 { 1.25 }
+    else if at == 2 { 0.75 }
+    else if at == 3 { 1.05 }
+    else if at == 4 { 1.15 }
+    else if at == 5 { 1.1 }
+    else if at == 6 { 0.65 }
+    else { 0.95 }
+}
+
+// The eight directions round a circle, y coordinates two places behind the x ones.
+fn dirX(k: Int): Float {
+    let at = k % 8
+    if at == 0 { 1.0 }
+    else if at == 1 || at == 7 { 0.707 }
+    else if at == 2 || at == 6 { 0.0 }
+    else if at == 3 || at == 5 { -0.707 }
+    else { -1.0 }
+}
+
+fn dirY(k: Int): Float { dirX(k + 6) }
+
+fn drawEdges(x: Float, y: Float, r: Float, shape: Int, k: Int, px: Float, py: Float, color: Draw.Color) {
+    if k <= 8 {
+        let out = r * bump(shape, k % 8)
+        let qx = x + dirX(k) * out
+        let qy = y + dirY(k) * out
+        Draw.line(px, py, qx, qy, 1.0, color)
+        drawEdges(x, y, r, shape, k + 1, qx, qy, color)
+    } else {
+        ()
+    }
+}
+
+draw :: (State) ={!Draw.Draw}> ()
+fn draw(state: State) {
+    Draw.clear(Draw.rgb(8, 8, 18))
+    try {
+        drawAsteroids(~state.asteroids, 0, dup(~state.asteroidCount))
+        drawBoids(~state.boids, 0, dup(~state.boidCount))
+        drawBullets(~state.bullets, 0, dup(~state.bulletCount))
+        drawShip(~state)
+    } catch {
+        _ -> Draw.text(20.0, 20.0, 2.0, "DRAW ERROR", Draw.red())
+    }
+    drawText(~state)
+}
+
+// The loops below take no colour: a record handed down a recursion would stop it being a loop.
+fn drawAsteroid(~rock: ~Asteroid) {
+    let {x, y, r, shape} = {x: dup(~rock.x), y: dup(~rock.y), r: dup(~rock.r), shape: dup(~rock.shape)}
+    drawEdges(x, y, r, shape, 1, x + r * bump(shape, 0), y, Draw.rgb(190, 190, 205))
+}
+
+fn drawAsteroids(~rocks: ~Vector(Asteroid), i: Int, count: Int) {
+    if i < count {
+        drawAsteroid(~rocks[i])
+        drawAsteroids(~rocks, i + 1, count)
+    } else {
+        ()
+    }
+}
+
+// A dart pointing the way the boid flies.
+fn drawBoid(~boid: ~Boid) {
+    let x = dup(~boid.x)
+    let y = dup(~boid.y)
+    let vx = dup(~boid.vx)
+    let vy = dup(~boid.vy)
+    let inv = 1.0 / maxF(length(vx, vy), 0.001)
+    let dx = vx * inv
+    let dy = vy * inv
+    let bx = x - dx * 4.0
+    let by = y - dy * 4.0
+    Draw.triangle(x + dx * 6.0, y + dy * 6.0, bx - dy * 3.0, by + dx * 3.0, bx + dy * 3.0, by - dx * 3.0, true, Draw.rgb(255, 92, 170))
+}
+
+fn drawBoids(~boids: ~Vector(Boid), i: Int, count: Int) {
+    if i < count {
+        drawBoid(~boids[i])
+        drawBoids(~boids, i + 1, count)
+    } else {
+        ()
+    }
+}
+
+fn drawBullet(~bullet: ~Bullet) {
+    Draw.rect(dup(~bullet.x) - 1.5, dup(~bullet.y) - 1.5, 3.0, 3.0, true, Draw.yellow())
+}
+
+fn drawBullets(~bullets: ~Vector(Bullet), i: Int, count: Int) {
+    if i < count {
+        drawBullet(~bullets[i])
+        drawBullets(~bullets, i + 1, count)
+    } else {
+        ()
+    }
+}
+
+fn drawShip(~state: ~State) {
+    let blink = try { Float.floor(dup(~state.time) * 10.0) % 2 } catch { _ -> 0 }
+    let hidden = dup(~state.over) || (not dup(~state.stress) && dup(~state.safe) > 0.0 && blink == 0)
+    if not hidden {
+        let x = dup(~state.shipX)
+        let y = dup(~state.shipY)
+        let hx = dup(~state.headX)
+        let hy = dup(~state.headY)
+        let noseX = x + hx * 15.0
+        let noseY = y + hy * 15.0
+        let leftX = x - hx * 10.0 + hy * 9.0
+        let leftY = y - hy * 10.0 - hx * 9.0
+        let rightX = x - hx * 10.0 - hy * 9.0
+        let rightY = y - hy * 10.0 + hx * 9.0
+        Draw.line(noseX, noseY, leftX, leftY, 2.0, Draw.white())
+        Draw.line(noseX, noseY, rightX, rightY, 2.0, Draw.white())
+        Draw.line(leftX, leftY, rightX, rightY, 2.0, Draw.white())
+        if dup(~state.thrusting) {
+            Draw.line(x - hx * 10.0, y - hy * 10.0, x - hx * 22.0, y - hy * 22.0, 3.0, Draw.rgb(255, 150, 40))
+        } else {
+            ()
+        }
+    } else {
+        ()
+    }
+}
+
+// The bottom of the screen, clear of the host's debug overlay in the top left corner.
+fn drawText(~state: ~State) {
+    // A backing strip, so the text stays readable over thousands of asteroids.
+    Draw.rect(0.0, heightF() - 60.0, widthF(), 60.0, true, Draw.rgba(8, 8, 18, 215))
+    let score = "SCORE ${dup(~state.score)}"
+    Draw.text(12.0, heightF() - 52.0, 2.0, score, Draw.white())
+    if dup(~state.stress) {
+        let ms = try { Float.floor(dup(~state.frameMs)) } catch { _ -> 0 }
+        Draw.text(12.0, heightF() - 28.0, 2.0, "STRESS  ${dup(~state.asteroidCount)} ASTEROIDS  ${dup(~state.boidCount)} BOIDS  ${ms} MS/FRAME", Draw.green())
+    } else {
+        Draw.text(12.0, heightF() - 28.0, 2.0, "LIVES ${dup(~state.lives)}  WAVE ${dup(~state.wave)}  BOIDS ${dup(~state.boidCount)}  [2] STRESS", Draw.green())
+    }
+    if dup(~state.faults) > 0 {
+        Draw.text(12.0, heightF() - 76.0, 2.0, "INTERNAL ERRORS ${dup(~state.faults)}", Draw.red())
+    } else {
+        ()
+    }
+    if dup(~state.over) {
+        let over = "GAME OVER - PRESS ENTER"
+        Draw.text((widthF() - Draw.textWidth(over, 4.0)) * 0.5, heightF() * 0.5 - 16.0, 4.0, over, Draw.white())
+    } else {
+        ()
+    }
+}
+
+done :: (State) ={![]}> Bool
+fn done(state: State): Bool { state.quit }
