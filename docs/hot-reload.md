@@ -226,7 +226,9 @@ definition: each version is the whole program.
   disagreement. A disagreement is one of these:
   - a definition the running program has is gone, or has another type;
   - a nominal type that both versions have changed its constructors or payloads;
-  - a slot of the same instance changed its ABI;
+  - a slot of the same instance changed its ABI, or how the functions in its arguments or result are
+    called;
+  - the [interface that a host of ABI 3 was built with](#hosts-that-hold-the-programs-values) changed;
   - the hosted operation schemes, generated bindings or host files of the platform changed.
 - With a terminal on stdin and stderr, the harness stops the program (`SIGSTOP`), prints the
   disagreements, and asks `Restart and discard state? [y/N]` on the terminal. Only `y` or `yes`
@@ -235,6 +237,29 @@ definition: each version is the whole program.
   the question.
 - Without a terminal, the harness prints the disagreements and keeps the running program. The
   message asks you to run the command again to use the edit.
+
+### Hosts that hold the program's values
+
+A host of [ABI 3](platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3), such as that of
+`game-2d`, works on the program's own structs and keeps them between entries. It was compiled for their
+layouts, so an edit that changes one asks for a restart. All other edits swap, and the host needs no change.
+
+- **The check** compares the fingerprint of the published interface (`LM_ABI_FINGERPRINT`,
+  `LmAbiFingerprint`) of the running version and the new one, before the C or Go compiler runs. It covers the
+  signatures, the layout of every type that crosses with all that it holds, and how the program calls each
+  function that the host may hold. If they differ, the message names the type, such as `State`.
+- **No type has to change for that.** The record of a function has an entry for the calls of its type. If
+  nothing called functions of a type that an opaque type hides, the first call adds the entry. The
+  message then names the function type.
+- **Bodies are free.** In a build for hot reload a lens on a tuple is always passed as one pointer.
+  An ordinary build decides that from the bodies of all functions of the type, so there an edit of a body
+  could change how a function is called.
+- **Values of an older version stay valid**, constants too, because their code and data are never unloaded.
+  The host can go on reading, sharing, copying, lending and dropping them.
+- **A function that the host keeps runs the body that it was made with.** What that calls by name is
+  new, as in any running frame. A host that asks for its view again after each update gets new functions
+  then. One that keeps a handler goes on with the old body.
+- **What the host has read stays as it was.** `game-2d` reads `width`, `height`, `title` and `fps` once, when it starts.
 
 ### Options, output and exit status
 
@@ -276,9 +301,6 @@ definition: each version is the whole program.
 - Go: a task that waits in `Channel.recv` when the type of the messages changes ends the program
   with a panic if it is then sent one of the new type.
 - Compiled programs have no REPL.
-- A platform of [ABI 3](platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3) on C or Go, such as
-  `game-2d`, is refused with `unsupported-boundary-abi`. Its host holds the program's own structs, so a swap would have
-  to compare their layouts first.
 
 ## Safety
 
@@ -315,7 +337,7 @@ definition: each version is the whole program.
 - A busy loop has no host request to pause on; hot mode inserts poll yields (every 1,000 evaluator
   steps by default), so a swap applies at the next yield.
 - `demo-net` and other compiled-only platforms have no Node host, so a reference CLI run and
-  `--repl` refuse them. A compiled hot run takes any platform of ABI 1 or 2. The reference CLI hosts are
+  `--repl` refuse them. A compiled hot run takes any platform. The reference CLI hosts are
   `laminar:default`, `local:demo-io` and `local:text-game`.
 - Compiled Wasm runs from the CLI are separate processes with no live evaluator, and cannot be
   hot-reloaded. Compiled C and Go runs can be hot-reloaded, but have no REPL; see

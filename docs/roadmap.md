@@ -45,7 +45,7 @@ duplicate logs/handoffs are not separate tasks.
 - [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
 - [ ] [Compound platforms](spikes/compound-platforms.md) (2/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), and [step 2](done/platform-composition-plan.md), re-exporting modules from other platforms, have landed. [Step 3](plans/platform-parts-plan.md), reusing a dependency's host files on TypeScript, is planned in phases 1–5. Steps 4–5 need plans.
 
-- [x] [ABI 3 for C and Go](done/c-go-abi3-plan.md) — Phases 1–10: a C or Go host works on the program's own values, lends its variables to `mut ~T` and passes functions both ways, by a [written contract](host-invariants.md) that nothing checks. `game-2d` uses it. Replaces the [function values plan](done/boundary-function-values-plan.md). [Not done](done/c-go-abi3-plan.md#what-is-not-done): hot reload (step 4 of the [hot reload task](tasks/hot-reload-next-steps.md#4-c-and-go-platforms-of-abi-3)), which `game-2d` lost, tasks on Go, and Wasm.
+- [x] [ABI 3 for C and Go](done/c-go-abi3-plan.md) — Phases 1–10: a C or Go host works on the program's own values, lends its variables to `mut ~T` and passes functions both ways, by a [written contract](host-invariants.md) that nothing checks. `game-2d` uses it. Replaces the [function values plan](done/boundary-function-values-plan.md). It [hot-reloads](hot-reload.md#hosts-that-hold-the-programs-values) as long as the layouts that the host has stay the same. [Not done](done/c-go-abi3-plan.md#what-is-not-done): tasks on Go, and Wasm.
 
 - [x] [Async calls and tasks](done/async-plan.md) — Phases 1–8: a builtin `!Async` effect, `async f()` as an owned lens on a task, and cancellation when it leaves scope, on the reference evaluator, TypeScript and Go. Replaces the platform `spawn` service.
 
@@ -89,7 +89,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [x] [Stop the type rules of the grammar from overlapping](tasks/non-overlapping-type-grammar.md) — `effectful_type` now requires its `!` through its own flat-type grammar, `TypePart` has one reading per part, the three tuned type priorities are gone, and over 45,000 edits no edited tree differs from a fresh parse.
 
-- [ ] [Hot reload: natural next steps](tasks/hot-reload-next-steps.md) — Platforms of ABI 3 on C and Go, which are refused. TypeScript hot reload in the CLI first, then a compiled-backend control channel and a native C (or Wasm instead of Go) target. Step 1 is not implemented; [docs/hot-reload.md](hot-reload.md) still lists compiled TypeScript as not hot-reloadable from the CLI.
+- [ ] [Hot reload: natural next steps](tasks/hot-reload-next-steps.md) — TypeScript hot reload in the CLI first, then a compiled-backend control channel and a native C (or Wasm instead of Go) target. Step 1 is not implemented; [docs/hot-reload.md](hot-reload.md) still lists compiled TypeScript as not hot-reloadable from the CLI.
 
 - [ ] [A value-returning default platform](tasks/default-platform-value-main.md) — Investigate dropping the default platform's `Console` and printing `main`'s returned value. `src/default-platform.ts` still defines `Console.print`/`write` and the `IoError` driver.
 

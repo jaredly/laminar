@@ -53,7 +53,8 @@ export function lowerC(program: ConcreteProgram, options: COptions = {}): Transl
         ...helpers,
         ...addRuntime(low, strings, {
             boundary: !!(options.boundary ?? options.reference),
-            constants: constants.size > 0,
+            // Another version may have made a value of its constants.
+            constants: constants.size > 0 || !!hot,
         }),
     );
     let header: string[] | undefined;

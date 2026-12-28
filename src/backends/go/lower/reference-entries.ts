@@ -11,6 +11,7 @@ import type { ConcreteABI } from '@/src/concrete-ir/concrete-ir.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import { GoNames } from '../names.ts';
 import type { GoEntryMethod, GoFile, GoFunction, Statement } from '../syntax.ts';
+import { failureType } from './hot.ts';
 import { instanceProgram } from './instance.ts';
 import type { GoLowering, GoReferenceOptions } from './module.ts';
 import { crossingType, outcomeName, publishedTypes } from './published.ts';
@@ -35,7 +36,15 @@ export function referenceProgram(
 ): GoFile {
     const { abi, code, program } = low.layouts;
     const { addHelper, declare, helpers } = low.registry;
-    declare('lmBoundaryFailure', 'type lmBoundaryFailure struct { code string; message string }');
+    declare(
+        'lmBoundaryFailure',
+        failureType(
+            low,
+            'type lmBoundaryFailure struct { code string; message string }',
+            'lmBoundaryFailure',
+            ['f.code', 'f.message'],
+        ),
+    );
     const types = publishedTypes(low, low.reference!.published, functionHelpers);
     const runs = entries.map((entry, n): Run => {
         const id = program.entries[n]!;
@@ -51,7 +60,9 @@ export function referenceProgram(
     };
     for (const run of runs) addHelper(run.name, () => runEntry(low, run));
     const names = runs.map((run) => run.name);
-    const all = [...functions, ...helpers, ...types.functions];
+    // Those are for the host, which has its own of them already if this is a module.
+    const shared = low.hot?.version.module ? [] : types.functions;
+    const all = [...functions, ...helpers, ...shared];
     return { ...instanceProgram(low, packageName, all, names), published };
 }
 

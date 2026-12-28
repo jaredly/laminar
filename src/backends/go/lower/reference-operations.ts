@@ -10,19 +10,34 @@ import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir
 import { isScalarStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
+import { hotName } from './hot.ts';
 import { unsupported, type Layouts } from './layouts.ts';
 import type { GoLowering, GoReference } from './module.ts';
 import { crossingType, outcomeName } from './published.ts';
 import { flush, readLens } from './storage.ts';
+
+/** A type as the host has it, where a resource is a handle. */
+const hostType =
+    (low: GoLowering) =>
+    (type: WireTypeId, layout: string | undefined): string =>
+        layout === undefined ? 'uint64' : crossingType(low, type, layout);
+
+/** What the host is passed for each parameter. */
+const passedTypes = (
+    low: GoLowering,
+    { parameters, types }: Pick<ReferenceOperation, 'parameters' | 'types'>,
+): string[] =>
+    parameters.map(
+        ({ how, layout }, n) =>
+            `${how === 'lens' ? '*' : ''}${hostType(low)(types.parameters[n]!, layout)}`,
+    );
 
 /** The outcome of each operation, and the interface of them all. */
 export function declareHost(
     low: GoLowering,
     operations: readonly ReferenceOperation[],
 ): PublishedDeclaration[] {
-    /** A type as the host has it, where a resource is a handle. */
-    const crossing = (type: WireTypeId, layout: string | undefined): string =>
-        layout === undefined ? 'uint64' : crossingType(low, type, layout);
+    const crossing = hostType(low);
     const held = (layout: string | undefined): boolean =>
         layout !== undefined && !isScalarStorage(low.layouts.layout(layout).kind);
     const methods = operations.map(({ symbol, parameters, result, types }) => {
@@ -37,10 +52,7 @@ export function declareHost(
             ...(which('lens') ? [`It may write through ${which('lens')}.`] : []),
             ...(result.alone && held(result.layout) ? ['Its result must be alone.'] : []),
         ];
-        const list = parameters.map(
-            ({ how, layout }, n) =>
-                `a${n} ${how === 'lens' ? '*' : ''}${crossing(types.parameters[n]!, layout)}`,
-        );
+        const list = passedTypes(low, { parameters, types }).map((type, n) => `a${n} ${type}`);
         return [
             ...(notes.length ? [`\t// ${notes.join(' ')}`] : []),
             `\t${symbol}(${list.join(', ')}) ${outcomeName(symbol)}`,
@@ -105,11 +117,15 @@ export function callHost(
         return `&${whole}`;
     });
     const made = result.layout ? 'out.Value' : resource(low, abi.result, 'out.Value');
+    const module = low.hot?.version.module ? low.hot : undefined;
+    const end = `out.Status, out.Failure, ${!!error}`;
     return [
         ...before,
-        'instance.hosting = true',
+        module ? `${hotName(module, 'HotHosting')}(instance)` : 'instance.hosting = true',
         `out := ${called}(${passed.join(', ')})`,
-        `instance.returned(out.Status, out.Failure, ${!!error})`,
+        module
+            ? `${hotName(module, 'HotReturned')}(instance, ${end})`
+            : `instance.returned(${end})`,
         ...after,
         ...(error
             ? [
@@ -140,10 +156,21 @@ export function addHostedOperation(
             ...taskParameters(abi),
             ...abi.arguments.map((id, n) => `arg${n} ${type(id)}`),
         ];
+        const { hot } = low;
+        const { symbol } = operation;
+        const module = hot?.version.module ? hot : undefined;
+        // A module has its own types, with the layouts of those that the host's method has.
+        const asDeclared = `func(${passedTypes(low, operation).join(', ')}) ${outcomeName(symbol)}`;
+        const called = module
+            ? `(*(*${asDeclared})(unsafe.Pointer(&method)))`
+            : `instance.host.${symbol}`;
         return {
             signature: `func ${name}(${parameters.join(', ')}) ${returns(abi)}`,
             uses: ['lmBoundaryFailure'],
-            body: callHost(low, { ...operation, called: `instance.host.${operation.symbol}` }, abi),
+            body: [
+                ...(module ? [`method := ${hotName(module, 'HotHost')}(instance).${symbol}`] : []),
+                ...callHost(low, { ...operation, called }, abi),
+            ],
         };
     });
 }

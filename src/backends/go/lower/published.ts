@@ -25,6 +25,7 @@ import type { ConcreteLayout } from '@/src/concrete-ir/concrete-ir.ts';
 import type { WireTypeId } from '@/src/boundary/types.ts';
 import { isScalarStorage } from '@/src/scalars.ts';
 import { exported, GoNames } from '../names.ts';
+import { hotReserved } from '../hot-runtime.ts';
 import type { GoFunction } from '../syntax.ts';
 import { goText } from './code.ts';
 import { unsupported, type Layouts } from './layouts.ts';
@@ -35,6 +36,8 @@ import { duplicate } from './ownership.ts';
 const fixedNames = [
     ...['Status', 'StatusOk', 'StatusDeclaredError', 'StatusFatal', 'StatusLifecycleError'],
     ...['Fatal', 'Outcome', 'Host', 'Instance', 'New', 'LmAbiFingerprint'],
+    // A build for hot reload has more, and names the types as any other build does.
+    ...hotReserved.filter((name) => /^[A-Z]/.test(name)),
 ];
 
 /** The outcome type of the entry or the hosted operation with this symbol. */

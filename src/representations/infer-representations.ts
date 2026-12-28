@@ -103,6 +103,8 @@ export type RepresentationAnalysis = {
     schemaVersion: 1;
     /** Absent/empty uses canonical call ABIs; selectors opt into legal topology variants. */
     specializeLenses?: readonly string[];
+    /** Whether functions can come from another version of the program: see `inferRepresentations`. */
+    replaceable?: true;
     layoutDefinitions: readonly NominalLayoutDefinition[];
     roots: { unit: string; result: ValueRepresentation }[];
     variants: RepresentationVariant[];
@@ -141,6 +143,11 @@ export function inferRepresentations(
         maxVariants?: number;
         maxWorkItems?: number;
         layoutDefinitions?: readonly NominalLayoutDefinition[];
+        /**
+         * Whether other versions of the program can take over its values while it runs. Then a
+         * function of any type may be one that this version does not make.
+         */
+        replaceable?: boolean;
         entryArguments?: {
             unit: string;
             entry?: number;
@@ -163,6 +170,7 @@ export function inferRepresentations(
             'Lens specialization selectors must name source definitions, function IDs, or *',
         );
     const specializeLenses = [...new Set(selected)].sort();
+    const replaceable = options.replaceable || undefined;
     // A schema-bearing program reaches the compiler-supplied `Schema` and `Json` libraries as
     // well as the generated codec; ordinary recursion still reuses one variant. The budget is a
     // guard against nonconvergence, not a reachability limit.
@@ -339,7 +347,7 @@ export function inferRepresentations(
             r.items.map((child, i) => retype(child, read.items[i]!, write.items[i]!)),
         );
     };
-    const canonicalPolicies = canonicalLensPolicies(source);
+    const canonicalPolicies = canonicalLensPolicies(source, replaceable);
     const canonicalArgument = (
         v: ValueRepresentation,
         type: string,
@@ -710,6 +718,7 @@ export function inferRepresentations(
                         s.known.get(i.callee) ??
                         (options.length === 1 &&
                         options[0]!.kind === 'native' &&
+                        !replaceable &&
                         !open.has(value.type)
                             ? options[0]
                             : undefined);
@@ -923,6 +932,7 @@ export function inferRepresentations(
     const analysis: RepresentationAnalysis = {
         schemaVersion: 1,
         ...(specializeLenses.length ? { specializeLenses } : {}),
+        ...(replaceable ? { replaceable } : {}),
         layoutDefinitions: layouts.definitions,
         roots,
         entries,

@@ -8,7 +8,10 @@ import type { ConcreteCode, ConcreteProgram } from '@/src/concrete-ir/concrete-i
 import type { Statement, TranslationUnit } from '../syntax.ts';
 import type { CLowering } from './module.ts';
 
-/** Fixed names that the program's own must avoid. */
+/**
+ * Fixed names that the program's own must avoid, and what `hot.c` calls that no other program does:
+ * a function of the program called `read` would be the one that it gets.
+ */
 export const hotReserved = [
     'lm_hot_fn',
     'lm_hot_table',
@@ -18,6 +21,15 @@ export const hotReserved = [
     'lm_hot_cell',
     'lm_hot_module',
     'lm_hot_next',
+    ...['close', 'dlerror', 'dlopen', 'dlsym', 'fcntl', 'read', 'sigfillset', 'write'],
+    ...[
+        'attr_destroy',
+        'attr_init',
+        'attr_setdetachstate',
+        'attr_setstacksize',
+        'create',
+        'sigmask',
+    ].map((name) => `pthread_${name}`),
 ];
 
 /** The version being emitted, and the slot of each replaceable code. */

@@ -30,7 +30,14 @@ export const startHot = (
 /** A name that the bindings package exports for hot reload, as this version spells it. */
 export const hotName = (
     { version, packageName }: GoHot,
-    name: 'HotHost' | 'HotShared' | 'HotBox' | 'HotUnbox' | 'HotInstance',
+    name:
+        | 'HotHost'
+        | 'HotHosting'
+        | 'HotReturned'
+        | 'HotShared'
+        | 'HotBox'
+        | 'HotUnbox'
+        | 'HotInstance',
 ): string => (version.module ? `${packageName}.${name}` : name);
 
 /**
@@ -139,21 +146,27 @@ function exportedNames(bindings: string): Map<string, 'type' | 'const'> {
 /**
  * A module's file, with a name of its own for each type and constant of the bindings package
  * that `text`, its other text, mentions. The host's text is in that package and needs none.
+ * `own` is what the module declares for itself instead.
  */
 export function withBindingNames(
     file: GoFile,
     text: string,
     bindings: string,
     packageName: string,
+    own: readonly string[] = [],
 ): GoFile {
-    const mentioned = new Set(text.match(/\b[A-Z]\w*/g));
-    const names = [...exportedNames(bindings)].filter(([name]) => mentioned.has(name));
+    const mentioned = new Set([text, ...own].flatMap((t) => t.match(/\b[A-Z]\w*/g) ?? []));
+    const declared = own.map((t) => /^\w+ (\w+)/.exec(t)![1]!);
+    const names = [...exportedNames(bindings)].filter(
+        ([name]) => mentioned.has(name) && !declared.includes(name),
+    );
     return {
         ...file,
         declarations: [
             ...names.map(
                 ([name, kind]) => new Declaration(name, `${kind} ${name} = ${packageName}.${name}`),
             ),
+            ...own.map((t, n) => new Declaration(declared[n]!, t)),
             ...file.declarations!,
         ],
     };

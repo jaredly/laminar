@@ -89,6 +89,7 @@ function bindInstance(low: GoLowering, live: GoFile, exported: ReadonlySet<strin
             packageName: 'main',
             imports,
             functions: [
+                ...live.functions!.filter((f) => f.shared && f !== hotPanicInfo),
                 { signature, body },
                 { signature: 'func main()', body: [] },
             ],

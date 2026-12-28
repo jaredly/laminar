@@ -124,7 +124,7 @@ Plan: [platform values by reference](done/platform-retained-value-bindings.md); 
 Validation accepts `abiVersion: 3` on every profile but the direct Wasm ones (`abiAvailableOnProfile`), where the
 validator reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`. On `c-native` and
 `go-native` a boundary validates by the same rules, except that an exported wrapper may throw. Both emit entries,
-hosted operations, data lenses and functions. Hot reload fails at emission with `unsupported-boundary-abi`, and a
+hosted operations, data lenses and functions. A
 scheduler on Go is `boundary/reference-scheduler`. See the [plan](done/c-go-abi3-plan.md) and
 [what a native host must keep true](host-invariants.md). The rest of this section is about TypeScript.
 

@@ -145,7 +145,7 @@ explain the non-obvious cells.
 23. Standalone Wasm has no public library exports. Explicit platforms expose entry wrappers
     through the generated loader (`wasm-direct-node`/`wasm-direct-browser`).
 24. CLI `run --hot-reload --target native` or `--target go` swaps whole-program versions into the
-    running process, with no REPL. A platform of ABI 3 is refused. See [hot reload](hot-reload.md#compiled-programs).
+    running process, with no REPL. Under ABI 3 an edit that changes a layout that the host has asks for a restart. See [hot reload](hot-reload.md#compiled-programs).
 
 ## Host boundary and platform profiles
 
@@ -159,7 +159,7 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | `List(t)` / `Vector(t)` crossing as sequences | Yes | Yes | Yes | Yes (list length uses arena, not stack) | Playground hooks |
 | `Option(t)` at a hosted signature | Only with ABI 3 (`boundary/unsupported-nominal`) | Only with ABI 3 | Yes (nominal-sum stop-gap) | No | — |
 | Host-boundary resources | Yes (ABI 2; handles under ABI 3) | Yes (ABI 2; handles under ABI 3, which an entry can borrow too) | Yes (ABI 2; handles under ABI 3) | No (ABI 2; `boundary/wasm-wire-resource`) | — |
-| ABI 3, values by reference ([guide](platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3)) | Yes, except hot reload (`unsupported-boundary-abi`) | Yes, except hot reload (`unsupported-boundary-abi`) and a scheduler (`boundary/reference-scheduler`) | Yes (`ts-node`, `ts-browser`) | No | — |
+| ABI 3, values by reference ([guide](platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3)) | Yes | Yes, except a scheduler (`boundary/reference-scheduler`) | Yes (`ts-node`, `ts-browser`) | No | — |
 | Lending data to `mut ~T` | Only with ABI 3 (`boundary/lens`) | Only with ABI 3 | Only with ABI 3 | No | — |
 | Tuples, opaque types | Only with ABI 3 (`boundary/unsupported-tuple`) | Only with ABI 3 | Only with ABI 3 | No | — |
 | Functions, reusable and `once`, both ways and in data | Only with ABI 3 (`boundary/function-field`) | Only with ABI 3 | Only with ABI 3 | No | — |

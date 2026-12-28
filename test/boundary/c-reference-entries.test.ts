@@ -347,30 +347,10 @@ int main(void) {
     });
 });
 
-describe('what has no glue yet', () => {
-    const entry = (signature: string, body: string): Program => ({
-        app: `f :: ${signature}\nfn f${body}\nfn main() { 0 }`,
-        exports: ['f'],
-    });
-    const refused: [string, Program, EmitOptions, string][] = [
-        [
-            'hot reload',
-            entry('(Int) => Int', '(n) { n }'),
-            { hot: new HotVersion(new HotSlots(), false) },
-            'Hot reload cannot',
-        ],
-    ];
-    for (const [name, program, options, message] of refused)
-        it(`refuses ${name}`, () => {
-            let thrown: unknown;
-            try {
-                emit(program, options);
-            } catch (error) {
-                thrown = error;
-            }
-            expect(thrown).toMatchObject({ code: 'unsupported-boundary-abi' });
-            expect((thrown as Error).message).toStartWith(message);
-        });
+it('has the same header when it is built for hot reload', () => {
+    const header = (options: EmitOptions) =>
+        Buffer.from(filesOf(emit(CORPUS, options))['generated/bindings.h']!).toString();
+    expect(header({ hot: new HotVersion(new HotSlots(), false) })).toBe(header({}));
 });
 
 it('gives the build the fingerprint that the header has', () => {

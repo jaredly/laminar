@@ -46,12 +46,21 @@ export function specializeLensCall(
     return !!name && selected.includes(name);
 }
 
-export type CanonicalLensPolicies = Map<string, Map<number, Set<string>>>;
+/** The tuple nodes of each lens argument of a function type that stay whole, or that all do. */
+export type CanonicalLensPolicies = Map<string, Map<number, Set<string>>> | 'whole';
 /** A fixed policy per semantic callable type also gives direct and indirect calls
  * the same ABI. Intermediate empty/reconstructed slots constrain which tuple
- * nodes can be scattered; those constraints are correctness facts, not tuning. */
-export function canonicalLensPolicies(source: SpecializedProgram): CanonicalLensPolicies {
-    const policies: CanonicalLensPolicies = new Map();
+ * nodes can be scattered; those constraints are correctness facts, not tuning.
+ *
+ * They follow from the bodies of all functions of a type. A program whose functions are replaced
+ * while it runs keeps every lens argument whole instead: then an edit of a body changes neither
+ * how the function is called nor the records of functions of its type. */
+export function canonicalLensPolicies(
+    source: SpecializedProgram,
+    replaceable = false,
+): CanonicalLensPolicies {
+    if (replaceable) return 'whole';
+    const policies = new Map<string, Map<number, Set<string>>>();
     for (const unit of source.program.units)
         for (const fn of unit.functions) {
             const key = typeKey(fn.type);
@@ -128,6 +137,7 @@ export function canonicalCallLensTopology(
     write: SemanticType,
     requested?: LensTopology,
 ): LensTopology {
+    if (policies === 'whole') return requested ?? { kind: 'thin' };
     const opaque = policies.get(type)?.get(argument);
     const apply = (t: LensTopology, path: number[]): LensTopology =>
         t.kind === 'thin' || opaque?.has(path.join('.'))

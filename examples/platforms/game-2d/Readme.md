@@ -95,8 +95,15 @@ The `c-native` adapter declares `"pkgConfig": ["sdl2"]`. Building needs `clang`,
 an installed SDL2; a missing tool or module is a build diagnostic (`assembly/tool-missing` or
 `assembly/library-missing`). See [Native libraries on C](../../../docs/platform-author-guide.md#native-libraries-on-c).
 
-`--hot-reload` does not work with this platform (`unsupported-boundary-abi`), because its host holds the program's own
-values. See [the task](../../../docs/tasks/hot-reload-next-steps.md#4-c-and-go-platforms-of-abi-3).
+To edit a game while it runs:
+
+```sh
+bun run laminar run examples/platforms/game-2d/apps/pong.lm --hot-reload --target native
+```
+
+The next frame uses the edit, and the state stays. The host keeps the program's own `State`, so an edit that
+changes its fields asks for a restart. So does one of the platform's files. `width`, `height`, `title` and `fps` are read once,
+when the game starts. See [hot reload](../../../docs/hot-reload.md#hosts-that-hold-the-programs-values).
 
 ## FPS debug overlay
 
@@ -172,7 +179,6 @@ Other limits and deferrals:
 - Text is a single embedded 8x8 bitmap font; polygons beyond triangles, images/sprites, audio,
   retained values for C/Go, and the Go, `ts-browser` and `wasm-direct-browser` adapters are
   follow-ups.
-- A `State` that holds functions cannot be built yet (`unsupported-boundary-abi`).
 
 ## Headless scripted mode
 

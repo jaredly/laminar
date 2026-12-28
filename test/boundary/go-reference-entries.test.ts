@@ -147,16 +147,10 @@ func main() {
     expect([concrete.stderr, concrete.status]).toEqual(['', 0]);
 });
 
-it('refuses hot reload', () => {
-    const program = { app: 'f :: (Int) => Int\nfn f(n) { n }', exports: ['f'] };
-    let thrown: unknown;
-    try {
-        emit(program, { hot: new HotVersion(new HotSlots(), false) });
-    } catch (error) {
-        thrown = error;
-    }
-    expect(thrown).toMatchObject({ code: 'unsupported-boundary-abi' });
-    expect((thrown as Error).message).toStartWith('Hot reload cannot');
+it('has the same bindings when it is built for hot reload', () => {
+    const bindings = (options: Parameters<typeof emit>[1]) =>
+        emit(CORPUS, options).files.find((f) => f.path.endsWith('/bindings.go'))!.text;
+    expect(bindings({ hot: new HotVersion(new HotSlots(), false) })).toBe(bindings({})!);
 });
 
 it('gives the build the fingerprint that the bindings have', () => {

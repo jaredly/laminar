@@ -279,7 +279,7 @@ export function verifyRepresentations(
     shapes.forEach((s) => checkShape(s.id));
     const fnFor = (unit: string, id: string) =>
         units.get(unit)?.functions.find((f) => f.id === id) ?? fail('Unknown callable function');
-    const canonicalPolicies = canonicalLensPolicies(source);
+    const canonicalPolicies = canonicalLensPolicies(source, analysis.replaceable);
     const canonicalArgument = (
         v: ValueRepresentation,
         type: string,
@@ -704,6 +704,7 @@ export function verifyRepresentations(
                                 : s.known.get(i.callee)) ??
                             (members.length === 1 &&
                             members[0]!.kind === 'native' &&
+                            !analysis.replaceable &&
                             !open.has(calleeValue.type)
                                 ? members[0]
                                 : undefined);

@@ -2,7 +2,7 @@
 
 Under ABI 3 a C or Go host works on the program's own values. Nothing checks what it does with them, and breaking a rule below usually corrupts memory without an error. This is the contract for hosts, and for the generated glue between them and the program.
 
-Status: C and Go programs of ABI 3 can be built, with entries, hosted operations and functions, but not hot-reloaded ([what is not done](done/c-go-abi3-plan.md#what-is-not-done)). For a whole platform with both hosts, see the [platform author guide](platform-author-guide.md#an-example-with-functions). The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
+Status: C and Go programs of ABI 3 can be built, with entries, hosted operations and functions, and [hot-reloaded](#under-hot-reload). For a whole platform with both hosts, see the [platform author guide](platform-author-guide.md#an-example-with-functions). The tests in `test/boundary/host-invariants.test.ts` follow each rule with a hand-written host.
 
 ## Words
 
@@ -119,7 +119,7 @@ lm_Fn_Int_to_Int f = lm_Fn_Int_to_Int_make(add, adder, free);
 - **`T_make`** makes a function from one of the host's and a context, inside a span or an operation. The program calls it as it calls a hosted operation: the same arguments, statuses and rules. It cannot throw.
 - **`release`** gets the context when the last hold ends, and at the latest in `lm_destroy`, exactly once. It may be `NULL`. It may drop values of the program that the context holds, except those that rule 5 leaves unusable. It cannot call anything in `lm_destroy`.
 
-`LM_ABI_FINGERPRINT` names the interface: the signatures and all these declarations. It differs when an opaque type holds something else, and not when only the code of the program does. The record of a function has a pointer for each way that the program calls functions of the type, so a program that uses one in a new way can change it too.
+`LM_ABI_FINGERPRINT` names the interface: the signatures and all these declarations. It differs when an opaque type holds something else, and not when only the code of the program does. The record of a function has a pointer for each way that the program calls functions of the type, and the fingerprint covers how each is called, so a program that uses one in a new way can change it too, even if the text of the header stays the same.
 
 ## What the Go package has
 
@@ -237,6 +237,18 @@ There is nothing to count, release or begin. The other rules are the same, becau
 - **While a value is lent**, do not touch it, and do not keep a pointer that an operation was given for `mut ~T`. One goroutine at a time may use an instance and its values. Two may read a value that no one writes.
 - **Valid values:** a string is valid UTF-8, the tag is one of the type's cases, and a boxed case has a pointer that is not nil. The zero value of a union is its first case, which is not valid if that case is boxed. There are no cycles.
 - **A function** belongs to its instance. Calling does not use up a hold, but a `once` function is still called at most once.
+
+## Under hot reload
+
+`run --hot-reload` replaces the program under a running host, between any two of its instructions. The rules stay the
+same, and the host needs nothing more:
+
+- **Every version has the layouts that the host was compiled with.** An edit that changes them
+  [asks for a restart](hot-reload.md#hosts-that-hold-the-programs-values).
+- **Versions do not matter to a value.** What one of them made, constants included, can be read, shared, copied, lent,
+  given and dropped with any other, and is still ended once.
+- **A function that the host holds** keeps the body that it was made with, and what it captured. What it calls
+  by name is new.
 
 ## What checks the rules
 

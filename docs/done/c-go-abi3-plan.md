@@ -332,7 +332,7 @@ The contract and examples in the platform author guide, the backend feature matr
 
 ## What is not done
 
-- **Hot reload** is refused under ABI 3 on C and Go (`unsupported-boundary-abi`). It needs a comparison of the published layouts first, which nothing makes yet. **`game-2d` lost hot reload** when it moved from ABI 2 in phase 7. It is in the [hot reload task](../tasks/hot-reload-next-steps.md#4-c-and-go-platforms-of-abi-3).
+- **Hot reload** was refused at first, and `game-2d` lost it in phase 7. It was [done afterwards](../tasks/hot-reload-next-steps.md#4-c-and-go-platforms-of-abi-3): a swap that would change what the host was compiled against asks for a restart, and [all others work](../hot-reload.md#hosts-that-hold-the-programs-values). The notes of the phases above that call it refused describe the time before.
 - **Concurrency:** `"scheduler": true` is refused under ABI 3 on Go, and C has no scheduler, so no entry can perform `!Async` on either.
 - **Direct Wasm** has no ABI 3. That part of the lending task was left out.
 - **Still rejected at the boundary**, as on TypeScript: [read-only `~T` parameters](../tasks/readonly-lens-parameters.md), owned lenses, lens results, `Char`, and functions that are `linear`, throw, have an open effect row or name `!Async`.

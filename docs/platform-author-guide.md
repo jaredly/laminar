@@ -1550,7 +1550,7 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 ### Availability and what stays out
 
 ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native` and `go-native` have it
-[by their own rules](#passing-values-by-reference-on-c-and-go-abi-3), without hot reload and, on Go, without a scheduler;
+[by their own rules](#passing-values-by-reference-on-c-and-go-abi-3), on Go without a scheduler;
 [the plan](done/c-go-abi3-plan.md#what-is-not-done) lists what is missing. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
 Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
@@ -1608,7 +1608,7 @@ usually corrupts memory without an error. [`game-2d`](#a-2d-game-platform-c-firs
 | Memory on C | Release the outcome's `owner` | `T_share`, `T_dup` and `T_drop`, between `lm_begin` and `lm_end` or in an operation |
 | Tags of a union | One-based, in the order of their names | The generated constants, such as `LM_Ui_View_State_Button`. Do not write the numbers |
 | `"scheduler": true` on Go | Yes | No (`boundary/reference-scheduler`) |
-| `--hot-reload` | Yes | No (`unsupported-boundary-abi`) |
+| `--hot-reload` | Yes | Yes. An edit that changes a layout that the host has [asks for a restart](hot-reload.md#hosts-that-hold-the-programs-values) |
 
 ### An example with functions
 
@@ -2195,7 +2195,7 @@ exposes [Draw, Input, Driver]
   `State` struct and lends it to each `platformStep`, which writes it where it is. Nothing is copied, however
   large the state is. The host never names the application's type: it declares the variable with `__typeof__`.
   It builds each frame's `Input` with the generated constructors, between `lm_begin` and `lm_end`, and drops it
-  after the call. Hot reload is refused, as for every platform of ABI 3 on C and Go. See [what a native host must keep true](host-invariants.md).
+  after the call. Hot reload swaps edits that leave the fields of `State` as they are, and asks for a restart otherwise. See [what a native host must keep true](host-invariants.md).
 - **`step` mutates through a lens; `draw` and `done` look through a read-only one.** `step :: (mut ~State, Input)` takes
   a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY := ...`,
   `dup(~state.field)` for repeated reads) without rebuilding the record each frame. `draw` and
@@ -2351,11 +2351,11 @@ support list (design decision 11 of
 ## Hot reload of compiled programs
 
 `run --hot-reload --target native` and `--target go` reload an edited program in the running
-process (see [hot reload](hot-reload.md#compiled-programs)). An adapter of ABI 3, such as `game-2d`'s, is refused
-with `unsupported-boundary-abi`. Under ABI 1 and 2 a host needs no change for this: the
+process (see [hot reload](hot-reload.md#compiled-programs)). A host needs no change for this: the
 binary's control thread or goroutine publishes the new code, so a blocking host call keeps working.
 Changing the host's own files, or a hosted operation's scheme, is not a swap. The CLI asks for a
-restart, and without a terminal it keeps the running program.
+restart, and without a terminal it keeps the running program. The same goes under ABI 3 for an edit that changes
+[a layout that the host was compiled with](hot-reload.md#hosts-that-hold-the-programs-values).
 
 ## Adding the next operation (checklist)
 

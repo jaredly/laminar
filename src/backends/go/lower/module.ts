@@ -90,7 +90,7 @@ export function startModule(
         names,
         code: new Code(names, layouts),
         registry: new Registry(names, imports),
-        ...(hot && boundary ? { hot: startHot(hot, program, boundary.packageName) } : {}),
+        ...(hot ? { hot: startHot(hot, program, (boundary ?? reference)!.packageName) } : {}),
         ...(published && {
             reference: {
                 published,

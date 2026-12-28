@@ -15,7 +15,7 @@ This brief covers the next three steps, in recommended order:
 
 **Status.** C and Go hot reload from the CLI is done: `laminar run app.lm --hot-reload --target
 native` and `--target go`. See [docs/hot-reload.md](../hot-reload.md#compiled-programs) for what it
-does and its limits. Still open: `--repl` on compiled targets, TypeScript in the CLI (item 1), and
+does and its limits. That includes platforms of ABI 3 (item 4). Still open: `--repl` on compiled targets, TypeScript in the CLI (item 1), and
 Wasm (item 3).
 
 The first is a small, self-contained landing. The others are runtime projects; the ordering below
@@ -169,16 +169,26 @@ runner too.
 
 ## 4. C and Go platforms of ABI 3
 
-`--hot-reload` refuses a platform of [ABI 3](../host-invariants.md) on C and Go with `unsupported-boundary-abi`. The host
-holds the program's own structs and functions between entries, so a version with another layout cannot be swapped in.
-`game-2d` could be hot-reloaded until it moved to ABI 3.
+**Done.** A platform of [ABI 3](../host-invariants.md) hot-reloads, `game-2d` included. An edit that changes what the
+running host was compiled against asks for a restart. See
+[hosts that hold the program's values](../hot-reload.md#hosts-that-hold-the-programs-values).
 
-- Compare the fingerprint of the published interface (`LM_ABI_FINGERPRINT`, `LmAbiFingerprint`) of both versions, and
-  ask for a restart when they differ. Nothing compares them yet.
-- The record of a function has one pointer for each way that the program calls functions of its type. So an edit that
-  calls one in a new way changes the layout, without any change of a type.
-- A function that the host still holds has the code of the version that made it. Old modules are never unloaded, so
-  that should go on working, but it is not tested.
+What it took, beyond comparing `LM_ABI_FINGERPRINT` and `LmAbiFingerprint` of both versions:
+
+- **The fingerprint says how functions are called** (`src/concrete-ir/callable-structure.ts`). The C header has only
+  `lm_code` pointers, so the way that an entry of a function's record takes its arguments could change with the same
+  header.
+- **Slots say it too**, on every ABI. The id of a nominal type does not change when the record of a function in it
+  does, so a new version could have read such a value of an old one wrongly.
+- **Bodies no longer decide how a lens on a tuple is passed** in a build for hot reload (`replaceable`). Before, an
+  edit of one body could change the record of every function of the type.
+- **No call assumes that it knows all functions of a type.** If the only function of a type was a native one, calls went
+  straight to it, also for a function that an older version had made.
+- **On Go** a module declares the published types itself, because the fields of a function are not exported.
+- **On C** `hot.c` calls `read`, `write` and others, which an application could define. Their names are reserved now.
+
+Tested by `test/boundary/hot-reference.test.ts`, on C under AddressSanitizer and UBSan. `game-2d` was run without a
+window and with a stand-in for SDL2, not with SDL2 itself.
 
 ## A convincing browser demonstration — small, worth doing early
 

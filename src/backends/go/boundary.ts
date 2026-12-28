@@ -7,7 +7,6 @@ import {
 } from '@/src/boundary/assemble/path.ts';
 import { textFile } from '@/src/boundary/emit/files.ts';
 import { compileBoundary, compileReferenceBoundary } from '@/src/backend/boundary-compile.ts';
-import { BackendDiagnostic } from '@/src/core/errors.ts';
 import type { AssemblyRecipe, EmitOptions, RecipeInputs } from '@/src/boundary/emit/types.ts';
 import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
 import { publishedFingerprint } from '@/src/boundary/fingerprint.ts';
@@ -16,7 +15,12 @@ import {
     type AssemblyGoNativeSection,
     type ValidatedBoundary,
 } from '@/src/boundary/types.ts';
-import { generateGo, generateReferenceGo, methodSignature } from './boundary-bindings.ts';
+import {
+    generateGo,
+    generateReferenceGo,
+    methodSignature,
+    moduleDeclarations,
+} from './boundary-bindings.ts';
 import { hotSource } from './hot-runtime.ts';
 import { lowerGo } from './lower.ts';
 import { withBindingNames } from './lower/hot.ts';
@@ -106,30 +110,39 @@ export function emitGoBoundarySource(boundary: ValidatedBoundary, options: Sourc
 export function emitGoReferenceSource(boundary: ValidatedBoundary, options: SourceOptions = {}) {
     if (boundary.profile !== 'go-native')
         throw Error(`Cannot emit Go boundary source for profile ${boundary.profile}`);
-    if (options.hot)
-        throw new BackendDiagnostic(
-            'unsupported-boundary-abi',
-            `Hot reload cannot be built yet on ${boundary.profile} with boundary ABI ${boundary.abiVersion} (runtime values by reference)`,
-        );
-    const { optimized, concrete, crossing, entries, operations } = compileReferenceBoundary(
+    const { optimized, concrete, called, crossing, entries, operations } = compileReferenceBoundary(
         boundary,
         options,
     );
+    const { hot } = options;
     const packageName = 'bindings';
-    const file = lowerGo(concrete, { reference: { packageName, entries, operations, crossing } });
+    const file = lowerGo(concrete, {
+        reference: { packageName, entries, operations, crossing },
+        hot,
+    });
     const published = file.published!;
-    const abiFingerprint = publishedFingerprint(boundary.abiFingerprint, [
-        ...published.declarations.map((declaration) => declaration.text),
-        ...published.entries.map(methodSignature),
-    ]);
+    const abiFingerprint = publishedFingerprint(
+        boundary.abiFingerprint,
+        [
+            ...published.declarations.map((declaration) => declaration.text),
+            ...published.entries.map(methodSignature),
+        ],
+        called,
+    );
+    const bindings = generateReferenceGo(
+        packageName,
+        boundary.conventions.entryPolicy,
+        published,
+        abiFingerprint,
+    );
+    const own = moduleDeclarations(published).map((declaration) => declaration.text);
+    const program = printGo(
+        hot?.module ? withBindingNames(file, printGo(file), bindings, packageName, own) : file,
+    );
     return {
-        program: printGo(file),
-        bindings: generateReferenceGo(
-            packageName,
-            boundary.conventions.entryPolicy,
-            published,
-            abiFingerprint,
-        ),
+        program,
+        bindings,
+        ...(hot && { hot: hotSource(packageName, true) }),
         /** The fingerprint of the whole interface. The boundary's own has no layouts. */
         abiFingerprint,
         optimized,

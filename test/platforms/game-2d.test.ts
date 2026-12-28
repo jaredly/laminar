@@ -18,7 +18,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { buildArtifact, prepareProject } from '@/src/platform-project.ts';
+import { HotSlots, HotVersion } from '@/src/backend/hot.ts';
+import { disagreements } from '@/src/hot/compiled/agreement.ts';
+import {
+    buildArtifact,
+    contractCheckTarget,
+    emitProject,
+    prepareProject,
+} from '@/src/platform-project.ts';
 import { runArtifact } from '@/src/boundary/index.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { CompileError } from '@/src/frontend.ts';
@@ -220,6 +227,38 @@ describe('game-2d platform contract diagnostics', () => {
             .replace('title :: String\n', '')
             .replace('const title = "empty"\n', '');
         expect(diagnostic('no-title', text)).toContain('title');
+    });
+
+    it('takes edits under hot reload that leave the state as it is', () => {
+        const text = readFileSync(join(appsDir, 'pong.lm'), 'utf8');
+        const w = workspace();
+        const file = w.app('pong', text);
+        const slots = new HotSlots();
+        const version = (source: string, module: boolean) => {
+            const project = prepareProject({
+                file,
+                text: source,
+                sourceId: file,
+                target: 'native',
+                typeErrors: 'strict',
+                writeGeneratedSources: false,
+                resolveTarget: contractCheckTarget,
+            });
+            const hot = new HotVersion(slots, module);
+            return { project, version: hot, emitted: emitProject(project, { hot }) };
+        };
+        const edited = (from: string, to: string) => {
+            expect(text).toContain(from);
+            return disagreements(first, version(text.replaceAll(from, to), true));
+        };
+        const first = version(text, false);
+        expect(edited('240.0', '480.0')).toEqual([]);
+        const grown = text
+            .replace('rightScore: Int,', 'rightScore: Int, wins: Int,')
+            .replace('rightScore: 0,', 'rightScore: 0, wins: 0,');
+        expect(disagreements(first, version(grown, true))).toMatchObject([
+            { kind: 'type', name: 'State' },
+        ]);
     });
 
     it('exposes Draw.text and Draw.textWidth to apps', () => {

@@ -15,6 +15,7 @@ import {
     goUnionNames,
     goUnionTypeName,
 } from '@/src/backend/boundary-wire.ts';
+import type { PublishedDeclaration } from '@/src/backend/boundary-published.ts';
 import type { GoEntryMethod, GoFile } from './syntax.ts';
 
 const goWireType = (plan: WireValuePlan): string => {
@@ -223,6 +224,26 @@ const outcomeAliases = (
         `type ${call.outcomeAlias} = Outcome[${call.resultType}, ${call.errorType}]`,
     ]);
 
+const outcomeStruct: readonly string[] = [
+    'type Outcome[T any, E any] struct {',
+    '\tStatus Status',
+    '\tValue T',
+    '\tError E',
+    '\tFailure *Fatal',
+    '}',
+];
+
+/**
+ * The types of ABI 3 that a hot module has for itself. A function that it makes has fields of its
+ * own types, which only its package can fill in, so it cannot use those of the bindings.
+ */
+export const moduleDeclarations = ({
+    declarations,
+}: NonNullable<GoFile['published']>): PublishedDeclaration[] => [
+    { text: outcomeStruct.join('\n') },
+    ...declarations.filter(({ text }) => /^(?:type|const) (?!Host )/.test(text)),
+];
+
 /** The instance's call protocol, which both kinds of values cross by. */
 const protocol = (statuses: readonly string[] = []): string[] => [
     'type Status uint32',
@@ -240,12 +261,7 @@ const protocol = (statuses: readonly string[] = []): string[] => [
     '\tMessage string',
     '}',
     '',
-    'type Outcome[T any, E any] struct {',
-    '\tStatus Status',
-    '\tValue T',
-    '\tError E',
-    '\tFailure *Fatal',
-    '}',
+    ...outcomeStruct,
     '',
 ];
 

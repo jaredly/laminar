@@ -5,6 +5,7 @@
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
 import { compileOptimizedConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
+import { callableStructure } from '@/src/concrete-ir/callable-structure.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import type {
@@ -176,6 +177,7 @@ export function lowerConcreteBoundary(
         hostOperations: boundary.operations.map((operation) => operation.id),
         // A function's slot goes with how it is called, which editing its body must not change.
         lendsAlways: hot,
+        replaceable: hot,
         published,
     });
     return { optimized, concrete };
@@ -188,8 +190,10 @@ export function lowerConcreteBoundary(
  */
 export function compileReferenceBoundary(
     boundary: ValidatedBoundary,
-    options: Pick<EmitOptions, 'optimization' | 'optimizationMemo'>,
+    options: Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'hot'>,
 ): LoweredConcreteBoundary & {
+    /** How the program calls the functions that the host holds: `callableStructure`. */
+    readonly called: string;
     readonly crossing: CrossingTypes;
     readonly entries: readonly ReferenceEntry[];
     readonly operations: readonly ReferenceOperation[];
@@ -219,10 +223,12 @@ export function compileReferenceBoundary(
         boundary,
         options.optimization,
         options.optimizationMemo,
-        false,
+        !!options.hot,
         [...values, ...errors].map((entry) => entry.semantic),
     );
-    const layouts = lowered.concrete.published!;
+    const { concrete } = lowered;
+    options.hot?.hold(concrete);
+    const layouts = concrete.published!;
     const once = <T extends { layout: string }>(entries: T[], key: (entry: T) => unknown): T[] => [
         ...new Map(entries.map((entry) => [JSON.stringify(key(entry)), entry])).values(),
     ];
@@ -257,6 +263,7 @@ export function compileReferenceBoundary(
     );
     return {
         ...lowered,
+        called: callableStructure(concrete)(layouts),
         entries: boundary.roots.map(({ binding, wire, ownership }) => ({
             symbol: binding.symbol,
             types: wire,

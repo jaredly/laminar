@@ -4,7 +4,6 @@ import { executablePathForTriple, stageHostPath } from '@/src/boundary/assemble/
 import { textFile } from '@/src/boundary/emit/files.ts';
 import { compileBoundary, compileReferenceBoundary } from '@/src/backend/boundary-compile.ts';
 import type { HotVersion } from '@/src/backend/hot.ts';
-import { BackendDiagnostic } from '@/src/core/errors.ts';
 import type {
     AssemblyRecipe,
     EmitOptions,
@@ -54,7 +53,7 @@ export const cBoundaryTarget: BoundaryTarget = {
         const assembly = boundary.assemblySection;
         const executable = executablePathForTriple(boundary.target.triple);
         const reference = isReferenceAbi(boundary.abiVersion)
-            ? emitReferenceProduct(boundary, options)
+            ? emitCReferenceSource(boundary, options)
             : undefined;
         const generated = reference ?? emitCBoundarySource(boundary, options);
         const abiFingerprint = reference?.abiFingerprint ?? shared.abiFingerprint;
@@ -99,16 +98,6 @@ export const cBoundaryTarget: BoundaryTarget = {
     },
 };
 
-/** The source of a whole program of ABI 3. What has no glue yet is refused, not left to fault. */
-function emitReferenceProduct(boundary: ValidatedBoundary, options: SourceOptions) {
-    if (options.hot)
-        throw new BackendDiagnostic(
-            'unsupported-boundary-abi',
-            `Hot reload cannot be built yet on ${boundary.profile} with boundary ABI ${boundary.abiVersion} (runtime values by reference)`,
-        );
-    return emitCReferenceSource(boundary, options);
-}
-
 /** Emit C for the native C boundary profile. */
 export function emitCBoundarySource(
     boundary: ValidatedBoundary,
@@ -133,28 +122,30 @@ export function emitCBoundarySource(
  */
 export function emitCReferenceSource(
     boundary: ValidatedBoundary,
-    options: Pick<SourceOptions, 'optimization' | 'optimizationMemo'> &
-        Pick<COptions, 'counters'> = {},
+    options: SourceOptions & Pick<COptions, 'counters'> = {},
 ) {
     if (!isCProfile(boundary.profile))
         throw Error(`Cannot emit C boundary source for profile ${boundary.profile}`);
-    const { optimized, concrete, crossing, entries, operations } = compileReferenceBoundary(
+    const { optimized, concrete, called, crossing, entries, operations } = compileReferenceBoundary(
         boundary,
         options,
     );
+    const { counters, hot } = options;
     const unit = lowerC(concrete, {
         reference: {
-            headers: ['bindings.h', 'bindings_internal.h'],
+            headers: ['bindings.h', 'bindings_internal.h', ...(hot ? ['hot.h'] : [])],
             entries,
             operations,
             crossing,
         },
-        counters: options.counters,
+        counters,
+        hot,
     });
     const published = unit.published!;
     const abiFingerprint = publishedFingerprint(
         boundary.abiFingerprint,
         published.map((declaration) => declaration.text),
+        called,
     );
     return {
         ...generateReferenceC(

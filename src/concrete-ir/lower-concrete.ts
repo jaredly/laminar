@@ -810,6 +810,8 @@ export type ConcreteCompileOptions = {
     maxInstances?: number;
     /** See `specializeOptimizedProgram`. */
     lendsAlways?: boolean;
+    /** See `inferRepresentations`. */
+    replaceable?: boolean;
     /** See `specializeOptimizedProgram`. Their layouts are `ConcreteProgram.published`. */
     published?: readonly SemanticType[];
     maxVariants?: number;
@@ -852,6 +854,7 @@ export function compileOptimizedConcreteProgram(
         maxVariants: options.maxVariants,
         maxWorkItems: options.maxWorkItems,
         layoutDefinitions: options.layoutDefinitions,
+        replaceable: options.replaceable,
         entryArguments: roots.flatMap((r, i) =>
             r.parameters ? [{ unit: semantic.roots[i]!, entry: i, arguments: r.parameters }] : [],
         ),

@@ -6,6 +6,7 @@ import { afterAll, afterEach, describe, expect, it, setDefaultTimeout } from 'bu
 import { spawn, spawnSync } from 'node:child_process';
 import {
     cpSync,
+    mkdirSync,
     mkdtempSync,
     openSync,
     readdirSync,
@@ -18,8 +19,9 @@ import {
 } from 'node:fs';
 import { connect, createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { executionEnabled, runsAsync } from './backend/backends.ts';
+import { DESK, desk } from './boundary/hot-reference-platform.ts';
 
 const repository = join(import.meta.dir, '..');
 const cli = join(repository, 'cli/laminar.ts');
@@ -168,11 +170,15 @@ class Run {
     private child!: ReturnType<typeof spawn>;
     private keys?: number;
 
-    constructor(files: Record<string, string>, platform = 'demo-io') {
-        const source = join(repository, 'examples/platforms', platform);
-        // Other tests can leave generated files in the examples.
-        const filter = (path: string) => !path.endsWith('laminar_generated');
-        cpSync(source, join(this.directory, platform), { recursive: true, filter });
+    constructor(files: Record<string, string>, platform?: string) {
+        // Unless the files have a platform of their own.
+        const name = platform ?? (Object.keys(files).some((f) => f.includes('/')) ? '' : 'demo-io');
+        if (name) {
+            const source = join(repository, 'examples/platforms', name);
+            // Other tests can leave generated files in the examples.
+            const filter = (path: string) => !path.endsWith('laminar_generated');
+            cpSync(source, join(this.directory, name), { recursive: true, filter });
+        }
         for (const [name, text] of Object.entries(files)) this.write(name, text);
     }
 
@@ -212,6 +218,7 @@ class Run {
 
     /** Replaces a file in one step, as many editors do. */
     write(name: string, text: string): void {
+        mkdirSync(dirname(join(this.directory, name)), { recursive: true });
         writeFileSync(join(this.directory, `${name}.new`), text);
         renameSync(join(this.directory, `${name}.new`), join(this.directory, name));
     }
@@ -404,6 +411,44 @@ describe.skipIf(!targets.length || process.platform === 'win32').each(targets)(
             run.press('x');
             await run.out.until(' 2;');
             run.press('x');
+            expect(await run.exited).toBe(0);
+        });
+
+        it('swaps under a host that holds values and functions of the program', async () => {
+            const files = Object.fromEntries(
+                Object.entries(DESK).map(([n, t]) => [`desk/${n}`, t]),
+            );
+            const run = new Run({ ...files, 'app.lm': desk() }).hot(target, '--optimize');
+            await run.out.until('?\n');
+            // The host writes a line `?` after each answer.
+            const say = async (line: string) => {
+                const answer = await run.say(line);
+                await run.out.until('?\n');
+                return answer;
+            };
+            expect(await say('m 3')).toBe('handler 0');
+
+            run.write('app.lm', desk({ mark: 'B', by: '10' }));
+            await run.err.until(applied);
+            expect(await say('c 0')).toBe('B 16 Bcalled;BA3;x;;BA3;x;;');
+
+            // The state that the host holds has no such field.
+            run.write('app.lm', desk({ mark: 'C', field: ', more: Int', first: ', more: 1' }));
+            expect(await run.err.until(kept)).toContain('\nState\n  prev: {');
+            expect(await say('s y')).toBe('B 26 By;Bcalled;BA3;x;;BA3;x;;');
+
+            // No type changed, but the program calls functions of one that it did not call before.
+            const more = 'more :: ((Bool) ={![]}> Int) => Int\nfn more(f) { f(true) }';
+            run.write('app.lm', desk({ mark: 'C', more, use: 'more(fn (b) { 2 })' }));
+            const reason = await run.err.until(kept);
+            expect(reason).toContain('\n(shared Bool) -> shared Int\n  prev: ');
+            expect(reason).toContain('\n  new:  laid out for other calls\n');
+            expect(await say('a 0')).toStartWith('B 32 BA3;x;;BA3;x;;By;');
+
+            run.write('app.lm', desk({ mark: 'D' }));
+            await run.err.until(applied);
+            expect(await say('c 0')).toStartWith('D 39 Dcalled;DA3;x;;DA3;x;;BA3;x;;');
+            expect(await run.say('')).toBe('ended');
             expect(await run.exited).toBe(0);
         });
 
