@@ -380,14 +380,20 @@ export const asyncCall = (call: Linear, loc: Linear['loc']): Lens & { type: 'asy
  * `place = value` assigns and drops what was there: it is `let _ = place := value` followed by
  * `()`, with the assignment marked so that the checker can speak of `=`.
  */
-export const droppingAssign = (lens: Lens, value: Linear, loc: number): Linear => ({
-    type: 'let',
-    pat: { type: 'drop', loc },
-    value: { type: 'assign', lens, value, drops: true, loc, ...endOf(value) },
-    body: { type: 'tuple', items: [], loc },
-    loc,
-    ...endOf(value),
-});
+export const droppingAssign = (lens: Lens, value: Linear, loc: number): Linear => {
+    // `:=` leaves what is no place for the checker to refuse. Here `1 = 2` is a comparison
+    // mistake, and `const = 1` a constant without its name, so neither parses.
+    if (lens.type === 'id' && /^([0-9]|'|true$|false$|const$)/.test(lens.text))
+        fault('`=` needs a place to assign to');
+    return {
+        type: 'let',
+        pat: { type: 'drop', loc },
+        value: { type: 'assign', lens, value, drops: true, loc, ...endOf(value) },
+        body: { type: 'tuple', items: [], loc },
+        loc,
+        ...endOf(value),
+    };
+};
 
 /**
  * Refuse a `place = value` that is written where a value goes, such as an argument or the right

@@ -107,6 +107,7 @@ export const snippets: readonly string[] = [
     'rejects "x" {inject a = b\n1}',
     'rejects "x" {let mut a = 1\n1}',
     'A.B() := A',
+    'A.B() = A',
     'A.B.x() := 1',
     'A.B.C() := ()',
     'fn () ~A.B.()',
