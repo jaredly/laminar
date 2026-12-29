@@ -326,3 +326,24 @@ an owner decision), no message for C stack exhaustion, direct Wasm console failu
 - Not verified: the native-backend section of the platform guide, under tea-ui, says host stdout and
   read failures are fatal (exit 70) on every adapter. It describes that platform's adapters, so it
   was left as written. It should be checked against the platform's declared operations.
+
+## Phase E — final verification
+
+CI run `52512973914` ("Compiler backends") on `4dd7ec0` passed all 25 jobs. Test counts, summed over
+shards from the job logs:
+
+| Jobs | Pass | Skip | Fail |
+| --- | --- | --- | --- |
+| regression (5 shards) | 14101 | 1233 | 0 |
+| execution, Go (6 shards) | 14053 | 699 | 0 |
+| execution, native (6 shards) | 13921 | 724 | 0 |
+| direct-wasm | 1412 | 0 | 0 |
+| direct-wasm-browser | 25 | 0 | 0 |
+| typescript (2 shards) | 722 | 0 | 0 |
+| platform-extensibility (2 jobs) | 494 | 1 | 0 |
+| playground-build | 3 | 0 | 0 |
+
+The algorithms job reports 104 passed in its own format.
+
+The default `ts` target's `Int` range is filed as a [task](../tasks/ts-int-range-trap.md). The other
+exceptions in the [ledger](checked-runtime-errors-ledger.md) are host limits.

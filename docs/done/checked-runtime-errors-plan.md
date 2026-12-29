@@ -1,7 +1,7 @@
 # Plan: replace runtime traps with checked exceptions
 
-Status: phases 1–6 implemented; what is left of 7–8 is listed under
-[Completion phases](#completion-phases); see [implementation log](checked-runtime-errors-log.md). Written 2026-11-30 after inspecting the runtime import registry,
+Status: implemented, including the [completion phases](#completion-phases). One exception to the end
+claim is still open: [default `ts` integers](../tasks/ts-int-range-trap.md). See [implementation log](checked-runtime-errors-log.md). Written 2026-11-30 after inspecting the runtime import registry,
 typed evaluator, C/Go lowering (and the since-removed Zig backend), exception rules, and test runners. The phase gates below govern the migration; incomplete work is tracked explicitly.
 
 ## Goal
@@ -17,9 +17,9 @@ language error, including errors in primitives. Dependent predicates may later
 prove a check unnecessary; they are not required to make failures catchable.
 
 This deliberately changes the decision in the implemented
-[exceptions plan](../done/exceptions-plan.md) that natives never throw and
+[exceptions plan](exceptions-plan.md) that natives never throw and
 built-in failures remain fatal. The current ownership and cleanup rules in
-[type inference](../done/type-inference.md#errors) still apply. In particular, this
+[type inference](type-inference.md#errors) still apply. In particular, this
 does not permit throwing through an empty lens, losing a linear value, or
 throwing from a cleanup.
 
@@ -30,7 +30,7 @@ separately below; do not quietly leave a source domain error in that category.
 
 ## Exception: deferred type errors
 
-The [deferred type errors plan](../done/deferred-type-errors-plan.md), implemented since this was
+The [deferred type errors plan](deferred-type-errors-plan.md), implemented since this was
 written, adds one deliberate source-reachable trap. Under `--type-errors defer` (the default
 for `run`, `build`, `emit` and `test`), reaching code that failed to check is a fatal `trap`.
 It is not part of any throws row, `try` cannot catch it, and no cleanup runs after it. It does
@@ -291,7 +291,7 @@ lenses can perform fallible work with an explicit, nonthrowing cleanup policy.
 
 ### 6. Eliminate pattern failures and verify invariants
 
-Implement [pattern-matching exhaustiveness](../done/pattern-matching-exhaustiveness.md):
+Implement [pattern-matching exhaustiveness](pattern-matching-exhaustiveness.md):
 whole-pattern coverage, irrefutable bindings/parameters, partial catch residuals,
 and independent IR verification. Reject source-reachable invalid lens tag changes.
 Do not add an implicit `MatchFailed` throw to every match or binding as a substitute
@@ -309,7 +309,7 @@ and there is no managed allocation budget or emergency error reserve. Host
 exhaustion stops the program with a message naming the operation. Representation
 limits still raise `ResourceLimit` before allocating. See the
 [decision record](checked-runtime-errors-remaining-handoff.md#decision-implicit-allocation-failure-aborts-with-a-message)
-and the [backend contract](../done/backend-contract.md#resource-limits-and-memory-exhaustion).
+and the [backend contract](backend-contract.md#resource-limits-and-memory-exhaustion).
 
 Implement checked capacity/size limits. Migrate examples, benchmarks, library code, web/CLI callers,
 tests, task bodies, and host exports to handle or propagate the new errors.
@@ -447,7 +447,9 @@ claim, with its host-memory exception.
 
 **Done when:** no current doc describes a domain failure as fatal or uncatchable.
 
-### E. Final verification
+### E. Final verification — done
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-e--final-verification)).
 
 Run the backend tiers, record exact counts in the log, check CI on the pushed branch, and move the
 plan, log, ledger and handoff to `docs/done/`, fixing links.

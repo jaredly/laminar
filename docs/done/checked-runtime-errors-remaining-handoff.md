@@ -1,14 +1,14 @@
 # Checked runtime errors: handoff for the remaining work
 
 Written 2026-11-30. Supersedes the "Remaining phases 7 and 8" section of
-[the earlier handoff](../done/checked-runtime-errors-handoff.md). Read the
+[the earlier handoff](checked-runtime-errors-handoff.md). Read the
 [implementation plan](checked-runtime-errors-plan.md) and the
 [implementation log](checked-runtime-errors-log.md) first.
 
 ## Status
 
 **Update (2026-12-22):** the Zig and Emscripten backends have been removed, so nothing remains to do
-for them. [Dependent types](dependent-types.md) no longer proposes a trap effect.
+for them. [Dependent types](../plans/dependent-types.md) no longer proposes a trap effect.
 
 **Earlier update:** items 1 and 2 are done. Item 3 is partly done, item 4 is investigated
 only, and items 5 and 6 are open apart from the failure wording in the backend
