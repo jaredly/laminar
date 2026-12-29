@@ -393,6 +393,25 @@ import Counter
     expected: [5, 4],
 });
 moduleSamples.push({
+    name: 'where owned receiver transfers a linear opaque resource',
+    files: {
+        '/app/Finish.lm': `type Finish = []
+impl Finish {
+ run :: (mut a) => mut Int where [a.close : (mut a) => mut Int]
+ fn run(mut x) x.close()
+ forward :: (mut a) => mut Int where [a.close : (mut a) => mut Int]
+ fn forward(mut x) run(x)
+}`,
+        '/app/Resource.lm': resourceModule,
+    },
+    source: `import Finish
+import Resource
+{ let mut resource = Resource.make()
+ let mut result = Finish.forward(resource)
+ result }`,
+    expected: 5,
+});
+moduleSamples.push({
     name: 'where owned argument transfers a linear opaque resource',
     files: {
         '/app/Apply.lm': `import Resource

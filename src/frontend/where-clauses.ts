@@ -63,10 +63,11 @@ export function validateWhereClause(ast: Linear, declaration: Decl): void {
             fail(constraint.loc, 'A method constraint must state a whole function type');
         if (type.type === 'fn') {
             const first = type.args[0];
-            if (first?.type !== 'id' || first.text !== name)
+            const passed = first?.type === 'mut' ? first.value : first;
+            if (passed?.type !== 'id' || passed.text !== name)
                 fail(
                     constraint.loc,
-                    'The first parameter must be the receiver variable, passed plainly',
+                    'The first parameter must be the receiver variable, passed plainly or as `mut`',
                 );
         }
         variables(type, available);

@@ -914,6 +914,10 @@ unknown type is an error. Only named functions have clauses, and the calls are d
 A type that occurs only in the clause is determined by the member that is found, as `item` is in
 `(c) => item where [c.get : (c) => item]`.
 
+The receiver may be `mut`, as in `(mut a) => Int where [a.close : (mut a) => Int]`. The call then
+consumes it, so it may be linear. A method that only shares its receiver also fits such a clause.
+A lens receiver cannot be stated.
+
 A bare `=>` in a clause lets the method throw, need and perform nothing. To let it, share
 variables with the function's own arrow: in
 `(a) ={e, !f}> () where [a.visit : (a) ={e, !f}> ()]`, `e` is what `visit` throws and needs and

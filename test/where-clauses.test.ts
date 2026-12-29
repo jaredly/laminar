@@ -111,7 +111,9 @@ impl N {
             'f :: (a) => a where [a.show : Int]\nfn f(a) a',
             'f :: (a) => a where [a.show : () => String]\nfn f(a) a',
             'f :: (a) => a where [a.show : (~a) => String]\nfn f(a) a',
-            'f :: (a) => a where [a.show : (mut a) => String]\nfn f(a) a',
+            'f :: (a) => a where [a.show : (mut ~a) => String]\nfn f(a) a',
+            'f :: (a) => a where [a.show : (mut b) => String]\nfn f(a) a',
+            'f :: (a) => a where [a.show : (mut List(a)) => String]\nfn f(a) a',
             'f :: (a) => a where [a.show : (b) => String]\nfn f(a) a',
             'f :: (a) => a where [a.show : (a) => String, a.show : (a) => Int]\nfn f(a) a',
         ];
@@ -304,6 +306,60 @@ ${show}`,
     });
 });
 
+describe('where clauses with a `mut` receiver', () => {
+    const spend = `spend :: (mut a) => mut Int where [a.redeem : (mut a) => mut Int]
+fn spend(mut x) x.redeem()`;
+    const ticket = `type linear Ticket = Int
+impl Ticket { fn redeem(mut Ticket.(n)) n }`;
+    const succeeds = (source: string) => expect(code(source)).toEqual([]);
+    const fails = (source: string, expected: string) => expect(code(source)).toEqual([expected]);
+    it('consumes the receiver, which may be linear', () => {
+        succeeds(`${spend}\n${ticket}\nspend(Ticket.(1))`);
+        fails(
+            `twice :: (mut a) => mut Int where [a.redeem : (mut a) => mut Int]
+fn twice(mut x) { let n = x.redeem()
+ n + x.redeem() }`,
+            'use-after-move',
+        );
+    });
+    it('is forwarded by a generic caller that states it too', () => {
+        succeeds(`${spend}
+forward :: (mut b) => mut Int where [b.redeem : (mut b) => mut Int]
+fn forward(mut x) spend(x)
+${ticket}
+forward(Ticket.(1))`);
+        // A forwarded clause fits as a member does: sharing where moving is asked, not the reverse.
+        succeeds(`${spend}
+forward :: (mut b) => mut Int where [b.redeem : (b) => mut Int]
+fn forward(mut x) spend(x)`);
+        fails(
+            `share :: (a) => mut Int where [a.redeem : (a) => mut Int]
+fn share(x) x.redeem()
+forward :: (b) => mut Int where [b.redeem : (mut b) => mut Int]
+fn forward(x) share(x)`,
+            'unsatisfied-method',
+        );
+    });
+    it('accepts a member that only shares its receiver, but not the reverse', () => {
+        succeeds(`run :: (mut a) => String where [a.show : (mut a) => String]
+fn run(mut x) x.show()
+${name}
+run(Name.("ok"))`);
+        fails(
+            `run :: (a) => mut Int where [a.redeem : (a) => mut Int]
+fn run(x) x.redeem()
+type N = Int
+impl N { fn redeem(mut N.(n)) n }
+run(N.(1))`,
+            'unsatisfied-method',
+        );
+    });
+    it('prints the ownership of the receiver', () => {
+        const scheme = analyze(spend).interface.values.get('spend')!.scheme;
+        expect(printScheme(scheme)).toContain('[a.redeem : (mut a) ');
+    });
+});
+
 describe('where clause dependency ordering', () => {
     it('adds hidden member edges even when the constrained function never uses the clause', () => {
         const file = prepareFile(
@@ -462,6 +518,57 @@ impl Container { fn get(Container.(x)) x }
 it('reads the shared receiver of a clause on the linear backend', async () => {
     await expectRun('linear', executableWhere, { expected: ['one', 'two'] });
 });
+
+// The move walker of docs/plans/for-loops-plan.md, over elements that cannot be dropped. It is
+// called from a generic function, and through a second one that forwards the clause.
+const moveWalker = `type linear Ticket = Int
+impl Ticket { fn redeem(mut Ticket.(n)) n }
+type linear Tree(a) = [Tip, Node(Tree(a), a, Tree(a))]
+impl Tree {
+    fn walkOwned(mut t: Tree(a), mut ~env, visit) {
+        match t {
+            mut Tree.Tip -> ()
+            mut Tree.Node(left, value, right) -> {
+                walkOwned(left, ~env, visit)
+                visit(value, ~env)
+                walkOwned(right, ~env, visit)
+            }
+        }
+    }
+}
+each :: (mut c, mut ~Int, (mut item, mut ~Int) => mut ()) => mut () where [
+    c.walkOwned : (mut c, mut ~Int, (mut item, mut ~Int) => mut ()) => mut ()
+]
+fn each(mut c, mut ~out, visit) { c.walkOwned(~out, visit) }
+forward :: (mut c, mut ~Int, (mut item, mut ~Int) => mut ()) => mut () where [
+    c.walkOwned : (mut c, mut ~Int, (mut item, mut ~Int) => mut ()) => mut ()
+]
+fn forward(mut c, mut ~out, visit) { each(c, ~out, visit) }
+{
+    let mut out = 0
+    forward(
+        Tree.Node(
+            Tree.Node(Tree.Tip, Ticket.(1), Tree.Tip),
+            Ticket.(2),
+            Tree.Node(Tree.Tip, Ticket.(3), Tree.Tip),
+        ),
+        ~out,
+        fn (mut ticket, mut ~out) {
+            out = dup(~out) * 10 + Ticket.redeem(ticket)
+        },
+    )
+    dup(~out)
+}`;
+for (const backend of new Set([
+    'reference',
+    'linear',
+    'ts',
+    'wasm',
+    ...selectedBackends(),
+] as const))
+    it(`moves linear elements out through a constrained walker on ${backend}`, async () => {
+        await expectRun(backend, moveWalker, { expected: 123 });
+    }, 120_000);
 
 it('executes evidence effect widening, shared effects rows, mutual recursion and value uses', () => {
     const programs = [

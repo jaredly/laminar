@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 and 2 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 3 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -401,10 +401,9 @@ for the npm packages. Nothing was added to the repository.
 - A `where` clause that spells out a walker's type with `mut ~Int` for `env` runs one loop. A
   second loop that carries a `String` is refused (`type-mismatch`). With `mut ~env` the clause is
   refused even for one loop, and the checker crashes while reporting it.
-- A `where` clause cannot name a `mut`, `~` or `mut ~` receiver today (`invalid-where-clause`).
-  Allowing `mut` is a few lines in [`where-clauses.ts`](../../src/frontend/where-clauses.ts). A
-  quick patch for `~` and `mut ~` got such a clause through type checking, but lowering then failed
-  IR verification, so lens receivers are real work.
+- A `where` clause could not name a `mut`, `~` or `mut ~` receiver (`invalid-where-clause`); Phase 3
+  allowed `mut`. A quick patch for `~` and `mut ~` got such a clause through type checking, but
+  lowering then failed IR verification, so lens receivers are real work.
 - A user `next`, shared over a tree or lending over a list, runs today.
 - The Lean target refuses `Int` today. Lean is not installed where this was checked, so no Lean was
   compiled.
@@ -466,10 +465,19 @@ built-in loop.
   to handle the pattern forms in `normalize-borrowed.ts`, and types for the binding in
   `language-service/inlay-hints.ts`.
 
-### Phase 3 — `where` clauses with a `mut` receiver (simple)
+### Phase 3 — `where` clauses with a `mut` receiver (simple) ✅
 
 - Let the first parameter of a constraint be `mut a`.
 - Tests: a move walker called from a generic function, over linear elements, on every backend.
+- As built: only [`where-clauses.ts`](../../src/frontend/where-clauses.ts) changed. The solver, the
+  verifier and evidence already carried an owned first parameter. A member that shares its receiver
+  fits a `mut` clause, and one that takes it `mut` does not fit a plain clause.
+- A clause for `walkOwned` has to write `mut ()` for what `visit` and the walker return, as the
+  `total` example does, not the `()` shown under [Walkers](#walkers): the inferred type of a walker
+  has `mut ()`, and a callback's result must match in who owns it.
+- `x.m()` on a shared `x` copies it when `m` takes its receiver `mut`, as it does for a known type.
+  Phase 6 therefore cannot get `shared-into-mut` for the source of a move loop from a dot call; it
+  has to pass the source as an ordinary argument.
 
 ### Phase 4 — Lens receivers in `where` clauses (complex)
 
