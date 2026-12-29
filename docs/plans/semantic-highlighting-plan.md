@@ -27,12 +27,13 @@ lens, so its cleanup is yours.
 | What a call does | Style | Token modifiers |
 | --- | --- | --- |
 | nothing | blue `#8eb8ff` (today's function color) | none |
-| only what its arguments do | lavender `#c3b6ff` | `polymorphic` |
 | performs an effect | pink `#f28fd0`, bold | `effectful` |
 | can throw | dotted underline, on top of any of the above | `throwing` |
 
-A function that may throw and also calls a callback shows the dotted underline and is lavender,
-unless it has effects of its own.
+Both are judged at each use, from the type the name has there. `apply(say, "a")` shows `apply` in
+pink bold if `say` prints, `apply(boom, 1)` shows it with the dotted underline, and
+`apply(id, 1)` shows it in blue. A declaration, and a use inside a generic body, show only what
+is certain there: in `fn apply(f, x) { f(x) }`, both `apply` and `f` are blue.
 
 A variable that holds a function gets both sets of styles. If it is shared, which is the usual
 case, the function color applies. Otherwise the kind picks the color, and bold and the dotted
@@ -55,8 +56,9 @@ parameter color (`#e4c79b`) applies only until semantic results arrive.
 - **The playground checks each document once.** The inspection already checks the document and
   holds the checked module graph. `sourceIndex` reads that, rather than the worker running
   `analyzeDocument` as a second check.
-- **A use is colored by its type at that use.** In `apply(boom, 1)`, `apply` is marked as throwing,
-  while its declaration is lavender. This shows where errors enter a program.
+- **Purity is colored by use.** The same function can look different at two calls, which shows
+  where effects and errors enter a program. There is no style for "depends on the arguments", so
+  blue at a declaration means the function adds nothing of its own, not that every call is pure.
 - **A lens's cleanup counts toward the function that returns it.** A function returning an owned
   lens may do nothing when called and then print when the scope ends. The caller still causes that,
   so purity is the union of the arrow's effects and throws and those of ending its result.
@@ -88,17 +90,13 @@ parameters; `let v = ~place` of shared and of `mut` storage; `let f = ~open()`; 
 ### 2. Compute access and purity in the source index (complex)
 
 - In `src/language-service/source-index.ts`, give declarations and occurrences `access` and
-  `purity`, where `purity` is
-  `{ effects: Level, throws: Level, effectNames: string[], errorNames: string[] }` and `Level` is
-  `'none' | 'conditional' | 'yes'`. Put the classification in its own module.
-- `effects` is `yes` if the arrow or its result lens has a name. It is `conditional` if instead
-  one of its sets is, or includes, a set that a parameter brings in. An empty set on a parameter
-  is still conditional: inside `apply(f, x)`, `f` is not known to be pure. Collect the
-  parameters' set ids from the enclosing functions' types.
-- `throws` is `yes` if the row lists a named case (`namedCases`), and otherwise `conditional` if it
-  has a row variable.
-- Each occurrence uses its own instantiated type. Check that method calls (`v.size()`), imported
-  and hosted operations, and builtins all get one.
+  `purity`, where `purity` is `{ effectNames: string[], errorNames: string[] }`. Put the
+  classification in its own module.
+- `effectNames` are the names of the arrow and of its result lens. `errorNames` are the named
+  cases of the throws row (`namedCases`). Effect and row variables add nothing.
+- Each occurrence uses its own instantiated type. A trial with `analyzeDocument` showed that uses
+  of `apply` already carry their argument's effects and errors. Check that method calls
+  (`v.size()`), imported and hosted operations, and builtins carry theirs too.
 
 Tests: a pure function, a printing one, a throwing one, a higher-order one at its declaration and
 at a pure, printing and throwing use, a catch that swallows everything, a lens whose cleanup
@@ -107,9 +105,7 @@ prints, a function that waits, and a recursive group.
 ### 3. Emit semantic token modifiers (simple)
 
 - In `src/language-service/semantic-tokens.ts`, append the modifiers `mutable`, `lens`, `owned`,
-  `effectful`, `throwing`, `polymorphic` to the legend and set them from `access` and `purity`.
-  `conditional` effects or throws give `polymorphic`, unless effects are `yes`. Only `throws: 'yes'`
-  gives `throwing`.
+  `effectful`, `throwing` to the legend and set them from `access` and `purity`.
 - Keep the token type of a binding (`variable` or `parameter`). A binding with `purity` gets the
   purity modifiers too.
 - Update the legend expectations in `test/lsp/`, and list the modifiers in
