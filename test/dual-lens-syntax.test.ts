@@ -86,8 +86,8 @@ describe('lens modes in dual mode', () => {
         expect(types.step).toBe('(mut ~Int) ={![]}> mut ()');
         expect(types.draw).toBe('(~a) ={![]}> mut a where Copyable(a)');
         expect(types.take).toBe('(own ~a!e) ={!e}> mut Int');
-        expect(types.make).toBe('() ={![]}> own Int/a![]');
-        expect(types.pair).toBe('(mut (a, b)/(c, b)) ={![]}> mut a/c![]');
+        expect(types.make).toBe('() ={![]}> own Int/a![] borrows []');
+        expect(types.pair).toBe('(arg1: mut (a, b)/(c, b)) ={![]}> mut a/c![] borrows [arg1]');
     });
 
     it('writes the same spellings in a signature', () => {
@@ -173,7 +173,7 @@ describe('lens modes in pure syntax', () => {
             'pure',
         );
         expect(types.inc).toBe('(mut ~Int) ={![]}> mut ()');
-        expect(types.makeunit).toBe('(mut ()) ={![]}> own ~()![]');
+        expect(types.makeunit).toBe('(mut ()) ={![]}> own ~()![] borrows []');
     });
 
     it('refuses `mut` and `own` on a lens parameter', () => {

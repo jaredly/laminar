@@ -426,7 +426,7 @@ describe('`async`', () => {
         ])
             expect([use, code(f + use)]).toEqual([use, 'ok']);
         expect(type(`${f}fn g() ~{ async f("a") }`, 'g')).toBe(
-            '() ={[2 Effects]}> own ~Task(String, [...a])!Async where Droppable(a)',
+            '() ={[2 Effects]}> own ~Task(String, [...a])!Async borrows [] where Droppable(a)',
         );
     });
 

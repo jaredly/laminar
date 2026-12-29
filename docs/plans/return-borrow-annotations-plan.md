@@ -1,6 +1,6 @@
 # Return borrow annotations
 
-Status: in progress. Stages 0 and 1a are complete (see [Decisions](#decisions)): the syntax below is
+Status: in progress. Stages 0, 1a and 1b are complete (see [Decisions](#decisions)): the syntax below is
 read and recorded, but a clause that releases a borrowed argument is refused. Where an earlier section and Decisions differ, Decisions wins.
 Signatures use the spellings from the [read-only lenses plan](../done/readonly-lenses-plan.md), which should
 land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
@@ -383,9 +383,9 @@ As built:
   lens result. `linear-ir/linear-types.ts` does drop the set; stage 2d handles it.
 - `borrow-contract-mismatch` is listed as unreachable in `test/diagnostics-coverage.test.ts`; stage
   2a should remove the entry and add a program under `test/diagnostics/codes/`.
-- A mismatch message prints the two types without their clauses until stage 1b.
+- A mismatch message prints the two types with their clauses (stage 1b).
 
-### Stage 1b Display the contract (simple, but touches many expectations)
+### Stage 1b Display the contract (simple, but touches many expectations) - complete
 
 - `printType` (`src/frontend/types.ts`): for a lens result, append `borrows [...]` after the
   result's `!` suffix and label the listed parameters `argN`. Retained = `flow` parameters whose

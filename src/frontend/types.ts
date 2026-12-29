@@ -1897,6 +1897,20 @@ const withoutReserved = (t: Ty): Ty =>
             : undefined,
     );
 
+/**
+ * The argument positions that a function's lens result keeps borrowed: its borrowed lens
+ * parameters, less those it `released` (docs/plans/return-borrow-annotations-plan.md).
+ */
+export function retainedArguments(t: Ty & { tag: 'fn' }): number[] {
+    return t.args.flatMap((a, index) =>
+        a.tag === 'flow' &&
+        !(a.lensMode.tag === 'con' && a.lensMode.name === OWN_LENS_NAME) &&
+        !t.released?.includes(index)
+            ? [index]
+            : [],
+    );
+}
+
 export function printType(
     t: Ty,
     scheme?: Scheme,
@@ -2060,22 +2074,32 @@ export function printType(
                 return `{${parts.join(', ')}}`;
             }
             case 'fn': {
-                // Named in the order they are read.
-                const args = `(${t.args.map((a) => sf(a)).join(', ')})`;
+                // Named in the order they are read. A listed parameter is labelled `argN`, and the
+                // result's clause names them, so the labels bind in this arrow alone.
+                const kept = t.result.tag === 'flow' ? retainedArguments(t) : [];
+                const args = `(${t.args
+                    .map((a, index) =>
+                        sf(a, false, kept.includes(index) ? `arg${index + 1}: ` : ''),
+                    )
+                    .join(', ')})`;
                 const sign = arrow(t);
                 const kind = t.capture === 'state' ? 'once ' : t.capture ? 'linear ' : '';
-                return `${kind}${args} ${sign} ${sf(t.result, true)}`;
+                const clause =
+                    t.result.tag === 'flow'
+                        ? ` borrows [${kept.map((index) => `arg${index + 1}`).join(', ')}]`
+                        : '';
+                return `${kind}${args} ${sign} ${sf(t.result, true)}${clause}`;
             }
             case 'needs':
                 return showNeeds(t);
         }
     };
-    const sf = (t: FlowTy, result = false): string => {
+    const sf = (t: FlowTy, result = false, label = ''): string => {
         if (t.tag === 'plain') {
             // A kind that cannot be shared says the position is owned by itself.
             const kinded = t.value.tag === 'fn' && !!t.value.capture;
             const owned = t.mode.tag === 'con' && t.mode.name === OWNED_NAME;
-            return (owned && !kinded ? 'mut ' : '') + show(t.value);
+            return label + (owned && !kinded ? 'mut ' : '') + show(t.value);
         }
         const fixed = t.replaceable.tag === 'con' && t.replaceable.name === FIXED_NAME;
         const owned = t.lensMode.tag === 'con' && t.lensMode.name === OWN_LENS_NAME;
@@ -2094,7 +2118,7 @@ export function printType(
         const ends = effects && (owned || result) ? writeEffects(effects(t.effects)) : '';
         // `~A` reads, `mut ~A` writes and `own ~A` is owned.
         const word = owned ? 'own ' : readOnly ? '' : 'mut ';
-        return word + lens + ends;
+        return label + word + lens + ends;
     };
     const body = show(t);
     const parameter = (id: number) => show({ tag: 'meta', id }, true);

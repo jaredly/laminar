@@ -376,7 +376,7 @@ fn f(mut ~box) {
         const apply = 'fn apply(f, mut ~p) ~f(~p)';
         // The callback must throw nothing, and may still hand back a lens of another type.
         expect(scheme(apply)).toBe(
-            '((mut a/b) ={c, [], !e}> mut d/e!f, mut a/b) ={c, !e}> mut d/e!f',
+            '((arg1: mut a/b) ={c, [], !e}> mut d/e!f borrows [arg1], arg2: mut a/b) ={c, !e}> mut d/e!f borrows [arg2]',
         );
     });
     it('ends a captured lens at the type its holder expects', () => {

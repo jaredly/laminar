@@ -18,6 +18,10 @@ import {
     fn,
     mapEffects,
     mapType,
+    OWN_LENS,
+    plain,
+    printType,
+    READ_LENS,
     rebuildFn,
     REPLACEABLE,
     Solver,
@@ -181,5 +185,60 @@ describe('the released set of a function type', () => {
         };
         const [lowered] = lowerImportNeeds([{ definition: 'f', quantified: [], type }]);
         expect(lowered!.type).toHaveProperty('released', [1]);
+    });
+});
+
+/** A function type as it is printed, and whether that text is accepted back as a type. */
+describe('printing the contract of a function type', () => {
+    const int = con('Int');
+    const borrowed = flow(int, int, REPLACEABLE, WRITE_LENS);
+    const read = flow(int, int, REPLACEABLE, READ_LENS);
+    const owned = flow(int, int, REPLACEABLE, OWN_LENS);
+
+    it('labels the parameters a lens result keeps borrowed', () => {
+        expect(printType(fn([borrowed, plain(int)], borrowed))).toBe(
+            '(arg1: mut ~Int, mut Int) => mut ~Int borrows [arg1]',
+        );
+        expect(printType(fn([read, borrowed], read))).toBe(
+            '(arg1: ~Int, arg2: mut ~Int) => ~Int borrows [arg1, arg2]',
+        );
+    });
+
+    it('says so for an owned result with nothing kept', () => {
+        expect(printType(fn([plain(int)], owned))).toBe('(mut Int) => own ~Int borrows []');
+    });
+
+    it('says nothing about a plain result', () => {
+        expect(printType(fn([borrowed], plain(int)))).toBe('(mut ~Int) => mut Int');
+    });
+
+    it('omits the labels of released parameters', () => {
+        const released = fn(
+            [borrowed, borrowed],
+            borrowed,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            [0],
+        );
+        expect(printType(released)).toBe('(mut ~Int, arg2: mut ~Int) => mut ~Int borrows [arg2]');
+    });
+
+    it('prints clauses that are read back as the same contract', () => {
+        for (const type of [
+            fn([borrowed], borrowed),
+            fn([plain(int)], owned),
+            fn([read], read),
+            fn([plain(fn([borrowed], borrowed))], owned),
+        ]) {
+            const printed = printType(type);
+            expect(declared(printed)).toBe('accepted');
+        }
+    });
+
+    it('refuses to recheck a released contract until it is implemented', () => {
+        const released = fn([borrowed], owned, undefined, undefined, undefined, undefined, [0]);
+        expect(declared(printType(released))).toBe('unsupported-borrows');
     });
 });

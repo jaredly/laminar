@@ -240,8 +240,11 @@ fn defer(own ~c) { fn () end(~c) }
 
     it.each([
         // Creating a lens performs its setup, and not its cleanup.
-        ['fn f() ~noisy()', '() ={![]}> own Int/a![Sleep, Async]'],
-        ['fn f() ~{ lens v <- { sleep(1)\n 1 }\n () }', '() ={![Sleep, Async]}> own Int/a![]'],
+        ['fn f() ~noisy()', '() ={![]}> own Int/a![Sleep, Async] borrows []'],
+        [
+            'fn f() ~{ lens v <- { sleep(1)\n 1 }\n () }',
+            '() ={![Sleep, Async]}> own Int/a![] borrows []',
+        ],
         // Whoever ends it does.
         ['fn f() { let c = ~noisy()\n peek(~c) }', '() ={![Sleep, Async]}> mut ()'],
         ['fn f() peek(~noisy())', '() ={![Sleep, Async]}> mut ()'],
@@ -253,18 +256,21 @@ fn defer(own ~c) { fn () end(~c) }
         ['fn f() defer(~noisy())', '() ={![]}> linear () ={![Sleep, Async]}> mut ()'],
         ['fn f(own ~c) defer(~c)', '(own ~a!e) ={![]}> linear () ={!e}> mut ()'],
         // A returned lens carries what it was given and what its cleanup adds.
-        ['fn f(own ~c) ~c', '(own a/b!e) ={![]}> own a/b!e'],
+        ['fn f(own ~c) ~c', '(own a/b!e) ={![]}> own a/b!e borrows []'],
         [
             'fn f(own ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
-            '(own a/b!e) ={![]}> own a/b![Sleep, Async, ...e]',
+            '(own a/b!e) ={![]}> own a/b![Sleep, Async, ...e] borrows []',
         ],
         [
             'fn f(mut ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
-            '(mut a/b) ={![]}> mut a/b![Sleep, Async]',
+            '(arg1: mut a/b) ={![]}> mut a/b![Sleep, Async] borrows [arg1]',
         ],
-        ['fn f() ~{\n let c = ~noisy()\n c\n }', '() ={![]}> own Int/a![Sleep, Async]'],
+        ['fn f() ~{\n let c = ~noisy()\n c\n }', '() ={![]}> own Int/a![Sleep, Async] borrows []'],
         // What the body still holds ends with the lens it returns.
-        ['fn f(own ~a, own ~b) ~a', '(own a/b!e, own ~c!f) ={![]}> own a/b![...e, ...f]'],
+        [
+            'fn f(own ~a, own ~b) ~a',
+            '(own a/b!e, own ~c!f) ={![]}> own a/b![...e, ...f] borrows []',
+        ],
         // A throw through a lens's scope ends it, even one that would have moved.
         [
             'fn f() { let c = ~noisy()\n boom()\n defer(~c) }',
@@ -286,7 +292,7 @@ fn defer(own ~c) { fn () end(~c) }
         // Lenses that meet are one.
         [
             'fn f(b) ~{ match b { true -> quiet()\n false -> noisy() } }',
-            '(Bool) ={![]}> own Int/a![Sleep, Async]',
+            '(Bool) ={![]}> own Int/a![Sleep, Async] borrows []',
         ],
     ])('%s', (source, expected) => expect(last(source)).toBe(expected));
 
