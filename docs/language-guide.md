@@ -78,6 +78,10 @@ fn inc(mut ~x) { x = x + 1 }
 The program prints `Count: 5`. Storage that a function updates is declared `mut`, and the call borrows it
 with `~`. The binding rules are described in [Ownership](#ownership).
 
+The web playground colors names by what the checker knows: whether you can write a variable,
+whether it is a lens and whether you own it, and whether calling a function performs effects or can
+throw. The legend under the source explains each style, and **Semantic colors** turns them off.
+
 ## Source and expressions
 
 Use `.lm` files, `//` line comments, and `/* ... */` block comments. Type names and constructor

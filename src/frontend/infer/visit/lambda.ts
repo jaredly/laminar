@@ -361,6 +361,8 @@ function captureValues(
                 captured = ctx.ownership.freshBinding(type);
             captured.root.callsOnce = once;
             captured.root.mode = b.root.mode;
+            // What is captured from a `mut` name, or read through a lens, is the closure's to change.
+            if (b.mutable || b.lens) captured.mutable = true;
             ctx.ownership.declare(captured, name, n, 'capture');
             ctx.builder.captures.push(Object.assign(recorded, { to: captured.id!, type }));
             sub.set(name, captured);

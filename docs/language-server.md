@@ -76,7 +76,10 @@ is not implemented; configure the launcher path explicitly or install `laminar-l
   their signatures and documentation instead. No virtual builtin document is invented.
 - Semantic tokens overlay resolved declaration and use kinds and modifiers on tolerant lexical
   highlighting, so tokens also work in syntax-damaged buffers. Builtin occurrences are marked as
-  default-library functions or constructors. Multiline comments and strings are split into
+  default-library functions or constructors. Variables carry `mutable` for `mut` storage and
+  `lens` for a borrow, plus `owned` for an owned lens. Functions carry `effectful` when calling
+  them performs an effect and `throwing` when they can throw; both are judged at each use, from
+  the type the name has there. Multiline comments and strings are split into
   single-line tokens, and the full result is delta-encoded in UTF-16. Only full responses are
   advertised; range tokens and deltas are not supported.
 - Inlay hints offer checked inferred types for simple `let` bindings and untyped function

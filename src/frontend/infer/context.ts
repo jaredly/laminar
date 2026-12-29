@@ -107,6 +107,10 @@ export type Binding = {
     root: Root;
     path: Step[];
     scheme?: Scheme;
+    /** A name, or a part of one, for a lens: see `BindingAccess`. */
+    lens?: true;
+    /** A value that was bound `mut`, which only its binder or a capture of it says. */
+    mutable?: true;
     /**
      * Set, with `scheme`, on what a body may name without owning it: a published definition, a
      * member of its group or a method its `where` clause gives it. Any number of these are in
@@ -253,6 +257,8 @@ export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'>
     /** Canonical defining-scope metadata used only while expanding a checked alias body. */
     aliasDefinitions?: TypeDefinitions;
     plainBinders?: ReadonlySet<number>;
+    /** Source offsets of the binders that are `mut`, written or not: see `desugarPlain`. */
+    mutBinders?: ReadonlySet<number>;
     /** Where the types of earlier items were declared. */
     declarations?: ReadonlyMap<string, { loc: number; end?: number }>;
     /**

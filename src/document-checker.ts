@@ -11,7 +11,8 @@ import {
     type PromptLayout,
     type PromptSource,
 } from './default-platform.ts';
-import { checkSourceWithItems, summarize, type TopLevelItem } from './frontend.ts';
+import { checkSourceWithGraph, summarize, type TopLevelItem } from './frontend.ts';
+import type { IndexedProgram, IndexedSource } from './language-service/source-index.ts';
 import { CompileError } from './frontend.ts';
 import { analyzeProgram, lowerCheckedProgram, type CheckedProgram } from './modules.ts';
 import { splitOptions, type CheckOptions } from './check-options.ts';
@@ -461,6 +462,9 @@ type CheckContext = {
     platformHost: (platform: string) => DocumentPlatformHost | undefined;
 };
 
+/** A check as `sourceIndex` reads it, for editor queries about the document. */
+export type DocumentIndexInput = { graph: IndexedProgram; unit: IndexedSource };
+
 /** The browser mounts the same bundled contract as the CLI; no filesystem is required. */
 function checkDocumentSource(
     { shared, platformHost }: CheckContext,
@@ -475,6 +479,21 @@ function checkDocumentSource(
     defaultPlatform = true,
 ) {
     const session = given ?? shared;
+    /** `text` is what was checked as the document; a platform root has imports inserted in it. */
+    const indexInput = (
+        graph: IndexedProgram,
+        text: string,
+        layout?: PromptLayout,
+    ): DocumentIndexInput => ({
+        graph,
+        unit: {
+            source: { id: path, path, text },
+            parse: (session.parse ?? parseSource)(text),
+            ...(layout && {
+                insertion: { at: layout.insertionAt, length: layout.insertionLength },
+            }),
+        },
+    });
     const bundled = selectedBundledPlatform(source, path, session.parse);
     if (bundled !== undefined) {
         // A platform's browser host decides the entry call: the view's input for a run, or its
@@ -500,16 +519,18 @@ function checkDocumentSource(
             schemas: platformSchemas(project.resolvedSchemas),
             cells: [] as DocumentCell[],
             checkSource: source,
+            index: indexInput(project.checked, source, project.promptLayout),
         };
     }
-    if (!usesDefaultPlatform(source, defaultPlatform, session.parse))
+    if (!usesDefaultPlatform(source, defaultPlatform, session.parse)) {
+        const { checked, ...result } = checkSourceWithGraph(source, {
+            ...options,
+            platform: defaultPlatformSelection(),
+            session,
+            source: { id: path, path },
+        });
         return {
-            ...checkSourceWithItems(source, {
-                ...options,
-                platform: defaultPlatformSelection(),
-                session,
-                source: { id: path, path },
-            }),
+            ...result,
             platform: false,
             sources: source,
             linkedEntry: false,
@@ -517,7 +538,9 @@ function checkDocumentSource(
             schemas: [],
             cells: [] as DocumentCell[],
             checkSource: source,
+            index: indexInput(checked, source),
         };
+    }
 
     // Expressions are blanked out of the checked text, not removed: offsets and lines still
     // match the authored document, and one failing expression cannot fail the declarations.
@@ -541,6 +564,7 @@ function checkDocumentSource(
         cells: split?.cells ?? ([] as DocumentCell[]),
         /** What a cell is checked on top of: the declarations at their authored offsets. */
         checkSource,
+        index: indexInput(project.checked, checkSource, project.promptLayout),
     };
 }
 

@@ -1,7 +1,9 @@
 import React from 'react';
 import { CompilerPane, type CompilerView } from './CompilerPane.tsx';
 import { ReplPane, ReplStatus } from './ReplPane.tsx';
+import { SemanticLegend } from './SemanticLegend.tsx';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
+import { readSemanticColors, writeSemanticColors } from './semantic-preference.ts';
 import { Tabs } from './Tabs.tsx';
 import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
@@ -51,6 +53,7 @@ export function App() {
     const [backend, setBackend] = React.useState<Backend>(defaultBackend);
     const [preferredView, setPreferredView] = React.useState<View>('repl');
     const [formatError, setFormatError] = React.useState('');
+    const [semanticColors, setSemanticColors] = React.useState(readSemanticColors);
     React.useEffect(() => setFormatError(''), [code]);
     const engine = replEngine(backend);
     const disabledReason = engine === undefined ? missingRunner(backend) : undefined;
@@ -91,7 +94,7 @@ export function App() {
         if (!busy && engine !== undefined && hostMessage === undefined)
             void repl.runDocument(code, { engine });
     };
-    const inspection = useInspection(code, backend, pure, path, sample);
+    const { highlights, ...inspection } = useInspection(code, backend, pure, path, sample);
     const editor = React.useRef<SourceEditorHandle>(null);
     return (
         <main className="workspace">
@@ -176,12 +179,26 @@ export function App() {
                             Revert
                         </button>
                     </div>
+                    <SemanticLegend
+                        on={semanticColors}
+                        pure={pure}
+                        onToggle={(on) => {
+                            setSemanticColors(on);
+                            writeSemanticColors(on);
+                        }}
+                    />
                     {formatError && (
                         <div className="diagnostic" role="alert">
                             {formatError}
                         </div>
                     )}
-                    <SourceEditor ref={editor} value={code} onChange={setCode} />
+                    <SourceEditor
+                        ref={editor}
+                        value={code}
+                        onChange={setCode}
+                        highlights={highlights}
+                        semanticColors={semanticColors}
+                    />
                     <footer className="panel-footer">
                         <span>Laminar · {pure ? 'pure syntax' : 'dual'}</span>
                         <span>{code.split('\n').length} lines</span>

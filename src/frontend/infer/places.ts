@@ -26,6 +26,7 @@ import type { NominalDefinition } from '../nominal.ts';
 import {
     OPENED,
     UNWRAP,
+    type BindingAccess,
     type BindingRecord,
     type Elaboration,
     type ElaborationBuilder,
@@ -246,6 +247,10 @@ export class PlaceEnvironment implements RootEnds {
                 'linear-plain',
                 `${name} holds a linear value, so it must be declared \`mut\``,
             ]);
+        // A pattern over a lens binds an alias of it, which a part of that keeps being.
+        if (kind === 'alias') b.lens = true;
+        if (kind === 'local' && loc !== undefined && this.context.options.mutBinders?.has(loc))
+            b.mutable = true;
         if (loc !== undefined && this.context.options.plainBinders?.has(loc))
             this.plain.add(b.root);
         // A temporary lens's backing is its cleanup's, not a scope's.
@@ -265,8 +270,15 @@ export class PlaceEnvironment implements RootEnds {
             path: [...b.path],
             kind,
             borrow: b.permit?.id,
+            access: () => this.access(b),
             initialType,
         });
+    }
+    private access(b: Binding): BindingAccess {
+        // Only the whole of an owned lens owns it: a part or a reborrow of it does not.
+        if (this.isOwnedLens(b)) return 'own-lens';
+        if (b.lens) return b.root.readOnly ? 'lens' : 'mut-lens';
+        return b.mutable ? 'mut' : 'shared';
     }
     /** `node`, in a later pattern of an arm, binds what `b` is, declared in the first one. */
     declareAgain(b: Binding, node: object): void {
