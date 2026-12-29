@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 7 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 8 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -315,7 +315,9 @@ that names it directly adds none.
 
 ## Lowering
 
-- **One IR instruction, `loop`.** It holds a block that gives a `Bool`: `true` runs it again.
+- **One IR instruction, `loop`.** It holds a block that gives a `Bool`: `true` runs it again. A loop
+  that borrows the elements of a list, or shares them, also has `each`, which gives each run a lens
+  on the next element.
 - **A built-in source becomes a `loop`.** The body goes into the loop, with a counter, an index or
   a pointer walk, and no function is made. A generic function instantiated with a built-in gets the
   same loop, from a pass after
@@ -387,6 +389,11 @@ there for that reason, not because of the loop.
   arrows throw the same row (`={e}`): it throws more than `visit` does. So a generic function does
   not take a type whose walker is built on `~items[i]`, unless the walker catches that error.
 - A move loop over linear elements cannot throw.
+- A generic function whose move loop goes over its parameter cannot be given a `Vector` or `List` of
+  linear elements (`linear-live-at-throw`), even if its body throws nothing. Neither can
+  `Vector.walkOwned` or `List.walkOwned`. A loop that names such a source can go over it.
+- A generic function that writes with `for mut ~x` cannot be given a slice (`replaceable-mismatch`). An
+  inferred clause asks for a source that may be replaced whole, which a slice may not be.
 - A type that wants both lens forms writes `walk` and `walkMut` with the same body. [Lens mode
   polymorphism](../tasks/lens-mode-polymorphism.md) would let one function serve both.
 - The `linear` backend for the `js` target does not support read-only lenses yet. `view` is one, so
@@ -630,7 +637,7 @@ Phase 10.
 - `read-only.ts` needed no change, since it follows `nestedBlocks`, and neither did `eval-tasks.ts`.
   The evaluator takes about 30 µs for a pass that adds and assigns, with no growth over 1,000,000.
 
-### Phase 8 — Built-in sources (complex)
+### Phase 8 — Built-in sources (complex) ✅
 
 - Give `Range`, `Vector` and `List` their walkers, and turn loops over them into `loop`, both
   where the source is named and after method evidence.
@@ -643,6 +650,29 @@ Phase 10.
 - A move loop over a vector takes its elements out, and drops what is left when it ends early.
 - Tests: each row of the table under [Built-in sources](#built-in-sources), direct and through a
   generic function; no function is made for a direct loop; 1,000,000 passes.
+- As built: [`walker-library.ts`](../../src/frontend/walker-library.ts) has the members, written in
+  Laminar from the table of `builtInSource`, one `for` that calls `visit` in each. They are bundled
+  as those of `List` are. A program has them only if it uses one.
+- A generic function is lowered again for each built-in source it is given. `resolveMethodEvidence`
+  asks for that, and the loop goes in place, as in a function that names the source. So nothing is
+  inlined, and neither the walker nor a closure is made. A walker that is called by name, as from the
+  walker of a type that holds a vector, is a call, whose `visit` is direct from Phase 10.
+- A `for x`, `for ~x` or `for mut ~x` over a list needs a lens that moves along it, which no
+  instruction could do, since a loan made in a pass ends with it. `loop` therefore has an optional
+  `each: {list, element}`. `list` is a lens on a list in a place. Each run is given as `element` a
+  lens on the next of its elements, and borrows and releases it as it would `v[i]`. The loop ends
+  after the last one, or when the body gives `false`. A pointer walk does this on C, Go and direct
+  Wasm. `for x` reads each element through that lens, without a deep copy, as it does over a vector.
+- A `for mut x` over a list takes the list apart with a `case`, and needs nothing new.
+- A `for mut x` over a vector uses two natives that no source can name. `[:reverse:]` turns the
+  vector round once, and `[:pop:]` takes the last element in each pass. The vector then has no hole
+  at any point, so an early end drops what is left as it drops any vector. Only the reference
+  evaluator has these two. Phases 10 to 12 have to add them for C, Go, TypeScript, JavaScript and
+  direct Wasm, and to list them in `runtime-imports.ts`.
+- A pass takes about 30 µs in the evaluator, so the test of 1,000,000 passes, over a range, takes
+  about 35 s. The other sources are run over 20,000 elements. A pass costs the same however long a
+  list or vector is, except that a write to an element of a vector copies the vector there, and that
+  taking a list apart copies the rest of it, as both did before.
 
 ### Phase 9 — Optimized and concrete IR (complex)
 
@@ -650,7 +680,8 @@ Phase 10.
   at its last use inside it: `last-use.ts` is the first to change. Also check `borrow.ts`,
   `handed.ts`, `provenance.ts`, `permissions.ts`, `focus.ts`, `expand.ts`, `simplify.ts` and the
   optimized verifier.
-- Carry the instruction through `specialize/`, `representations/` and `concrete-ir/`. The refusal in
+- Carry the instruction, and its `each`, through `specialize/`, `representations/` and `concrete-ir/`.
+  `each.element` is a value that the instruction defines, as `caught` is for a `try`. The refusal in
   `specializeOptimizedProgram` has to move after these.
 - `simplify.ts`, `copy-read.ts` and `native.ts` run on generic code before any target refuses a
   `loop`. Nothing runs what they make of one yet, so they are not known to be right.

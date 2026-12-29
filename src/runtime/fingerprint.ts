@@ -339,6 +339,9 @@ function collectTypeUniverse(
             case 'try':
                 flow(i.caught.type);
                 break;
+            case 'loop':
+                if (i.each) flow(i.each.element.type);
+                break;
             case 'case':
                 i.cases.forEach((arm) => {
                     pattern(arm.pattern);

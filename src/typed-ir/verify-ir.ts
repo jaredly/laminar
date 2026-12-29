@@ -1234,6 +1234,7 @@ export function verifyTypedProgram(
                             b.instructions.forEach((v) => {
                                 if ('out' in v) emitted.delete(v.out.id);
                                 if (v.op === 'try') emitted.delete(v.caught.id);
+                                if (v.op === 'loop' && v.each) emitted.delete(v.each.element.id);
                                 nestedBlocks(v).forEach(again);
                             });
                         if (replayed.has(c.cleanup)) again(c.cleanup);
@@ -2492,9 +2493,47 @@ export function verifyTypedProgram(
                         break;
                     case 'loop': {
                         feq(i.out.type, irPlain(irUnit()), i.origin);
+                        const list = i.each && take(s, i.each.list);
                         const pass = clone(s);
                         // The first pass may rely only on the facts available on every pass.
                         forgetFacts(pass);
+                        if (i.each) {
+                            const { element } = i.each;
+                            const whole = cap(list!);
+                            const { type } = list!;
+                            if (type.tag !== 'flow' || whole.kind !== 'place')
+                                return fail('A loop goes over a list in a place', i.origin);
+                            eq(read(s, whole), type.read);
+                            if (!full(s, whole.slot)) fail('Use after move', i.origin);
+                            if (emitted.has(element.id))
+                                fail('Duplicate temporary identity', i.origin);
+                            emitted.add(element.id);
+                            if (element.type.tag !== 'flow')
+                                return fail('A loop gives a lens on each element', i.origin);
+                            const { read: held, write: left } = element.type;
+                            eq(type.read, irCon('List', held), i.origin);
+                            eq(type.write, irCon('List', left), i.origin);
+                            // Ending it puts it back in the list, as ending `v[i]` does in `v`.
+                            pass.values.set(element.id, {
+                                type: element.type,
+                                cap: {
+                                    kind: 'call',
+                                    read: held,
+                                    write: left,
+                                    effects: [{ cap: whole, type: type.write }],
+                                    guards: [
+                                        {
+                                            place: whole.slot.place,
+                                            path: [...whole.slot.path],
+                                            version: revision(
+                                                access(pass, whole.slot).version,
+                                                whole.slot.path,
+                                            ),
+                                        },
+                                    ],
+                                },
+                            });
+                        }
                         const again = verifyBlock(i.body, pass);
                         if (!i.body.diverges) {
                             eq(plain(again), irCon('Bool'), i.origin);

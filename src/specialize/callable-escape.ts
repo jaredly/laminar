@@ -91,7 +91,9 @@ function uses(i: Instruction, out: Set<ValueId>): void {
         case 'give':
         case 'try':
         case 'scope':
+            break;
         case 'loop':
+            if (i.each) out.add(i.each.list);
             break;
         default: {
             const exhaustive: never = i;

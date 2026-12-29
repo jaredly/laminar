@@ -341,7 +341,16 @@ export function ltyped(program: TypedProgram): Node {
                     expression = words('scope', block(i.body));
                     break;
                 case 'loop':
-                    expression = words('loop', block(i.body));
+                    expression = i.each
+                        ? words(
+                              'loop',
+                              'each',
+                              typed(value(i.each.element.id), flow(i.each.element.type)),
+                              'of',
+                              value(i.each.list),
+                              block(i.body),
+                          )
+                        : words('loop', block(i.body));
                     break;
                 case 'aslens':
                     expression = words(

@@ -1,4 +1,4 @@
-// The four headers of `for`. The checker refuses every loop until it can check one.
+// The four headers of `for`.
 import { describe, expect, it } from 'bun:test';
 import type { CompileError } from '../src/core/errors.ts';
 import { formatSource } from '../src/format-source.ts';
@@ -196,20 +196,16 @@ describe('for in the passes before checking', () => {
         expect(pure('for mut x in xs { x }').reasons).toHaveLength(1);
     });
 
-    // The checker takes these, and Phase 7 of the plan has something run them.
-    it('is refused over what no target can run yet, wherever it is', () => {
+    it('checks and lowers with each header, wherever it is', () => {
         for (const [xs, source] of [
             ['xs: List(Int)', 'for x in xs { x }'],
             ['mut xs: List(Int)', 'for mut x in xs { x }'],
             ['~xs: ~List(Int)', 'for ~x in ~xs { () }'],
             ['mut ~xs: mut ~List(Int)', 'for mut ~x in ~xs { x = 0 }'],
         ])
-            expect([source, failure(`fn f(${xs}) {\n${source}\n}`)]).toEqual([
-                source,
-                'unsupported-for',
-            ]);
+            expect([source, failure(`fn f(${xs}) {\n${source}\n}`)]).toEqual([source, 'ok']);
         expect(failure('type T = Int\nimpl T { fn f(xs: List(Int)) { for x in xs { x } } }')).toBe(
-            'unsupported-for',
+            'ok',
         );
     });
 });

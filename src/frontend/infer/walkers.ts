@@ -100,8 +100,8 @@ export const headers: Record<WalkMode, string> = {
 };
 
 /**
- * The built-in types a loop may go over, with what each holds. They have no members for this yet
- * (Phase 8 of the plan), so only a loop that knows its source is one can use them.
+ * The built-in types a loop may go over, with what each holds. A loop that names one of them needs
+ * no member. The members that anything else uses are made from this table, in `walker-library.ts`.
  */
 const builtInSources: Record<string, { modes: readonly WalkMode[]; element: (t: Ty[]) => Ty }> = {
     Range: { modes: ['shared', 'owned'], element: () => con('Int') },
@@ -110,6 +110,9 @@ const builtInSources: Record<string, { modes: readonly WalkMode[]; element: (t: 
 };
 export const builtInSource = (name: string) =>
     Object.hasOwn(builtInSources, name) ? builtInSources[name] : undefined;
+/** Why the built-in type `name` cannot be gone over by a header that lends its elements. */
+export const storesNone = (name: string): string =>
+    `A \`${name}\` stores no elements, so there is nothing for a lens to be of: write \`${headers.shared}\``;
 
 /**
  * `clause`, which a signature lacks, as it would be written there. `variables` has what the names in

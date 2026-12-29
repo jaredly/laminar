@@ -290,8 +290,12 @@ export type Instruction =
     /**
      * Run `body` again and again until it gives `false`, then give unit. Each run finds and leaves
      * the places and loans around it the same. A throw leaves the loop.
+     *
+     * With `each`, a run is given as `element` a lens on the next element of the list that the
+     * lens `list` is of, and there is none after the last. The run borrows it and ends that loan.
+     * No other instruction can move a lens along a list from one run to the next.
      */
-    | (Output & { op: 'loop'; body: IRBlock })
+    | (Output & { op: 'loop'; body: IRBlock; each?: { list: ValueId; element: IRValue } })
     | (Output & {
           op: 'case';
           value: ValueId;

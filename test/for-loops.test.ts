@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import { compileTs } from '../src/compiler.ts';
+import { checkedEntry } from '../src/entry-boundary.ts';
 import { compileLeanSource } from '../src/compiler-core.ts';
-import { startTypedProgram } from '../src/eval-typed.ts';
+import { executeTypedProgram, startTypedProgram } from '../src/eval-typed.ts';
 import { definedFunction, nestedBlocks } from '../src/typed-ir/typed-ir.ts';
 import type { IRBlock, IRUnit, Instruction, TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
@@ -21,7 +22,7 @@ import {
     walkerSamples,
 } from './backend/for-loop-samples.ts';
 
-// Phase 7 of docs/plans/for-loops-plan.md.
+// Phases 7 and 8 of docs/plans/for-loops-plan.md.
 for (const sample of builtInLoopSamples)
     it(`reference: ${sample.name}`, () => expectRun('reference', sample.source, sample));
 // The `linear` backend has no read-only lenses, and every walker takes one.
@@ -55,6 +56,43 @@ describe('the typed IR', () => {
         expect(unit.functions).toHaveLength(1);
         const ops = instructions(definedFunction(unit)!.body).map((i) => i.op);
         expect(ops.filter((op) => op === 'loop')).toHaveLength(2);
+    });
+    it('has the same `loop` in a generic function that is given a built-in source', () => {
+        const loops = (header: string, parameter: string, source: string) => {
+            const generic = `fn f(${parameter}) { let mut n = 0\n for ${header} { n = dup(~n) + 1 }\n n }`;
+            const use = `{ ${source}\n f(${parameter.includes('~') ? '~c' : 'c'}) }`;
+            const program = checkSource(`${generic}\n${use}`);
+            const unit = program.units.find((u) => u.definition?.includes('%40f~'))!;
+            expect(unit.functions).toHaveLength(1);
+            const found = instructions(definedFunction(unit)!.body);
+            // Nothing is called but what sizes and copies, which are natives.
+            expect(
+                found.flatMap((i) => (i.op === 'global' ? [i.instance.definition] : [])),
+            ).toSatisfy((names) => names.every((name) => name.startsWith('native/')));
+            return found.filter((i) => i.op === 'loop');
+        };
+        for (const c of ['1..3', '[:1:]', '[1]']) {
+            expect(loops('x in c', 'c', `let c = ${c}`)).toHaveLength(1);
+            expect(loops('mut x in c', 'mut c', `let mut c = ${c}`)).toHaveLength(1);
+        }
+        for (const c of ['[:1:]', '[1]']) {
+            expect(loops('~x in ~c', '~c', `let c = ${c}`)).toHaveLength(1);
+            expect(loops('mut ~x in ~c', 'mut ~c', `let mut c = ${c}`)).toHaveLength(1);
+        }
+    });
+    it('calls no walker for a loop that names a built-in source', () => {
+        const { units } = checkSource('for x in [1] { () }\nfor mut x in [:1:] { () }');
+        expect(units.flatMap((u) => [...(u.definition ? [u] : []), ...u.functions])).toEqual([]);
+    });
+    it('is refused where the lens on an element of a list is not ended', () => {
+        const program = structuredClone(
+            checkSource('{ let mut l = [1]\n for mut ~x in ~l { x = 3 } }'),
+        );
+        const found = loopOf(program) as Instruction & { op: 'loop' };
+        expect(found.each).toBeDefined();
+        expect(() => verifyTypedProgram(program)).not.toThrow();
+        found.body.cleanup = [];
+        expect(() => verifyTypedProgram(program)).toThrow('Use while exclusively borrowed');
     });
     it('is refused where a pass does not leave what is around it as it found it', () => {
         const source = `{ let mut v = [:1, 2:]
@@ -95,6 +133,34 @@ describe('the typed IR', () => {
     });
 });
 
+it('runs 1,000,000 passes', () => {
+    const source = `{ let mut n = 0\n for i in 0..1000000 { n = i + 1 }\n n }`;
+    expect(executeTypedProgram(checkSource(source), { maxSteps: 50_000_000 }) as unknown).toBe(
+        1_000_000,
+    );
+}, 240_000);
+it('runs many passes over a vector and a list in time that grows with their length', () => {
+    const count = 20_000;
+    const vector = `try { Vector.array(${count}, 7) } catch { InvalidArrayLength(_) -> [::]
+ ResourceLimit(_) -> [::] }`;
+    const list = `String.charList("${'a'.repeat(count)}")`;
+    const source = `{ let mut n = 0
+ let v = ${vector}
+ let mut l = ${list}
+ for x in v { n = dup(~n) + 1 }
+ for ~x in ~v { n = dup(~n) + 1 }
+ for mut x in v2() { n = dup(~n) + 1 }
+ for x in dup(~l) { n = dup(~n) + 1 }
+ for ~x in ~l { n = dup(~n) + 1 }
+ for mut ~x in ~l { x = 'b'
+   n = dup(~n) + 1 }
+ for mut x in l { n = dup(~n) + 1 }
+ n }
+fn v2() { ${vector} }`;
+    expect(executeTypedProgram(checkSource(source), { maxSteps: 50_000_000 }) as unknown).toBe(
+        count * 7,
+    );
+}, 240_000);
 it('runs many passes, which a hot session can stop between', () => {
     const program = checkSource(`{
         let mut count = 0
@@ -140,6 +206,22 @@ describe('a target that has no `loop` yet', () => {
         expect(refused(() => compileLinear(direct))).toBe(says('JavaScript'));
         expect(refused(() => compileLeanSource(direct.split('\n')[0]!, 'f'))).toBe(says('Lean'));
     });
+    it('says so of every loop over a built-in source, direct or not', () => {
+        for (const { name, source: written } of builtInLoopSamples) {
+            const source = checkedEntry(written);
+            for (const [target, compile] of [
+                ['C', () => compileSource(source, { target: cTestTarget() })],
+                ['TypeScript', () => compileTs(checkSource(source))],
+                ['direct Wasm', () => compileWasmSource(source)],
+                // It has no read-only lenses, and may meet one before a loop.
+                ['JavaScript', () => compileLinear(source)],
+            ] as const) {
+                const said = refused(compile);
+                if (target === 'JavaScript') expect([name, said]).not.toEqual([name, 'accepted']);
+                else expect([name, said]).toEqual([name, says(target)]);
+            }
+        }
+    });
     it('still runs a constant that a loop computes', async () => {
         const source = `const last = { let mut n = 0
  for i in 0..4 { n = dup(~n) + i }
@@ -147,12 +229,4 @@ describe('a target that has no `loop` yet', () => {
 last`;
         await expectRun('wasm', source, { expected: 6 });
     });
-});
-it('no target runs a loop over a built-in source that takes its elements yet', () => {
-    for (const source of [
-        'for x in [:1:] { () }',
-        'for mut x in [:1:] { () }',
-        'for x in [1] { () }',
-    ])
-        expect(() => checkSource(source)).toThrow('No target can run');
 });

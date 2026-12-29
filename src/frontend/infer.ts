@@ -27,7 +27,14 @@ import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
 import { NominalResolver } from './infer/nominal.ts';
-import { builtInSource, headers, walkerType, writeClause, type Walk } from './infer/walkers.ts';
+import {
+    builtInSource,
+    headers,
+    storesNone,
+    walkerType,
+    writeClause,
+    type Walk,
+} from './infer/walkers.ts';
 import { PlaceEnvironment } from './infer/places.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 import type { InferVisitContext } from './infer/visit/context.ts';
@@ -1079,11 +1086,7 @@ export class Inferencer implements InferVisitContext {
         const { mode, walker, at } = walk;
         const source = builtInSource(name)!;
         if (!source.modes.includes(mode))
-            this.error(
-                'unsatisfied-method',
-                at.loc,
-                `A \`${name}\` stores no elements, so there is nothing for a lens to be of: write \`${headers.shared}\``,
-            );
+            this.error('unsatisfied-method', at.loc, storesNone(name));
         const type = this.solver.shape(walk.receiver);
         this.solver.unify(
             walk.element,
@@ -1167,13 +1170,9 @@ export class Inferencer implements InferVisitContext {
                     // In the group's own variables, as every other use of a name is.
                     const member = this.scope.get(name)?.scheme;
                     try {
+                        // A `Range` has no walker for the headers that lend elements.
                         if (!member && walkerNames.has(c.member) && builtInSource(owner))
-                            // Phase 8 of the plan gives them these members.
-                            this.error(
-                                'unknown-member',
-                                loc,
-                                `for now, only a loop that is written over a \`${owner}\` itself can go over one`,
-                            );
+                            this.error('unknown-member', loc, storesNone(owner));
                         if (!member) this.unknownMember(owner, c.member, loc);
                         const required = this.solver.prune(wanted);
                         methodTargetFromScheme(

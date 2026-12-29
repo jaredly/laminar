@@ -9,7 +9,6 @@ import { isElaboration, type Elaboration } from '../src/frontend/elaborated.ts';
 import { verifyElaboration } from '../src/frontend/verify-elaboration.ts';
 import type { EncodedItem } from '../src/cache/item-codec.ts';
 import { ItemCache, sessionOf } from '../src/item-cache.ts';
-import { lowerCheckedUnits } from '../src/module-check.ts';
 import { MemoryModuleHost } from '../src/module-graph.ts';
 
 // Phase 6 of docs/plans/for-loops-plan.md. for-loops.test.ts runs loops.
@@ -409,7 +408,11 @@ fn fourth(t: Tree) { alone(t, 3) }
     });
     it('is refused with what it is used on, as a written clause is', () => {
         refuses(`${total}type P = {x: Int}\nfn f(p: P) total(p)`, 'unsatisfied-method', 'P');
-        refuses(`${total}fn f(v: Vector(Int)) total(v)`, 'unsatisfied-method', 'for now');
+        refuses(
+            'fn count(~c) { for ~x in ~c { () } }\nfn f(r: Range) count(~r)',
+            'unsatisfied-method',
+            'A `Range` stores no elements',
+        );
         refuses(
             `${total}type Bag = {items: Vector(Int)}
 impl Bag { fn walkShared(b: Bag, mut ~env, ~view, visit) { visit(dup(~b.items[0]), ~env, ~view) } }
@@ -417,6 +420,22 @@ fn f(b: Bag) total(b)`,
             'unsatisfied-method',
             'throws IndexOutOfBounds besides',
         );
+    });
+    it('takes a built-in source, but not one of linear elements', () => {
+        // The members of built-in types come with a whole program.
+        const program = (text: string) =>
+            analyzeProgram({ id: 'loops.lm', path: 'loops.lm', text }, { typeErrors: 'strict' });
+        expect(() =>
+            program(
+                `${total}fn f(v: Vector(Int), l: List(Int)) { total(v) + total(l) + total(0..3) }`,
+            ),
+        ).not.toThrow();
+        // The one walker of every vector may be given a body that throws, which would lose these.
+        expect(() =>
+            program(`type linear Ticket = Int
+fn all(mut c) { for mut t in c { match t { mut Ticket.(n) -> n } } }
+fn f(mut v: Vector(Ticket)) all(v)`),
+        ).toThrow('cannot be linear');
     });
     it('is given it across modules, and checked again when a walker changes', () => {
         const loops = `type Loops = []
@@ -550,29 +569,6 @@ describe('what the checker leaves for lowering', () => {
         const e = elaborated(tree + total, 'total');
         expect(e.loops![0]!.evidence).toMatchObject({ definition: '$constraint', constraint: 0 });
         expect(e.loops![0]!.evidence!.arguments).toHaveLength(2);
-    });
-    it('is refused over what no target can run yet, wherever the loop is', () => {
-        const program = (text: string) =>
-            analyzeProgram({ id: 'loops.lm', path: 'loops.lm', text }, { typeErrors: 'strict' });
-        for (const text of [
-            `fn unused(xs: List(Int)) { for x in xs { () } }\n1`,
-            `for i in [:1:] { () }`,
-            `fn f(mut ~xs: mut ~List(Int)) { for mut ~x in ~xs { x = 1 } }\n1`,
-            `const last = { let mut n = 0\n for i in [:1:] { n = i + 0 }\n n }\nlast`,
-        ]) {
-            let found: unknown;
-            try {
-                lowerCheckedUnits(program(text));
-            } catch (e) {
-                found = e;
-            }
-            expect(found).toBeInstanceOf(CompileError);
-            const [first, ...rest] = (found as CompileError).diagnostics;
-            expect(rest).toEqual([]);
-            expect(first!.code).toBe('unsupported-for');
-            const { start, end } = first!.primary!.span;
-            expect(text.slice(start, end)).toBe('for');
-        }
     });
     it('is read back from a cache', () => {
         const stored = new Map<string, EncodedItem>();

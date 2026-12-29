@@ -8,6 +8,7 @@ function usedIds(roots: readonly IRBlock[]): Set<ValueId> {
         for (const i of b.instructions) {
             if ('out' in i) ids.add(i.out.id);
             if (i.op === 'try') ids.add(i.caught.id);
+            if (i.op === 'loop' && i.each) ids.add(i.each.element.id);
             nestedBlocks(i).forEach(walk);
         }
     };

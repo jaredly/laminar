@@ -14,6 +14,8 @@ import type { LoweringMemo } from '../cache-types.ts';
 import { child, key, structureKey } from '../keys.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
+import { decodeDefinitionIdentity } from '../frontend/identity.ts';
+import { walkerModuleId } from '../frontend/walker-library.ts';
 import { stableHash } from '../stable-hash.ts';
 import {
     mapSemantic,
@@ -53,6 +55,11 @@ const mapInstance = (
             : {}),
     };
 };
+/** The built-in type that the member `i` walks, if it does walk one. */
+const builtInWalked = (i: Instance | undefined): string | undefined => {
+    const declared = i && decodeDefinitionIdentity(i.definition);
+    return declared?.sourceId === walkerModuleId ? declared.path[0] : undefined;
+};
 /** `i` with what it binds named by where it is bound, so that only the names may not differ. */
 const canonical = (i: Instance, depth = 0): Instance => {
     const names = i.each?.map((_, k) => `$each${depth}.${k}`);
@@ -70,10 +77,19 @@ const canonical = (i: Instance, depth = 0): Instance => {
     };
 };
 
+/**
+ * `unit`, or another lowering of what it was lowered from, in which each loop that `builtIn` names a
+ * type for goes over that type in place and calls no walker. `builtIn` is asked with the evidence
+ * of each loop, as the unit has it.
+ */
+export type Relower = (unit: IRUnit, builtIn: (evidence: Instance) => string | undefined) => IRUnit;
+
 /** `program` without `where` clauses, or `program` itself if it has none. */
 export function resolveMethodEvidence<P extends TypedProgram>(
     program: P,
     lowering?: LoweringMemo,
+    /** Without it, a loop that is given a built-in type calls that type's walker. */
+    relower: Relower = (unit) => unit,
 ): P {
     const constrained = new Map(
         program.units.flatMap((u) =>
@@ -220,8 +236,12 @@ export function resolveMethodEvidence<P extends TypedProgram>(
             constraints: _methods,
             ...signature
         } = from.signature;
+        // A loop over what turns out to be a built-in type is the loop it would be had it named one.
+        const lowered = relower(from, ({ constraint }) =>
+            constraint === undefined ? undefined : builtInWalked(evidence[constraint]),
+        );
         const unit = rewrite(
-            { ...from, signature: { ...signature, quantified: [] as string[] } },
+            { ...lowered, signature: { ...signature, quantified: [] as string[] } },
             substitute,
             (i) => direct(select(i)),
         );

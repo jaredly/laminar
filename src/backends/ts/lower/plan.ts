@@ -467,8 +467,9 @@ export function operands(i: Instruction): readonly string[] {
         case 'give':
         case 'try':
         case 'scope':
-        case 'loop':
             return [];
+        case 'loop':
+            return i.each ? [i.each.list] : [];
         default: {
             const exhaustive: never = i;
             return exhaustive;

@@ -11,6 +11,7 @@ import { dirname, join, posix, relative } from 'node:path';
 //                        schemes, which nominal and places look up.
 //   lens-mode            depends on context only; annotations and places ask it too.
 //   effects, places      depend on context and explain.
+//   walkers              holds no state, and imports no other concern.
 //   visit/*              may depend on any concern and on visit/context.
 //   nothing in infer/ imports the coordinator (`../infer`, `Inferencer`).
 // Keys are module paths relative to that directory without `.ts`; values are the sibling modules
@@ -97,6 +98,15 @@ const allowedImports: Record<string, readonly string[]> = {
     ],
     literals: ['../../scalars', '../types', 'context'],
     explain: ['../../unwind', '../ast', '../identity', '../mismatch', '../types', 'context'],
+    // The type of a loop's walker, and how to write it; it holds no state.
+    walkers: [
+        '../../effects',
+        '../../throws',
+        '../elaborated',
+        '../mismatch',
+        '../types',
+        '../where-clauses',
+    ],
     // Visitors may use the concerns, but never `Inferencer`; `visit/context` is what they are given.
     'visit/context': [
         '../../effect-sightings',
@@ -107,6 +117,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../hints',
         '../mismatch',
         '../types',
+        '../where-clauses',
         'annotations',
         'context',
         'effects',
@@ -114,6 +125,7 @@ const allowedImports: Record<string, readonly string[]> = {
         'literals',
         'nominal',
         'places',
+        'walkers',
     ],
     'visit/let': [
         '../../effects',
@@ -138,6 +150,21 @@ const allowedImports: Record<string, readonly string[]> = {
         'lens-mode',
         'places',
         'visit/context',
+    ],
+    'visit/for': [
+        '../../effects',
+        '../../structural-equal',
+        '../../throws',
+        '../../unwind',
+        '../ast',
+        '../elaborated',
+        '../mismatch',
+        '../types',
+        '../where-clauses',
+        'context',
+        'lens-mode',
+        'visit/context',
+        'walkers',
     ],
     'visit/lambda': [
         '../../effects',

@@ -18,7 +18,6 @@ import { isElaboration } from '../frontend/elaborated.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { freezeTree, semanticRecord, semanticUnion } from '../frontend/elaborated.ts';
-import { headers } from '../frontend/infer/walkers.ts';
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';
@@ -287,16 +286,20 @@ export function unitOrigins(e: Elaboration): IRUnit['origins'] {
 }
 
 type Loop = NonNullable<Elaboration['loops']>[number];
-/** What to say of a loop that this has no lowering for yet, which Phase 8 of the plan adds. */
-export const loopNotLowered = ({ builtIn, mode }: Loop): string | undefined =>
-    !builtIn ||
-    builtIn === 'Range' ||
-    (builtIn === 'Vector' && (mode === 'read' || mode === 'write'))
-        ? undefined
-        : `No target can run a \`${headers[mode]}\` loop over a \`${builtIn}\` yet`;
+/** Which loops go over a built-in source that they do not name, by their nodes. */
+export type BuiltInLoops = ReadonlyMap<string, string>;
 
-/** Source typing has finished. This pass only consumes retained, verified elaboration. */
-export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit {
+/**
+ * Source typing has finished. This pass only consumes retained, verified elaboration.
+ *
+ * A loop of a generic function calls the walker that the function is given, unless `builtIns` says
+ * that it is given one of these types: `resolveMethodEvidence` lowers the function again for that.
+ */
+export function lowerTypedUnit(
+    e: AnalysisDefinition,
+    imports: Schemes,
+    builtIns?: BuiltInLoops,
+): IRUnit {
     if (!isElaboration(e))
         return e.kind === 'recovery' ? lowerRecoveredUnit(e) : lowerTrappedUnit(e);
     if (verifyIR) verifyElaboration(e);
@@ -1123,6 +1126,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     const trapOf = (n: object) => e.traps?.find((t) => t.node === id(n));
     type For = Linear & { type: 'for' };
     type Focus = SemanticFlow & { tag: 'flow' };
+    type Plain = SemanticFlow & { tag: 'plain' };
     /** The type of a lens on a `type`, which may be replaced whole as one of type `as` may. */
     const lensOf = (type: SemanticType, as?: Focus): Focus => ({
         tag: 'flow',
@@ -1142,13 +1146,25 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         const value = linear(n.body, into);
         bind(into, n, value, { kind: 'drop', type: plainType(n.body) });
     };
+    /** The shared value of type `type` that `place` is a lens on, which stays where it is. */
+    const shareOf = (n: object, place: IRValue, type: SemanticType, into: IRBlock): IRValue => {
+        const copy = specialize(nativeDefinition('dup'), [type]);
+        const callee = emit(into, n, { op: 'global', instance: copy }, irPlain(copy.type));
+        return emit(
+            into,
+            n,
+            { op: 'call', callee: callee.id, args: [place.id], share: true },
+            { tag: 'plain', value: type, mode: 'shared' },
+        );
+    };
     const loanAt = (node: object) =>
         e.borrows.find((loan) => loan.node === id(node)) ?? fail('Missing loop loan', node);
-    /** The places of captured values that some lens is of: see `IRUnit.shared`. */
-    const capturedShared: string[] = [];
+    /** The places made here for shared values that some lens is of: see `IRUnit.shared`. */
+    const madeShared: string[] = [];
     const forLoop = (n: For, b: IRBlock): IRValue => {
         const loop = e.loops?.find((l) => l.node === id(n)) ?? fail('Missing loop metadata', n);
-        return loop.builtIn ? builtInLoop(n, loop, b) : walkerLoop(n, loop, b);
+        const builtIn = loop.builtIn ?? builtIns?.get(loop.node);
+        return builtIn ? builtInLoop(n, loop, builtIn, b) : walkerLoop(n, loop, b);
     };
     /**
      * A loop over a user type calls its walker (docs/plans/for-loops-plan.md, What a loop means).
@@ -1187,14 +1203,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                   );
         const carried = [carry(loop.env, env), carry(loop.view, view)];
         const captures = loop.captured.map((p) => {
-            const copy = specialize(nativeDefinition('dup'), [p.type]);
-            const callee = emit(outside, n, { op: 'global', instance: copy }, irPlain(copy.type));
-            const value = emit(
-                outside,
-                n,
-                { op: 'call', callee: callee.id, args: [acquire(p).id], share: true },
-                { tag: 'plain', value: p.type, mode: 'shared' },
-            );
+            const value = shareOf(n, acquire(p), p.type, outside);
             const held = newPlace('loop-copy');
             bind(outside, n, value, { kind: 'bind', type: p.type, slot: held });
             outside.cleanup.push({ kind: 'drop-place', slot: held });
@@ -1221,7 +1230,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 irPlain(from.type),
             );
             bind(body, n, value, { kind: 'bind', type: from.type, slot: to });
-            if (e.shared?.includes(from.place)) capturedShared.push(to.place);
+            if (e.shared?.includes(from.place)) madeShared.push(to.place);
             own.push({ from, to });
         }
         for (const from of loop.local) {
@@ -1294,17 +1303,159 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     };
     /**
      * A loop over a built-in source: what it needs is set up once, and then each pass of a `loop`
-     * tests a counter and runs the body in place.
+     * runs the body in place, on the next element.
      */
-    const builtInLoop = (n: For, loop: Loop, b: IRBlock): IRValue => {
-        const missing = loopNotLowered(loop);
-        if (missing) throw new BackendDiagnostic('unsupported-for', missing, id(n));
+    const builtInLoop = (n: For, loop: Loop, builtIn: string, b: IRBlock): IRValue => {
+        const { element, mode } = loop;
         const int = irCon('Int');
         const bool = irCon('Bool');
         const setup = block(n);
-        const test = block(n);
         const body = block(n.body);
-        const stop = block(n);
+        /** What a `for ~x` or `for mut ~x` loop goes over: the source, on loan until it is done. */
+        const lent = n.source.type === 'lens' ? n.source.lens : undefined;
+        const native = (
+            into: IRBlock,
+            name: string,
+            args: IRValue[],
+            result: SemanticFlow,
+            of = element,
+        ) =>
+            emit(
+                into,
+                n,
+                {
+                    op: 'native',
+                    instance: specialize(nativeDefinition(name), [of]),
+                    args: args.map((a) => a.id),
+                },
+                result,
+            );
+        const borrow = (into: IRBlock, loan: Elaboration['borrows'][number], value: IRValue) => {
+            open(loan);
+            into.instructions.push({ op: 'borrow', origin: id(n), loan: loan.id, lens: value.id });
+        };
+        const answer = (into: IRBlock, value: boolean) => {
+            into.result = emit(into, n, { op: 'constant', value }, irPlain(bool)).id;
+        };
+        /** Give `slot` a value, where it holds one of type `held`, or nothing. */
+        const put = (into: IRBlock, slot: SlotRef, value: IRValue, held: SemanticType) => {
+            const place = emit(
+                into,
+                n,
+                { op: 'acquire', slot },
+                { tag: 'flow', read: held, write: (value.type as Plain).value },
+            );
+            const previous = emit(
+                into,
+                n,
+                { op: 'swap', lens: place.id, value: value.id },
+                irPlain(held),
+            );
+            bind(into, n, previous, { kind: 'drop', type: held });
+        };
+        /** Run the body with `value` as what the header binds. */
+        const passOn = (into: IRBlock, value: IRValue): void => {
+            const bound = pattern(n.pat);
+            bind(into, n, value, bound);
+            pass(n, into);
+            into.cleanup.push(...drops(bound));
+        };
+        /** Run the body with the lens `value` as what the header binds. */
+        const lendOn = (into: IRBlock, value: IRValue): void => {
+            const view = loanAt(n);
+            borrow(into, view, value);
+            pass(n, into);
+            into.cleanup.push({ kind: 'release', loan: view.id });
+        };
+        /** The source of a loop that does not name its type has a variable for one. */
+        const type = irCon(builtIn, ...(builtIn === 'Range' ? [] : [element]));
+        /** Set up what the loop goes over, giving how a pass gets at it, whole. */
+        const hold = (value: IRValue): { slot: SlotRef; lens: (into: IRBlock) => IRValue } => {
+            if (!lent) {
+                const slot = newPlace('loop-source');
+                bind(setup, n, value, { kind: 'bind', type, slot });
+                setup.cleanup.push({ kind: 'drop-place', slot });
+                return {
+                    slot,
+                    lens: (into) => emit(into, n, { op: 'acquire', slot }, lensOf(type)),
+                };
+            }
+            const owner = loanAt(lent);
+            borrow(setup, owner, value);
+            setup.cleanup.push({ kind: 'release', loan: owner.id });
+            const slot = { place: owner.place, path: [], permit: owner.id };
+            const as = value.type as Focus;
+            return {
+                slot,
+                lens: (into) => emit(into, n, { op: 'acquire', slot }, lensOf(type, as)),
+            };
+        };
+        const source =
+            n.source.type === 'lens' ? lens(n.source.lens, setup) : linear(n.source, setup);
+        const run = (into: IRBlock, each?: (Instruction & { op: 'loop' })['each']): IRValue => {
+            const op = { op: 'loop' as const, body: into, ...(each ? { each } : {}) };
+            setup.result = emit(setup, n, op, irPlain(irUnit())).id;
+            return emit(b, n, { op: 'scope', body: setup });
+        };
+
+        if (builtIn === 'List') {
+            const list = hold(source);
+            if (mode !== 'owned') {
+                if (mode === 'shared') madeShared.push(list.slot.place);
+                const lensed = lensOf(element);
+                const item: IRValue = { id: `${e.id}/v${next++}`, type: lensed };
+                types.set(item.id, lensed);
+                const whole = list.lens(setup);
+                if (lent) lendOn(body, item);
+                else passOn(body, shareOf(n, item, element, body));
+                answer(body, true);
+                return run(body, { list: whole.id, element: item });
+            }
+            // Each pass takes the list apart, and puts the rest of it back before the body.
+            const test = block(n);
+            const stop = block(n);
+            const rest = newPlace('loop-rest');
+            const constructor = (name: string): Instance =>
+                constructorInstance('List', name, [element]);
+            const taken = emit(test, n, { op: 'move', slot: list.slot }, irPlain(type));
+            const first = pattern(n.pat);
+            const after = emit(body, n, { op: 'move', slot: rest }, irPlain(type));
+            put(body, list.slot, after, irUnit());
+            pass(n, body);
+            body.cleanup.push(...drops(first), { kind: 'drop-place', slot: rest });
+            answer(body, true);
+            const nothing = emit(
+                stop,
+                n,
+                { op: 'construct', name: 'nil', items: [], instance: constructor('nil') },
+                irPlain(type),
+            );
+            put(stop, list.slot, nothing, irUnit());
+            answer(stop, false);
+            const last: IRPattern = {
+                kind: 'constructor',
+                type,
+                name: 'nil',
+                items: [],
+                instance: constructor('nil'),
+            };
+            const more: IRPattern = {
+                kind: 'constructor',
+                type,
+                name: 'cons',
+                items: [first, { kind: 'bind', type, slot: rest }],
+                instance: constructor('cons'),
+            };
+            const cases = [
+                { pattern: last, body: stop },
+                { pattern: more, body },
+            ];
+            const found = { op: 'case' as const, value: taken.id, cases };
+            test.result = emit(test, n, found, irPlain(bool)).id;
+            return run(test);
+        }
+
+        // The others count from one bound to another.
         const counter = newPlace('loop-counter');
         const limit = newPlace('loop-limit');
         const literal = (into: IRBlock, value: bigint): IRValue =>
@@ -1312,30 +1463,15 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         const copy = specialize(nativeDefinition('dup'), [int]);
         const read = (into: IRBlock, slot: SlotRef): IRValue =>
             emit(into, n, { op: 'scalar-read', slot, copy }, irPlain(int));
-        const scalar = (into: IRBlock, name: '<' | '+', args: IRValue[], result: SemanticType) =>
-            emit(
-                into,
-                n,
-                {
-                    op: 'native',
-                    instance: specialize(nativeDefinition(name), [int]),
-                    args: args.map((a) => a.id),
-                },
-                irPlain(result),
-            );
-        const borrow = (into: IRBlock, loan: Elaboration['borrows'][number], value: IRValue) => {
-            open(loan);
-            into.instructions.push({ op: 'borrow', origin: id(n), loan: loan.id, lens: value.id });
-        };
-        if (n.source.type !== 'lens') {
-            const range = linear(n.source, setup);
-            const type = plainType(n.source) as SemanticType & { tag: 'con' };
-            const [bounds] = nominalCase(imports, type, type.name) ?? fail('Not a range', n);
-            bind(setup, n, range, {
+        if (builtIn === 'Range') {
+            const [bounds] =
+                nominalCase(imports, type as SemanticType & { tag: 'con' }, builtIn) ??
+                fail('Not a range', n);
+            bind(setup, n, source, {
                 kind: 'constructor',
                 type,
-                name: type.name,
-                instance: wrapperInstance(type),
+                name: builtIn,
+                instance: constructorInstance(builtIn, builtIn, []),
                 items: [
                     {
                         kind: 'record',
@@ -1347,78 +1483,76 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     },
                 ],
             });
-            const index = pattern(n.pat);
-            bind(body, n, read(body, counter), index);
-            pass(n, body);
-            body.cleanup.push(...drops(index));
+            passOn(body, read(body, counter));
         } else {
-            const source = n.source.lens;
-            const vector = lens(source, setup);
-            if (vector.type.tag !== 'flow') return fail('An element loop needs a lens', n);
-            const { read: vectorType, replaceable, replaceability } = vector.type;
-            const owner = loanAt(source),
-                view = loanAt(n);
-            borrow(setup, owner, vector);
-            const whole = { place: owner.place, path: [], permit: owner.id };
-            const acquireVector = (into: IRBlock): IRValue =>
-                emit(
-                    into,
-                    n,
-                    { op: 'acquire', slot: whole },
-                    lensOf(vectorType, vector.type as Focus),
-                );
+            // Taking an element off the end moves no other, so a loop that takes them turns the
+            // vector round first.
+            const vector = hold(
+                mode === 'owned' ? native(setup, '[:reverse:]', [source], irPlain(type)) : source,
+            );
+            // Nothing writes a shared vector, so the lenses of it that a pass takes only read.
+            if (mode === 'shared') madeShared.push(vector.slot.place);
             bind(setup, n, literal(setup, 0n), { kind: 'bind', slot: counter, type: int });
-            const size = specialize(nativeDefinition('size'), [loop.element]);
+            const size = specialize(nativeDefinition('size'), [element]);
             const callee = emit(setup, n, { op: 'global', instance: size }, irPlain(size.type));
             const length = emit(
                 setup,
                 n,
-                { op: 'call', callee: callee.id, args: [acquireVector(setup).id] },
+                { op: 'call', callee: callee.id, args: [vector.lens(setup).id] },
                 irPlain(int),
             );
             bind(setup, n, length, { kind: 'bind', slot: limit, type: int });
-            const index = specialize(nativeDefinition('[]'), [
-                loop.element,
-                replaceability ?? irCon(replaceable === false ? FIXED_NAME : REPLACEABLE_NAME),
-            ]);
-            if (index.type.tag !== 'fn') return fail('Indexing is not callable', n);
-            // The test has found the index in bounds, so this throws nothing that a `catch` sees.
-            const item = emit(
-                body,
-                n,
-                {
-                    op: 'native',
-                    instance: index,
-                    args: [read(body, counter).id, acquireVector(body).id],
-                    uncaught: true,
-                },
-                index.type.result,
-            );
-            borrow(body, view, item);
-            pass(n, body);
-            body.cleanup.push({ kind: 'release', loan: view.id });
-            setup.cleanup.push({ kind: 'release', loan: owner.id });
+            const replaceable = (value: IRValue) => {
+                const { replaceable, replaceability } = value.type as Focus;
+                return (
+                    replaceability ?? irCon(replaceable === false ? FIXED_NAME : REPLACEABLE_NAME)
+                );
+            };
+            if (mode === 'owned') {
+                const whole = vector.lens(body);
+                const pop = specialize(nativeDefinition('[:pop:]'), [element, replaceable(whole)]);
+                passOn(
+                    body,
+                    emit(
+                        body,
+                        n,
+                        { op: 'native', instance: pop, args: [whole.id] },
+                        irPlain(element),
+                    ),
+                );
+            } else {
+                const at = read(body, counter);
+                const whole = vector.lens(body);
+                const index = specialize(nativeDefinition('[]'), [element, replaceable(whole)]);
+                if (index.type.tag !== 'fn') return fail('Indexing is not callable', n);
+                // The test has found the index in bounds, so this throws nothing that a `catch` sees.
+                const item = emit(
+                    body,
+                    n,
+                    { op: 'native', instance: index, args: [at.id, whole.id], uncaught: true },
+                    index.type.result,
+                );
+                if (lent) lendOn(body, item);
+                else passOn(body, shareOf(n, item, element, body));
+            }
         }
-        const next = scalar(body, '+', [read(body, counter), literal(body, 1n)], int);
-        const place = emit(
+        put(
             body,
-            n,
-            { op: 'acquire', slot: counter },
-            { tag: 'flow', read: int, write: int },
+            counter,
+            native(body, '+', [read(body, counter), literal(body, 1n)], irPlain(int), int),
+            int,
         );
-        const previous = emit(
-            body,
-            n,
-            { op: 'swap', lens: place.id, value: next.id },
-            irPlain(int),
-        );
-        bind(body, n, previous, { kind: 'drop', type: int });
-        const answer = (into: IRBlock, value: boolean) => {
-            into.result = emit(into, n, { op: 'constant', value }, irPlain(bool)).id;
-        };
+        const test = block(n);
+        const stop = block(n);
         answer(body, true);
         answer(stop, false);
-        const more = scalar(test, '<', [read(test, counter), read(test, limit)], bool);
+        const more = native(
+            test,
+            '<',
+            [read(test, counter), read(test, limit)],
+            irPlain(bool),
+            int,
+        );
         test.result = emit(
             test,
             n,
@@ -1432,12 +1566,11 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             },
             irPlain(bool),
         ).id;
-        setup.result = emit(setup, n, { op: 'loop', body: test }, irPlain(irUnit())).id;
         setup.cleanup.unshift(
             { kind: 'drop-place', slot: limit },
             { kind: 'drop-place', slot: counter },
         );
-        return emit(b, n, { op: 'scope', body: setup });
+        return run(test);
     };
     const linear = (n: Linear, b: IRBlock): IRValue => {
         const trap = trapOf(n);
@@ -2273,9 +2406,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             loans.size || walkedLoans.size
                 ? e.borrows.filter((l) => !walkedLoans.has(l.id)).map((l) => loans.get(l.id) ?? l)
                 : e.borrows,
-        ...(e.shared || capturedShared.length
-            ? { shared: [...(e.shared ?? []), ...capturedShared] }
-            : {}),
+        ...(e.shared || madeShared.length ? { shared: [...(e.shared ?? []), ...madeShared] } : {}),
         functions,
         entry,
     });

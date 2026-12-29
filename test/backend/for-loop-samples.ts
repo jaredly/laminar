@@ -625,6 +625,193 @@ fn x2(mut ~a: mut ~Int, y: Int) { a = dup(~a) + y * 100 }
  n }`,
         expected: 3,
     },
+    {
+        name: 'the elements of a vector, shared and taken',
+        source: `{ let v = [:"a", "b", "c":]
+ let mut o = ""
+ for x in v { o = "\${dup(~o)}\${x}" }
+ for x in v { o = "\${dup(~o)}\${x}" }
+ for mut x in [:[1], [2, 3], []:] { x = [0, ...x]
+   for y in x { o = "\${dup(~o)}\${y}" } }
+ for x in dup(~v) { for mut y in [:dup(~x), dup(~x):] { o = "\${dup(~o)}\${y}" } }
+ (o, Vector.size(~v)) }`,
+        expected: ['abcabc010230aabbcc', 3],
+    },
+    {
+        name: 'the elements of a list, with each header',
+        source: `fn f(xs: List(String), mut ys: List(String)) { let mut o = ""
+ for x in xs { o = "\${dup(~o)}\${x}" }
+ for mut ~y in ~ys { let old = y
+   y = "\${old}!" }
+ for ~x in ~xs { o = "\${dup(~o)}\${dup(~x)}" }
+ for ~y in ~ys { o = "\${dup(~o)}\${dup(~y)}" }
+ for mut y in ys { y = "\${dup(~y)}?"
+   o = "\${dup(~o)}\${y}" }
+ (o, xs) }
+f(["a", "b"], ["c", "d"])`,
+        expected: ['ababc!d!c!?d!?', ['a', 'b']],
+    },
+    {
+        name: 'sources with no elements',
+        source: `fn f(v: Vector(Int), mut l: List(Int)) { let mut n = 0
+ for x in v { n = x + 1 }
+ for ~x in ~v { n = dup(~x) }
+ for ~x in ~l { n = dup(~x) }
+ for mut ~x in ~l { x = 3 }
+ for x in dup(~l) { n = x + 1 }
+ for mut x in dup(~v) { n = x }
+ for mut x in l { n = x }
+ n }
+f([::], [])`,
+        expected: 0,
+    },
+    {
+        name: 'a pattern over the elements, and a list inside each',
+        source: `{ let mut o = ""
+ let mut l = [(1, ["a"]), (2, ["b", "c"])]
+ for mut ~(n, names) in ~l { n = dup(~n) * 10
+   for mut ~s in ~names { s = "\${dup(~s)}\${dup(~n)}" } }
+ for (n, names) in dup(~l) { for s in names { o = "\${dup(~o)}\${n}\${s} " } }
+ for mut (_, names) in l { for mut s in names { o = "\${dup(~o)}\${s}" } }
+ let v = [:(1, "x"), (2, "y"):]
+ for ~(_, b) in ~v { o = "\${dup(~o)}\${dup(~b)}" }
+ o }`,
+        expected: '10a10 20b20 20c20 a10b20c20xy',
+    },
+    {
+        name: 'a throw part way through a list, keeping what was written',
+        source: `fn f(mut ~l: mut ~List(String)) { for mut ~s in ~l { s = "\${dup(~s)}1"
+   if dup(~s) == "b1" { throw Stop } else { () } } }
+{ let mut l = ["a", "b", "c"]
+  let c = try { f(~l)
+    0 } catch { Stop -> 1 }
+  (c, l) }`,
+        expected: [1, ['a1', 'b1', 'c']],
+    },
+    {
+        name: 'a throw part way that drops the elements not yet taken',
+        source: `fn f(mut v: Vector(String), mut l: List(String)) { let mut o = ""
+  let a = try { for mut s in v { if dup(~s) == "b" { throw Stop(s) } else { o = "\${dup(~o)}\${s}" } }
+     "end" } catch { Stop(s) -> s }
+  let b = try { for mut s in l { if dup(~s) == "d" { throw Stop(s) } else { o = "\${dup(~o)}\${s}" } }
+     "end" } catch { Stop(s) -> s }
+  let c = try { for s in [:"p", "q", "r":] { if s == "q" { throw Stop(s) } else { () } }
+     "end" } catch { Stop(s) -> s }
+  (a, b, c, o) }
+f([:"a", "b", "c":], ["x", "d", "y"])`,
+        expected: ['b', 'd', 'q', 'ax'],
+    },
+    {
+        name: 'bodies that always throw, over sources with and without elements',
+        source: `fn f(c: List(Int), mut v: List(Int)) { for x in c { throw Stop(x) }
+ for ~x in ~v { throw Stop(dup(~x)) }
+ for mut x in v { throw Stop(x) }
+ for x in [:4:] { throw Stop(x) } }
+fn g(c: List(Int), mut v: List(Int)) { try { f(c, v)
+ 0 } catch { Stop(n) -> n } }
+(g([], []), g([1], []), g([], [2]))`,
+        expected: [4, 1, 2],
+    },
+    {
+        name: 'linear elements, taken out of a vector and a list',
+        source: `type linear Ticket = Int
+impl Ticket { fn redeem(mut Ticket.(n)) n }
+{ let mut n = 0
+ for mut t in [:Ticket.(1), Ticket.(2), Ticket.(3):] { n = dup(~n) * 10 + Ticket.redeem(t) }
+ for mut t in [Ticket.(4), Ticket.(5)] { n = dup(~n) * 10 + Ticket.redeem(t) }
+ n }`,
+        expected: 12345,
+    },
+    {
+        name: 'elements that are functions',
+        source: `{ let k = 3
+ let mut n = 0
+ for f in [:fn (x: Int) { x + k }, fn (x: Int) { x * k }:] { n = dup(~n) + f(10) }
+ for f in [fn (x: Int) { x - k }] { n = dup(~n) + f(10) }
+ n }`,
+        expected: 50,
+    },
+    {
+        name: 'an element moved out of its list and put back, and a lens made of two lists',
+        source: `{ let mut l = [["a"], ["b", "c"]]
+ for mut ~x in ~l { let mut old = x
+   x = ["z", ...old] }
+ let mut a = ["p"]
+ for mut ~x in ~[a, ...l] { let mut old = x
+   x = ["y", ...old] }
+ (a, l) }`,
+        expected: [
+            ['y', 'p'],
+            [
+                ['y', 'z', 'a'],
+                ['y', 'z', 'b', 'c'],
+            ],
+        ],
+    },
+    {
+        name: 'a generic function, given each built-in source and a type of the user',
+        source: `${tree}fn total(c) { let mut n = 0
+ for x in c { n = dup(~n) * 10 + x }
+ n }
+fn again(c) { total(c) }
+fn joined(mut c) { let mut o = ""
+ for mut x in c { o = "\${dup(~o)}\${x}," }
+ o }
+(again(1..4), again([:4, 5:]), again([6, 7]), again(t3()),
+ joined(1..3), joined([:"a", "b":]), joined(["c"]))`,
+        expected: [123, 45, 67, 123, '1,2,', 'a,b,', 'c,'],
+    },
+    {
+        name: 'a generic function that borrows a vector and a list, twice over',
+        source: `${tree}fn grow(mut ~c, by) { let mut log = ""
+ for mut ~x in ~c { x = dup(~x) + by
+   log = "\${dup(~log)}\${dup(~x)}." }
+ let mut n = 0
+ for ~x in ~c { n = dup(~n) * 100 + dup(~x) }
+ (n, log) }
+{ let mut v = [:1, 2:]
+ let mut l = [3, 4]
+ let mut t = t3()
+ let a = grow(~v, 10)
+ let b = grow(~l, 20)
+ let c = grow(~t, 30)
+ (a, b, c, v, l) }`,
+        expected: [
+            [1112, '11.12.'],
+            [2324, '23.24.'],
+            [313233, '31.32.33.'],
+            [11, 12],
+            [23, 24],
+        ],
+    },
+    {
+        name: 'a written clause, and a throw through it',
+        source: `find :: (c, Int) ={[Found(Int), ...e]}> () where [c.walkShared : (c, mut ~env, ~view, (Int, mut ~env, ~view) ={[Found(Int), ...e]}> mut ()) ={[Found(Int), ...e]}> mut ()]
+fn find(c, at) { for x in c { if x > at { throw Found(x) } else { () } } }
+fn first(c, at) { try { find(c, at)
+  0 } catch { Found(x) -> x } }
+(first([:1, 5, 9:], 3), first([2, 8], 3), first(0..10, 3), first(0..2, 3))`,
+        expected: [5, 8, 4, 0],
+    },
+    {
+        name: 'walkers that hand on to those of a vector and a list',
+        source: `type Bag(a) = {items: Vector(a), more: List(a)}
+impl Bag {
+ fn walkOwned(mut b: Bag(a), mut ~env, ~view, visit) { let mut Bag.{items, more} = b
+   Vector.walkOwned(items, ~env, ~view, visit)
+   List.walkOwned(more, ~env, ~view, visit) }
+ fn walkMut(mut ~b: mut ~Bag(a), mut ~env, ~view, visit) {
+   Vector.walkMut(~b.items, ~env, ~view, visit)
+   for mut ~x in ~b.more { visit(~x, ~env, ~view) } } }
+{ let mut b = Bag.{items: [:1, 2:], more: [3]}
+ let mut o = ""
+ for mut ~x in ~b { x = dup(~x) + 1 }
+ for mut x in b { o = "\${dup(~o)}\${x}" }
+ Range.walkShared(7..9, ~o, ~(), fn (x, mut ~o, ~_) { o = "\${dup(~o)}\${x}"
+   () })
+ o }`,
+        expected: '23478',
+    },
 ];
 
 export const cancelledBuiltInLoop = {

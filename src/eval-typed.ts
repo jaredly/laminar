@@ -452,6 +452,7 @@ function* runTypedProgram(
             b.instructions.forEach((i) => {
                 if ('out' in i) types.set(i.out.id, i.out.type);
                 if (i.op === 'try') types.set(i.caught.id, i.caught.type);
+                if (i.op === 'loop' && i.each) types.set(i.each.element.id, i.each.element.type);
                 nestedBlocks(i).forEach(index);
             });
         index(unit.entry);
@@ -715,6 +716,33 @@ function* runTypedProgram(
                 for (const item of [...items].reverse()) yield* enter(item.finish());
             },
         );
+    /**
+     * A lens on each element of the list that `whole` is of. A list is an array here, so what is
+     * written goes into one copy of it, which each pass puts back as it ends its lens.
+     */
+    const listElements = function* (whole: Lens): Generator<Lens, void> {
+        const before = owned(whole.peek());
+        if (!Array.isArray(before)) return error('Expected a list');
+        const items = whole.readOnly ? before : list([...before]);
+        for (let at = 0; at < items.length; at++) {
+            let written = false;
+            yield readingLike(
+                view(
+                    () => items[at]!,
+                    (value) => {
+                        const old = items[at]!;
+                        items[at] = value;
+                        written = true;
+                        return old;
+                    },
+                    function* () {
+                        if (written) whole.replace(items);
+                    },
+                ),
+                whole,
+            );
+        }
+    };
     const constructorParts = (name: string, v: Data): Data[] => {
         if (name === 'nil' && Array.isArray(v) && !v.length) return [];
         if (name === 'cons' && Array.isArray(v) && v.length) return [v[0], list(v.slice(1))];
@@ -806,7 +834,11 @@ function* runTypedProgram(
         }
         if (p.kind === 'constructor' || p.kind === 'variant') {
             if (p.name === 'nil') return [];
-            if (p.name === 'cons' && Array.isArray(v) && v.length) return [v[0], list(v.slice(1))];
+            if (p.name === 'cons' && Array.isArray(v) && v.length) {
+                const rest = list(v.slice(1));
+                if (known.has(v)) known.add(rest);
+                return [v[0], rest];
+            }
             if (
                 v &&
                 typeof v === 'object' &&
@@ -848,7 +880,9 @@ function* runTypedProgram(
                         Array.isArray(v) &&
                         !!v.length &&
                         matches(p.items[0], v[0]) &&
-                        matches(p.items[1], list(v.slice(1)))
+                        // Whatever the rest is, most patterns take it, so it need not be made.
+                        (['bind', 'drop'].includes(p.items[1].kind) ||
+                            matches(p.items[1], list(v.slice(1))))
                     );
                 return (
                     !!v &&
@@ -1415,6 +1449,17 @@ function* runTypedProgram(
             case '[:push:]': {
                 const v = vector(owned(data(args[0])));
                 return { kind: 'vector', items: [...v.items, owned(data(args[1]))] };
+            }
+            case '[:reverse:]': {
+                const v = vector(owned(data(args[0])));
+                return { kind: 'vector', items: v.items.toReversed() };
+            }
+            case '[:pop:]': {
+                const parent = lens(args[0]);
+                const { items } = vector(owned(parent.peek()));
+                if (!items.length) return error('No element to take');
+                // The vector is this place's alone, as `[:reverse:]` made it.
+                return items.pop()!;
             }
             case '[]': {
                 const at = Number(int(0)),
@@ -2014,7 +2059,13 @@ function* runTypedProgram(
                     break;
                 }
                 case 'loop': {
+                    const elements = i.each && listElements(lens(take(f, i.each.list)));
                     for (;;) {
+                        if (i.each) {
+                            const next = elements!.next();
+                            if (next.done) break;
+                            f.values.set(i.each.element.id, next.value);
+                        }
                         const again = yield* enter(executeBlock(u, i.body, f));
                         if (isRaised(again)) return again;
                         if (data(again) === false) break;

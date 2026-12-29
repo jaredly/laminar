@@ -7,7 +7,7 @@ import { CompileError } from './core/errors.ts';
 import { loadModuleGraph, type ModuleUnit } from './module-graph.ts';
 import type { SplitOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
-import { spanAt, type Diagnostic } from './diagnostics.ts';
+import type { Diagnostic } from './diagnostics.ts';
 import type { ModuleInterface, UnitBindings } from './module-interface.ts';
 import {
     addInterface,
@@ -42,9 +42,10 @@ import {
     type BundledLibraryMembers,
 } from './bundled-members.ts';
 import { importScheme } from './core/ir-scheme.ts';
-import { loopNotLowered, lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import { lowerTypedProgram, lowerTypedUnit } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
-import { resolveMethodEvidence } from './specialize/method-evidence.ts';
+import type { TypedProgram } from './typed-ir/typed-ir.ts';
+import { resolveMethodEvidence, type Relower } from './specialize/method-evidence.ts';
 import { settleSends } from './specialize/held-sends.ts';
 import { constantPool, type ConstantPool } from './constants.ts';
 import {
@@ -207,6 +208,7 @@ function addBundledMembers(program: ProgramState): void {
             note(instance.definition);
             evidence(instance.evidence);
         }
+        for (const loop of definition.loops ?? []) evidence(loop.evidence && [loop.evidence]);
     };
     for (const analysis of program.analyses.values()) {
         for (const executable of analysis.executable) usesBundled(executable);
@@ -565,12 +567,34 @@ export function checkProgram(root: SourceUnit, split: SplitOptions) {
 export function lowerCheckedProgram(checked: CheckedProgram) {
     const lowered = lowerCheckedUnits(checked);
     try {
-        const resolved = resolveMethodEvidence(lowered, checked.lowering);
+        const resolved = resolveMethodEvidence(
+            lowered,
+            checked.lowering,
+            relowering(lowered, checked.elaborations),
+        );
         const settled = settleSends(resolved, checked.lowering);
         return finalizeConstants(settled, { lowering: checked.lowering });
     } catch (e) {
         throw backendError(e, checked.graph.sources, lowered);
     }
+}
+
+/**
+ * Lowers the definition of a unit of `program` again, for `resolveMethodEvidence`, when it is given
+ * a built-in type to loop over. `program` was lowered from `elaborations`, in their order.
+ */
+function relowering(program: TypedProgram, elaborations: readonly AnalysisDefinition[]): Relower {
+    return (unit, builtIns) => {
+        const elaboration = elaborations[program.units.indexOf(unit)]!;
+        const loops = isElaboration(elaboration) ? (elaboration.loops ?? []) : [];
+        const named = new Map(
+            loops.flatMap(({ node, evidence }) => {
+                const name = evidence && builtIns(evidence);
+                return name ? [[node, name] as const] : [];
+            }),
+        );
+        return named.size ? lowerTypedUnit(elaboration, program.imports, named) : unit;
+    };
 }
 
 /**
@@ -586,32 +610,6 @@ export function lowerCheckedUnits(checked: CheckedProgram) {
     }
 }
 
-/** Refuse each loop that is not lowered yet: Phase 8 of docs/plans/for-loops-plan.md does the rest. */
-function refuseLoops({ graph }: CheckedProgram, elaborations: readonly AnalysisDefinition[]): void {
-    const found = elaborations.flatMap((e): Diagnostic[] => {
-        if (!isElaboration(e) || !e.loops) return [];
-        const { sourceId } = e;
-        return e.loops.flatMap((loop) => {
-            const message = loopNotLowered(loop);
-            if (!message) return [];
-            const loc = e.nodes.find((n) => n.id === loop.node)?.loc;
-            const span =
-                sourceId === undefined || loc === undefined
-                    ? undefined
-                    : spanAt(graph.sources.get(sourceId).text, loc);
-            return {
-                stage: 'backend',
-                code: 'unsupported-for',
-                message,
-                ...(span ? { primary: { span, sourceId } } : {}),
-                related: [],
-                help: ['write the loop as a recursive function for now'],
-            };
-        });
-    });
-    if (found.length) throw CompileError.inSources(graph.sources, found);
-}
-
 /**
  * The lowered program of `elaborations` against `imports`, with the metadata every program of
  * this graph carries: nominal types, hosted declarations, declared ints and retained aliases. The
@@ -625,7 +623,6 @@ function lowerUnits(
     imports: IRScheme[],
     lowering: LoweringMemo | undefined,
 ) {
-    refuseLoops(checked, elaborations);
     const nominalTypes = new Map(
         [...checked.analyses.values()].flatMap((a) =>
             a.nominalTypes.map((t) => [t.name, t] as const),
@@ -692,9 +689,11 @@ export function checkProgramTests(root: SourceUnit, split: SplitOptions, depende
                 const lowered = lowerUnits(checked, elaborations, [...imports.values()], undefined);
                 let finished: typeof lowered;
                 try {
-                    finished = finalizeConstants(settleSends(resolveMethodEvidence(lowered)), {
-                        known: constants,
-                    });
+                    const relower = relowering(lowered, elaborations);
+                    finished = finalizeConstants(
+                        settleSends(resolveMethodEvidence(lowered, undefined, relower)),
+                        { known: constants },
+                    );
                 } catch (e) {
                     throw backendError(e, checked.graph.sources, lowered);
                 }
