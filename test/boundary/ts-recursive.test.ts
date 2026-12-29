@@ -185,7 +185,7 @@ const fileText = (emitted: EmittedBoundary, path: string): string =>
 type Json = { tag: string; items?: unknown[] };
 
 const HOST = String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 export const control = { mode: 'normal' };
 export const stats = {
@@ -296,7 +296,7 @@ export function hostPlain(n: number): number {
 `;
 
 const DRIVER = String.raw`
-import * as program from '../../laminar_generated/program.js';
+import * as program from './laminar_generated/program.js';
 
 declare const console: { log(text: string): void };
 
@@ -1098,7 +1098,7 @@ describe('ts recursive types: emitted declarations', () => {
             // Narrowing on the discriminant must work through the recursive alias.
             writeFileSync(
                 join(root, 'host/ts/narrow.ts'),
-                `import * as program from '../../laminar_generated/program.js';
+                `import * as program from './laminar_generated/program.js';
 type Tree = Parameters<typeof program.appTree>[0];
 type Chain = Parameters<typeof program.appChain>[0];
 type Dir = Parameters<typeof program.appDir>[0];
@@ -1151,7 +1151,7 @@ export const built: Tree = { tag: 'Branch', items: [[{ tag: 'Leaf', items: [1] }
         const root = stage(emitCorpus('ts-node'));
         writeFileSync(
             join(root, 'host/ts/bad.ts'),
-            `import * as program from '../../laminar_generated/program.js';\n` +
+            `import * as program from './laminar_generated/program.js';\n` +
                 `export const a = program.appTree({ tag: 'Leaf', items: ['1'] });\n` +
                 `export const b = program.appTree({ tag: 'Branch', items: [[{ tag: 'Nope' }]] });\n` +
                 `export const c = program.appChain({ tag: 'Link', items: [1] });\n` +

@@ -1,5 +1,5 @@
-import type { LmHostOperations } from '../../laminar_generated/bindings.js';
-import { createProgram, LaminarThrow } from '../../laminar_generated/program.js';
+import type { LmHostOperations } from './laminar_generated/bindings.js';
+import { createProgram, LaminarThrow } from './laminar_generated/program.js';
 import { parseJson, printJson } from './json.js';
 
 // A task owns only its wait. Aborting it unregisters the waiter before the race can finish.

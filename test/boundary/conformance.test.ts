@@ -120,7 +120,7 @@ fn run() { Host.begin()\n let operation = Host.value\n operation() }
         const root = stage(emitted);
         writeFileSync(
             join(root, 'main.c'),
-            `#include "bindings.h"
+            `#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -288,7 +288,7 @@ func main(){
                 if (profile === 'c-native') {
                     writeFileSync(
                         join(root, 'main.c'),
-                        `#include "bindings.h"\n#include <assert.h>\n#include <string.h>\nint main(void){for(int n=0;n<100;n++){lm_host host={0};lm_instance *i=NULL;lm_failure failure={0};assert(lm_create(&host,&i,&failure)==LM_STATUS_OK);lm_app_run_outcome out={0};assert(app_run(i,&out)==LM_STATUS_FATAL);assert(strcmp(out.as.failure.code,"deferred-type-error")==0);assert(lm_destroy(i)==LM_STATUS_OK);if(out.owner.release)out.owner.release(out.owner.context);}return 0;}\n`,
+                        `#include "./laminar_generated/bindings.h"\n#include <assert.h>\n#include <string.h>\nint main(void){for(int n=0;n<100;n++){lm_host host={0};lm_instance *i=NULL;lm_failure failure={0};assert(lm_create(&host,&i,&failure)==LM_STATUS_OK);lm_app_run_outcome out={0};assert(app_run(i,&out)==LM_STATUS_FATAL);assert(strcmp(out.as.failure.code,"deferred-type-error")==0);assert(lm_destroy(i)==LM_STATUS_OK);if(out.owner.release)out.owner.release(out.owner.context);}return 0;}\n`,
                     );
                     run(
                         'clang',

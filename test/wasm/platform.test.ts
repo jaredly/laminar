@@ -1614,10 +1614,10 @@ fn platformRun() { Driver.run(main) }
 ()`;
 
 const DRIVER_MJS = `import { readFileSync } from 'node:fs';
-import { createProgram } from '../../laminar_generated/loader.mjs';
+import { createProgram } from './laminar_generated/loader.mjs';
 import { consoleLine } from './host.mjs';
 
-const source = readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url));
+const source = readFileSync(new URL('./laminar_generated/program.wasm', import.meta.url));
 const program = createProgram(source, { consoleLine });
 try {
     process.exitCode = Number(program.platformRun());

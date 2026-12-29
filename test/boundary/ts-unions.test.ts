@@ -160,7 +160,7 @@ function unionName(bindings: string, cases: string): string {
 }
 
 const HOST = (inner: string) => String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 import {
     LmHostLookupResult,
     LmHostBytesArg0,
@@ -180,7 +180,7 @@ import {
     LmHostWrappedArg0__is,
     LmHostWrappedResult,
     ${inner} as InnerU,
-} from '../../laminar_generated/bindings.js';
+} from './laminar_generated/bindings.js';
 
 export const hello = 'héllo ✓';
 export const control = { mode: 'normal' };
@@ -299,8 +299,8 @@ export function hostPlain(n: number): number {
 
 /** The artifact driver: prints one JSON summary, so a built tree can be run by Node. */
 const DRIVER = String.raw`
-import * as program from '../../laminar_generated/program.js';
-import { LmHostLookupResult, LmHostSingleArg0 } from '../../laminar_generated/bindings.js';
+import * as program from './laminar_generated/program.js';
+import { LmHostLookupResult, LmHostSingleArg0 } from './laminar_generated/bindings.js';
 import { control } from './host.js';
 
 declare const console: { log(text: string): void };
@@ -880,8 +880,8 @@ describe('ts-browser unions: staged build', () => {
         expect(paths).toContain('dist/host/ts/host.js');
         // Browser output: ES modules whose relative imports keep their staged paths.
         const host = readFileSync(join(destination, 'dist/host/ts/host.js'), 'utf8');
-        expect(host).toContain("from '../../laminar_generated/bindings.js'");
-        expect(host).toContain("from '../../laminar_generated/program.js'");
+        expect(host).toContain("from './laminar_generated/bindings.js'");
+        expect(host).toContain("from './laminar_generated/program.js'");
         const programJs = readFileSync(
             join(destination, 'dist/laminar_generated/program.js'),
             'utf8',
@@ -963,7 +963,7 @@ describe('ts unions: emitted declarations', () => {
         const found = unionName(bindings, 'Found | Missing');
         writeFileSync(
             join(root, 'host/ts/bad.ts'),
-            `import { ${found} as U } from '../../laminar_generated/bindings.js';\n` +
+            `import { ${found} as U } from './laminar_generated/bindings.js';\n` +
                 `export const a: U = { tag: 'Found', items: [1] };\n` +
                 `export const b: U = { tag: 'Missing', items: [] };\n` +
                 `export const c: U = { tag: 'Nope' };\n` +

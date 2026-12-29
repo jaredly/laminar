@@ -261,7 +261,7 @@ const goTypes = (source: string) => {
 
 /** The C host of the c-native profile. */
 const C_CORPUS = (t: ReturnType<typeof cTypes>) => String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -917,7 +917,7 @@ func main() {
 `;
 
 const TS_HOST = String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 type Row = { readonly id: number; readonly name: string };
 type Found = { readonly tag: 'Found'; readonly items: readonly [string] } | { readonly tag: 'Missing' };
@@ -966,7 +966,7 @@ export function hostMixed(a0: readonly Uint8Array[], a1: readonly number[]): Uin
 `;
 
 const TS_DRIVER = (node: boolean) => String.raw`
-import * as program from '../../laminar_generated/program.js';
+import * as program from './laminar_generated/program.js';
 import { stats } from './host.js';
 
 declare const process: { stdout: { write(text: string): void } };

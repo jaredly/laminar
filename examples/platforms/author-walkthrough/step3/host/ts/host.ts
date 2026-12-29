@@ -1,7 +1,7 @@
 // Hosted operation implementations for the ts-node adapter. The generated program imports
 // these exports directly; a checked error is thrown as the generated runtime's LaminarThrow.
-import { LaminarThrow } from '../../laminar_generated/program.js';
-import { LmEnvDescribeArg0, LmEnvLookupResult } from '../../laminar_generated/bindings.js';
+import { LaminarThrow } from './laminar_generated/program.js';
+import { LmEnvDescribeArg0, LmEnvLookupResult } from './laminar_generated/bindings.js';
 
 declare const process: {
     stdout: { write(text: string): void };

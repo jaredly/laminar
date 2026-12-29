@@ -235,7 +235,7 @@ impl Driver {
     }
 }
 `,
-        'pf/host/c/main.c': `#include "bindings.h"
+        'pf/host/c/main.c': `#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 
 int main(void) {

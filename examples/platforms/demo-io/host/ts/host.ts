@@ -2,7 +2,7 @@
 // reads and writes): this is a demo platform. A checked error is thrown as the generated
 // runtime's LaminarThrow, with the case name as the tag and the payload as `items`. A plain
 // `Vector(U8)` crosses as the generated runtime's `Vector<number>`; other lists as arrays.
-import { LaminarThrow, Vector } from '../../laminar_generated/program.js';
+import { LaminarThrow, Vector } from './laminar_generated/program.js';
 
 // The adapter build has no Node type declarations, so describe just what is used.
 declare const process: {

@@ -16,7 +16,7 @@
 // the caller supplies `messageText`). The live path does not read either: an action element carries
 // `message`, the very `Msg` object the program put in the view, and a DOM handler sends that object
 // back as it is.
-import { LmList } from '../../laminar_generated/bindings.js';
+import { LmList } from './laminar_generated/bindings.js';
 import { jsonText, type MessageText, type Msg, type ViewNode } from './view.js';
 
 export type VNode = {

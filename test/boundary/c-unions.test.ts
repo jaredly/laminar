@@ -155,7 +155,7 @@ function declaredTypes(header: string) {
 }
 
 const HOST = (types: ReturnType<typeof declaredTypes>) => String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

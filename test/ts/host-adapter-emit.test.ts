@@ -227,8 +227,8 @@ describe('host-adapter.ts typechecks', () => {
     for (const profile of ['ts-node', 'ts-browser'] as const)
         it(`under the production compiler options (${profile})`, () => {
             const root = stage(emit(3, profile), {
-                'host/ts/use.ts': `import { createProgram } from '../../laminar_generated/program.js';
-import { createHostOperations } from '../../laminar_generated/host-adapter.js';
+                'host/ts/use.ts': `import { createProgram } from './laminar_generated/program.js';
+import { createHostOperations } from './laminar_generated/host-adapter.js';
 export const program = createProgram(
     createHostOperations({ 'Host.echo': (n: number, s: string) => ({ n, s, xs: [], r: { a: n, ok: true } }) }),
 );

@@ -139,7 +139,7 @@ impl Driver {
 export const packages: Files = { ...KV, ...STORE };
 
 const HOSTS: Files = {
-    'store/host/c/main.c': `#include "bindings.h"
+    'store/host/c/main.c': `#include "./laminar_generated/bindings.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -232,14 +232,14 @@ int main(void) {
     return (int)out.as.ok.value;
 }
 `,
-    'store/host/ts/driver.ts': `import { platformRun, setHost } from '../../laminar_generated/program.js';
+    'store/host/ts/driver.ts': `import { platformRun, setHost } from './laminar_generated/program.js';
 
 declare const process: { stdout: { write(text: string): void }; exitCode: number };
 
 setHost({ stdout: (text) => process.stdout.write(text) });
 process.exitCode = platformRun();
 `,
-    'store/host/ts/host.ts': `import { LaminarThrow } from '../../laminar_generated/errors.js';
+    'store/host/ts/host.ts': `import { LaminarThrow } from './laminar_generated/errors.js';
 
 declare const process: { stdout: { write(text: string): void } };
 const entries = new Map<string, number>();

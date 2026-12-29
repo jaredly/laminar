@@ -252,7 +252,7 @@ fn look(mut ~canvas) { try { Canvas.draw(~canvas, "look") } catch { Closed(why) 
 fn main() { 0 }`;
     const root = stage({
         ...emitted(app, ['session', 'look'], ['Canvas', CANVAS]),
-        'host.c': `#include "bindings.h"
+        'host.c': `#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -348,7 +348,7 @@ impl Log {
     hosted count :: () ={!Log}> Int
 }
 `,
-        'pf/host/c/main.c': `#include "bindings.h"
+        'pf/host/c/main.c': `#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 
 static lm_status line(void *context, lm_String a0, lm_log_line_outcome *out) {

@@ -350,7 +350,7 @@ describe('the tea-ui platform: layout and contract', () => {
         // The shared loop reads the generated declarations; it never decodes or encodes a message
         // or a model, and builds no wire object by hand.
         const view = hostFile('ts', 'view.ts');
-        expect(view).toContain("from '../../laminar_generated/bindings.js'");
+        expect(view).toContain("from './laminar_generated/bindings.js'");
         expect(view).not.toMatch(/\.Node\.(toHost|fromHost)|\.Model\.(toHost|fromHost)/);
         // Nothing in the compiler knows this platform.
         const walk = (dir: string): string[] =>

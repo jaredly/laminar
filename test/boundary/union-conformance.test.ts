@@ -225,7 +225,7 @@ const tsInner = (source: string): string => {
 
 /** The C host of the c-native profile. */
 const C_CORPUS = (inner: string) => String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -760,7 +760,7 @@ func main() {
 `;
 
 const TS_HOST = (inner: string) => String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 import {
     LmHostLookupResult,
     LmHostSwapArg0,
@@ -772,7 +772,7 @@ import {
     LmHostNestedArg0,
     LmHostNestedResult,
     ${inner} as InnerU,
-} from '../../laminar_generated/bindings.js';
+} from './laminar_generated/bindings.js';
 
 const hello = 'héllo ✓';
 
@@ -825,7 +825,7 @@ export function hostNested(a0: LmHostNestedArg0): LmHostNestedResult {
 `;
 
 const TS_DRIVER = (inner: string, node: boolean) => String.raw`
-import * as program from '../../laminar_generated/program.js';
+import * as program from './laminar_generated/program.js';
 import {
     LmHostLookupResult,
     LmHostSwapArg0,
@@ -834,7 +834,7 @@ import {
     LmHostNestedArg0,
     LmHostNestedResult,
     ${inner} as InnerU,
-} from '../../laminar_generated/bindings.js';
+} from './laminar_generated/bindings.js';
 
 declare const process: { stdout: { write(text: string): void } };
 

@@ -223,7 +223,7 @@ it('declares a function without what its code takes, and hides the hidden', () =
 
 it.skipIf(!native)('calls a function after the only entry of a `single` instance', () => {
     const app = 'adder :: (Int) => (Int) ={![]}> Int\nfn adder(n) { fn (x) { x + n } }';
-    const host = String.raw`#include "bindings.h"
+    const host = String.raw`#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 int main(void) {
     lm_host host = {0};

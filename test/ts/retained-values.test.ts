@@ -856,8 +856,8 @@ describe('declarations typecheck host code', () => {
         );
     };
 
-    const READER = `import { Msg, Node, LmList, type Step, type Token, type LmProgramExports, type LmHostOperations } from '../../laminar_generated/bindings.js';
-import { createProgram } from '../../laminar_generated/program.js';
+    const READER = `import { Msg, Node, LmList, type Step, type Token, type LmProgramExports, type LmHostOperations } from './laminar_generated/bindings.js';
+import { createProgram } from './laminar_generated/program.js';
 
 declare const hostOperations: LmHostOperations;
 const program = createProgram(hostOperations);
@@ -909,9 +909,9 @@ export const impl: LmHostOperations = {
 
     it('rejects code that breaks the declared layout, ownership-blind misuse of opaque values and wrong tags', () => {
         const root = stage(emit(), HOST_MODULE, {
-            'host/ts/bad.ts': `import { Msg, Node, type Token, type Step, type Model } from '../../laminar_generated/bindings.js';
-import { createProgram } from '../../laminar_generated/program.js';
-import type { LmHostOperations } from '../../laminar_generated/bindings.js';
+            'host/ts/bad.ts': `import { Msg, Node, type Token, type Step, type Model } from './laminar_generated/bindings.js';
+import { createProgram } from './laminar_generated/program.js';
+import type { LmHostOperations } from './laminar_generated/bindings.js';
 declare const hostOperations: LmHostOperations;
 const program = createProgram(hostOperations);
 declare const token: Token;

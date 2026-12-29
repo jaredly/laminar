@@ -262,8 +262,8 @@ const fileText = (emitted: EmittedBoundary, path: string): string =>
 
 /** The host's operations: the same behavior as the fixture's Laminar bodies. */
 const HOST_MODULE = String.raw`
-import { Pt, Bag } from '../../laminar_generated/bindings.js';
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { Pt, Bag } from './laminar_generated/bindings.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 // The program instance owns \`values\`; the operations reach it lazily, once it exists.
 export const link: { values?: any } = {};
@@ -1101,8 +1101,8 @@ describe('emitted borrow bridge', () => {
 });
 
 const READER = String.raw`
-import { Pt, type Bag, type LmBorrow, type LmHostOperations, type LmProgramExports, type LmValues } from '../../laminar_generated/bindings.js';
-import { createProgram } from '../../laminar_generated/program.js';
+import { Pt, type Bag, type LmBorrow, type LmHostOperations, type LmProgramExports, type LmValues } from './laminar_generated/bindings.js';
+import { createProgram } from './laminar_generated/program.js';
 
 declare const hostOperations: LmHostOperations;
 const program = createProgram(hostOperations);
@@ -1148,9 +1148,9 @@ export type _Unused = Bag;
 `;
 
 const NEGATIVE = String.raw`
-import { Pt, type Bag, type LmBorrow } from '../../laminar_generated/bindings.js';
-import { createProgram } from '../../laminar_generated/program.js';
-import type { LmHostOperations } from '../../laminar_generated/bindings.js';
+import { Pt, type Bag, type LmBorrow } from './laminar_generated/bindings.js';
+import { createProgram } from './laminar_generated/program.js';
+import type { LmHostOperations } from './laminar_generated/bindings.js';
 declare const hostOperations: LmHostOperations;
 const program = createProgram(hostOperations);
 declare const pt: Pt;

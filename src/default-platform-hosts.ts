@@ -2,7 +2,7 @@
 // the ordinary boundary materializer and work without a checkout or generated sample assets.
 import type { AssemblyFile } from './boundary/index.ts';
 
-const cDriver = `#include "bindings.h"
+const cDriver = `#include "./laminar_generated/bindings.h"
 
 static int run(lm_host host) {
     lm_instance *instance = NULL;
@@ -43,7 +43,7 @@ func run() int {
 
 func main() { os.Exit(run()) }
 `,
-    'host/ts-node/index.ts': `import { platformRun, setHost } from '../../laminar_generated/program.js';
+    'host/ts-node/index.ts': `import { platformRun, setHost } from './laminar_generated/program.js';
 
 declare const process: {
     stdout: { write(text: string): void };
@@ -59,7 +59,7 @@ try {
     process.exitCode = 70;
 }
 `,
-    'host/ts-browser/index.ts': `import { platformRun, setHost } from '../../laminar_generated/program.js';
+    'host/ts-browser/index.ts': `import { platformRun, setHost } from './laminar_generated/program.js';
 
 export function run(stdout: (text: string) => void): number {
     setHost({ stdout });

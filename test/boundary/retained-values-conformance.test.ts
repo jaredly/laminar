@@ -260,7 +260,7 @@ describe('authored host entry code', () => {
         const app = variant(
             'ts',
             'host.ts',
-            `import type { LmHostOperations } from '../../laminar_generated/bindings.js';
+            `import type { LmHostOperations } from './laminar_generated/bindings.js';
 export type Seen = { texts: string[]; tags: string[][] };
 export function createOperations(scale: number, seen: Seen): LmHostOperations {
     return { hostNote(reading) { return reading.items[0].text; } };
@@ -288,9 +288,7 @@ export function createOperations(scale: number, seen: Seen): LmHostOperations {
             expect(operations).not.toMatch(/laminar_generated\/program/);
         }
         const driver = readFileSync(join(example, 'platform/host/ts/driver.ts'), 'utf8');
-        expect(driver).toContain(
-            "import { createProgram } from '../../laminar_generated/program.js'",
-        );
+        expect(driver).toContain("import { createProgram } from './laminar_generated/program.js'");
     });
 
     it('defaults the operations module under ABI 1, and names it', () => {
@@ -485,7 +483,7 @@ type FunctionReport = {
 };
 
 const FUNCTION_HOST_COMMON = String.raw`
-import { createProgram } from '../../laminar_generated/program.js';
+import { createProgram } from './laminar_generated/program.js';
 import {
     Model,
     Handlers,
@@ -495,7 +493,7 @@ import {
     type LmHostOperations,
     type LmOnce,
     type View,
-} from '../../laminar_generated/bindings.js';
+} from './laminar_generated/bindings.js';
 
 type Report = {
     unusedIsFunction: boolean;

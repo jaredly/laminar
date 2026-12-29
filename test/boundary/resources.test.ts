@@ -144,7 +144,7 @@ const goEnv = () => ({
     GOTOOLCHAIN: 'local',
 });
 
-const C_HOST = `#include "bindings.h"
+const C_HOST = `#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 typedef struct { uint64_t next; int reads, releases; } Host;
 static lm_status canvas_create(void *ctx, int64_t n, lm_canvas_create_outcome *out) {

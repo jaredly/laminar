@@ -340,9 +340,9 @@ lifecycle and the per-entry memory budget.
 host/wasm/
   driver.mjs    # entry: reads laminar_generated/, owns exit status
   host.mjs      # operations: one export per hosted operation, named as the rule says (`consoleLine`)
-laminar_generated/
-  program.wasm  # emitted binary
-  loader.mjs    # generated createProgram(bytes, operations)
+  laminar_generated/
+    program.wasm  # emitted binary
+    loader.mjs    # generated createProgram(bytes, operations)
 ```
 
 ```js
@@ -354,11 +354,11 @@ export function consoleLine(text) {
 
 // host/wasm/driver.mjs
 import { readFileSync } from 'node:fs';
-import { createProgram } from '../../laminar_generated/loader.mjs';
+import { createProgram } from './laminar_generated/loader.mjs';
 import * as operations from './host.mjs';
 
 const program = createProgram(
-    readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url)),
+    readFileSync(new URL('./laminar_generated/program.wasm', import.meta.url)),
     operations,
 );
 try {
@@ -1368,8 +1368,8 @@ The program module exports the factory, `LifecycleError`, the runtime classes an
 (`LmHot` in the bindings says what a dev server puts there). Importing it runs nothing.
 
 ```ts
-import { createProgram } from '../../laminar_generated/program.js';
-import type { LmHostOperations } from '../../laminar_generated/bindings.js'; // a type, never the program
+import { createProgram } from './laminar_generated/program.js';
+import type { LmHostOperations } from './laminar_generated/bindings.js'; // a type, never the program
 
 // `Host.note :: (Reading) ={!Observe}> Int`: the argument is the program's own Reading, read in place.
 const operations: LmHostOperations = { note: (reading) => reading.items[0].seq * 10 };
@@ -1700,7 +1700,7 @@ because an entry cannot take a read-only lens yet.
 The C host, `host/c/main.c`:
 
 ```c
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -2003,7 +2003,7 @@ random numbers (it replaces the ambient `getInput`, `waitKey`, `print`, `write`,
   `Console.Error` for I/O failures and declares only its own `InvalidByte`; the driver lists each error
   type once.
 - **`Vector(U8)` and `Vector(Int)` cross differently on ts-node.** A plain `Vector(U8)` (`readBytes`,
-  `writeBytes`) is the generated runtime's `Vector<number>` (import it from `laminar_generated/program.js`
+  `writeBytes`) is the generated runtime's `Vector<number>` (import it from `./laminar_generated/program.js`
   and read `.items`), while `Vector(Int)` (`writeFile`) is an ordinary `number[]` (see
   [Lists and vectors](#lists-and-vectors-at-the-boundary)). A host that returns a `Uint8Array` for
   `readBytes` fails inside the first operation that touches it.
@@ -2275,7 +2275,7 @@ A platform package can also run inside the web playground. Its glue lives in the
 `host/browser` and `host/ts-browser` are different things. `host/browser` is imported directly by
 the playground's in-process runners and has no generated imports. `host/ts-browser` is an
 **assembly product**: the toolchain builds it from a generated program
-(`import '../../laminar_generated/...'`). Nothing in `host/browser` may import React or touch the
+(`import './laminar_generated/...'`). Nothing in `host/browser` may import React or touch the
 DOM — the worker imports it — so `host.ts` and `state.ts` import only `src/` (`src/browser-platform.ts`
 holds the contract: `BrowserPlatformContext`, `BrowserPlatformRun`, `BrowserPlatformHost`,
 `BrowserPlatformReducer`, `hostedDefinitions`); only `view.tsx` is main-thread code.

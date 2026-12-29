@@ -82,7 +82,7 @@ const EXPORTS = ['shared', 'moved', 'viaLens', 'appTake', 'failing', 'plain'];
 const pascal = (name: string) => name[0]!.toUpperCase() + name.slice(1);
 
 const HOST = String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 export const control = { mode: 'normal' };
 export const seen: { calls: number; echo?: any; take?: any; reenter?: () => unknown } = {

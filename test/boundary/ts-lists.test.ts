@@ -197,7 +197,7 @@ const fileText = (emitted: EmittedBoundary, path: string): string =>
 const ROW_TYPE = '{ readonly id: number; readonly name: string }';
 
 const HOST = String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 type Row = { readonly id: number; readonly name: string };
 type Found = { readonly tag: 'Found'; readonly items: readonly [string] } | { readonly tag: 'Missing' };
@@ -317,7 +317,7 @@ export function hostRows(a0: readonly { readonly id: number; readonly name: stri
 
 /** The artifact driver: prints one JSON summary, so a built tree can be run by Node. */
 const DRIVER = String.raw`
-import * as program from '../../laminar_generated/program.js';
+import * as program from './laminar_generated/program.js';
 
 declare const console: { log(text: string): void };
 
@@ -927,7 +927,7 @@ describe('ts lists: emitted declarations', () => {
         const root = stage(emitCorpus('ts-node'));
         writeFileSync(
             join(root, 'host/ts/bad.ts'),
-            `import * as program from '../../laminar_generated/program.js';\n` +
+            `import * as program from './laminar_generated/program.js';\n` +
                 `export const a = program.appRows([{ id: '1', name: 'a' }]);\n` +
                 `export const b = program.appRows(new Uint8Array(1));\n` +
                 `export const c = program.appGrid([1]);\n` +

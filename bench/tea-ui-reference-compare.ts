@@ -86,7 +86,7 @@ function build(name: string, teaUi: string): string {
         } as never),
         { destination, optimize: true, cache: { mode: 'disabled' } },
     );
-    return pathToFileURL(join(destination, 'dist/')).href;
+    return pathToFileURL(join(destination, 'dist/host/ts-browser/')).href;
 }
 
 const buildStart = performance.now();
@@ -100,15 +100,15 @@ const load = async (root: string, path: string): Promise<any> => import(`${root}
 const structural = {
     program: await load(structuralRoot, 'laminar_generated/program.js'),
     codec: await load(structuralRoot, 'laminar_generated/schema/model.js'),
-    view: await load(structuralRoot, 'host/ts-browser/view.js'),
-    vdom: await load(structuralRoot, 'host/ts-browser/vdom.js'),
+    view: await load(structuralRoot, 'view.js'),
+    vdom: await load(structuralRoot, 'vdom.js'),
 };
 const reference = {
     module: await load(referenceRoot, 'laminar_generated/program.js'),
     bindings: await load(referenceRoot, 'laminar_generated/bindings.js'),
     codec: await load(referenceRoot, 'laminar_generated/schema/model.js'),
-    view: await load(referenceRoot, 'host/ts-browser/view.js'),
-    vdom: await load(referenceRoot, 'host/ts-browser/vdom.js'),
+    view: await load(referenceRoot, 'view.js'),
+    vdom: await load(referenceRoot, 'vdom.js'),
 };
 if (structural.program.createProgram !== undefined)
     throw Error(`--source-commit ${sourceCommit} is not on the structural ABI`);
