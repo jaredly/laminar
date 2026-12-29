@@ -158,17 +158,19 @@ describe('wasm-direct-node: real portable-cli package', () => {
         const paths = artifact.files.map((file) => file.path);
         expect(paths).toEqual(
             expect.arrayContaining([
-                'laminar_generated/program.wasm',
-                'laminar_generated/loader.mjs',
-                'laminar_generated/loader.d.ts',
-                'laminar_generated/program-bindings.json',
+                'host/wasm/laminar_generated/program.wasm',
+                'host/wasm/laminar_generated/loader.mjs',
+                'host/wasm/laminar_generated/loader.d.ts',
+                'host/wasm/laminar_generated/program-bindings.json',
                 'build/recipe.json',
                 'host/wasm/driver.mjs',
                 'host/wasm/host.mjs',
             ]),
         );
         expect(
-            WebAssembly.validate(readFileSync(join(destination, 'laminar_generated/program.wasm'))),
+            WebAssembly.validate(
+                readFileSync(join(destination, 'host/wasm/laminar_generated/program.wasm')),
+            ),
         ).toBe(true);
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
         expect(recipe.profile).toBe('wasm-direct-node');
@@ -217,7 +219,7 @@ describe('wasm-direct-node: normal commands', () => {
         const emitted = join(tempRoot('cli-emit'), 'artifact');
         const emit = cli(['emit', helloFile, '--target', 'wasm', '-o', emitted], { cache });
         expect(emit.status).toBe(0);
-        expect(existsSync(join(emitted, 'laminar_generated/program.wasm'))).toBe(true);
+        expect(existsSync(join(emitted, 'host/wasm/laminar_generated/program.wasm'))).toBe(true);
         expect(existsSync(join(emitted, 'build/recipe.json'))).toBe(true);
 
         const built = join(tempRoot('cli-build'), 'artifact');
@@ -259,7 +261,7 @@ describe('wasm-direct-node: normal commands', () => {
             path: bin,
         });
         expect(buildResult.status).toBe(0);
-        expect(existsSync(join(built, 'laminar_generated/program.wasm'))).toBe(true);
+        expect(existsSync(join(built, 'host/wasm/laminar_generated/program.wasm'))).toBe(true);
         expect(existsSync(join(built, 'host/wasm/driver.mjs'))).toBe(true);
     });
 });
@@ -405,7 +407,7 @@ describe('wasm-direct-node: reproducibility and validation', () => {
         const destination = w.destination('wire-list-ok');
         emitArtifact(project, { destination, cache: noCache });
         const declarations = readFileSync(
-            join(destination, 'laminar_generated/loader.d.ts'),
+            join(destination, 'host/wasm/laminar_generated/loader.d.ts'),
             'utf8',
         );
         // A `List(Int)` is a plain readonly array in the public declarations.
@@ -533,10 +535,10 @@ describe('wasm-direct-node: embedded stepper product', () => {
         artifact.files.map((file) => `${file.path} ${file.sha256}`);
 
     const expectedFiles = [
-        'laminar_generated/program.wasm',
-        'laminar_generated/loader.mjs',
-        'laminar_generated/loader.d.ts',
-        'laminar_generated/program-bindings.json',
+        'host/wasm/laminar_generated/program.wasm',
+        'host/wasm/laminar_generated/loader.mjs',
+        'host/wasm/laminar_generated/loader.d.ts',
+        'host/wasm/laminar_generated/program-bindings.json',
         'build/recipe.json',
     ];
 
@@ -555,9 +557,9 @@ describe('wasm-direct-node: embedded stepper product', () => {
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
         expect(recipe.profile).toBe('wasm-direct-node');
         expect(recipe.output).toBe('module');
-        expect(recipe.executable).toBe('laminar_generated/loader.mjs');
+        expect(recipe.executable).toBe('host/wasm/laminar_generated/loader.mjs');
         const declarations = readFileSync(
-            join(destination, 'laminar_generated/loader.d.ts'),
+            join(destination, 'host/wasm/laminar_generated/loader.d.ts'),
             'utf8',
         );
         expect(declarations).toContain('This product is repeatable');
@@ -590,7 +592,7 @@ describe('wasm-direct-node: embedded stepper product', () => {
         const destination = tempDirectory('stepper-cli-out');
         const built = cli(['build', file, '--target', 'wasm', '-o', destination]);
         expect(built.status).toBe(0);
-        expect(existsSync(join(destination, 'laminar_generated/loader.mjs'))).toBe(true);
+        expect(existsSync(join(destination, 'host/wasm/laminar_generated/loader.mjs'))).toBe(true);
         const run = cli(['run', file, '--target', 'wasm']);
         expect(run.status).not.toBe(0);
         expect(run.stderr).toMatch(/embedding host/);
@@ -599,10 +601,12 @@ describe('wasm-direct-node: embedded stepper product', () => {
     test('a Node driver imports the emitted module and passes bytes or a compiled module', async () => {
         const destination = tempDirectory('stepper-driver');
         build(stepper(), destination);
-        const loader = (await import(join(destination, 'laminar_generated/loader.mjs'))) as {
+        const loader = (await import(
+            join(destination, 'host/wasm/laminar_generated/loader.mjs')
+        )) as {
             createProgram: (source: any, operations: object) => any;
         };
-        const bytes = readFileSync(join(destination, 'laminar_generated/program.wasm'));
+        const bytes = readFileSync(join(destination, 'host/wasm/laminar_generated/program.wasm'));
         const compiled = await WebAssembly.compile(bytes);
 
         for (const source of [bytes, new Uint8Array(bytes).buffer, compiled]) {

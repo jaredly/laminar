@@ -244,8 +244,8 @@ const generated = (built: Built): Promise<Generated> => {
     if (!one) {
         const url = (path: string) => pathToFileURL(join(built.destination, 'dist', path)).href;
         one = Promise.all([
-            import(url('laminar_generated/program.js')),
-            import(url('laminar_generated/bindings.js')),
+            import(url('host/ts-browser/laminar_generated/program.js')),
+            import(url('host/ts-browser/laminar_generated/bindings.js')),
             import(url('host/ts-browser/view.js')),
         ]).then(([program, bindings, view]) => ({
             createProgram: program.createProgram,
@@ -511,8 +511,9 @@ describe('the DOM-free renderer, the terminal renderer and the DOM mounting', ()
                 (f: { path: string }) => f.path,
             );
         for (const target of ['ts', 'ts-browser'] as const) {
-            expect(files(target)).toContain('laminar_generated/schema/model.ts');
-            expect(files(target)).toContain('laminar_generated/schema/msg.ts');
+            const module = target === 'ts' ? 'host/ts' : 'host/ts-browser';
+            expect(files(target)).toContain(`${module}/laminar_generated/schema/model.ts`);
+            expect(files(target)).toContain(`${module}/laminar_generated/schema/msg.ts`);
             expect(files(target)).toContain(
                 `host/${target === 'ts' ? 'ts' : 'ts-browser'}/view.ts`,
             );
@@ -1565,9 +1566,9 @@ function emitWith(variant: Variant, target: Target = 'ts-browser'): Emitted {
     }
 }
 
-const MODEL_FILE = 'laminar_generated/schema/model.ts';
-const MSG_FILE = 'laminar_generated/schema/msg.ts';
-const PROGRAM_FILE = 'laminar_generated/program.ts';
+const MODEL_FILE = 'host/ts-browser/laminar_generated/schema/model.ts';
+const MSG_FILE = 'host/ts-browser/laminar_generated/schema/msg.ts';
+const PROGRAM_FILE = 'host/ts-browser/laminar_generated/program.ts';
 
 describe('changing Model invalidates the generated codecs', () => {
     const base = emit('ts-browser');
@@ -1621,7 +1622,9 @@ describe('changing Model invalidates the generated codecs', () => {
         const before = emit('ts');
         const after = emitWith(variants[0]!, 'ts');
         expect(after.key).not.toBe(before.key);
-        expect(after.files.get(MODEL_FILE)).not.toBe(before.files.get(MODEL_FILE));
+        const model = 'host/ts/laminar_generated/schema/model.ts';
+        expect(before.files.has(model)).toBe(true);
+        expect(after.files.get(model)).not.toBe(before.files.get(model));
     });
 
     it('invalidates linked builds when a host source changes but Laminar output does not', () => {

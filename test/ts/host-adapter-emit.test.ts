@@ -115,7 +115,7 @@ function stage(emitted: EmittedBoundary, extra: Record<string, string> = {}): st
 
 describe('host-adapter.ts emission', () => {
     it('is emitted for ABI 3 with hosted operations, embedding the interpreter verbatim', () => {
-        const text = fileText(emit(), 'laminar_generated/host-adapter.ts')!;
+        const text = fileText(emit(), 'host/ts/laminar_generated/host-adapter.ts')!;
         expect(text).toBeDefined();
         const interpreter = readFileSync(
             join(import.meta.dir, '../../src/browser-host-interpreter.ts'),
@@ -133,17 +133,17 @@ describe('host-adapter.ts emission', () => {
     });
 
     it('records an operation with no plain form instead of failing the emit', () => {
-        const text = fileText(emit(), 'laminar_generated/host-adapter.ts')!;
+        const text = fileText(emit(), 'host/ts/laminar_generated/host-adapter.ts')!;
         expect(text).toMatch(/"unsupported": "hosted operation Host\.maybe, result: /);
     });
 
     it('is not emitted for ABI 2, which imports an operations module', () => {
-        expect(fileText(emit(2), 'laminar_generated/host-adapter.ts')).toBeUndefined();
+        expect(fileText(emit(2), 'host/ts/laminar_generated/host-adapter.ts')).toBeUndefined();
     });
 
     it('is keyed into the inventory, so a plan or interpreter change invalidates the cache', () => {
         const entry = emit().inventory.find(
-            (item) => item.path === 'laminar_generated/host-adapter.ts',
+            (item) => item.path === 'host/ts/laminar_generated/host-adapter.ts',
         );
         expect(entry?.sha256).toBeTruthy();
         expect(entry?.role).toBe('source');
@@ -153,8 +153,10 @@ describe('host-adapter.ts emission', () => {
 describe('createHostOperations', () => {
     async function load() {
         const root = stage(emit());
-        const adapter = (await import(join(root, 'laminar_generated/host-adapter.ts'))) as any;
-        const program = (await import(join(root, 'laminar_generated/program.ts'))) as any;
+        const adapter = (await import(
+            join(root, 'host/ts/laminar_generated/host-adapter.ts')
+        )) as any;
+        const program = (await import(join(root, 'host/ts/laminar_generated/program.ts'))) as any;
         return { adapter, program };
     }
 
@@ -250,7 +252,7 @@ export const program = createProgram(
                         rootDir: '.',
                         types: [],
                     },
-                    include: ['host/ts', 'laminar_generated'],
+                    include: ['host/ts'],
                 }),
             );
             const out = spawnSync(process.execPath, [tsc, '--project', 'tsconfig.json'], {

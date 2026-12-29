@@ -259,8 +259,10 @@ type Host = { seen: { bounce?: unknown; keep?: unknown; view?: unknown; calls: n
 
 async function load(options: Emit = {}) {
     const root = stage(emit(options));
-    const module = (await import(join(root, 'laminar_generated/program.ts'))) as any;
-    const bindings = (await import(join(root, 'laminar_generated/bindings.ts'))) as Bindings;
+    const module = (await import(join(root, 'host/ts/laminar_generated/program.ts'))) as any;
+    const bindings = (await import(
+        join(root, 'host/ts/laminar_generated/bindings.ts')
+    )) as Bindings;
     const host = (await import(join(root, 'host/ts/host.ts'))) as unknown as Host;
     // The authored entry: construct the program from the host's operations (its module namespace).
     const program: Program = {
@@ -285,13 +287,13 @@ const run = (command: string, args: string[], cwd: string) => {
 
 describe('reference interface emission', () => {
     const emitted = emit();
-    const program = fileText(emitted, 'laminar_generated/program.ts');
-    const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
+    const program = fileText(emitted, 'host/ts/laminar_generated/program.ts');
+    const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
 
     it('emits a bindings module of types and pure constants that imports nothing', () => {
         expect(emitted.abiVersion).toBe(3);
         expect(emitted.inventory.map((entry) => entry.path)).toContain(
-            'laminar_generated/bindings.ts',
+            'host/ts/laminar_generated/bindings.ts',
         );
         // No import or export-from of any kind: importing the declarations can never create an
         // initialization cycle with the program or with a host module.
@@ -342,9 +344,12 @@ describe('reference interface emission', () => {
     });
 
     it('is identical for ts-node and ts-browser and deterministic across runs', () => {
-        const again = fileText(emit(), 'laminar_generated/bindings.ts');
+        const again = fileText(emit(), 'host/ts/laminar_generated/bindings.ts');
         expect(again).toBe(bindings);
-        const browser = fileText(emit({ profile: 'ts-browser' }), 'laminar_generated/bindings.ts');
+        const browser = fileText(
+            emit({ profile: 'ts-browser' }),
+            'host/ts/laminar_generated/bindings.ts',
+        );
         expect(browser).toBe(bindings);
     });
 
@@ -697,7 +702,7 @@ describe('explicit conversion', () => {
 
 describe('opaque nominals', () => {
     const emitted = emit();
-    const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
+    const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
 
     it('is carried and passed back without any published layout or conversion', async () => {
         const { program } = await load();
@@ -798,7 +803,7 @@ describe('declaration names', () => {
 describe('scalar representation under exact integers', () => {
     it('declares Int as bigint when the program uses exact integers, and the values agree', async () => {
         const emitted = emit({ ints: 'exact' });
-        const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
+        const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
         expect(bindings).toContain('Int is bigint (this program uses exact integers)');
         expect(bindings).toMatch(/readonly count: bigint/);
         expect(bindings).toMatch(/countOf\(a0: Model\): bigint;/);
@@ -817,7 +822,7 @@ describe('scalar representation under exact integers', () => {
     });
 
     it('declares Int as number by default', () => {
-        const bindings = fileText(emit(), 'laminar_generated/bindings.ts');
+        const bindings = fileText(emit(), 'host/ts/laminar_generated/bindings.ts');
         expect(bindings).toContain('Int is number (a safe integer)');
         expect(bindings).toMatch(/readonly count: number/);
     });
@@ -851,7 +856,7 @@ describe('declarations typecheck host code', () => {
                     rootDir: '.',
                     types: [],
                 },
-                include: ['host/ts', 'laminar_generated'],
+                include: ['host/ts'],
             }),
         );
     };

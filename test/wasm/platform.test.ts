@@ -291,16 +291,19 @@ describe('wasm-direct-node: emitted inventory', () => {
         const paths = emitted.files.map((file) => file.path);
         expect(paths).toEqual(
             expect.arrayContaining([
-                'laminar_generated/program.wasm',
-                'laminar_generated/loader.mjs',
-                'laminar_generated/loader.d.ts',
-                'laminar_generated/program-bindings.json',
+                'host/wasm/laminar_generated/program.wasm',
+                'host/wasm/laminar_generated/loader.mjs',
+                'host/wasm/laminar_generated/loader.d.ts',
+                'host/wasm/laminar_generated/program-bindings.json',
                 'build/recipe.json',
             ]),
         );
-        const wasm = emitted.files.find((file) => file.path === 'laminar_generated/program.wasm')!;
+        const wasm = emitted.files.find(
+            (file) => file.path === 'host/wasm/laminar_generated/program.wasm',
+        )!;
         expect(
-            emitted.files.find((file) => file.path === 'laminar_generated/program.wasm')!.role,
+            emitted.files.find((file) => file.path === 'host/wasm/laminar_generated/program.wasm')!
+                .role,
         ).toBe('source');
         expect(WebAssembly.validate(wasm.bytes)).toBe(true);
         // The inventory hash is over the exact bytes, not their UTF-8 decoding.
@@ -313,13 +316,14 @@ describe('wasm-direct-node: emitted inventory', () => {
         expect(emitted.recipe.entry).toBe('driver.mjs');
         expect(emitted.recipe.operations).toBe('host.mjs');
         expect(emitted.recipe.executable).toBe('host/wasm/driver.mjs');
-        expect(emitted.recipe.bindings).toBe('laminar_generated/program-bindings.json');
+        expect(emitted.recipe.bindings).toBe('host/wasm/laminar_generated/program-bindings.json');
         expect(emitted.recipe.bridgeVersion).toBe(3);
         expect(emitted.recipe.inputs).toEqual({ module: 'host/wasm' });
 
         const bindings = JSON.parse(
-            emitted.files.find((file) => file.path === 'laminar_generated/program-bindings.json')!
-                .text,
+            emitted.files.find(
+                (file) => file.path === 'host/wasm/laminar_generated/program-bindings.json',
+            )!.text,
         ) as {
             abiVersion: number;
             bridgeVersion: number;
@@ -330,7 +334,7 @@ describe('wasm-direct-node: emitted inventory', () => {
         expect(bindings.exports[0]).toEqual({ symbol: 'answer', thunk: 'entry_0', entry: 0 });
 
         const declarations = emitted.files.find(
-            (file) => file.path === 'laminar_generated/loader.d.ts',
+            (file) => file.path === 'host/wasm/laminar_generated/loader.d.ts',
         )!.text;
         expect(declarations).toContain('export declare function createProgram');
         expect(declarations).toContain('answer(): bigint;');
@@ -392,7 +396,7 @@ describe('wasm-direct-node: emitted inventory', () => {
         });
         for (const emitted of [off, on]) {
             expect(emitted.inventory.map((entry) => entry.path)).toContain(
-                'laminar_generated/program.wasm',
+                'host/laminar_generated/program.wasm',
             );
             expect(WebAssembly.validate(emitted.files[0]!.bytes)).toBe(true);
         }
@@ -1765,10 +1769,10 @@ describe('wasm-direct-node: project build and run', () => {
         const paths = emitted.files.map((file) => file.path);
         expect(paths).toEqual(
             expect.arrayContaining([
-                'laminar_generated/program.wasm',
-                'laminar_generated/loader.mjs',
-                'laminar_generated/loader.d.ts',
-                'laminar_generated/program-bindings.json',
+                'host/wasm/laminar_generated/program.wasm',
+                'host/wasm/laminar_generated/loader.mjs',
+                'host/wasm/laminar_generated/loader.d.ts',
+                'host/wasm/laminar_generated/program-bindings.json',
                 'build/recipe.json',
             ]),
         );

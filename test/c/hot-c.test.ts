@@ -226,7 +226,7 @@ fn main() {
 
     it('fills no slot for a function that nothing reaches', () => {
         const { hot, emitted } = emit(app(), new HotSlots());
-        const program = text(emitted, 'generated/program.c')!;
+        const program = text(emitted, 'host/c/laminar_generated/program.c')!;
         expect(program).not.toMatch(/\bunused\(/);
         expect([...hot.claimed.values()].map((s) => s.definition).join()).not.toContain('unused');
         expect(program.match(/^ {4}\[\d+\] = \(lm_hot_fn\)/gm)).toHaveLength(hot.claimed.size);
@@ -235,7 +235,10 @@ fn main() {
 
 describe('emission', () => {
     it('checks the table first in each pass of a self tail loop', () => {
-        const program = text(emit(counter(1), new HotSlots()).emitted, 'generated/program.c')!;
+        const program = text(
+            emit(counter(1), new HotSlots()).emitted,
+            'host/c/laminar_generated/program.c',
+        )!;
         expect(program).toMatch(/ loop\([^\n]*\{\n {4}for \(;;\) \{\n {8}\{\n {12}lm_hot_fn /);
     });
 
@@ -243,12 +246,15 @@ describe('emission', () => {
         const host = emit(app(), new HotSlots()).emitted;
         const module = emit(app(), new HotSlots(), true).emitted;
         expect(host.recipe).toMatchObject({
-            sources: expect.arrayContaining(['generated/hot.c', 'generated/bindings.c']),
+            sources: expect.arrayContaining([
+                'host/c/laminar_generated/hot.c',
+                'host/c/laminar_generated/bindings.c',
+            ]),
         });
-        expect(module.recipe).toMatchObject({ sources: ['generated/program.c'] });
-        expect(text(host, 'generated/program.c')).not.toContain('lm_hot_module');
-        expect(text(module, 'generated/program.c')).toContain('lm_hot_module');
-        expect(text(module, 'generated/hot.c')).toBeUndefined();
+        expect(module.recipe).toMatchObject({ sources: ['host/c/laminar_generated/program.c'] });
+        expect(text(host, 'host/c/laminar_generated/program.c')).not.toContain('lm_hot_module');
+        expect(text(module, 'host/c/laminar_generated/program.c')).toContain('lm_hot_module');
+        expect(text(module, 'host/c/laminar_generated/hot.c')).toBeUndefined();
     });
 
     it('keeps every function that the runtime calls out of the names of the program', () => {

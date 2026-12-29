@@ -21,7 +21,8 @@ import type { EmittedBoundary } from '@/src/boundary/index.ts';
 import {
     emitArtifact,
     emitProject,
-    GENERATED_BINDINGS_PATH,
+    buildArtifact,
+    contractCheckTarget,
     prepareProject,
     type PlatformProjectRequest,
 } from '@/src/platform-project.ts';
@@ -83,7 +84,9 @@ function testPlatformWorkspace(app = TEST_APP) {
 }
 
 function expectMirrored(packageRoot: string, emitted: EmittedBoundary) {
-    for (const file of emitted.files.filter((f) => f.path.startsWith('laminar_generated/'))) {
+    const files = generatedSourceFiles(emitted);
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
         const path = join(packageRoot, file.path);
         expect(existsSync(path)).toBe(true);
         expect(readFileSync(path).equals(Buffer.from(file.bytes))).toBe(true);
@@ -91,7 +94,7 @@ function expectMirrored(packageRoot: string, emitted: EmittedBoundary) {
 }
 
 describe('generated files in the platform source tree', () => {
-    test('ts-node writes program.ts and program-bindings.json under the package root', () => {
+    test('ts-node writes program.ts and program-bindings.json beside the host', () => {
         const w = testPlatformWorkspace();
         const project = prepareProject(w.request('ts', { resolveTarget: () => tsTarget('test') }));
         expect(project.profile).toBe('ts-node');
@@ -103,8 +106,8 @@ describe('generated files in the platform source tree', () => {
         });
         expect(artifact.description.state).toBe('emitted');
         for (const path of [
-            'laminar_generated/program.ts',
-            'laminar_generated/program-bindings.json',
+            'host/ts/laminar_generated/program.ts',
+            'host/ts/laminar_generated/program-bindings.json',
         ]) {
             const expected = emitted.files.find((file) => file.path === path)!;
             expect(readFileSync(join(w.pf, path)).equals(Buffer.from(expected.bytes))).toBe(true);
@@ -128,10 +131,10 @@ describe('generated files in the platform source tree', () => {
         expect(project.generatedSourceRoot).toBe(pf);
         const emitted = emitProject(project);
         const generated = emitted.files
-            .filter((file) => file.path.startsWith('laminar_generated/'))
+            .filter((file) => file.path.startsWith('host/ts-browser/laminar_generated/'))
             .map((file) => file.path);
-        expect(generated).toContain('laminar_generated/schema/config.ts');
-        expect(generated).toContain('laminar_generated/host-adapter.ts');
+        expect(generated).toContain('host/ts-browser/laminar_generated/schema/config.ts');
+        expect(generated).toContain('host/ts-browser/laminar_generated/host-adapter.ts');
         const artifact = emitArtifact(project, {
             destination: join(w.root, 'out'),
             cache: noCache,
@@ -153,16 +156,16 @@ describe('generated files in the platform source tree', () => {
         expect(artifact.description.state).toBe('emitted');
         for (const name of ['bindings.go', 'program.go', 'bindings.json']) {
             const source = `laminar_generated/bindings/${name}`;
-            const expected = emitted.files.find((file) => file.path === source)!;
+            const expected = emitted.files.find((file) => file.path === `host/host/go/${source}`)!;
             const written = join(w.pf, 'host/go', source);
             expect(existsSync(written)).toBe(true);
             expect(readFileSync(written).equals(Buffer.from(expected.bytes))).toBe(true);
         }
         expect(existsSync(join(w.pf, 'laminar_generated'))).toBe(false);
-        expectMirrored(join(w.pf, 'host/go'), emitted);
+        expectMirrored(w.pf, emitted);
     });
 
-    test('wasm-direct-node writes loader, declarations, wasm and bindings under the package root', () => {
+    test('wasm-direct-node writes loader, declarations, wasm and bindings beside the host', () => {
         const w = testPlatformWorkspace();
         const project = prepareProject(w.request('wasm', { resolveTarget: () => wasmTarget() }));
         expect(project.profile).toBe('wasm-direct-node');
@@ -173,15 +176,76 @@ describe('generated files in the platform source tree', () => {
         });
         expect(artifact.description.state).toBe('emitted');
         for (const path of [
-            'laminar_generated/loader.mjs',
-            'laminar_generated/loader.d.ts',
-            'laminar_generated/program.wasm',
-            'laminar_generated/program-bindings.json',
+            'host/wasm/laminar_generated/loader.mjs',
+            'host/wasm/laminar_generated/loader.d.ts',
+            'host/wasm/laminar_generated/program.wasm',
+            'host/wasm/laminar_generated/program-bindings.json',
         ]) {
             const expected = emitted.files.find((file) => file.path === path)!;
             expect(readFileSync(join(w.pf, path)).equals(Buffer.from(expected.bytes))).toBe(true);
         }
         expectMirrored(w.pf, emitted);
+    });
+
+    test('C mirrors the public and internal headers beside the host sources', () => {
+        const w = testPlatformWorkspace();
+        const manifest = join(w.pf, 'platform.json');
+        const config = JSON.parse(readFileSync(manifest, 'utf8'));
+        config.adapters['c-native'].assembly = { sourceRoots: ['host/c'] };
+        writeFileSync(manifest, JSON.stringify(config));
+
+        const request = w.request('native', { resolveTarget: contractCheckTarget });
+        const project = prepareProject(request);
+        const artifact = emitArtifact(project, {
+            destination: w.destination('out'),
+            cache: noCache,
+        });
+        for (const name of ['bindings.h', 'bindings_internal.h']) {
+            const path = `host/c/laminar_generated/${name}`;
+            expect(readFileSync(join(w.pf, path))).toEqual(readFileSync(join(artifact.root, path)));
+        }
+        expect(artifact.files.some(({ path }) => path === 'host/c/main.c')).toBe(true);
+        expect(prepareProject(request).files).toEqual(project.files);
+    });
+
+    test('building TS node and browser hosts leaves both mirrors available', () => {
+        const root = tempRoot();
+        cpSync(join(examples, 'retained-values'), root, {
+            recursive: true,
+            filter: (path) => !/(^|[\\/])laminar_generated($|[\\/])/.test(path),
+        });
+        const file = join(root, 'apps/ledger/main.lm');
+        const build = (target: string) =>
+            buildArtifact(
+                prepareProject({
+                    file,
+                    text: readFileSync(file, 'utf8'),
+                    sourceId: file,
+                    target,
+                    typeErrors: 'strict',
+                    resolveTarget: contractCheckTarget,
+                }),
+                { destination: join(root, target), cache: noCache },
+            );
+
+        const nodeProgram = 'host/ts/laminar_generated/program.ts';
+        const browserProgram = 'host/ts-browser/laminar_generated/program.ts';
+        const nodeMirror = join(root, 'platform', nodeProgram);
+        const browserMirror = join(root, 'platform', browserProgram);
+
+        const node = build('ts');
+        expect(existsSync(browserMirror)).toBe(false);
+        const nodeBytes = readFileSync(nodeMirror);
+        expect(nodeBytes).toEqual(readFileSync(join(node.root, nodeProgram)));
+        const marker = new Date(1_000_000_000_000);
+        utimesSync(nodeMirror, marker, marker);
+
+        const browser = build('ts-browser');
+        expect(readFileSync(browserMirror)).toEqual(
+            readFileSync(join(browser.root, browserProgram)),
+        );
+        expect(readFileSync(nodeMirror)).toEqual(nodeBytes);
+        expect(statSync(nodeMirror).mtimeMs).toBe(marker.getTime());
     });
 
     test('a dirty Go module: project files exclude the mirror and match a clean copy', () => {
@@ -206,14 +270,8 @@ describe('generated files in the platform source tree', () => {
         expect(dirtyAgain.files.map((file) => file.path)).toEqual(
             dirty.files.map((file) => file.path),
         );
-        // The coordinator-assigned bindings file is generated from the spec, not read from the
-        // tree; every other laminar_generated path is derived output and must be absent.
         expect(
-            dirtyAgain.files.some(
-                (file) =>
-                    file.path !== GENERATED_BINDINGS_PATH &&
-                    /(^|\/)laminar_generated\//.test(file.path),
-            ),
+            dirtyAgain.files.some((file) => file.path.split('/').includes('laminar_generated')),
         ).toBe(false);
         // And building from the dirty tree still works.
         const rebuilt = emitArtifact(dirtyAgain, {
@@ -233,7 +291,7 @@ describe('generated files in the platform source tree', () => {
         );
         expect(project.generatedSourceRoot).toBeUndefined();
         emitArtifact(project, { destination: w.destination('out'), cache: noCache });
-        expect(existsSync(join(w.pf, 'laminar_generated'))).toBe(false);
+        expect(existsSync(join(w.pf, 'host/ts/laminar_generated'))).toBe(false);
     });
 
     test('the default platform emits without writing next to the application', () => {
@@ -251,7 +309,9 @@ describe('generated files in the platform source tree', () => {
         });
         expect(project.generatedSourceRoot).toBeUndefined();
         const emitted = emitProject(project);
-        expect(emitted.files.some((f) => f.path.startsWith('laminar_generated/'))).toBe(true);
+        expect(
+            emitted.files.some((f) => f.path.startsWith('host/ts-node/laminar_generated/')),
+        ).toBe(true);
         const artifact = emitArtifact(project, {
             destination: join(root, 'out'),
             cache: noCache,
@@ -265,7 +325,7 @@ describe('generated files in the platform source tree', () => {
         const w = testPlatformWorkspace();
         const project = prepareProject(w.request('ts', { resolveTarget: () => tsTarget('test') }));
         emitArtifact(project, { destination: w.destination('one'), cache: noCache });
-        const program = join(w.pf, 'laminar_generated/program.ts');
+        const program = join(w.pf, 'host/ts/laminar_generated/program.ts');
         const fixed = new Date(1_000_000_000_000);
         utimesSync(program, fixed, fixed);
         const before = statSync(program).mtimeMs;
@@ -287,7 +347,7 @@ describe('writeGeneratedSources', () => {
         expect(existsSync(missing)).toBe(false);
         const empty = {
             files: [] as EmittedBoundary['files'],
-            recipe: { profile: 'ts-node' } as EmittedBoundary['recipe'],
+            recipe: { module: 'host/ts', profile: 'ts-node' } as EmittedBoundary['recipe'],
         } as unknown as EmittedBoundary;
         expect(generatedSourceFiles(empty)).toEqual([]);
     });
