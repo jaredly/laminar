@@ -38,7 +38,7 @@ type Outside = { roots: Root[]; entry: { path: PathState; borrows: ReadonlySet<B
 
 /**
  * A loop is checked as a call of the walker of its source, given a function whose body is the
- * loop's (docs/plans/for-loops-plan.md, What a loop means). The body is no closure, though: it
+ * loop's (docs/done/for-loops-plan.md, What a loop means). The body is no closure, though: it
  * uses what is around it, and leaves it as it was.
  */
 export function forBody(ctx: InferVisitContext, n: For, env: Env): Ty {

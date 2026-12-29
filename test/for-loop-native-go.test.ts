@@ -15,7 +15,7 @@ import {
 } from './backend/for-loop-samples.ts';
 import { cTestTarget } from './backend/test-target.ts';
 
-// Phase 10 of docs/plans/for-loops-plan.md. The loops over user types that are not long are in
+// Phase 10 of docs/done/for-loops-plan.md. The loops over user types that are not long are in
 // for-loops.test.ts, which runs them on every backend.
 for (const backend of ['native', 'go'] as const) {
     const execute = executionEnabled(backend) ? it : it.skip;

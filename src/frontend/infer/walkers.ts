@@ -29,7 +29,7 @@ import type { WalkMode } from '../where-clauses.ts';
 /** What calling a function needs, throws and performs. */
 export type Arrow = { needs: Ty; throws: Ty; effects: number };
 
-/** One loop's use of the member that walks its source (docs/plans/for-loops-plan.md, Walkers). */
+/** One loop's use of the member that walks its source (docs/done/for-loops-plan.md, Walkers). */
 export type Walk = {
     mode: WalkMode;
     /** The source of the loop, which errors about the member point at. */

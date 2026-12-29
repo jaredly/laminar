@@ -153,6 +153,7 @@ The implemented binary precedence, from lowest to highest, is:
 
 | Priority | Operators |
 | --- | --- |
+| 0 | `..` |
 | 1 | `\|\|` |
 | 2 | `&&` |
 | 3 | `==`, `!=` |
@@ -161,7 +162,7 @@ The implemented binary precedence, from lowest to highest, is:
 | 6 | `+`, `-` |
 | 7 | `*`, `/` |
 
-Operators in the same row associate left. In particular, `%` binds **less tightly** than `+`;
+Operators in the same row associate left, but `..`, which makes a [range](#ranges), does not chain. In particular, `%` binds **less tightly** than `+`;
 write parentheses when mixing them. `not a == b && c` means `(not (a == b)) && c`. Do not infer
 additional operators from another language: use the global `bitAnd`, `bitOr`, `bitXor`,
 `bitNot`, `bitShiftLeft`, `bitShiftRight`, `bitRotateLeft`, and `bitRotateRight` for word operations.
@@ -214,8 +215,9 @@ not assume they have top-level reuse or generalization rules.
 
 Functions and nominal types may be mutually recursive within a module. Recursion uses one type
 per definition within its recursive group: polymorphic recursion is unsupported. Use signatures
-when recursive error/dependency inference otherwise becomes ambiguous. Repeated work is normally
-written with recursive functions and `match`/`if`, rather than `for` or `while` syntax.
+when recursive error/dependency inference otherwise becomes ambiguous. A pass over a range or a
+collection is written with [`for`](#for-loops). Other repeated work, such as a search that stops at the
+first match, is a recursive function. There is no `while`, `break` or `continue`.
 
 Constraints such as `Numeric(a)`, `Copyable`, row `lacks`, and printed `where` clauses describe
 inference results. Only [method constraints](#where-clauses) can be written in source; do not paste diagnostic type
@@ -745,6 +747,194 @@ fn reset(mut ~counter) {
 
 The arms of a `catch` take several patterns too, as shown under [checked errors](#checked-errors).
 
+### `for` loops
+
+`for` runs its body once for each element of a source. It is an expression of type `()`. The header
+says how each element is given to the body, spelled as a parameter is, and the source is spelled as an
+argument is:
+
+| Header | The source | What `x` is |
+| --- | --- | --- |
+| `for x in xs` | read, so a `mut xs` is consumed | a shared value |
+| `for mut x in xs` | consumed | an owned value |
+| `for ~x in ~xs` | borrowed until the loop ends | a read-only lens on the element |
+| `for mut ~x in ~xs` | borrowed until the loop ends | a writable lens on the element |
+
+```laminar
+fn sumAndDouble(mut xs: Vector(Int)): (Int, Vector(Int)) {
+    let mut sum = 0
+    for ~x in ~xs { sum = sum + x }
+    for mut ~x in ~xs { x = x * 2 }
+    (sum, xs)
+}
+sumAndDouble([:1, 2, 3:])
+```
+
+`x` can be any pattern that always matches, as in `for (key, value) in entries` or `for _ in 0..3`.
+
+`Vector` and `List` take all four headers, and a [range](#ranges) the two without `~`. A lens loop also
+takes a slice of `mut` storage. Its bounds are checked once, before the loop:
+`for mut ~x in ~Vector.slice(0, count, ~xs)`. A loop over one of these is a real loop on every compiled
+target. It makes no function, and uses no stack for each element. A lens loop over a vector cannot throw
+`IndexOutOfBounds`, as `~xs[i]` can.
+
+A shared source has to be copied for `for mut x`, as for any `mut` parameter. A `mut` source that a loop
+should not consume can be copied too, with `for x in dup(~xs)`, or walked with `for ~x in ~xs`.
+
+The body follows these rules:
+
+- It may read and assign the `mut` bindings and writable lenses around it. As each pass ends they must be
+  as they were when it began: of the same type, and as full or empty (`loop-state`). So a body cannot
+  move an outer value away, unless it puts one back.
+- What the body makes ends with the pass. A linear value has to be consumed there, and a task awaited,
+  cancelled or detached.
+- While a lens loop runs, its `mut` source is borrowed, and the body cannot name it.
+- The body's value is dropped, so it need not be `()`. A body may end with an assignment.
+- A `throw` leaves the loop. What is left of a source that the loop owns is dropped, so a move loop over
+  linear elements cannot throw.
+
+There is no `break`. A loop that stops early, follows a chain, or walks two sources in step is a
+recursive function.
+
+### Ranges
+
+`start..end` is each `Int` from `start` up to, not including, `end`. It is empty when `end` is not greater.
+It has the prelude type `Range`, a record of `start` and `end`, and is ordinary data: it can be bound,
+passed, stored and walked again.
+
+```laminar
+fn sumOfSquares(numbers: Range): Int {
+    let mut sum = 0
+    for i in numbers { sum = sum + i * i }
+    sum
+}
+{
+    let digits = 0..10
+    (sumOfSquares(digits), sumOfSquares(1..4), digits.end)
+}
+```
+
+`..` binds more loosely than every other operator, so `0..n - 1` is `0..(n - 1)`. An end that starts with
+`-` or `!` needs a space before it, as in `0.. -1`.
+
+### Loops over your own types
+
+A type takes part in `for` by having a **walker**, a member that goes through it and calls `visit` with
+each element. There is one for each header:
+
+| Header | Member | First parameter |
+| --- | --- | --- |
+| `for x in xs` | `walkShared` | `xs` |
+| `for mut x in xs` | `walkOwned` | `mut xs` |
+| `for ~x in ~xs` | `walk` | `~xs` |
+| `for mut ~x in ~xs` | `walkMut` | `mut ~xs` |
+
+After it come `mut ~env`, `~view` and `visit`. A closure cannot borrow what is around it, so these two
+lenses carry what the body uses from outside: `env` what it may write, and `view` what it only reads. A
+walker passes both on, and needs to know nothing about them. A type writes the walkers it wants to
+support.
+
+```laminar
+type Tree = [Tip, Node(Tree, Int, Tree)]
+impl Tree {
+    fn walkShared(tree: Tree, mut ~env, ~view, visit) {
+        match tree {
+            Tree.Tip -> ()
+            Tree.Node(left, value, right) -> {
+                walkShared(left, ~env, ~view, visit)
+                visit(value, ~env, ~view)
+                walkShared(right, ~env, ~view, visit)
+            }
+        }
+    }
+
+    fn walkMut(mut ~tree: mut ~Tree, mut ~env, ~view, visit) {
+        match ~tree {
+            Tree.Tip -> ()
+            Tree.Node(left, value, right) -> {
+                walkMut(~left, ~env, ~view, visit)
+                visit(~value, ~env, ~view)
+                walkMut(~right, ~env, ~view, visit)
+            }
+        }
+    }
+}
+{
+    let mut tree = Tree.Node(Tree.Node(Tree.Tip, 1, Tree.Tip), 2, Tree.Tip)
+    for mut ~value in ~tree { value = value * 10 }
+    let mut sum = 0
+    for value in tree { sum = sum + value }
+    sum
+}
+```
+
+A walker can hand the walk on, to a `for` or to the walker of what its type holds, as in
+`Vector.walkShared(bag.items, ~env, ~view, visit)`. It can also give `visit` one lens made of several
+places, which lets a loop go over vectors side by side:
+
+```laminar
+type Particles = {position: Vector(Float), velocity: Vector(Float)}
+impl Particles {
+    fn walkMut(mut ~p: mut ~Particles, mut ~env, ~view, visit) {
+        for i in 0..Vector.size(~p.position) {
+            visit(~(p.position[i], p.velocity[i]), ~env, ~view)
+        }
+    }
+}
+
+fn step(mut ~particles: mut ~Particles) {
+    for mut ~(position, velocity) in ~particles {
+        position = position + velocity
+    }
+}
+```
+
+A loop has the errors, needs and effects of its body and of the walker, so `step` may throw
+`IndexOutOfBounds`. Three things differ from a loop over a built-in source:
+
+- The walker lends what the body writes, so each such place must be full wherever the body can throw.
+  `acc = add(acc, x)` moves `acc` out, and is `unrestored-lens-on-throw` if `add` can throw.
+- A walker is a recursive function, and a tree takes stack for its height. A call that a walker ends with is
+  a jump on TypeScript, C, Go and direct Wasm, with few exceptions, so a long list takes none. JavaScript
+  (`--target js`) takes stack for each element, and some walks overflow at about 8,000.
+- A walker with a signature writes `mut ()` as its result and as that of `visit`.
+
+### Loops in generic functions
+
+A function without a signature may loop over a parameter of unknown type. It then takes any type with the
+walker that the header names, built in or not:
+
+```laminar
+fn total(c) {
+    let mut sum = 0
+    for x in c { sum = sum + x }
+    sum
+}
+(total([1, 2]), total([:3, 4:]), total(0..5))
+```
+
+A function with a signature states the walker in a [`where` clause](#where-clauses). Without one, the
+`missing-constraint` error prints the clause to add:
+
+```laminar
+total :: (c) ={e}> mut Int where [
+    c.walkShared : (c, mut ~env, ~view, (Int, mut ~env, ~view) ={e}> mut ()) ={e}> mut ()
+]
+fn total(c) {
+    let mut sum = 0
+    for x in c { sum = sum + x }
+    sum
+}
+total([:1, 2, 3:])
+```
+
+Such a function does not take everything that a loop can name:
+
+- A type whose walker throws errors of its own, as `Particles.walkMut` does, does not fit. Catch them in
+  the walker.
+- `for mut x` does not take a `Vector` or `List` of linear elements.
+- `for mut ~x` does not take a slice.
+
 ## Lists and vectors
 
 Lists and vectors are different types with different literal and access syntax.
@@ -755,7 +945,7 @@ Lists and vectors are different types with different literal and access syntax.
 | Empty | `[]` | `[::]` |
 | Literal | `[1, 2, 3]` | `[:1, 2, 3:]` |
 | Prefix / tail | `[head, ...tail]` | No list-tail pattern |
-| Access | `match` / recursion | Index lens `~v[i]` |
+| Access | `match`, `for` | Index lens `~v[i]`, `for` |
 
 Lists are homogeneous, nominal prelude data. `[x, ...xs]` constructs a prefix with a tail; it
 is not an arbitrary JavaScript-style array spread. `List.map`, `List.filterMap`, `List.all` and
@@ -763,7 +953,8 @@ is not an arbitrary JavaScript-style array spread. `List.map`, `List.filterMap`,
 (`xs.map(f)`). Callbacks are effect-free functions and may throw checked errors, which propagate.
 `List.map` and `List.filterMap` return owned lists; `List.all` stops at the first false
 predicate; `List.tryMap` stops at the first `Result.Err` and returns a `Result` value. Use
-recursive functions for other folds or traversals. `String.charList(text)` produces
+[`for`](#for-loops) for other folds and traversals, or a recursive function for one that stops early.
+`String.charList(text)` produces
 `List(Char)`, and `String.split(text, separator)` produces `List(String)`; `String.join` and the
 character predicates are described under [scalar types](#scalar-types).
 
@@ -990,8 +1181,9 @@ render(Name.("Ada"))
 
 Each use of `render` finds `show` on the type it is given, a nominal or builtin type, and is
 rejected with `unsatisfied-method` if there is none that fits. A generic function that passes its
-own type on states the method in turn. Clauses are never inferred: without one, `x.show()` on an
-unknown type is an error. Only named functions have clauses, and the calls are direct.
+own type on states the method in turn. A clause for a method call is never inferred: without one,
+`x.show()` on an unknown type is an error. Only [`for` loops](#loops-in-generic-functions) have theirs
+inferred. Only named functions have clauses, and the calls are direct.
 
 A type that occurs only in the clause is determined by the member that is found, as `item` is in
 `(c) => item where [c.get : (c) => item]`.
@@ -1032,7 +1224,8 @@ fn summary(c) {
 }
 ```
 
-The member must then accept any type for both. A variable that the signature or another clause also
+That function has no need to call the walker itself: two `for` loops over `c` mean the same.
+The member must accept any type for both. A variable that the signature or another clause also
 mentions is the caller's as usual.
 
 A bare `=>` in a clause lets the method throw, need and perform nothing. To let it, share
@@ -1097,6 +1290,8 @@ These are available without imports:
 | `Int`, `U8`, `U32`, `U64` | `fromInteger` |
 | `Bool` | `not` |
 | `List` | `map`, `filterMap`, `all`, `tryMap` |
+| `Range`, `Vector`, `List` | `walkShared`, `walkOwned`, which [`for` loops](#for-loops) stand for |
+| `Vector`, `List` | `walk`, `walkMut`, likewise |
 
 The old global spellings (`size`, `array`, `charList`, `toFloat`, etc.) have been removed.
 `List` collection members and `Char` predicates are bundled Laminar definitions checked as part
@@ -1819,6 +2014,10 @@ are converted by a checked decimal-to-binary64 conversion; overflowing/non-finit
 - **Relying on contextual constructors too early:** qualify the constructor or provide a signature.
 - **Calling a lens-first member as a method:** use `Vector.size(~v)`, not `v.size()`.
 - **Ignoring fallible restoration:** never leave borrowed storage empty across a throwing call.
+- **Losing a `mut` collection to a loop:** `for x in xs` reads `xs`, so a `mut xs` is consumed. Use
+  `for ~x in ~xs`, or loop over `dup(~xs)`.
+- **Writing `~` on one side of a `for`:** the binding and the source both have it or neither does:
+  `for x in xs`, `for ~x in ~xs`, `for mut ~x in ~xs`.
 - **Treating old snapshots as specifications:** some historical examples exercise unchecked APIs.
   Validate new code with the current strict checker.
 

@@ -1214,7 +1214,7 @@ export function lowerTypedUnit(
         return builtIn ? builtInLoop(n, loop, builtIn, b) : walkerLoop(n, loop, b);
     };
     /**
-     * A loop over a user type calls its walker (docs/plans/for-loops-plan.md, What a loop means).
+     * A loop over a user type calls its walker (docs/done/for-loops-plan.md, What a loop means).
      * The body becomes `visit`, a function that reaches the places it uses outside through the
      * two lenses the walker hands on, and has its own copy of each shared value.
      */

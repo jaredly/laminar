@@ -11,7 +11,7 @@ import type { EncodedItem } from '../src/cache/item-codec.ts';
 import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { MemoryModuleHost } from '../src/module-graph.ts';
 
-// Phase 6 of docs/plans/for-loops-plan.md. for-loops.test.ts runs loops.
+// Phase 6 of docs/done/for-loops-plan.md. for-loops.test.ts runs loops.
 const tree = `type Tree = [Tip, Node(Tree, Int, Tree)]
 impl Tree {
     fn walkShared(t: Tree, mut ~env, ~view, visit) {

@@ -25,7 +25,7 @@ import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { analyzeProgram } from './module-check.ts';
 import { rootDefinition } from './root-identity.ts';
 
-// Phase 5 of docs/plans/for-loops-plan.md: a clause for a walker leaves `env` and `view` to each use.
+// Phase 5 of docs/done/for-loops-plan.md: a clause for a walker leaves `env` and `view` to each use.
 const tree = `type Tree = [Tip, Node(Tree, Int, Tree)]
 impl Tree {
     fn walkShared(t: Tree, mut ~env, ~view, visit) {

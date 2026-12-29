@@ -262,7 +262,7 @@ export function prepareFile(
         return found;
     };
     // A function with no signature may be given a clause for the walker of each loop in it, and
-    // of each such clause of what it uses (docs/plans/for-loops-plan.md, Generic functions).
+    // of each such clause of what it uses (docs/done/for-loops-plan.md, Generic functions).
     const unsigned = items.flatMap(({ item, pending }) =>
         item.type === 'fn' && item.name && !pending ? [{ name: item.name, item }] : [],
     );

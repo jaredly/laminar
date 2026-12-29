@@ -13,7 +13,7 @@ import {
     walkerSamples,
 } from './backend/for-loop-samples.ts';
 
-// Phases 7 and 8 of docs/plans/for-loops-plan.md. C and Go are in for-loop-native-go.test.ts, and
+// Phases 7 and 8 of docs/done/for-loops-plan.md. C and Go are in for-loop-native-go.test.ts, and
 // direct Wasm in wasm/for-loops.test.ts.
 for (const sample of builtInLoopSamples)
     it(`reference: ${sample.name}`, () => expectRun('reference', sample.source, sample));

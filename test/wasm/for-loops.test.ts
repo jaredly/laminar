@@ -1,5 +1,5 @@
 /**
- * Loops on direct Wasm (docs/plans/for-loops-plan.md, Phase 12). Nothing is freed on this target, so
+ * Loops on direct Wasm (docs/done/for-loops-plan.md, Phase 12). Nothing is freed on this target, so
  * what a pass allocates is given back at its end only where nothing can reach it. A build that
  * overwrites what is given back finds a pass that was wrong about that.
  */

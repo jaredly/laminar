@@ -1,4 +1,4 @@
-/** Programs with `for` loops (docs/plans/for-loops-plan.md), shared by the targets that run them. */
+/** Programs with `for` loops (docs/done/for-loops-plan.md), shared by the targets that run them. */
 const tree = `type Tree = [Tip, Node(Tree, Int, Tree)]
 impl Tree {
     fn walkShared(t: Tree, mut ~env, ~view, visit) {

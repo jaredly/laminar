@@ -633,7 +633,7 @@ it('reads the shared receiver of a clause on the linear backend', async () => {
     await expectRun('linear', executableWhere, { expected: ['one', 'two'] });
 });
 
-// The move walker of docs/plans/for-loops-plan.md, over elements that cannot be dropped. It is
+// The move walker of docs/done/for-loops-plan.md, over elements that cannot be dropped. It is
 // called from a generic function, and through a second one that forwards the clause.
 const moveWalker = `type linear Ticket = Int
 impl Ticket { fn redeem(mut Ticket.(n)) n }
@@ -743,7 +743,7 @@ fn forward(mut ~x) { loose(~x) * 10 + measure(~x) }
     (first, second, third, measure(~s), shared(s, Tag.(5)), inside({it: s}),
         captured(s), result(s), matched(~Some(b)), closed(Held.(20)))
 }`;
-// The lens walkers of docs/plans/for-loops-plan.md. The read-only one takes a `view` as well.
+// The lens walkers of docs/done/for-loops-plan.md. The read-only one takes a `view` as well.
 const lensWalkers = `type Tree = [Tip, Node(Tree, Int, Tree)]
 impl Tree {
     fn walk(~t: ~Tree, mut ~env, ~view, visit) {

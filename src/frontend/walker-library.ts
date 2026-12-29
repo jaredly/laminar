@@ -1,5 +1,5 @@
 // The bundled Laminar definitions of the walkers of `Range`, `Vector` and `List`
-// (docs/plans/for-loops-plan.md, Built-in sources).
+// (docs/done/for-loops-plan.md, Built-in sources).
 //
 // This is ordinary Laminar source checked under the stable identity `laminar:walkers`, like the
 // bundled `List` library. A loop that names one of these types is lowered in place, in these

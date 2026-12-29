@@ -154,7 +154,7 @@ const definitionOf = (
 });
 
 /**
- * Makes a copy of each walker for each loop that calls it (docs/plans/for-loops-plan.md, Lowering).
+ * Makes a copy of each walker for each loop that calls it (docs/done/for-loops-plan.md, Lowering).
  * The body of the loop becomes a definition of its own, and what it captured from around the loop
  * becomes parameters of it, which the copy is given in place of `visit` and hands on. So `visit` is
  * a direct call, no closure is made, and nothing is left to release after a walker calls itself.

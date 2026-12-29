@@ -1,5 +1,5 @@
 /**
- * Loops on TypeScript and JavaScript (docs/plans/for-loops-plan.md, Phase 11). The debug build of
+ * Loops on TypeScript and JavaScript (docs/done/for-loops-plan.md, Phase 11). The debug build of
  * each sample is run by test/ts/phase6-corpus.test.ts, in both integer modes.
  */
 import { describe, expect, it } from 'bun:test';

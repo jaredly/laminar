@@ -11,7 +11,7 @@ export const lensMembers = (declaration: Decl | undefined): ReadonlySet<string> 
 
 /**
  * The member that walks a type for each header of a `for`, by how the header binds an element
- * (docs/plans/for-loops-plan.md, Walkers).
+ * (docs/done/for-loops-plan.md, Walkers).
  */
 export const walkers = {
     shared: 'walkShared',

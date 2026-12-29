@@ -1,5 +1,5 @@
 /**
- * What the shared passes make of a `loop` (docs/plans/for-loops-plan.md, Phase 9). The reference
+ * What the shared passes make of a `loop` (docs/done/for-loops-plan.md, Phase 9). The reference
  * evaluator runs what each target will lower, and every verifier reads it.
  */
 import { describe, expect, it } from 'bun:test';

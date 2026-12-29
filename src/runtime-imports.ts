@@ -389,7 +389,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         semantics: 'Source `[:a, b:]` items: consumes a vector and appends one element',
     },
     {
-        // Only a `for mut x` loop over a vector uses these two (docs/plans/for-loops-plan.md).
+        // Only a `for mut x` loop over a vector uses these two (docs/done/for-loops-plan.md).
         name: '[:reverse:]',
         signature: (s) => {
             const v = con('Vector', s.fresh());

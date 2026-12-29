@@ -5,20 +5,21 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 12 are built. Phase 13 is written, but its output has not been checked with
-Lean. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against `383548d3` around walkers.
+Status: done, all fourteen phases, 2026-12-29. Written 2026-12-28 against `9f063b6f`, and rewritten
+2026-12-29 against `383548d3` around walkers. Each phase says what was built. The
+[language guide](../language-guide.md#for-loops) documents the forms.
 
 ## Why
 
-The language has no loop form, so a pass over a vector is a recursive function that carries the
-index and the count. Whether it becomes a loop depends on the
-[self tail call rules](../done/compiler.md#self-tail-calls), and several ordinary shapes do not
+The language had no loop form, so a pass over a vector was a recursive function that carried the
+index and the count. Whether one becomes a loop depends on the
+[self tail call rules](compiler.md#self-tail-calls), and several ordinary shapes do not
 meet them: a lens on a nominal record, a `mut ~Int` written before the call, or a record copied out
 of a vector and still in scope at the call. Each of those overflowed the C stack on 1,000,000
 elements. An early version of `examples/platforms/game-2d/apps/asteroids.lm` crashed this way at
 8,000 asteroids, before its loops were rearranged around the rules.
 
-Of the 19 recursive loops in that game, 13 only walk a range. This one:
+Of the 19 recursive loops in that game, 13 only walked a range. This one:
 
 ```laminar
 fn moveAsteroids(mut ~rocks: mut ~Vector(Asteroid), i: Int, count: Int, dt: Float) {
@@ -31,11 +32,11 @@ fn moveAsteroids(mut ~rocks: mut ~Vector(Asteroid), i: Int, count: Int, dt: Floa
 }
 ```
 
-becomes, where it is called:
+became, where it was called:
 
 ```laminar
-for i in 0..state.asteroidCount {
-    moveAsteroid(~state.asteroids[i], dt)
+for mut ~rock in ~Vector.slice(0, state.asteroidCount, ~state.asteroids) {
+    moveAsteroid(~rock, dt)
 }
 ```
 
@@ -91,13 +92,13 @@ for i in indices { draw(i) }
 A range is ordinary data. It can be bound, passed, stored and walked more than once. It works with
 `for x` and `for mut x`, and has no lens form, because it has no element storage.
 
-`for i in 0..n` with a `mut n` reads `n`, which [copies a number](../done/scalar-copy-plan.md), so
+`for i in 0..n` with a `mut n` reads `n`, which [copies a number](scalar-copy-plan.md), so
 `n` is still there in the body and after the loop.
 
 ## Walkers
 
 There is no trait declaration and no iterator value. As with a
-[`where` clause](../done/where-clauses-plan.md), a type takes part by having members of the right
+[`where` clause](where-clauses-plan.md), a type takes part by having members of the right
 names and types, one for each header:
 
 ```laminar
@@ -218,7 +219,7 @@ fn total(c) {
 }
 ```
 
-`where` clauses are otherwise written, never inferred, because a call such as `r.get()` can also
+Other `where` clauses are written, never inferred, because a call such as `r.get()` can also
 read a function field of a record, and does not say how its arguments are passed. A `for` header
 has neither problem. It names the member and says how the source and the element are passed, which
 leaves only the element type and the errors to infer.
@@ -243,18 +244,17 @@ A source whose type is reached by no parameter or result is still `ambiguous-con
 the type of `sum`, and a second loop over `c` that changes a `String` takes another. The walker is
 generic in both already.
 
-This is a new rule. A `where` clause can be generic today, in that each caller of the function
-picks what its type variables stand for. Inside the body they are already fixed, so a loop cannot
-pick `env`, and two loops cannot pick two. A clause that names the type outright, `mut ~Int` for
-`mut ~env`, works for one loop, but it makes the signature depend on which outer variables the body
-changes.
+This is particular to walkers. The type variables of any other `where` clause are picked by each caller
+of the function and are fixed inside its body, so a loop could not pick `env`, and two loops could not
+pick two. A clause that names the type outright, `mut ~Int` for `mut ~env`, would work for one loop, but
+it would make the signature depend on which outer variables the body changes.
 
 ### Pausing and zipping
 
 A walker runs to the end of its structure, so `for` cannot pull from two sources in step. A type
 that needs to be pulled one element at a time writes its own `next` and is driven by a recursive
-function; `for` does not use it. A `next` that returns `Option((x, rest))` works today over shared
-data, and one that returns a lens on `More(x, rest)` works today over a list.
+function; `for` does not use it. A `next` that returns `Option((x, rest))` works over shared
+data, and one that returns a lens on `More(x, rest)` works over a list.
 
 ### Built-in sources
 
@@ -323,10 +323,10 @@ that names it directly adds none.
   a pointer walk, and no function is made. A generic function instantiated with a built-in gets the
   same loop, from a pass after
   [method evidence](../../src/specialize/method-evidence.ts) is resolved.
-- **A user walker is specialized for each loop that uses it.** In the copy, `visit` is a direct
-  call, and a recursive call in last position is a jump. Without this a long walk overflows the
-  stack.
-- **A walker allocates nothing per element.** `env` and `view` are lenses on places that already
+- **On C, Go and direct Wasm a user walker is specialized for each loop that uses it.** In the copy,
+  `visit` is a direct call, and a recursive call in last position is a jump. Without this a long walk
+  overflows the stack. TypeScript jumps without a copy. JavaScript has neither.
+- **A walker need not allocate anything per element.** `env` and `view` are lenses on places that already
   exist.
 
 | Target | A built-in loop becomes |
@@ -370,8 +370,8 @@ there for that reason, not because of the loop.
 - **Lean asks nothing new of a type.** `partial_fixpoint` needs no extra member. Proving that such
   a walk ends would need a size member and a proof for each type.
 - **`for` becomes a reserved word; `in` does not.** `in` only means something in a `for` header.
-  No `.lm` program in the repository uses `for` as a name.
-- **`..` is a general operator.** It lexes as one operator today and nothing uses it. Operators are
+  No `.lm` program in the repository used `for` as a name.
+- **`..` is a general operator.** Operators are
   read greedily, so an end that starts with `-` or `!` needs a space: `0.. -1`, `0.. !n`. Without
   one, the error says so.
 - **`Range` is a prelude type name.** A file can no longer declare a type called `Range`, as with
@@ -381,8 +381,14 @@ there for that reason, not because of the loop.
 ## Limits of this design
 
 - A walker cannot be paused, so two loops cannot be zipped and a walk cannot be stored.
-- A user walker is recursive. Specialization turns a recursive call in last position into a jump,
-  and a tree still uses stack in proportion to its height.
+- A user walker is recursive. A recursive call in last position is a jump, but on JavaScript, and a tree
+  still uses stack in proportion to its height.
+- On JavaScript a loop over a user type takes stack for each element. Some walks overflow at about 8,000.
+- On C, a walker whose last call lends one of its own locals uses stack for each element.
+- A walker that keeps `visit` in a value gets no copy. Nor may one in the same recursion group as the
+  loop: there it depends on which of the two the program reaches first. On C such a walk can use stack for
+  each element, and over 1,000,000 elements examples of each overflowed.
+- Nothing is freed on direct Wasm between the elements of a walk, so a long one can exhaust the arena.
 - Every walker takes `env` and `view`, whether or not a loop needs them.
 - A user walker built on `~items[i]` throws `IndexOutOfBounds` as far as the checker knows, so its
   loops do too.
@@ -390,6 +396,9 @@ there for that reason, not because of the loop.
   arrows throw the same row (`={e}`): it throws more than `visit` does. So a generic function does
   not take a type whose walker is built on `~items[i]`, unless the walker catches that error.
 - A move loop over linear elements cannot throw.
+- Over a user type, `acc = step(acc, x)` is refused if `step` can throw (`unrestored-lens-on-throw`), since
+  it leaves `acc` empty during the call. `step(dup(~acc), x)` is accepted, and a loop over a built-in
+  source allows both.
 - A generic function whose move loop goes over its parameter cannot be given a `Vector` or `List` of
   linear elements (`linear-live-at-throw`), even if its body throws nothing. Neither can
   `Vector.walkOwned` or `List.walkOwned`. A loop that names such a source can go over it.
@@ -397,38 +406,25 @@ there for that reason, not because of the loop.
   inferred clause asks for a source that may be replaced whole, which a slice may not be.
 - A type that wants both lens forms writes `walk` and `walkMut` with the same body. [Lens mode
   polymorphism](../tasks/lens-mode-polymorphism.md) would let one function serve both.
-- On JavaScript a loop over a user type takes stack for each element, since that target has neither
-  copies of walkers nor calls that are jumps.
 
 ## What was checked
 
-Hand-written equivalents of these loops were run through the compiler at `383548d3`, with stand-ins
-for the npm packages. Nothing was added to the repository.
-
-- Walkers that take `env` and `view` run on reference, C, Go, direct Wasm and TS: shared, over a
-  tree and through a wrapper, and writing, over a tree with a body that reads two read-only lenses.
-  On JS they are refused for `view`.
-- Walkers that take only `env` run on those five and JS for a shared tree, a move over linear
-  elements, a writing list walk and parallel arrays. A read-only tree walker runs on the five.
-- A walker's type, written with `={e, !f}>`, passes through a body that prints and throws.
-- A move walker over linear elements refuses a body that throws.
-- On C without optimization, a pass over a tree of 1,023 nodes allocates nothing with a walker,
-  and 2,047 times with a `next` that returns the rest, beyond what building the tree takes. A walk
-  that writes a list of 1,023 elements also allocates nothing.
-- A walker that counts to 1,000,000 overflows the stack on C and traps on direct Wasm, and Go
-  finishes. `visit` is released after the recursive call, so the call is not a jump.
-- A `where` clause that spells out a walker's type with `mut ~Int` for `env` runs one loop. A
-  second loop that carries a `String` is refused (`type-mismatch`). With `mut ~env` the clause is
-  refused even for one loop, and the checker crashes while reporting it.
-- A `where` clause could not name a `mut`, `~` or `mut ~` receiver (`invalid-where-clause`); Phase 3
-  allowed `mut` and Phase 4 the lenses. A quick patch for `~` and `mut ~` got such a clause through
-  type checking, but lowering then failed IR verification.
-- A user `next`, shared over a tree or lending over a list, runs today.
-- The Lean target refuses `Int` today. Lean is not installed where this was checked, so no Lean was
-  compiled.
-
-The `for` syntax, the `loop` instruction, inferred requirements, `env` chosen by each loop, walker
-specialization and the Lean emission have not been tried.
+- The forms run on the reference evaluator, C, Go, TypeScript, JavaScript and direct Wasm:
+  [`for-loops.test.ts`](../../test/for-loops.test.ts) and the test files of each phase run the programs in
+  [`for-loop-samples.ts`](../../test/backend/for-loop-samples.ts). The owned-value ones run under the
+  sanitizers on C.
+- A loop over a range makes 1,000,000 passes on all of them. Walks of user types over 1,000,000 elements,
+  whose last call is of the walker itself, run on TypeScript, Go, and C without optimization. Some
+  run on direct Wasm; the others run out of its arena there.
+- Lean 4.19.0, the [pinned version](../../examples/lean-checker/lean-toolchain), accepts what is emitted
+  for loops, and the three [proofs about them](../../examples/lean-checker/README.md): of a list loop, of
+  a tree walker, and of the partial correctness of a walker that is not structural. It also accepts loops
+  that write, move, throw, are nested or generic, and walkers of a tree with any number of branches. The
+  Lean files for those are not in the repository; `lean-backend.test.ts` compares the text of some.
+- The 13 range loops of `asteroids.lm` are `for` loops. For two scripts, of 1,625 and 20,003 frames, its
+  headless draw log is byte for byte what it was, with and without `--optimize`. They cover both modes,
+  three waves, the end of a game and its restart. The host was linked with a stub of SDL2, which a
+  headless run does not call.
 
 ## Not in this plan
 
@@ -597,7 +593,7 @@ Phase 10.
   `evidence` for its walker, and the outer places that make up `env` and `view`, with their types.
   The evidence already has those types as its arguments. The loans of the source and of the element
   are in `borrows`.
-- [Scalar copies](../done/scalar-copy-plan.md) landed after this was built. A read of a type that is
+- [Scalar copies](scalar-copy-plan.md) landed after this was built. A read of a type that is
   not known yet leaves its place undecided until the group is checked, so a pass may end with places
   that it found decided, or the reverse. One that only the body reads has to be a copy, since the next
   pass reads it again. One that only something before the loop read has to be a copy if the body
@@ -833,7 +829,7 @@ Phase 10.
 - [`test/wasm/for-loops.test.ts`](../../test/wasm/for-loops.test.ts) runs the samples in a build that
   overwrites what it gives back.
 
-### Phase 13 — Lean (complex)
+### Phase 13 — Lean (complex) ✅
 
 - Emit each loop as a helper that takes what the body changes and returns it.
 - Emit a structural walker as a plain definition, and any other with `partial_fixpoint` in
@@ -844,12 +840,10 @@ Phase 10.
 - Reject a `Range` or `Vector` loop through the existing diagnostics for `Int` and `Vector`.
 - Tests: a proof about a list loop and one about a tree walker, a partial correctness proof about a
   walker that is not structural, and the two rejections.
-- Written, but not checked: Lean was not installed where this was built, so no emitted loop, no
-  `partial_fixpoint` and none of the three new proofs has been compiled. The third point above is
-  open. To close it, run `bash examples/lean-checker/check.sh`, which has them last, fix what Lean
-  refuses, and take the notes that say so out of [linear-ir.md](../linear-ir.md#lean), the
-  [example's README](../../examples/lean-checker/README.md) and the proofs. The tests compare text, and
-  run [`loops.lm`](../../examples/lean-checker/loops.lm) on the reference and JavaScript backends.
+- The pinned Lean, 4.19.0, accepts all of this, so the pin did not change. It was written before Lean was
+  at hand, and one thing had to be fixed: a list that is rebuilt inside an outcome needed parentheses.
+- `check.sh` has the three proofs last. The tests in Bun need no Lean: they compare text, and run
+  [`loops.lm`](../../examples/lean-checker/loops.lm) on the reference and JavaScript backends.
 - As built: [`emit.ts`](../../src/backends/lean/emit.ts) writes the helper of a loop beside its
   function, as `«f$loop1»`. The end of a pass is written into each arm of the `match` that ends the
   body. So `for mut x in list`, which takes the list apart itself, also goes on with the tail that it
@@ -860,13 +854,13 @@ Phase 10.
   turn was emitted as it was before, and Lean may have accepted it; it is in `Option` now.
 - A walker that loops over the list of its parts, as one of a tree with any number of branches does,
   is `mutual` with the helper of that loop.
-- `partial_fixpoint` in `Option` needs no `Inhabited` instance, as far as the documentation says.
+- `partial_fixpoint` in `Option` needs no `Inhabited` instance.
 - A definition has only the type parameters that it names. Every walker is generic in its errors,
   and Lean could not have told from a call what those stand for.
 - A function value cannot carry the `Option`, so a loop over a user type is refused if its body calls
   something that Lean cannot see to end. A loop over a list is not, since its body is no function.
 
-### Phase 14 — Documentation and use (simple)
+### Phase 14 — Documentation and use (simple) ✅
 
 - Document the forms, `Range` and walkers in the [language guide](../language-guide.md), replacing
   the sentence that says repeated work is written with recursion, and add them to the
@@ -874,3 +868,7 @@ Phase 10.
 - Rewrite the 13 range loops in `asteroids.lm` as `for`. Its headless draw log for a fixed script
   must be byte for byte what it was before.
 - Move this plan to `docs/done/`.
+- As built: the [cheatsheet](../language-cheatsheet.md) has them too. In the game, most of the 13 loops
+  went into the function that called them, so nine helpers that only counted are gone. The asteroids are
+  moved over a slice, as in the example under [Why](#why). What is drawn is walked by index, since
+  `Vector.slice` needs a writable lens. The other six loops are still recursive.
