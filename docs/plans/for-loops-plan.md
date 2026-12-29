@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 6 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 7 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -438,8 +438,10 @@ specialization and the Lean emission have not been tried.
 ## Phases
 
 Each phase leaves the tree passing. Until a backend's phase lands, it rejects a program with a
-`for` loop with a diagnostic that names the target, and never emits a recursive stand-in for a
-built-in loop.
+`loop` in it, which is a `for` over a built-in source, with a diagnostic that names the target. It
+never emits a recursive stand-in for a built-in loop. A loop over a user type is only a call of its
+walker by then, so from Phase 7 it runs wherever such a call does, without the specialization of
+Phase 10.
 
 ### Phase 1 — `Range` and `..` (simple) ✅
 
@@ -591,7 +593,7 @@ built-in loop.
   lowering, with the place of each. Lowering is shared, so no message names one target. Phase 7
   removes that, and from then each backend has to refuse what it cannot run.
 
-### Phase 7 — Typed IR and the reference evaluator (complex)
+### Phase 7 — Typed IR and the reference evaluator (complex) ✅
 
 - Add `loop` to [`typed-ir.ts`](../../src/typed-ir/typed-ir.ts), its printer and `nestedBlocks`.
 - Lower a loop over a user type to a call of its walker, making `visit` from the body and `env`
@@ -604,11 +606,37 @@ built-in loop.
   scopes per pass. A hot session must still reach a safe point in a long loop.
 - Tests: results, order and cleanup against the equivalent recursion, including a throw part way
   and a `for` inside a `match` inside a `for`.
+- As built: `forLoop` in [`lower-typed.ts`](../../src/typed-ir/lower-typed.ts) lowers both kinds.
+  While the body of a loop over a user type is lowered, `at` maps each place from outside to where
+  `visit` has it, and drops the loans that are only held outside. Loans and bindings made in the body
+  are recorded at the mapped places.
+- The elaboration needed more than Phase 6 recorded. `loops` now also lists the shared values that
+  the body uses (`captured`), the places that are empty as a pass starts (`local`), and the loan each
+  place is reached through (`permit`). `visit` gets a copy of each shared value, as any closure does,
+  so the type of one has to be `Copyable` when the source is a user type.
+- Two of the types the checker gave a loop were wrong once a loop was lowered: a read loop recorded
+  its source as a lens that cannot be replaced, and a generic function did not say that a walker
+  wants its source replaceable.
+- Of the built-in sources, `Range` and the two lens forms over a `Vector` or a slice become a `loop`
+  here, since nothing else gives the evaluator one to run. The body is lowered in place, under a
+  counter. `loopNotLowered` names what is left, which `module-check.ts` refuses for every target.
+- [`backend/loops.ts`](../../src/backend/loops.ts) has the refusal of each target. C, Go and direct
+  Wasm refuse a `loop` in `specializeOptimizedProgram`, as soon as it is known what is reachable, and
+  TypeScript as it starts to emit. JavaScript and Lean refuse the instruction in `lower-linear.ts`. A
+  constant that a loop computes needs no loop at run time, so it is accepted.
+- Loops over user types were run on C, Go, TypeScript and direct Wasm. They work, but a walk that is
+  long, rather than deep, still uses stack for each element, until Phase 10. JavaScript refuses them
+  for `view`, as before.
+- `read-only.ts` needed no change, since it follows `nestedBlocks`, and neither did `eval-tasks.ts`.
+  The evaluator takes about 30 µs for a pass that adds and assigns, with no growth over 1,000,000.
 
 ### Phase 8 — Built-in sources (complex)
 
 - Give `Range`, `Vector` and `List` their walkers, and turn loops over them into `loop`, both
   where the source is named and after method evidence.
+- Where the source is named, what is left after Phase 7 is `for x` and `for mut x` over a `Vector`,
+  and all four headers over a `List`: the cases of `loopNotLowered`, which then goes, with
+  `refuseLoops` in `module-check.ts`.
 - The checker already types a loop that names one, through `builtInSource`. The members have to
   agree with it, throw nothing of their own so that they satisfy a clause, and replace the message
   in `solveMethods` that refuses a built-in for a walker clause.
@@ -622,7 +650,10 @@ built-in loop.
   at its last use inside it: `last-use.ts` is the first to change. Also check `borrow.ts`,
   `handed.ts`, `provenance.ts`, `permissions.ts`, `focus.ts`, `expand.ts`, `simplify.ts` and the
   optimized verifier.
-- Carry the instruction through `specialize/`, `representations/` and `concrete-ir/`.
+- Carry the instruction through `specialize/`, `representations/` and `concrete-ir/`. The refusal in
+  `specializeOptimizedProgram` has to move after these.
+- `simplify.ts`, `copy-read.ts` and `native.ts` run on generic code before any target refuses a
+  `loop`. Nothing runs what they make of one yet, so they are not known to be right.
 - Tests: strings, lists and owned records read inside a loop and used after it; verification with
   `LAMINAR_VERIFY_IR=1`.
 

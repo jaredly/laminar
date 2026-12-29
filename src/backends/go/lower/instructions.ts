@@ -1,3 +1,4 @@
+import { refuseLoop, targetNames } from '@/src/backend/loops.ts';
 import type { Lowerable } from '@/src/backend/lens-forward.ts';
 import { takesName } from '@/src/backend/local-names.ts';
 import { blockCleanup, borrowLoan, finishedLens, giveLens } from '@/src/backend/lowering-frame.ts';
@@ -132,6 +133,8 @@ function lowerInstruction(
             return lowerLensConstruct(f, i, body);
         case 'swap':
             return lowerSwap(f, i, body, name, operands);
+        case 'loop':
+            return refuseLoop(targetNames.go, i.origin);
         case 'scope':
             return lowerScope(f, i, body, lowerBlock);
         case 'aslens':

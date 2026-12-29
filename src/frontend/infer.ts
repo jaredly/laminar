@@ -1031,7 +1031,7 @@ export class Inferencer implements InferVisitContext {
         });
     }
     /** Ask for the member that walks `receiver` as the header of a loop does. */
-    requireWalker(mode: WalkMode, receiver: Ty, at: Spot): Walk {
+    requireWalker(mode: WalkMode, receiver: Ty, whole: Ty, at: Spot): Walk {
         const arrow = () => ({
             needs: this.solver.fresh(),
             throws: this.effects.throws.freshRow(at.loc),
@@ -1040,6 +1040,7 @@ export class Inferencer implements InferVisitContext {
         const parts = {
             mode,
             receiver,
+            whole,
             element: this.solver.fresh(),
             replaceable: this.solver.fresh(),
             env: this.solver.fresh(),
@@ -1304,6 +1305,7 @@ export class Inferencer implements InferVisitContext {
             ...walk,
             env,
             view,
+            whole: REPLACEABLE,
             envReplaceable: REPLACEABLE,
             replaceable: REPLACEABLE,
         });

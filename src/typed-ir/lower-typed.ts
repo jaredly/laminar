@@ -18,6 +18,7 @@ import { isElaboration } from '../frontend/elaborated.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { freezeTree, semanticRecord, semanticUnion } from '../frontend/elaborated.ts';
+import { headers } from '../frontend/infer/walkers.ts';
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { importScheme } from '../core/ir-scheme.ts';
@@ -32,6 +33,7 @@ import {
     encodeInt,
     encodeNumber,
     type EncodedLiteral,
+    irCon,
     irPlain,
     subpatterns,
     type RecordPart,
@@ -60,7 +62,7 @@ import {
     irUnit,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
-import { CANCELLED } from '../core/semantic.ts';
+import { CANCELLED, FIXED_NAME, REPLACEABLE_NAME } from '../core/semantic.ts';
 import { discharging, withCancelled } from './cancellation.ts';
 import {
     nativeDefinition,
@@ -264,7 +266,7 @@ function markUncaughtThrows(block: IRBlock, caught: boolean): void {
         } else if (i.op === 'try') {
             markUncaughtThrows(i.body, true);
             markUncaughtThrows(i.handler, caught);
-        } else if (i.op === 'scope' || i.op === 'inject') {
+        } else if (i.op === 'scope' || i.op === 'loop' || i.op === 'inject') {
             markUncaughtThrows(i.body, caught);
         } else if (i.op === 'case' || i.op === 'case-focus') {
             for (const arm of i.cases) markUncaughtThrows(arm.body, caught);
@@ -283,6 +285,15 @@ export function unitOrigins(e: Elaboration): IRUnit['origins'] {
         ...(e.sourceId ? { sourceId: e.sourceId } : {}),
     }));
 }
+
+type Loop = NonNullable<Elaboration['loops']>[number];
+/** What to say of a loop that this has no lowering for yet, which Phase 8 of the plan adds. */
+export const loopNotLowered = ({ builtIn, mode }: Loop): string | undefined =>
+    !builtIn ||
+    builtIn === 'Range' ||
+    (builtIn === 'Vector' && (mode === 'read' || mode === 'write'))
+        ? undefined
+        : `No target can run a \`${headers[mode]}\` loop over a \`${builtIn}\` yet`;
 
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
 export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit {
@@ -310,11 +321,85 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         const b = e.uses.find((u) => u.node === id(node))?.binding;
         return e.bindings.find((v) => v.id === b) ?? fail('Missing resolved binding', node);
     };
-    const ref = (b: BindingRecord): SlotRef => ({
-        place: b.place,
-        path: [...b.path],
-        permit: b.borrow,
-    });
+    /**
+     * The body of a loop that calls a walker, while it is lowered as a function of its own. What it
+     * uses from outside is at other places there, and it has none of the loans around it.
+     */
+    type LoopBody = {
+        places: { from: SlotRef; to: SlotRef }[];
+        /** The loans made in the body. */
+        loans: Set<string>;
+    };
+    let within: LoopBody | undefined;
+    /** Loans and bindings as they are in the function of the loop body that made them. */
+    const loans = new Map<string, Elaboration['borrows'][number]>();
+    const bindings = new Map<string, BindingRecord>();
+    /** The loans on the source and the elements of a loop, where the walker's contract has them. */
+    const walkedLoans = new Set<string>();
+    const loanOf = (loan: string) => loans.get(loan) ?? e.borrows.find((v) => v.id === loan);
+    /** Where what is written as `slot` is in the function being lowered. */
+    const at = (slot: SlotRef): SlotRef => {
+        if (!within) return slot;
+        const { places, loans: own } = within;
+        let { permit } = slot;
+        while (permit && !own.has(permit))
+            permit = e.borrows.find((loan) => loan.id === permit)?.parent;
+        const from = places.find(
+            ({ from }) =>
+                from.place === slot.place && from.path.every((step, i) => step === slot.path[i]),
+        );
+        if (from)
+            return {
+                place: from.to.place,
+                path: [...from.to.path, ...slot.path.slice(from.from.path.length)],
+                permit,
+            };
+        if (
+            places.some(
+                ({ from }) =>
+                    from.place === slot.place &&
+                    slot.path.every((step, i) => step === from.path[i]),
+            )
+        )
+            throw new BackendDiagnostic(
+                'typed-lowering',
+                'A loop body uses more of a place than its walker carries',
+                e.root,
+            );
+        return { ...slot, permit };
+    };
+    const moveDrop = (d: Cleanup & { kind: 'drop-place' }) => ({ ...d, slot: at(d.slot) });
+    /** Make `loan`, which has to be done before anything uses it. */
+    const open = (loan: Elaboration['borrows'][number]): void => {
+        if (!within) return;
+        within.loans.add(loan.id);
+        if (loan.owners) {
+            loans.set(loan.id, { ...loan, owners: loan.owners.map(at) });
+            return;
+        }
+        const { place, path, permit } = at({ ...loan, permit: loan.parent });
+        const { parent: _, ...rest } = loan;
+        loans.set(loan.id, { ...rest, place, path, ...(permit ? { parent: permit } : {}) });
+    };
+    const ref = (b: BindingRecord): SlotRef => {
+        const slot = at({ place: b.place, path: [...b.path], permit: b.borrow });
+        if (within && (slot.place !== b.place || slot.permit !== b.borrow)) {
+            const { borrow: _, ...rest } = b;
+            // One from outside keeps its own record there, and has another here.
+            const inside =
+                slot.place === b.place || slot.permit
+                    ? b.id
+                    : key('loop-binding', b.id, slot.place);
+            bindings.set(inside, {
+                ...rest,
+                id: inside,
+                place: slot.place,
+                path: slot.path,
+                ...(slot.permit ? { borrow: slot.permit } : {}),
+            });
+        }
+        return slot;
+    };
     /** Mark what computed lenses hold only for code that has been pruned from their cleanups. */
     const markUnreached = (block: IRBlock): void => {
         /** Whether `slot` is in `hold`, perhaps through aliases that the cleanup made. */
@@ -322,8 +407,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             if (slot.place !== hold.place || hold.path.some((step, i) => step !== slot.path[i]))
                 return false;
             let permit = slot.permit;
-            while (permit && permit !== hold.permit)
-                permit = e.borrows.find((loan) => loan.id === permit)?.parent;
+            while (permit && permit !== hold.permit) permit = loanOf(permit)?.parent;
             return permit === hold.permit;
         };
         const slots = (b: IRBlock): SlotRef[] => {
@@ -816,6 +900,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 return emit(b, n, { op: 'scope', body: nested });
             }
             const view = lens(n.value.lens, b);
+            open(loan);
             nested.instructions.push({ op: 'borrow', origin: id(n), loan: loan.id, lens: view.id });
             nested.result = (
                 lensBody ? lens(n.body as Lens, nested) : linear(n.body as Linear, nested)
@@ -1036,6 +1121,324 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     };
     /** The recovery trap that stands for `n`, which was never checked. */
     const trapOf = (n: object) => e.traps?.find((t) => t.node === id(n));
+    type For = Linear & { type: 'for' };
+    type Focus = SemanticFlow & { tag: 'flow' };
+    /** The type of a lens on a `type`, which may be replaced whole as one of type `as` may. */
+    const lensOf = (type: SemanticType, as?: Focus): Focus => ({
+        tag: 'flow',
+        read: type,
+        write: type,
+        ...(as?.replaceable === false ? { replaceable: false } : {}),
+        ...(as?.replaceability ? { replaceability: as.replaceability } : {}),
+    });
+    const bind = (into: IRBlock, node: object, value: IRValue, p: IRPattern): void => {
+        into.instructions.push({ op: 'bind', origin: id(node), value: value.id, pattern: p });
+    };
+    const newPlace = (what: string): SlotRef => ({ place: `${e.id}/${what}${next++}`, path: [] });
+    const unitValue = (into: IRBlock, node: object): IRValue =>
+        emit(into, node, { op: 'constant', value: null }, irPlain(irUnit()));
+    /** One pass of a loop, whose value is dropped. */
+    const pass = (n: For, into: IRBlock): void => {
+        const value = linear(n.body, into);
+        bind(into, n, value, { kind: 'drop', type: plainType(n.body) });
+    };
+    const loanAt = (node: object) =>
+        e.borrows.find((loan) => loan.node === id(node)) ?? fail('Missing loop loan', node);
+    /** The places of captured values that some lens is of: see `IRUnit.shared`. */
+    const capturedShared: string[] = [];
+    const forLoop = (n: For, b: IRBlock): IRValue => {
+        const loop = e.loops?.find((l) => l.node === id(n)) ?? fail('Missing loop metadata', n);
+        return loop.builtIn ? builtInLoop(n, loop, b) : walkerLoop(n, loop, b);
+    };
+    /**
+     * A loop over a user type calls its walker (docs/plans/for-loops-plan.md, What a loop means).
+     * The body becomes `visit`, a function that reaches the places it uses outside through the
+     * two lenses the walker hands on, and has its own copy of each shared value.
+     */
+    const walkerLoop = (n: For, loop: Loop, b: IRBlock): IRValue => {
+        const { recursive: _, ...walker } = loop.evidence ?? fail('Missing walker', n);
+        const contract = walker.type;
+        if (contract.tag !== 'fn') return fail('A walker is not a function', n);
+        const [, env, view, last] = contract.args;
+        if (env?.tag !== 'flow' || view?.tag !== 'flow' || last?.tag !== 'plain')
+            return fail('A walker has the wrong parameters', n);
+        const visit = last.value;
+        if (visit.tag !== 'fn') return fail('A walker is not given a function', n);
+
+        const outside = block(n);
+        const source =
+            n.source.type === 'lens' ? lens(n.source.lens, outside) : linear(n.source, outside);
+        const reach = (p: Loop['env'][number]) =>
+            at({ place: p.place, path: [...p.path], permit: p.permit });
+        const acquire = (
+            p: Loop['env'][number],
+            /** What the callee wants to know of whether the lens may replace the place whole. */
+            as?: Focus,
+        ): IRValue => emit(outside, n, { op: 'acquire', slot: reach(p) }, lensOf(p.type, as));
+        /** One lens on all of `places`, at the types the walker carries. */
+        const carry = (places: Loop['env'], as: Focus): IRValue =>
+            places.length === 1
+                ? acquire(places[0]!, as.lensMode === 'read' ? undefined : as)
+                : emit(
+                      outside,
+                      n,
+                      { op: 'lens-tuple', items: places.map((p) => acquire(p).id) },
+                      lensOf(as.read),
+                  );
+        const carried = [carry(loop.env, env), carry(loop.view, view)];
+        const captures = loop.captured.map((p) => {
+            const copy = specialize(nativeDefinition('dup'), [p.type]);
+            const callee = emit(outside, n, { op: 'global', instance: copy }, irPlain(copy.type));
+            const value = emit(
+                outside,
+                n,
+                { op: 'call', callee: callee.id, args: [acquire(p).id], share: true },
+                { tag: 'plain', value: p.type, mode: 'shared' },
+            );
+            const held = newPlace('loop-copy');
+            bind(outside, n, value, { kind: 'bind', type: p.type, slot: held });
+            outside.cleanup.push({ kind: 'drop-place', slot: held });
+            const moved = emit(outside, n, { op: 'move', slot: held }, irPlain(p.type));
+            return { from: p, value: moved.id, place: newPlace('loop-capture').place };
+        });
+
+        const surrounding = { within, given, gives: gives.length };
+        const body = block(n.body);
+        const envPlace = newPlace('loop-env'),
+            viewPlace = newPlace('loop-view');
+        const inside = (places: Loop['env'], whole: SlotRef) =>
+            places.map((from, i) => ({
+                from,
+                to: { place: whole.place, path: places.length === 1 ? [] : [i] },
+            }));
+        const own: { from: SlotRef; to: SlotRef }[] = [];
+        for (const { from, place } of captures) {
+            const to = newPlace('loop-shared');
+            const value = emit(
+                body,
+                n,
+                { op: 'move', slot: { place, path: [] } },
+                irPlain(from.type),
+            );
+            bind(body, n, value, { kind: 'bind', type: from.type, slot: to });
+            if (e.shared?.includes(from.place)) capturedShared.push(to.place);
+            own.push({ from, to });
+        }
+        for (const from of loop.local) {
+            // Empty as a pass starts, as it is outside.
+            const to = newPlace('loop-local');
+            bind(body, n, unitValue(body, n), { kind: 'bind', type: irUnit(), slot: to });
+            const nothing = emit(body, n, { op: 'move', slot: to }, irPlain(irUnit()));
+            bind(body, n, nothing, { kind: 'drop', type: irUnit() });
+            own.push({ from, to });
+        }
+        within = {
+            places: [...inside(loop.env, envPlace), ...inside(loop.view, viewPlace), ...own],
+            loans: new Set(),
+        };
+        given = new Map();
+        const element = pattern(n.pat);
+        pass(n, body);
+        body.result = unitValue(body, n).id;
+        within = surrounding.within;
+        given = surrounding.given;
+        gives.length = surrounding.gives;
+
+        const lensParameters: { place: string; pattern: IRPattern; as: SemanticFlow }[] = [
+            { place: envPlace.place, pattern: { kind: 'drop', type: env.read }, as: env },
+            { place: viewPlace.place, pattern: { kind: 'drop', type: view.read }, as: view },
+        ];
+        if (n.pat.type === 'lens') {
+            const loan = loanAt(n);
+            walkedLoans.add(loan.id).add(loanAt((n.source as { lens: Lens }).lens).id);
+            lensParameters.unshift({ place: loan.place, pattern: element, as: visit.args[0]! });
+        } else body.cleanup.push(...drops(element));
+        for (const { place, as } of [...lensParameters].reverse())
+            if (as.tag === 'flow')
+                body.cleanup.push({ kind: 'restored', slot: { place, path: [] }, type: as.write });
+        body.cleanup.push(
+            ...[...own.map(({ to }) => to.place), ...captures.map((c) => c.place)].map(
+                (place): Cleanup => ({ kind: 'drop-place', slot: { place, path: [] } }),
+            ),
+        );
+        const functionId = `${id(n)}/function`;
+        functions.push({
+            id: functionId,
+            origin: id(n),
+            type: visit,
+            captures: captures.map(({ place, from }) => ({ place, type: from.type })),
+            parameters: [
+                ...(n.pat.type === 'lens' ? [] : [{ pattern: element }]),
+                ...lensParameters.map((p) => ({ pattern: p.pattern, lensPlace: p.place })),
+            ],
+            body,
+        });
+        const callee = emit(outside, n, { op: 'global', instance: walker }, irPlain(contract));
+        const made = emit(
+            outside,
+            n,
+            {
+                op: 'closure',
+                function: functionId,
+                captures: captures.map(({ place, value }) => ({ place, value })),
+            },
+            irPlain(visit),
+        );
+        outside.result = emit(
+            outside,
+            n,
+            { op: 'call', callee: callee.id, args: [source, ...carried, made].map((v) => v.id) },
+            irPlain(irUnit()),
+        ).id;
+        return emit(b, n, { op: 'scope', body: outside });
+    };
+    /**
+     * A loop over a built-in source: what it needs is set up once, and then each pass of a `loop`
+     * tests a counter and runs the body in place.
+     */
+    const builtInLoop = (n: For, loop: Loop, b: IRBlock): IRValue => {
+        const missing = loopNotLowered(loop);
+        if (missing) throw new BackendDiagnostic('unsupported-for', missing, id(n));
+        const int = irCon('Int');
+        const bool = irCon('Bool');
+        const setup = block(n);
+        const test = block(n);
+        const body = block(n.body);
+        const stop = block(n);
+        const counter = newPlace('loop-counter');
+        const limit = newPlace('loop-limit');
+        const literal = (into: IRBlock, value: bigint): IRValue =>
+            emit(into, n, { op: 'constant', value: encodeInt(value) }, irPlain(int));
+        const copy = specialize(nativeDefinition('dup'), [int]);
+        const read = (into: IRBlock, slot: SlotRef): IRValue =>
+            emit(into, n, { op: 'scalar-read', slot, copy }, irPlain(int));
+        const scalar = (into: IRBlock, name: '<' | '+', args: IRValue[], result: SemanticType) =>
+            emit(
+                into,
+                n,
+                {
+                    op: 'native',
+                    instance: specialize(nativeDefinition(name), [int]),
+                    args: args.map((a) => a.id),
+                },
+                irPlain(result),
+            );
+        const borrow = (into: IRBlock, loan: Elaboration['borrows'][number], value: IRValue) => {
+            open(loan);
+            into.instructions.push({ op: 'borrow', origin: id(n), loan: loan.id, lens: value.id });
+        };
+        if (n.source.type !== 'lens') {
+            const range = linear(n.source, setup);
+            const type = plainType(n.source) as SemanticType & { tag: 'con' };
+            const [bounds] = nominalCase(imports, type, type.name) ?? fail('Not a range', n);
+            bind(setup, n, range, {
+                kind: 'constructor',
+                type,
+                name: type.name,
+                instance: wrapperInstance(type),
+                items: [
+                    {
+                        kind: 'record',
+                        type: bounds!,
+                        fields: [
+                            { name: 'end', pattern: { kind: 'bind', type: int, slot: limit } },
+                            { name: 'start', pattern: { kind: 'bind', type: int, slot: counter } },
+                        ],
+                    },
+                ],
+            });
+            const index = pattern(n.pat);
+            bind(body, n, read(body, counter), index);
+            pass(n, body);
+            body.cleanup.push(...drops(index));
+        } else {
+            const source = n.source.lens;
+            const vector = lens(source, setup);
+            if (vector.type.tag !== 'flow') return fail('An element loop needs a lens', n);
+            const { read: vectorType, replaceable, replaceability } = vector.type;
+            const owner = loanAt(source),
+                view = loanAt(n);
+            borrow(setup, owner, vector);
+            const whole = { place: owner.place, path: [], permit: owner.id };
+            const acquireVector = (into: IRBlock): IRValue =>
+                emit(
+                    into,
+                    n,
+                    { op: 'acquire', slot: whole },
+                    lensOf(vectorType, vector.type as Focus),
+                );
+            bind(setup, n, literal(setup, 0n), { kind: 'bind', slot: counter, type: int });
+            const size = specialize(nativeDefinition('size'), [loop.element]);
+            const callee = emit(setup, n, { op: 'global', instance: size }, irPlain(size.type));
+            const length = emit(
+                setup,
+                n,
+                { op: 'call', callee: callee.id, args: [acquireVector(setup).id] },
+                irPlain(int),
+            );
+            bind(setup, n, length, { kind: 'bind', slot: limit, type: int });
+            const index = specialize(nativeDefinition('[]'), [
+                loop.element,
+                replaceability ?? irCon(replaceable === false ? FIXED_NAME : REPLACEABLE_NAME),
+            ]);
+            if (index.type.tag !== 'fn') return fail('Indexing is not callable', n);
+            // The test has found the index in bounds, so this throws nothing that a `catch` sees.
+            const item = emit(
+                body,
+                n,
+                {
+                    op: 'native',
+                    instance: index,
+                    args: [read(body, counter).id, acquireVector(body).id],
+                    uncaught: true,
+                },
+                index.type.result,
+            );
+            borrow(body, view, item);
+            pass(n, body);
+            body.cleanup.push({ kind: 'release', loan: view.id });
+            setup.cleanup.push({ kind: 'release', loan: owner.id });
+        }
+        const next = scalar(body, '+', [read(body, counter), literal(body, 1n)], int);
+        const place = emit(
+            body,
+            n,
+            { op: 'acquire', slot: counter },
+            { tag: 'flow', read: int, write: int },
+        );
+        const previous = emit(
+            body,
+            n,
+            { op: 'swap', lens: place.id, value: next.id },
+            irPlain(int),
+        );
+        bind(body, n, previous, { kind: 'drop', type: int });
+        const answer = (into: IRBlock, value: boolean) => {
+            into.result = emit(into, n, { op: 'constant', value }, irPlain(bool)).id;
+        };
+        answer(body, true);
+        answer(stop, false);
+        const more = scalar(test, '<', [read(test, counter), read(test, limit)], bool);
+        test.result = emit(
+            test,
+            n,
+            {
+                op: 'case',
+                value: more.id,
+                cases: [
+                    { pattern: { kind: 'literal', type: bool, value: true }, body },
+                    { pattern: { kind: 'literal', type: bool, value: false }, body: stop },
+                ],
+            },
+            irPlain(bool),
+        ).id;
+        setup.result = emit(setup, n, { op: 'loop', body: test }, irPlain(irUnit())).id;
+        setup.cleanup.unshift(
+            { kind: 'drop-place', slot: limit },
+            { kind: 'drop-place', slot: counter },
+        );
+        return emit(b, n, { op: 'scope', body: setup });
+    };
     const linear = (n: Linear, b: IRBlock): IRValue => {
         const trap = trapOf(n);
         if (trap)
@@ -1333,12 +1736,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             case 'index':
                 return fail('Vector syntax is expanded before lowering', n);
             case 'for':
-                // Phase 7 of docs/plans/for-loops-plan.md lowers it.
-                throw new BackendDiagnostic(
-                    'unsupported-for',
-                    '`for` loops are checked, but no target can run them yet',
-                    id(n),
-                );
+                return forLoop(n, b);
             case 'case': {
                 if (n.value.type === 'lens')
                     return fail('Lens cases have not been semantically checked', n);
@@ -1399,6 +1797,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             const loan =
                 e.borrows.find((loan) => loan.node === id(written)) ??
                 fail('Missing focus loan', written);
+            open(loan);
             return {
                 source: arm.body,
                 pattern: unbound(pattern(arm.pat)),
@@ -1446,7 +1845,9 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             armGiven.push(given);
             // Drop live branch-edge values that the affine join makes unavailable.
             if (reaches[i])
-                arm.body.cleanup.push(...edgeDrops(join.arms[arm.at!]!.output, join.output));
+                arm.body.cleanup.push(
+                    ...edgeDrops(join.arms[arm.at!]!.output, join.output).map(moveDrop),
+                );
             arm.body.cleanup.push(...arm.drops());
         });
         // A lens that one branch gives away is gone afterwards, so the others end it
@@ -1639,7 +2040,9 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             edgeDrops(
                 emptied.map((state) => ({ ...state, empty: [] })),
                 emptied,
-            ).filter((d) => d.kind !== 'drop-place' || !staysEmpty(d.slot)),
+            )
+                .filter((d) => !staysEmpty(d.slot))
+                .map(moveDrop),
         );
         return out;
     };
@@ -1675,7 +2078,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     const edgeDrops = (
         before: Elaboration['branches'][number]['output'],
         after: Elaboration['branches'][number]['output'],
-    ): Cleanup[] =>
+    ): (Cleanup & { kind: 'drop-place' })[] =>
         after.flatMap((output) => {
             const input = before.find((s) => s.place === output.place)!;
             return output.empty
@@ -1801,16 +2204,17 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                         );
                 };
                 // The owner of a borrowed match in one arm is not moved, so no other arm drops it.
-                const isHeld = (d: Cleanup) =>
-                    d.kind === 'drop-place' &&
+                const isHeld = (d: Cleanup & { kind: 'drop-place' }) =>
                     !!join.held?.some(
                         (h) =>
                             h.place === d.slot.place &&
                             h.path.every((v, k) => d.slot.path[k] === v),
                     );
                 const edges = (i: number) => ({
-                    setup: edgeDrops(join.arms[i]!.output, join.output).filter((d) => !isHeld(d)),
-                    restored: edgeDrops(join.arms[i]!.restored!, join.restored!),
+                    setup: edgeDrops(join.arms[i]!.output, join.output)
+                        .filter((d) => !isHeld(d))
+                        .map(moveDrop),
+                    restored: edgeDrops(join.arms[i]!.restored!, join.restored!).map(moveDrop),
                 });
                 if (isFocus(n)) {
                     const { owner, arms } = focusParts(n, b);
@@ -1859,9 +2263,19 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             type: e.signature.type,
         },
         origins: unitOrigins(e),
-        bindings: e.bindings,
-        loans: e.borrows,
-        ...(e.shared ? { shared: e.shared } : {}),
+        bindings: bindings.size
+            ? [
+                  ...e.bindings.map((b) => bindings.get(b.id) ?? b),
+                  ...[...bindings.values()].filter((b) => !e.bindings.some((v) => v.id === b.id)),
+              ]
+            : e.bindings,
+        loans:
+            loans.size || walkedLoans.size
+                ? e.borrows.filter((l) => !walkedLoans.has(l.id)).map((l) => loans.get(l.id) ?? l)
+                : e.borrows,
+        ...(e.shared || capturedShared.length
+            ? { shared: [...(e.shared ?? []), ...capturedShared] }
+            : {}),
         functions,
         entry,
     });

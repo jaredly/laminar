@@ -12,7 +12,7 @@ import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { lowerCheckedUnits } from '../src/module-check.ts';
 import { MemoryModuleHost } from '../src/module-graph.ts';
 
-// Phase 6 of docs/plans/for-loops-plan.md. Nothing lowers a loop yet, so these only check.
+// Phase 6 of docs/plans/for-loops-plan.md. for-loops.test.ts runs loops.
 const tree = `type Tree = [Tip, Node(Tree, Int, Tree)]
 impl Tree {
     fn walkShared(t: Tree, mut ~env, ~view, visit) {
@@ -533,6 +533,8 @@ describe('what the checker leaves for lowering', () => {
                 { place: place('seen'), path: [], type: con('String') },
             ],
             view: [{ place: place('by'), path: [], type: con('Int') }],
+            captured: [{ place: place('plain'), path: [], type: con('Int') }],
+            local: [],
         });
         expect(walked!.builtIn).toBeUndefined();
         // The walker is chosen, at the types of what it carries.
@@ -549,14 +551,14 @@ describe('what the checker leaves for lowering', () => {
         expect(e.loops![0]!.evidence).toMatchObject({ definition: '$constraint', constraint: 0 });
         expect(e.loops![0]!.evidence!.arguments).toHaveLength(2);
     });
-    it('is refused where a program would run, wherever the loop is', () => {
+    it('is refused over what no target can run yet, wherever the loop is', () => {
         const program = (text: string) =>
             analyzeProgram({ id: 'loops.lm', path: 'loops.lm', text }, { typeErrors: 'strict' });
         for (const text of [
-            `fn unused() { for i in 0..2 { () } }\n1`,
-            `for i in 0..2 { () }`,
-            `${tree}fn f(t: Tree) { for x in t { () } }\nf(Tree.Tip)`,
-            `const last = { let mut n = 0\n for i in 0..2 { n = i + 0 }\n n }\nlast`,
+            `fn unused(xs: List(Int)) { for x in xs { () } }\n1`,
+            `for i in [:1:] { () }`,
+            `fn f(mut ~xs: mut ~List(Int)) { for mut ~x in ~xs { x = 1 } }\n1`,
+            `const last = { let mut n = 0\n for i in [:1:] { n = i + 0 }\n n }\nlast`,
         ]) {
             let found: unknown;
             try {

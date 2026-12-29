@@ -287,6 +287,11 @@ export type Instruction =
       })
     | (Output & { op: 'closure'; function: string; captures: { place: string; value: ValueId }[] })
     | (Output & { op: 'scope'; body: IRBlock })
+    /**
+     * Run `body` again and again until it gives `false`, then give unit. Each run finds and leaves
+     * the places and loans around it the same. A throw leaves the loop.
+     */
+    | (Output & { op: 'loop'; body: IRBlock })
     | (Output & {
           op: 'case';
           value: ValueId;
@@ -380,6 +385,7 @@ export const focusViewType = (p: IRPattern): SemanticType => focusPatternView(p)
 export function nestedBlocks(i: Instruction): IRBlock[] {
     switch (i.op) {
         case 'scope':
+        case 'loop':
         case 'inject':
             return [i.body];
         case 'aslens':

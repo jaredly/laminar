@@ -87,8 +87,11 @@ export type BindingRecord = {
     borrow?: string;
     initialType: SemanticType;
 };
-/** A place that the body of a loop uses from outside it, whole or in part, at one type. */
-export type LoopPlace<T> = { place: PlaceId; path: Step[]; type: T };
+/**
+ * A place that the body of a loop uses from outside it, whole or in part, at one type. `permit` is
+ * the loan it is reached through where the loop is.
+ */
+export type LoopPlace<T> = { place: PlaceId; path: Step[]; type: T; permit?: string };
 /** What goes over the source of the `for` at `node`, and what its body uses from outside. */
 type ElaboratedLoop<T, V> = {
     node: NodeId;
@@ -101,11 +104,14 @@ type ElaboratedLoop<T, V> = {
     /**
      * `mut` storage and writable lenses, and then read-only lenses, in the order the body first
      * uses them. No two overlap. A walker takes one lens on all of each: on `()` for none, on
-     * the place itself for one, and on a tuple for several. What is shared is in neither, nor is
-     * a place that is empty as a pass starts, and so as it ends.
+     * the place itself for one, and on a tuple for several.
      */
     env: LoopPlace<T>[];
     view: LoopPlace<T>[];
+    /** Shared values, which the function that a walker is given captures. */
+    captured: LoopPlace<T>[];
+    /** Places that are empty as a pass starts, and so as it ends: it uses them for itself alone. */
+    local: LoopPlace<T>[];
 };
 type ElaboratedNode = {
     id: NodeId;
@@ -655,6 +661,8 @@ export class ElaborationBuilder {
                               ...(l.evidence ? { evidence: evidence(l.evidence) } : {}),
                               env: places(l.env),
                               view: places(l.view),
+                              captured: places(l.captured),
+                              local: places(l.local),
                           };
                       }),
                   }

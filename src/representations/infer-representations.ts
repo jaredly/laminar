@@ -5,6 +5,7 @@ import {
 } from '../concrete-ir/layout-definitions.ts';
 import { stableHash } from '../stable-hash.ts';
 import { freezeTree, type SemanticFlow, type SemanticType } from '../frontend/elaborated.ts';
+import { refuseLoop, targetNames } from '../backend/loops.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import { LayoutTable, type Layout, type LayoutId } from '../concrete-ir/layouts.ts';
 import {
@@ -751,6 +752,8 @@ export function inferRepresentations(
                     callBack(i.out.id, direct, args, record.calls, chain);
                     break;
                 }
+                case 'loop':
+                    return refuseLoop(targetNames[source.target.abi], i.origin);
                 case 'scope': {
                     s.knownPlaces.clear();
                     const nested = clone(s);

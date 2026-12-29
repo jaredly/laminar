@@ -35,6 +35,8 @@ export type Walk = {
     /** The source of the loop, which errors about the member point at. */
     at: Spot;
     receiver: Ty;
+    /** Whether the lens on the source may replace it whole. */
+    whole: Ty;
     element: Ty;
     /** Whether the lens on an element may replace it whole. */
     replaceable: Ty;
@@ -56,7 +58,7 @@ export type Walk = {
 
 type Parts = Pick<
     Walk,
-    'mode' | 'receiver' | 'element' | 'replaceable' | 'env' | 'envReplaceable' | 'view'
+    'mode' | 'receiver' | 'whole' | 'element' | 'replaceable' | 'env' | 'envReplaceable' | 'view'
 > & { visit: Arrow; walker: Arrow };
 
 /** The type of the walker for `mode`, as a `where` clause writes it. */
@@ -81,7 +83,7 @@ export function walkerType(p: Parts): Ty & { tag: 'fn' } {
         fn(args, plain(tuple(), OWNED), undefined, needs, throws, effects) as Ty & { tag: 'fn' };
     return arrow(
         [
-            passed(p.receiver, REPLACEABLE),
+            passed(p.receiver, p.whole),
             ...carried(),
             plain(arrow([passed(p.element, p.replaceable), ...carried()], p.visit), SHARED),
         ],

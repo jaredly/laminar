@@ -42,7 +42,7 @@ import {
     type BundledLibraryMembers,
 } from './bundled-members.ts';
 import { importScheme } from './core/ir-scheme.ts';
-import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import { loopNotLowered, lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { finalizeConstants } from './finalize-constants.ts';
 import { resolveMethodEvidence } from './specialize/method-evidence.ts';
 import { settleSends } from './specialize/held-sends.ts';
@@ -586,14 +586,15 @@ export function lowerCheckedUnits(checked: CheckedProgram) {
     }
 }
 
-/** Refuse each `for`, which Phase 7 of docs/plans/for-loops-plan.md lowers for every target. */
+/** Refuse each loop that is not lowered yet: Phase 8 of docs/plans/for-loops-plan.md does the rest. */
 function refuseLoops({ graph }: CheckedProgram, elaborations: readonly AnalysisDefinition[]): void {
     const found = elaborations.flatMap((e): Diagnostic[] => {
         if (!isElaboration(e) || !e.loops) return [];
         const { sourceId } = e;
-        const locs = new Map(e.nodes.map((n) => [n.id, n.loc]));
-        return e.loops.map(({ node }) => {
-            const loc = locs.get(node);
+        return e.loops.flatMap((loop) => {
+            const message = loopNotLowered(loop);
+            if (!message) return [];
+            const loc = e.nodes.find((n) => n.id === loop.node)?.loc;
             const span =
                 sourceId === undefined || loc === undefined
                     ? undefined
@@ -601,7 +602,7 @@ function refuseLoops({ graph }: CheckedProgram, elaborations: readonly AnalysisD
             return {
                 stage: 'backend',
                 code: 'unsupported-for',
-                message: '`for` loops are checked, but no target can run them yet',
+                message,
                 ...(span ? { primary: { span, sourceId } } : {}),
                 related: [],
                 help: ['write the loop as a recursive function for now'],

@@ -1,3 +1,4 @@
+import { refuseLoop, targetNames } from '@/src/backend/loops.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
 import {
     nestedBlocks,
@@ -295,6 +296,8 @@ function lowerInstruction(b: BlockState, i: ValueInstruction): Outcome {
             return lowerCall(b, i);
         case 'closure':
             return lowerClosure(f, i);
+        case 'loop':
+            return refuseLoop(targetNames.esnext, i.origin);
         case 'scope':
             return lowerScope(b, i, lowerBlock);
         case 'case':

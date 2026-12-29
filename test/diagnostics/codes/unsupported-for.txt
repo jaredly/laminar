@@ -1,4 +1,4 @@
-backend error [unsupported-for]: `for` loops are checked, but no target can run them yet
+backend error [unsupported-for]: No target can run a `for x in ...` loop over a `List` yet
   --> codes/unsupported-for.lm:3:5
     |
   3 |     for x in xs {

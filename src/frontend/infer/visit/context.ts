@@ -127,8 +127,11 @@ export interface InferVisitContext extends InferContext {
 
     /** Find the member for each method requirement whose receiver is now known. */
     solveMethods(): void;
-    /** Ask for the member that walks `receiver` as a loop of this `mode` does, written `at`. */
-    requireWalker(mode: WalkMode, receiver: Ty, at: Spot): Walk;
+    /**
+     * Ask for the member that walks `receiver` as a loop of this `mode` does, written `at`. `whole`
+     * is whether a lens on it may replace all of it.
+     */
+    requireWalker(mode: WalkMode, receiver: Ty, whole: Ty, at: Spot): Walk;
     /** Make what a walker needs, throws and performs what the body it is given does. */
     oneArrow(walk: Walk): void;
     /**

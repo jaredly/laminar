@@ -1,0 +1,683 @@
+/** Programs with `for` loops (docs/plans/for-loops-plan.md), shared by the targets that run them. */
+const tree = `type Tree = [Tip, Node(Tree, Int, Tree)]
+impl Tree {
+    fn walkShared(t: Tree, mut ~env, ~view, visit) {
+        match t {
+            Tree.Tip -> ()
+            Tree.Node(left, value, right) -> {
+                walkShared(left, ~env, ~view, visit)
+                visit(value, ~env, ~view)
+                walkShared(right, ~env, ~view, visit)
+            }
+        }
+    }
+    fn walk(~t: ~Tree, mut ~env, ~view, visit) {
+        match ~t {
+            Tree.Tip -> ()
+            Tree.Node(left, value, right) -> {
+                walk(~left, ~env, ~view, visit)
+                visit(~value, ~env, ~view)
+                walk(~right, ~env, ~view, visit)
+            }
+        }
+    }
+    fn walkMut(mut ~t: mut ~Tree, mut ~env, ~view, visit) {
+        match ~t {
+            Tree.Tip -> ()
+            Tree.Node(left, value, right) -> {
+                walkMut(~left, ~env, ~view, visit)
+                visit(~value, ~env, ~view)
+                walkMut(~right, ~env, ~view, visit)
+            }
+        }
+    }
+}
+
+fn t3() Tree.Node(
+    Tree.Node(Tree.Tip, 1, Tree.Tip),
+    2,
+    Tree.Node(Tree.Tip, 3, Tree.Tip),
+)
+`;
+
+/** Loops over user types, which call a walker and need nothing of a target but functions. */
+export const walkerSamples = [
+    {
+        name: 'the order of the calls that a walker makes, as those written by hand',
+        source: `${tree}{
+    let mut byLoop = ""
+    for x in t3() { byLoop = "\${dup(~byLoop)}\${x}," }
+    let mut byHand = ""
+    Tree.walkShared(t3(), ~byHand, ~(), fn (x, mut ~out, ~_) { out = "\${dup(~out)}\${x},"
+        () })
+    (byLoop, byHand)
+}`,
+        expected: ['1,2,3,', '1,2,3,'],
+    },
+    {
+        name: 'shared values, some of which a closure around the loop captured',
+        source: `${tree}fn f(t: Tree, v: Vector(Int), k: Int) {
+  let g = fn (z: Int) { let mut s = 0
+    for x in t { s = dup(~s) + x * k + z + Vector.size(~v) }
+    s }
+  g(10)
+}
+f(t3(), [:1,2:], 2)`,
+        expected: 48,
+    },
+    {
+        name: 'lenses made before the loop, on a field and on an element',
+        source: `${tree}fn f(t: Tree) {
+  let mut r = {n: 1, v: [:5, 6:]}
+  { let a = ~r.n
+    let b = ~r.v[1]
+    for x in t { a = dup(~a) + x
+      b = dup(~b) * 2 } }
+  (dup(~r.n), dup(~r.v[0]), dup(~r.v[1]))
+}
+try { let r = f(t3())
+ Ok(r) } catch { IndexOutOfBounds(_) -> Err(0) }`,
+        expected: { kind: 'variant', name: 'Ok', items: [[7, 5, 48]] },
+    },
+    {
+        name: 'lenses that the body makes of places outside it',
+        source: `${tree}fn f(t: Tree) {
+  let mut r = {n: 1, v: [:5, 6:]}
+  for x in t { let a = ~r.n
+    a = dup(~a) + x
+    let b = ~r.v[0]
+    b = dup(~b) + 1 }
+  (dup(~r.n), dup(~r.v[0]))
+}
+try { let r = f(t3())
+ Ok(r) } catch { IndexOutOfBounds(_) -> Err(0) }`,
+        expected: { kind: 'variant', name: 'Ok', items: [[7, 8]] },
+    },
+    {
+        name: 'lenses of shared values, and other names for them',
+        source: `${tree}fn f(t: Tree, v: Vector(Int), r: {a: Int, w: Vector(Int)}) {
+  let w = ~v
+  let e = ~v[1]
+  let mut s = 0
+  for x in t { s = dup(~s) + x + dup(~v[0]) + dup(~w[1]) + dup(~e) + dup(~r.w[0]) }
+  s
+}
+try { let r = f(t3(), [:10, 100:], {a: 1, w: [:1000:]})
+ Ok(r) } catch { IndexOutOfBounds(_) -> Err(0) }`,
+        expected: { kind: 'variant', name: 'Ok', items: [3636] },
+    },
+    {
+        name: 'a field that is empty as each pass starts',
+        source: `${tree}fn eat(mut s: String) { "\${s}." }
+fn f(t: Tree) {
+  let mut r = {a: "a", b: 1}
+  let mut kept = r.a
+  for x in t { r.a = "b\${x}"
+     r.b = dup(~r.b) + x
+     kept = eat(r.a) }
+  r.a = "q"
+  ("\${kept}\${r.a}", dup(~r.b))
+}
+f(t3())`,
+        expected: ['b3.q', 7],
+    },
+    {
+        name: 'loops in loops, which carry what the outer ones do',
+        source: `${tree}fn f(t: Tree) {
+  let mut u = t3()
+  let mut log = ""
+  let mut n = 0
+  for x in t { for mut ~y in ~u { n = dup(~n) + 1
+      y = dup(~y) + x
+      for ~z in ~t3v() { log = "\${dup(~log)}\${dup(~z)}" 
+         y = dup(~y) + dup(~z) } } }
+  for ~y in ~u { log = "\${dup(~log)}|\${dup(~y)}" }
+  (n, log)
+}
+fn t3v() ~{ lens held <- Tree.Node(Tree.Tip, 1, Tree.Tip)
+  () }
+f(t3())`,
+        expected: [9, '111111111|10|11|12'],
+    },
+    {
+        name: 'a throw part way, which keeps what passes before it did',
+        source: `${tree}fn f(t: Tree) {
+  let mut n = 0
+  let mut s = "x"
+  let c = try { for x in t { n = dup(~n) + x
+     let mut keep = "k\${x}"
+     if x == 2 { throw Stop(x, keep) } else { s = keep } }
+     "none" } catch { Stop(a, b) -> "\${a}\${b}" }
+  (c, n, s)
+}
+f(t3())`,
+        expected: ['2k2', 3, 'k1'],
+    },
+    {
+        name: 'a throw part way through writing a tree',
+        source: `${tree}fn f(mut ~t: mut ~Tree) { for mut ~x in ~t { x = dup(~x) + 10
+  if dup(~x) == 12 { throw Stop } else { () } } }
+{ let mut t = t3()
+  let c = try { f(~t)
+    0 } catch { Stop -> 1 }
+  let mut o = ""
+  for ~x in ~t { o = "\${dup(~o)} \${dup(~x)}" }
+  (c, o) }`,
+        expected: [1, ' 11 12 3'],
+    },
+    {
+        name: 'a `try` in a body, whose `catch` gets a value that was carried',
+        source: `${tree}fn f(t: Tree) {
+  let mut s = "x"
+  for x in t { s = try { let old = s
+      if x == 2 { throw Bad(old) } else { "\${old}\${x}" } } catch { Bad(o) -> "<\${o}>" } }
+  s
+}
+f(t3())`,
+        expected: '<x1>3',
+    },
+    {
+        name: 'branches that take a carried value and put one back',
+        source: `${tree}fn f(t: Tree) {
+  let mut s = "x"
+  let mut u = "u"
+  for x in t { match x { 1 -> { let old = s
+        s = "\${old}1" }
+      2 -> { let old = u
+        u = "\${old}2" }
+      _ -> () } }
+  (s, u)
+}
+f(t3())`,
+        expected: ['x1', 'u2'],
+    },
+    {
+        name: 'a generic function whose two loops carry different types',
+        source: `${tree}fn both(c) { let mut n = 0
+  for x in c { n = dup(~n) + x }
+  let mut s = ""
+  let mut m = 0
+  for x in c { s = "\${dup(~s)}\${x}"
+    m = m + 1 }
+  (n, s, m) }
+fn again(c) { both(c) }
+again(t3())`,
+        expected: [6, '123', 3],
+    },
+    {
+        name: 'a generic function that writes through a lens',
+        source: `${tree}fn grow(mut ~c, by) { for mut ~x in ~c { x = dup(~x) + by } }
+{ let mut t = t3()
+  grow(~t, 5)
+  let mut o = 0
+  for ~x in ~t { o = dup(~o) + dup(~x) }
+  o }`,
+        expected: 21,
+    },
+    {
+        name: 'a dependency that the body reads',
+        source: `${tree}fn f(t: Tree) { let mut n = 0
+ for x in t { n = dup(~n) + #get() + x }
+ n }
+{ inject get = fn () { 5 }
+ f(t3()) }`,
+        expected: 21,
+    },
+    {
+        name: 'places used whole, by field, and by a match that borrows them',
+        source: `${tree}fn bump(mut ~r: mut ~{a: Int, b: String}) { r.a = dup(~r.a) + 1 }
+type E = [A(Int, Int), B]
+fn f(t: Tree) {
+  let mut r = {a: 0, b: "b"}
+  let mut e = E.A(1, 2)
+  let mut o = Some(3)
+  for x in t { bump(~r)
+    r.b = "\${dup(~r.b)}\${x}"
+    match ~e { E.A(p, q) -> { p = dup(~p) + dup(~q) + x }
+       E.B -> () }
+    match ~o { Some(p) -> { p = dup(~p) * x }
+       None -> () }
+    let mut old = r
+ r = {a: 7 + x, b: old.b} }
+  (dup(~r.a), r.b, match e { E.A(a, _) -> a
+     E.B -> 0 }, o)
+}
+f(t3())`,
+        expected: [10, 'b123', 13, { kind: 'variant', name: 'Some', items: [18] }],
+    },
+    {
+        name: 'a lens with a cleanup that names carried places',
+        source: `${tree}fn f(t: Tree) {
+  let mut r = {n: 0, s: "", k: 0}
+  let mut log = ""
+  for x in t { let h = ~{ lens held <- x
+          r.n = dup(~r.n) + held
+          log = "\${dup(~log)}e" }
+     h = dup(~h) + 1 }
+  (dup(~r.n), log)
+}
+f(t3())`,
+        expected: [9, 'eee'],
+    },
+    {
+        name: 'a closure in the body',
+        source: `${tree}fn ap(g, n) { g(n) }
+fn f(t: Tree, k: Int, v: Vector(Int)) {
+  let mut s = 0
+  for x in t { let z = x + 1
+     s = dup(~s) + ap(fn (q) { q * z + k + Vector.size(~v) }, x) }
+  s
+}
+f(t3(), 100, [:1:])`,
+        expected: 323,
+    },
+    {
+        name: 'a function that is a shared value',
+        source: `${tree}fn f(t: Tree, g) {
+  let mut s = 0
+  for x in t { s = dup(~s) + g(x) }
+  s
+}
+f(t3(), fn (n) { n * 2 })`,
+        expected: 12,
+    },
+    {
+        name: 'a body that always throws',
+        source: `${tree}fn f(t: Tree) { for x in t { throw Stop(x) } }
+try { f(t3())
+ 0 } catch { Stop(n) -> n }`,
+        expected: 1,
+    },
+    {
+        name: 'a walker made of loops over what its type holds',
+        source: `${tree}type R = {a: Tree, b: Tree}
+impl R { fn walkShared(r: R, mut ~env, ~view, visit) {
+   for x in r.a { visit(x, ~env, ~view) }
+   for x in r.b { visit(x, ~env, ~view) } }
+  fn walkMut(mut ~r: mut ~R, mut ~env, ~view, visit) {
+   for mut ~x in ~r.a { visit(~x, ~env, ~view) }
+   for mut ~x in ~r.b { visit(~x, ~env, ~view) } } }
+fn f(mut r: R) { let mut n = 0
+ for mut ~x in ~r { x = dup(~x) * 2
+   n = dup(~n) + 1 }
+ for x in r { n = dup(~n) * 10 + x }
+ n }
+f(R.{a: t3(), b: t3()})`,
+        expected: 6246246,
+    },
+    {
+        name: 'elements made of several places, taken apart in the header',
+        source: `type P = [P(Int, String)]
+type Two = [Nil, C(P, (Int, Int), Two)]
+impl Two { fn walkMut(mut ~t: mut ~Two, mut ~env, ~view, visit) { match ~t { Two.Nil -> ()
+     Two.C(p, q, r) -> { visit(~(p, q), ~env, ~view)
+        walkMut(~r, ~env, ~view, visit) } } }
+  fn walkOwned(mut t: Two, mut ~env, ~view, visit) { match t { mut Two.Nil -> ()
+     mut Two.C(p, q, r) -> { visit((p, q), ~env, ~view)
+        walkOwned(r, ~env, ~view, visit) } } } }
+fn f(mut t: Two) { let mut o = ""
+ for mut ~(P.P(n, s), (a, b)) in ~t { n = dup(~n) + dup(~a)
+    s = "\${dup(~s)}!"
+    b = 9 }
+ for mut (P.P(n, s), (a, b)) in t { o = "\${dup(~o)}\${n}\${s}\${a}\${b};" }
+ o }
+f(Two.C(P.P(1, "one"), (2, 3), Two.C(P.P(4, "four"), (5, 6), Two.Nil)))`,
+        expected: '3one!29;9four!59;',
+    },
+    {
+        name: 'a lens on an element of a borrowed list',
+        source: `${tree}fn f(mut ~l: mut ~List(Tree)) { match ~l { [a, ...rest] -> { for mut ~x in ~a { x = 0 } }
+   [] -> () } }
+{ let mut l = [t3(), t3()]
+ f(~l)
+ let mut n = 0
+ match ~l { [a, ...r] -> { for ~x in ~a { n = dup(~n) + dup(~x) + 1 } }
+   [] -> () }
+ n }`,
+        expected: 3,
+    },
+    {
+        name: 'a `walkOwned` that shares its source',
+        source: `type W = [W(Int)]
+impl W { fn walkOwned(t: W, mut ~env, ~view, visit) { match t { W.W(n) -> { visit(dup(n), ~env, ~view) } } } }
+fn f(mut w: W) { let mut n = 0
+ for mut x in w { n = x }
+ n }
+f(W.W(3))`,
+        expected: 3,
+    },
+    {
+        name: 'a walker that calls the function that loops over it',
+        source: `fn count(c) { let mut n = 0
+ for x in c { n = dup(~n) + x }
+ n }
+type One = Int
+impl One { fn walkShared(One.(n), mut ~env, ~view, visit) {
+ if n > 0 { visit(count(One.(n - 1)) + 1, ~env, ~view) } else { () } } }
+count(One.(4))`,
+        expected: 4,
+    },
+    {
+        name: 'linear elements, and a linear value that passes hand on',
+        source: `type linear Ticket = Int
+impl Ticket { fn redeem(mut Ticket.(n)) n }
+type linear Tickets(a) = [End, More(a, Tickets(a))]
+impl Tickets {
+    fn walkOwned(mut t: Tickets(a), mut ~env, ~view, visit) {
+        match t {
+            mut Tickets.End -> ()
+            mut Tickets.More(first, rest) -> {
+                visit(first, ~env, ~view)
+                walkOwned(rest, ~env, ~view, visit)
+            }
+        }
+    }
+}
+first :: () => mut Option(Ticket)
+fn first() Option.Some(Ticket.(50))
+fn f(mut ts: Tickets(Ticket)) { let mut n = 0
+  let mut keep = first()
+  for mut t in ts { n = dup(~n) + Ticket.redeem(t)
+     match keep { mut Option.Some(k) -> { n = dup(~n) + Ticket.redeem(k)
+          keep = Option.None }
+        mut Option.None -> { keep = Option.Some(Ticket.(7)) } } }
+  match keep { mut Option.Some(k) -> Ticket.redeem(k) + n
+     mut Option.None -> n } }
+f(Tickets.More(Ticket.(1), Tickets.More(Ticket.(2), Tickets.More(Ticket.(3), Tickets.End))))`,
+        expected: 63,
+    },
+    {
+        name: 'a walker that throws between two elements',
+        source: `type V = {items: Vector(Int)}
+impl V { fn walkMut(mut ~v: mut ~V, mut ~env, ~view, visit) { visit(~v.items[0], ~env, ~view)
+   visit(~v.items[9], ~env, ~view) } }
+{ let mut v = V.{items: [:1:]}
+  let mut n = 0
+  let r = try { for mut ~x in ~v { x = 5
+      n = dup(~n) + 1 }
+    0 } catch { IndexOutOfBounds(_) -> 1 }
+  (r, n) }`,
+        expected: [1, 1],
+    },
+    {
+        name: 'an owned lens that the body uses',
+        source: `${tree}fn say(text) { try { print(text) } catch { IoError(_) -> () } }
+fn opened() ~{ lens held <- 1
+  say("end \${held}") }
+fn g(own ~h, t: Tree) { for x in t { h = dup(~h) + x } }
+{ g(~opened(), t3())
+  2 }`,
+        expected: 2,
+        output: 'end 7\n',
+    },
+];
+
+/** Loops over built-in sources, which are a `loop` in the IR. */
+export const builtInLoopSamples = [
+    {
+        name: 'range bounds run once in order, even for an empty range',
+        source: `fn bound(mut ~order: mut ~Int, digit: Int, value: Int) {
+    order := dup(~order) * 10 + digit
+    value
+}
+fn digits(mut ~result: mut ~Int, i: Int, end: Int) {
+    if i < end {
+        result := dup(~result) * 10 + i
+        digits(~result, i + 1, end)
+    } else { () }
+}
+{
+    let mut order = 0
+    let mut value = 0
+    for i in bound(~order, 1, 2)..bound(~order, 2, 5) {
+        value := dup(~value) * 10 + i
+    }
+    for i in bound(~order, 3, 4)..bound(~order, 4, 2) {
+        value := i + 0
+    }
+    let mut recursed = 0
+    digits(~recursed, 2, 5)
+    (value, recursed, order)
+}`,
+        expected: [234, 234, 1234],
+    },
+    {
+        name: 'a nested loop in a match visits the elements of a slice',
+        source: `{
+    let mut values = [:10, 20, 30, 40:]
+    for i in 0..3 {
+        match i {
+            1 -> for mut ~item in ~Vector.slice(1, 3, ~values) { item := dup(~item) + i }
+            _ -> ()
+        }
+    }
+    let mut sum = 0
+    for ~item in ~values { sum := dup(~sum) + dup(~item) }
+    (sum, dup(~values[0]), dup(~values[1]), dup(~values[2]), dup(~values[3]))
+}`,
+        expected: [102, 10, 21, 31, 40],
+    },
+    {
+        name: 'a throw restores the element and vector loans before the catch',
+        source: `fn visit(mut ~values: mut ~Vector(Int), i: Int, end: Int) {
+    if i < end {
+        let n = {
+            let item = ~values[i]
+            let n = dup(~item)
+            item := n + 10
+            n
+        }
+        if n == 2 { throw Stop(n) } else { visit(~values, i + 1, end) }
+    } else { () }
+}
+{
+    let mut values = [:1, 2, 3:]
+    let caught = try {
+        for mut ~item in ~values {
+            let n = dup(~item)
+            item := n + 10
+            if n == 2 { throw Stop(n) } else { () }
+        }
+        0
+    } catch { Stop(n) -> n }
+    let mut recursed = [:1, 2, 3:]
+    let caughtRecursed = try {
+        visit(~recursed, 0, 3)
+        0
+    } catch {
+        Stop(n) -> n
+        IndexOutOfBounds(_) -> -1
+    }
+    let loopResult = (caught, dup(~values[0]), dup(~values[1]), dup(~values[2]))
+    let recursiveResult = (caughtRecursed, dup(~recursed[0]), dup(~recursed[1]), dup(~recursed[2]))
+    (loopResult, recursiveResult)
+}`,
+        expected: [
+            [2, 11, 12, 3],
+            [2, 11, 12, 3],
+        ],
+    },
+    {
+        name: 'an element loop reads a shared vector',
+        source: `{
+    let values = [:1, 2, 3:]
+    let mut sum = 0
+    for ~item in ~values { sum := dup(~sum) + dup(~item) }
+    (sum, Vector.size(~values))
+}`,
+        expected: [6, 3],
+    },
+    {
+        name: 'a range held in a variable and walked twice',
+        source: `fn f(r: Range) { let mut n = 0
+ for i in r { for mut j in dup(~r) { n = dup(~n) * 10 + i * j } }
+ n }
+f(1..3)`,
+        expected: 1224,
+    },
+    {
+        name: 'a walker beside a loop over a range',
+        source: `${tree}type Bag = {items: Tree, name: String}
+impl Bag { fn walkShared(b: Bag, mut ~env, ~view, visit) { Tree.walkShared(b.items, ~env, ~view, visit) }
+  fn walk(~b: ~Bag, mut ~env, ~view, visit) { for x in 0..2 { () }
+    Tree.walk(~b.items, ~env, ~view, visit) } }
+fn f(b: Bag) { let mut n = 0
+ for x in b { n = dup(~n) + x }
+ for ~x in ~b { n = dup(~n) + dup(~x) }
+ n }
+f(Bag.{items: t3(), name: "x"})`,
+        expected: 12,
+    },
+    {
+        name: 'a slice, and a pattern over elements that are tuples',
+        source: `fn f(mut ~v: mut ~Vector(String), n: Int) { for mut ~s in ~Vector.slice(0, n, ~v) { let old = s
+   s = "\${old}\${n}" } }
+{ let mut v = [:"a", "b", "c":]
+  let r = try { f(~v, 2)
+     1 } catch { InvalidSlice(_) -> 0 }
+  let mut o = ""
+  for ~s in ~v { o = "\${dup(~o)}\${dup(~s)}," }
+  let w = [:(1, 2), (3, 4):]
+  for ~(a, b) in ~w { o = "\${dup(~o)}\${dup(~a)}\${dup(~b)}" }
+  (r, o) }`,
+        expected: [1, 'a2,b2,c,1234'],
+    },
+    {
+        name: 'a lens on a vector whose element type is inferred',
+        source: `fn f(mut ~v) { for mut ~x in ~v { x = dup(~x) + 1 }
+ Vector.size(~v) }
+fn g(mut ~v) { let n = Vector.size(~v)
+ for mut ~x in ~v { x = n + 0 }  }
+{ let mut v = [:1, 2:]
+ g(~v)
+ let mut n = 0
+ for ~x in ~v { n = dup(~n) * 10 + dup(~x) }
+ n }`,
+        expected: 22,
+    },
+    {
+        name: 'a throw after an outer value was moved',
+        source: `fn f(n: Int) { let mut a = "a"
+  let r = try { for i in 0..n { let mut c = a
+       if i == 2 { throw Stop("\${c}!") } else { a = "\${c}\${i}" } }
+     "end" } catch { Stop(s) -> s }
+  r }
+(f(2), f(5))`,
+        expected: ['end', 'a01!'],
+    },
+    {
+        name: 'loops in the cleanup of a lens',
+        source: `${tree}fn say(text) { try { print(text) } catch { IoError(_) -> () } }
+fn opened(k: Int) ~{ lens held <- 1
+  let mut o = ""
+  for i in 0..3 { o = "\${dup(~o)}\${i * k}" }
+  for x in t3() { o = "\${dup(~o)}\${x + k}" }
+  say("\${o} \${held}") }
+{ let h = ~opened(2)
+  h = 5
+  1 }`,
+        expected: 1,
+        output: '024345 5\n',
+    },
+    {
+        name: 'a cleanup whose loops use what is around the lens',
+        source: `${tree}fn f(t: Tree) { let mut log = ""
+  let mut n = 0
+  { let h = ~{ lens held <- 1
+       for x in t { n = dup(~n) + x * dup(~held) }
+       for i in 0..2 { log = "\${dup(~log)}\${i}" } }
+    h = 10 }
+  (n, log) }
+f(t3())`,
+        expected: [60, '01'],
+    },
+    {
+        name: 'the lens on an element, under another name, in inner loops of both kinds',
+        source: `${tree}fn f(mut ~t: mut ~Tree, u: Tree) { for mut ~x in ~t { let a = ~x
+    for y in u { a = dup(~a) + y }
+    for i in 0..2 { a = dup(~a) + i
+       for y in u { x2(~a, y) } } } }
+fn x2(mut ~a: mut ~Int, y: Int) { a = dup(~a) + y * 100 }
+{ let mut t = t3()
+  f(~t, t3())
+  let mut o = 0
+  for ~x in ~t { o = dup(~o) + dup(~x) }
+  o }`,
+        expected: 3627,
+    },
+    {
+        name: 'an element that an inner loop takes and puts back',
+        source: `${tree}fn f(mut ~v: mut ~Vector(String), t: Tree) { for mut ~s in ~v { for x in t { if x > 1 { let old = s
+     s = "\${old}\${x}" } else { () } } } }
+{ let mut v = [:"a", "b":]
+  f(~v, t3())
+  let mut o = ""
+  for ~s in ~v { o = "\${dup(~o)}\${dup(~s)}" }
+  o }`,
+        expected: 'a23b23',
+    },
+    {
+        name: 'an empty range, and a body whose value is dropped',
+        source: `{ let mut n = 0
+ for i in 3..1 { n = 9 }
+ for _ in 0..3 { n = dup(~n) + 1 
+   "dropped" }
+ n }`,
+        expected: 3,
+    },
+];
+
+export const cancelledBuiltInLoop = {
+    source: `fn say(text) { try { print(text) } catch { IoError(_) -> () } }
+fn openVector() ~{
+    lens held <- [:1, 2:]
+    let first = try { dup(~held[0]) } catch { IndexOutOfBounds(_) -> 0 }
+    say("close vector \${first}")
+}
+fn openPass() ~{
+    lens held <- "pass"
+    say("close \${held}")
+}
+fn job(ready) {
+    for mut ~item in ~openVector() {
+        let pass = ~openPass()
+        item := dup(~item) + 10
+        chanSend(ready, 1)
+        sleep(100000)
+        say("not reached")
+    }
+}
+{
+    let ready = chanNew()
+    let task = ~async job(ready)
+    let _ = chanRecv(ready) + 1
+    Task.cancel(~task)
+    say("after")
+    1
+}`,
+    expected: 1,
+    output: 'close pass\nclose vector 11\nafter\n',
+};
+
+export const cancelledWalkerLoop = {
+    source: `${tree}fn say(text) { try { print(text) } catch { IoError(_) -> () } }
+fn openPass(x: Int) ~{ lens held <- "pass"
+ say("close \${x} \${held}") }
+fn job(ready, t: Tree) {
+    let mut n = 0
+    for x in t { let pass = ~openPass(x)
+       n = x + 0
+       chanSend(ready, 1)
+       sleep(100000)
+       say("not reached") }
+}
+{ let mk = t3()
+ let ready = chanNew()
+  let task = ~async job(ready, mk)
+  let _ = chanRecv(ready) + 1
+  Task.cancel(~task)
+  say("after")
+  1 }`,
+    expected: 1,
+    output: 'close 1 pass\nafter\n',
+};

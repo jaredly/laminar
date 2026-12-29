@@ -2401,6 +2401,7 @@ export function verifyTypedProgram(
                                             refs.push(part.source.slot);
                                 } else if (
                                     instruction.op === 'scope' ||
+                                    instruction.op === 'loop' ||
                                     instruction.op === 'inject'
                                 )
                                     scan(instruction.body);
@@ -2489,6 +2490,20 @@ export function verifyTypedProgram(
                         result = verifyBlock(i.body, s);
                         if (!i.body.diverges) feq(result.type, i.out.type);
                         break;
+                    case 'loop': {
+                        feq(i.out.type, irPlain(irUnit()), i.origin);
+                        const pass = clone(s);
+                        // The first pass may rely only on the facts available on every pass.
+                        forgetFacts(pass);
+                        const again = verifyBlock(i.body, pass);
+                        if (!i.body.diverges) {
+                            eq(plain(again), irCon('Bool'), i.origin);
+                            agree(s, [pass], [...s.slots.keys()]);
+                            if ([...s.loans].some(([id, loan]) => pass.loans.get(id) !== loan))
+                                fail('A loop pass replaces a loan from outside it', i.origin);
+                        }
+                        break;
+                    }
                     case 'trap': {
                         const d = i.diagnostic;
                         if (

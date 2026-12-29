@@ -6,7 +6,6 @@ import type { Sink } from '../../../throws.ts';
 import type { LoopPlace } from '../../elaborated.ts';
 import type { Spot } from '../../mismatch.ts';
 import {
-    FIXED,
     OWNED,
     REPLACEABLE,
     TypeDiagnostic,
@@ -50,7 +49,7 @@ export function forBody(ctx: InferVisitContext, n: For, env: Env): Ty {
     const source =
         n.source.type === 'lens' ? borrowSource(ctx, n.source.lens, mode, env) : undefined;
     const receiver = source ? source.type : ownSource(ctx, n.source as Linear, mode, env);
-    const walk = ctx.requireWalker(mode, receiver, at);
+    const walk = ctx.requireWalker(mode, receiver, source?.replaceable ?? REPLACEABLE, at);
     const element = source
         ? lendElement(ctx, n, walk, source.whole, sub)
         : ownElement(ctx, n, walk, sub);
@@ -68,7 +67,14 @@ export function forBody(ctx: InferVisitContext, n: For, env: Env): Ty {
     ctx.ownership.forget(scope);
 
     const carried = carriedPlaces(ctx, n, outside, body.used);
-    if (walk.found !== 'built-in') restoreCarried(ctx, outside, carried, body.unwound());
+    if (walk.found !== 'built-in') {
+        restoreCarried(ctx, outside, carried, body.unwound());
+        for (const { type } of carried.places.captured)
+            ctx.solver.require('Copyable', type, n.loc, [
+                'linear-plain',
+                'The walker of this loop is given its body as a function, which needs its own copy of each shared value that it uses, and one of them is linear',
+            ]);
+    }
     giveBody(ctx, walk, body, carried);
     ctx.builder.loops.push({
         node: ctx.builder.node(n),
@@ -154,7 +160,7 @@ function borrowSource(
     source: Lens,
     mode: WalkMode,
     env: Env,
-): { type: Ty; whole: Binding; release: () => void } {
+): { type: Ty; replaceable: Ty; whole: Binding; release: () => void } {
     const view = ctx.lens(source, env);
     if (view.empty?.length)
         ctx.error(
@@ -176,15 +182,13 @@ function borrowSource(
     ctx.effects.pending.push(end);
     return {
         type,
+        replaceable: view.replaceable ?? REPLACEABLE,
         whole,
         release: () => {
             release();
             ctx.effects.watch(end, () => ctx.effects.under(effects, () => view.put(type)));
             ctx.effects.performsEnd(effects, source.loc);
-            ctx.record(
-                source,
-                flow(type, type, mode === 'read' ? FIXED : view.replaceable, view.lensMode),
-            );
+            ctx.record(source, flow(type, type, view.replaceable, view.lensMode));
         },
     };
 }
@@ -426,7 +430,7 @@ function leaveOutside(
 type Carried = {
     /** What names each place in `env`, and the state it was found in. */
     writable: { root: Root; path: Binding['path']; type: Ty; name: string; flag?: Ty }[];
-    places: { env: LoopPlace<Ty>[]; view: LoopPlace<Ty>[] };
+    places: Record<'env' | 'view' | 'captured' | 'local', LoopPlace<Ty>[]>;
 };
 
 /** Which places of `used` a walker has to carry to each run of the body, and at which types. */
@@ -448,16 +452,33 @@ function carriedPlaces(
                 if (found[i] !== b && same(found[i]!)) found.splice(i, 1);
         }
     }
-    const carried: Carried = { writable: [], places: { env: [], view: [] } };
+    const carried: Carried = {
+        writable: [],
+        places: { env: [], view: [], captured: [], local: [] },
+    };
     for (const b of found) {
         const { root, path } = b;
-        // A shared value is captured.
-        if (root.shared || ctx.ownership.plain.has(root)) continue;
-        const state = entry[roots.indexOf(root)]!.path;
+        const { path: state, borrows } = entry[roots.indexOf(root)]!;
+        // The body may name the place through an alias of its own.
+        let { permit } = b;
+        while (permit && !borrows.has(permit)) permit = permit.parent;
+        const place = (type: Ty): LoopPlace<Ty> => ({
+            place: root.place!,
+            path: [...path],
+            type,
+            ...(permit ? { permit: permit.id } : {}),
+        });
+        if (root.shared || ctx.ownership.plain.has(root)) {
+            carried.places.captured.push(place(ctx.ownership.at(state.type, path, n.loc)));
+            continue;
+        }
         const name = ctx.ownership.places.get(root)?.name ?? 'a place outside it';
         const holes = state.empty.filter((hole) => ctx.ownership.overlaps(hole, path));
         // One that starts empty is filled and emptied by each pass, for itself alone.
-        if (holes.some((hole) => hole.length <= path.length)) continue;
+        if (holes.some((hole) => hole.length <= path.length)) {
+            carried.places.local.push(place(tuple()));
+            continue;
+        }
         if (holes.length)
             ctx.error(
                 'loop-state',
@@ -466,10 +487,9 @@ function carriedPlaces(
                 ctx.ownership.movedAt(root, holes[0]!),
             );
         const type = ctx.ownership.at(state.type, path, n.loc);
-        const place = { place: root.place!, path: [...path], type };
-        if (root.readOnly) carried.places.view.push(place);
+        if (root.readOnly) carried.places.view.push(place(type));
         else {
-            carried.places.env.push(place);
+            carried.places.env.push(place(type));
             carried.writable.push({ root, path, type, name, flag: wholeFlag(b) });
         }
     }

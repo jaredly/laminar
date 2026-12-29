@@ -11,6 +11,7 @@ import {
  * return and that threw. The program must be verified typed IR, and the result is not yet
  * verified. The contract is in docs/linear-ir.md.
  */
+import { refuseLoop } from '../backend/loops.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import {
@@ -298,6 +299,8 @@ class Lowering {
         body: IRBlock,
         private readonly descriptors: ReadonlyMap<string, ReportingDescriptor>,
         private readonly runtime: (definition: string) => string,
+        /** What messages call the target that this is for. */
+        private readonly target: string,
     ) {
         this.outcomes = outcomes;
         this.origin = body.origin;
@@ -1697,6 +1700,8 @@ class Lowering {
                 return unsupported('borrowed matches', i.origin);
             case 'native':
                 return unsupported('direct native calls', i.origin);
+            case 'loop':
+                return refuseLoop(this.target, i.origin);
             case 'scope': {
                 if (i.out.type.tag !== 'flow') return this.block(i.body) ?? UNIT;
                 if (!this.run(i.body.instructions)) return UNIT;
@@ -3080,8 +3085,15 @@ export function lowerLinearProgram(program: TypedProgram, root?: string): Linear
         return variant(instance.definition, empty).key;
     };
     const lowering = (unit: IRUnit, body: IRBlock) =>
-        new Lowering(program.imports, unit, refer, outcomes, body, descriptors, (d) =>
-            runtimeDefinition(program, d),
+        new Lowering(
+            program.imports,
+            unit,
+            refer,
+            outcomes,
+            body,
+            descriptors,
+            (d) => runtimeDefinition(program, d),
+            root === undefined ? 'JavaScript' : 'Lean',
         );
     const drain = (): void => {
         for (let next = waiting.shift(); next; next = waiting.shift()) {

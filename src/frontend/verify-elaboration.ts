@@ -239,7 +239,8 @@ export function verifyElaboration(e: Elaboration): void {
         if (!l.builtIn === !l.evidence) fail('A loop has no one walker', l.node);
         type(l.element);
         if (l.evidence) type(l.evidence.type);
-        for (const p of [...l.env, ...l.view]) {
+        for (const p of [...l.env, ...l.view, ...l.captured, ...l.local]) {
+            if (p.permit && !loans.has(p.permit)) fail('Unknown loop place permit', l.node);
             if (!p.place.startsWith(`${e.id}/p`)) fail('Unscoped loop place', l.node);
             path(p.path);
             type(p.type);
