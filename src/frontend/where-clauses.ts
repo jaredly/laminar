@@ -1,6 +1,14 @@
 import type { Decl, Linear, Type } from './ast.ts';
 import { TypeDiagnostic } from './types.ts';
 
+/** The members a declaration's `where` clause calls with a lens on the receiver. */
+export const lensMembers = (declaration: Decl | undefined): ReadonlySet<string> =>
+    new Set(
+        declaration?.constraints?.flatMap((c) =>
+            c.ann.type === 'fn' && c.ann.args[0]?.type === 'lens' ? [c.member.text] : [],
+        ),
+    );
+
 /** Validate source shape separately from the constraint solver. */
 export function validateWhereClause(ast: Linear, declaration: Decl): void {
     if (!declaration.constraints) return;
@@ -63,11 +71,17 @@ export function validateWhereClause(ast: Linear, declaration: Decl): void {
             fail(constraint.loc, 'A method constraint must state a whole function type');
         if (type.type === 'fn') {
             const first = type.args[0];
-            const passed = first?.type === 'mut' ? first.value : first;
+            // A borrowed lens gives back what it took, so it says neither `own` nor a second type.
+            const passed =
+                first?.type === 'mut'
+                    ? first.value
+                    : first?.type === 'lens' && first.access !== 'own' && !first.right
+                      ? first.left
+                      : first;
             if (passed?.type !== 'id' || passed.text !== name)
                 fail(
                     constraint.loc,
-                    'The first parameter must be the receiver variable, passed plainly or as `mut`',
+                    'The first parameter must be the receiver variable, passed plainly or as `mut`, `~` or `mut ~`',
                 );
         }
         variables(type, available);

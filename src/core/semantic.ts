@@ -575,9 +575,15 @@ export const splitMethods = (
         constraints: methods.map(({ member }, i) => {
             const type = (taken.args[i] as FlowTy & { tag: 'plain' }).value;
             const receiver = type.tag === 'fn' ? type.args[0] : undefined;
-            if (receiver?.tag !== 'plain') throw new Error('A method requirement has no receiver');
-            return { receiver: receiver.value, member, type };
+            if (!receiver) throw new Error('A method requirement has no receiver');
+            return { receiver: receiverType(receiver), member, type };
         }),
     };
 };
+/** The type of the receiver that a method takes as `position`: a lens on it borrows it. */
+export function receiverType(position: FlowTy): Ty;
+export function receiverType(position: SemanticFlow): SemanticType;
+export function receiverType(position: FlowTy | SemanticFlow): Ty | SemanticType {
+    return position.tag === 'plain' ? position.value : position.read;
+}
 export const mono = (body: Ty): Scheme => ({ quantified: [], body });

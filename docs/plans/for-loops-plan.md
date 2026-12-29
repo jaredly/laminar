@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 3 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 4 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -402,8 +402,8 @@ for the npm packages. Nothing was added to the repository.
   second loop that carries a `String` is refused (`type-mismatch`). With `mut ~env` the clause is
   refused even for one loop, and the checker crashes while reporting it.
 - A `where` clause could not name a `mut`, `~` or `mut ~` receiver (`invalid-where-clause`); Phase 3
-  allowed `mut`. A quick patch for `~` and `mut ~` got such a clause through type checking, but
-  lowering then failed IR verification, so lens receivers are real work.
+  allowed `mut` and Phase 4 the lenses. A quick patch for `~` and `mut ~` got such a clause through
+  type checking, but lowering then failed IR verification.
 - A user `next`, shared over a tree or lending over a list, runs today.
 - The Lean target refuses `Int` today. Lean is not installed where this was checked, so no Lean was
   compiled.
@@ -479,12 +479,25 @@ built-in loop.
   Phase 6 therefore cannot get `shared-into-mut` for the source of a move loop from a dot call; it
   has to pass the source as an ordinary argument.
 
-### Phase 4 — Lens receivers in `where` clauses (complex)
+### Phase 4 — Lens receivers in `where` clauses (complex) ✅
 
 - Allow `~a` and `mut ~a`. Take the receiver's type out of a lens parameter in
   [`core/semantic.ts`](../../src/core/semantic.ts), and lower a required call with a lens
   receiver.
 - Tests: evidence across modules, and a member whose lens mode does not fit.
+- As built: `x.m()` borrows `x` when the clause gives `m` a lens receiver. A dot call on a known type
+  still does not borrow. There is no other way to spell a required call, since `a.m(~x)` reads as a
+  field of a local `a`. The receiver must be a variable or a field path; an indexed or computed one
+  is `method-receiver`.
+- The checker passes the receiver as an ordinary lens argument, and marks the call in `methodCalls`
+  with `lens`, which [`lower-typed.ts`](../../src/typed-ir/lower-typed.ts) reads to lower the
+  receiver as a lens, before the others. Nothing after the typed IR changed.
+- A dot call on a shared value is given a copy. `desugar-plain.ts` leaves the place in reach when the
+  clause has a lens receiver under that name, so the call reads the place itself, and a `mut ~` one is
+  `plain-lens`.
+- A member that takes `~` fits a `mut ~` clause, by the existing rule for function values. `own ~a` is
+  refused in a clause.
+- `missing-constraint` suggests `~a` or `mut ~a` when the receiver is such a parameter.
 
 ### Phase 5 — Walker requirements in `where` clauses (complex)
 

@@ -1021,11 +1021,13 @@ export class Inferencer implements InferVisitContext {
                     const member = this.scope.get(name)?.scheme;
                     try {
                         if (!member) this.unknownMember(owner, c.member, loc);
+                        const required = this.solver.prune(c.type);
                         methodTargetFromScheme(
                             { ...member, body: this.solver.prune(member.body) },
                             name,
                             name,
                             loc,
+                            required.tag === 'fn' && required.args[0]?.tag === 'flow',
                         );
                     } catch (error) {
                         if (!(error instanceof TypeDiagnostic)) throw error;
@@ -1107,8 +1109,23 @@ export class Inferencer implements InferVisitContext {
         this.options.methodMember?.(owner, member, loc);
         this.error('unknown-member', loc, `\`${owner}\` has no member \`${member}\``);
     }
+    /** How a lens on the receiver `place` is spelled, if it is what the function was given. */
+    private lensOfParameter(place: Lens | undefined): string {
+        while (place?.type === 'field') place = place.target;
+        if (place?.type !== 'id' || this.ast.type !== 'fn') return '';
+        const { text } = place;
+        const given = this.ast.args.find(({ pat }) => names(pat).includes(text));
+        if (given?.pat.type !== 'lens') return '';
+        return given.lensMode === 'read' ? '~' : 'mut ~';
+    }
     /** Synthetic occurrence checked through the ordinary ownership/effects call path. */
-    constrainedCallee(receiver: Ty, member: string, loc: number, env: Env): Linear | undefined {
+    constrainedCallee(
+        receiver: Ty,
+        member: string,
+        loc: number,
+        env: Env,
+        place?: Lens,
+    ): { callee: Linear; lens: boolean } | undefined {
         const index = this.bodyConstraints.findIndex(
             (c) => c.member === member && this.sameReceiver(c.receiver, receiver),
         );
@@ -1122,7 +1139,7 @@ export class Inferencer implements InferVisitContext {
                 this.error(
                     'missing-constraint',
                     loc,
-                    `Add where [a.${member} : (a) => result] to the signature to call .${member} on its type variable`,
+                    `Add where [a.${member} : (${this.lensOfParameter(place)}a) => result] to the signature to call .${member} on its type variable`,
                 );
             return undefined;
         }
@@ -1140,7 +1157,11 @@ export class Inferencer implements InferVisitContext {
             );
             this.constraintCallees.set(text, index);
         }
-        return { type: 'id', text, loc };
+        const required = this.solver.prune(type);
+        return {
+            callee: { type: 'id', text, loc },
+            lens: required.tag === 'fn' && required.args[0]?.tag === 'flow',
+        };
     }
 
     ast!: Linear;

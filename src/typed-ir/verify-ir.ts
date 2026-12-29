@@ -1,7 +1,7 @@
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import { cancelledIn } from './cancellation.ts';
-import { CANCELLED } from '../core/semantic.ts';
+import { CANCELLED, receiverType } from '../core/semantic.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { child, key, pathKey, structureKey } from '../keys.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
@@ -702,11 +702,15 @@ export function verifyTypedProgram(
                 c.receiver.tag !== 'variable' ||
                 !allowed.has(c.receiver.id) ||
                 c.type.tag !== 'fn' ||
-                c.type.args[0]?.tag !== 'plain'
+                !c.type.args[0]
             )
-                fail('Invalid method constraint');
-            if (c.type.tag === 'fn' && c.type.args[0]?.tag === 'plain')
-                eq(c.receiver, c.type.args[0].value);
+                return fail('Invalid method constraint');
+            const receiver = c.type.args[0];
+            eq(c.receiver, receiverType(receiver));
+            if (receiver.tag === 'flow') {
+                if (receiver.lensMode === 'own') fail('Invalid method constraint');
+                eq(c.receiver, receiver.write);
+            }
             mapSemantic(c.type, (id) => {
                 if (!allowed.has(id)) fail('Unbound variable in method constraint');
                 return undefined;

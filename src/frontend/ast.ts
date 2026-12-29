@@ -367,7 +367,29 @@ export type MethodCandidate = {
     name: string;
     loc: Loc;
     resolved?: string;
+    /**
+     * Set by the binding-mode desugar where the receiver is a `dup` of a shared place. A method
+     * that takes its receiver as a lens is given one on that place, and nothing is copied.
+     */
+    copied?: true;
 };
+
+/**
+ * The place that the receiver of a dot call names, as the lens a method with a lens receiver
+ * takes: a variable or a field path, or what the binding-mode desugar copied from a shared one.
+ */
+export function receiverPlace(n: (Linear | Lens) & { type: 'apply' }): Lens | undefined {
+    if (!n.method || n.fn.type !== 'field') return undefined;
+    let place: Linear | Lens = n.fn.target;
+    if (n.method.copied) {
+        const copied = place.type === 'apply' ? place.args[0] : undefined;
+        if (copied?.type !== 'lens') return undefined;
+        place = copied.lens;
+    }
+    let root = place;
+    while (root.type === 'field') root = root.target;
+    return root.type === 'id' ? (place as Lens) : undefined;
+}
 
 export type Linear =
     | Id

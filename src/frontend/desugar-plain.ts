@@ -43,7 +43,11 @@ const ids = (pat: Pat): Id[] => {
     }
 };
 
-export function desugarPlain(source: Linear): PlainResult {
+/** `lensMembers` are the methods the definition's `where` clause gives a lens receiver. */
+export function desugarPlain(
+    source: Linear,
+    lensMembers: ReadonlySet<string> = new Set(),
+): PlainResult {
     const plainBinders = new Set<number>();
     let fresh = 0;
     const bind = (scope: Scope, pat: Pat, mode: Mode): Scope => {
@@ -292,6 +296,19 @@ export function desugarPlain(source: Linear): PlainResult {
             const target = n.fn.target,
                 root = rootOf(target);
             if (root && scope.get(root.text) === 'plain') {
+                if (lensMembers.has(n.method.name))
+                    return {
+                        ...n,
+                        method: { ...n.method, copied: true },
+                        fn: {
+                            ...n.fn,
+                            // Marked as a lens of a shared place, unlike the copies that reads make.
+                            target: unshared(
+                                copyOf(lens(target as Lens, scope), target.loc),
+                            ) as Linear,
+                        },
+                        args: n.args.map((a) => term(a, scope)),
+                    };
                 const temporary = `$recv${fresh++}`,
                     receiver = { type: 'id' as const, text: temporary, loc: target.loc };
                 const body = {

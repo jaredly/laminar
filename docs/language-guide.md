@@ -884,8 +884,9 @@ Counter.zero().add(3).value()
 ```
 
 When a receiver already has a known nominal type, `receiver.member(args)` calls
-`Type.member(receiver, args)`. There is no automatic borrowing: a lens-first member needs an
-explicit qualified call, such as `Vector.size(~v)`, rather than `v.size()`.
+`Type.member(receiver, args)`. There is no automatic borrowing on a known type: a
+lens-first member needs an explicit qualified call, such as `Vector.size(~v)`, rather than
+`v.size()`.
 `~receiver.member(...)` requests the call's returned lens, not a borrowed receiver.
 
 An unresolved or structural receiver may instead call a function stored in a record field.
@@ -916,7 +917,20 @@ A type that occurs only in the clause is determined by the member that is found,
 
 The receiver may be `mut`, as in `(mut a) => Int where [a.close : (mut a) => Int]`. The call then
 consumes it, so it may be linear. A method that only shares its receiver also fits such a clause.
-A lens receiver cannot be stated.
+
+The receiver may also be a lens, `~a` or `mut ~a`. Here alone a dot call borrows: `x.grow(2)` below
+is given `~x`, because the clause says so. The receiver has to be a variable or a field of one, and
+one that the method writes must be `mut` or a `mut ~` lens:
+
+```laminar
+twice :: (mut ~a) => mut () where [a.grow : (mut ~a, Int) => mut ()]
+fn twice(mut ~x) {
+    x.grow(2)
+    x.grow(2)
+}
+```
+
+A method that takes `~` fits a clause that says `mut ~`, but not the other way round.
 
 A bare `=>` in a clause lets the method throw, need and perform nothing. To let it, share
 variables with the function's own arrow: in

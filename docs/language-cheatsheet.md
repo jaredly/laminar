@@ -32,8 +32,8 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 - Top-level functions/constant schemes instantiate per use. Local stored values/functions are
   monomorphic. A local function that captures only shared values can be called repeatedly.
 - Recursive groups are monomorphic internally. Source `where` clauses
-  state methods only: `f :: (a) => b where [a.get : (a) => b]`. The receiver is `a` or
-  `mut a`, not a lens.
+  state methods only: `f :: (a) => b where [a.get : (a) => b]`. The receiver is `a`,
+  `mut a`, `~a` or `mut ~a`; `x.get()` lends `x` to a lens receiver.
 - Destructuring: `match v { mut Tag(x) -> ... }` keeps payloads owned; ordinary arms share.
 
 ## Ownership: shared and owned

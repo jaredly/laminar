@@ -412,6 +412,27 @@ import Resource
     expected: 5,
 });
 moduleSamples.push({
+    name: 'where lens receiver borrows a linear opaque resource',
+    files: {
+        '/app/Finish.lm': `type Finish = []
+impl Finish {
+ look :: (mut ~a) => Int where [a.peek : (mut ~a) => Int]
+ fn look(mut ~x) x.peek()
+ run :: (mut a) => mut Int where [a.peek : (mut ~a) => Int, a.close : (mut a) => mut Int]
+ fn run(mut x) { let n = x.peek() + look(~x)
+  n + x.close() }
+}`,
+        '/app/Resource.lm': resourceModule,
+    },
+    source: `import Finish
+import Resource
+{ let mut resource = Resource.make()
+ let n = Finish.look(~resource)
+ let mut result = Finish.run(resource)
+ n + result }`,
+    expected: 20,
+});
+moduleSamples.push({
     name: 'where owned argument transfers a linear opaque resource',
     files: {
         '/app/Apply.lm': `import Resource

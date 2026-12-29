@@ -127,9 +127,17 @@ export interface InferVisitContext extends InferContext {
     solveMethods(): void;
     /**
      * What a dot call of `member` on `receiver` calls, if the definition's `where` clause has
-     * it. Refuses one on a type variable of the signature that the clause does not mention.
+     * it, and whether that takes a lens on the receiver. Refuses one on a type variable of the
+     * signature that the clause does not mention.
      */
-    constrainedCallee(receiver: Ty, member: string, loc: number, env: Env): Linear | undefined;
+    constrainedCallee(
+        receiver: Ty,
+        member: string,
+        loc: number,
+        env: Env,
+        /** The place the receiver names, if it is one. */
+        place?: Lens,
+    ): { callee: Linear; lens: boolean } | undefined;
 
     /** The binding `name` names in `env`. */
     lookup(env: Env, name: string, loc: number, near?: readonly string[]): Binding;

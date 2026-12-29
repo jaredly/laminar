@@ -110,8 +110,10 @@ impl N {
             'f :: (a) ={dep: b}> a where [b.show : (b) => String]\nfn f(a) a',
             'f :: (a) => a where [a.show : Int]\nfn f(a) a',
             'f :: (a) => a where [a.show : () => String]\nfn f(a) a',
-            'f :: (a) => a where [a.show : (~a) => String]\nfn f(a) a',
-            'f :: (a) => a where [a.show : (mut ~a) => String]\nfn f(a) a',
+            'f :: (a) => a where [a.show : (~b) => String]\nfn f(a) a',
+            'f :: (a) => a where [a.show : (mut ~List(a)) => String]\nfn f(a) a',
+            'f :: (a) => a where [a.show : (own ~a) => String]\nfn f(a) a',
+            'f :: (a) => a where [a.show : (~(a, a)) => String]\nfn f(a) a',
             'f :: (a) => a where [a.show : (mut b) => String]\nfn f(a) a',
             'f :: (a) => a where [a.show : (mut List(a)) => String]\nfn f(a) a',
             'f :: (a) => a where [a.show : (b) => String]\nfn f(a) a',
@@ -360,6 +362,118 @@ run(N.(1))`,
     });
 });
 
+const box = `type Box(a) = {value: a, n: Int}
+impl Box {
+    fn size(~b: ~Box(a)) { dup(~b.n) }
+    fn grow(mut ~b: mut ~Box(a), by: Int) { b.n = dup(~b.n) + by }
+    fn part(mut ~b: mut ~Box(a)) ~b.value
+    fn look(~b: ~Box(a)) ~b.value
+    fn taken(b: Box(a)) { b.n + 0 }
+}`;
+describe('where clauses with a lens receiver', () => {
+    const measure = `measure :: (~a) => mut Int where [a.size : (~a) => mut Int]
+fn measure(~x) x.size()`;
+    const enlarge = `enlarge :: (mut ~a) => mut () where [a.grow : (mut ~a, Int) => mut ()]
+fn enlarge(mut ~x) x.grow(1)`;
+    const succeeds = (source: string) => expect(code(source)).toEqual([]);
+    const fails = (source: string, expected: string) => expect(code(source)).toEqual([expected]);
+    const message = (source: string) => {
+        try {
+            analyze(source);
+        } catch (e) {
+            if (e instanceof CompileError) return e.diagnostics[0]!.message;
+            throw e;
+        }
+        return '';
+    };
+    it('borrows the receiver, which is there afterwards', () => {
+        succeeds(`${measure}\n${box}\n{ let mut b = Box.{value: 1, n: 2}
+ let n = measure(~b)
+ (n, b) }`);
+        succeeds(`twice :: (mut a) => mut a where [a.grow : (mut ~a, Int) => mut ()]
+fn twice(mut x) { x.grow(1)
+ x.grow(2)
+ x }`);
+    });
+    it('needs a place that it may write for a writable receiver', () => {
+        fails(
+            `f :: (a) => mut () where [a.grow : (mut ~a, Int) => mut ()]
+fn f(x) x.grow(1)`,
+            'plain-lens',
+        );
+        fails(
+            `f :: (~a) => mut () where [a.grow : (mut ~a, Int) => mut ()]
+fn f(~x) x.grow(1)`,
+            'lens-access-mismatch',
+        );
+    });
+    it('refuses arguments that overlap the receiver', () => {
+        fails(
+            `f :: (mut ~a) => mut () where [a.mix : (mut ~a, mut ~a) => mut ()]
+fn f(mut ~x) x.mix(~x)`,
+            'alias-conflict',
+        );
+    });
+    it('needs a receiver that is a place', () => {
+        fails(
+            `f :: ((mut Int) => mut a) => mut Int where [a.size : (~a) => mut Int]
+fn f(make) make(1).size()`,
+            'method-receiver',
+        );
+    });
+    it('is forwarded, weakening a writable lens to one that reads', () => {
+        succeeds(`${measure}
+f :: (mut ~b) => mut Int where [b.size : (~b) => mut Int]
+fn f(mut ~x) measure(~x)`);
+        const loose = `loose :: (mut ~a) => mut Int where [a.size : (mut ~a) => mut Int]
+fn loose(mut ~x) x.size()`;
+        succeeds(`${loose}
+f :: (mut ~b) => mut Int where [b.size : (~b) => mut Int]
+fn f(mut ~x) loose(~x)`);
+        succeeds(`${loose}\n${box}\n{ let mut b = Box.{value: 1, n: 2}\n loose(~b) }`);
+    });
+    it('refuses a member whose receiver does not fit', () => {
+        const on = (clause: string) => `${box}
+f :: (a) => () where [a.${clause}]
+fn f(x) ()
+f(Box.{value: 1, n: 1})`;
+        succeeds(on('size : (~a) => mut Int'));
+        succeeds(on('grow : (mut ~a, Int) => mut ()'));
+        // One that writes cannot be given a lens that only reads.
+        fails(on('grow : (~a, Int) => mut ()'), 'unsatisfied-method');
+        // A member that takes a value is not one that borrows, nor the reverse.
+        fails(on('taken : (~a) => mut Int'), 'unsatisfied-method');
+        fails(on('size : (a) => mut Int'), 'unsatisfied-method');
+        fails(on('size : (mut a) => mut Int'), 'unsatisfied-method');
+        expect(message(on('grow : (~a, Int) => mut ()'))).toContain('required (~Box(b), Int)');
+    });
+    it('suggests the receiver the function has', () => {
+        expect(message('f :: (~a) => Int\nfn f(~x) x.size()')).toContain(
+            'where [a.size : (~a) => result]',
+        );
+        expect(message('f :: (mut ~a) => Int\nfn f(mut ~x) x.size()')).toContain(
+            'where [a.size : (mut ~a) => result]',
+        );
+        expect(message('f :: (a) => Int\nfn f(x) x.size()')).toContain(
+            'where [a.size : (a) => result]',
+        );
+    });
+    it('does not change dot calls on a type that is known', () => {
+        fails(`${box}\n{ let mut b = Box.{value: 1, n: 2}\n b.size() }`, 'method-not-callable');
+        // The clause gives `a` a method of the name, and says nothing of the one on `Tag`.
+        succeeds(`type Tag = Int
+impl Tag { fn size(Tag.(n)) n }
+f :: (~a, Tag) => (Int, Int) where [a.size : (~a) => mut Int]
+fn f(~x, tag) (x.size(), tag.size())`);
+    });
+    it('prints the lens of the receiver', () => {
+        const shown = (source: string, name: string) =>
+            printScheme(analyze(source).interface.values.get(name)!.scheme);
+        expect(shown(measure, 'measure')).toContain('[a.size : (~a) ');
+        expect(shown(enlarge, 'enlarge')).toContain('[a.grow : (mut ~a, Int) ');
+    });
+});
+
 describe('where clause dependency ordering', () => {
     it('adds hidden member edges even when the constrained function never uses the clause', () => {
         const file = prepareFile(
@@ -569,6 +683,140 @@ for (const backend of new Set([
     it(`moves linear elements out through a constrained walker on ${backend}`, async () => {
         await expectRun(backend, moveWalker, { expected: 123 });
     }, 120_000);
+
+const lensWriters = `${box.replace(/    fn (size|look).*\n/g, '')}
+enlarge :: (mut ~a) => mut () where [a.grow : (mut ~a, Int) => mut ()]
+fn enlarge(mut ~x) { x.grow(2)
+ x.grow(3) }
+owned :: (mut a) => mut a where [a.grow : (mut ~a, Int) => mut ()]
+fn owned(mut x) { x.grow(10)
+ enlarge(~x)
+ x }
+inside :: (mut ~{it: a}) => mut () where [a.grow : (mut ~a, Int) => mut ()]
+fn inside(mut ~r) r.it.grow(100)
+fill :: (mut ~c, item) => mut () where [c.part : (mut ~c) => mut ~item]
+fn fill(mut ~c, value) { let p = ~c.part()
+ p = dup(value) }
+{
+    let mut held = {it: owned(Box.{value: "old", n: 1})}
+    inside(~held)
+    fill(~held.it, "new")
+    "\${dup(~held.it.n)} \${dup(~held.it.value)}"
+}`;
+const lensReaders = `${box}
+type linear Held = Int
+impl Held {
+    fn size(~h: ~Held) { let Held.(n) = ~h
+ dup(~n) }
+    fn close(mut Held.(n)) n
+}
+captured :: (a) => mut Int where [a.size : (~a) => mut Int]
+fn captured(x) { let size = fn () x.size()
+ size() + size() }
+result :: (c) => String where [c.look : (~c) => ~String]
+fn result(c) { let p = ~c.look()
+ dup(~p) }
+matched :: (~Option(a)) => mut Int where [a.size : (~a) => mut Int]
+fn matched(~o) { match ~o { None -> 0
+ Some(x) -> x.size() } }
+closed :: (mut a) => mut Int where [a.size : (~a) => mut Int, a.close : (mut a) => mut Int]
+fn closed(mut x) { let n = x.size()
+ x.close() + n }
+type Tag = Int
+impl Tag { fn size(Tag.(n)) n }
+measure :: (~a) => mut Int where [a.size : (~a) => mut Int]
+fn measure(~x) x.size()
+shared :: (a, Tag) => mut Int where [a.size : (~a) => mut Int]
+fn shared(x, tag) { x.size() + x.size() + tag.size() }
+inside :: ({it: a}) => mut Int where [a.size : (~a) => mut Int]
+fn inside(r) r.it.size()
+loose :: (mut ~a) => mut Int where [a.size : (mut ~a) => mut Int]
+fn loose(mut ~x) x.size()
+forward :: (mut ~a) => mut Int where [a.size : (~a) => mut Int]
+fn forward(mut ~x) { loose(~x) * 10 + measure(~x) }
+{
+    let mut b = Box.{value: "text", n: 3}
+    let s = Box.{value: "text", n: 4}
+    let first = measure(~b)
+    let second = forward(~b)
+    let third = loose(~b)
+    (first, second, third, measure(~s), shared(s, Tag.(5)), inside({it: s}),
+        captured(s), result(s), matched(~Some(b)), closed(Held.(20)))
+}`;
+// The lens walkers of docs/plans/for-loops-plan.md. The read-only one takes a `view` as well.
+const lensWalkers = `type Tree = [Tip, Node(Tree, Int, Tree)]
+impl Tree {
+    fn walk(~t: ~Tree, mut ~env, ~view, visit) {
+        match ~t {
+            Tree.Tip -> ()
+            Tree.Node(left, value, right) -> {
+                walk(~left, ~env, ~view, visit)
+                visit(~value, ~env, ~view)
+                walk(~right, ~env, ~view, visit)
+            }
+        }
+    }
+    fn walkMut(mut ~t: mut ~Tree, mut ~env, visit) {
+        match ~t {
+            Tree.Tip -> ()
+            Tree.Node(left, value, right) -> {
+                walkMut(~left, ~env, visit)
+                visit(~value, ~env)
+                walkMut(~right, ~env, visit)
+            }
+        }
+    }
+}
+change :: (mut ~c, mut ~Int, (mut ~item, mut ~Int) => mut ()) => mut () where [
+    c.walkMut : (mut ~c, mut ~Int, (mut ~item, mut ~Int) => mut ()) => mut ()
+]
+fn change(mut ~c, mut ~env, visit) { c.walkMut(~env, visit) }
+`;
+const tree = 'Tree.Node(Tree.Node(Tree.Tip, 1, Tree.Tip), 2, Tree.Node(Tree.Tip, 3, Tree.Tip))';
+const writingWalk = `${lensWalkers.replace(/    fn walk\([^]*?\n    }\n/, '')}{
+    let mut t = ${tree}
+    let mut out = 0
+    let digits = fn (mut ~x, mut ~out) {
+        out = dup(~out) * 10 + dup(~x)
+        x = dup(~x) + 4
+    }
+    change(~t, ~out, digits)
+    change(~t, ~out, digits)
+    dup(~out)
+}`;
+const readingWalk = `${lensWalkers}each :: (~c, mut ~Int, ~Int, (~item, mut ~Int, ~Int) => mut ()) => mut () where [
+    c.walk : (~c, mut ~Int, ~Int, (~item, mut ~Int, ~Int) => mut ()) => mut ()
+]
+fn each(~c, mut ~env, ~view, visit) { c.walk(~env, ~view, visit) }
+{
+    let mut t = ${tree}
+    let mut out = 0
+    let base = 10
+    each(~t, ~out, ~base, fn (~x, mut ~out, ~base) {
+        out = dup(~out) * dup(~base) + dup(~x)
+    })
+    dup(~out)
+}`;
+for (const backend of new Set([
+    'reference',
+    'linear',
+    'ts',
+    'wasm',
+    ...selectedBackends(),
+] as const)) {
+    it(`writes through a constrained lens receiver on ${backend}`, async () => {
+        await expectRun(backend, lensWriters, { expected: '116 new' });
+        await expectRun(backend, writingWalk, { expected: 123567 });
+    }, 120_000);
+    // The linear backend has no read-only lenses yet.
+    if (backend !== 'linear')
+        it(`reads through a constrained lens receiver on ${backend}`, async () => {
+            await expectRun(backend, lensReaders, {
+                expected: [3, 33, 3, 4, 13, 4, 8, 'text', 3, 40],
+            });
+            await expectRun(backend, readingWalk, { expected: 123 });
+        }, 120_000);
+}
 
 it('executes evidence effect widening, shared effects rows, mutual recursion and value uses', () => {
     const programs = [

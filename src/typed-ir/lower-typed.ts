@@ -3,7 +3,7 @@ import { verifyIR } from '../verification.ts';
 import { coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isWordType } from '../scalars.ts';
-import type { Linear, Lens, Pat } from '../frontend/ast.ts';
+import { receiverPlace, type Linear, type Lens, type Pat } from '../frontend/ast.ts';
 import type { LiteralValue } from '../frontend/literal-data.ts';
 import type {
     Elaboration,
@@ -746,14 +746,19 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     const call = (n: (Linear | Lens) & { type: 'apply' }, b: IRBlock): IRValue => {
         // A dot call that selected a member is a direct call of it, with the receiver first.
         const selected = e.methodCalls?.find((m) => m.node === id(n));
-        // Lenses are set up first, wherever they are written.
+        // Lenses are set up first, wherever they are written. A lens on the receiver is the first.
+        const borrowed =
+            selected?.lens && n.fn.type === 'field'
+                ? lens(receiverPlace(n) ?? fail('A borrowed receiver is not a place', n), b).id
+                : undefined;
         const lenses = new Map<unknown, IRValue>();
         for (const a of n.args) {
             if (a.type !== 'lens') continue;
             lenses.set(a, lens(a.lens, b));
         }
         const callee = selected ? globalValue(selected.callee, b) : linear(n.fn, b);
-        const receiver = selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
+        const receiver =
+            borrowed ?? (selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined);
         const args = n.args.map((a) => {
             if (a.type === 'lens') return lenses.get(a)!.id;
             let value = linear(a, b);

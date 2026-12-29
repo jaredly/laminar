@@ -99,9 +99,10 @@ export type Elaboration = {
     uses: { node: NodeId; binding: BindingId; mode: 'value' | 'lens' }[];
     /**
      * Dot calls that selected a member, as a qualified call would have: the apply node, and
-     * the callee occurrence to call with the receiver first. Absent when no call resolved.
+     * the callee occurrence to call with the receiver first. `lens` marks one that takes a lens
+     * on its receiver, which a `where` clause states. Absent when no call resolved.
      */
-    methodCalls?: { node: NodeId; callee: NodeId }[];
+    methodCalls?: { node: NodeId; callee: NodeId; lens?: true }[];
     /** Pure closure conversion: exactly-once callbacks closed over the current dependencies. */
     supplies?: NodeId[];
     /** The `taken` copies that move what they name. */
@@ -302,7 +303,7 @@ export class ElaborationBuilder {
     private nextBorrow = 0;
     readonly bindings: (Omit<BindingRecord, 'initialType'> & { initialType: Ty })[] = [];
     readonly uses: Elaboration['uses'] = [];
-    readonly methodCalls: { node: NodeId; callee: NodeId }[] = [];
+    readonly methodCalls: { node: NodeId; callee: NodeId; lens?: true }[] = [];
     readonly borrows: Elaboration['borrows'] = [];
     readonly temporaryLenses: {
         node: NodeId;
