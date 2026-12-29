@@ -155,9 +155,9 @@ int main(void){
                 ...cFlags,
                 '-O2',
                 '-pthread',
-                '-Igenerated',
-                'generated/program.c',
-                'generated/bindings.c',
+                '-Ilaminar_generated',
+                'laminar_generated/program.c',
+                'laminar_generated/bindings.c',
                 'main.c',
                 '-lm',
                 '-o',
@@ -268,9 +268,9 @@ func main(){
                 const root = stage(emit(input, optimize));
                 if (profile === 'wasm-direct-node') {
                     const { createProgram } = await import(
-                        join(root, 'laminar_generated/loader.mjs')
+                        join(root, 'host/laminar_generated/loader.mjs')
                     );
-                    const wasm = readFileSync(join(root, 'laminar_generated/program.wasm'));
+                    const wasm = readFileSync(join(root, 'host/laminar_generated/program.wasm'));
                     for (let n = 0; n < 20; n++) {
                         const program = createProgram(wasm, {});
                         let failure: any;
@@ -295,9 +295,9 @@ func main(){
                         [
                             ...cFlags,
                             optimize ? '-O2' : '-O0',
-                            '-Igenerated',
-                            'generated/program.c',
-                            'generated/bindings.c',
+                            '-Ilaminar_generated',
+                            'laminar_generated/program.c',
+                            'laminar_generated/bindings.c',
                             'main.c',
                             '-lm',
                             '-o',

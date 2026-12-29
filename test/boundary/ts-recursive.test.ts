@@ -381,7 +381,7 @@ type Host = {
 
 async function load(optimize: boolean) {
     const root = stage(emitCorpus('ts-node', optimize));
-    const program = (await import(join(root, 'laminar_generated/program.ts'))) as Program;
+    const program = (await import(join(root, 'host/ts/laminar_generated/program.ts'))) as Program;
     const host = (await import(join(root, 'host/ts/host.ts'))) as unknown as Host;
     return { root, program, host };
 }
@@ -866,8 +866,8 @@ for (const optimize of [true, false])
 
 describe('ts-node recursive types: generated program and staging', () => {
     const emitted = emitCorpus('ts-node');
-    const program = fileText(emitted, 'laminar_generated/program.ts');
-    const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
+    const program = fileText(emitted, 'host/ts/laminar_generated/program.ts');
+    const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
 
     it('generates named adapters that call each other and carry the depth', () => {
         expect(program).toContain(`const LM_WIRE_MAX_DEPTH = ${CAP};`);
@@ -906,8 +906,8 @@ describe('ts-node recursive types: generated program and staging', () => {
 
     it('emits identical programs for the Node and browser profiles', () => {
         const browser = emitCorpus('ts-browser');
-        expect(fileText(browser, 'laminar_generated/program.ts')).toBe(program);
-        expect(fileText(browser, 'laminar_generated/bindings.ts')).toBe(bindings);
+        expect(fileText(browser, 'host/ts/laminar_generated/program.ts')).toBe(program);
+        expect(fileText(browser, 'host/ts/laminar_generated/bindings.ts')).toBe(bindings);
     });
 
     it('is independent of the order of declarations in the signatures', () => {
@@ -923,7 +923,9 @@ describe('ts-node recursive types: generated program and staging', () => {
         // Same boundary content, so the same recursive adapters (modulo position in the file).
         const names = (text: string) =>
             [...text.matchAll(/function (__lm_(?:int|pub)_\w+)\(/g)].map((m) => m[1]!).sort();
-        expect(names(fileText(reordered, 'laminar_generated/program.ts'))).toEqual(names(program));
+        expect(names(fileText(reordered, 'host/ts/laminar_generated/program.ts'))).toEqual(
+            names(program),
+        );
     });
 
     it('changes the lowering and the recipe when the recursive type changes', () => {
@@ -952,7 +954,7 @@ fn echoMsg(mut m) { Lookup.msg(m) }
             ['msg'],
             ['echoMsg'],
         );
-        const text = fileText(plain, 'laminar_generated/program.ts');
+        const text = fileText(plain, 'host/ts/laminar_generated/program.ts');
         expect(text).toContain('function __lm_int_');
         expect(text).not.toContain('__lm_deep');
         expect(text).not.toContain('LM_WIRE_MAX_DEPTH');
@@ -1031,9 +1033,9 @@ describe('ts-node recursive types: built artifact', () => {
     it('builds, inventories the generated modules and runs under Node', () => {
         const { result } = assemble('ts-node');
         const paths = result.files.map((file) => file.path);
-        expect(paths).toContain('laminar_generated/program.ts');
-        expect(paths).toContain('laminar_generated/bindings.ts');
-        expect(paths).toContain('dist/laminar_generated/program.js');
+        expect(paths).toContain('host/ts/laminar_generated/program.ts');
+        expect(paths).toContain('host/ts/laminar_generated/bindings.ts');
+        expect(paths).toContain('dist/host/ts/laminar_generated/program.js');
         expect(paths).toContain('dist/host/ts/host.js');
         const outcome = runArtifact(result, { environment: process.env });
         if (!outcome.ok) throw Error(JSON.stringify(outcome.diagnostics, null, 2));
@@ -1046,16 +1048,16 @@ describe('ts-browser recursive types: staged build', () => {
     it('resolves host imports from staged paths and runs the built modules', async () => {
         const { result, destination } = assemble('ts-browser');
         const paths = result.files.map((file) => file.path);
-        expect(paths).toContain('dist/laminar_generated/program.js');
+        expect(paths).toContain('dist/host/ts/laminar_generated/program.js');
         expect(paths).toContain('dist/host/ts/host.js');
         const programJs = readFileSync(
-            join(destination, 'dist/laminar_generated/program.js'),
+            join(destination, 'dist/host/ts/laminar_generated/program.js'),
             'utf8',
         );
-        expect(programJs).toContain('"../host/ts/host.js"');
+        expect(programJs).toContain('"../host.js"');
         expect(programJs).not.toMatch(/\bnode:/);
         const built = (await import(
-            join(destination, 'dist/laminar_generated/program.js')
+            join(destination, 'dist/host/ts/laminar_generated/program.js')
         )) as Program;
         expect(built.appTree!(branch(leaf(1)))).toEqual(branch(leaf(2)));
         expect(built.echoChain!(chainOf(3))).toEqual(chainOf(3));
@@ -1087,7 +1089,7 @@ describe('ts recursive types: emitted declarations', () => {
                     rootDir: '.',
                     types: [],
                 },
-                include: ['host/ts', 'laminar_generated'],
+                include: ['host/ts'],
             }),
         );
     };
@@ -1128,7 +1130,7 @@ export const built: Tree = { tag: 'Branch', items: [[{ tag: 'Leaf', items: [1] }
             configure(root, profile);
             run(process.execPath, [tsc, '--project', join(root, 'tsconfig.json')], root);
             const declarations = readFileSync(
-                join(root, 'dist/laminar_generated/program.d.ts'),
+                join(root, 'dist/host/ts/laminar_generated/program.d.ts'),
                 'utf8',
             );
             expect(declarations).toMatch(
@@ -1139,7 +1141,7 @@ export const built: Tree = { tag: 'Branch', items: [[{ tag: 'Leaf', items: [1] }
             );
             expect(declarations).not.toContain('__lm_');
             const published = readFileSync(
-                join(root, 'dist/laminar_generated/bindings.d.ts'),
+                join(root, 'dist/host/ts/laminar_generated/bindings.d.ts'),
                 'utf8',
             );
             expect(published).toMatch(

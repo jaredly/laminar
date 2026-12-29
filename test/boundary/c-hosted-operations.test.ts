@@ -134,12 +134,12 @@ for (const optimize of [false, true])
                     const object = `${name}-${file}.o`;
                     checked(root, 'clang', [
                         ...[...flags, '-include', 'alloc_hook.h'],
-                        ...['-c', `generated/${file}.c`, '-o', object],
+                        ...['-c', `laminar_generated/${file}.c`, '-o', object],
                     ]);
                     return object;
                 });
                 checked(root, 'clang', [
-                    ...[...flags, '-Igenerated', 'host.c', ...objects, '-lm', '-o', name],
+                    ...[...flags, '-Ilaminar_generated', 'host.c', ...objects, '-lm', '-o', name],
                 ]);
             }
         });
@@ -181,7 +181,7 @@ impl Probe {
 }
 `;
     const files = emitted('fn f() { 0 }\nfn main() { 0 }', ['f'], ['Probe', module]);
-    const header = files['generated/bindings.h']!;
+    const header = files['laminar_generated/bindings.h']!;
     expect(header).toContain(`
 /* For the hosted operation probe_all. It is given a1. It may write through a2 and a3. Its result must be alone. */
 typedef struct lm_probe_all_outcome {
@@ -198,7 +198,7 @@ typedef struct lm_probe_all_outcome {
     lm_status (*probe_none)(void *context, lm_probe_none_outcome *out);
 } lm_host;
 `);
-    expect(files['generated/program.c']).not.toContain('probe_all');
+    expect(files['laminar_generated/program.c']).not.toContain('probe_all');
 });
 
 it('keeps the names of a platform, whatever types an application has', () => {
@@ -209,7 +209,7 @@ impl Probe {
 `;
     const names = (app: string): string[] => {
         const header = emitted(`${app}\nfn main() { 0 }`, ['f'], ['Probe', module])[
-            'generated/bindings.h'
+            'laminar_generated/bindings.h'
         ]!;
         return [...header.matchAll(/^typedef struct (lm_\w*Probe\w*) \1;$/gm)].map((m) => m[1]!);
     };
@@ -308,8 +308,8 @@ int main(void) {
 `,
     });
     const flags = [...STRICT, '-fsanitize=address,undefined', '-fno-sanitize-recover=all'];
-    const sources = ['host.c', 'generated/program.c', 'generated/bindings.c'];
-    checked(root, 'clang', [...flags, '-Igenerated', ...sources, '-lm', '-o', 'host']);
+    const sources = ['host.c', 'laminar_generated/program.c', 'laminar_generated/bindings.c'];
+    checked(root, 'clang', [...flags, '-Ilaminar_generated', ...sources, '-lm', '-o', 'host']);
     const out = run(root, join(root, 'host'), []);
     expect([out.stderr, out.status]).toEqual(['', 0]);
     expect(out.stdout).toBe(

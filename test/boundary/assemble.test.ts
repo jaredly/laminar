@@ -301,6 +301,48 @@ describe('ts-browser page staging', () => {
 });
 
 describe('stage 3 native assembly gate', () => {
+    it('stages generated C files at the common directory of the host sources', () => {
+        const sources = ['native/main.c', 'native/extra/helper.c'];
+        const emitted = validateRich('c-native', {
+            root: '/assembly',
+            profile: 'c-native',
+            declaration: { sources },
+        });
+        expect(emitted.recipe).toMatchObject({
+            module: 'native',
+            inputs: { module: 'native' },
+            bindings: 'native/laminar_generated/bindings.json',
+            sources: [
+                'native/laminar_generated/program.c',
+                'native/laminar_generated/bindings.c',
+                ...sources,
+            ],
+        });
+        const result = writeEmittedArtifact(
+            emitted,
+            {
+                destination: join(temp('laminar-layout-'), 'artifact'),
+                inputs: memoryInputMaterializer({
+                    files: [
+                        {
+                            path: sources[0]!,
+                            bytes: bytes('#include "./laminar_generated/bindings.h"'),
+                        },
+                        {
+                            path: sources[1]!,
+                            bytes: bytes('#include "../laminar_generated/bindings.h"'),
+                        },
+                    ],
+                }),
+            },
+            defaultAssemblyDrivers,
+        );
+        if (!result.ok) throw Error(JSON.stringify(result.diagnostics, null, 2));
+        expect(result.value.files.map((file) => file.path)).toEqual(
+            [...emitted.inventory.map((entry) => entry.path), ...sources].sort(),
+        );
+    });
+
     it('assembles, inventories and runs the rich C fixture with host sources and assets', () => {
         if (!backendAvailable('native')) return;
         const emitted = validateRich('c-native', {
@@ -341,9 +383,9 @@ describe('stage 3 native assembly gate', () => {
             /^sha256:[a-f0-9]{64}$/,
         );
         const paths = result.value.files.map((file) => file.path);
-        expect(paths).toContain('generated/program.c');
-        expect(paths).toContain('generated/bindings.c');
-        expect(paths).toContain('host/host/c/main.c');
+        expect(paths).toContain('host/c/laminar_generated/program.c');
+        expect(paths).toContain('host/c/laminar_generated/bindings.c');
+        expect(paths).toContain('host/c/main.c');
         expect(paths).toContain('build/recipe.json');
         expect(paths).toContain('assets/help.txt');
         expect(paths).toContain('bin/program');
@@ -705,7 +747,12 @@ describe('stage 3 failure paths', () => {
             abiVersion: 1,
             abiFingerprint: `sha256:${zero}`,
             files: [
-                { path: 'generated/program.c', role: 'source', sha256: zero, executable: false },
+                {
+                    path: 'laminar_generated/program.c',
+                    role: 'source',
+                    sha256: zero,
+                    executable: false,
+                },
             ],
             exports: [],
             requirements: { toolchain: { id: 'clang', fingerprint: null }, runtime: ['native'] },

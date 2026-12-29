@@ -349,13 +349,13 @@ int main(void) {
 
 it('has the same header when it is built for hot reload', () => {
     const header = (options: EmitOptions) =>
-        Buffer.from(filesOf(emit(CORPUS, options))['generated/bindings.h']!).toString();
+        Buffer.from(filesOf(emit(CORPUS, options))['laminar_generated/bindings.h']!).toString();
     expect(header({ hot: new HotVersion(new HotSlots(), false) })).toBe(header({}));
 });
 
 it('gives the build the fingerprint that the header has', () => {
     const emitted = emit(CORPUS);
-    const header = Buffer.from(filesOf(emitted)['generated/bindings.h']!).toString();
+    const header = Buffer.from(filesOf(emitted)['laminar_generated/bindings.h']!).toString();
     expect(header).toContain(`#define LM_ABI_FINGERPRINT "${emitted.abiFingerprint}"`);
     expect(emitted.recipe.abiFingerprint).toBe(emitted.abiFingerprint);
     expect(emitted.abiFingerprint).not.toBe(boundary(CORPUS).abiFingerprint);

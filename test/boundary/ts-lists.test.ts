@@ -383,7 +383,7 @@ type Host = {
 
 async function load(optimize: boolean) {
     const root = stage(emitCorpus('ts-node', optimize));
-    const program = (await import(join(root, 'laminar_generated/program.ts'))) as Program;
+    const program = (await import(join(root, 'host/ts/laminar_generated/program.ts'))) as Program;
     const host = (await import(join(root, 'host/ts/host.ts'))) as unknown as Host;
     return { root, program, host };
 }
@@ -742,12 +742,12 @@ for (const optimize of [true, false])
 
 describe('ts-node lists: generated program and staging', () => {
     const emitted = emitCorpus('ts-node');
-    const program = fileText(emitted, 'laminar_generated/program.ts');
+    const program = fileText(emitted, 'host/ts/laminar_generated/program.ts');
 
     it('generates iterative adapters and no list namespace', () => {
         expect(program).toContain('function __lm_list(');
         expect(program).toContain('function __lm_to_array(');
-        const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
+        const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
         // Unions are still published; lists add no constructors, predicates or aliases of their own.
         expect(bindings).not.toMatch(/\bList\b/);
         expect(bindings).toContain('readonly [string[]]');
@@ -772,9 +772,9 @@ describe('ts-node lists: generated program and staging', () => {
 
     it('emits identical programs for the Node and browser profiles', () => {
         const browser = emitCorpus('ts-browser');
-        expect(fileText(browser, 'laminar_generated/program.ts')).toBe(program);
-        expect(fileText(browser, 'laminar_generated/bindings.ts')).toBe(
-            fileText(emitted, 'laminar_generated/bindings.ts'),
+        expect(fileText(browser, 'host/ts/laminar_generated/program.ts')).toBe(program);
+        expect(fileText(browser, 'host/ts/laminar_generated/bindings.ts')).toBe(
+            fileText(emitted, 'host/ts/laminar_generated/bindings.ts'),
         );
     });
 
@@ -794,11 +794,13 @@ describe('ts-node lists: generated program and staging', () => {
 
     it('generates no bindings module for a boundary with lists but no union', () => {
         const rows = emitCorpus('ts-node', true, ROWS_ONLY);
-        expect(rows.files.map((file) => file.path)).not.toContain('laminar_generated/bindings.ts');
-        expect(rows.recipe.generated.map((entry) => entry.path)).not.toContain(
-            'laminar_generated/bindings.ts',
+        expect(rows.files.map((file) => file.path)).not.toContain(
+            'host/ts/laminar_generated/bindings.ts',
         );
-        const rowsProgram = fileText(rows, 'laminar_generated/program.ts');
+        expect(rows.recipe.generated.map((entry) => entry.path)).not.toContain(
+            'host/ts/laminar_generated/bindings.ts',
+        );
+        const rowsProgram = fileText(rows, 'host/ts/laminar_generated/program.ts');
         expect(rowsProgram).toContain('function __lm_list(');
         expect(rowsProgram).not.toContain('bindings.js');
         expect(rowsProgram).not.toContain('__lm_pub_');
@@ -806,7 +808,7 @@ describe('ts-node lists: generated program and staging', () => {
 
     it('runs a list-only boundary', async () => {
         const root = stage(emitCorpus('ts-node', true, ROWS_ONLY), ROWS_HOST);
-        const built = (await import(join(root, 'laminar_generated/program.ts'))) as Program;
+        const built = (await import(join(root, 'host/ts/laminar_generated/program.ts'))) as Program;
         expect(built.appRows!([{ id: 1, name: 'a' }])).toEqual([{ id: 2, name: 'a!' }]);
         expect(built.appRows!([])).toEqual([]);
     });
@@ -845,8 +847,8 @@ describe('ts-node lists: built artifact', () => {
     it('builds, inventories the generated modules and runs under Node', () => {
         const { result } = assemble('ts-node');
         const paths = result.files.map((file) => file.path);
-        expect(paths).toContain('laminar_generated/program.ts');
-        expect(paths).toContain('dist/laminar_generated/program.js');
+        expect(paths).toContain('host/ts/laminar_generated/program.ts');
+        expect(paths).toContain('dist/host/ts/laminar_generated/program.js');
         expect(paths).toContain('dist/host/ts/host.js');
         const outcome = runArtifact(result, { environment: process.env });
         if (!outcome.ok) throw Error(JSON.stringify(outcome.diagnostics, null, 2));
@@ -859,16 +861,16 @@ describe('ts-browser lists: staged build', () => {
     it('resolves host imports from staged paths and runs the built modules', async () => {
         const { result, destination } = assemble('ts-browser');
         const paths = result.files.map((file) => file.path);
-        expect(paths).toContain('dist/laminar_generated/program.js');
+        expect(paths).toContain('dist/host/ts/laminar_generated/program.js');
         expect(paths).toContain('dist/host/ts/host.js');
         const programJs = readFileSync(
-            join(destination, 'dist/laminar_generated/program.js'),
+            join(destination, 'dist/host/ts/laminar_generated/program.js'),
             'utf8',
         );
-        expect(programJs).toContain('"../host/ts/host.js"');
+        expect(programJs).toContain('"../host.js"');
         expect(programJs).not.toMatch(/\bnode:/);
         const built = (await import(
-            join(destination, 'dist/laminar_generated/program.js')
+            join(destination, 'dist/host/ts/laminar_generated/program.js')
         )) as Program;
         expect(built.appRows!([{ id: 1, name: 'a' }])).toEqual([{ id: 2, name: 'a!' }]);
         expect(built.appGrid!([[1], [2]])).toEqual([[2], [3]]);
@@ -900,7 +902,7 @@ describe('ts lists: emitted declarations', () => {
                     rootDir: '.',
                     types: [],
                 },
-                include: ['host/ts', 'laminar_generated'],
+                include: ['host/ts'],
             }),
         );
     };
@@ -910,7 +912,10 @@ describe('ts lists: emitted declarations', () => {
             const root = stage(emitCorpus(profile));
             configure(root, profile);
             run(process.execPath, [tsc, '--project', join(root, 'tsconfig.json')], root);
-            const program = readFileSync(join(root, 'dist/laminar_generated/program.d.ts'), 'utf8');
+            const program = readFileSync(
+                join(root, 'dist/host/ts/laminar_generated/program.d.ts'),
+                'utf8',
+            );
             expect(program).toMatch(
                 /export declare function appRows\(\w+: readonly \{\s+readonly id: number;\s+readonly name: string;\s+\}\[\]\): \{\s+readonly id: number;\s+readonly name: string;\s+\}\[\];/,
             );

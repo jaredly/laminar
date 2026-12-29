@@ -906,7 +906,7 @@ int main(void) {
 describe('C lists: generated declarations', () => {
     it('declares each list after its element and aligns arena storage for elements', () => {
         const emitted = emitCorpus(true);
-        const header = emitted.files.find((f) => f.path === 'generated/bindings.h')!.text;
+        const header = emitted.files.find((f) => f.path === 'laminar_generated/bindings.h')!.text;
         const rowList = /typedef struct (lm_l_[0-9a-f]+) \{ const (lm_t_[0-9a-f]+) \*data;/.exec(
             header,
         )!;
@@ -915,7 +915,7 @@ describe('C lists: generated declarations', () => {
         );
         // List(Int) and Vector(Int) share one declaration.
         expect(header.match(/\{ const int64_t \*data; uint64_t length; \}/g)).toHaveLength(1);
-        const program = emitted.files.find((f) => f.path === 'generated/program.c')!.text;
+        const program = emitted.files.find((f) => f.path === 'laminar_generated/program.c')!.text;
         expect(program).toContain('_Alignas(max_align_t) unsigned char bytes[]');
     });
 });
@@ -925,7 +925,9 @@ describe('C lists: conformance under sanitizers', () => {
         it(`converts lists and vectors in both directions (optimized=${optimize})`, () => {
             if (!backendAvailable('native') || process.platform === 'win32') return;
             const emitted = emitCorpus(optimize);
-            const header = emitted.files.find((f) => f.path === 'generated/bindings.h')!.text;
+            const header = emitted.files.find(
+                (f) => f.path === 'laminar_generated/bindings.h',
+            )!.text;
             const root = stage(emitted);
             writeFileSync(join(root, 'main.c'), HOST(declaredTypes(header)));
             run(
@@ -933,9 +935,9 @@ describe('C lists: conformance under sanitizers', () => {
                 [
                     ...cFlags,
                     optimize ? '-O2' : '-O0',
-                    '-Igenerated',
-                    'generated/program.c',
-                    'generated/bindings.c',
+                    '-Ilaminar_generated',
+                    'laminar_generated/program.c',
+                    'laminar_generated/bindings.c',
                     'main.c',
                     '-lm',
                     '-o',

@@ -149,12 +149,12 @@ for (const optimize of [false, true])
                     const object = `${name}-${file}.o`;
                     checked(root, 'clang', [
                         ...[...flags, '-include', 'alloc_hook.h'],
-                        ...['-c', `generated/${file}.c`, '-o', object],
+                        ...['-c', `laminar_generated/${file}.c`, '-o', object],
                     ]);
                     return object;
                 });
                 checked(root, 'clang', [
-                    ...[...flags, '-Igenerated', 'host.c', ...objects, '-lm', '-o', name],
+                    ...[...flags, '-Ilaminar_generated', 'host.c', ...objects, '-lm', '-o', name],
                 ]);
             }
         });
@@ -185,7 +185,7 @@ for (const optimize of [false, true])
 
 it('declares a function without what its code takes, and hides the hidden', () => {
     const header = emitted({}, HIDING.app, HIDING.exports, HIDING.module[1])[
-        'generated/bindings.h'
+        'laminar_generated/bindings.h'
     ]!;
     const functions = header
         .split('\n')
@@ -244,8 +244,8 @@ int main(void) {
         ...emitted({}, app, ['adder'], undefined, 'single'),
         'host.c': host,
     });
-    const files = ['host.c', 'generated/program.c', 'generated/bindings.c'];
-    checked(root, 'clang', [...STRICT, '-Igenerated', ...files, '-lm', '-o', 'host']);
+    const files = ['host.c', 'laminar_generated/program.c', 'laminar_generated/bindings.c'];
+    checked(root, 'clang', [...STRICT, '-Ilaminar_generated', ...files, '-lm', '-o', 'host']);
     expect(run(root, join(root, 'host'), []).stdout).toBe('3 0 5 0 6');
 });
 
@@ -265,7 +265,7 @@ fn count(xs) {
 }
 counter :: (List(Int)) => (Int) ={![]}> Int
 fn counter(xs) { fn (n) { n + count(xs) } }`;
-    const program = emitted({}, app, ['counter'])['generated/program.c']!;
+    const program = emitted({}, app, ['counter'])['laminar_generated/program.c']!;
     const captures = program.split('\n').filter((line) => line.includes('capture0 : '));
     expect(captures).toHaveLength(1);
     expect(captures[0]).toContain(' : share_lm_List_Int(');

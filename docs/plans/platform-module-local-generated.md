@@ -37,10 +37,10 @@ For example, a C host's files go in `host/c/laminar_generated/`. Also add a pack
 
 ## Phases
 
-1. **Recipe and staging layout** (complex): make generated paths artifact-relative under each
-   profile's host root (TS/direct-Wasm, C with derived root, Go); update recipe paths, C
-   source/include roots, and `tsconfig` includes; remove Go's `stagedGeneratedPath` special case.
-   Update boundary emit/assemble snapshots and tests.
+1. **Recipe and staging layout** (complex, complete): make generated paths artifact-relative
+   under each profile's host root (TS/direct-Wasm, C with derived root, Go); update recipe paths,
+   C source/include roots, and `tsconfig` includes; remove the Go staging remap. Update boundary
+   emission and assembly snapshots and tests.
 2. **Host imports and default platform** (simple): change example TS/direct-Wasm hosts to
    `./laminar_generated/...` and C hosts to `#include "./laminar_generated/bindings.h"`; update
    `defaultPlatformHostFiles` strings and documentation samples. Go hosts stay unchanged.

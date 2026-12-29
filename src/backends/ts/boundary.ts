@@ -1,7 +1,7 @@
 // The TypeScript boundary target: the files and recipe for the `ts-node` and `ts-browser`
 // profiles, plus the program/bindings source emitter. Browser-safe: the functions only emit
 // compiler-owned text and IR; they do not read or stage authored host files or run toolchains.
-import { joinRelative } from '@/src/boundary/assemble/path.ts';
+import { GENERATED_DIRECTORY, joinRelative } from '@/src/boundary/assemble/path.ts';
 import { textFile } from '@/src/boundary/emit/files.ts';
 import { planReferenceBoundary, planTsBoundary } from './boundary-plan.ts';
 import type { AssemblyRecipe, EmitOptions, EmittedFile } from '@/src/boundary/emit/types.ts';
@@ -35,10 +35,11 @@ export const tsBoundaryTarget: BoundaryTarget = {
         const moduleStage = ts ? ts.module : 'host';
         const entry = ts?.entry ?? 'main.ts';
         const operations = ts?.operations;
+        const bindings = joinRelative(moduleStage, `${GENERATED_DIRECTORY}/program-bindings.json`);
         const files: EmittedFile[] = [
-            ...tsProgramFiles(boundary, options),
-            textFile('laminar_generated/program-bindings.json', 'binding', ctx.bindingsJson),
-            ...tsHostAdapterFiles(boundary, ctx.hostInterpreterSource),
+            ...tsProgramFiles(boundary, options, moduleStage),
+            textFile(bindings, 'binding', ctx.bindingsJson),
+            ...tsHostAdapterFiles(boundary, ctx.hostInterpreterSource, moduleStage),
         ];
         const stagedEntry = joinRelative(moduleStage, entry);
         const recipe: AssemblyRecipe = {
@@ -54,7 +55,7 @@ export const tsBoundaryTarget: BoundaryTarget = {
             entry: stagedEntry,
             ...(operations ? { operations: joinRelative(moduleStage, operations) } : {}),
             ...(browser && ts?.page ? { page: joinRelative(moduleStage, ts.page) } : {}),
-            bindings: 'laminar_generated/program-bindings.json',
+            bindings,
             executable: `dist/${stagedEntry.replace(/\.tsx?$/, '.js')}`,
             assets: shared.assets,
             ...(ts ? { inputs: { module: ts.module, bindings: ts.bindings } } : {}),
@@ -69,15 +70,19 @@ export const tsBoundaryTarget: BoundaryTarget = {
 export function tsProgramFiles(
     boundary: ValidatedBoundary,
     options: SourceOptions = {},
+    module = '.',
 ): EmittedFile[] {
     const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource('.js'), options);
+    const directory = joinRelative(module, GENERATED_DIRECTORY);
     return [
-        textFile('laminar_generated/program.ts', 'source', program),
+        textFile(joinRelative(directory, 'program.ts'), 'source', program),
         // program.ts imports the runtime's throw vocabulary from a sibling file.
         ...Object.entries(runtimeSupportFiles()).map(([name, text]) =>
-            textFile(`laminar_generated/${name}`, 'source', text),
+            textFile(joinRelative(directory, name), 'source', text),
         ),
-        ...(bindings ? [textFile('laminar_generated/bindings.ts', 'binding', bindings)] : []),
+        ...(bindings
+            ? [textFile(joinRelative(directory, 'bindings.ts'), 'binding', bindings)]
+            : []),
     ];
 }
 
@@ -88,10 +93,13 @@ export function tsProgramFiles(
 export function tsHostAdapterFiles(
     boundary: ValidatedBoundary,
     hostInterpreterSource: () => string,
+    module = '.',
 ): EmittedFile[] {
     if (!isReferenceAbi(boundary.abiVersion) || !needsHostAdapter(boundary)) return [];
     const text = generateHostAdapter(boundary, hostInterpreterSource());
-    return [textFile('laminar_generated/host-adapter.ts', 'source', text)];
+    return [
+        textFile(joinRelative(module, `${GENERATED_DIRECTORY}/host-adapter.ts`), 'source', text),
+    ];
 }
 
 /**
@@ -145,7 +153,7 @@ export function emitTsBoundarySource(
         throw Error('A ts-node assembly with hosted operations must declare an operations module');
     const hostModule =
         operations && boundary.operations.length && !reference
-            ? `../${joinRelative(ts.module, operations.replace(/\.tsx?$/, '.js'))}`
+            ? `../${operations.replace(/\.tsx?$/, '.js')}`
             : undefined;
     const exact = boundary.program.ints === 'exact';
     // A copy boundary needs public bindings for unions/lists; ABI 3 always emits declarations.

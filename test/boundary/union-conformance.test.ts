@@ -905,11 +905,11 @@ const file = (path: string, text: string) => ({ path, bytes: encoder.encode(text
 function hostFiles(profile: Profile, emitted: EmittedBoundary) {
     switch (profile) {
         case 'c-native': {
-            const inner = cInner(fileText(emitted, 'generated/bindings.h'));
+            const inner = cInner(fileText(emitted, 'host/c/laminar_generated/bindings.h'));
             return [file('host/c/corpus.h', C_CORPUS(inner)), file('host/c/main.c', C_MAIN)];
         }
         case 'go-native': {
-            const source = fileText(emitted, 'laminar_generated/bindings/bindings.go');
+            const source = fileText(emitted, 'host/host/go/laminar_generated/bindings/bindings.go');
             return [
                 file('host/go/go.mod', 'module host\n\ngo 1.24\n'),
                 file('host/go/go.sum', ''),
@@ -918,7 +918,7 @@ function hostFiles(profile: Profile, emitted: EmittedBoundary) {
         }
         case 'ts-node':
         case 'ts-browser': {
-            const inner = tsInner(fileText(emitted, 'laminar_generated/bindings.ts'));
+            const inner = tsInner(fileText(emitted, 'host/ts/laminar_generated/bindings.ts'));
             return [
                 file('host/ts/host.ts', TS_HOST(inner)),
                 file('host/ts/driver.ts', TS_DRIVER(inner, profile === 'ts-node')),

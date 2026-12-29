@@ -72,7 +72,7 @@ const request = (
     }) as PlatformProjectRequest;
 
 const text = (emitted: ReturnType<typeof emitProject>, path: string): string =>
-    emitted.files.find((file) => file.path === path)?.text ??
+    emitted.files.find((file) => file.path === `${emitted.recipe.module}/${path}`)?.text ??
     (() => {
         throw Error(`No emitted file ${path}`);
     })();
@@ -228,7 +228,7 @@ describe('the built keeper platform', () => {
             optimize: true,
         });
         const program = (await import(
-            pathToFileURL(join(artifact.root, 'dist/laminar_generated/program.js')).href
+            pathToFileURL(join(artifact.root, 'dist/host/ts/laminar_generated/program.js')).href
         )) as Record<string, unknown>;
         expect(typeof program.createProgram).toBe('function');
         for (const name of [
@@ -331,9 +331,11 @@ describe('ABI 1 and 2 products keep their module exports and static host import'
         expect(program).toMatch(/^export function platformRun\(/m);
         expect(program).toMatch(/^export function setHost\(/m);
         expect(program).not.toContain('createProgram');
-        expect(emitted.files.some((file) => file.path === 'laminar_generated/bindings.ts')).toBe(
-            false,
-        );
+        expect(
+            emitted.files.some(
+                (file) => file.path === `${emitted.recipe.module}/laminar_generated/bindings.ts`,
+            ),
+        ).toBe(false);
     });
 
     it('emits the factory for the tea-ui platform (ABI 3, no operations) on both profiles', () => {
@@ -346,7 +348,10 @@ describe('ABI 1 and 2 products keep their module exports and static host import'
             expect(program).not.toMatch(/^export function platformStep\(/m);
             expect(program).not.toContain('__laminar_host');
             expect(
-                emitted.files.some((file) => file.path === 'laminar_generated/bindings.ts'),
+                emitted.files.some(
+                    (file) =>
+                        file.path === `${emitted.recipe.module}/laminar_generated/bindings.ts`,
+                ),
             ).toBe(true);
         }
     });

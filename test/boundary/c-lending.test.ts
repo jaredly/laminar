@@ -132,12 +132,12 @@ for (const optimize of [false, true])
                     const object = `${name}-${file}.o`;
                     checked(root, 'clang', [
                         ...[...flags, '-include', 'alloc_hook.h'],
-                        ...['-c', `generated/${file}.c`, '-o', object],
+                        ...['-c', `laminar_generated/${file}.c`, '-o', object],
                     ]);
                     return object;
                 });
                 checked(root, 'clang', [
-                    ...[...flags, '-Igenerated', 'host.c', ...objects, '-lm', '-o', name],
+                    ...[...flags, '-Ilaminar_generated', 'host.c', ...objects, '-lm', '-o', name],
                 ]);
             }
         });
@@ -163,7 +163,7 @@ it('declares a pointer to what an entry borrows', () => {
 f :: (mut ~S, mut ~(Int, String), mut ~String, mut S) => ()
 fn f(mut ~s, mut ~p, mut ~t, mut o) { () }`,
         ['f'],
-    )['generated/bindings.h']!;
+    )['laminar_generated/bindings.h']!;
     expect(header).toContain(`/* Takes a3 from the host. Writes through a0 and a1 and a2. */
 lm_status f(lm_instance *instance, lm_S *a0, lm_Tuple_Int_String *a1, lm_String *a2, lm_S a3, lm_f_outcome *out);
 `);

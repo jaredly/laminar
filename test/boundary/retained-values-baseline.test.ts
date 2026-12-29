@@ -174,7 +174,7 @@ type Host = {
 async function load(optimize: boolean) {
     const emitted = emitData(optimize);
     const root = stage(emitted, { 'host/ts/host.ts': HOST });
-    const program = (await import(join(root, 'laminar_generated/program.ts'))) as Program;
+    const program = (await import(join(root, 'host/ts/laminar_generated/program.ts'))) as Program;
     const host = (await import(join(root, 'host/ts/host.ts'))) as unknown as Host;
     const text = emitted.files.find((file) => file.path.endsWith('program.ts'))!.text;
     return { program, host, text, boundary: ownership };
@@ -455,7 +455,9 @@ describe('ABI 2 borrowed resource parameter on ts-node', () => {
         const look = resourceBoundary.roots.find((root) => root.binding.symbol === 'look')!;
         expect(look.ownership).toEqual({ parameters: ['borrowed'], result: 'shared' });
         const root = stage(emitted, { 'host/ts/host.js': RESOURCE_HOST });
-        const program = (await import(join(root, 'laminar_generated/program.ts'))) as Program;
+        const program = (await import(
+            join(root, 'host/ts/laminar_generated/program.ts')
+        )) as Program;
         const host = (await import(join(root, 'host/ts/host.js'))) as {
             stats: { reads: number; releases: number; handles: unknown[] };
         };

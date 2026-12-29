@@ -167,11 +167,13 @@ const file = (path: string, text: string) => ({ path, bytes: encoder.encode(text
 function hostFiles(profile: Profile, emitted: EmittedBoundary) {
     switch (profile) {
         case 'c-native': {
-            const types = cTypes(fileText(emitted, 'generated/bindings.h'));
+            const types = cTypes(fileText(emitted, 'host/c/laminar_generated/bindings.h'));
             return [file('host/c/corpus.h', C_CORPUS(types)), file('host/c/main.c', C_MAIN)];
         }
         case 'go-native': {
-            const types = goTypes(fileText(emitted, 'laminar_generated/bindings/bindings.go'));
+            const types = goTypes(
+                fileText(emitted, 'host/host/go/laminar_generated/bindings/bindings.go'),
+            );
             return [
                 file('host/go/go.mod', 'module host\n\ngo 1.24\n'),
                 file('host/go/go.sum', ''),
@@ -225,10 +227,12 @@ async function directTranscript(optimize: boolean): Promise<string> {
         writeFileSync(path, entry.bytes);
     }
     writeFileSync(join(root, 'driver.mjs'), DIRECT_DRIVER);
-    const loader = await import(pathToFileURL(join(root, 'laminar_generated/loader.mjs')).href);
+    const loader = await import(
+        pathToFileURL(join(root, 'host/laminar_generated/loader.mjs')).href
+    );
     const driver = await import(pathToFileURL(join(root, 'driver.mjs')).href);
     const compiled = new WebAssembly.Module(
-        readFileSync(join(root, 'laminar_generated/program.wasm')),
+        readFileSync(join(root, 'host/laminar_generated/program.wasm')),
     );
     return driver.transcript(loader.createProgram, compiled, LM_WIRE_MAX_DEPTH);
 }
@@ -326,10 +330,10 @@ describe.skipIf(!nodePath)('recursive conformance: wasm-direct-node on V8 (Node)
             writeFileSync(join(root, 'driver.mjs'), DIRECT_DRIVER);
             writeFileSync(
                 join(root, 'run.mjs'),
-                `import * as loader from './laminar_generated/loader.mjs';
+                `import * as loader from './host/laminar_generated/loader.mjs';
 import { transcript } from './driver.mjs';
 import { readFileSync } from 'node:fs';
-const source = new WebAssembly.Module(readFileSync(new URL('./laminar_generated/program.wasm', import.meta.url)));
+const source = new WebAssembly.Module(readFileSync(new URL('./host/laminar_generated/program.wasm', import.meta.url)));
 process.stdout.write(transcript(loader.createProgram, source, ${LM_WIRE_MAX_DEPTH}));
 `,
             );
