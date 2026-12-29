@@ -4,6 +4,7 @@
 // default registry lives in the composition root `src/boundary-targets.ts`, and browser callers
 // pass the targets they need from `src/backends/*/boundary.ts` directly.
 import { textFile } from './files.ts';
+import { joinRelative } from '../assemble/path.ts';
 import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalCheckedProgram, canonicalJson } from '../fingerprint.ts';
 import { compareCodePoints } from '../../core/text.ts';
@@ -87,12 +88,6 @@ export function emitBoundary(
     );
     const assets: readonly AssemblyAsset[] =
         assembly?.section.assets ?? boundary.assembly?.assets ?? [];
-    // Generated schema modules are staged for the profiles that consume them. They join the
-    // recipe's generated inputs, so a schema change invalidates the build even when the Laminar
-    // program is unchanged; native profiles stage none and are keyed by the fingerprint only.
-    const prefixFiles: EmittedFile[] = [];
-    for (const artifact of options.schemaArtifacts ?? [])
-        prefixFiles.push(textFile(artifact.path, 'source', artifact.text));
     const target = targets.get(boundary.profile);
     if (!target) throw new Error(`No boundary target registered for profile ${boundary.profile}`);
     const ctx: TargetEmitContext = {
@@ -110,15 +105,22 @@ export function emitBoundary(
         },
         bindingsJson,
         maxMemoryPages,
-        prefixFiles,
-        generatedInputs: (files) => generatedInputs([...prefixFiles, ...files]),
+        generatedInputs,
         hostInterpreterSource: options.hostInterpreterSource ?? missingHostInterpreterSource,
     };
     const emission = target.emit(boundary, ctx);
+    // Generated schemas live beside the selected host's other generated files.
+    const schemas = (options.schemaArtifacts ?? []).map((artifact) =>
+        textFile(joinRelative(emission.recipe.module, artifact.path), 'source', artifact.text),
+    );
+    const recipe = {
+        ...emission.recipe,
+        generated: [...generatedInputs(schemas), ...emission.recipe.generated],
+    };
     const files: EmittedFile[] = [
-        ...prefixFiles,
+        ...schemas,
         ...emission.files,
-        textFile('build/recipe.json', 'recipe', JSON.stringify(emission.recipe, null, 2) + '\n'),
+        textFile('build/recipe.json', 'recipe', JSON.stringify(recipe, null, 2) + '\n'),
     ];
 
     const inventory: EmittedFileInventoryEntry[] = files.map((file) => ({
@@ -140,6 +142,6 @@ export function emitBoundary(
         exports: boundary.bindings.exports.map((entry) => entry.symbol).sort(compareCodePoints),
         files,
         inventory,
-        recipe: emission.recipe,
+        recipe,
     };
 }

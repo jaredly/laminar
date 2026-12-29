@@ -1,6 +1,6 @@
 // Hosted operation implementations for the ts-node adapter. The generated program imports
 // these exports directly; a checked error is thrown as the generated runtime's LaminarThrow.
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 // The adapter build has no Node type declarations, so describe just what is used.
 declare const process: {

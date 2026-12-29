@@ -11,7 +11,7 @@
  * conformance tests compare one hash. Without the variable the image goes to the terminal as
  * base64 (iTerm2 inline protocol).
  */
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

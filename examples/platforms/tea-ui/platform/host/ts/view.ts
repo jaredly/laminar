@@ -30,8 +30,8 @@ import {
     type Msg as MsgValue,
     type MsgHost,
     type Node as NodeValue,
-} from '../../laminar_generated/bindings.js';
-import { LifecycleError } from '../../laminar_generated/program.js';
+} from './laminar_generated/bindings.js';
+import { LifecycleError } from './laminar_generated/program.js';
 
 /** An application message: the program's own `Msg` value, as a constructor or a view built it. */
 export type Msg = MsgValue;

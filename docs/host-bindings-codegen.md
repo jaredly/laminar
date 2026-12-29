@@ -60,15 +60,17 @@ typed object. Stage 3 serializes it and parses it back; stage 2 never writes fil
 
 ### Generated paths and roles
 
+Paths are relative to the staged host module, except for the recipe at the artifact root.
+
 C:
 
 | Path                            | Role      |
 | ------------------------------- | --------- |
-| `generated/bindings.h`          | `binding` |
-| `generated/bindings_internal.h` | `binding` |
-| `generated/bindings.c`          | `binding` |
-| `generated/program.c`           | `source`  |
-| `generated/bindings.json`       | `binding` |
+| `laminar_generated/bindings.h`          | `binding` |
+| `laminar_generated/bindings_internal.h` | `binding` |
+| `laminar_generated/bindings.c`          | `binding` |
+| `laminar_generated/program.c`           | `source`  |
+| `laminar_generated/bindings.json`       | `binding` |
 | `build/recipe.json`             | `recipe`  |
 
 Go (the host module's reserved directory):
@@ -85,8 +87,8 @@ Go (the host module's reserved directory):
 
 ## Generated C interface
 
-`bindings.h` is the host-facing header. `generated/program.c` implements the Laminar program and
-the exported wrappers; `generated/bindings.c` implements creation, destruction and the lifecycle
+`bindings.h` is the host-facing header. `laminar_generated/program.c` implements the Laminar program and
+the exported wrappers; `laminar_generated/bindings.c` implements creation, destruction and the lifecycle
 guard. `bindings_internal.h` is shared by them and is not part of the host API.
 
 ```c
@@ -292,7 +294,7 @@ Bool accepts only 0/1 in C.
 - Without an assembly declaration, C sources/roots contain generated inputs and the Go module is
   `"."`. With a declaration, emission includes the selected host source/module declarations.
 - Generated `.c`/`.go` files must be compiled together with their bindings; C needs the
-  `generated/` include root, and Go needs the generated package inside its module.
+  `laminar_generated/` include root, and Go needs the generated package inside its module.
 - Stage 3 must not re-emit or rewrite generated names; their fingerprints are part of the ABI.
 
 ## Runtime isolation and cleanup

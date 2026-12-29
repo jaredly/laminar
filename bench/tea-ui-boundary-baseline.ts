@@ -95,8 +95,8 @@ buildArtifact(
 const buildMs = performance.now() - buildStart;
 
 const root = pathToFileURL(join(destination, 'dist/')).href;
-const program: any = await import(`${root}laminar_generated/program.js`);
-const modelCodec: any = await import(`${root}laminar_generated/schema/model.js`);
+const program: any = await import(`${root}host/${hostDir}/laminar_generated/program.js`);
+const modelCodec: any = await import(`${root}host/${hostDir}/laminar_generated/schema/model.js`);
 const view: any = await import(`${root}host/${hostDir}/view.js`);
 const vdom: any =
     targetName === 'ts-browser' ? await import(`${root}host/ts-browser/vdom.js`) : undefined;

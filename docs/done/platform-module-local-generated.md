@@ -1,6 +1,6 @@
 # Plan: module-local generated files for platform hosts
 
-Status: proposed.
+Status: complete.
 
 ## Goal
 
@@ -37,21 +37,21 @@ For example, a C host's files go in `host/c/laminar_generated/`. Also add a pack
 
 ## Phases
 
-1. **Recipe and staging layout** (complex): make generated paths artifact-relative under each
-   profile's host root (TS/direct-Wasm, C with derived root, Go); update recipe paths, C
-   source/include roots, and `tsconfig` includes; remove Go's `stagedGeneratedPath` special case.
-   Update boundary emit/assemble snapshots and tests.
-2. **Host imports and default platform** (simple): change example TS/direct-Wasm hosts to
+1. **Recipe and staging layout** (complex, complete): make generated paths artifact-relative
+   under each profile's host root (TS/direct-Wasm, C with derived root, Go); update recipe paths,
+   C source/include roots, and `tsconfig` includes; remove the Go staging remap. Update boundary
+   emission and assembly snapshots and tests.
+2. **Host imports and default platform** (simple, complete): change example TS/direct-Wasm hosts to
    `./laminar_generated/...` and C hosts to `#include "./laminar_generated/bindings.h"`; update
    `defaultPlatformHostFiles` strings and documentation samples. Go hosts stay unchanged.
-3. **In-source writer and collectors** (simple): map module-prefixed emitted paths back to source
+3. **In-source writer and collectors** (simple, complete): map module-prefixed emitted paths back to source
    module roots for TS/direct-Wasm/Go/C; drop Go-specific prefixing; verify `deriveAssemblyFiles`
    skips nested `laminar_generated` in every module tree.
-4. **Example generation script** (simple): add `scripts/generate-platforms.ts` and
+4. **Example generation script** (simple, complete): add `scripts/generate-platforms.ts` and
    `"platforms:generate": "bun scripts/generate-platforms.ts"` in `package.json`. The script
    discovers example platform packages/apps, emits each valid app for every adapter profile
    without probing toolchains, writes the module-local mirrors, and reports skipped/failed apps.
-5. **Tests and docs** (simple): update generated-in-source and platform expectations; add a
+5. **Tests and docs** (simple, complete): update generated-in-source and platform expectations; add a
    two-host test (e.g. `retained-values` `ts-node` + `ts-browser`) proving each host gets its own
    directory and one build does not clobber the other; cover C in-source headers and the generator
    script; update guide/assembly docs. Move the plan to `docs/done/` when complete.

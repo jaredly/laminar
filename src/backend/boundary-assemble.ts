@@ -259,11 +259,6 @@ export interface AssemblyDriver {
      * of probing an external tool. Required when `toolFree` is true.
      */
     toolchainIdentity?(emitted: EmittedBoundary): ToolchainIdentity;
-    /**
-     * Map an emitted artifact-relative path to its staged path. Identity when omitted; the Go
-     * module driver nests generated files inside the module directory.
-     */
-    stagedPath?(emitted: EmittedBoundary, path: string): string;
     /** Stage declared host inputs and validate their profile-specific rules. */
     stage(emitted: EmittedBoundary, ctx: AssemblyDriverContext): AssemblyStageContribution;
     /** Invoke the selected toolchain, or record why no tool runs. */

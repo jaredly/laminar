@@ -1,7 +1,7 @@
 // Host-owned startup for the async ts-node adapter. The generated module drives the
 // cooperative scheduler inside each exported wrapper, which gives a promise, so this driver only
 // owns process startup and the fatal-exit convention.
-import { platformRun, setHost } from '../../laminar_generated/program.js';
+import { platformRun, setHost } from './laminar_generated/program.js';
 
 declare const process: {
     stdout: { write(text: string): void };

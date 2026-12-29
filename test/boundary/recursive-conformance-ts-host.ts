@@ -3,7 +3,7 @@
 import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
 export const TS_HOST = String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 type Tree = { readonly tag: 'Leaf'; readonly items: readonly [number] } | { readonly tag: 'Branch'; readonly items: readonly [readonly Tree[]] };
 type Loose = { tag: string; items?: any[] };
@@ -50,7 +50,7 @@ export function hostFailing(a0: number): any {
 `;
 
 export const TS_DRIVER = (node: boolean): string => String.raw`
-import * as program from '../../laminar_generated/program.js';
+import * as program from './laminar_generated/program.js';
 import { nested, stats } from './host.js';
 
 declare const process: { stdout: { write(text: string): void } };

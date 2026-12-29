@@ -1,7 +1,7 @@
 // C host used by the rich boundary fixture test. Wire fingerprints come from the emitted
 // `bindings.h`; the plan's contract is that those names are stable for this fixture.
 export const C_HOST = String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <math.h>
 #include <stdint.h>

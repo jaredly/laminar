@@ -91,6 +91,13 @@ export function joinRelative(base: string, path: string): string {
     return `${base}/${path}`;
 }
 
+export const GENERATED_DIRECTORY = 'laminar_generated';
+
+/** Whether the path occupies a reserved generated directory at any depth. */
+export function isGeneratedPath(path: string): boolean {
+    return path.toLowerCase().split('/').includes(GENERATED_DIRECTORY);
+}
+
 /** Host paths are staged under `host/`; the assembly root itself maps to `host`. */
 export function stageHostPath(inputPath: string): string {
     return inputPath === '.' ? 'host' : `host/${inputPath}`;
@@ -141,16 +148,13 @@ export function findPathCollisions(
     return problems;
 }
 
-/** Artifact-root areas that declared inputs and assets may not shadow. */
+/** Areas that declared inputs and assets may not shadow. */
 export function collidesWithReserved(path: string): boolean {
     return (
         path === 'artifact.json' ||
         path === 'build' ||
         path.startsWith('build/') ||
-        path === 'generated' ||
-        path.startsWith('generated/') ||
-        path === 'laminar_generated' ||
-        path.startsWith('laminar_generated/') ||
+        isGeneratedPath(path) ||
         path === 'assets' ||
         path === 'bin' ||
         path.startsWith('bin/')

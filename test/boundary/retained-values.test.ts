@@ -693,7 +693,9 @@ describe('reference interface is unavailable where it cannot exist', () => {
         const boundary = validated(SMALL);
         // Stage 2: emission exists and has its own generator (test/ts/retained-values.test.ts).
         const emitted = emitBoundary(boundary, defaultBoundaryTargets, { hostInterpreterSource });
-        expect(emitted.files.map((file) => file.path)).toContain('laminar_generated/bindings.ts');
+        expect(emitted.files.map((file) => file.path)).toContain(
+            'host/ts/laminar_generated/bindings.ts',
+        );
         expect(() => planTsBoundary(boundary)).toThrow('planReferenceBoundary');
         const legacy = validated({ ...SMALL, abi: 1 });
         expect(() => planReferenceBoundary(legacy)).toThrow('no reference interface');

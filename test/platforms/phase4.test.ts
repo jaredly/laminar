@@ -120,12 +120,13 @@ describe('TypeScript host and driver', () => {
         const w = workspace('portable-cli', APP);
         const emitted = emitProject(prepareProject(w.request('ts', { resolveTarget: ts })));
         const paths = emitted.files.map((file) => file.path);
-        expect(paths).toContain('laminar_generated/program.ts');
+        expect(paths).toContain('host/ts/laminar_generated/program.ts');
         expect(paths).toContain('build/recipe.json');
         expect(emitted.recipe.profile).toBe('ts-node');
         expect(emitted.recipe.executable).toBe('dist/host/ts/driver.js');
         expect(
-            emitted.files.find((file) => file.path === 'laminar_generated/program.ts')!.text,
+            emitted.files.find((file) => file.path === 'host/ts/laminar_generated/program.ts')!
+                .text,
         ).toMatch(/export function platformRun\(\)/);
     });
 

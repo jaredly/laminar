@@ -385,7 +385,9 @@ describe('LmOnce and unchanged declarations', () => {
         const emitted = emitBoundary(accepted(DATA_OPTIONS), defaultBoundaryTargets, {
             hostInterpreterSource,
         });
-        const file = emitted.files.find((entry) => entry.path === 'laminar_generated/bindings.ts')!;
+        const file = emitted.files.find(
+            (entry) => entry.path === 'host/laminar_generated/bindings.ts',
+        )!;
         expect(file.text).toBe(bindings);
         const browser = emitBoundary(
             accepted({ ...DATA_OPTIONS, profile: 'ts-browser' }),
@@ -395,7 +397,8 @@ describe('LmOnce and unchanged declarations', () => {
             },
         );
         expect(
-            browser.files.find((entry) => entry.path === 'laminar_generated/bindings.ts')!.text,
+            browser.files.find((entry) => entry.path === 'host/laminar_generated/bindings.ts')!
+                .text,
         ).toBe(bindings);
         // Pinned digest of the unchanged output, without the `LmHot` declaration that `laminar dev`
         // later added to every bindings module.

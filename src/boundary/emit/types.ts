@@ -16,7 +16,7 @@ export type GeneratedInputFingerprint = {
     readonly fingerprint: string;
 };
 
-/** A generated schema module staged alongside the emitted program. */
+/** A generated schema module with a path relative to the selected host module. */
 export type SchemaArtifactFile = {
     readonly path: string;
     readonly text: string;
@@ -95,7 +95,7 @@ export type RecipeInputs = {
     readonly sources?: readonly string[];
     readonly sourceRoots?: readonly string[];
     readonly includeRoots?: readonly string[];
-    /** The Go module root containing `go.mod`. */
+    /** Authored host module directory, relative to the caller's assembly root. */
     readonly module?: string;
 };
 
@@ -118,6 +118,8 @@ type SharedAssemblyRecipe = {
     readonly bindings: string;
     /** Artifact-relative path of the built native executable (`.exe` for Windows targets). */
     readonly executable: string;
+    /** Staged host module directory, relative to the artifact root. */
+    readonly module: string;
     readonly assets: readonly AssemblyAsset[];
     /** Declared host inputs; absent when no assembly declaration was supplied. */
     readonly inputs?: RecipeInputs;
@@ -133,13 +135,7 @@ type CNativeRecipeFields = {
     readonly pkgConfig?: readonly string[];
 };
 
-type GoNativeRecipeFields = {
-    readonly module: string;
-};
-
 type TsRecipeFields = {
-    /** Staged host module directory, e.g. `host/ts`. */
-    readonly module: string;
     /** Staged host driver file, relative to the artifact root. */
     readonly entry: string;
     /** Staged module exporting foreign hosted-operation implementations. */
@@ -152,8 +148,6 @@ type TsBrowserRecipeFields = {
 };
 
 type WasmDirectRecipeFields = {
-    /** Staged host module directory, e.g. `host/wasm`. */
-    readonly module: string;
     /** Authored host driver inside `module`. */
     readonly entry: string;
     /** Authored module exporting foreign hosted-operation implementations, inside `module`. */
@@ -165,7 +159,7 @@ type WasmDirectRecipeFields = {
 export type AssemblyRecipe = SharedAssemblyRecipe &
     (
         | ({ readonly profile: 'c-native' } & CNativeRecipeFields)
-        | ({ readonly profile: 'go-native' } & GoNativeRecipeFields)
+        | { readonly profile: 'go-native' }
         | ({ readonly profile: 'ts-node' } & TsRecipeFields)
         | ({ readonly profile: 'ts-browser' } & TsRecipeFields & TsBrowserRecipeFields)
         | ({ readonly profile: 'wasm-direct-node' } & WasmDirectRecipeFields)

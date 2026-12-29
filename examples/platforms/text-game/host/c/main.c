@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 
 #include <errno.h>
 #include <fcntl.h>

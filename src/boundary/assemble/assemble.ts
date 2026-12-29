@@ -122,9 +122,6 @@ const failure = (
     ...(stagingPath ? { stagingPath } : {}),
 });
 
-const stagedPath = (driver: AssemblyDriver, emitted: EmittedBoundary, path: string): string =>
-    driver.stagedPath ? driver.stagedPath(emitted, path) : path;
-
 /** Materialize every declared host input, asset and generated file for one artifact. */
 function materialize(
     emitted: EmittedBoundary,
@@ -136,7 +133,7 @@ function materialize(
     const problems: InputProblem[] = [];
 
     for (const file of emitted.files) {
-        entries.push(staged('', stagedPath(driver, emitted, file.path), file.role, file.bytes));
+        entries.push(staged('', file.path, file.role, file.bytes));
     }
 
     const contribution = driver.stage(emitted, { materializer, ...(options ? { options } : {}) });
@@ -509,7 +506,7 @@ function assembleInternal(
 
         // Verify that generated content reached staging unchanged.
         for (const entry of emitted.inventory) {
-            const path = stagedPath(driver, emitted, entry.path);
+            const path = entry.path;
             if (!expected.has(path))
                 return failure(
                     [
@@ -548,7 +545,7 @@ function assembleInternal(
         if (inventory.diagnostics.length) return failure(inventory.diagnostics, stage);
         const files = inventory.files!;
         for (const entry of emitted.inventory) {
-            const path = stagedPath(driver, emitted, entry.path);
+            const path = entry.path;
             const found = files.find((file) => file.path === path);
             if (!found || found.sha256 !== entry.sha256)
                 return failure(

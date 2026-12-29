@@ -45,7 +45,7 @@ buildArtifact(
     } as never),
     { destination: join(destination, 'out'), optimize: true, cache: { mode: 'disabled' } },
 );
-const root = pathToFileURL(join(destination, 'out/dist/')).href;
+const root = pathToFileURL(join(destination, 'out/dist/host/ts-browser/')).href;
 const program: any = await import(`${root}laminar_generated/program.js`);
 const modelCodec: any = await import(`${root}laminar_generated/schema/model.js`);
 const msgCodec: any = await import(`${root}laminar_generated/schema/msg.js`);

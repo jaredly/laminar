@@ -1,4 +1,4 @@
-import type { JsonHost } from '../../laminar_generated/bindings.js';
+import type { JsonHost } from './laminar_generated/bindings.js';
 
 // JSON.parse visits children first. Use the source context to preserve numeric literals
 // when available. Older engines provide the parsed JavaScript number.

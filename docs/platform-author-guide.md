@@ -340,9 +340,9 @@ lifecycle and the per-entry memory budget.
 host/wasm/
   driver.mjs    # entry: reads laminar_generated/, owns exit status
   host.mjs      # operations: one export per hosted operation, named as the rule says (`consoleLine`)
-laminar_generated/
-  program.wasm  # emitted binary
-  loader.mjs    # generated createProgram(bytes, operations)
+  laminar_generated/
+    program.wasm  # emitted binary
+    loader.mjs    # generated createProgram(bytes, operations)
 ```
 
 ```js
@@ -354,11 +354,11 @@ export function consoleLine(text) {
 
 // host/wasm/driver.mjs
 import { readFileSync } from 'node:fs';
-import { createProgram } from '../../laminar_generated/loader.mjs';
+import { createProgram } from './laminar_generated/loader.mjs';
 import * as operations from './host.mjs';
 
 const program = createProgram(
-    readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url)),
+    readFileSync(new URL('./laminar_generated/program.wasm', import.meta.url)),
     operations,
 );
 try {
@@ -421,23 +421,24 @@ scheduler: TypeScript has one, Go has one if the adapter says `"scheduler": true
 
 ### Generated files in the source tree
 
-When `laminar emit`, `build` or `run` succeeds in emission, it mirrors the emitted files under
-`laminar_generated/` into the authored platform source tree so your host imports resolve in an IDE:
+When `laminar emit`, `build` or `run` succeeds in emission, it mirrors the generated files
+beside the selected host so imports resolve in an editor. The artifact and the source tree both
+place these files in a `laminar_generated/` directory inside the host module.
 
-- `ts-node`, `ts-browser`, `wasm-direct-node` and `wasm-direct-browser`: at the package root,
-  `<packageRoot>/laminar_generated/...`.
-- `go-native`: inside the declared Go module root, so hosts import
-  `host/go/laminar_generated/bindings` (e.g. `examples/platforms/image-draw/host/go/laminar_generated/bindings`).
-- `c-native`: no `laminar_generated/` files; its outputs live under
-  `generated/` and its host does not import them by that path.
+- TypeScript hosts import `./laminar_generated/program.js` and direct Wasm hosts import
+  `./laminar_generated/loader.mjs`. The adapter's `assembly.module` selects the host directory.
+- C hosts include `"./laminar_generated/bindings.h"` from the host root. The root is the common
+  parent directory of the declared C sources, or the package root when there are no sources.
+- Go hosts import `<go-module-path>/laminar_generated/bindings` using the module path in `go.mod`.
 
-These files are tool-owned, reserved derived outputs for tooling only. They are never build
-inputs: builds emit from the in-memory boundary, and the assembler skips `laminar_generated/`
-directories when collecting host trees and when building distribution archives. The copy mirrors
-the most recent build using that package; application-specific files such as `program.ts` are
-overwritten by the next application build. Nothing requires you to commit them — add
-`laminar_generated/` to your `.gitignore` if you would rather not. Locked or installed immutable
-packages never receive writes.
+Builds and distribution archives exclude `laminar_generated/` from their host inputs. Each module
+has its own mirror. When applications or profiles share a module, its mirror reflects the most
+recent emission. Add `laminar_generated/` to `.gitignore` to keep these derived files out of
+version control. Locked and installed packages remain read-only.
+
+Run `bun run platforms:generate` from the repository root to populate the mirrors for the example
+platforms. The command checks and emits the example applications for their declared adapters
+without probing foreign toolchains.
 
 ### Linking details that surprised the walkthrough
 
@@ -532,7 +533,7 @@ is separate work (see the table), and callbacks and open unions stay out.
 The `<fp>` identifiers are the union's content hash: do not copy them. Use the signature aliases
 (they are built from the operation's foreign name, `env_lookup` in C, `EnvLookup` in Go and
 `envLookup` in TypeScript, with `Lm` before the Pascal-cased name in Go and TypeScript), or read the exact spellings from
-`generated/bindings.h`, `laminar_generated/bindings/bindings.go` or `laminar_generated/bindings.ts`,
+`laminar_generated/bindings.h`, `laminar_generated/bindings/bindings.go` or `laminar_generated/bindings.ts`,
 which also name every case in a comment. A case name that is not a plain ASCII letter or digit string is
 encoded in identifiers (every other character, `_` included, becomes `_` plus six lowercase hex digits of
 its code point); the original spelling stays in the comments and, in TypeScript, as the property name.
@@ -1368,8 +1369,8 @@ The program module exports the factory, `LifecycleError`, the runtime classes an
 (`LmHot` in the bindings says what a dev server puts there). Importing it runs nothing.
 
 ```ts
-import { createProgram } from '../../laminar_generated/program.js';
-import type { LmHostOperations } from '../../laminar_generated/bindings.js'; // a type, never the program
+import { createProgram } from './laminar_generated/program.js';
+import type { LmHostOperations } from './laminar_generated/bindings.js'; // a type, never the program
 
 // `Host.note :: (Reading) ={!Observe}> Int`: the argument is the program's own Reading, read in place.
 const operations: LmHostOperations = { note: (reading) => reading.items[0].seq * 10 };
@@ -1431,9 +1432,9 @@ const unsubscribe = hot?.onSwap(() => {
 - **What is served.** `laminar dev` serves the host's TypeScript modules (types removed), the page, the assets
   the assembly declares, and the generated modules. Another file that a host imports, such as JSON or CSS, is
   not served. Declare it as an `assets` entry, or put its content in a module.
-- **The package mirror.** Each build's `laminar_generated/` declarations are written into the platform package,
-  as `build` writes them, so that `tsc` and an editor resolve the host's imports. The package's `program.ts`
-  holds the page's facade instead of the program. If you check those files in, `laminar dev` changes them; `laminar build` writes the program back.
+- **The host module mirror.** Each build writes `laminar_generated/` under the browser host module
+  so that `tsc` and editors resolve the host's imports. `laminar dev` writes the page facade to
+  `program.ts`. `laminar build` writes the generated program there.
 
 ### Ownership and borrows
 
@@ -1700,7 +1701,7 @@ because an entry cannot take a read-only lens yet.
 The C host, `host/c/main.c`:
 
 ```c
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -2003,7 +2004,7 @@ random numbers (it replaces the ambient `getInput`, `waitKey`, `print`, `write`,
   `Console.Error` for I/O failures and declares only its own `InvalidByte`; the driver lists each error
   type once.
 - **`Vector(U8)` and `Vector(Int)` cross differently on ts-node.** A plain `Vector(U8)` (`readBytes`,
-  `writeBytes`) is the generated runtime's `Vector<number>` (import it from `laminar_generated/program.js`
+  `writeBytes`) is the generated runtime's `Vector<number>` (import it from `./laminar_generated/program.js`
   and read `.items`), while `Vector(Int)` (`writeFile`) is an ordinary `number[]` (see
   [Lists and vectors](#lists-and-vectors-at-the-boundary)). A host that returns a `Uint8Array` for
   `readBytes` fails inside the first operation that touches it.
@@ -2275,7 +2276,7 @@ A platform package can also run inside the web playground. Its glue lives in the
 `host/browser` and `host/ts-browser` are different things. `host/browser` is imported directly by
 the playground's in-process runners and has no generated imports. `host/ts-browser` is an
 **assembly product**: the toolchain builds it from a generated program
-(`import '../../laminar_generated/...'`). Nothing in `host/browser` may import React or touch the
+(`import './laminar_generated/...'`). Nothing in `host/browser` may import React or touch the
 DOM — the worker imports it — so `host.ts` and `state.ts` import only `src/` (`src/browser-platform.ts`
 holds the contract: `BrowserPlatformContext`, `BrowserPlatformRun`, `BrowserPlatformHost`,
 `BrowserPlatformReducer`, `hostedDefinitions`); only `view.tsx` is main-thread code.

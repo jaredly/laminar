@@ -100,14 +100,14 @@ const STRICT = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
 function compile(root: string, output: string, flags: string[]): void {
     const generated = ['program', 'bindings'].map((name) => {
         const object = `${output}-${name}.o`;
-        const source = `generated/${name}.c`;
+        const source = `laminar_generated/${name}.c`;
         checked(root, 'clang', [
             ...[...STRICT, ...flags, '-include', 'alloc_hook.h', '-c', source, '-o', object],
         ]);
         return object;
     });
     checked(root, 'clang', [
-        ...[...STRICT, ...flags, '-Igenerated', '-Wno-language-extension-token', 'host.c'],
+        ...[...STRICT, ...flags, '-Wno-language-extension-token', 'host.c'],
         ...[...generated, '-lm', '-o', output],
     ]);
 }
@@ -215,12 +215,12 @@ fn main() { 0 }`,
             'lm_status look(lm_instance *instance, int64_t a0, uint64_t a1, lm_look_outcome *out);',
         );
         const root = stage({
-            'generated/bindings.h': header,
-            'generated/bindings_internal.h': internalHeader,
-            'generated/bindings.c': bindings,
-            'generated/program.c': source,
+            'laminar_generated/bindings.h': header,
+            'laminar_generated/bindings_internal.h': internalHeader,
+            'laminar_generated/bindings.c': bindings,
+            'laminar_generated/program.c': source,
             'alloc_hook.h': ALLOC_HOOK,
-            'host.c': `#include "bindings.h"
+            'host.c': `#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <stdlib.h>
 void *test_malloc(size_t size); void *test_malloc(size_t size) { return malloc(size); }
@@ -302,7 +302,7 @@ impl Game {
     }
 }
 `,
-        'pf/host/c/main.c': `#include "bindings.h"
+        'pf/host/c/main.c': `#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 
 int main(void) {
@@ -349,13 +349,13 @@ int main(void) {
 
 it('has the same header when it is built for hot reload', () => {
     const header = (options: EmitOptions) =>
-        Buffer.from(filesOf(emit(CORPUS, options))['generated/bindings.h']!).toString();
+        Buffer.from(filesOf(emit(CORPUS, options))['laminar_generated/bindings.h']!).toString();
     expect(header({ hot: new HotVersion(new HotSlots(), false) })).toBe(header({}));
 });
 
 it('gives the build the fingerprint that the header has', () => {
     const emitted = emit(CORPUS);
-    const header = Buffer.from(filesOf(emitted)['generated/bindings.h']!).toString();
+    const header = Buffer.from(filesOf(emitted)['laminar_generated/bindings.h']!).toString();
     expect(header).toContain(`#define LM_ABI_FINGERPRINT "${emitted.abiFingerprint}"`);
     expect(emitted.recipe.abiFingerprint).toBe(emitted.abiFingerprint);
     expect(emitted.abiFingerprint).not.toBe(boundary(CORPUS).abiFingerprint);

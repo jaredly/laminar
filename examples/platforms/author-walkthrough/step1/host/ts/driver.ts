@@ -1,6 +1,6 @@
 // Host-owned startup for the ts-node adapter: the host, not Laminar, owns process startup and
 // the exit-status policy, exactly as the C and Go hosts own their `main`.
-import { platformRun, setHost } from '../../laminar_generated/program.js';
+import { platformRun, setHost } from './laminar_generated/program.js';
 
 declare const process: {
     stdout: { write(text: string): void };

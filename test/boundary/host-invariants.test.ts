@@ -78,10 +78,10 @@ function stage(profile: 'c-native' | 'go-native', optimize: boolean): string {
     const options = { optimization: { optimize } };
     if (profile === 'c-native') {
         const emitted = emitCReferenceSource(boundary.value, options);
-        write('generated/bindings.h', emitted.header);
-        write('generated/bindings_internal.h', emitted.internalHeader);
-        write('generated/bindings.c', emitted.bindings);
-        write('generated/program.c', emitted.program);
+        write('laminar_generated/bindings.h', emitted.header);
+        write('laminar_generated/bindings_internal.h', emitted.internalHeader);
+        write('laminar_generated/bindings.c', emitted.bindings);
+        write('laminar_generated/program.c', emitted.program);
     } else
         for (const file of emitBoundary(boundary.value, defaultBoundaryTargets, options).files)
             write(file.path, file.text);
@@ -130,7 +130,7 @@ for (const optimize of [false, true])
             let root: string;
             beforeAll(() => {
                 root = stage('c-native', optimize);
-                writeFileSync(join(root, 'generated/main.c'), C_HOST);
+                writeFileSync(join(root, 'laminar_generated/main.c'), C_HOST);
                 // AddressSanitizer turns the pool off, so what depends on the pool runs apart.
                 for (const [name, sanitizers] of [
                     ['address', 'address,undefined'],
@@ -144,8 +144,8 @@ for (const optimize of [false, true])
                         optimize ? '-O2' : '-O0',
                         `-fsanitize=${sanitizers}`,
                         '-fno-sanitize-recover=all',
-                        'generated/main.c',
-                        'generated/bindings.c',
+                        'laminar_generated/main.c',
+                        'laminar_generated/bindings.c',
                         '-pthread',
                         '-lm',
                         '-o',

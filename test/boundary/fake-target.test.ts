@@ -60,8 +60,8 @@ describe('emitBoundary with a fake target', () => {
             emit(checked, ctx) {
                 ran.push(checked.profile);
                 const files = [
-                    textFile('generated/fake.c', 'source', '/* fake */\n'),
-                    textFile('generated/fake.h', 'binding', '#pragma once\n'),
+                    textFile('host/laminar_generated/fake.c', 'source', '/* fake */\n'),
+                    textFile('host/laminar_generated/fake.h', 'binding', '#pragma once\n'),
                 ];
                 return {
                     files,
@@ -74,11 +74,12 @@ describe('emitBoundary with a fake target', () => {
                         abiFingerprint: ctx.sharedRecipe.abiFingerprint,
                         loweringFingerprint: ctx.sharedRecipe.loweringFingerprint,
                         output: 'executable',
-                        bindings: 'generated/bindings.json',
+                        module: 'host',
+                        bindings: 'host/laminar_generated/bindings.json',
                         executable: 'bin/app',
-                        sources: ['generated/fake.c'],
-                        sourceRoots: ['generated', 'host'],
-                        includeRoots: ['generated', 'include'],
+                        sources: ['host/laminar_generated/fake.c'],
+                        sourceRoots: ['host/laminar_generated', 'host'],
+                        includeRoots: ['host/laminar_generated', 'include'],
                         assets: ctx.sharedRecipe.assets,
                         generated: ctx.generatedInputs(files),
                         additionalFingerprints: ctx.sharedRecipe.additionalFingerprints,
@@ -89,16 +90,18 @@ describe('emitBoundary with a fake target', () => {
         const options: EmitOptions = {
             optimization: { optimize: false },
             additionalFingerprints: [{ id: 'fake-input', fingerprint: 'sha256:def' }],
-            schemaArtifacts: [{ path: 'generated/schema.ts', text: 'export const v = 1;\n' }],
+            schemaArtifacts: [
+                { path: 'laminar_generated/schema.ts', text: 'export const v = 1;\n' },
+            ],
         };
         const emitted = emitBoundary(boundary, createBoundaryTargets([stub]), options);
 
         expect(ran).toEqual(['c-native']);
         // The neutral driver stages the schema prefix before the target's files and the recipe.
         expect(emitted.files.map((file) => file.path)).toEqual([
-            'generated/schema.ts',
-            'generated/fake.c',
-            'generated/fake.h',
+            'host/laminar_generated/schema.ts',
+            'host/laminar_generated/fake.c',
+            'host/laminar_generated/fake.h',
             'build/recipe.json',
         ]);
         expect(emitted.inventory).toEqual(
@@ -124,7 +127,7 @@ describe('emitBoundary with a fake target', () => {
         expect(emitted.exports).toEqual(['app_0']);
         expect(emitted.adapterId).toBe(boundary.adapterId ?? 'c-native');
 
-        // `build/recipe.json` is the target's recipe, byte-for-byte, plus a trailing newline.
+        // `build/recipe.json` includes schemas in its generated inventory.
         const recipeFile = emitted.files.at(-1)!;
         expect(recipeFile.path).toBe('build/recipe.json');
         expect(recipeFile.text).toBe(JSON.stringify(emitted.recipe, null, 2) + '\n');
@@ -137,14 +140,15 @@ describe('emitBoundary with a fake target', () => {
             abiFingerprint: boundary.abiFingerprint,
             loweringFingerprint: emitted.loweringFingerprint,
             output: 'executable',
-            bindings: 'generated/bindings.json',
+            module: 'host',
+            bindings: 'host/laminar_generated/bindings.json',
             executable: 'bin/app',
             assets: [],
             additionalFingerprints: [{ id: 'fake-input', fingerprint: 'sha256:def' }],
             generated: [
-                { path: 'generated/schema.ts', role: 'source' },
-                { path: 'generated/fake.c', role: 'source' },
-                { path: 'generated/fake.h', role: 'binding' },
+                { path: 'host/laminar_generated/schema.ts', role: 'source' },
+                { path: 'host/laminar_generated/fake.c', role: 'source' },
+                { path: 'host/laminar_generated/fake.h', role: 'binding' },
             ],
         });
         expect(emitted.recipe.loweringFingerprint).toBe(emitted.loweringFingerprint);

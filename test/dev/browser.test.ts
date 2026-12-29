@@ -89,7 +89,9 @@ suite('laminar dev in Chromium', () => {
     /** The generation that the page runs, from the session its host and its client share. */
     async function waitForGeneration(page: Page, generation: number) {
         const session = await page.evaluateHandle(
-            async () => (await import('/laminar_generated/dev-session.js' as string)).session,
+            async () =>
+                (await import('/host/ts-browser/laminar_generated/dev-session.js' as string))
+                    .session,
         );
         await page.waitForFunction(
             ({ session, generation }) => session.generation === generation,
@@ -314,7 +316,7 @@ suite('laminar dev in Chromium', () => {
         const logged: string[] = [];
         page.on('console', (message) => logged.push(message.text()));
         await page.evaluate(async () => {
-            const { hot } = await import('/laminar_generated/program.js' as string);
+            const { hot } = await import('/host/ts-browser/laminar_generated/program.js' as string);
             hot.onSwap(() => {
                 throw new Error('cannot repaint');
             });

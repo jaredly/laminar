@@ -119,12 +119,12 @@ bun cli/laminar.ts emit examples/platforms/hello-cli/main.lm --target wasm -o /t
 bun cli/laminar.ts build examples/platforms/hello-cli/main.lm --target wasm -o /tmp/hello-wasm-build
 ```
 
-`--target ts` emits `laminar_generated/program.ts`, snapshots the TypeScript host module and
+`--target ts` emits `host/ts/laminar_generated/program.ts`, snapshots the TypeScript host module and
 compiles both with the pinned compiler; the resulting `dist/` script runs under Node. The
 application and checked-error behavior match the C and Go adapters.
 
 `--target wasm` selects the direct Wasm adapter. `emit` and `build` write
-`laminar_generated/program.wasm` plus the generated loader and stage the authored
+`host/wasm/laminar_generated/program.wasm` plus the generated loader and stage the authored
 `host/wasm/*.mjs` files; neither compiles host code nor needs clang, Go or `tsc`. Only
 `run` needs Node, to execute the host. The driver maps a hosted `OutputFailed` to 74 and every
 unexpected loader failure to 70, matching the other adapters.

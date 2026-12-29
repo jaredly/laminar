@@ -142,8 +142,8 @@ describe('browser profiles without a toolchain', () => {
         expect(emitted.recipe.output).toBe('module');
         expect(emitted.recipe.profile).toBe('ts-browser');
         const paths = emitted.files.map((f) => f.path);
-        expect(paths).toContain('laminar_generated/program.ts');
-        expect(paths).toContain('laminar_generated/schema/config.ts');
+        expect(paths).toContain('host/ts-browser/laminar_generated/program.ts');
+        expect(paths).toContain('host/ts-browser/laminar_generated/schema/config.ts');
         expect(() => runProject(project)).toThrow(/embedding host/);
     });
 

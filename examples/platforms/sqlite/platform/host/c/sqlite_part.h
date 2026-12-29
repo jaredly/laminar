@@ -17,7 +17,7 @@
 #ifndef SQLITE_PART_H
 #define SQLITE_PART_H
 
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stddef.h>
 #include <stdint.h>
 

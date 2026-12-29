@@ -30,6 +30,7 @@
         "lsp:bundle": "bun scripts/build-lsp.ts",
         "bench:lsp": "bun scripts/measure-lsp.ts",
         "tree-sitter": "bun parser-generator/editor/tree-sitter/make.ts",
+        "platforms:generate": "bun scripts/generate-platforms.ts",
         "web:platforms": "bun scripts/bundle-playground-platforms.ts && bun scripts/bundle-browser-platforms.ts && oxfmt web/bundled-platform-files.ts web/browser-platforms.generated.ts web/browser-platform-views.generated.tsx",
         "web": "vite web",
         "web:precompile": "bun scripts/precompile-examples.ts",

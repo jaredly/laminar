@@ -3,7 +3,7 @@
 // once per request line. The C host (host/c/main.c) speaks exactly the same protocol; the Readme
 // documents it. Standard input is read whole before the first request (Node has no synchronous
 // line reader); the C host reads line by line.
-import { LifecycleError, platformHandle } from '../../laminar_generated/program.js';
+import { LifecycleError, platformHandle } from './laminar_generated/program.js';
 import {
     closeDatabase,
     count,

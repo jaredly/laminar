@@ -7,7 +7,7 @@
 // and cannot interrupt a handler. `Worker.pause` answers at once, and `Worker.cancelled` can only
 // become true through `Worker.shutdown` called by a handler (or between entries). The generated
 // wrappers refuse an overlapping entry with `LifecycleError`.
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 declare const process: { stdout: { write(text: string): void } };
 

@@ -262,8 +262,8 @@ const fileText = (emitted: EmittedBoundary, path: string): string =>
 
 /** The host's operations: the same behavior as the fixture's Laminar bodies. */
 const HOST_MODULE = String.raw`
-import { Pt, Bag } from '../../laminar_generated/bindings.js';
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { Pt, Bag } from './laminar_generated/bindings.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 // The program instance owns \`values\`; the operations reach it lazily, once it exists.
 export const link: { values?: any } = {};
@@ -364,8 +364,10 @@ type Bindings = Record<string, any>;
 async function load(options: Fixture = {}) {
     const emitted = emit(options);
     const root = stage(emitted, options.hostModule ?? HOST_MODULE);
-    const module = (await import(join(root, 'laminar_generated/program.ts'))) as any;
-    const bindings = (await import(join(root, 'laminar_generated/bindings.ts'))) as Bindings;
+    const module = (await import(join(root, 'host/ts/laminar_generated/program.ts'))) as any;
+    const bindings = (await import(
+        join(root, 'host/ts/laminar_generated/bindings.ts')
+    )) as Bindings;
     const host = (await import(join(root, 'host/ts/host.ts'))) as unknown as Host;
     // The authored host entry: construct the program from the operations, then give the operations
     // the instance's \`values\`. Nothing here busts the module cache.
@@ -657,10 +659,10 @@ for (const optimize of [true, false]) {
         it('loads a debug build and an ordinary build', async () => {
             debug = await load({ optimize, debug: true });
             ordinary = await load({ optimize });
-            expect(fileText(debug.emitted, 'laminar_generated/program.ts')).toContain(
+            expect(fileText(debug.emitted, 'host/ts/laminar_generated/program.ts')).toContain(
                 '__lm_ref_freeze(',
             );
-            expect(fileText(ordinary.emitted, 'laminar_generated/program.ts')).toContain(
+            expect(fileText(ordinary.emitted, 'host/ts/laminar_generated/program.ts')).toContain(
                 '__lm_ref_freeze(',
             );
         });
@@ -744,8 +746,8 @@ const bodyOf = (program: string, name: string): string => {
 };
 
 describe('program-internal copies', () => {
-    const optimized = fileText(emit({ optimize: true }), 'laminar_generated/program.ts');
-    const plain = fileText(emit({ optimize: false }), 'laminar_generated/program.ts');
+    const optimized = fileText(emit({ optimize: true }), 'host/ts/laminar_generated/program.ts');
+    const plain = fileText(emit({ optimize: false }), 'host/ts/laminar_generated/program.ts');
 
     it('keeps exactly the copies the source asks for (`dup`) in optimized code', () => {
         for (const name of ['viaHostBump', 'viaHostFail', 'copyRenamed'])
@@ -921,7 +923,7 @@ describe('hosted checked errors and failures', () => {
         const error = thrown(() => ctx.program.roundPt!(point(ctx, 1, 2)));
         expect(error).toBeInstanceOf(ctx.program.LaminarThrow);
         expect(error.value.tag).toBe('Bad');
-        const program = fileText(ctx.emitted, 'laminar_generated/program.ts');
+        const program = fileText(ctx.emitted, 'host/ts/laminar_generated/program.ts');
         expect(program).toContain('__lm_hosted_error(error, ["Bad"]');
         expect(program).not.toContain('__lm_hosted_error(error, []');
         ctx.host.control.mode = 'normal';
@@ -1062,8 +1064,8 @@ describe('lens shapes that stay unsupported', () => {
 
 describe('emitted borrow bridge', () => {
     const emitted = emit();
-    const program = fileText(emitted, 'laminar_generated/program.ts');
-    const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
+    const program = fileText(emitted, 'host/ts/laminar_generated/program.ts');
+    const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
 
     it('hands the host lens to the program without wrapping, copying or finishing it', () => {
         const wrapper = program.slice(
@@ -1095,14 +1097,16 @@ describe('emitted borrow bridge', () => {
 
     it('is identical for ts-node and ts-browser', () => {
         const browser = emit({ profile: 'ts-browser' });
-        expect(fileText(browser, 'laminar_generated/bindings.ts')).toBe(bindings);
-        expect(fileText(browser, 'laminar_generated/program.ts')).toContain('function nudge(');
+        expect(fileText(browser, 'host/ts/laminar_generated/bindings.ts')).toBe(bindings);
+        expect(fileText(browser, 'host/ts/laminar_generated/program.ts')).toContain(
+            'function nudge(',
+        );
     });
 });
 
 const READER = String.raw`
-import { Pt, type Bag, type LmBorrow, type LmHostOperations, type LmProgramExports, type LmValues } from '../../laminar_generated/bindings.js';
-import { createProgram } from '../../laminar_generated/program.js';
+import { Pt, type Bag, type LmBorrow, type LmHostOperations, type LmProgramExports, type LmValues } from './laminar_generated/bindings.js';
+import { createProgram } from './laminar_generated/program.js';
 
 declare const hostOperations: LmHostOperations;
 const program = createProgram(hostOperations);
@@ -1148,9 +1152,9 @@ export type _Unused = Bag;
 `;
 
 const NEGATIVE = String.raw`
-import { Pt, type Bag, type LmBorrow } from '../../laminar_generated/bindings.js';
-import { createProgram } from '../../laminar_generated/program.js';
-import type { LmHostOperations } from '../../laminar_generated/bindings.js';
+import { Pt, type Bag, type LmBorrow } from './laminar_generated/bindings.js';
+import { createProgram } from './laminar_generated/program.js';
+import type { LmHostOperations } from './laminar_generated/bindings.js';
 declare const hostOperations: LmHostOperations;
 const program = createProgram(hostOperations);
 declare const pt: Pt;
@@ -1187,7 +1191,7 @@ describe('declarations typecheck the borrow bridge', () => {
                         noEmit: true,
                         types: [],
                     },
-                    include: ['host/ts', 'laminar_generated'],
+                    include: ['host/ts'],
                 }),
             );
             run(process.execPath, [tsc, '--project', join(root, 'tsconfig.json')], root);
@@ -1479,7 +1483,7 @@ for (const profile of ['ts-node', 'ts-browser'] as const)
             let ctx!: Ctx;
             it('loads a real debug build', async () => {
                 ctx = await load(functionFixture({ optimize, debug: true, profile }));
-                expect(fileText(ctx.emitted, 'laminar_generated/program.ts')).toContain(
+                expect(fileText(ctx.emitted, 'host/ts/laminar_generated/program.ts')).toContain(
                     'createRuntime({debug:true}',
                 );
             });
