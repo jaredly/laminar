@@ -26,6 +26,11 @@ export const semanticTokenModifiers = [
     'readonly',
     'defaultLibrary',
     'documentation',
+    'mutable',
+    'lens',
+    'owned',
+    'effectful',
+    'throwing',
 ] as const;
 
 export type SemanticToken = Readonly<{
@@ -78,9 +83,36 @@ function declarationType(declaration: Declaration): TokenType {
     }
 }
 
+/** Mutable, lens and owned modifiers of a variable's binding access. Shared adds none. */
+function accessModifiers(access: Declaration['access']): Modifier[] {
+    switch (access) {
+        case 'mut':
+            return ['mutable'];
+        case 'lens':
+            return ['lens'];
+        case 'mut-lens':
+            return ['lens', 'mutable'];
+        case 'own-lens':
+            return ['lens', 'mutable', 'owned'];
+        case 'shared':
+        case undefined:
+            return [];
+    }
+}
+
+/** Effect and throw modifiers of calling a function, judged at the place they are given. */
+function purityModifiers(purity: Declaration['purity']): Modifier[] {
+    const modifiers: Modifier[] = [];
+    if (purity && purity.effectNames.length > 0) modifiers.push('effectful');
+    if (purity && purity.errorNames.length > 0) modifiers.push('throwing');
+    return modifiers;
+}
+
 function declarationModifiers(declaration: Declaration): ReadonlySet<Modifier> {
     const modifiers = new Set<Modifier>(['declaration']);
     if (declaration.kind === 'constant') modifiers.add('readonly');
+    for (const modifier of accessModifiers(declaration.access)) modifiers.add(modifier);
+    for (const modifier of purityModifiers(declaration.purity)) modifiers.add(modifier);
     return modifiers;
 }
 
@@ -200,7 +232,11 @@ export function semanticTokens(analysis: DocumentAnalysis, unit: AnalysisUnit): 
         if (occurrence.sourceId !== unit.id) continue;
         const declaration = declarations.get(occurrence.target);
         const token = occurrenceToken(occurrence, declaration);
-        addResolved(occurrence.span, token.type, token.modifiers);
+        addResolved(occurrence.span, token.type, [
+            ...token.modifiers,
+            ...accessModifiers(occurrence.access),
+            ...purityModifiers(occurrence.purity),
+        ]);
     }
 
     const resolvedList = [...resolved.values()].sort(

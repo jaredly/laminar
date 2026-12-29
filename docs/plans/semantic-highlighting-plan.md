@@ -102,7 +102,7 @@ Tests: a pure function, a printing one, a throwing one, a higher-order one at it
 at a pure, printing and throwing use, a catch that swallows everything, a lens whose cleanup
 prints, a function that waits, and a recursive group.
 
-### 3. Emit semantic token modifiers (simple)
+### 3. Emit semantic token modifiers (simple) — done
 
 - In `src/language-service/semantic-tokens.ts`, append the modifiers `mutable`, `lens`, `owned`,
   `effectful`, `throwing` to the legend and set them from `access` and `purity`.
