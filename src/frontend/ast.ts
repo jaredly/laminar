@@ -65,6 +65,26 @@ export type Pat =
      */
     | { type: 'others'; inner: Pat; loc: Loc };
 
+/**
+ * `P1 | P2`: patterns that share the body of one arm, in the order they are tried. Each keeps the
+ * `loc` it was written at. Only an arm has them: `Pat` does not include this, so they never nest,
+ * and none of them is `...rest`.
+ */
+export type OrPat = { type: 'or'; alternatives: [Pat, ...Pat[]]; loc: Loc; end?: Loc };
+/** What an arm matches. An arm with one pattern holds that pattern itself. */
+export type ArmPat = Pat | OrPat;
+
+/** The patterns of an arm, in the order they are tried. */
+export const alternatives = (pat: ArmPat): readonly [Pat, ...Pat[]] =>
+    pat.type === 'or' ? pat.alternatives : [pat];
+
+/** `pat` with each of its alternatives replaced by what `each` makes of it. */
+export const mapAlternatives = (pat: ArmPat, each: (pat: Pat) => Pat): ArmPat => {
+    if (pat.type !== 'or') return each(pat);
+    const [first, ...more] = pat.alternatives;
+    return { ...pat, alternatives: [each(first), ...more.map(each)] };
+};
+
 export type Loc = number;
 
 export type Type =
@@ -309,13 +329,13 @@ export type Term = Linear | { type: 'lens'; lens: Lens };
  * the name of the borrowed lens, and `written` is the arm's pattern binding nothing, standing
  * for what the arm leaves in it.
  */
-export type Focus = { written: Pat };
-export type LinearCase = { pat: Pat; body: Linear; mut?: boolean; focus?: Focus };
+export type Focus = { written: ArmPat };
+export type LinearCase = { pat: ArmPat; body: Linear; mut?: boolean; focus?: Focus };
 /** The arms of a `catch`. */
 export type CatchArms = LinearCase[];
 /** The operand of a short `try`: a primary or unary expression with its suffixes, or a block. */
 export type TightOperand = Linear;
-export type LensCase = { pat: Pat; body: Lens; mut?: boolean; focus?: Focus };
+export type LensCase = { pat: ArmPat; body: Lens; mut?: boolean; focus?: Focus };
 
 export type LinearOps = { loc: Loc; end?: Loc } & (
     | { type: 'index'; index: Term }
@@ -477,7 +497,8 @@ export type RecordItem =
 export const itemValues = (items: readonly RecordItem[]): Linear[] =>
     items.flatMap((i) => (i.value ? [i.value] : []));
 
-export const names = (pat: Pat): string[] => {
+/** The names `pat` binds. Alternatives are to bind the same ones, so each is listed once. */
+export const names = (pat: ArmPat): string[] => {
     switch (pat.type) {
         case 'id':
             return [pat.text];
@@ -498,6 +519,8 @@ export const names = (pat: Pat): string[] => {
         case 'lens':
         case 'others':
             return names(pat.inner);
+        case 'or':
+            return [...new Set(pat.alternatives.flatMap(names))];
     }
 };
 

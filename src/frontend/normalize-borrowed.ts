@@ -1,11 +1,13 @@
 import { TypeDiagnostic } from './types.ts';
-import type { Linear, Id, Lens, Pat, Term } from './ast.ts';
+import { mapAlternatives } from './ast.ts';
+import type { ArmPat, Linear, Id, Lens, Pat, Term } from './ast.ts';
 
 /**
  * Names the lens each borrowed pattern matches, and marks the arms that borrow it. An arm
  * keeps the pattern the source wrote: its names are views of what they match, and the checker
  * and `lower-typed.ts` treat the arm as a focus on the owner. `focus.written` is the same
- * pattern binding nothing, on which the checker records what the arm leaves behind.
+ * pattern binding nothing, on which the checker records what the arm leaves behind. Where an arm
+ * has alternatives, `written` has one for each, in the same order.
  */
 export function normalizeBorrowed(source: Linear): Linear {
     let next = 0;
@@ -73,9 +75,9 @@ export function normalizeBorrowed(source: Linear): Linear {
     const lend = (p: Pat): Pat => (p.type === 'drop' ? { ...p, lent: true } : withParts(p, lend));
     const unbound = (p: Pat): Pat =>
         p.type === 'id' ? { type: 'drop', lent: true, loc: p.loc } : withParts(p, unbound);
-    const borrow = (p: Pat, body: Linear | Lens) => {
-        const pat = prepare(p);
-        return { pat, body, focus: { written: unbound(pat) } };
+    const borrow = (p: ArmPat, body: Linear | Lens) => {
+        const pat = mapAlternatives(p, prepare);
+        return { pat, body, focus: { written: mapAlternatives(pat, unbound) } };
     };
     const matching = (owner: Id, cases: ReturnType<typeof borrow>[], loc: number): any => ({
         type: 'case',

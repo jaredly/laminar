@@ -1,4 +1,12 @@
-import { names, type Focus, type Id, type Lens, type Linear, type Pat } from '../../ast.ts';
+import {
+    names,
+    type Id,
+    type Lens,
+    type LensCase,
+    type Linear,
+    type LinearCase,
+    type Pat,
+} from '../../ast.ts';
 import type { Pending } from '../../../unwind.ts';
 import type { Step } from '../../elaborated.ts';
 import { either, valueOf, type Hint } from '../../hints.ts';
@@ -27,6 +35,7 @@ import {
 import { wholeFlag } from '../context.ts';
 import { readOnlyPart } from '../lens-mode.ts';
 import { commonOnceParameters } from '../places.ts';
+import { singlePatterns, type SingleArm } from './alternatives.ts';
 import type { InferVisitContext } from './context.ts';
 
 /** The name of the lens that a case with focus arms borrows. */
@@ -188,7 +197,7 @@ function rebuiltInner(ctx: InferVisitContext, matched: Pat, written: Pat, view: 
  */
 function openFocus(
     ctx: InferVisitContext,
-    arm: { pat: Pat; body: Linear | Lens; focus?: Focus },
+    arm: SingleArm<LinearCase | LensCase>,
     owner: Binding,
     env: Env,
 ): () => void {
@@ -251,7 +260,7 @@ function openFocus(
 /** The lens an arm of a lens-valued match gives while its focus is open. */
 function focusLens(
     ctx: InferVisitContext,
-    arm: { pat: Pat; body: Lens; focus?: Focus },
+    arm: SingleArm<LensCase>,
     owner: Binding,
     env: Env,
 ): View {
@@ -268,7 +277,8 @@ function focusLens(
     };
 }
 export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env: Env): View {
-    const scrutinee = scrutinize(ctx, n, env);
+    const cases = singlePatterns(ctx, n.cases);
+    const scrutinee = scrutinize(ctx, n, cases, env);
     // Globals are not roots: no arm can change or lend one, so they are the same in every arm.
     const roots = [...new Set(env.locals().map(([, b]) => b.root))];
     type Snapshot = {
@@ -352,11 +362,11 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
         output: [],
     };
     const replaceable = ctx.solver.fresh();
-    const arms = n.cases.map((arm, at) => {
+    const arms = cases.map((arm, at) => {
         restore(initial);
         const sub = env.child();
         if (arm.focus) matchFocus(ctx, arm.pat, scrutinee);
-        else ctx.armPattern(n.cases, at, scrutinee, sub);
+        else ctx.armPattern(cases, at, scrutinee, sub);
         const start = ctx.builder.transitions.length;
         const view = arm.focus
             ? focusLens(ctx, arm, focusOwner(ctx, n, env), sub)
@@ -377,7 +387,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
         return { view, state, empty: view.empty?.map((p) => [...p]) ?? [] };
     });
     ctx.nominal.closeMatch(
-        n.cases.map((arm) => arm.pat),
+        cases.map((arm) => arm.pat),
         n.loc,
     );
     // An arm's lens ends when the joined one does, so the loans it left open stay open
@@ -532,7 +542,12 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
     };
 }
 /** Check what a match looks at once, lending rather than moving the owner of a borrowed match. */
-function scrutinize(ctx: InferVisitContext, n: (Linear | Lens) & { type: 'case' }, env: Env): Ty {
+function scrutinize(
+    ctx: InferVisitContext,
+    n: (Linear | Lens) & { type: 'case' },
+    cases: readonly SingleArm<LinearCase | LensCase>[],
+    env: Env,
+): Ty {
     const { value, matchType } = n;
     if (value.type === 'lens')
         return ctx.error(
@@ -544,7 +559,7 @@ function scrutinize(ctx: InferVisitContext, n: (Linear | Lens) & { type: 'case' 
     const check = () => ctx.linear(value, env, expected);
     // `normalizeBorrowed` makes the value of a borrowed match a bare copy of its owner's name.
     const scrutinee =
-        n.cases.some((arm) => arm.focus) && value.type === 'id'
+        cases.some((arm) => arm.focus) && value.type === 'id'
             ? ctx.ownership.focused(check)
             : check();
     if (matchType && expected)
@@ -556,9 +571,9 @@ function scrutinize(ctx: InferVisitContext, n: (Linear | Lens) & { type: 'case' 
                 related: [{ at: matchType, label: 'the match type is named here' }],
             })),
         );
-    if (!n.cases.length) ctx.error('empty-case', n.loc, 'Case requires at least one branch');
+    if (!cases.length) ctx.error('empty-case', n.loc, 'Case requires at least one branch');
     ctx.nominal.hintPatterns(
-        n.cases.map((arm) => arm.pat),
+        cases.map((arm) => arm.pat),
         matchType,
     );
     return scrutinee;
@@ -569,7 +584,8 @@ export function caseBody(
     env: Env,
     expected?: Hint,
 ): Ty {
-    const scrutinee = scrutinize(ctx, n, env),
+    const cases = singlePatterns(ctx, n.cases);
+    const scrutinee = scrutinize(ctx, n, cases, env),
         result = ctx.solver.fresh();
     // Globals are not roots: no arm can change or lend one, so they are the same in every arm.
     const roots = [...new Set(env.locals().map(([, b]) => b.root))];
@@ -588,12 +604,12 @@ export function caseBody(
         n,
         env,
         roots,
-        n.cases.map((branch, at) => ({
+        cases.map((branch, at) => ({
             node: branch.body,
             run: () => {
                 const sub = env.child();
                 if (branch.focus) matchFocus(ctx, branch.pat, scrutinee);
-                else ctx.armPattern(n.cases, at, scrutinee, sub);
+                else ctx.armPattern(cases, at, scrutinee, sub);
                 return () => {
                     const close =
                         branch.focus && openFocus(ctx, branch, focusOwner(ctx, n, env), sub);
@@ -615,12 +631,12 @@ export function caseBody(
         })),
     );
     ctx.nominal.closeMatch(
-        n.cases.map((arm) => arm.pat),
+        cases.map((arm) => arm.pat),
         n.loc,
     );
     ctx.ownership.callsOnce.set(
         n,
-        n.cases.map((arm) => ctx.ownership.callsOnce.get(arm.body)).reduce(commonOnceParameters),
+        cases.map((arm) => ctx.ownership.callsOnce.get(arm.body)).reduce(commonOnceParameters),
     );
     return result;
 }

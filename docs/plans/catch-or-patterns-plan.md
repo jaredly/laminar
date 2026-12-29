@@ -28,7 +28,7 @@ Implements [or-patterns in match and catch arms](../tasks/catch-or-patterns.md).
   and a code-size regression check. Use the existing loan and place bindings for borrowed
   matches so the selected path can restore the owner's original variant and projections.
 
-## Phase 1 — Syntax and editor grammar (simple)
+## Phase 1 — Syntax and editor grammar (simple) — complete
 
 - Add an arm-only pattern representation with an ordered list of alternatives and individual
   source locations in [the AST](../../src/frontend/ast.ts). Share its grammar rule between
@@ -41,6 +41,26 @@ Implements [or-patterns in match and catch arms](../tasks/catch-or-patterns.md).
   `bun run tree-sitter -- --out <temp-dir>`. Add a Laminar parity fixture for arm separators and
   constructor and binding captures. Verify syntax recovery and the generated editor parse with
   the focused parser tests.
+
+Decisions made:
+
+- An arm's `pat` is an `ArmPat`: either a `Pat`, exactly as before for an arm with one pattern, or
+  `{type: "or", alternatives, loc}` with each alternative at its own `loc`. `Pat` does not include
+  `or`, so the type checker finds every place that has yet to handle alternatives, and they cannot
+  nest. `alternatives(pat)` and `mapAlternatives(pat, f)` in the AST read either form.
+- Both kinds of arm repeat `("|" pat:Pat)` before `->`. The parser generator took such a group only
+  at the end of a list; it now also takes one before other items. Alternatives are more `pat` fields
+  of `match_arm`, so the scope, definition and highlight queries need no new paths.
+- `|` needs a space on each side, and the patterns of an arm go on one line, since `|` does not
+  continue a line. Each has its own diagnostic, as do `||`, a misplaced `mut`, and the cases above.
+- Name resolution, binding modes and borrowed-match normalization already handle alternatives:
+  `focus.written` has one for each, in the same order. Until phase 2, `singlePatterns` in
+  [the visitors](../../src/frontend/infer/visit/alternatives.ts) refuses an arm that has them, with
+  `unsupported-or-pattern`, and typed lowering fails on one. Phase 2 removes the first, and phase 3
+  the second.
+- The Tree-sitter parity, golden and query cases were written without the Tree-sitter CLI, so CI is
+  the first to run them. If it reports a new conflict, see
+  [the workflow](../tree-sitter-workflow.md#a-new-conflict).
 
 ## Phase 2 — Bindings, ownership, and coverage (complex)
 

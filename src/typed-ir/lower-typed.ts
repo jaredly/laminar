@@ -3,7 +3,7 @@ import { verifyIR } from '../verification.ts';
 import { coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isWordType } from '../scalars.ts';
-import type { Linear, Lens, Pat } from '../frontend/ast.ts';
+import type { ArmPat, Linear, Lens, Pat } from '../frontend/ast.ts';
 import type { LiteralValue } from '../frontend/literal-data.ts';
 import type {
     Elaboration,
@@ -721,6 +721,9 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     : { kind: 'variant', type: t, name: p.name, items: p.args.map(pattern) };
         }
     };
+    /** An arm's one pattern. The checker refuses an arm with alternatives, so none gets here. */
+    const armPattern = (p: ArmPat): IRPattern =>
+        p.type === 'or' ? fail('An arm with alternatives cannot be lowered yet', p) : pattern(p);
     /** What the wrapper that \`i\` builds or matches holds. */
     const wrappedType = (i: Instance, node: object): SemanticType => {
         const argument = i.type.tag === 'fn' ? i.type.args[0] : undefined;
@@ -1358,7 +1361,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 }
                 const value = linear(n.value, b);
                 const lowered = n.cases.map((arm) => ({
-                    pattern: pattern(arm.pat),
+                    pattern: armPattern(arm.pat),
                     body: block(arm.body),
                 }));
                 joinEdges(
@@ -1389,8 +1392,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 fail('Missing focus loan', written);
             return {
                 source: arm.body,
-                pattern: unbound(pattern(arm.pat)),
-                written: pattern(written),
+                pattern: unbound(armPattern(arm.pat)),
+                written: armPattern(written),
                 place: loan.place,
                 loan: loan.id,
                 write: plainType(written),
@@ -1535,7 +1538,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         };
         types.set(caught.id, caught.type);
         const lowered = n.cases.map((arm) => ({
-            pattern: pattern(arm.pat),
+            pattern: armPattern(arm.pat),
             body: block(arm.body),
         }));
         /** The lenses from outside that the body gives away, on any of its paths. */
@@ -1635,7 +1638,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     const rethrown = (n: Linear & { type: 'try' }, thrown: SemanticType & { tag: 'union' }) => {
         const handled = coveredConstructors(
             semanticDomain(thrown, imports),
-            n.cases.map((c) => irPattern(pattern(c.pat))),
+            n.cases.map((c) => irPattern(armPattern(c.pat))),
         );
         const row = thrown.row;
         const left = row.tag === 'record' ? row.fields.filter((f) => !handled.has(f.name)) : [];
@@ -1813,7 +1816,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 }
                 const value = linear(n.value, b);
                 const cases = n.cases.map((arm, i) => {
-                    const p = pattern(arm.pat),
+                    const p = armPattern(arm.pat),
                         body = block(arm.body);
                     body.result = lens(arm.body, body).id;
                     unmoved(arm.body);
