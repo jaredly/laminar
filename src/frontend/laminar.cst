@@ -20,10 +20,10 @@ File {
 TopItem {
     header:HeaderItem -> header
     item:ImportItem -> item
-    @test_declaration [" " "test" ["\"" name:chars] body:Linear] -> ({type: "test", name: name.text, sourceName: sourceName(name), body, loc: node.loc})
-    @rejects_declaration [" " "rejects" ["\"" code:chars] items:RejectedItems] -> ({type: "rejects", code: code.text, items, loc: node.loc})
-    @rejects_declaration [" " "rejects" ["\"" code:chars] ["\"" message:chars] items:RejectedItems] -> ({type: "rejects", code: code.text, message: message.text, items, loc: node.loc})
-    item:FileItem -> item
+    @test_declaration [" " "test" ["\"" name:chars] body:Linear] -> standaloneAssignments({type: "test", name: name.text, sourceName: sourceName(name), body, loc: node.loc})
+    @rejects_declaration [" " "rejects" ["\"" code:chars] items:RejectedItems] -> standaloneAssignments({type: "rejects", code: code.text, items, loc: node.loc})
+    @rejects_declaration [" " "rejects" ["\"" code:chars] ["\"" message:chars] items:RejectedItems] -> standaloneAssignments({type: "rejects", code: code.text, message: message.text, items, loc: node.loc})
+    item:FileItem -> standaloneAssignments(item)
 }
 
 ImportItem {
@@ -724,7 +724,7 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target
 }
 
-import {partition, ifExpr, infixOf, negate, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements} from "./laminar-helpers.ts"
+import {droppingAssign, standaloneAssignments, partition, ifExpr, infixOf, negate, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements} from "./laminar-helpers.ts"
 import type {BlockStatement, LensBlockStatement} from "./laminar-helpers.ts"
 
 // A binding statement, as the first item of a block that `FileItem` itself cannot read.
@@ -802,6 +802,7 @@ Linear {
     @function_expression [" " "fn" [":" ["(," ...args:FnArg] ann:Type] body:Term] -> ({type: "fn", args, ann, body,loc:node.loc})
     @function_expression [" " "fn" ["(," ...args:FnArg] body:Term] -> ({type: "fn", args, body,loc:node.loc})
     @assignment_expression [" " lens:Lens ":=" ...value:*Linear] -> ({type: "assign", lens, value,loc:node.loc})
+    @assignment_expression [" " lens:Lens "=" ...value:*Linear] -> droppingAssign(lens, value, node.loc)
     @infix_expression [" " left:Linear ...right:(op:op right:Linear)] -> partition(left, right)
     // `not` may start an infix expression or follow `&&`/`||`; it negates up to the next of those.
     @logical_expression [" " "not" ...parts:**IfPart] -> infixOf([{kind: "not", loc: node.loc}, ...parts], node.loc)

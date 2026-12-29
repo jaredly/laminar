@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Start here
 
-Laminar is a flow-typed language: `~` borrows a value or location, and `:=` updates a location. This repo contains its Bun/TypeScript compiler, reference evaluator, CLI, and browser playground. See the [language guide](docs/language-guide.md) for syntax and [CONTRIBUTING.md](CONTRIBUTING.md) for backend test lanes and formatting scope.
+Laminar is a flow-typed language: `~` borrows a value or location, and `=` and `:=` update a location (`:=` returns the old value). This repo contains its Bun/TypeScript compiler, reference evaluator, CLI, and browser playground. See the [language guide](docs/language-guide.md) for syntax and [CONTRIBUTING.md](CONTRIBUTING.md) for backend test lanes and formatting scope.
 
 **Lenses are not data.** A lens is access to a place plus a duty to finish with it. Do not write code, or propose a language feature, that stores lenses in tuples, records or lists. Build one larger lens from the smaller ones: `~(a, b)`, `~Some(a)`, `~[a, ...rest]`. Read [How to think about lenses](docs/language-guide.md#how-to-think-about-lenses) before designing anything that holds resources, tasks or borrows.
 

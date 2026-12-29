@@ -123,23 +123,25 @@ grammar.add('TopItem', [
     // TopItem:3
     option(
         list(' ', lit('test'), list('"', b('name', 'chars')), b('body', 'Linear')),
-        ({ name, body, node }: { name: Id; body: Linear; node: Node }): TopItem => ({
-            type: 'test',
-            name: name.text,
-            sourceName: sourceName(name),
-            body,
-            loc: node.loc,
-        }),
+        ({ name, body, node }: { name: Id; body: Linear; node: Node }): TopItem =>
+            standaloneAssignments({
+                type: 'test',
+                name: name.text,
+                sourceName: sourceName(name),
+                body,
+                loc: node.loc,
+            }),
     ),
     // TopItem:4
     option(
         list(' ', lit('rejects'), list('"', b('code', 'chars')), b('items', 'RejectedItems')),
-        ({ code, items, node }: { code: Id; items: RejectedItems; node: Node }): TopItem => ({
-            type: 'rejects',
-            code: code.text,
-            items,
-            loc: node.loc,
-        }),
+        ({ code, items, node }: { code: Id; items: RejectedItems; node: Node }): TopItem =>
+            standaloneAssignments({
+                type: 'rejects',
+                code: code.text,
+                items,
+                loc: node.loc,
+            }),
     ),
     // TopItem:5
     option(
@@ -160,16 +162,19 @@ grammar.add('TopItem', [
             message: Id;
             items: RejectedItems;
             node: Node;
-        }): TopItem => ({
-            type: 'rejects',
-            code: code.text,
-            message: message.text,
-            items,
-            loc: node.loc,
-        }),
+        }): TopItem =>
+            standaloneAssignments({
+                type: 'rejects',
+                code: code.text,
+                message: message.text,
+                items,
+                loc: node.loc,
+            }),
     ),
     // TopItem:6
-    option(b('item', 'FileItem'), ({ item }: { item: FileItem }): TopItem => item),
+    option(b('item', 'FileItem'), ({ item }: { item: FileItem }): TopItem =>
+        standaloneAssignments(item),
+    ),
 ]);
 
 grammar.add('ImportItem', [
@@ -3067,6 +3072,8 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
 }
 
 import {
+    droppingAssign,
+    standaloneAssignments,
     partition,
     ifExpr,
     infixOf,
@@ -3582,28 +3589,34 @@ grammar.add('Linear', [
     ),
     // Linear:37
     option(
+        list(' ', b('lens', 'Lens'), lit('='), rest('value', 'Linear', false)),
+        ({ lens, value, node }: { lens: Lens; value: Linear; node: Node }): Linear =>
+            droppingAssign(lens, value, node.loc),
+    ),
+    // Linear:38
+    option(
         list(' ', b('left', 'Linear'), manyItems('right', [b('op', 'op'), b('right', 'Linear')])),
         ({ left, right }: { left: Linear; right: { op: Op; right: Linear }[] }): Linear =>
             partition(left, right),
     ),
-    // Linear:38
+    // Linear:39
     option(
         list(' ', lit('not'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'not', loc: node.loc }, ...parts], node.loc),
     ),
-    // Linear:39
+    // Linear:40
     option(
         list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
         ({ left, parts, node }: { left: Linear; parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'value', value: left, loc: left.loc }, ...parts], node.loc),
     ),
-    // Linear:40
+    // Linear:41
     option(
         list(' ', lit('if'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
-    // Linear:41
+    // Linear:42
     option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
 ]);
 

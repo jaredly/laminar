@@ -169,7 +169,12 @@ export function desugarPlain(source: Linear): PlainResult {
                     })),
                 };
             case 'assign':
-                assignable(n.lens, scope);
+                try {
+                    assignable(n.lens, scope);
+                } catch (e) {
+                    if (n.drops && e instanceof TypeDiagnostic) e.message = n.drops + e.message;
+                    throw e;
+                }
                 return { ...n, lens: lens(n.lens, scope), value: linear(n.value, scope) };
             case 'apply':
                 return application(n, scope);

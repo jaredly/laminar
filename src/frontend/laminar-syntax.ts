@@ -333,6 +333,7 @@ export const syntax: SyntaxDescription = {
             'function_expression',
             'function_expression',
             'assignment_expression',
+            'assignment_expression',
             'infix_expression',
             'logical_expression',
             'logical_expression',
@@ -1138,6 +1139,7 @@ export const syntax: SyntaxDescription = {
             ),
             list(' ', lit('fn'), wrapper('(', list(',', many('args', 'FnArg'))), b('body', 'Term')),
             list(' ', b('lens', 'Lens'), lit(':='), rest('value', 'Linear', false)),
+            list(' ', b('lens', 'Lens'), lit('='), rest('value', 'Linear', false)),
             list(
                 ' ',
                 b('left', 'Linear'),
