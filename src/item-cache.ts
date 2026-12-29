@@ -257,6 +257,7 @@ export function withoutCounters(value: unknown): unknown {
                 entry.every((e) => typeof e === 'number') &&
                 (key === 'quantified' ||
                     key === 'heldAcrossThrow' ||
+                    key === 'each' ||
                     key === 'includes' ||
                     key === 'vars')
             )

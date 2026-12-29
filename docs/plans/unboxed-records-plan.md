@@ -81,7 +81,7 @@ Its entities are already by value, so only the tags matter to them (`Boid` 40 to
 
 ## Related plans
 
-- [For loops](for-loops-plan.md): some recursions on C do not become loops and can overflow the
+- [For loops](../done/for-loops-plan.md): some recursions on C do not become loops and can overflow the
   stack. Fix that, or land loops, before or with phase 2.
 - [Scalar copies](../done/scalar-copy-plan.md): changes the checker and not layouts. After this plan, `dup`
   of a record that is not recursive stops allocating.

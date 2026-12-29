@@ -376,8 +376,17 @@ export type FlowTy =
            */
           effects: number;
       };
-/** What a `where` clause asks of a type: a member `receiver.member` that fits `type`. */
-export type MethodRequirement = { receiver: Ty; member: string; type: Ty };
+/**
+ * What a `where` clause asks of a type: a member `receiver.member` that fits `type`.
+ *
+ * `each` lists the rigid variables of `type` that every use of the method picks anew, as the `env`
+ * and `view` of a walker are. The requirement binds them, so no scheme quantifies them and nothing
+ * outside `type` may mention them: whoever supplies the member supplies one that is generic there.
+ */
+export type MethodRequirement = { receiver: Ty; member: string; type: Ty; each?: number[] };
+/** The name in IR of variable `index` of `MethodRequirement.each`, of a definition's `method`th. */
+export const eachParameter = (definition: string, method: number, index: number): string =>
+    `${definition}/c${method}.${index}`;
 export type Scheme = {
     /** The methods its `where` clause requires, in the order written. */
     constraints?: MethodRequirement[];
@@ -572,12 +581,18 @@ export const splitMethods = (
         throw new Error('Expected a type with its method requirements');
     return {
         body: whole.items[0]!,
-        constraints: methods.map(({ member }, i) => {
+        constraints: methods.map(({ member, each }, i) => {
             const type = (taken.args[i] as FlowTy & { tag: 'plain' }).value;
             const receiver = type.tag === 'fn' ? type.args[0] : undefined;
-            if (receiver?.tag !== 'plain') throw new Error('A method requirement has no receiver');
-            return { receiver: receiver.value, member, type };
+            if (!receiver) throw new Error('A method requirement has no receiver');
+            return { receiver: receiverType(receiver), member, type, ...(each ? { each } : {}) };
         }),
     };
 };
+/** The type of the receiver that a method takes as `position`: a lens on it borrows it. */
+export function receiverType(position: FlowTy): Ty;
+export function receiverType(position: SemanticFlow): SemanticType;
+export function receiverType(position: FlowTy | SemanticFlow): Ty | SemanticType {
+    return position.tag === 'plain' ? position.value : position.read;
+}
 export const mono = (body: Ty): Scheme => ({ quantified: [], body });

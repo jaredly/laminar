@@ -1117,8 +1117,6 @@ describe('what is not supported yet', () => {
         ['the native `heapsize`', 'heapsize()'],
         ['dependencies', 'fn answer() { 42 }\n{\n    inject value = answer\n    #value()\n}'],
         ['constants', 'const n = 1\nn'],
-        ['read-only lenses', 'fn read(~n) { !n + 0 }\n{let mut n = 1\n read(~n)}'],
-        ['read-only lenses', '{let pair = (1, 2)\n match ~pair { (a, b) -> !a + !b }}'],
     ];
     for (const [construct, source] of cases)
         it(`rejects ${construct}: ${JSON.stringify(source)}`, () => {

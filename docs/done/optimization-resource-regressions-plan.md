@@ -2,7 +2,7 @@
 
 > **Retired 2026-12-22, not implemented.** It tests the `retains`/`reuses` contract, which has been
 > deleted. The parts still useful moved to [owned box reuse](../plans/owned-box-reuse.md) and
-> [allocation counters](../plans/allocation-counters-plan.md).
+> [allocation counters](allocation-counters-plan.md).
 
 Status: proposed. Implements the second adoption-table item in [Goose learnings](../spikes/goose-learnings.md#sequence-adoption-around-measurable-decisions): protect existing optimizations with resource assertions, adversarial fixtures, independent verification, and targeted guard mutation checks.
 
@@ -10,7 +10,7 @@ Status: proposed. Implements the second adoption-table item in [Goose learnings]
 
 An optimization regression fails for an observable reason: incorrect behavior, invalid proof metadata, extra allocations, lost reuse, incorrect disposal, or a safety guard whose removal is no longer detected. Correct final values alone are insufficient when the optimization changes storage ownership.
 
-The [reports and costs plan](../plans/allocation-counters-plan.md) owns instrumentation, shared metric semantics, and benchmarks. This plan owns regression fixtures, negative verifier tests, the bounded mutation runner, and test integration. Phase 1 and verifier tests can start immediately; exact runtime assertions use that plan's phase 3 helper once available. No dependency on the user-facing report renderer or benchmark suite is required.
+The [reports and costs plan](allocation-counters-plan.md) owns instrumentation, shared metric semantics, and benchmarks. This plan owns regression fixtures, negative verifier tests, the bounded mutation runner, and test integration. Phase 1 and verifier tests can start immediately; exact runtime assertions use that plan's phase 3 helper once available. No dependency on the user-facing report renderer or benchmark suite is required.
 
 Use existing Bun/TypeScript tests, C/Go backends, and ASan/UBSan; no additional dependency or general mutation-testing framework is needed. All proposed filenames below are new work unless linked as existing sources.
 

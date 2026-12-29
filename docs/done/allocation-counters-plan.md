@@ -1,8 +1,8 @@
 # Allocation counters and cost benchmarks
 
-Status: phase 1 complete; phases 2 and 3 proposed. Rewritten 2026-12-22. This replaces the plan "Optimization reports and cost
+Status: complete. Rewritten 2026-12-22. This replaces the plan "Optimization reports and cost
 measurements", which was built around the deleted `retains`/`reuses` contract. The parts about
-checking a specific optimization moved to [owned box reuse](owned-box-reuse.md). The idea comes from
+checking a specific optimization moved to [owned box reuse](../plans/owned-box-reuse.md). The idea comes from
 [Goose learnings](../spikes/goose-learnings.md).
 
 ## Goal
@@ -12,9 +12,9 @@ claim such as "this removes one allocation per node" is a test, not a reading of
 
 These plans need the counters:
 
-- [owned box reuse](owned-box-reuse.md), for its allocation and leak assertions;
-- [algorithm benchmarks](algorithms-and-data-structures-benchmark-plan.md) and
-  [benchmark suggestions](benchmark-suggestions.md), for earlier cleanup and peak live bytes;
+- [owned box reuse](../plans/owned-box-reuse.md), for its allocation and leak assertions;
+- [algorithm benchmarks](../plans/algorithms-and-data-structures-benchmark-plan.md) and
+  [benchmark suggestions](../plans/benchmark-suggestions.md), for earlier cleanup and peak live bytes;
 - [mutable box follow-ups](../tasks/mutable-boxes-benchmark-followups.md).
 
 ## Today
@@ -53,6 +53,9 @@ one that throws. Sanitized `-O0` and plain `-O2` agree. Default output is unchan
 
 ### Phase 2: use them in tests (simple)
 
+Complete: `test/c/optimize.test.ts` checks the executed allocations with the optimization off and
+on, for closures made once and ten times at one site.
+
 - Extend `test/c/optimize.test.ts` so closure-environment elimination asserts executed allocations
   as well as allocation sites. A loop must tell one site from many executions.
 - Cover called, dropped, escaping and owning closures. Check that shared storage is counted once and
@@ -61,6 +64,10 @@ one that throws. Sanitized `-O0` and plain `-O2` agree. Default output is unchan
 Exit: turning the optimization off makes the count assertion fail.
 
 ### Phase 3: a small cost benchmark (simple)
+
+Complete: [`bench/optimization-costs/`](../../bench/optimization-costs/README.md). At `-O2` clang
+already removes the blocks of a closure that does not escape, so the optimization's saving shows in
+the counts and the code size more than in the time.
 
 - Add `bench/optimization-costs/` with boxed rebuilds, closures with unit and owned captures, vector
   growth against moves, nested aggregates, and a numeric control.

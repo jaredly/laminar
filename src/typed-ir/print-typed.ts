@@ -209,6 +209,7 @@ export function ltyped(program: TypedProgram): Node {
                       ]
                     : []),
                 ...(i.evidence?.length ? [words('evidence', tuple(i.evidence.map(instance)))] : []),
+                ...(i.each?.length ? [words('each', tuple(i.each.map(parameter)))] : []),
             );
         const cleanup = (c: Cleanup): Node =>
             c.kind === 'release'
@@ -343,6 +344,18 @@ export function ltyped(program: TypedProgram): Node {
                 case 'scope':
                     expression = words('scope', block(i.body));
                     break;
+                case 'loop':
+                    expression = i.each
+                        ? words(
+                              'loop',
+                              'each',
+                              typed(value(i.each.element.id), flow(i.each.element.type)),
+                              'of',
+                              value(i.each.list),
+                              block(i.body),
+                          )
+                        : words('loop', block(i.body));
+                    break;
                 case 'aslens':
                     expression = words(
                         'aslens',
@@ -469,7 +482,13 @@ export function ltyped(program: TypedProgram): Node {
                               sig.constraints.map((c) =>
                                   typed(
                                       words(semantic(c.receiver), '.', c.member),
-                                      semantic(c.type),
+                                      c.each?.length
+                                          ? words(
+                                                'each',
+                                                tuple(c.each.map(parameter)),
+                                                semantic(c.type),
+                                            )
+                                          : semantic(c.type),
                                   ),
                               ),
                           ),

@@ -8,6 +8,8 @@ import { displayChar, displayValue } from '../frontend/display.ts';
 import { reportingName } from '../reporting.ts';
 import {
     forEachUse,
+    innerBlocks,
+    loopParams,
     operands,
     type Block,
     type Expr,
@@ -83,7 +85,7 @@ const stringText = (text: string): string => displayValue(text, true).slice(1, -
 
 /** Expressions that only build a value, so printing one later reorders nothing. */
 const builds = (expr: Expr): boolean =>
-    expr.op !== 'call' && expr.op !== 'match' && expr.op !== 'trap';
+    expr.op !== 'call' && expr.op !== 'match' && expr.op !== 'loop' && expr.op !== 'trap';
 
 type Binding = Statement & { op: 'let'; pattern: Pattern & { kind: 'bind' } };
 const isBinding = (s: Statement): s is Binding => s.op === 'let' && s.pattern.kind === 'bind';
@@ -174,8 +176,7 @@ const tryView = (block: Block, uses: ReadonlyMap<string, number>): TryView | und
 const droppedIds = (block: Block): string[] =>
     block.statements.flatMap((s) => {
         if (s.op === 'drop') return [s.value.id];
-        if (s.value.op === 'lambda') return droppedIds(s.value.body);
-        return s.value.op === 'match' ? s.value.arms.flatMap((a) => droppedIds(a.body)) : [];
+        return innerBlocks(s.value).flatMap(({ body }) => droppedIds(body));
     });
 
 /** Prints one top-level function or unit entry, which number their variables on their own. */
@@ -220,9 +221,7 @@ class Printer {
             if (statement.op === 'drop') continue;
             if (statement.value.op === 'global')
                 this.globals.add(displayName(statement.value.name));
-            if (statement.value.op === 'lambda') this.collect(statement.value.body);
-            else if (statement.value.op === 'match')
-                statement.value.arms.forEach((arm) => this.collect(arm.body));
+            innerBlocks(statement.value).forEach(({ body }) => this.collect(body));
         }
     }
 
@@ -527,6 +526,25 @@ class Printer {
                     return PREFIX_PREC < minPrec ? `(${text})` : text;
                 }
                 return `${this.ref(expr.callee)}(${this.list(expr.args)})`;
+            }
+            case 'view': {
+                const text = `view ${this.value(expr.value, TIGHTEST)}`;
+                return minPrec > 0 ? `(${text})` : text;
+            }
+            case 'loop': {
+                // `loop (x in xs, n = n0) {...}`
+                const { each } = expr;
+                const given = [...(each ? [each.list] : []), ...expr.initial].map((v) =>
+                    this.ref(v),
+                );
+                const text = this.scoped(() => {
+                    const heads = loopParams(expr).map((param, n) => {
+                        const from = each && !n ? (each.reads ? ' seen in ' : ' in ') : ' = ';
+                        return this.declare(param) + from + given[n]!;
+                    });
+                    return `loop (${heads.join(', ')}) ${this.body(expr.body)}`;
+                });
+                return minPrec > 0 ? `(${text})` : text;
             }
             case 'match': {
                 const value = this.ref(expr.value);

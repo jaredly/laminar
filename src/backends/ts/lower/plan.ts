@@ -330,6 +330,7 @@ function planValues(
     for (const i of instructions) {
         if ('out' in i) values.set(i.out.id, i.out.type);
         if (i.op === 'try') values.set(i.caught.id, i.caught.type);
+        if (i.op === 'loop' && i.each) values.set(i.each.element.id, i.each.element.type);
         if (i.op === 'global') instances.set(i.out.id, i.instance);
     }
     const firstClass = new Set<string>();
@@ -468,6 +469,8 @@ export function operands(i: Instruction): readonly string[] {
         case 'try':
         case 'scope':
             return [];
+        case 'loop':
+            return i.each ? [i.each.list] : [];
         default: {
             const exhaustive: never = i;
             return exhaustive;

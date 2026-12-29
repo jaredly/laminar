@@ -211,6 +211,14 @@ export function createRuntime(host: JsHost = {}) {
             return ok(vectorOf(Array.from({ length: Number(length) }, () => copy(value))));
         },
         '[::]': () => vectorOf([]),
+        '[:reverse:]': (vector) => {
+            (vector as Vector).items.reverse();
+            return vector;
+        },
+        '[:pop:]': (vector) => {
+            const { items } = vector as Vector;
+            return items.length ? [items.pop(), vector] : trap('No element to take');
+        },
         '[:push:]': (vector, value) => {
             (vector as Vector).items.push(value);
             return vector;

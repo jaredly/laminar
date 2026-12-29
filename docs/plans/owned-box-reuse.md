@@ -263,7 +263,7 @@ Folded in from the retired
 [resource regression plan](../done/optimization-resource-regressions-plan.md), whose own subject, the
 older borrowed-reconstruction reuse, no longer exists.
 
-- Get allocation counts from the [allocation counters plan](allocation-counters-plan.md), phase 1.
+- Get allocation counts from the [allocation counters plan](../done/allocation-counters-plan.md), phase 1.
 - Give each safety condition in "First implementation boundary" one program that would misbehave if
   the condition were dropped: a changed constructor or layout, a may-throw call (`unwind`, even
   with no steps), a `try`/`uncaught`/`detached` exit between opening and rebuilding, shared input,

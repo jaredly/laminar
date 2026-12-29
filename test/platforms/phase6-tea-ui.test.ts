@@ -905,6 +905,8 @@ describe("what crosses: the program's own values", () => {
         });
         instance.send(Msg.Annotate('né'));
         instance.send(Msg.Mark());
+        // `note` and `marker` are `Option` values: an ordinary nominal sum, held in the program's own
+        // layout and read back in the tagged public form (ts-options.test.ts covers the ABI 1 form).
         expect(fields().note).toEqual({ tag: 'Some', items: ['né'] });
         expect(toHost(instance.model()).marker).toEqual({
             tag: 'Some',

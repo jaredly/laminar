@@ -1,13 +1,21 @@
 name: Compiler backends
-# A change that touches only Markdown files runs nothing. A pull request is judged by its whole diff,
-# so one that also changes anything else still runs every job, whatever its latest commit holds.
+# A branch is checked through its pull request, so a push runs only on main. A change that touches only
+# Markdown files runs nothing. A pull request is judged by its whole diff, and runs only the jobs
+# that test/ci-plan.ts picks for it; a push to main or a manual run takes them all.
 # The link check (test/docs-links.test.ts) and the documentation examples (test/impl.test.ts) read
 # Markdown, so a broken one shows up on the next change that runs.
 on:
   push:
+    branches: [main]
     paths-ignore: ['**.md']
   pull_request:
     paths-ignore: ['**.md']
+  workflow_dispatch:
+# A newer commit cancels its pull request's older run. On main the run in progress finishes and
+# only the newest one waits, so merges in quick succession do not pile up.
+concurrency:
+  group: backends-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # No job runs longer than 15 minutes. A job that comes near that gets another shard: the matrix below
 # splits its files, balanced by the durations in test/ci-timings.json. Every shard reads that same
 # committed file, so together they run each file once. To measure it again, run a tier with
@@ -15,7 +23,27 @@ on:
 env:
   CI_BUN_VERSION: '1.4.5'
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      execution: ${{ steps.plan.outputs.execution }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      - name: Pick the jobs this change needs
+        id: plan
+        shell: bash
+        run: bun test/ci-plan.ts | tee -a "$GITHUB_OUTPUT"
+
   regression:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, '"regression"')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -47,12 +75,14 @@ jobs:
   # and declaration/package consumer. Every generated module is strictly checked and runs
   # under both Bun and Node; nothing here skips for a missing toolchain.
   typescript:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, '"typescript"')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -79,6 +109,8 @@ jobs:
           name: backend-typescript-${{ matrix.shard }}-failures
           path: ${{ runner.temp }}/laminar-ts-*
   direct-wasm:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, '"wasm"')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -111,6 +143,8 @@ jobs:
   # makes a missing Chromium a failure, never a skip. The sharded corpus jobs leave browser.test.ts out
   # (test/dedicated-tests.ts), so it runs once.
   direct-wasm-browser:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, '"wasm"') || contains(needs.plan.outputs.jobs, '"typescript"')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -133,13 +167,15 @@ jobs:
         run: bun test test/dev/browser.test.ts
 
   execution:
+    needs: plan
+    if: needs.plan.outputs.execution != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        backend: [native, go]
-        shard: [1, 2, 3, 4, 5, 6]
+        backend: ${{ fromJSON(needs.plan.outputs.execution) }}
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -183,7 +219,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_BUILD_CACHE_DIR: ${{ runner.temp }}/laminar-backend-cache
           LAMINAR_BUILD_CACHE_STATS: '1'
-        run: bun run test:${{ matrix.backend }} --skip-dedicated --shard=${{ matrix.shard }}/6 --timings=test/ci-timings.json
+        run: bun run test:${{ matrix.backend }} --skip-dedicated --shard=${{ matrix.shard }}/8 --timings=test/ci-timings.json
       - name: Save successful backend artifacts
         if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
         uses: actions/cache/save@v4
@@ -201,6 +237,8 @@ jobs:
             ${{ runner.temp }}/laminar-build-*
 
   algorithms:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, '"algorithms"')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -229,6 +267,8 @@ jobs:
   # and 2 (a scalar operation, then a checked error with a string result) must build and agree on
   # C, Go and ts-node, and edit only declarations, the manifest and host files.
   platform-extensibility:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, '"platforms"')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -323,6 +363,8 @@ jobs:
   # selected in headless Chromium, is answered from the prebuilt chunks it lists. Never skipped: a
   # missing build or browser fails it.
   playground-build:
+    needs: plan
+    if: contains(needs.plan.outputs.jobs, '"playground"')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -341,12 +383,16 @@ jobs:
           LAMINAR_REQUIRE_BROWSER: '1'
         run: bun test test/prebuilt-examples.test.ts test/web-prebuilt-browser.test.ts
 
-  # Keep the original required check name for the complete backend gate.
+  # Keep the original required check name for the complete backend gate. A job that the plan left
+  # out is skipped, which passes; a failed or cancelled one does not.
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    needs: [regression, typescript, direct-wasm, direct-wasm-browser, execution, algorithms, platform-extensibility, playground-build]
-    if: ${{ always() }}
+    needs: [plan, regression, typescript, direct-wasm, direct-wasm-browser, execution, algorithms, platform-extensibility, playground-build]
+    # Not always(): a cancelled run would still wait for a runner to run this.
+    if: ${{ !cancelled() }}
     steps:
-      - name: Require all backend jobs to pass
-        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.direct-wasm.result }} ${{ needs.direct-wasm-browser.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }} ${{ needs.platform-extensibility.result }} ${{ needs.playground-build.result }}' = 'success success success success success success success success'
+      - name: Require all selected jobs to pass
+        run: |
+          test '${{ needs.plan.result }}' = success
+          ! grep -qE 'failure|cancelled' <<< '${{ join(needs.*.result, ' ') }}'

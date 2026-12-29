@@ -389,6 +389,31 @@ const importDefinitions: readonly RuntimeImport[] = [
         semantics: 'Source `[:a, b:]` items: consumes a vector and appends one element',
     },
     {
+        // Only a `for mut x` loop over a vector uses these two (docs/done/for-loops-plan.md).
+        name: '[:reverse:]',
+        signature: (s) => {
+            const v = con('Vector', s.fresh());
+            return fn([plain(v)], plain(v));
+        },
+        arguments: ['owned'],
+        result: 'owned',
+        backends: all,
+        semantics: 'Consumes a vector and gives it back with its elements in the opposite order',
+    },
+    {
+        name: '[:pop:]',
+        signature: (s) => {
+            const a = s.fresh(),
+                v = con('Vector', a);
+            return fn([flow(v, v, s.fresh())], plain(a));
+        },
+        arguments: ['lens'],
+        result: 'owned',
+        backends: all,
+        semantics:
+            'Takes the last element out of the focused vector, which has to have one: the compiler checks before it calls this',
+    },
+    {
         name: 'charList',
         signature: () => fn([reads(string)], plain(con('List', char))),
         arguments: ['owned'],
@@ -632,6 +657,8 @@ export const runtimeImportErrors = (definition: string): readonly RuntimeErrorNa
 const tsImports = new Set([
     '[::]',
     '[:push:]',
+    '[:reverse:]',
+    '[:pop:]',
     'array',
     'size',
     '[]',
@@ -687,6 +714,8 @@ const tsImports = new Set([
 ]);
 /** Direct Wasm owns these implementations; synchronous input requires a Node host. */
 const wasmImports = new Set([
+    '[:reverse:]',
+    '[:pop:]',
     'getInput',
     '+',
     '-',

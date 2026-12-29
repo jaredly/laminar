@@ -541,6 +541,57 @@ function push({ low, b, a, c, result }: NativeCall): I {
     return b.words([data, n]);
 }
 
+/** `[:reverse:]`: turns a vector that its caller gives up round, where it is. */
+function reverse({ low, b, a, result }: NativeCall): I {
+    const plan = vectorPlan(low, result),
+        stride = i32(plan?.stride ?? 4);
+    const first = b.local(),
+        last = b.local(),
+        label = `reverse${b.fn.locals.length}`;
+    b.emit(set(first, load(a)));
+    b.emit(set(last, add(load(a), op('i32.mul', load(a, 4), stride))));
+    const body = b.into(() => {
+        b.emit(set(last, op('i32.sub', get(last), stride)));
+        // An empty vector starts with `last` below `first`, which is zero at the least.
+        b.emit(ins('br_if', [op('i32.ge_s', get(first), get(last))], label + 'end'));
+        exchange(b, plan, get(first), get(last));
+        b.emit(set(first, add(get(first), stride)));
+        b.emit(ins('br', [], label));
+    });
+    blockLoop(b, label + 'end', label, body);
+    return a;
+}
+
+/** `[:pop:]`: takes the last element out of the vector that a lens is of, which has one. */
+function pop({ low, b, a, argLayouts }: NativeCall): I {
+    const vector = b.save(call('lens_get', a));
+    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!));
+    b.emit(store(vector, op('i32.sub', load(vector, 4), i32(1)), 4));
+    const address = b.save(
+        add(load(vector), op('i32.mul', load(vector, 4), i32(plan?.stride ?? 4))),
+    );
+    return plan ? materializePlanElement(low, b, plan, address) : load(address);
+}
+
+/** Exchanges the elements at two addresses. */
+function exchange(b: Builder, plan: StoragePlan | undefined, one: I, other: I): void {
+    if (!plan) {
+        const old = b.save(load(one));
+        b.emit(store(one, load(other)));
+        b.emit(store(other, old));
+        return;
+    }
+    const pairs = plan.fields.map((field) => ({
+        field,
+        first: b.save(loadStorageField(field, one), field.type),
+        second: b.save(loadStorageField(field, other), field.type),
+    }));
+    for (const { field, first, second } of pairs) {
+        b.emit(storeStorageField(field, one, second));
+        b.emit(storeStorageField(field, other, first));
+    }
+}
+
 /** `array(n, element)`: a vector of `n` clones of the element. */
 function array({ low, b, a, x, c, argLayouts, result, checked }: NativeCall): I {
     const plan = vectorPlan(low, result),
@@ -621,21 +672,7 @@ function swapElements(n: NativeCall): I {
     const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(stride)));
     checkIndex(n, y, c, length);
     const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', y), i32(stride)));
-    if (plan) {
-        const pairs = plan.fields.map((field) => ({
-            field,
-            first: b.save(loadStorageField(field, address), field.type),
-            second: b.save(loadStorageField(field, other), field.type),
-        }));
-        for (const pair of pairs) {
-            b.emit(storeStorageField(pair.field, address, pair.second));
-            b.emit(storeStorageField(pair.field, other, pair.first));
-        }
-        return unit;
-    }
-    const old = b.save(load(address));
-    b.emit(store(address, load(other)));
-    b.emit(store(other, old));
+    exchange(b, plan, address, other);
     return unit;
 }
 
@@ -1059,6 +1096,8 @@ export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeE
     ['stringStripPrefix', boxed(stringStripPrefix)],
     ['[::]', boxed(({ b }) => b.words([i32(0), i32(0)]))],
     ['[:push:]', boxed(push)],
+    ['[:reverse:]', boxed(reverse)],
+    ['[:pop:]', boxed(pop)],
     ['array', boxed(array)],
     ['size', boxed(size)],
     ['[]', boxed(index)],

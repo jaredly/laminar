@@ -313,6 +313,20 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
+    '[:reverse:]': {
+        category: 'collection',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    '[:pop:]': {
+        category: 'collection',
+        directCall: true,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
     charList: {
         category: 'collection',
         directCall: true,

@@ -1,0 +1,73 @@
+type Tree = [Tip, Node(Tree, Bool, Tree)]
+impl Tree {
+    fn walkShared(tree: Tree, mut ~env, ~view, visit) {
+        match tree {
+            Tree.Tip -> ()
+            Tree.Node(left, value, right) -> {
+                walkShared(left, ~env, ~view, visit)
+                visit(value, ~env, ~view)
+                walkShared(right, ~env, ~view, visit)
+            }
+        }
+    }
+}
+
+// The trees that are still to be walked. A step puts the parts of the first one back, so what it
+// goes on with is no part of what it was given, and Lean cannot see by itself that the walk ends.
+type Stack = [Empty, Push(Tree, Stack)]
+impl Stack {
+    fn walkShared(stack: Stack, mut ~env, ~view, visit) {
+        match stack {
+            Stack.Empty -> ()
+            Stack.Push(Tree.Tip, rest) -> walkShared(rest, ~env, ~view, visit)
+            Stack.Push(Tree.Node(left, value, right), rest) -> {
+                visit(value, ~env, ~view)
+                walkShared(Stack.Push(left, Stack.Push(right, rest)), ~env, ~view, visit)
+            }
+        }
+    }
+}
+
+fn anyInList(values: List(Bool)): Bool {
+    let mut found = false
+    for value in values {
+        if value { found = true } else { () }
+    }
+    found
+}
+
+fn anyInTree(tree: Tree): Bool {
+    let mut found = false
+    for value in tree {
+        if value { found = true } else { () }
+    }
+    found
+}
+
+fn anyOnStack(stack: Stack): Bool {
+    let mut found = false
+    for value in stack {
+        if value { found = true } else { () }
+    }
+    found
+}
+
+fn leaf(value: Bool): Tree { Tree.Node(Tree.Tip, value, Tree.Tip) }
+
+test "a loop over a list finds a true element" {
+    assert(anyInList([false, true, false]))
+    assert(anyInList([false, false]) == false)
+    assert(anyInList([]) == false)
+}
+
+test "a loop over a tree finds a true element on either side" {
+    assert(anyInTree(Tree.Node(leaf(true), false, leaf(false))))
+    assert(anyInTree(Tree.Node(leaf(false), false, leaf(true))))
+    assert(anyInTree(Tree.Node(leaf(false), false, leaf(false))) == false)
+}
+
+test "a loop over a stack finds a true element in any of its trees" {
+    let last = Stack.Push(Tree.Node(leaf(false), false, leaf(true)), Stack.Empty)
+    assert(anyOnStack(Stack.Push(leaf(false), last)))
+    assert(anyOnStack(Stack.Push(leaf(false), Stack.Push(Tree.Tip, Stack.Empty))) == false)
+}

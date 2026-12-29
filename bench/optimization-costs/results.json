@@ -1,0 +1,592 @@
+{
+    "environment": {
+        "revision": "cf7c8117ee773d3809ff13c9f0e2e41d06b97eb4",
+        "dirty": false,
+        "date": "2026-12-29T14:31:11.242Z",
+        "machine": {
+            "platform": "linux",
+            "arch": "x64",
+            "release": "6.18.44-fc-v5796",
+            "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz"
+        },
+        "bun": "1.4.5",
+        "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin",
+        "countedBuilds": [
+            "-O0 with AddressSanitizer and UndefinedBehaviorSanitizer",
+            "-O2"
+        ],
+        "timedFlags": [
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-pedantic",
+            "-O2"
+        ],
+        "samples": 7,
+        "quick": false,
+        "timing": "one whole process for each sample, after one warm-up that is discarded"
+    },
+    "results": [
+        {
+            "workload": "boxed-rebuild",
+            "what": "every cell of a list is read and built again",
+            "n": 1000,
+            "rounds": 500,
+            "optimize": false,
+            "checksum": 999500,
+            "counters": {
+                "allocations": 501000,
+                "frees": 501000,
+                "liveBlocks": 0,
+                "payloadBytes": 12024000,
+                "headerBytes": 4008000,
+                "liveBytes": 0,
+                "peakLiveBytes": 12024000,
+                "retains": 0,
+                "releases": 501000,
+                "copiedBytes": 0,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 4793,
+            "binaryBytes": 17608,
+            "samplesMs": [
+                22.84773700000369,
+                22.916722000023583,
+                24.432419999997364,
+                23.203761999990093,
+                22.946876999980304,
+                23.431985999981407,
+                24.19094299999415
+            ],
+            "medianMs": 23.203761999990093,
+            "minMs": 22.84773700000369,
+            "maxMs": 24.432419999997364
+        },
+        {
+            "workload": "boxed-rebuild",
+            "what": "every cell of a list is read and built again",
+            "n": 1000,
+            "rounds": 500,
+            "optimize": true,
+            "checksum": 999500,
+            "counters": {
+                "allocations": 501000,
+                "frees": 501000,
+                "liveBlocks": 0,
+                "payloadBytes": 12024000,
+                "headerBytes": 4008000,
+                "liveBytes": 0,
+                "peakLiveBytes": 12024000,
+                "retains": 0,
+                "releases": 501000,
+                "copiedBytes": 0,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 4793,
+            "binaryBytes": 17608,
+            "samplesMs": [
+                23.971401999995578,
+                21.64397000000463,
+                23.404306000011275,
+                22.286284000001615,
+                21.69099400000414,
+                23.92299500000081,
+                24.47096400000737
+            ],
+            "medianMs": 23.404306000011275,
+            "minMs": 21.64397000000463,
+            "maxMs": 24.47096400000737
+        },
+        {
+            "workload": "closure-unit",
+            "what": "a closure whose captures are all units",
+            "n": 1000,
+            "rounds": 500,
+            "optimize": false,
+            "checksum": 500000,
+            "counters": {
+                "allocations": 500000,
+                "frees": 500000,
+                "liveBlocks": 0,
+                "payloadBytes": 500000,
+                "headerBytes": 4000000,
+                "liveBytes": 0,
+                "peakLiveBytes": 1,
+                "retains": 0,
+                "releases": 500000,
+                "copiedBytes": 0,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 3950,
+            "binaryBytes": 17528,
+            "samplesMs": [
+                1.4786949999979697,
+                1.4697030000097584,
+                1.5478759999969043,
+                1.4413509999867529,
+                1.541032000008272,
+                1.4670090000145137,
+                1.521387999993749
+            ],
+            "medianMs": 1.4786949999979697,
+            "minMs": 1.4413509999867529,
+            "maxMs": 1.5478759999969043
+        },
+        {
+            "workload": "closure-unit",
+            "what": "a closure whose captures are all units",
+            "n": 1000,
+            "rounds": 500,
+            "optimize": true,
+            "checksum": 500000,
+            "counters": {
+                "allocations": 0,
+                "frees": 0,
+                "liveBlocks": 0,
+                "payloadBytes": 0,
+                "headerBytes": 0,
+                "liveBytes": 0,
+                "peakLiveBytes": 0,
+                "retains": 0,
+                "releases": 0,
+                "copiedBytes": 0,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 2645,
+            "binaryBytes": 17072,
+            "samplesMs": [
+                1.403303999977652,
+                1.4676750000216998,
+                1.4434260000125505,
+                1.20466500002658,
+                1.3666530000045896,
+                1.2468430000008084,
+                1.2672759999986738
+            ],
+            "medianMs": 1.3666530000045896,
+            "minMs": 1.20466500002658,
+            "maxMs": 1.4676750000216998
+        },
+        {
+            "workload": "closure-owned",
+            "what": "a closure that owns a string it captures",
+            "n": 1000,
+            "rounds": 200,
+            "optimize": false,
+            "checksum": 200000,
+            "counters": {
+                "allocations": 400000,
+                "frees": 400000,
+                "liveBlocks": 0,
+                "payloadBytes": 4178600,
+                "headerBytes": 3200000,
+                "liveBytes": 0,
+                "peakLiveBytes": 22,
+                "retains": 0,
+                "releases": 400000,
+                "copiedBytes": 978600,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 6761,
+            "binaryBytes": 17984,
+            "samplesMs": [
+                13.555904000008013,
+                13.60219900001539,
+                13.806174999976065,
+                13.376021000003675,
+                13.471384000004036,
+                13.455197999981465,
+                13.6040380000195
+            ],
+            "medianMs": 13.555904000008013,
+            "minMs": 13.376021000003675,
+            "maxMs": 13.806174999976065
+        },
+        {
+            "workload": "closure-owned",
+            "what": "a closure that owns a string it captures",
+            "n": 1000,
+            "rounds": 200,
+            "optimize": true,
+            "checksum": 200000,
+            "counters": {
+                "allocations": 400000,
+                "frees": 400000,
+                "liveBlocks": 0,
+                "payloadBytes": 4178600,
+                "headerBytes": 3200000,
+                "liveBytes": 0,
+                "peakLiveBytes": 22,
+                "retains": 0,
+                "releases": 400000,
+                "copiedBytes": 978600,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 6761,
+            "binaryBytes": 17984,
+            "samplesMs": [
+                13.5230520000041,
+                13.783678000007058,
+                13.64314599998761,
+                13.962212999991607,
+                13.685767999995733,
+                13.695332000002963,
+                13.616310999990674
+            ],
+            "medianMs": 13.685767999995733,
+            "minMs": 13.5230520000041,
+            "maxMs": 13.962212999991607
+        },
+        {
+            "workload": "vector-grown",
+            "what": "a vector literal that outgrows its buffer",
+            "n": 64,
+            "rounds": 5000,
+            "optimize": false,
+            "checksum": 12822500,
+            "counters": {
+                "allocations": 25000,
+                "frees": 25000,
+                "liveBlocks": 0,
+                "payloadBytes": 4960000,
+                "headerBytes": 200000,
+                "liveBytes": 0,
+                "peakLiveBytes": 768,
+                "retains": 0,
+                "releases": 25000,
+                "copiedBytes": 2400000,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 7865,
+            "binaryBytes": 21656,
+            "samplesMs": [
+                4.36351399999694,
+                4.205295000021579,
+                4.234212000010302,
+                4.2183509999886155,
+                4.289248999994015,
+                4.44684600000619,
+                4.427639999979874
+            ],
+            "medianMs": 4.289248999994015,
+            "minMs": 4.205295000021579,
+            "maxMs": 4.44684600000619
+        },
+        {
+            "workload": "vector-grown",
+            "what": "a vector literal that outgrows its buffer",
+            "n": 64,
+            "rounds": 5000,
+            "optimize": true,
+            "checksum": 12822500,
+            "counters": {
+                "allocations": 25000,
+                "frees": 25000,
+                "liveBlocks": 0,
+                "payloadBytes": 4960000,
+                "headerBytes": 200000,
+                "liveBytes": 0,
+                "peakLiveBytes": 768,
+                "retains": 0,
+                "releases": 25000,
+                "copiedBytes": 2400000,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 7865,
+            "binaryBytes": 21656,
+            "samplesMs": [
+                4.262080999993486,
+                4.260402999992948,
+                4.325428000011016,
+                4.242931999993743,
+                4.159060000005411,
+                4.1728299999958836,
+                4.191028999979608
+            ],
+            "medianMs": 4.242931999993743,
+            "minMs": 4.159060000005411,
+            "maxMs": 4.325428000011016
+        },
+        {
+            "workload": "vector-moved",
+            "what": "one vector moved from call to call and changed where it is",
+            "n": 64,
+            "rounds": 5000,
+            "optimize": false,
+            "checksum": 64,
+            "counters": {
+                "allocations": 2,
+                "frees": 2,
+                "liveBlocks": 0,
+                "payloadBytes": 536,
+                "headerBytes": 16,
+                "liveBytes": 0,
+                "peakLiveBytes": 536,
+                "retains": 0,
+                "releases": 2,
+                "copiedBytes": 504,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 16619,
+            "binaryBytes": 18064,
+            "samplesMs": [
+                1.2516450000111945,
+                1.1998990000283811,
+                1.1985260000219569,
+                1.3160090000019409,
+                1.170838999998523,
+                1.26273499999661,
+                1.335573000018485
+            ],
+            "medianMs": 1.2516450000111945,
+            "minMs": 1.170838999998523,
+            "maxMs": 1.335573000018485
+        },
+        {
+            "workload": "vector-moved",
+            "what": "one vector moved from call to call and changed where it is",
+            "n": 64,
+            "rounds": 5000,
+            "optimize": true,
+            "checksum": 64,
+            "counters": {
+                "allocations": 2,
+                "frees": 2,
+                "liveBlocks": 0,
+                "payloadBytes": 536,
+                "headerBytes": 16,
+                "liveBytes": 0,
+                "peakLiveBytes": 536,
+                "retains": 0,
+                "releases": 2,
+                "copiedBytes": 504,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 16619,
+            "binaryBytes": 18064,
+            "samplesMs": [
+                1.1281139999919105,
+                1.189183000009507,
+                1.189224000001559,
+                1.2316869999922346,
+                1.1983089999994263,
+                1.1533070000004955,
+                1.36393500000122
+            ],
+            "medianMs": 1.189224000001559,
+            "minMs": 1.1281139999919105,
+            "maxMs": 1.36393500000122
+        },
+        {
+            "workload": "nested-aggregates",
+            "what": "a vector of records that hold a string, built and deep-copied",
+            "n": 16,
+            "rounds": 5000,
+            "optimize": false,
+            "checksum": 12662500,
+            "counters": {
+                "allocations": 170000,
+                "frees": 170000,
+                "liveBlocks": 0,
+                "payloadBytes": 6524576,
+                "headerBytes": 1360000,
+                "liveBytes": 0,
+                "peakLiveBytes": 1312,
+                "retains": 0,
+                "releases": 170000,
+                "copiedBytes": 5124576,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 10317,
+            "binaryBytes": 22296,
+            "samplesMs": [
+                3.9969550000096206,
+                3.9944610000238754,
+                3.7672329999913927,
+                3.823503999999957,
+                3.807176000002073,
+                3.847872999991523,
+                3.9959920000110287
+            ],
+            "medianMs": 3.847872999991523,
+            "minMs": 3.7672329999913927,
+            "maxMs": 3.9969550000096206
+        },
+        {
+            "workload": "nested-aggregates",
+            "what": "a vector of records that hold a string, built and deep-copied",
+            "n": 16,
+            "rounds": 5000,
+            "optimize": true,
+            "checksum": 12662500,
+            "counters": {
+                "allocations": 170000,
+                "frees": 170000,
+                "liveBlocks": 0,
+                "payloadBytes": 6524576,
+                "headerBytes": 1360000,
+                "liveBytes": 0,
+                "peakLiveBytes": 1312,
+                "retains": 0,
+                "releases": 170000,
+                "copiedBytes": 5124576,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 10317,
+            "binaryBytes": 22296,
+            "samplesMs": [
+                3.8121140000002924,
+                3.9064350000116974,
+                3.92252200000803,
+                3.936545999982627,
+                4.007351000007475,
+                3.9405579999729525,
+                3.8915179999894463
+            ],
+            "medianMs": 3.92252200000803,
+            "minMs": 3.8121140000002924,
+            "maxMs": 4.007351000007475
+        },
+        {
+            "workload": "numeric",
+            "what": "word arithmetic alone, the control: it uses no heap",
+            "n": 1000,
+            "rounds": 2000,
+            "optimize": false,
+            "checksum": 2268625536,
+            "counters": {
+                "allocations": 0,
+                "frees": 0,
+                "liveBlocks": 0,
+                "payloadBytes": 0,
+                "headerBytes": 0,
+                "liveBytes": 0,
+                "peakLiveBytes": 0,
+                "retains": 0,
+                "releases": 0,
+                "copiedBytes": 0,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 2371,
+            "binaryBytes": 17104,
+            "samplesMs": [
+                2.808381000009831,
+                2.8547839999955613,
+                2.6916109999874607,
+                2.7353979999898,
+                2.822935999982292,
+                2.8866870000201743,
+                2.7578340000181925
+            ],
+            "medianMs": 2.808381000009831,
+            "minMs": 2.6916109999874607,
+            "maxMs": 2.8866870000201743
+        },
+        {
+            "workload": "numeric",
+            "what": "word arithmetic alone, the control: it uses no heap",
+            "n": 1000,
+            "rounds": 2000,
+            "optimize": true,
+            "checksum": 2268625536,
+            "counters": {
+                "allocations": 0,
+                "frees": 0,
+                "liveBlocks": 0,
+                "payloadBytes": 0,
+                "headerBytes": 0,
+                "liveBytes": 0,
+                "peakLiveBytes": 0,
+                "retains": 0,
+                "releases": 0,
+                "copiedBytes": 0,
+                "constants": {
+                    "blocks": 0,
+                    "payloadBytes": 0,
+                    "retains": 0,
+                    "releases": 0
+                }
+            },
+            "cBytes": 2371,
+            "binaryBytes": 17104,
+            "samplesMs": [
+                2.7439759999979287,
+                2.793394000007538,
+                2.7642309999791905,
+                2.8302589999802876,
+                2.7140419999777805,
+                2.716302999993786,
+                2.760307999997167
+            ],
+            "medianMs": 2.760307999997167,
+            "minMs": 2.7140419999777805,
+            "maxMs": 2.8302589999802876
+        }
+    ]
+}
