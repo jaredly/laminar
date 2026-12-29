@@ -13,6 +13,8 @@ import type { IntegerLiterals } from '../literals.ts';
 import type { EffectAndThrowChecker } from '../effects.ts';
 import type { NominalResolver } from '../nominal.ts';
 import type { PlaceEnvironment } from '../places.ts';
+import type { Walk } from '../walkers.ts';
+import type { WalkMode } from '../../where-clauses.ts';
 
 /**
  * What an expression visitor under `visit/` may use of the inferencer: the concerns it
@@ -125,6 +127,10 @@ export interface InferVisitContext extends InferContext {
 
     /** Find the member for each method requirement whose receiver is now known. */
     solveMethods(): void;
+    /** Ask for the member that walks `receiver` as a loop of this `mode` does, written `at`. */
+    requireWalker(mode: WalkMode, receiver: Ty, at: Spot): Walk;
+    /** Make what a walker needs, throws and performs what the body it is given does. */
+    oneArrow(walk: Walk): void;
     /**
      * What a dot call of `member` on `receiver` calls, if the definition's `where` clause has
      * it, and whether that takes a lens on the receiver. Refuses one on a type variable of the

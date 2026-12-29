@@ -196,19 +196,20 @@ describe('for in the passes before checking', () => {
         expect(pure('for mut x in xs { x }').reasons).toHaveLength(1);
     });
 
-    it('is refused by the checker, wherever it is', () => {
-        for (const source of [
-            'for x in xs { x }',
-            'for mut x in xs { x }',
-            'for ~x in ~xs { () }',
-            'for mut ~x in ~xs { x = 0 }',
-            'for i in 0..3 { i }',
+    // The checker takes these, and Phase 7 of the plan has something run them.
+    it('is refused where a program would run, wherever it is', () => {
+        for (const [xs, source] of [
+            ['xs: List(Int)', 'for x in xs { x }'],
+            ['mut xs: List(Int)', 'for mut x in xs { x }'],
+            ['~xs: ~List(Int)', 'for ~x in ~xs { () }'],
+            ['mut ~xs: mut ~List(Int)', 'for mut ~x in ~xs { x = 0 }'],
+            ['xs: Int', 'for i in 0..3 { i }'],
         ])
-            expect([source, failure(`fn f(xs) {\n${source}\n}`)]).toEqual([
+            expect([source, failure(`fn f(${xs}) {\n${source}\n}`)]).toEqual([
                 source,
                 'unsupported-for',
             ]);
-        expect(failure('type T = Int\nimpl T { fn f(xs) { for x in xs { x } } }')).toBe(
+        expect(failure('type T = Int\nimpl T { fn f(xs: List(Int)) { for x in xs { x } } }')).toBe(
             'unsupported-for',
         );
     });

@@ -19,7 +19,12 @@ export const walkers = {
     read: 'walk',
     write: 'walkMut',
 } as const;
-const walkerNames: ReadonlySet<string> = new Set(Object.values(walkers));
+export type WalkMode = keyof typeof walkers;
+export const walkerNames: ReadonlySet<string> = new Set(Object.values(walkers));
+
+/** How the header of `n` binds an element, which says what the loop does with its source. */
+export const walkMode = (n: Linear & { type: 'for' }): WalkMode =>
+    n.pat.type === 'lens' ? (n.mut ? 'write' : 'read') : n.mut ? 'owned' : 'shared';
 
 /** Collect the type variables that `type` names, and its row variables apart from them. */
 function typeVariables(type: Type, into: Set<string>, rows: Set<string>): void {

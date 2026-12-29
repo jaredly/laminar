@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 5 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 6 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -295,8 +295,13 @@ in a body. A loop that runs no times leaves the state as it found it, so one che
 enough.
 
 **Linear elements.** A walker holds the rest of them while `visit` runs, so a move loop over
-linear elements cannot throw (`throws-mismatch`). Over other elements, leaving early drops what is
-left.
+linear elements cannot throw (`throws-mismatch`, or `linear-live-at-throw` where the source is a
+built-in). Over other elements, leaving early drops what is left.
+
+**Throwing part way.** A user walker lends the body the outer places it changes, so each has to hold
+a value of its own type wherever the body can throw (`unrestored-lens-on-throw`), as in any function
+that takes them as lenses. `acc = step(acc, x)` is refused there if `step` can throw. A loop that is
+written over a built-in lends nothing, so it is allowed.
 
 **Accumulating.** The body may assign outer `mut` bindings and writable lenses, as in `total`
 above.
@@ -377,7 +382,10 @@ there for that reason, not because of the loop.
   and a tree still uses stack in proportion to its height.
 - Every walker takes `env` and `view`, whether or not a loop needs them.
 - A user walker built on `~items[i]` throws `IndexOutOfBounds` as far as the checker knows, so its
-  loops do too. So does a generic loop instantiated with a `Vector`, though it cannot happen.
+  loops do too.
+- A walker that throws errors of its own does not satisfy a clause, written or inferred, whose two
+  arrows throw the same row (`={e}`): it throws more than `visit` does. So a generic function does
+  not take a type whose walker is built on `~items[i]`, unless the walker catches that error.
 - A move loop over linear elements cannot throw.
 - A type that wants both lens forms writes `walk` and `walkMut` with the same body. [Lens mode
   polymorphism](../tasks/lens-mode-polymorphism.md) would let one function serve both.
@@ -535,7 +543,7 @@ built-in loop.
   inside one fails where the element's type is a variable. Phase 6 checks the body as a loop body,
   and has to give the binding its type first.
 
-### Phase 6 — Checking `for` (complex)
+### Phase 6 — Checking `for` (complex) ✅
 
 - Turn each header into a requirement for its walker, solved as method requirements are. In a
   function with no signature, one that is still unsolved at the end of the group, on a type the
@@ -555,12 +563,40 @@ built-in loop.
   that lacks the clause.
 - Tests: an unsigned function looping over its parameter, used with two source types, called
   from another unsigned function, and in a group of mutually recursive functions.
+- As built: [`infer/visit/for.ts`](../../src/frontend/infer/visit/for.ts) checks a loop, and
+  [`infer/walkers.ts`](../../src/frontend/infer/walkers.ts) has the type of a walker. The loop asks
+  for its member before the body is checked, so the binding has its type there. The state a pass
+  leaves is compared by `loop-state`, with the join that branches use.
+- A clause is inferred when the bodies of a group are done, for a walker that is still needed of a
+  type variable the definition's type reaches, or that an earlier clause reaches. It may be needed
+  by a loop or by the clause of a called function, so clauses pass from one unsigned function to the
+  next. Other methods are still never inferred.
+- [`dependencies.ts`](../../src/frontend/dependencies.ts) orders definitions before anything is
+  checked. It takes each loop to use every member of its walker's name in the file, as a dot call
+  does, unless its source is written `a..b`, and passes that on to what uses an unsigned function.
+  Two walkers of one name that both hold a loop may therefore be checked as one group.
+- A loop over a type whose walker is in the same recursion group is not refused outright, as Phase 5
+  has it for a clause. The walker has one type in the group, so its loops must all carry the same
+  types. It is `unsatisfied-method` when they do not.
+- A shared source borrowed by a lens loop can still be named in the body, since a lens of a shared
+  value locks nothing anywhere.
+- A loop that names a `Range`, `Vector` or `List` needs no member. `builtInSource`, in `walkers.ts`,
+  says what each holds and which headers it takes. Until Phase 8 a generic function cannot be given
+  one of these types (`unsatisfied-method`, which says so).
+- The elaboration lists each loop in `loops`: its mode, its element type, `builtIn` or the
+  `evidence` for its walker, and the outer places that make up `env` and `view`, with their types.
+  The evidence already has those types as its arguments. The loans of the source and of the element
+  are in `borrows`.
+- The checker accepts loops now, so `module-check.ts` refuses them (`unsupported-for`) before typed
+  lowering, with the place of each. Lowering is shared, so no message names one target. Phase 7
+  removes that, and from then each backend has to refuse what it cannot run.
 
 ### Phase 7 — Typed IR and the reference evaluator (complex)
 
 - Add `loop` to [`typed-ir.ts`](../../src/typed-ir/typed-ir.ts), its printer and `nestedBlocks`.
 - Lower a loop over a user type to a call of its walker, making `visit` from the body and `env`
-  and `view` from the places it uses.
+  and `view` from the places it uses, which `loops` in the elaboration lists.
+- Remove `refuseLoops` from `module-check.ts`, and refuse what is not lowered yet in each backend.
 - Verify that a `loop` block leaves places and loans as it found them.
 - Handle the instruction in `read-only.ts` and `cancellation.ts`, so a task cancelled while it
   waits inside a loop ends the views of that pass and of the loop.
@@ -573,6 +609,9 @@ built-in loop.
 
 - Give `Range`, `Vector` and `List` their walkers, and turn loops over them into `loop`, both
   where the source is named and after method evidence.
+- The checker already types a loop that names one, through `builtInSource`. The members have to
+  agree with it, throw nothing of their own so that they satisfy a clause, and replace the message
+  in `solveMethods` that refuses a built-in for a walker clause.
 - A move loop over a vector takes its elements out, and drops what is left when it ends early.
 - Tests: each row of the table under [Built-in sources](#built-in-sources), direct and through a
   generic function; no function is made for a direct loop; 1,000,000 passes.

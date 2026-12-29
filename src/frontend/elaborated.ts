@@ -24,6 +24,7 @@ import {
 import { normalizeBorrowed } from './normalize-borrowed.ts';
 import { normalizeVectors } from './normalize-vectors.ts';
 import type { Decl, Linear, WrittenName } from './ast.ts';
+import type { WalkMode } from './where-clauses.ts';
 import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { structuralEqual } from '../structural-equal.ts';
@@ -86,6 +87,26 @@ export type BindingRecord = {
     borrow?: string;
     initialType: SemanticType;
 };
+/** A place that the body of a loop uses from outside it, whole or in part, at one type. */
+export type LoopPlace<T> = { place: PlaceId; path: Step[]; type: T };
+/** What goes over the source of the `for` at `node`, and what its body uses from outside. */
+type ElaboratedLoop<T, V> = {
+    node: NodeId;
+    mode: WalkMode;
+    element: T;
+    /** The built-in type that the source is, whose loops call no walker. */
+    builtIn?: string;
+    /** Otherwise, the walker, whose `env` and `view` are the types of those below. */
+    evidence?: MethodEvidence<T, V>;
+    /**
+     * `mut` storage and writable lenses, and then read-only lenses, in the order the body first
+     * uses them. No two overlap. A walker takes one lens on all of each: on `()` for none, on
+     * the place itself for one, and on a tuple for several. What is shared is in neither, nor is
+     * a place that is empty as a pass starts, and so as it ends.
+     */
+    env: LoopPlace<T>[];
+    view: LoopPlace<T>[];
+};
 type ElaboratedNode = {
     id: NodeId;
     kind: string;
@@ -109,6 +130,8 @@ export type Elaboration = {
      * on its receiver, which a `where` clause states. Absent when no call resolved.
      */
     methodCalls?: { node: NodeId; callee: NodeId; lens?: true }[];
+    /** Every `for`. Absent when there is none. */
+    loops?: ElaboratedLoop<SemanticType, string>[];
     /** Pure closure conversion: exactly-once callbacks closed over the current dependencies. */
     supplies?: NodeId[];
     /** The `taken` copies that move what they name. */
@@ -315,6 +338,7 @@ export class ElaborationBuilder {
     readonly bindings: (Omit<BindingRecord, 'initialType'> & { initialType: Ty })[] = [];
     readonly uses: Elaboration['uses'] = [];
     readonly methodCalls: { node: NodeId; callee: NodeId; lens?: true }[] = [];
+    readonly loops: ElaboratedLoop<Ty, number>[] = [];
     readonly borrows: Elaboration['borrows'] = [];
     readonly temporaryLenses: {
         node: NodeId;
@@ -490,6 +514,7 @@ export class ElaborationBuilder {
             i.evidence?.forEach(bind);
         };
         for (const i of this.instantiations) i.evidence?.forEach(bind);
+        for (const { evidence } of this.loops) if (evidence) bind(evidence);
         const convert = (t: Ty): SemanticType => {
             switch (t.tag) {
                 case 'meta':
@@ -617,6 +642,23 @@ export class ElaborationBuilder {
             bindings: this.bindings.map((b) => ({ ...b, initialType: type(b.initialType) })),
             uses: this.uses,
             ...(this.methodCalls.length ? { methodCalls: this.methodCalls } : {}),
+            ...(this.loops.length
+                ? {
+                      loops: this.loops.map((l) => {
+                          const places = (found: LoopPlace<Ty>[]) =>
+                              found.map((p) => ({ ...p, type: type(p.type) }));
+                          return {
+                              node: l.node,
+                              mode: l.mode,
+                              element: type(l.element),
+                              ...(l.builtIn ? { builtIn: l.builtIn } : {}),
+                              ...(l.evidence ? { evidence: evidence(l.evidence) } : {}),
+                              env: places(l.env),
+                              view: places(l.view),
+                          };
+                      }),
+                  }
+                : {}),
             borrows: this.borrows,
             ...(this.shared.size ? { shared: [...this.shared] } : {}),
             temporaryLenses: this.temporaryLenses.map((m) => ({

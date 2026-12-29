@@ -7,7 +7,7 @@ import { CompileError } from './core/errors.ts';
 import { loadModuleGraph, type ModuleUnit } from './module-graph.ts';
 import type { SplitOptions } from './check-options.ts';
 import type { SourceUnit } from './sources.ts';
-import type { Diagnostic } from './diagnostics.ts';
+import { spanAt, type Diagnostic } from './diagnostics.ts';
 import type { ModuleInterface, UnitBindings } from './module-interface.ts';
 import {
     addInterface,
@@ -586,6 +586,31 @@ export function lowerCheckedUnits(checked: CheckedProgram) {
     }
 }
 
+/** Refuse each `for`, which Phase 7 of docs/plans/for-loops-plan.md lowers for every target. */
+function refuseLoops({ graph }: CheckedProgram, elaborations: readonly AnalysisDefinition[]): void {
+    const found = elaborations.flatMap((e): Diagnostic[] => {
+        if (!isElaboration(e) || !e.loops) return [];
+        const { sourceId } = e;
+        const locs = new Map(e.nodes.map((n) => [n.id, n.loc]));
+        return e.loops.map(({ node }) => {
+            const loc = locs.get(node);
+            const span =
+                sourceId === undefined || loc === undefined
+                    ? undefined
+                    : spanAt(graph.sources.get(sourceId).text, loc);
+            return {
+                stage: 'backend',
+                code: 'unsupported-for',
+                message: '`for` loops are checked, but no target can run them yet',
+                ...(span ? { primary: { span, sourceId } } : {}),
+                related: [],
+                help: ['write the loop as a recursive function for now'],
+            };
+        });
+    });
+    if (found.length) throw CompileError.inSources(graph.sources, found);
+}
+
 /**
  * The lowered program of `elaborations` against `imports`, with the metadata every program of
  * this graph carries: nominal types, hosted declarations, declared ints and retained aliases. The
@@ -599,6 +624,7 @@ function lowerUnits(
     imports: IRScheme[],
     lowering: LoweringMemo | undefined,
 ) {
+    refuseLoops(checked, elaborations);
     const nominalTypes = new Map(
         [...checked.analyses.values()].flatMap((a) =>
             a.nominalTypes.map((t) => [t.name, t] as const),

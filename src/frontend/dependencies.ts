@@ -11,6 +11,7 @@ import {
     type TypeDecl,
 } from './ast.ts';
 import { captureUses } from './captures.ts';
+import { walkerNames } from './where-clauses.ts';
 import type { DocIndex } from './doc-comments.ts';
 import { expandImpls, type ImplError, type Names, type Scope, type Expansion } from './impls.ts';
 import { decodeDeclarationIdentity } from './identity.ts';
@@ -253,6 +254,41 @@ export function prepareFile(
         ),
     ]);
     const shortName = (name: string) => name.slice(name.lastIndexOf('.') + 1);
+    /** What each function uses, through itself: it binds its parameters but not its name. */
+    const ownUses = new Map<Linear, ReturnType<typeof captureUses>>();
+    const usesOf = (item: Linear) => {
+        let found = ownUses.get(item);
+        if (!found) ownUses.set(item, (found = captureUses(item, new Set())));
+        return found;
+    };
+    // A function with no signature may be given a clause for the walker of each loop in it, and
+    // of each such clause of what it uses (docs/plans/for-loops-plan.md, Generic functions).
+    const unsigned = items.flatMap(({ item, pending }) =>
+        item.type === 'fn' && item.name && !pending ? [{ name: item.name, item }] : [],
+    );
+    for (let changed = true; changed;) {
+        changed = false;
+        const ofMembers = new Map<string, Set<string>>();
+        for (const [name, required] of clauses)
+            if (isMemberName(name)) {
+                const short = shortName(name);
+                const held = ofMembers.get(short) ?? new Set();
+                required.forEach((m) => held.add(m));
+                ofMembers.set(short, held);
+            }
+        for (const { name, item } of unsigned) {
+            const { values, candidates, loops } = usesOf(item);
+            const held = clauses.get(name) ?? [];
+            const found = new Set([...held, ...loops]);
+            for (const used of values)
+                clauses.get(used)?.forEach((m) => walkerNames.has(m) && found.add(m));
+            for (const used of candidates)
+                ofMembers.get(shortName(used))?.forEach((m) => walkerNames.has(m) && found.add(m));
+            if (found.size === held.length) continue;
+            clauses.set(name, [...found]);
+            changed = true;
+        }
+    }
     /** As `clauses`, for every member written with one name after its dot. */
     const memberClauses = new Map<string, string[]>();
     for (const [name, required] of clauses)
@@ -278,9 +314,8 @@ export function prepareFile(
      */
     const references = (
         body: Linear,
-        bound: Set<string>,
     ): { functions: number[]; values: string[]; methods: string[] } => {
-        const { values, lenses, candidates } = captureUses(body, bound);
+        const { values, lenses, candidates } = usesOf(body);
         const used = [...values, ...lenses];
         const found = new Set(resolve(used, functionIndex));
         const methods = new Set([...candidates, ...requiredMembers(used, candidates)]);
@@ -320,7 +355,7 @@ export function prepareFile(
         }
         if (item.type === 'test') {
             expressionTypeNames(item.body, found);
-            const used = references(item.body, new Set());
+            const used = references(item.body);
             uses.set(index, {
                 index,
                 functions: used.functions,
@@ -335,7 +370,7 @@ export function prepareFile(
         }
         expressionTypeNames(item, found);
         if (item.type !== 'fn' || !item.name) {
-            const used = references(item, new Set());
+            const used = references(item);
             uses.set(index, {
                 index,
                 functions: used.functions,
@@ -348,8 +383,7 @@ export function prepareFile(
             });
             continue;
         }
-        // Through the function itself, which binds its parameters but not its name.
-        const own = references(item, new Set());
+        const own = references(item);
         // A second definition of a name waits for the first, which it is compared with.
         const first = functionIndex.get(item.name)!;
         functions.set(index, {
