@@ -1,6 +1,6 @@
 fn readBytesValues(i, mut ~v) {
     if i == Vector.size(~v) { () } else {
-        v[i] := U8.fromInteger(readInt())
+        v[i] = U8.fromInteger(readInt())
         readBytesValues(i + 1, ~v)
     }
 }

@@ -17,7 +17,7 @@ export const phase5Samples = [
     },
     {
         name: 'discarded-capture-refill',
-        source: '{let mut x = 1\n {let y = ~x\n let mut f = fn (()) y\n y := (true, 2)}\n x}',
+        source: '{let mut x = 1\n {let y = ~x\n let mut f = fn (()) y\n y = (true, 2)}\n x}',
         expected: [true, 2],
     },
     {
@@ -42,27 +42,27 @@ export const phase5Samples = [
     },
     {
         name: 'take-thin',
-        source: 'fn take(mut ~x) {let mut y = x\n x := ()\n y}\n{let mut x = 1\n (take(~x), x)}',
+        source: 'fn take(mut ~x) {let mut y = x\n x = ()\n y}\n{let mut x = 1\n (take(~x), x)}',
         expected: [1, null],
     },
     {
         name: 'take-scattered',
-        source: 'fn take(mut ~(x, y)) {let mut old = (x, y)\n x := ()\n y := ()\n old}\n{let mut x = 1\n let mut y = 2\n (take(~(x, y)), x, y)}',
+        source: 'fn take(mut ~(x, y)) {let mut old = (x, y)\n x = ()\n y = ()\n old}\n{let mut x = 1\n let mut y = 2\n (take(~(x, y)), x, y)}',
         expected: [[1, 2], null, null],
     },
     {
         name: 'map-thin',
-        source: 'fn convert(mut x) (x, true)\nfn map(mut f, mut ~x) {x := f(x)}\n{let mut x = 1\n map(convert, ~x)\n x}',
+        source: 'fn convert(mut x) (x, true)\nfn map(mut f, mut ~x) {x = f(x)}\n{let mut x = 1\n map(convert, ~x)\n x}',
         expected: [1, true],
     },
     {
         name: 'map-scattered',
-        source: 'fn convert(mut (x, y)) (true, (x, y))\nfn map(mut f, mut ~(x, y)) {(x, y) := f((x, y))}\n{let mut x = 1\n let mut y = 2\n map(convert, ~(x, y))\n (x, y)}',
+        source: 'fn convert(mut (x, y)) (true, (x, y))\nfn map(mut f, mut ~(x, y)) {(x, y) = f((x, y))}\n{let mut x = 1\n let mut y = 2\n map(convert, ~(x, y))\n (x, y)}',
         expected: [true, [1, 2]],
     },
     {
         name: 'saved-alias-refill',
-        source: '{let mut x = 1\n let mut old = {let y = ~x\n let mut old = y\n y := (true, 2)\n old}\n (old, x)}',
+        source: '{let mut x = 1\n let mut old = {let y = ~x\n let mut old = y\n y = (true, 2)\n old}\n (old, x)}',
         expected: [1, [true, 2]],
     },
     {

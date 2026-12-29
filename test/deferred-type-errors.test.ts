@@ -176,7 +176,7 @@ fn go() {
     let mut a = "a"
     {
         let m = ~bad(~a)
-        m := "z"
+        m = "z"
         ()
     }
     a

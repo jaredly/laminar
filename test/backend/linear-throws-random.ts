@@ -16,15 +16,15 @@ fn value(n) {
 fn logged(name, v) ~{lens x <- v
     try {print("end \${name} \${x}")} catch {_ -> ()}}
 fn bump(~x, n) {
-    x := x + 1
+    x = x + 1
     check(n)
-    x := x + 1
+    x = x + 1
     ()
 }
 fn both(~a, ~b, n) {
-    a := a + 10
+    a = a + 10
     check(n)
-    b := b + 20
+    b = b + 20
     ()
 }
 fn set(~a, n) {

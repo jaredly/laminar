@@ -11,7 +11,7 @@ const replace = first + '{let p = (1, 2)\nfirst(~p) := false\np}';
 const restore =
     first +
     `fn bump(~x, fail) {
-    x := x + 1
+    x = x + 1
     if fail { throw Bad(()) } else { () }
 }
 {let p = (1, 2)

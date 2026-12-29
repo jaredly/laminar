@@ -123,7 +123,7 @@ fn again(mut ~pair, mut go) ~{first(~pair, go)}
     let mut v = (1, 2)
     {
         let l = ~again(~v, false)
-        l := 10
+        l = 10
         ()
     }
     v
@@ -172,7 +172,7 @@ run()`,
         [
             'a lens restored when a member throws',
             `fn bump(mut ~v, mut n) {
-    v := dup(~v) + 1
+    v = dup(~v) + 1
     check(dup(~n))
     again(~v, n - 1)
 }

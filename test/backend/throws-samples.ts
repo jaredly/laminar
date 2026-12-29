@@ -122,9 +122,9 @@ fn run(stop) {
     {
         name: 'writes made before a throw stay',
         source: dual(`fn store(mut ~v, n) {
-    v[0] := n + 0
+    v[0] = n + 0
     if n > 5 { throw Big(n) } else { () }
-    v[1] := n + 0
+    v[1] = n + 0
     ()
 }
 fn run(n) {
@@ -171,11 +171,11 @@ fn run(n) {
 fn run(n) {
     let mut x = n + 0
     try {
-        x := double(x)
+        x = double(x)
         ()
     } catch {
         Big -> {
-            x := 0
+            x = 0
             ()
         }
     }
@@ -333,9 +333,9 @@ try { count(0) } catch {
         name: 'a tuple lens parameter is written back on the way out',
         source: dual(`fn check(n) { if n > 5 { throw Big } else { () } }
 fn bump(mut ~(a, b), n) {
-    a := n + 0
+    a = n + 0
     check(n)
-    b := n + 0
+    b = n + 0
     ()
 }
 fn run(n) {

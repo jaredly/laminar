@@ -147,11 +147,11 @@ describe('phase 5 inline vector storage plans', () => {
     it('keeps pair vectors correct across writes, swaps, slices, clones and equality', () => {
         const source = `{ try {
   let mut v = [:(1, 10), (2, 20), (3, 30), (1, 40), (2, 50):]
-  v[2] := dup(~v[4])
+  v[2] = dup(~v[4])
   Vector.swapElements(0, 3, ~v)
   let (k0, p0) = dup(~v[0])
   let mut copy = dup(~v)
-  copy[1] := (99, 98)
+  copy[1] = (99, 98)
   { let s = ~Vector.slice(1, 4, ~v)
     s[0] := (7, 70) }
   let (k1, p1) = dup(~v[1])
@@ -168,7 +168,7 @@ describe('phase 5 inline vector storage plans', () => {
         const source = `{ try {
   let empty = Vector.array(0, (0, 0))
   let mut odd = Vector.array(7, (0, 0))
-  odd[6] := (6, 60)
+  odd[6] = (6, 60)
   let mut same = dup(~odd)
   Vector.swapElements(3, 3, ~same)
   let readPayload = try { let x = dup(~odd[7])
@@ -201,7 +201,7 @@ describe('phase 5 inline vector storage plans', () => {
     it('uses byte storage for U8 vectors without masking generic i32 arithmetic', () => {
         const source = `{ try {
   let mut v = [:U8.fromInteger(1), U8.fromInteger(255), U8.fromInteger(300):]
-  v[1] := U8.fromInteger(0)
+  v[1] = U8.fromInteger(0)
   let mut w = dup(~v)
   Vector.swapElements(0, 2, ~w)
   { let s = ~Vector.slice(1, 3, ~w)
@@ -218,11 +218,11 @@ describe('phase 5 inline vector storage plans', () => {
         const source = `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
 fn setKey(i, v, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
- k := dup(v)
+ k = dup(v)
  () }
 { try {
   let mut nodes = [:(0, -1, -1, 1), (0, -1, -1, 1), (0, -1, -1, 1):]
-  nodes[1] := (5, 0, 2, 3)
+  nodes[1] = (5, 0, 2, 3)
   let k = key(1, ~nodes)
   setKey(1, 9, ~nodes)
   let (k2, l2, r2, h2) = dup(~nodes[1])
@@ -234,7 +234,7 @@ fn setKey(i, v, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
     });
 
     it('declines a plan when an element lens escapes to an unknown consumer', () => {
-        const source = `fn bump(mut ~x) { x := dup(~x) + 1
+        const source = `fn bump(mut ~x) { x = dup(~x) + 1
  () }
 { try {
   let mut v = [:1, 2:]

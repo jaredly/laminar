@@ -75,7 +75,7 @@ describe('lens modes in dual mode', () => {
     it('says what a lens may do in each spelling', () => {
         const types = typesOf(
             [
-                'fn step(mut ~state) { state := state + 1 }',
+                'fn step(mut ~state) { state = state + 1 }',
                 'fn draw(~state) { dup(~state) }',
                 'fn take(own ~c) { 0 }',
                 'fn make() ~{ lens x <- 1\n x }',
@@ -109,7 +109,7 @@ describe('lens modes in dual mode', () => {
 
     it('passes a writable place to a read-only parameter', () => {
         const source = [
-            'fn step(mut ~state) { state := state + 1 }',
+            'fn step(mut ~state) { state = state + 1 }',
             'fn draw(~state) { dup(~state) }',
             'fn loop() {',
             '    let mut state = 0',
@@ -167,7 +167,7 @@ describe('lens modes in pure syntax', () => {
             [
                 'makeunit :: (()) => ~()',
                 'fn makeunit(()) ~()',
-                'fn inc(~x) { x := x + 1 }',
+                'fn inc(~x) { x = x + 1 }',
                 '{0}',
             ].join('\n'),
             'pure',

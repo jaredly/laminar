@@ -101,8 +101,8 @@ fn choose(flag, a, b) {
 }
 {
   let mut x = 0
-  x := 8
-  x := 16
+  x = 8
+  x = 16
   let joined = choose(true, 24, 32)
   let cells = (x, joined, permute(5, 0, 8, 16))
   let squeezed = try {
@@ -146,7 +146,7 @@ fn pickTry(flag) {
   try {
     if flag { 16 } else {
       let mut v = [:1:]
-      v[2] := 24
+      v[2] = 24
       24
     }
   } catch { mut IndexOutOfBounds(_) -> 24 }
@@ -279,7 +279,7 @@ describe('captured integers and floats keep all their bits', () => {
   }
   let caught = try {
     let mut v = [:1:]
-    v[9223372036854775807] := 5
+    v[9223372036854775807] = 5
     0
   } catch { mut IndexOutOfBounds({index, length}) -> index }
   (seen, caught)
@@ -544,7 +544,7 @@ describe('phase 3 scalar places, joins and loops', () => {
   let mut x = 5
   let f = fn () { x }
   let a = f()
-  x := 9
+  x = 9
   let b = f()
   let y = 12
   let moved = y
@@ -565,7 +565,7 @@ fn pickTry(flag) {
   try {
     if flag { 10 } else {
       let mut v = [:1:]
-      v[3] := 2
+      v[3] = 2
       2
     }
   } catch { mut IndexOutOfBounds(_) -> 30 }

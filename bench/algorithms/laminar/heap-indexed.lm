@@ -3,8 +3,8 @@
 fn exchange(i, j, mut ~buf) {
     let x = dup(~buf[i])
     let y = dup(~buf[j])
-    buf[i] := dup(y)
-    buf[j] := dup(x)
+    buf[i] = dup(y)
+    buf[j] = dup(x)
     ()
 }
 fn up(i, mut ~buf) {
@@ -24,21 +24,21 @@ fn down(i, n, mut ~buf) {
 }
 fn operate(op, mut ~buf, mut ~count) {
     if op >= 0 {
-        buf[dup(~count)] := dup(op)
+        buf[dup(~count)] = dup(op)
         up(dup(~count), ~buf)
-        count := dup(dup(~count) + 1)
+        count = dup(dup(~count) + 1)
         -2
     } else if dup(~count) == 0 { -1 } else {
         let result = dup(~buf[0])
-        count := dup(dup(~count) - 1)
-        if dup(~count) > 0 { buf[0] := dup(~buf[dup(~count)])
+        count = dup(dup(~count) - 1)
+        if dup(~count) > 0 { buf[0] = dup(~buf[dup(~count)])
  down(0, dup(~count), ~buf) } else { () }
         result
     }
 }
 fn trace(i, mut ~ops, mut ~out, mut ~buf, mut ~count) {
     if i == Vector.size(~ops) { () } else {
-        out[i] := dup(operate(dup(~ops[i]), ~buf, ~count))
+        out[i] = dup(operate(dup(~ops[i]), ~buf, ~count))
         trace(i + 1, ~ops, ~out, ~buf, ~count)
     }
 }

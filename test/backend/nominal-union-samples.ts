@@ -129,7 +129,7 @@ fn bump(mut ~c) {
     match ~c {
         Chain.End -> ()
         Chain.Link(n, rest) -> {
-            n := n + 1
+            n = n + 1
             bump(~rest)
         }
     }
@@ -155,7 +155,7 @@ type Pick = [Full(Bool)]
 fn show(mut ~c) {
     match ~c {
         Cell.Full(v) -> {
-            v := "seen"
+            v = "seen"
             ()
         }
         Cell.Void(_) -> ()
@@ -303,7 +303,7 @@ type Named(a) = {name: a, uses: Int}
 fn stamp(mut ~i) {
     match ~i {
         Id.(v) -> {
-            v := "stamped"
+            v = "stamped"
             ()
         }
     }
@@ -311,8 +311,8 @@ fn stamp(mut ~i) {
 fn rename(mut ~n) {
     match ~n {
         Named.{name, uses} -> {
-            name := "renamed"
-            uses := uses + 1
+            name = "renamed"
+            uses = uses + 1
             ()
         }
     }
@@ -484,8 +484,8 @@ export const recordFieldSamples = [
         Some(x) -> {
             let before = dup(~r.b)
             r.b := "\${before}!"
-            r.c := r.c + 1
-            x := "\${x}?"
+            r.c = r.c + 1
+            x = "\${x}?"
             ()
         }
         None -> ()
@@ -514,8 +514,8 @@ type Outer = {a: Inner, b: String}
     match ~r.a.c {
         Some(x) -> {
             let b = dup(~r.b)
-            r.a.d := "\${r.a.d}\${b}"
-            x := "\${x}!"
+            r.a.d = "\${r.a.d}\${b}"
+            x = "\${x}!"
             ()
         }
         None -> ()
@@ -563,7 +563,7 @@ fn zero(mut ~p) {
     {
         name: "a lens parameter writes its caller's fields",
         source: `${points}step :: (mut ~Line) => mut ()
-fn step(mut ~l) { l.from.x := l.from.x + dup(~l.to.y) }
+fn step(mut ~l) { l.from.x = l.from.x + dup(~l.to.y) }
 {
     let mut l = ${aLine}
     step(~l)
@@ -651,13 +651,13 @@ type Q = {p: P, c: String}
 {
     let mut q = Q.{p: {a: "a\${1}", b: "b\${2}"}, c: "c\${3}"}
     let mut a = q.p.a
-    q.p := P.{a: a, b: "x\${4}"}
+    q.p = P.{a: a, b: "x\${4}"}
     let mut c = q.c
     let mut other = q.p.a
-    q := Q.{p: P.{a: c, b: other}, c: "k\${6}"}
+    q = Q.{p: P.{a: c, b: other}, c: "k\${6}"}
     let mut r = {q: q, n: "n\${7}"}
     let mut k = r.q.c
-    r := {q: Q.{p: P.{a: k, b: "y\${8}"}, c: "j"}, n: "m"}
+    r = {q: Q.{p: P.{a: k, b: "y\${8}"}, c: "j"}, n: "m"}
     r
 }`,
         // \`{n, q}\`, with \`Q\` as \`{c, p}\`.
@@ -697,7 +697,7 @@ g :: (mut Bool) => mut P
 fn g(mut c) {
     let mut p = P.{a: "a\${1}", b: "b\${2}"}
     let mut x = if c { p.a } else { "other\${3}" }
-    p := P.{a: x, b: "z\${4}"}
+    p = P.{a: x, b: "z\${4}"}
     p
 }
 (f(true), f(false), (g(true), g(false)))`,
@@ -786,11 +786,11 @@ fn bump(mut ~xs) {
 type Shape = [Dot(P), Pair(P, P)]
 fn rename(mut ~s) {
     match ~s {
-        Shape.Dot(p) -> p.s := "\${p.s}!"
+        Shape.Dot(p) -> p.s = "\${p.s}!"
         Shape.Pair(a, b) -> {
             let mut old = a.s
-            a.s := b.s
-            b.s := old
+            a.s = b.s
+            b.s = old
         }
     }
 }
@@ -815,15 +815,15 @@ turn :: (mut ~S) => mut ()
 fn turn(mut ~b) {
     let mut v = b.v
     let mut w = b.w
-    b.v := v
-    b.w := w
+    b.v = v
+    b.w = w
 }
 turnV :: (mut ~V) => mut ()
 fn turnV(mut ~b) {
     let mut v = b.v
     let mut w = b.w
-    b.v := v
-    b.w := w
+    b.v = v
+    b.w = w
 }
 {
     let mut b = Box.{v: Fast("x\${1}"), w: Nope}
@@ -848,7 +848,7 @@ fn times(mut x) { x * 5 }
     let mut h = H.{act: add, name: "h\${1}"}
     let mut name = h.name
     let mut f = h.act
-    h.act := times
+    h.act = times
     let mut g = h.act
     (f(1), g(2), name)
 }`,
@@ -882,7 +882,7 @@ go :: (Int) => mut String
 fn go(i) {
     let mut p = Pool.{first: Session.{conn: Conn.(i + 0), name: "n\${i}"}, rest: [:"r\${i}":]}
     let mut old = p.first.conn
-    p.first.conn := Conn.(i + 10)
+    p.first.conn = Conn.(i + 10)
     let mut Pool.{first, rest} = p
     let mut {conn, name} = {...first, name = "renamed\${i}"}
     "\${close(old)} \${close(conn)} \${name}"

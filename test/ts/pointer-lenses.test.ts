@@ -115,12 +115,12 @@ function pointerGate(cases: Case[], builds: readonly Mode[] = modes) {
 }
 
 const setB = `fn setB(mut ~r) {
-    r.a.b := 9
+    r.a.b = 9
     ()
 }
 `;
 const setV = `fn setV(mut ~r) {
-    r.outer.inner.v := 9
+    r.outer.inner.v = 9
     ()
 }
 `;
@@ -187,7 +187,7 @@ const cases: Case[] = [
         source: `{
     let mut src = {outer: {inner: {v: 1}}, other: 0}
     let kept = dup(~src.outer)
-    src.outer.inner.v := 9
+    src.outer.inner.v = 9
     ()
     (kept, src)
 }`,
@@ -247,7 +247,7 @@ fn fail(mut ~r) {
     match ~xs {
         [] -> ()
         [h, ...t] -> {
-            h.a.b := 9
+            h.a.b = 9
             bumpAll(~t)
         }
     }
@@ -269,7 +269,7 @@ fn toggle(mut ~xs) {
     match ~xs {
         [] -> ()
         [item, ...rest] -> {
-            item.on := not dup(~item.on)
+            item.on = not dup(~item.on)
             toggle(~rest)
         }
     }
@@ -288,7 +288,7 @@ fn toggle(mut ~xs) {
     match ~xs {
         [] -> ()
         [item, ...rest] -> {
-            item.on := not dup(~item.on)
+            item.on = not dup(~item.on)
             toggle(~rest)
         }
     }
@@ -312,7 +312,7 @@ fn bumpUntil(mut ~xs, limit) {
     match ~xs {
         [] -> ()
         [item, ...rest] -> {
-            item.n := dup(~item.n) + 1
+            item.n = dup(~item.n) + 1
             if dup(~item.n) > limit {
                 throw Halt(dup(~item.n))
             }
@@ -362,48 +362,48 @@ const later: Case[] = [
         name: 'the right side of an assignment replaces the root of its target',
         source: `{
     let mut p = {a: {b: 1}, c: 2}
-    let old = p.a.b := { p := {a: {b: 7}, c: 5}
+    let old = p.a.b := { p = {a: {b: 7}, c: 5}
         3 }
-    p.a.b := { p.a := {b: 8}
+    p.a.b = { p.a = {b: 8}
         4 }
     (old, p)
 }`,
     },
     {
         name: 'a later argument replaces what an earlier one points into',
-        source: `fn add(mut ~x, y) { x := x + y
+        source: `fn add(mut ~x, y) { x = x + y
     () }
 {
     let mut p = {a: {b: 1}, c: 2}
-    add(~p.a.b, { p := {a: {b: 7}, c: 5}
+    add(~p.a.b, { p = {a: {b: 7}, c: 5}
         3 })
     p
 }`,
     },
     {
         name: 'a later argument replaces what a part of an aggregate lens points into',
-        source: `fn set(mut ~(x, y), n) { x := dup(n)
-    y := y + 1
+        source: `fn set(mut ~(x, y), n) { x = dup(n)
+    y = y + 1
     () }
 {
     let mut p = {a: {b: 1}, c: 2}
-    set(~(p.a.b, p.c), { p := {a: {b: 7}, c: 5}
+    set(~(p.a.b, p.c), { p = {a: {b: 7}, c: 5}
         3 })
     p
 }`,
     },
     {
         name: 'a later argument replaces what a match through a lens bound',
-        source: `fn set(mut ~x, n) { x := dup(n)
+        source: `fn set(mut ~x, n) { x = dup(n)
     () }
 {
     let mut p = ({a: {b: 1}}, 2)
     match ~p {
         (x, y) -> {
-            set(~x.a.b, { x := {a: {b: 10}}
-                y := 6
+            set(~x.a.b, { x = {a: {b: 10}}
+                y = 6
                 4 })
-            x.a.b := { x := {a: {b: 11}}
+            x.a.b = { x = {a: {b: 11}}
                 x.a.b + 1 }
         }
     }
@@ -414,9 +414,9 @@ const later: Case[] = [
 
 const shifted = `fn shifted(mut ~x) ~{
     lens final <- x + 2
-    x := final * 10
+    x = final * 10
 }
-fn bump(mut ~y) { y := y * 3
+fn bump(mut ~y) { y = y * 3
     () }
 `;
 // A reborrow is the lens itself, so whoever holds one must not finish it. The clean-up of `shifted`
@@ -464,10 +464,10 @@ fn go(mut ~x, mut ~y) { both(~(x, shifted(~y)))
 const aggregates: Case[] = [
     {
         name: 'a field written through an aggregate lens reaches the place it is of',
-        source: `fn inner(mut ~x) { x := x + 1
+        source: `fn inner(mut ~x) { x = x + 1
     () }
-fn w(mut ~(p, q)) { p.a := 5
-    q := 6
+fn w(mut ~(p, q)) { p.a = 5
+    q = 6
     () }
 fn w2(mut ~t) {
     w(~t)
@@ -500,14 +500,14 @@ fn w(mut ~(x, y)) { x := 7
     },
     {
         name: 'elements of nested vectors, and a slice',
-        source: `fn inner(mut ~x) { x := x + 1
+        source: `fn inner(mut ~x) { x = x + 1
     () }
-fn first(mut ~s) { s[0] := {a: 77}
+fn first(mut ~s) { s[0] = {a: 77}
     () }
 {
     let mut v = [:[:1, 2:], [:3:]:]
     inner(~v[0][1])
-    v[1][0] := 9
+    v[1][0] = 9
     let mut old = v[0][0] := 8
     let mut r = [:{a: 1}, {a: 2}, {a: 3}:]
     first(~Vector.slice(1, 3, ~r))
@@ -563,13 +563,13 @@ const matches: Case[] = [
 fn mirror(mut ~t) {
     match ~t {
         Tree.Leaf(n) -> {
-            n := n + 10
+            n = n + 10
             ()
         }
         Tree.Node(a, b) -> {
             let mut held = a
-            a := b
-            b := held
+            a = b
+            b = held
             mirror(~a)
             mirror(~b)
         }
@@ -589,7 +589,7 @@ fn mirror(mut ~t) {
     let mut r = Row.Row([1, 2], [3])
     match ~r {
         Row.Row(a, b) -> {
-            a := b := a
+            a = b := a
             ()
         }
     }
@@ -603,15 +603,15 @@ fn mirror(mut ~t) {
         [] -> ()
         [item, ...rest] -> {
             if dup(~item) == 2 {
-                rest := [10, 20]
+                rest = [10, 20]
                 ()
             } else { () }
             if dup(~item) == 10 {
                 let mut tail = rest
-                rest := [11, ...tail]
+                rest = [11, ...tail]
                 ()
             } else { () }
-            item := item + 100
+            item = item + 100
             walk(~rest)
         }
     }
@@ -623,7 +623,7 @@ fn dropEven(mut ~xs) {
             match ~rest {
                 [] -> ()
                 [next, ...more] -> {
-                    next := next * 2
+                    next = next * 2
                     ()
                 }
             }
@@ -647,7 +647,7 @@ fn mark(mut ~xs) {
     match ~xs {
         [] -> ()
         [item, ...rest] -> {
-            item := "s"
+            item = "s"
             mark(~rest)
         }
     }
@@ -655,8 +655,8 @@ fn mark(mut ~xs) {
 fn half(mut ~r) {
     match ~r {
         Row.Row(a, b) -> {
-            a := true
-            b.n := 5
+            a = true
+            b.n = 5
             ()
         }
         Row.Empty -> ()
@@ -666,7 +666,7 @@ fn outer(mut ~p) {
     match ~p {
         (r, xs, k) -> {
             half(~r)
-            k := k + 1
+            k = k + 1
             mark(~xs)
         }
     }
@@ -682,18 +682,18 @@ fn outer(mut ~p) {
         name: 'reshaping arms of aggregate lenses, with a computed part',
         source: `fn shifted(mut ~x) ~{
     lens final <- x + 2
-    x := final * 10
+    x = final * 10
 }
 fn retype(mut ~t) {
     match ~t {
         ((a, b), Some(c)) -> {
-            a := "a"
-            c := [dup(~b)]
-            b := b + 1
+            a = "a"
+            c = [dup(~b)]
+            b = b + 1
             ()
         }
         ((a, _), None) -> {
-            a := "none"
+            a = "none"
             ()
         }
     }
@@ -711,24 +711,24 @@ fn retype(mut ~t) {
     let mut w = Some(6)
     match ~((m, shifted(~n)), w) {
         ((a, b), Some(c)) -> {
-            a := "m"
-            b := b + 1
-            c := true
+            a = "m"
+            b = b + 1
+            c = true
             ()
         }
         ((a, _), None) -> {
-            a := "z"
+            a = "z"
             ()
         }
     }
     let mut both = ((1, 2), (3, 4))
     match ~both {
         (l, (c, d)) -> {
-            c := "c"
+            c = "c"
             match ~l {
                 (a, b) -> {
-                    a := dup(~b)
-                    b := dup(~a) + 1
+                    a = dup(~b)
+                    b = dup(~a) + 1
                     ()
                 }
             }
@@ -743,12 +743,12 @@ fn retype(mut ~t) {
 fn either(mut ~pair) {
     match ~pair {
         (Some(x), y) -> {
-            x := x + 1
-            y.n := y.n + dup(~x)
+            x = x + 1
+            y.n = y.n + dup(~x)
             ()
         }
         (None, y) -> {
-            y := {n: 50}
+            y = {n: 50}
             ()
         }
     }
@@ -757,8 +757,8 @@ fn whole(mut ~pair) {
     match ~pair {
         (a, b) -> {
             let mut held = a
-            a := b
-            b := held
+            a = b
+            b = held
             ()
         }
     }
@@ -766,7 +766,7 @@ fn whole(mut ~pair) {
 fn some(mut ~o) {
     match ~o {
         Some(p) -> {
-            p.a := p.a + 5
+            p.a = p.a + 5
             ()
         }
         None -> ()
@@ -775,10 +775,10 @@ fn some(mut ~o) {
 fn deep(mut ~t) {
     match ~t {
         ((a, b), Row.Row(c, d)) -> {
-            a := a + 1
-            b.n := 9
-            c := c * 2
-            d := [dup(~c), ...d]
+            a = a + 1
+            b.n = 9
+            c = c * 2
+            d = [dup(~c), ...d]
             ()
         }
     }
@@ -787,10 +787,10 @@ fn deepWhole(mut ~t) {
     match ~t {
         (ab, c) -> {
             let (a, b) = ~ab
-            a := a + 100
+            a = a + 100
             let mut kept = dup(~b)
-            b.n := dup(~a) + 1
-            c := (dup(~a), kept)
+            b.n = dup(~a) + 1
+            c = (dup(~a), kept)
             ()
         }
     }
@@ -800,7 +800,7 @@ fn deepWhole(mut ~t) {
     let mut n = {n: 2}
     either(~(o, n))
     let mut z = None
-    if dup(~n.n) == 0 { z := Some(1)
+    if dup(~n.n) == 0 { z = Some(1)
         () } else { () }
     let mut m = {n: 3}
     either(~(z, m))
@@ -818,16 +818,16 @@ fn deepWhole(mut ~t) {
     deepWhole(~((v, w), log))
     match ~(p, (v, w)) {
         (x, (y, u)) -> {
-            x := dup(~y)
-            y := 1000
-            u.n := u.n + 1
+            x = dup(~y)
+            y = 1000
+            u.n = u.n + 1
             ()
         }
     }
     match ~(o, r) {
         (Some(x), y) -> {
-            x := dup(~y.a)
-            y := {a: 77}
+            x = dup(~y.a)
+            y = {a: 77}
             ()
         }
         (None, _) -> ()
@@ -839,38 +839,38 @@ fn deepWhole(mut ~t) {
         name: 'a match through a computed lens ends it once',
         source: `fn shifted(mut ~x) ~{
     lens final <- x + 2
-    x := final * 10
+    x = final * 10
 }
 fn shown(mut ~o) ~{
     lens final <- Some(o)
-    o := match final { Some(v) -> v * 3
+    o = match final { Some(v) -> v * 3
         None -> 0 }
 }
 fn bumpAll(mut ~xs, mut ~n) {
     match ~xs {
-        [] -> { n := n + 1
+        [] -> { n = n + 1
             () }
         [item, ...rest] -> {
             match ~shifted(~item) {
                 v -> {
-                    v := v + 1
+                    v = v + 1
                     ()
                 }
             }
-            n := n + dup(~item)
+            n = n + dup(~item)
             bumpAll(~rest, ~n)
         }
     }
 }
-fn both(mut ~t) { match ~t { (a, b) -> { a := dup(~b)
-    b := 3
+fn both(mut ~t) { match ~t { (a, b) -> { a = dup(~b)
+    b = 3
     () } } }
 {
     let mut xs = [1, 2, 3]
     let mut n = 0
     bumpAll(~xs, ~n)
     let mut a = 1
-    match ~shown(~a) { Some(v) -> { v := v + 1
+    match ~shown(~a) { Some(v) -> { v = v + 1
             () }
         None -> () }
     let mut b = 4
@@ -886,13 +886,13 @@ walk :: (mut ~Tree) ={Stop}> ()
 fn walk(mut ~t) {
     match ~t {
         Tree.Leaf(n) -> {
-            n := n + 10
+            n = n + 10
             if dup(~n) > 12 { throw Halt(dup(~n)) } else { () }
         }
         Tree.Node(a, b) -> {
             let mut held = a
-            a := b
-            b := held
+            a = b
+            b = held
             walk(~a)
             walk(~b)
         }
@@ -904,9 +904,9 @@ fn refill(mut ~xs, limit) {
         [] -> ()
         [item, ...rest] -> {
             let mut old = item
-            item := dup(~old) + 1
+            item = dup(~old) + 1
             let mut tail = rest
-            rest := [dup(~old), ...tail]
+            rest = [dup(~old), ...tail]
             if dup(~old) == limit { throw Halt(dup(~old)) } else { () }
             match ~rest {
                 [] -> ()
@@ -957,23 +957,23 @@ fn first(mut ~p) ~{
     let mut xs = [1, 2, 3]
     match ~find(2, ~xs) {
         Some(x) -> {
-            x := 20
+            x = 20
             ()
         }
         None -> ()
     }
     match ~rest(~xs) {
         Some(more) -> {
-            more := [5, ...more]
+            more = [5, ...more]
             ()
         }
         None -> ()
     }
     let mut p = ({n: 1}, 2)
-    first(~p) := {n: 7}
+    first(~p) = {n: 7}
     let mut a = 1
     let mut b = 2
-    first(~(a, b)) := 9
+    first(~(a, b)) = 9
     (xs, p, a, b)
 }`,
     },
@@ -982,30 +982,30 @@ fn first(mut ~p) ~{
         source: `type Shape = [Circle(Int, String), Box({w: Int, h: Int}), Dot]
 fn go(mut ~s) {
     match ~s {
-        Shape.Circle(1, name) -> { name := "one"
+        Shape.Circle(1, name) -> { name = "one"
             () }
-        Shape.Circle(r, "big") -> { r := r * 2
+        Shape.Circle(r, "big") -> { r = r * 2
             () }
-        Shape.Circle(_, name) -> { name := "other"
+        Shape.Circle(_, name) -> { name = "other"
             () }
-        Shape.Box({w: 1, h}) -> { h := 0
+        Shape.Box({w: 1, h}) -> { h = 0
             () }
-        Shape.Box({w, h}) -> { w := dup(~h)
-            h := dup(~w) + 1
+        Shape.Box({w, h}) -> { w = dup(~h)
+            h = dup(~w) + 1
             () }
-        other -> { other := Shape.Circle(0, "dot")
+        other -> { other = Shape.Circle(0, "dot")
             () }
     }
 }
 fn nested(mut ~p) {
     match ~p {
-        (Some([1, ...rest]), k) -> { rest := [dup(~k), ...rest]
-            k := 0
+        (Some([1, ...rest]), k) -> { rest = [dup(~k), ...rest]
+            k = 0
             () }
-        (Some([x, y, ...rest]), 5) -> { x := dup(~y)
-            y := 50
+        (Some([x, y, ...rest]), 5) -> { x = dup(~y)
+            y = 50
             () }
-        (_, k) -> { k := k + 1
+        (_, k) -> { k = k + 1
             () }
     }
 }
@@ -1036,12 +1036,12 @@ fn nested(mut ~p) {
         source: `type Counter = Int
 type Wrap(a) = {inner: a, tag: Int}
 type Name = [Name(List(Int))]
-fn addTo(mut ~n) { match ~n { Name.Name(xs) -> { xs := [0, ...xs]
+fn addTo(mut ~n) { match ~n { Name.Name(xs) -> { xs = [0, ...xs]
     () } } }
-fn bumpW(mut ~w) { match ~w { Wrap({inner, tag}) -> { inner.k := inner.k + 1
-    tag := tag + dup(~inner.k)
+fn bumpW(mut ~w) { match ~w { Wrap({inner, tag}) -> { inner.k = inner.k + 1
+    tag = tag + dup(~inner.k)
     () } } }
-fn bumpC(mut ~c) { match ~c { Counter(n) -> { n := n + 1
+fn bumpC(mut ~c) { match ~c { Counter(n) -> { n = n + 1
     () } } }
 {
     let mut n = Name.Name([1])
@@ -1060,13 +1060,13 @@ fn bumpC(mut ~c) { match ~c { Counter(n) -> { n := n + 1
         source: `fn go(mut ~p) {
     match ~p {
         {items, count} -> {
-            match ~items[0] { {on, xs} -> { on := true
+            match ~items[0] { {on, xs} -> { on = true
                 () } }
-            items[1] := {on: true, xs: [:4:]}
-            match ~items[1] { {on, xs} -> { on := false
-                xs[0] := 5
+            items[1] = {on: true, xs: [:4:]}
+            match ~items[1] { {on, xs} -> { on = false
+                xs[0] = 5
                 () } }
-            count := 2
+            count = 2
             ()
         }
     }
@@ -1077,8 +1077,8 @@ fn bumpC(mut ~c) { match ~c { Counter(n) -> { n := n + 1
     go(~p)
     let mut ys = [:[1, 2], [3]:]
     match ~ys[1] { [] -> ()
-        [y, ...rest] -> { rest := [dup(~y)]
-            y := 9
+        [y, ...rest] -> { rest = [dup(~y)]
+            y = 9
             () } }
     (before, p, ys)
 }`,
@@ -1090,9 +1090,9 @@ fn bumpC(mut ~c) { match ~c { Counter(n) -> { n := n + 1
     match ~r {
         (h, rest) -> {
             let mut f = fn () h
-            h := 4
-            rest := [10, ...rest]
-            h := h + f()
+            h = 4
+            rest = [10, ...rest]
+            h = h + f()
             ()
         }
     }
@@ -1121,7 +1121,7 @@ const k = [{n: 1}, {n: 2}]
         [h, ...rest] -> dup(~h) }
     let mut m = dup(~s)
     match ~m { [] -> ()
-        [h, ...rest] -> { h.n := 5
+        [h, ...rest] -> { h.n = 5
             () } }
     (sum(~s, 0), sum(~k, 0), same(~s, ~k), same(~m, ~k), first, s, m, k)
 }`,
@@ -1133,7 +1133,7 @@ const k = [{n: 1}, {n: 2}]
         [] -> ()
         [item, ...rest] -> {
             let old = !item.n
-            item := {n: chanRecv(ch) + old}
+            item = {n: chanRecv(ch) + old}
             walk(ch, ~rest)
         }
     }
@@ -1199,12 +1199,12 @@ describe('a match through a lens points into what it matched', () => {
                 checkedEntry(`fn mark(mut ~p) {
     match ~p {
         (Some(x), k) -> {
-            x := "s"
-            k := k + 1
+            x = "s"
+            k = k + 1
             ()
         }
         (None, k) -> {
-            k := 0
+            k = 0
             ()
         }
     }
@@ -1212,12 +1212,12 @@ describe('a match through a lens points into what it matched', () => {
 fn bump(mut ~p) {
     match ~p {
         (Some(x), k) -> {
-            x := x + 1
-            k := k + 1
+            x = x + 1
+            k = k + 1
             ()
         }
         (None, k) -> {
-            k := 0
+            k = 0
             ()
         }
     }

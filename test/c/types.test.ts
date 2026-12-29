@@ -32,7 +32,7 @@ execute(
 
 it('keeps a type only for the code that is kept', () => {
     // The thin-update program builds a capture-free callable value that nothing reads.
-    const code = compile('fn inc(mut ~x) {x := x + 1}\n{let mut x = 1\n inc(~x)\n x}');
+    const code = compile('fn inc(mut ~x) {x = x + 1}\n{let mut x = 1\n inc(~x)\n x}');
     expect(code).not.toContain('Callable_Value');
     expect(code).toContain('struct Lens_int64_t');
 });

@@ -264,9 +264,9 @@ export const SCENARIOS: Readonly<Record<string, string>> = {
     adds: '"${adds(4)}"',
     tree: `{
     let mut s = start(0)
-    s.count := s.count + 1
+    s.count = s.count + 1
     note(~s, "saw 0")
-    s.count := s.count + 1
+    s.count = s.count + 1
     note(~s, "saw 1")
     describe(s)
 }`,

@@ -50,7 +50,6 @@ exports[`negative checker results classifies the snapshot corpus 1`] = `
       "test/flow.test.lm:522 unbound-name",
       "test/flow.test.lm:525 unbound-name",
       "test/flow.test.lm:528 unbound-name",
-      "test/flow.test.lm:555 unrestored-lens",
       "test/flow.test.lm:560 unbound-name",
     ],
   },

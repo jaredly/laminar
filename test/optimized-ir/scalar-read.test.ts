@@ -33,9 +33,11 @@ for (const witness of witnesses.filter((w) => w.name.startsWith('plain'))) {
     test(`${witness.name}: scalar reads replace the entire fib lens graph`, () => {
         const original = checkSource(witness.source);
         const optimized = prepareProgram(original);
-        expect(reads(optimized.body)).toHaveLength(2);
+        // Every read of a number is one, the two that `!n` wrote among them.
+        expect(reads(optimized.body)).toHaveLength(4);
         expect(instructions(optimized.body).filter((i) => i.op === 'acquire')).toHaveLength(0);
-        expect(reads(prepareProgram(original, { optimize: false }).body)).toHaveLength(0);
+        // Lowering makes these itself; only `!n` is left to recognize.
+        expect(reads(prepareProgram(original, { optimize: false }).body)).toHaveLength(2);
         const code = lowerTs(original).code;
         expect(code).not.toContain('rt.scalarRead');
         expect(lowerTs(original, { debug: true }).code).toContain('rt.scalarRead<number>');
@@ -54,9 +56,9 @@ for (const witness of witnesses.filter((w) => w.name.startsWith('plain'))) {
 const cases = [
     [
         'snapshots around mutation and calls',
-        'fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
+        'fn inc(mut ~x) {x = x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
     ],
-    ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
+    ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx = 9\n(f(),x)}'],
     [
         'branch joins',
         'fn choose(mut b) {let mut x = 3\nif b { !x } else {x := 8\n!x}}\n(choose(true),choose(false))',
@@ -216,7 +218,7 @@ test('verified expansion feeds linear while canonical reads feed concrete and se
     expect(compileLinear(source)).toBeDefined();
     for (const target of [goTarget('test'), cTestTarget('test')]) {
         const result = compileSource(source, { target });
-        expect(reads(result.optimized.body)).toHaveLength(2);
+        expect(reads(result.optimized.body)).toHaveLength(4);
         expect(result.code.length).toBeGreaterThan(0);
     }
     for (const backend of selectedBackends()) {
@@ -302,7 +304,7 @@ test('aggregate completion is ordered; incoming and joined restoration stay unkn
 
 test('an acquired reference is read at the copy call, after intervening mutation', () => {
     const original = structuredClone(
-        checkSource('fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\n(inc(~x),!x)}'),
+        checkSource('fn inc(mut ~x) {x = x + 1}\n{let mut x = 3\n(inc(~x),!x)}'),
     );
     let changed = false;
     walkProgram(original, (i, block) => {

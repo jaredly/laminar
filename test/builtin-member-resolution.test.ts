@@ -45,7 +45,7 @@ function file(source: string): File {
         try { let mut v = [:1, 2, 3:]
           { let cut = Vector.slice
             let s = ~cut(0, 1, ~part(~v))
-            s[0] := 8
+            s[0] = 8
             Vector.swapElements(0, 0, ~s)
             () }
           dup(~v[1]) } catch { _ -> 0 }`;

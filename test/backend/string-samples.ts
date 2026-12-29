@@ -61,10 +61,10 @@ export const stringSamples = [
         expected: 'a!',
     },
     { name: 'dup', source: '{let mut s = "d"\n (dup(~s), s)}', expected: ['d', 'd'] },
-    { name: 'swap', source: '{let mut s = "a"\n s := "${s}b"\n s}', expected: 'ab' },
+    { name: 'swap', source: '{let mut s = "a"\n s = "${s}b"\n s}', expected: 'ab' },
     {
         name: 'alias update',
-        source: '{let mut x = "a"\n {let y = ~x\n y := "${y}b"}\n x}',
+        source: '{let mut x = "a"\n {let y = ~x\n y = "${y}b"}\n x}',
         expected: 'ab',
     },
     {

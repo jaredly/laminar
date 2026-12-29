@@ -79,10 +79,7 @@ measure(
 measure('warm, a comment on top', `// a comment above everything\n${original}`, filledBy(original));
 measure(
     'warm, whitespace in one function',
-    edit(
-        'fn swapPair(mut ~(x, y)) {y := x := y}',
-        'fn swapPair(mut ~(x, y)) {\n    y := x := y\n}',
-    ),
+    edit('fn swapPair(mut ~(x, y)) {y = x := y}', 'fn swapPair(mut ~(x, y)) {\n    y = x := y\n}'),
     filledBy(original),
 );
 measure(

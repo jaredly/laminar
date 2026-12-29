@@ -105,7 +105,7 @@ describe('records: types', () => {
         expect(code('{\n let mut r = {x: 1}\n (r, r)\n}')).toBe('use-after-move');
     });
     it('supports lens patterns that update one field in place', () => {
-        const src = `fn inc(mut ~c) { c := c + 1 }
+        const src = `fn inc(mut ~c) { c = c + 1 }
 fn bumpx(mut ~{x, y}) {
     inc(~x)
     2
@@ -322,7 +322,7 @@ describe('records: reference evaluation', () => {
         expect(run('{y: 2, x: 1}')).toEqual([1, 2]);
         expect(run('{\n let mut {y, x} = {x: 1, y: 2}\n (y, x)\n}')).toEqual([2, 1]);
         expect(
-            run(`fn inc(mut ~c) { c := c + 1 }
+            run(`fn inc(mut ~c) { c = c + 1 }
 fn bumpx(mut ~{x, y}) {
     inc(~x)
     2
@@ -356,8 +356,8 @@ describe('records: attribute access', () => {
         expect(run('{\n let mut r = {a: {b: 7}, c: 2}\n r.a.b + r.c\n}')).toEqual(9);
     });
     it('is affine per field', () => {
-        expect(code('{\n let mut r = {x: 1}\n (r.x, r.x)\n}')).toBe('use-after-move');
-        expect(code('{\n let mut r = {x: 1, y: 2}\n let mut a = r.x\n r\n}')).toBe(
+        expect(code('{\n let mut r = {x: [1]}\n (r.x, r.x)\n}')).toBe('use-after-move');
+        expect(code('{\n let mut r = {x: [1], y: 2}\n let mut a = r.x\n r\n}')).toBe(
             'use-after-move',
         );
     });
@@ -369,17 +369,17 @@ describe('records: attribute access', () => {
         expect(code('f(1).x')).toBe('field-target');
     });
     it('focuses a field as a lens', () => {
-        const src = `fn inc(mut ~c) { c := c + 1 }
+        const src = `fn inc(mut ~c) { c = c + 1 }
 {
     let mut r = {y: 10, x: 1}
     inc(~r.x)
-    r.x := r.x + 5
+    r.x = r.x + 5
     r
 }`;
         expect(typeOf(src)).toBe('{x: Int, y: Int}');
         expect(run(src)).toEqual([7, 10]);
         expect(
-            run(`fn inc(mut ~c) { c := c + 1 }
+            run(`fn inc(mut ~c) { c = c + 1 }
 {
     let mut r = {a: {b: 1}, c: 0}
     inc(~r.a.b)
@@ -388,7 +388,7 @@ describe('records: attribute access', () => {
         ).toEqual([[2], 0]);
     });
     it('supports persistent field aliases', () => {
-        const src = `fn inc(mut ~c) { c := c + 1 }
+        const src = `fn inc(mut ~c) { c = c + 1 }
 {
     let mut r = {y: 10, x: 1}
     {

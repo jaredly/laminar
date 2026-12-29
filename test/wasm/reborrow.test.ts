@@ -133,7 +133,7 @@ const alternating = (n: number) => `fn bounce(n, mut ~a, mut ~b) {
 const vectorField = `fn poke(mut ~r) {
     {
         let a = ~r.a
-        r.b := dup(~r.b) + 1
+        r.b = dup(~r.b) + 1
         a := dup(~a) + 5
     }
     dup(~r.a)
@@ -149,7 +149,7 @@ const vectorField = `fn poke(mut ~r) {
 const typeChangingSwap = `type R = {a: Int}
 {
     let mut x = {p: 0, q: true}
-    x.p := R.{a: 11}
+    x.p = R.{a: 11}
     (x.p.a, x.q)
 }`;
 
@@ -326,8 +326,10 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
 
 /**
  * Exact visit counts for the fixed one-element-vector increment loop after canonicalizing
- * reborrows at construction. `lens_get` stays linear: consecutive 64-iteration steps add 256
- * (optimized) or 704 (unoptimized), so the 256/128 ratio is 2. Phase 3 lowered the scalar `n`
+ * reborrows at construction. `lens_get` stays linear: consecutive 64-iteration steps add 128
+ * (optimized) or 576 (unoptimized), so the 256/128 ratio is 2. Reading a number copies it, so
+ * the index and element reads are all `scalar-read`, and the optimized loop stores into the
+ * element directly: it has no `lens_set` and allocates nothing per pass. Phase 3 lowered the scalar `n`
  * parameter, scalar reads and scalar arithmetic to raw locals, and deferred restoration
  * environments snapshot only the raw scalars their cleanup names. Phase 4 resolves the
  * short-lived element accesses directly: the optimized loop builds no element or projection
@@ -355,16 +357,16 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
  * The pre-reborrow-flattening record (revision 67ff554) had a quadratic lens_get ratio near 3.8.
  */
 const INCREMENT_COUNTS: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 259, lens_set: 129, lens_finish: 0, allocate: 210 },
-    '128': { lens_get: 515, lens_set: 257, lens_finish: 0, allocate: 402 },
-    '256': { lens_get: 1027, lens_set: 513, lens_finish: 0, allocate: 786 },
+    '64': { lens_get: 131, lens_set: 1, lens_finish: 0, allocate: 18 },
+    '128': { lens_get: 259, lens_set: 1, lens_finish: 0, allocate: 18 },
+    '256': { lens_get: 515, lens_set: 1, lens_finish: 0, allocate: 18 },
 };
 
 /** The same fixture with optimization disabled, for a mode-independent record. */
 const INCREMENT_COUNTS_UNOPTIMIZED: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 713, lens_set: 195, lens_finish: 194, allocate: 2279 },
-    '128': { lens_get: 1417, lens_set: 387, lens_finish: 386, allocate: 4519 },
-    '256': { lens_get: 2825, lens_set: 771, lens_finish: 770, allocate: 8999 },
+    '64': { lens_get: 585, lens_set: 67, lens_finish: 194, allocate: 2151 },
+    '128': { lens_get: 1161, lens_set: 131, lens_finish: 386, allocate: 4263 },
+    '256': { lens_get: 2313, lens_set: 259, lens_finish: 770, allocate: 8487 },
 };
 
 describe('increment loop work after reborrow flattening', () => {
@@ -733,7 +735,9 @@ describe('reborrow work growth on Wasm', () => {
         it(`grows linearly, not quadratically (${optimize ? 'optimized' : 'unoptimized'})`, () => {
             const { reads, writes } = steps(optimize);
             // Linear work doubles when the iteration count doubles; a forwarding chain approaches 4.
-            for (const delta of [reads, writes]) {
+            // The optimized loop writes its element directly, so no pass calls `lens_set`.
+            if (optimize) expect(writes).toEqual({ small: 0, large: 0 });
+            for (const delta of optimize ? [reads] : [reads, writes]) {
                 expect(delta.small).toBeGreaterThan(0);
                 expect(delta.large).toBeGreaterThan(0);
                 expect(delta.large / delta.small).toBeLessThan(3);
@@ -763,7 +767,7 @@ describe('reborrow stack bound on Wasm', () => {
     });
 
     it('traps as arena exhaustion when a loop still retains per-iteration storage', () => {
-        // The increment loop still allocates per pass; 8 pages is far below its total.
+        // Unoptimized, the increment loop allocates per pass; 8 pages is far below its total.
         const source = checkedEntry(
             dual(`fn count(n, mut ~v) {
     if n == 0 { dup(~v[0]) } else {
@@ -779,7 +783,7 @@ describe('reborrow stack bound on Wasm', () => {
         );
         const compiled = compileWasmSource(source, {
             maxMemoryPages: 8,
-            optimization: { optimize: true },
+            optimization: { optimize: false },
         });
         expect(() => runWasm(compiled.bytes)).toThrow(/Laminar trap 1/);
     });

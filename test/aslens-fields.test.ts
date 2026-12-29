@@ -103,7 +103,7 @@ fn title(mut ~doc: mut ~Doc) ~{
         let inner = ~d.a
         let title = ~{
             lens final <- 0
-            inner.title := final
+            inner.title = final
             ()
         }
         title := 2
@@ -148,9 +148,9 @@ fn title(mut ~doc: mut ~Doc) ~{
         let title = ~{
             lens final <- 0
             try {
-                d.title := final
+                d.title = final
                 throw Bad
-                log := 9
+                log = 9
                 ()
             } catch {
                 Bad -> ()
@@ -174,7 +174,7 @@ fn title(mut ~doc: mut ~Doc) ~{
                     lens last <- 0
                     try {
                         throw Bad
-                        log := last
+                        log = last
                         ()
                     } catch {
                         Bad -> ()
@@ -200,7 +200,7 @@ fn title(mut ~doc: mut ~Doc) ~{
             lens final <- 0
             try {
                 throw Bad
-                log := final
+                log = final
                 ()
             } catch {
                 Bad -> ()

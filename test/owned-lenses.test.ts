@@ -44,7 +44,7 @@ const code = (source: string) => {
 
 // The resources are local stand-ins: these fixtures test lens ownership, not the network.
 /** `connection` borrows no lens, so its lens is owned. `handle` ends it and `peek` borrows it. */
-const net = `fn accept(listener) { listener + 0 }
+const net = `fn accept(listener) { [listener + 0] }
 fn closeHandle(fd) { let _ = fd\n () }
 fn recv(conn) { let _ = conn\n "" }
 fn send(conn, text) { let _ = conn\n let _ = text\n () }
@@ -495,7 +495,7 @@ try {${use}
     // unannotated, the call borrows, so the connection is still here afterwards
     expect(each('', 'peek(~conn)\n ()')).toBe('ok');
     expect(each('', '()', 'each(1, drain)')).toBe('lens-ownership-mismatch');
-    const owned = 'each :: (mut Int, mut (own ~Int) => ()) => ()';
+    const owned = 'each :: (mut Int, mut (own ~List(Int)) => ()) => ()';
     expect(each(owned, '()', 'each(1, drain)')).toBe('ok');
     expect(each(owned, 'peek(~conn)\n ()')).toBe('use-after-move');
 });

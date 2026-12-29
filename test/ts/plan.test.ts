@@ -78,7 +78,7 @@ test('an owned lens is held, so its parameter is not used directly', () => {
 
 test('a write to a local place needs no lens, except in debug', () => {
     const source = `fn count(n) {let mut total = n + 0
-total := 9
+total = 9
 total}
 count(1)`;
     const { plan, names } = planned(source, 'count');
@@ -87,8 +87,9 @@ count(1)`;
 });
 
 test('a place moved out of once needs no cell, except in debug', () => {
-    const source = `fn next(mut n) {n + 1}
-next(1)`;
+    // A list: a number would only be copied out, which is no move.
+    const source = `fn next(mut n) {(n, 1)}
+next([1])`;
     const { plan, names } = planned(source, 'next');
     const p = plan();
     expect(p.terminalMoves.size).toBe(1);

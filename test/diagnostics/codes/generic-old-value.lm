@@ -1,0 +1,5 @@
+fn swapped(mut n) {
+    let before = n
+    n := 5
+}
+swapped(1)

@@ -30,7 +30,7 @@ unit entry1 : Int {
             %4: Int = call %3(%2)
             %5: Int = scope {
                 bind _: Int = %4
-                %6: Int = move $p0
+                %6: Int = scalar-read $p0
                 return %6
             }
             return %5

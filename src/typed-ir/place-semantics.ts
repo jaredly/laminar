@@ -1,7 +1,9 @@
 import { UNWRAP, type SemanticType, type Step } from '../frontend/elaborated.ts';
 import {
+    mapSemantic,
     nestedBlocks,
     wrapperStep,
+    type Instance,
     type IRBlock,
     type IRFunction,
     type IRScheme,
@@ -58,6 +60,28 @@ export const directLens = (slot: SlotRef): { kind: 'direct'; slot: SlotRef } => 
 });
 export const scalarCopyType = (type: SemanticType): boolean =>
     type.tag === 'con' && !type.args.length && isScalarType(type.name);
+
+/**
+ * The instance of `dup` that copies a value of `type`, or undefined where `dup` does not have
+ * the signature this expects.
+ */
+export function copyInstance(dup: IRScheme, type: SemanticType): Instance | undefined {
+    if (dup.type.tag !== 'fn') return undefined;
+    const argument = dup.type.args[0];
+    if (argument?.tag !== 'flow' || argument.read.tag !== 'variable') return undefined;
+    const parameters = new Map<string, SemanticType>([[argument.read.id, type]]);
+    if (argument.replaceability?.tag === 'variable')
+        parameters.set(argument.replaceability.id, { tag: 'con', name: '$replaceable', args: [] });
+    if (dup.quantified.some((parameter) => !parameters.has(parameter))) return undefined;
+    return {
+        definition: dup.definition,
+        arguments: dup.quantified.map((parameter) => ({
+            parameter,
+            type: parameters.get(parameter)!,
+        })),
+        type: mapSemantic(dup.type, (v) => parameters.get(v)),
+    };
+}
 
 /** Whether a value of `type` is all there is to it, so that a copy holds nothing that is dropped. */
 export const copiesFreely = (type: SemanticType): boolean =>
