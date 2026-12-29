@@ -79,9 +79,9 @@ describe('printed types', () => {
         ['fn f() { [:"a":] }', '() ={![]}> mut Vector(String)'],
         ['fn f(mut ~x) {x = x + 1}', '(mut ~Int) ={![]}> mut ()'],
         ['fn f(~x) { dup(~x) + 1 }', '(~Int) ={![]}> mut Int'],
-        ['fn f(own ~x) ~x', '(own a/b!e) ={![]}> own a/b!e'],
-        ['fn f(mut ~x) ~x', '(mut a/b) ={![]}> mut a/b![]'],
-        ['fn f(mut ~(x, y)) ~x', '(mut (a, b)/(c, b)) ={![]}> mut a/c![]'],
+        ['fn f(own ~x) ~x', '(own a/b!e) ={![]}> own a/b!e borrows []'],
+        ['fn f(mut ~x) ~x', '(arg1: mut a/b) ={![]}> mut a/b![] borrows [arg1]'],
+        ['fn f(mut ~(x, y)) ~x', '(arg1: mut (a, b)/(c, b)) ={![]}> mut a/c![] borrows [arg1]'],
     ])('%s', (definition, expected) => {
         const printed = schemes(definition)[0]!;
         expect(printed).toBe(expected);

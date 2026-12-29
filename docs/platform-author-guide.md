@@ -986,12 +986,15 @@ taught about writing one:
 - **One resource per module, a third module for code that mentions two.** A module may publish only
   the resource named like itself, so `Db` and `Stmt` are separate modules and an operation taking both
   (`Stmt.prepare(~db, sql)`) is declared in the later one.
-- **Scope resources with ownership-taking lens producers.** Prepare first, then pass the owned
-  resource to a producer: `let s = ~Stmt.scoped(Stmt.prepare(~db, sql))`. The producer uses
-  `lens s <- stmt` and calls `finalize(s)` in its cleanup body, so scope exit and checked errors
-  finalize the statement automatically. Because the producer takes `mut Stmt`, not `mut ~Db`, it retains
-  no database borrow: the database stays usable and multiple statement lenses compose directly.
-  There is no need for callback helpers for one, two or more statements. This does not enforce the
+- **Scope resources with returned lenses that name their borrows.** The raw operation acquires the
+  statement and borrows the database only while it runs: `hosted prepareRaw :: (mut ~Db, String) ={Db.Error, !Sql.Read}> mut Stmt`.
+  A producer wraps it: `prepare :: (mut ~Db, String) ={Db.Error, !Sql.Read}> own ~Stmt![] borrows []`,
+  whose body is `lens stmt <- prepareRaw(~db, sql)` with `finalize(stmt)` as its cleanup. Callers write
+  `let s = ~Stmt.prepare(~db, sql)`. The `borrows []` clause says the lens keeps no input borrowed, so
+  the database stays usable and multiple statement lenses compose directly. A returned lens keeps the
+  listed inputs borrowed until it ends; see [returned lenses and borrows](language-guide.md#returned-lenses-and-borrows).
+  Scope exit and checked errors finalize the statement automatically. There is no need for callback
+  helpers for one, two or more statements. This does not enforce the
   parent lifetime statically; keep statements inside the connection's lifetime, and the host detects
   misuse if the parent is closed first. A cleanup cannot throw; operations such as `Db.close` that
   report checked errors still need an explicit error policy.
@@ -1603,8 +1606,9 @@ is a feature of the example, not of the interface. Persistence stays explicit: `
 ABI 3 is built in full for `ts-node` and `ts-browser`. `c-native` and `go-native` have it
 [by their own rules](#passing-values-by-reference-on-c-and-go-abi-3);
 [the plan](done/c-go-abi3-plan.md#what-is-not-done) lists what is missing. The direct Wasm profiles do not have it: selecting it fails with `abi-version`, naming the profile.
-Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the draft
-[return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
+Also unchanged and still rejected: `Char`, owned lenses and escaping lens results (the
+[return-borrow plan](done/return-borrow-annotations-plan.md) adds `borrows` clauses to the language but no
+boundary support), `linear` functions and
 functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
 unresolved generics and dependency rows, and a function whose effects include `!Async`
 (`boundary/async-function`). Under ABI 1 and 2, `Option(t)` crosses on every profile as a nominal sum (see

@@ -340,7 +340,9 @@ describe('AST inference', () => {
     });
     it('infers flow endpoints for swaps and returned tuple lenses', () => {
         expect(type('fn (mut ~x) {x := ()}')).toBe('(mut a/()) => mut a');
-        expect(type('fn (mut ~(x, y)) ~x')).toBe('(mut (a, b)/(c, b)) => mut a/c');
+        expect(type('fn (mut ~(x, y)) ~x')).toBe(
+            '(arg1: mut (a, b)/(c, b)) => mut a/c borrows [arg1]',
+        );
         expect(type('fn (mut f, mut ~x) {x = f(x)}')).toBe(
             '(mut (mut a) ={b, []}> mut c, mut a/c) ={b}> mut ()',
         );

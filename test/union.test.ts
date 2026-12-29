@@ -477,12 +477,12 @@ describe('unions: constructor lenses', () => {
 }`;
     it('shares the other cases between what is read and what is written', () => {
         expect(typeOf('fn pick(mut ~a) ~{\n    Picked(a)\n}')).toBe(
-            '(mut a/b) ={![]}> mut [Picked(a), ...c]/=[Picked(b), ...c]![]',
+            '(arg1: mut a/b) ={![]}> mut [Picked(a), ...c]/=[Picked(b), ...c]![] borrows [arg1]',
         );
     });
     it('joins the cases of its branches', () => {
         expect(typeOf(find)).toBe(
-            '(mut a, mut ~List(a)) ={![]}> mut =[Found(a), Missing, ...b]![] where Droppable(a), Comparable(a), Copyable(a)',
+            '(mut a, arg2: mut ~List(a)) ={![]}> mut =[Found(a), Missing, ...b]![] borrows [arg2] where Droppable(a), Comparable(a), Copyable(a)',
         );
     });
     it('is not replaceable, even with one case', () => {

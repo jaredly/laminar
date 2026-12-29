@@ -22,7 +22,7 @@ import type {
     View,
 } from './infer/context.ts';
 import { SchemeImports, type Published } from './infer/imports.ts';
-import { wholeFlag, dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
+import { wholeFlag, dependencyRoot, holdsOf, listed, nodeId, resultOf } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
@@ -149,6 +149,7 @@ import {
     type FlowTy,
     type Scheme,
     NO_THROWS,
+    rebuildFn,
 } from './types.ts';
 import {
     type Later,
@@ -385,7 +386,7 @@ export class Inferencer implements InferVisitContext {
         this.ownership = new PlaceEnvironment(this, this.builder, this.explain, {
             current: () => this.current,
             sharedPattern: () => this.sharedPattern,
-            statedResult: (n) => (n === this.rootFunction ? this.signature?.result : undefined),
+            statedSignature: (n) => (n === this.rootFunction ? this.signature : undefined),
             nominalRecord: (name) => this.nominal.nominalRecord(name),
             requireFlag: (flag, loc, what) => this.requireFlag(flag, loc, what),
         });
@@ -1708,7 +1709,15 @@ export class Inferencer implements InferVisitContext {
                 : plain(this.solver.fresh(), this.solver.freshMode());
         this.expect(
             this.monotype,
-            fn(args, result, undefined, this.limit?.type ?? this.solver.fresh(), this.selfThrows),
+            fn(
+                args,
+                result,
+                undefined,
+                this.limit?.type ?? this.solver.fresh(),
+                this.selfThrows,
+                undefined,
+                this.signature?.released,
+            ),
             n.loc,
             () => ({ subject: `\`${n.name}\``, expected: 0 }),
         );
@@ -3145,7 +3154,7 @@ export class Inferencer implements InferVisitContext {
                 );
             this.requireEntries(row.entries, loc);
         }
-        return fn(type.args, type.result, type.capture, undefined, type.throws, type.effects);
+        return rebuildFn(type, { needs: undefined });
     }
     /** The surrounding code must hold the first entry of each name, at these types. */
     private requireEntries(entries: Need[], loc: number): void {
@@ -3266,9 +3275,7 @@ export class Inferencer implements InferVisitContext {
         };
         const args = t.args.map((a) => position(a, true)),
             result = position(t.result, false);
-        return changed
-            ? this.solver.alike(fn(args, result, t.capture, t.needs, t.throws, t.effects), t)
-            : t;
+        return changed ? this.solver.alike(rebuildFn(t, { args, result }), t) : t;
     }
     /** What a conversion that happened requires of the values it passes. */
     private settleConversions(): void {
@@ -3564,6 +3571,7 @@ export class Inferencer implements InferVisitContext {
                 return v.empty;
             },
             targets: v.targets,
+            holds: v.holds,
             provenance: v.provenance,
             put: (t) => {
                 this.record(n, flow(v.read, write, v.replaceable));
@@ -3625,6 +3633,7 @@ export class Inferencer implements InferVisitContext {
                         return views.flatMap((v, i) => (v.empty ?? []).map((p) => [i, ...p]));
                     },
                     targets,
+                    holds: views.flatMap(holdsOf),
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     readOnly: readOnlyPart(views),
                     parts: views.map((view, i) => ({ source: n.items[i]!, view })),
@@ -3666,6 +3675,7 @@ export class Inferencer implements InferVisitContext {
                         return views.flatMap((v, i) => (v.empty ?? []).map((p) => [i, ...p]));
                     },
                     targets,
+                    holds: views.flatMap(holdsOf),
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     readOnly: readOnlyPart(views),
                     // The cases of a structural union are not all known here, so it is

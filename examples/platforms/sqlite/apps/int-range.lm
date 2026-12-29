@@ -26,7 +26,7 @@ fn rowid(mut ~db) {
 main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 fn main(mut ~db) {
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 9007199254740991, 9007199254740992, -9007199254740991, -9007199254740992, 9223372036854775807, -9223372036854775808"))
+        let s = ~Stmt.prepare(~db, "SELECT 9007199254740991, 9007199254740992, -9007199254740991, -9007199254740992, 9223372036854775807, -9223372036854775808")
         Stmt.step(~s)
         Console.line("2^53-1:      ${readInt(~s, 0)}")
         Console.line("2^53:        ${readInt(~s, 1)}")
@@ -45,7 +45,7 @@ fn main(mut ~db) {
 
     // arithmetic on the largest safe value stays exact on every adapter
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT ?"))
+        let s = ~Stmt.prepare(~db, "SELECT ?")
         Stmt.bindInt(~s, 1, 9007199254740991)
         Stmt.step(~s)
         Console.line("bound back:  ${readInt(~s, 0)}")

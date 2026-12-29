@@ -1,6 +1,8 @@
-// A prepared statement. `Stmt.scoped` turns an owned statement into a lens, which
-// finalizes it on every checked exit. Hosts keep a statement tied to its database: closing the
-// database finalizes it, and every later use of the handle is a host-detected misuse.
+// A prepared statement. `Stmt.prepare` returns an owned lens that finalizes the statement on
+// every checked exit. Its signature says `borrows []`: preparation borrows the database only
+// while the call runs, so the database stays usable while the statement is open. Hosts keep a
+// statement tied to its database: closing the database finalizes it, and every later use of the
+// handle is a host-detected misuse.
 //
 // The statement state machine is the same on every adapter. `step` moves a fresh or reset
 // statement to a row or to done; a further `step` on a finished statement is `Misuse` (call
@@ -12,7 +14,9 @@ import Sql
 type resource Stmt
 
 impl Stmt {
-    hosted prepare        :: (mut ~Db, String)             ={Db.Error, !Sql.Read}> mut Stmt
+    // The raw acquisition: it borrows the database only while it runs and returns a statement
+    // that nothing finalizes yet. Callers use `prepare`, which owns the cleanup.
+    hosted prepareRaw     :: (mut ~Db, String)             ={Db.Error, !Sql.Read}> mut Stmt
     // Binding indexes are 1-based. Bindings survive `reset`; an unbound parameter is NULL.
     hosted bindNull       :: (mut ~Stmt, Int)              ={Db.Error, !Sql.Read}> ()
     hosted bindInt        :: (mut ~Stmt, Int, Int)         ={Db.Error, !Sql.Read}> ()
@@ -36,11 +40,12 @@ impl Stmt {
     hosted reset          :: (mut ~Stmt)                   ={!Sql.Read}> ()
     hosted finalize       :: (mut Stmt)                => ()
 
-    // Owns an already-prepared statement and finalizes it when the lens ends, including
-    // checked-error exits. Preparation happens before entering this producer, so it retains
-    // no database borrow: callers can use the database and scope more statements alongside it.
-    fn scoped(mut stmt) ~{
-        lens s <- stmt
-        finalize(s)
+    // Prepares a statement and finalizes it when the lens ends, including checked-error exits.
+    // The result keeps no input borrowed (`borrows []`), so `let s = ~Stmt.prepare(~db, sql)`
+    // leaves the database free while `s` is open, and several statements can be prepared alongside.
+    prepare :: (mut ~Db, String) ={Db.Error, !Sql.Read}> own ~Stmt![] borrows []
+    fn prepare(mut ~db, sql) ~{
+        lens stmt <- prepareRaw(~db, sql)
+        finalize(stmt)
     }
 }

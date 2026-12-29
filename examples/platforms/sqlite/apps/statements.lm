@@ -35,8 +35,8 @@ fn main(mut ~db) {
 
     // two statements open at once, stepped in turn, with an exec between steps
     {
-        let outer = ~Stmt.scoped(Stmt.prepare(~db, "SELECT name FROM items ORDER BY id"))
-        let inner = ~Stmt.scoped(Stmt.prepare(~db, "SELECT count(*) FROM items"))
+        let outer = ~Stmt.prepare(~db, "SELECT name FROM items ORDER BY id")
+        let inner = ~Stmt.prepare(~db, "SELECT count(*) FROM items")
         Console.line("together: live ${Db.liveStatements(~db)}")
         Stmt.step(~inner)
         Console.line("count ${Stmt.columnInt(~inner, 0)}")
@@ -53,10 +53,10 @@ fn main(mut ~db) {
 
     // a statement inside a statement, for a body that needs the database in between
     {
-        let outer = ~Stmt.scoped(Stmt.prepare(~db, "SELECT name FROM items ORDER BY id LIMIT 1"))
+        let outer = ~Stmt.prepare(~db, "SELECT name FROM items ORDER BY id LIMIT 1")
         Stmt.step(~outer)
         {
-            let inner = ~Stmt.scoped(Stmt.prepare(~db, "SELECT count(*) FROM items"))
+            let inner = ~Stmt.prepare(~db, "SELECT count(*) FROM items")
             Stmt.step(~inner)
             Console.line("nested: live ${Db.liveStatements(~db)}, count ${Stmt.columnInt(~inner, 0)}")
         }
@@ -66,8 +66,8 @@ fn main(mut ~db) {
 
     // a prepare that fails while the first statement is open finalizes the first
     let half = try {
-        let x = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
-        let y = ~Stmt.scoped(Stmt.prepare(~db, "SELECT FROM"))
+        let x = ~Stmt.prepare(~db, "SELECT 1")
+        let y = ~Stmt.prepare(~db, "SELECT FROM")
         "unreachable"
     } catch { err -> describe(err) }
     Console.line("second prepare fails: ${half}; live ${Db.liveStatements(~db)}")
@@ -75,9 +75,9 @@ fn main(mut ~db) {
     // a failure inside two nested statements finalizes both and keeps the database usable
     let failed = try {
         {
-            let one = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+            let one = ~Stmt.prepare(~db, "SELECT 1")
             {
-                let insert = ~Stmt.scoped(Stmt.prepare(~db, "INSERT INTO items(name) VALUES (?)"))
+                let insert = ~Stmt.prepare(~db, "INSERT INTO items(name) VALUES (?)")
                 Stmt.bindText(~insert, 1, "a")
                 Stmt.step(~insert)
             }
@@ -88,7 +88,7 @@ fn main(mut ~db) {
 
     // an error caught inside the body leaves the statement usable after a reset
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "INSERT INTO items(name) VALUES (?)"))
+        let s = ~Stmt.prepare(~db, "INSERT INTO items(name) VALUES (?)")
         Stmt.bindText(~s, 1, "a")
         let first = try { "${Stmt.step(~s)}" } catch { err -> describe(err) }
         Console.line("duplicate: ${first}")
@@ -105,7 +105,7 @@ fn main(mut ~db) {
     Db.exec(~db, "ROLLBACK")
     Console.line("rollback: ${Db.inTransaction(~db)}")
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT count(*) FROM items"))
+        let s = ~Stmt.prepare(~db, "SELECT count(*) FROM items")
         Stmt.step(~s)
         Console.line("rows ${Stmt.columnInt(~s, 0)}")
     }
@@ -113,7 +113,7 @@ fn main(mut ~db) {
     // several statements in one exec
     Db.exec(~db, "CREATE TABLE log(n INTEGER); INSERT INTO log VALUES (1); INSERT INTO log VALUES (2);")
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT sum(n) FROM log"))
+        let s = ~Stmt.prepare(~db, "SELECT sum(n) FROM log")
         Stmt.step(~s)
         Console.line("log sum ${Stmt.columnInt(~s, 0)}")
     }

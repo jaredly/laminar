@@ -59,7 +59,7 @@ duplicate logs/handoffs are not separate tasks.
 - [x] [Module-local generated files for platform hosts](done/platform-module-local-generated.md) — Completed phases 1–5. TS, direct Wasm, C and Go hosts each own a `laminar_generated/` directory, and `bun run platforms:generate` refreshes the example mirrors.
 
 
-- [ ] [Return borrow annotations](plans/return-borrow-annotations-plan.md) — Draft stages 0–3: syntax and inference for lens returns that state which inputs stay borrowed, checking reduced contracts and enforcing completion, then migrating SQLite. The syntax is not implemented. **Depends on:** read-only lenses for its spellings.
+- [x] [Return borrow annotations](done/return-borrow-annotations-plan.md) — Stages 0–3: `borrows [...]` clauses for lens returns that state which inputs stay borrowed, checked by the compiler and enforced on every backend except Lean, with SQLite migrated to `~Stmt.prepare`. **Depends on:** read-only lenses for its spellings.
 
 - [x] [Direct Wasm boxing and allocation](done/wasm-boxing-and-allocation-plan.md) — Completed phases 1–7: scalars stay in Wasm locals, short-lived place/lens/tuple allocations are resolved directly, private vector storage is inline (Int pairs 16 B, AVL nodes 32 B), generated code shrank ~15%, and proven discard regions bound arena growth. Public ABI, bridge contract and loader lifecycle are unchanged; final measurements are in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 

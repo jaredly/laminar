@@ -35,6 +35,7 @@ import {
     borrowedArguments,
     borrowedParameters,
     lentArguments,
+    releasingCalls,
     scalarCopyType,
 } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
@@ -181,7 +182,11 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             concreteFields(
                 id,
                 t.items.length ? 'record' : 'unit',
-                t.items.map((x, i) => ({ name: `item${i}`, kind: 'value', layout: data(x) })),
+                t.items.map((x, i) => ({
+                    name: `item${i}`,
+                    kind: 'value',
+                    layout: data(x),
+                })),
             );
         else if (t.tag === 'con' && !t.args.length && isScalarType(t.name))
             concreteFields(id, scalarTypes[t.name].storage, []);
@@ -328,7 +333,11 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     }
     function rawResult(
         descriptor: ValueRepresentation | CallableMember,
-        contract: { target: string; arguments: ValueRepresentation[]; result: ValueRepresentation },
+        contract: {
+            target: string;
+            arguments: ValueRepresentation[];
+            result: ValueRepresentation;
+        },
     ): ValueRepresentation | undefined {
         const variant = p.analysis.variants.find((v) => v.id === contract.target);
         if (variant) return variant.result;
@@ -406,7 +415,10 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     if (callee.kind !== 'callable') return fail('Call operand is not callable');
                     // Indirect calls are entries of the callee type's record.
                     if (!call.callee)
-                        addContract(callee.type, { ...call, borrowed: lent.get(i.out.id)! });
+                        addContract(callee.type, {
+                            ...call,
+                            borrowed: lent.get(i.out.id)!,
+                        });
                 } else nestedBlocks(i).forEach(walk);
             }
         };
@@ -618,7 +630,11 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         concreteFields(
             c.environment,
             'record',
-            caps.map((v, i) => ({ name: `capture${i}`, kind: 'value', layout: storage(v) })),
+            caps.map((v, i) => ({
+                name: `capture${i}`,
+                kind: 'value',
+                layout: storage(v),
+            })),
         );
         const dispose = wrapper(c.dispose);
         usedWrappers.add(dispose.id);
@@ -652,12 +668,19 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 })),
                 'Callable entry coverage or ABI changed',
             );
-            const expectedLayout = lid({ kind: 'callable', abis: c.entries.map((e) => e.abi) });
+            const expectedLayout = lid({
+                kind: 'callable',
+                abis: c.entries.map((e) => e.abi),
+            });
             if (c.layout !== expectedLayout) fail('Callable layout identity mismatch');
             concreteFields(c.layout, 'record', [
                 { name: 'environment', kind: 'pointer' },
                 { name: 'dispose', kind: 'code', abi: dispose.abi },
-                ...c.entries.map((e) => ({ name: e.field, kind: 'code' as const, abi: e.abi })),
+                ...c.entries.map((e) => ({
+                    name: e.field,
+                    kind: 'code' as const,
+                    abi: e.abi,
+                })),
             ]);
         } else {
             // A member's record is its type's record; a listed member fills each entry
@@ -707,6 +730,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     ): void => {
         const reps = new Map(r.values.map((v) => [v.value, v.representation])),
             lent = lentArguments(original),
+            released = releasingCalls(original),
             calls = new Map(
                 r.calls.map((c) => [c.value, { ...c, borrowed: lent.get(c.value) ?? [] }]),
             );
@@ -959,6 +983,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     const callee = reps.get(i.callee)!,
                         contract = calls.get(i.out.id)!;
                     if (callee.kind !== 'callable') return fail('Call operand is not callable');
+                    const releases = released.get(i.out.id);
                     const expectedABI = aid(
                         contract.arguments.map(storage),
                         storage(contract.result),
@@ -988,6 +1013,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                                 callee: i.callee,
                                 args: i.args,
                                 ...(i.share ? { share: true } : {}),
+                                ...(releases ? { released: releases } : {}),
                                 ...(i.unwind ? { unwind: i.unwind } : {}),
                                 ...(i.uncaught ? { uncaught: true } : {}),
                                 wrapper: w.id,
@@ -1015,6 +1041,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             callee: i.callee,
                             args: i.args,
                             ...(i.share ? { share: true } : {}),
+                            ...(releases ? { released: releases } : {}),
                             ...(i.unwind ? { unwind: i.unwind } : {}),
                             ...(i.uncaught ? { uncaught: true } : {}),
                             abi: entry.abi,

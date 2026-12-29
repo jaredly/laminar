@@ -163,4 +163,9 @@ export const snippets: readonly string[] = [
     'fn s(n) { ~async f(n) }',
     'f(~async g(1), ~async r.m(2))',
     'f(~[async g(1), async g(2)])',
+    // Return borrow clauses, and the parameter labels that they name.
+    'f :: (x: mut ~a) => mut ~a borrows [x]',
+    'f :: (x: mut ~a, y: mut ~a) => mut ~a borrows [x, y]',
+    'f :: (mut ~a) => own ~a borrows []',
+    'f :: (x: a) => ~b borrows [x] where [a.show: (a) => String]',
 ];

@@ -1,12 +1,15 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
-import type { Completion } from '@/src/backend/lens-forward.ts';
+import {
+    splitCompletions,
+    type ArgumentCompletion,
+    type Completion,
+} from '@/src/backend/lens-forward.ts';
 import { movesArgument } from '@/src/backend/lowering-frame.ts';
 import { nativeCallOperation } from '@/src/backend/native-call.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
 import { infixImports, requireImport } from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
-import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import type { Statement } from '../syntax.ts';
 import { adapt } from './adapters.ts';
 import { goText } from './code.ts';
@@ -46,22 +49,23 @@ export function lowerCall(
     if (lowerLensNative(f, i, nativeCallOperation(i, w)?.name, body, name, operands)) return;
     const isLens = layout(id).fields.some((field) => field.name === 'restore');
     /** What ends each lens that the call was lent. */
-    const finishes: Completion[] = [];
+    const finishes: ArgumentCompletion[] = [];
     const args = lowerArguments(f, i, abi, isLens, finishes, body, operands);
     const call = callWith(f, i, w, abi, args, operands);
     // Lenses end like nested scopes, the last argument first.
-    const finish: Completion = (body) =>
-        borrowedCompletionOrder(finishes).forEach((one) => one(body));
-    if (abi.error) failureEdge(f, i, abi.error, call, isLens, finish, body, name);
+    const finish = splitCompletions(finishes, i.op === 'invoke' ? i.released : undefined);
+    if (abi.error) failureEdge(f, i, abi.error, call, isLens, finish.all, body, name);
     else if (isLens) {
         declare(f, id, call, body, name);
         f.values.set(i.out.id, name);
     } else holdResult(f, i, call, body, name);
-    if (!isLens) return finish(body);
-    // A lens result may still reach its arguments, so they end when it does.
+    if (!isLens) return finish.all(body);
+    // A released argument ends as the lens result is returned. The result may still reach the
+    // others, so they end when it does.
+    finish.released(body);
     f.lenses.set(i.out.id, {
-        ...runtimeLens(f, name, id, finish, f.reading.lenses.has(i.out.id)),
-        forwarded: { expression: name, rest: finish },
+        ...runtimeLens(f, name, id, finish.retained, f.reading.lenses.has(i.out.id)),
+        forwarded: { expression: name, rest: finish.retained },
     });
 }
 
@@ -146,7 +150,7 @@ function lowerArguments(
     abi: ConcreteABI,
     /** The call gives a lens, which may keep a pointer to what it is lent. */
     escapes: boolean,
-    finishes: Completion[],
+    finishes: ArgumentCompletion[],
     body: Statement[],
     operands: Operands,
 ): Expr[] {
@@ -157,7 +161,7 @@ function lowerArguments(
         // run nothing here after the call.
         if (moves(f, i, n)) return closureLens(f, lens, abi.arguments[n]!, body, false);
         const adapter = adapt(f, lens, abi.arguments[n]!, escapes, body);
-        finishes.push(adapter.finish);
+        finishes.push({ index: n, finish: adapter.finish });
         return adapter.expression;
     });
 }

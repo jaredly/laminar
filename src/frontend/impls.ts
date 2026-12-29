@@ -1174,6 +1174,8 @@ export function resolveType(type: Type, types: Scope['types']): Type {
             };
         case 'mut':
             return { ...type, value: inner(type.value) };
+        case 'borrows':
+            return { ...type, result: inner(type.result) };
         case 'tuple':
             return { ...type, items: type.items.map(inner) };
         case 'record':

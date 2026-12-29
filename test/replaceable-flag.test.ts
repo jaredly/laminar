@@ -116,10 +116,10 @@ describe('replaceable flag', () => {
     });
     it('prints a fixed lens with the /= syntax and leaves other lenses unchanged', () => {
         expect(printType(fn([flow(number, number)], flow(number, number)))).toBe(
-            '(mut ~Float) => mut ~Float',
+            '(arg1: mut ~Float) => mut ~Float borrows [arg1]',
         );
         expect(printType(fn([plain(number)], flow(number, con('Bool'), FIXED)))).toBe(
-            '(mut Float) => mut Float/=Bool',
+            '(mut Float) => mut Float/=Bool borrows []',
         );
     });
     it('cannot collide with a user-declared type name', () => {

@@ -1,5 +1,6 @@
 import type { SemanticFlow, SemanticType } from '../core/semantic.ts';
 import { constructorDefinition } from '../definition-names.ts';
+import { releasedArguments } from '../typed-ir/place-semantics.ts';
 import type {
     Block,
     LinearConstructor,
@@ -62,13 +63,29 @@ export function putBackSignature(write: SemanticType, finals: LinearType[]): Lin
     };
 }
 
+/**
+ * A function returns its result and the final values of its borrowed lens parameters. One that
+ * returns a lens returns `(focus, back)`, where `back` gives the finals of the parameters that
+ * the lens keeps borrowed, and then those of the `released` ones, which are final already.
+ */
 export function lowerLinearSignature(fn: SemanticType & { tag: 'fn' }): LinearSignature {
-    const finals = fn.args.flatMap((param) =>
-        param.tag === 'flow' && param.lensMode !== 'own' ? [lowerLinearType(param.write)] : [],
+    const borrowed = fn.args.flatMap((param, index) =>
+        param.tag === 'flow' && param.lensMode !== 'own'
+            ? [{ index, type: lowerLinearType(param.write) }]
+            : [],
     );
+    const finals = borrowed.map((b) => b.type);
+    const released = releasedArguments(fn);
     const ok =
         fn.result.tag === 'flow'
-            ? [lowerLinearType(fn.result.read), putBackSignature(fn.result.write, finals)]
+            ? [
+                  lowerLinearType(fn.result.read),
+                  putBackSignature(
+                      fn.result.write,
+                      borrowed.filter((b) => !released.includes(b.index)).map((b) => b.type),
+                  ),
+                  ...borrowed.filter((b) => released.includes(b.index)).map((b) => b.type),
+              ]
             : [lowerLinearType(fn.result.value), ...finals];
     return {
         tag: 'fn',

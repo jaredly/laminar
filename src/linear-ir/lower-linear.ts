@@ -97,6 +97,7 @@ import {
     stepAt,
     partAt,
     placeShape,
+    releasedArguments,
 } from '../typed-ir/place-semantics.ts';
 import { constructorKeyOf, nativeName } from '../definition-names.ts';
 import { annotateLinearTypes } from './annotate-linear-types.ts';
@@ -140,6 +141,8 @@ type Lens =
      * `owners` is the storage that `back` writes.
      */
     | { kind: 'computed'; focus: Owned; owners: SlotRef[]; back: (value: Owned) => void };
+/** The lens parameters of a function that returns a lens: what `back` gives, and the released. */
+type TailFinals = { kept: (restored: Map<string, Owned>) => Var[]; released: string[] };
 /** A cleanup that waits for a lens's put-back. `restored` collects the lens parameters. */
 type Close = (restored: Map<string, Owned>) => void;
 
@@ -463,6 +466,8 @@ class Lowering {
         const frame = (this.frame = newFrame(undefined, !!fn.type.throws));
         /** The places of the borrowed lens parameters, in order: their values are returned. */
         const lenses: string[] = [];
+        /** Those of them that a lens result does not keep borrowed. */
+        const released = new Set<string>();
         /** What takes a parameter apart, once all of them are named. */
         const opens: (() => void)[] = [];
         const params = fn.parameters.map(({ pattern, lensPlace }, i) => {
@@ -477,6 +482,7 @@ class Lowering {
                     const param = this.fresh(name === 't' ? 'p' : name, false);
                     this.places.set(lensPlace, { kind: 'whole', var: param, type: type.read });
                     lenses.push(lensPlace);
+                    if (releasedArguments(fn.type).includes(i)) released.add(lensPlace);
                     return param;
                 }
                 // An owned lens is passed as the pair itself, which this function now holds.
@@ -515,9 +521,9 @@ class Lowering {
             param.type = signature.args[i];
         });
         opens.forEach((open) => open());
-        /** The final values of the lens parameters, which cleanup has `restored`. */
-        const finals = (restored: Map<string, Owned>): Var[] =>
-            lenses.map((place) =>
+        /** The final values of these lens parameters, which cleanup has `restored`. */
+        const finals = (restored: Map<string, Owned>, places = lenses): Var[] =>
+            places.map((place) =>
                 this.var(restored.get(place) ?? broken('a lens parameter is not restored')),
             );
         // A body that ends in a fatal trap returns nothing: there is no result to wrap, and no
@@ -529,8 +535,14 @@ class Lowering {
             return { params, body: root, signature };
         }
         let returned: Var | undefined;
-        if (fn.type.result.tag === 'flow') returned = this.lensTail(fn.body, finals, []);
-        else {
+        if (fn.type.result.tag === 'flow') {
+            const kept = lenses.filter((place) => !released.has(place));
+            returned = this.lensTail(
+                fn.body,
+                { kept: (restored) => finals(restored, kept), released: [...released] },
+                [],
+            );
+        } else {
             const restored = new Map<string, Owned>();
             const result = this.block(fn.body, restored);
             if (result) {
@@ -572,14 +584,16 @@ class Lowering {
 
     /**
      * The end of a function that returns a lens: `(focus, back)`, where `back` takes the new
-     * focus and gives the lens parameters' final values. A `match` that gives the lens is
+     * focus and gives the final values of the lens parameters that the lens keeps borrowed.
+     * Those it releases are returned beside them, as they are now: the body restores none of
+     * them, and nothing may reach one from here. A `match` that gives the lens is
      * the end in each of its arms, so each has a `back` of its own. `after` is the cleanup
      * of the enclosing blocks, innermost first, which `back` runs, and `made` what has to be
      * done once the lens is made.
      */
     private lensTail(
         block: IRBlock,
-        finals: (restored: Map<string, Owned>) => Var[],
+        finals: TailFinals,
         after: Close[],
         made: (() => void)[] = [],
     ): Var | undefined {
@@ -600,12 +614,16 @@ class Lowering {
         if (nested) return this.tailMatch(nested, finals, chain, made);
         const lens = this.lens(block.result);
         made.forEach((work) => work());
+        const released = finals.released.map((place) => {
+            const slot = { place, path: [] };
+            return this.var(this.assemble(this.exchange(slot, EMPTY), slot));
+        });
         const { focus, back } = this.reify(lens, this.flowOf(block.result).write, () => {
             const restored = new Map<string, Owned>();
             chain.forEach((c) => c(restored));
-            return this.together(finals(restored));
+            return this.together(finals.kept(restored));
         });
-        const items = [focus, back];
+        const items = [focus, back, ...released];
         return this.let(
             't',
             this.frame.throws
@@ -757,12 +775,7 @@ class Lowering {
     }
 
     /** A function's last `match`, which gives its lens: each arm ends the function. */
-    private tailMatch(
-        i: Branching,
-        finals: (restored: Map<string, Owned>) => Var[],
-        after: Close[],
-        made: (() => void)[],
-    ): Var {
+    private tailMatch(i: Branching, finals: TailFinals, after: Close[], made: (() => void)[]): Var {
         const { scrutinee, sources } = this.branches(i);
         const arms = this.openArms(sources, ({ arm }) => {
             const close: Close = () =>
@@ -1990,9 +2003,17 @@ class Lowering {
             return parameter.lensMode === 'own' ? { moved: argument } : argument;
         });
         const fn = this.var(callee);
-        const lenses = args.flatMap((a): LensArgument[] => ('lens' in a ? [a] : []));
+        const lenses: LensArgument[] = [];
+        /** Those the lens result releases, which end as the call returns, and the rest. */
+        const released: LensArgument[] = [],
+            retained: LensArgument[] = [];
+        args.forEach((a, n) => {
+            if (!('lens' in a)) return;
+            lenses.push(a);
+            (releasedArguments(signature).includes(n) ? released : retained).push(a);
+        });
         this.shareReads(i, signature, lenses);
-        const owners = lenses.flatMap((a) => this.ownersOf(a.lens));
+        const owners = retained.flatMap((a) => this.ownersOf(a.lens));
         // A lens argument is read here, once everything else has been evaluated.
         const passed = args.map((a) => {
             if ('value' in a) return this.var(a.value);
@@ -2006,15 +2027,11 @@ class Lowering {
             args: passed,
             type: lowerLinearSignature(signature).result,
         };
-        const finals = () => lenses.map((a) => this.fresh(this.lensName(a.lens)));
+        const finals = (of = lenses) => of.map((a) => this.fresh(this.lensName(a.lens)));
         /** Lenses are put back as nested scopes end, the last argument first. */
-        const putBack = (values: Var[]) => {
-            for (let n = lenses.length - 1; n >= 0; n--)
-                this.putFocus(lenses[n]!.lens, {
-                    kind: 'var',
-                    var: values[n]!,
-                    type: lenses[n]!.write,
-                });
+        const putBack = (values: Var[], of = lenses) => {
+            for (let n = of.length - 1; n >= 0; n--)
+                this.putFocus(of[n]!.lens, { kind: 'var', var: values[n]!, type: of[n]!.write });
         };
         const { result } = signature;
         /**
@@ -2036,11 +2053,14 @@ class Lowering {
                 });
         };
         if (result.tag === 'flow') {
-            // The callee gives the focus and what puts it, and the arguments, back.
+            // The callee gives the focus, what puts it and the retained arguments back, and
+            // the released arguments.
             const focus = this.fresh('t'),
-                back = this.backVar();
-            make([focus, back]);
+                back = this.backVar(),
+                ended = finals(released);
+            make([focus, back, ...ended]);
             const kept = this.keepBack(back);
+            putBack(ended, released);
             return {
                 kind: 'lens',
                 lens: {
@@ -2048,9 +2068,9 @@ class Lowering {
                     focus: { kind: 'var', var: focus, type: result.read },
                     owners,
                     back: (value) => {
-                        const values = finals();
+                        const values = finals(retained);
                         this.callBack(this.takeBack(kept), value, values);
-                        putBack(values);
+                        putBack(values, retained);
                     },
                 },
             };

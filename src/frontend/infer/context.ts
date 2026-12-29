@@ -64,6 +64,8 @@ export type Root = {
     owners?: Binding[];
     // Exclusive protection is independent of permission to retain owned backing.
     protectedOwners?: Binding[];
+    /** For the focus of a computed lens or a match: what ending it may touch. See `View.holds`. */
+    holds?: Binding[];
     place?: string;
     type: Ty;
     empty: Step[][];
@@ -222,6 +224,12 @@ export type View = {
     put: (type: Ty) => void;
     targets: Binding[];
     /**
+     * Every binding that ending this lens may touch: what it is of, what it keeps borrowed, and
+     * what its deferred restorations and cleanups name. Absent means `targets`. A function
+     * returning a lens may release a parameter only if nothing here reaches it.
+     */
+    holds?: Binding[];
+    /**
      * Whether the whole value can be replaced; absent means `REPLACEABLE`. Only a
      * constructor of lenses over a multi-constructor type is `FIXED`.
      */
@@ -239,6 +247,8 @@ export type View = {
     /** The lenses a tuple or constructor of lenses is built from, which move together. */
     parts?: { source: Lens; view: View }[];
 };
+export const holdsOf = (view: View): Binding[] => view.holds ?? view.targets;
+
 /** One lens argument of a call, from its setup until the call returns it or takes it. */
 export type LensArgument = {
     source: Lens;

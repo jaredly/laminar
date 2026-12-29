@@ -1,0 +1,3 @@
+focus :: (record: mut ~Int) => mut ~Int borrows [source]
+fn focus(mut ~record) ~record
+0

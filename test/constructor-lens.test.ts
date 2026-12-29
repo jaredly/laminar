@@ -65,25 +65,29 @@ ${body}
 
 describe('constructor lens types', () => {
     it('types a constructor of lenses as a non-replaceable lens', () => {
-        expect(typeOf('fn pick(mut ~a) ~{Some(a)}')).toBe('(mut a/b) => mut Option(a)/=Option(b)');
+        expect(typeOf('fn pick(mut ~a) ~{Some(a)}')).toBe(
+            '(arg1: mut a/b) => mut Option(a)/=Option(b) borrows [arg1]',
+        );
     });
     it('types a nullary constructor with independent endpoints', () => {
-        expect(typeOf('fn pick(mut ~a) ~{None}')).toBe('(mut ~a) => mut Option(b)/=Option(c)');
+        expect(typeOf('fn pick(mut ~a) ~{None}')).toBe(
+            '(arg1: mut ~a) => mut Option(b)/=Option(c) borrows [arg1]',
+        );
     });
     it('infers the recursive search through branches and a self-call', () => {
         expect(typeOf(find)).toBe(
-            '(mut a, mut ~List(a)) => mut =Option(a)', // `==` compares any type
+            '(mut a, arg2: mut ~List(a)) => mut =Option(a) borrows [arg2]', // `==` compares any type
         );
     });
     it('leaves a single-constructor type replaceable', () => {
         const box = 'type Box(a) = [Box(a)]\nfn bx(mut ~a) ~{Box.Box(a)}\n';
-        expect(typeOf(box)).toBe('(mut a/b) => mut Box(a)/Box(b)');
+        expect(typeOf(box)).toBe('(arg1: mut a/b) => mut Box(a)/Box(b) borrows [arg1]');
         expect(typeOf(`${box}{\n    let mut x = 1\n    bx(~x) := Box.Box(5)\n    x\n}`)).toBe(
             'Int',
         );
     });
     it('leaves ordinary lens functions unchanged', () => {
-        expect(typeOf('fn id(mut ~x) ~x')).toBe('(mut a/b) => mut a/b');
+        expect(typeOf('fn id(mut ~x) ~x')).toBe('(arg1: mut a/b) => mut a/b borrows [arg1]');
     });
 });
 
@@ -217,7 +221,7 @@ ${inner}
         }
     }
 }`),
-        ).toBe('(mut Bool, mut ~a) => mut =Option(a)');
+        ).toBe('(mut Bool, arg2: mut ~a) => mut =Option(a) borrows [arg2]');
     });
 });
 

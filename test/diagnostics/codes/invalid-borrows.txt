@@ -1,0 +1,5 @@
+type error [invalid-borrows]: No parameter of this function type is labelled `source`; write it as `(source: mut ~A) => ...`
+  --> codes/invalid-borrows.lm:1:50
+    |
+  1 | focus :: (record: mut ~Int) => mut ~Int borrows [source]
+    |                                                  ^^^^^^

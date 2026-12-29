@@ -52,6 +52,7 @@ import {
     RecordField,
     RecordItem,
     SoleRecordItem,
+    TypeParam,
     Type,
     Term,
     Lens,
@@ -282,7 +283,7 @@ grammar.add('ConstrainedType', [
     option(
         list(
             ' ',
-            wrapper('(', list(',', many('args', 'Type'))),
+            wrapper('(', list(',', many('args', 'TypeParam'))),
             lit('=>'),
             rest('body', 'ConstrainedType', false),
         ),
@@ -291,11 +292,11 @@ grammar.add('ConstrainedType', [
             body,
             node,
         }: {
-            args: Type[];
+            args: TypeParam[];
             body: ConstrainedType;
             node: Node;
         }): ConstrainedType => ({
-            ann: { type: 'fn', args, body: body.ann, loc: node.loc } as Type,
+            ann: arrow(args, body.ann, undefined, node.loc),
             constraints: body.constraints,
         }),
     ),
@@ -303,7 +304,7 @@ grammar.add('ConstrainedType', [
     option(
         list(
             ' ',
-            wrapper('(', list(',', many('args', 'Type'))),
+            wrapper('(', list(',', many('args', 'TypeParam'))),
             list('', lit('='), b('needs', 'Needs'), lit('>')),
             rest('body', 'ConstrainedType', false),
         ),
@@ -313,18 +314,12 @@ grammar.add('ConstrainedType', [
             body,
             node,
         }: {
-            args: Type[];
+            args: TypeParam[];
             needs: Needs;
             body: ConstrainedType;
             node: Node;
         }): ConstrainedType => ({
-            ann: {
-                type: 'fn',
-                args,
-                needs,
-                body: body.ann,
-                loc: node.loc,
-            } as Type,
+            ann: arrow(args, body.ann, needs, node.loc),
             constraints: body.constraints,
         }),
     ),
@@ -368,6 +363,28 @@ grammar.add('ConstrainedType', [
             constraints,
         }),
     ),
+    // ConstrainedType:8
+    option(
+        list(
+            ' ',
+            b('ann', 'Type'),
+            lit('borrows'),
+            b('list', 'BorrowList'),
+            lit('where'),
+            b('constraints', 'WhereClause'),
+        ),
+        ({
+            ann,
+            list,
+            constraints,
+            node,
+        }: {
+            ann: Type;
+            list: Id[];
+            constraints: WhereClause;
+            node: Node;
+        }): ConstrainedType => ({ ann: borrowing(ann, list, node.loc), constraints }),
+    ),
 ]);
 
 grammar.add('WhereClause', [
@@ -398,7 +415,7 @@ grammar.add('MethodConstraint', [
             list(
                 ':',
                 list('', b('receiver', 'id'), lit('.'), b('member', 'id')),
-                wrapper('(', list(',', many('args', 'Type'))),
+                wrapper('(', list(',', many('args', 'TypeParam'))),
             ),
             lit('=>'),
             rest('body', 'Type', false),
@@ -412,13 +429,13 @@ grammar.add('MethodConstraint', [
         }: {
             receiver: Id;
             member: Id;
-            args: Type[];
+            args: TypeParam[];
             body: Type;
             node: Node;
         }): MethodConstraint => ({
             receiver: { type: 'id', text: receiver.text, loc: receiver.loc } as Type,
             member,
-            ann: { type: 'fn', args, body, loc: node.loc } as Type,
+            ann: arrow(args, body, undefined, node.loc),
             loc: node.loc,
         }),
     ),
@@ -429,7 +446,7 @@ grammar.add('MethodConstraint', [
             list(
                 ':',
                 list('', b('receiver', 'id'), lit('.'), b('member', 'id')),
-                wrapper('(', list(',', many('args', 'Type'))),
+                wrapper('(', list(',', many('args', 'TypeParam'))),
             ),
             list('', lit('='), b('needs', 'Needs'), lit('>')),
             rest('body', 'Type', false),
@@ -444,14 +461,14 @@ grammar.add('MethodConstraint', [
         }: {
             receiver: Id;
             member: Id;
-            args: Type[];
+            args: TypeParam[];
             needs: Needs;
             body: Type;
             node: Node;
         }): MethodConstraint => ({
             receiver: { type: 'id', text: receiver.text, loc: receiver.loc } as Type,
             member,
-            ann: { type: 'fn', args, needs, body, loc: node.loc } as Type,
+            ann: arrow(args, body, needs, node.loc),
             loc: node.loc,
         }),
     ),
@@ -1922,12 +1939,14 @@ function tunion(items: UnionPart[], loc: number): Type {
 }
 
 function mutType(value: Type, loc: number): Type {
+    if (value.type === 'borrows') return { ...value, result: mutType(value.result, loc) };
     return value.type === 'lens' && !value.access
         ? { ...value, access: 'mut' }
         : { type: 'mut', value, loc };
 }
 
 function ownType(value: Type, loc: number): Type {
+    if (value.type === 'borrows') return { ...value, result: ownType(value.result, loc) };
     if (value.type !== 'lens' || value.access)
         fault('`own` marks a lens type, as in `own ~A`', {
             loc: (value as { loc?: number }).loc ?? loc,
@@ -1944,6 +1963,28 @@ function kinded(value: Type, kind: 'once' | 'linear'): Type {
     if (value.type !== 'fn' || value.kind)
         fault('`' + kind + '` is written before a function type, as in `' + kind + ' () => a`');
     return { ...value, kind };
+}
+
+function borrowing(result: Type, names: Id[], loc: number): Type {
+    return {
+        type: 'borrows',
+        result,
+        names: names.map((name) => ({ text: name.text, ...sourceName(name) })),
+        loc,
+    };
+}
+
+function arrow(params: TypeParam[], body: Type, needs?: NeedsItem[], loc?: number): Type {
+    const clause = body.type === 'borrows' ? body : undefined;
+    return {
+        type: 'fn',
+        args: params.map((p) => p.type),
+        ...(params.some((p) => p.label) ? { labels: params.map((p) => p.label) } : {}),
+        ...(needs ? { needs } : {}),
+        body: clause ? clause.result : body,
+        ...(clause ? { borrows: { names: clause.names, loc: clause.loc } } : {}),
+        ...(loc === undefined ? {} : { loc }),
+    } as Type;
 }
 
 function trecord(items: TypeField[], loc: number): Type {
@@ -2111,6 +2152,35 @@ function erecord(items: RecordItem[], loc: number): Linear {
         loc,
     };
 }
+
+grammar.add(
+    'TypeParam',
+    [
+        // TypeParam:1
+        option(
+            list(':', b('label', 'id'), b('type', 'Type')),
+            ({ label, type }: { label: Id; type: Type }): TypeParam => ({
+                label: { text: label.text, ...sourceName(label) },
+                type,
+            }),
+        ),
+        // TypeParam:2
+        option(b('type', 'Type'), ({ type }: { type: Type }): TypeParam => ({ type })),
+    ],
+    { layout: 'value' },
+);
+
+grammar.add('BorrowList', [
+    // BorrowList:1
+    option(
+        wrapper('[', list(',', many('names', 'id'))),
+        ({ names }: { names: Id[] }): Id[] => names,
+    ),
+    // BorrowList:2
+    option(wrapper('[', b('name', 'id')), ({ name }: { name: Id }): Id[] => [name]),
+    // BorrowList:3
+    option(wrapper('[', null), (): Id[] => []),
+]);
 
 grammar.add('Type', [
     // Type:1
@@ -2351,22 +2421,18 @@ grammar.add('Type', [
     option(
         list(
             ' ',
-            wrapper('(', list(',', many('args', 'Type'))),
+            wrapper('(', list(',', many('args', 'TypeParam'))),
             lit('=>'),
             rest('body', 'Type', false),
         ),
-        ({ args, body, node }: { args: Type[]; body: Type; node: Node }): Type => ({
-            type: 'fn',
-            args,
-            body,
-            loc: node.loc,
-        }),
+        ({ args, body, node }: { args: TypeParam[]; body: Type; node: Node }): Type =>
+            arrow(args, body, undefined, node.loc),
     ),
     // Type:26
     option(
         list(
             ' ',
-            wrapper('(', list(',', many('args', 'Type'))),
+            wrapper('(', list(',', many('args', 'TypeParam'))),
             list('', lit('='), b('needs', 'Needs'), lit('>')),
             rest('body', 'Type', false),
         ),
@@ -2376,13 +2442,19 @@ grammar.add('Type', [
             body,
             node,
         }: {
-            args: Type[];
+            args: TypeParam[];
             needs: Needs;
             body: Type;
             node: Node;
-        }): Type => ({ type: 'fn', args, needs, body, loc: node.loc }),
+        }): Type => arrow(args, body, needs, node.loc),
     ),
     // Type:27
+    option(
+        list(' ', b('result', 'Type'), lit('borrows'), b('list', 'BorrowList')),
+        ({ result, list, node }: { result: Type; list: Id[]; node: Node }): Type =>
+            borrowing(result, list, node.loc),
+    ),
+    // Type:28
     option(list(' ', b('one', 'Type')), ({ one }: { one: Type }): Type => one),
 ]);
 
@@ -4272,20 +4344,20 @@ grammar.add(
         option(
             list(
                 ' ',
-                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
+                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'TypeParam')))),
                 lit('=>'),
                 rest('body', 'Type', false),
             ),
-            ({ pat, args, body }: { pat: Pat; args: Type[]; body: Type }): FnArg => ({
+            ({ pat, args, body }: { pat: Pat; args: TypeParam[]; body: Type }): FnArg => ({
                 pat,
-                typ: { type: 'fn', args, body } as Type,
+                typ: arrow(args, body),
             }),
         ),
         // FnArg:8
         option(
             list(
                 ' ',
-                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
+                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'TypeParam')))),
                 list('', lit('='), b('needs', 'Needs'), lit('>')),
                 rest('body', 'Type', false),
             ),
@@ -4296,23 +4368,23 @@ grammar.add(
                 body,
             }: {
                 pat: Pat;
-                args: Type[];
+                args: TypeParam[];
                 needs: Needs;
                 body: Type;
-            }): FnArg => ({ pat, typ: { type: 'fn', args, needs, body } as Type }),
+            }): FnArg => ({ pat, typ: arrow(args, body, needs) }),
         ),
         // FnArg:9
         option(
             list(
                 ' ',
                 lit('mut'),
-                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
+                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'TypeParam')))),
                 lit('=>'),
                 rest('body', 'Type', false),
             ),
-            ({ pat, args, body }: { pat: Pat; args: Type[]; body: Type }): FnArg => ({
+            ({ pat, args, body }: { pat: Pat; args: TypeParam[]; body: Type }): FnArg => ({
                 pat,
-                typ: { type: 'fn', args, body } as Type,
+                typ: arrow(args, body),
                 mut: true,
             }),
         ),
@@ -4321,7 +4393,7 @@ grammar.add(
             list(
                 ' ',
                 lit('mut'),
-                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
+                list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'TypeParam')))),
                 list('', lit('='), b('needs', 'Needs'), lit('>')),
                 rest('body', 'Type', false),
             ),
@@ -4332,14 +4404,10 @@ grammar.add(
                 body,
             }: {
                 pat: Pat;
-                args: Type[];
+                args: TypeParam[];
                 needs: Needs;
                 body: Type;
-            }): FnArg => ({
-                pat,
-                typ: { type: 'fn', args, needs, body } as Type,
-                mut: true,
-            }),
+            }): FnArg => ({ pat, typ: arrow(args, body, needs), mut: true }),
         ),
     ],
     { layout: 'value' },

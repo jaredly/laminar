@@ -100,6 +100,9 @@ const attachmentPoints = (report: ParseReport): Set<number> => {
             case 'mut':
                 walkType(type.value, inNominal);
                 break;
+            case 'borrows':
+                walkType(type.result, inNominal);
+                break;
             case 'tuple':
                 type.items.forEach((item) => walkType(item, inNominal));
                 break;

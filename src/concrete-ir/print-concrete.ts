@@ -11,7 +11,10 @@ import { armPatterns } from '../typed-ir/typed-ir.ts';
 import type { IRPattern, SlotRef, Cleanup, EncodedLiteral } from '../typed-ir/typed-ir.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
 
-export type ConcretePrintOptions = { ids?: 'short' | 'full'; origins?: boolean };
+export type ConcretePrintOptions = {
+    ids?: 'short' | 'full';
+    origins?: boolean;
+};
 const words = (...items: (Node | string)[]): Node => l.l(' ', items);
 const tuple = (items: (Node | string)[]): Node => l.l('(,', items);
 const braces = (items: Node[]): Node => l.l('{\n', items);
@@ -397,6 +400,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                         ...(i.wrapper ? ['via', name(i.wrapper)] : []),
                         ':',
                         name(i.abi),
+                        ...(i.released ? ['releases', tuple(i.released.map(String))] : []),
                         ...(i.unwind ? [unwind(i.unwind)] : []),
                     );
                     break;

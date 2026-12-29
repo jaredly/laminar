@@ -1,0 +1,3 @@
+f :: (x: mut ~Int, y: mut ~Int) => mut ~Int borrows [y]
+fn f(mut ~x, mut ~y) ~x
+0

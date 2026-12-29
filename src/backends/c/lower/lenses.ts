@@ -3,6 +3,7 @@ import { isLocal, mapScope, visit } from '@/src/backend/imperative/statements.ts
 import {
     forwardable as sharedForwardable,
     quiet,
+    writtenBack,
     type Completion,
     type ForwardDeps,
     type ForwardDialect,
@@ -26,7 +27,11 @@ import { flush, incoming, read, sumValue, sumWriteBack } from './storage.ts';
 import { suppressUnused } from './unused.ts';
 
 /** The heap context of a lens being built: its local, and what fills it. */
-type Context = { readonly local: string; readonly fields: string[]; readonly initial: Statement[] };
+type Context = {
+    readonly local: string;
+    readonly fields: string[];
+    readonly initial: Statement[];
+};
 
 /**
  * A lens as a heap-allocated runtime lens struct: a context holding the frame locals
@@ -70,7 +75,9 @@ export function closureLens(
     low.registry.auxTypes.push(
         new Declaration(
             contextType,
-            cText`typedef struct { ${[...capturedFields, ...context.fields].join(' ') || 'unsigned char inhabitant;'} } ${contextType};`,
+            cText`typedef struct { ${
+                [...capturedFields, ...context.fields].join(' ') || 'unsigned char inhabitant;'
+            } } ${contextType};`,
         ),
     );
     addRestore(f, restore, contextType, layoutId, throughContext(f, captured, cleanup));
@@ -103,7 +110,10 @@ function focusCopy(f: FunctionState, context: Context, view: View, id: string, p
         return cc`(${type(id)}){.tag=${ctx}->${r}.tag, ${joinCode(
             scattered.pointers.map(
                 (p) =>
-                    cc`.${member(p.name)}=&${ctx}->${r}.as.${caseMember(scattered.union, p.variant)}${p.name.includes('_') ? cc`.item${p.index}` : ''}`,
+                    cc`.${member(p.name)}=&${ctx}->${r}.as.${caseMember(
+                        scattered.union,
+                        p.variant,
+                    )}${p.name.includes('_') ? cc`.item${p.index}` : ''}`,
             ),
             ', ',
         )}}`;
@@ -117,7 +127,9 @@ function focusCopy(f: FunctionState, context: Context, view: View, id: string, p
         initial.push(cc`${ctx}->${r} = ${read(low, storage.get(view), input.layout)};`);
         if (output?.kind === 'pointer' && output.layout)
             fields.push(cText`${type(output.layout)} ${r}out;`);
-        return cc`(${type(id)}){.read=&${ctx}->${r}${output ? cc`, .replacement=&${ctx}->${r}out` : ''}}`;
+        return cc`(${type(id)}){.read=&${ctx}->${r}${
+            output ? cc`, .replacement=&${ctx}->${r}out` : ''
+        }}`;
     }
     return cc`(${type(id)}){${
         joinCode(
@@ -125,7 +137,13 @@ function focusCopy(f: FunctionState, context: Context, view: View, id: string, p
                 .filter((f) => f.name.startsWith('item'))
                 .map(
                     (field, i) =>
-                        cc`.${member(field.name)}=${focusCopy(f, context, storage.project(view, [i]), (field as { layout: string }).layout, path + '_' + i)}`,
+                        cc`.${member(field.name)}=${focusCopy(
+                            f,
+                            context,
+                            storage.project(view, [i]),
+                            (field as { layout: string }).layout,
+                            path + '_' + i,
+                        )}`,
                 ),
             ', ',
         ) || '0'
@@ -150,7 +168,7 @@ function restoration(
     });
     const cleanup: Statement[] = [];
     lens.finish(cleanup);
-    if (flushIncoming) flushParameters(f, cleanup);
+    if (flushIncoming) flushParameters(f, cleanup, 'kept');
     storage.reset(saved);
     return cleanup;
 }
@@ -283,20 +301,23 @@ function finishRuntimeLens(
 }
 
 /** What the trials of `forwardable` and `forwardsQuietly` read, and how C spells them. */
-function forwarding(f: FunctionState): { deps: ForwardDeps<Leaf>; dialect: ForwardDialect } {
+function forwarding(f: FunctionState): {
+    deps: ForwardDeps<Leaf>;
+    dialect: ForwardDialect;
+} {
     const { low, parameters, enclosingFinishes, storage, variables } = f;
     return {
         deps: {
             storage,
             layout: low.layouts.layout,
-            parameters,
+            parameters: writtenBack(parameters, 'kept'),
             enclosingFinishes,
             incoming: (expression, id) => incoming(low, storage, expression, id),
             count: countStatements,
         },
         dialect: {
             directLens: (id, address) => low.code.cc`(${low.names.type(id)}){.read=${address}}`,
-            flushTrial: (body) => flushParameters(f, body),
+            flushTrial: (body) => flushParameters(f, body, 'kept'),
             // A trial's temporaries are not variables of the function.
             mark: () => {
                 const mark = variables.length;

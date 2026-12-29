@@ -175,7 +175,8 @@ class Layouts {
             }
             case 'fn': {
                 // `describe` has the effects.
-                const { tag, args, result, capture, needs, throws, effects: _, ...others } = type;
+                const { tag, args, result, capture, needs, throws, effects: _, ...rest_ } = type;
+                const { released, ...others } = rest_;
                 nothingElse(others);
                 return [
                     tag,
@@ -185,6 +186,7 @@ class Layouts {
                     capture ?? null,
                     rest(needs),
                     rest(throws),
+                    ...(released ? [released] : []),
                 ];
             }
             case 'needs': {
