@@ -66,7 +66,7 @@ fn grow(k: Int) {
     let v = [:${Array.from({ length: n }, (_, i) => `k + ${i}`).join(', ')}:]
     Vector.size(~v) + k
 }
-${repeat('(acc + grow(r)) % 1000000007', rounds)}`,
+${repeat('acc + grow(r)', rounds)}`,
     },
     {
         name: 'vector-moved',
@@ -96,17 +96,19 @@ fn copy(k: Int) {
         Vector.size(~v) + Vector.size(~w) + k
     } catch {_ -> -1}
 }
-${repeat('(acc + copy(r)) % 1000000007', rounds)}`,
+${repeat('acc + copy(r)', rounds)}`,
     },
     {
         name: 'numeric',
-        what: 'integer arithmetic alone, the control: it uses no heap',
+        what: 'word arithmetic alone, the control: it uses no heap',
         n: 1000,
         rounds: 2000,
         source: (n, rounds) => `
-fn sum(i: Int, acc: Int): Int {
-    if i == ${n} { acc } else { sum(i + 1, (acc + i * i) % 1000003) }
+fn sum(i: U32, acc: U32): U32 {
+    if i == ${n} { acc } else { sum(i + 1, bitXor(acc * 31, i)) }
 }
-${repeat('sum(0, acc)', rounds)}`,
+fn rep(r: Int, acc: U32): U32 {if r == 0 { acc } else { rep(r - 1, sum(0, acc)) }}
+rep(${rounds}, 0)
+`,
     },
 ];

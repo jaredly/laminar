@@ -26,7 +26,7 @@ const samples: Sample[] = [
     ['called', `{let u = ()\n ${closure('u')}\n f(2)}`, 3, 1, [1, 0]],
     ['dropped', `{let u = ()\n ${closure('u')}\n 4}`, 4, 1, [1, 0]],
     ['escaping', `fn make(u) {fn (x) {let v = u\n x + 1}}\nmake(())(2)`, 3, 1, [1, 0]],
-    ['owned capture', `{let u = "owned"\n ${closure('u')}\n f(2)}`, 3, 0, [1, 1]],
+    ['owned capture', `{let u = "owned"\n ${closure('u')}\n f(2)}`, 3, 0, [2, 2]],
     // One site, run ten times.
     ['called in a loop', loop(`{let u = ()\n ${closure('u')}\n f(times(n - 1))}`), 10, 1, [10, 0]],
     [

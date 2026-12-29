@@ -83,7 +83,7 @@ const jobs: Job[] = [];
 for (const { name, what, n, rounds: full, source: program } of workloads) {
     const rounds = quick ? Math.max(1, Math.floor(full / 100)) : full;
     const source = program(n, rounds);
-    const checksum = referenceRun(checkSource(source, { target })).result;
+    const checksum = referenceRun(checkSource(source)).result;
     if (typeof checksum !== 'number' || !Number.isSafeInteger(checksum))
         throw Error(`${name}: the reference gave ${String(checksum)}`);
     for (const optimize of [false, true]) {
@@ -135,10 +135,7 @@ const results = jobs.map(({ binary: _, times, ...job }) => ({
     minMs: Math.min(...times),
     maxMs: Math.max(...times),
 }));
-writeFileSync(
-    join(out, 'results.json'),
-    JSON.stringify({ environment, results }, null, 4) + '\n',
-);
+writeFileSync(join(out, 'results.json'), JSON.stringify({ environment, results }, null, 4) + '\n');
 
 const header = [
     'Workload',
