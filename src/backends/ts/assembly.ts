@@ -79,7 +79,10 @@ function invokeTs(
         join(stage, 'tsconfig.json'),
         JSON.stringify(
             {
-                compilerOptions: browser ? TS_BROWSER_COMPILER_OPTIONS : TS_COMPILER_OPTIONS,
+                compilerOptions: {
+                    ...(browser ? TS_BROWSER_COMPILER_OPTIONS : TS_COMPILER_OPTIONS),
+                    ...(recipe.operationsRouter ? { noErrorTruncation: true } : {}),
+                },
                 include: [recipe.module],
             },
             null,
@@ -95,7 +98,7 @@ function invokeTs(
             'TypeScript build',
             toolchain.compiler,
             args,
-            result,
+            { ...result, stderr: result.stderr.trim() || result.stdout.trim() },
         );
     rmSync(join(stage, 'tsconfig.json'), { force: true });
     // tsc does not copy HTML: the page is staged inside the host module, so copy it beside the

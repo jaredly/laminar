@@ -4,9 +4,14 @@
 // package-relative paths and mirrors them into the authored platform source tree so host imports
 // such as `./laminar_generated/program.js` resolve while developing. These copies are outputs
 // for tooling: builds always emit from the in-memory boundary, never from the source tree.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { GENERATED_DIRECTORY, joinRelative } from './boundary/assemble/path.ts';
+import {
+    GENERATED_DIRECTORY,
+    isPathProblem,
+    joinRelative,
+    normalizeRelativePath,
+} from './boundary/assemble/path.ts';
 import type { EmittedBoundary } from './boundary/emit/types.ts';
 
 export type InPlaceGeneratedFile = {
@@ -28,6 +33,55 @@ export function generatedSourceFiles(emitted: EmittedBoundary): InPlaceGenerated
         });
     }
     return files;
+}
+
+/** Prune obsolete editor copies previously written for reused TypeScript hosts. */
+export function pruneReusedSources(
+    root: string,
+    emitted: EmittedBoundary,
+    files: readonly InPlaceGeneratedFile[],
+): void {
+    if (emitted.recipe.profile !== 'ts-node') return;
+    const { module, inputs, operationsRouter } = emitted.recipe;
+    const generated = joinRelative(inputs?.module ?? module, GENERATED_DIRECTORY);
+    const inventory = joinRelative(generated, '.reused-operations.json');
+    const isReuseOutput = (path: string) =>
+        path === `${generated}/operations.ts` ||
+        path === `${generated}/runtime.ts` ||
+        path.startsWith(`${generated}/operations/`) ||
+        path.startsWith(`${generated}/providers/`);
+    const current = new Set(files.map((file) => file.path));
+    const active = operationsRouter ? [...current].filter(isReuseOutput).sort() : [];
+    let previous: unknown;
+    try {
+        previous = JSON.parse(readFileSync(resolve(root, inventory), 'utf8'));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        if (!active.length) return;
+    }
+    for (const path of Array.isArray(previous) ? previous : []) {
+        if (
+            typeof path !== 'string' ||
+            !isReuseOutput(path) ||
+            isPathProblem(normalizeRelativePath(path)) ||
+            current.has(path)
+        )
+            continue;
+        const destination = resolve(root, path);
+        try {
+            // The mirror never prunes through a symlink to another directory.
+            if (realpathSync(dirname(destination)) === dirname(destination))
+                rmSync(destination, { force: true });
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+    }
+    writeGeneratedSources(root, [
+        {
+            path: inventory,
+            bytes: new TextEncoder().encode(JSON.stringify(active) + '\n'),
+        },
+    ]);
 }
 
 const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
