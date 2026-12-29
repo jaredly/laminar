@@ -60,7 +60,7 @@ owner (not an optional callback) hold cleanup, and measure before adding a depen
 Still open from the old [language wishlist](https://github.com/jaredly/laminar/blob/declarative-ui/docs/plans/language-wishlist.md):
 
 - `List` has no `map`, `filter` or `append`, and `String` has only `charList`. Every example rewrites them.
-- [Cost accounting](../plans/allocation-counters-plan.md) has not started.
+- [Cost accounting](../done/allocation-counters-plan.md) has not started.
 - `tea-ui` has no commands, subscriptions or cancellation.
 - Its `Node` has five cases, with no keys, attributes or text input.
 
@@ -401,8 +401,8 @@ Tasks: [read-only lens parameters](../tasks/readonly-lens-parameters.md),
 - **Functions on C, Go and Wasm.** The [callback plan](../done/boundary-function-values-plan.md) covers C and Go with
   tokens, a registry and call counts. TypeScript shipped without any of that by trusting the host. That plan should be
   reconsidered in the same light: a function pointer, its captures and a release call may be enough.
-- **`Option(t)` on C, Go and Wasm**, and tuples everywhere but ABI 3. `Option` has a
-  [plan](../plans/platform-unions-07-boundary-option.md) that mostly deletes a special case.
+- **Tuples everywhere but ABI 3.** `Option(t)` now crosses on every profile as an ordinary nominal sum
+  ([platform unions 07](../done/platform-unions-07-boundary-option.md)).
 - **A handler that throws a checked error** (`boundary/function-throws`). This design doesn't need it, but another
   platform would have to wrap each handler to return its failure as data.
 

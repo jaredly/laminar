@@ -281,7 +281,8 @@ export function eraseRecordForms(input: TypedProgram): TypedProgram {
                     const erased = pattern(i.pattern, i.origin);
                     instructions.push({ ...i, pattern: erased.pattern }, ...erased.after);
                     keep(erased.places);
-                } else if (i.op === 'scope') instructions.push({ ...i, body: block(i.body) });
+                } else if (i.op === 'scope' || i.op === 'loop')
+                    instructions.push({ ...i, body: block(i.body) });
                 else if (i.op === 'try')
                     instructions.push({
                         ...i,

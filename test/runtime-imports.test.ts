@@ -78,6 +78,9 @@ const probes: Record<string, string> = {
     '[]': '{let mut v = [:1:]\n dup(~v[0])}',
     '[::]': '[::]',
     '[:push:]': '[:1:]',
+    // no source names these: a loop that takes elements out of a vector uses them
+    '[:reverse:]': 'for mut x in [:1, 2:] { () }',
+    '[:pop:]': 'for mut x in [:1, 2:] { () }',
     charList: 'String.charList("ab")',
     stringCharCount: 'String.charCount("é😀")',
     stringByteCount: 'String.byteCount("é😀")',

@@ -27,6 +27,7 @@ import {
 } from './block.ts';
 import {
     lowerCase,
+    lowerLoop,
     lowerScope,
     lowerThrow,
     lowerTrap,
@@ -295,6 +296,8 @@ function lowerInstruction(b: BlockState, i: ValueInstruction): Outcome {
             return lowerCall(b, i);
         case 'closure':
             return lowerClosure(f, i);
+        case 'loop':
+            return lowerLoop(b, i, lowerBlock);
         case 'scope':
             return lowerScope(b, i, lowerBlock);
         case 'case':

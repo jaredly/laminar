@@ -33,6 +33,7 @@ function replaceValue(root: IRBlock, from: string, into: string): void {
             if (i.op === 'call' || i.op === 'native') i.args = i.args.map(value);
             if (i.op === 'borrow' || i.op === 'swap') i.lens = value(i.lens);
             if (i.op === 'aslens') i.initial = value(i.initial);
+            if (i.op === 'loop' && i.each) i.each.list = value(i.each.list);
             if (i.op === 'closure') i.captures.forEach((c) => (c.value = value(c.value)));
             if (i.op === 'string') i.parts.forEach((p) => (p.value = value(p.value)));
             if (i.op === 'record')

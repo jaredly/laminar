@@ -53,6 +53,12 @@ definitions are lowered into a program; programs that do not use these members a
 `tryMap` and the schema API share the prelude `Result` identity, so `Schema.Result` is no longer
 a separate type spelling.
 
+`Range`, `Vector` and `List` have the walkers that `for` loops use: `walkShared` and `walkOwned`, and,
+but for `Range`, `walk` and `walkMut`. They satisfy the `where` clause of a function that loops over
+its parameter, and the walker of a type that holds a vector or a list can call them
+(`src/frontend/walker-library.ts`, stable module identity `laminar:walkers`). A loop over one of these
+types calls none of them.
+
 `String.charCount(text)` counts Unicode scalar values and `String.byteCount(text)` counts UTF-8
 bytes; combining marks are separate scalars and NUL is one scalar and one byte.
 `String.split(text, separator)` splits on literal, non-overlapping delimiter matches. Empty fields,

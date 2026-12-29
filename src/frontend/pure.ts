@@ -123,6 +123,12 @@ export function rewritePure(source: File) {
                 n.value = expression(n.value);
                 n.body = expression(n.body);
                 break;
+            case 'for':
+                // The binding is that of a parameter, so `~x` becomes `mut ~x` too.
+                bind(n);
+                n.source = expression(n.source);
+                n.body = expression(n.body);
+                break;
             case 'case':
             case 'try':
                 for (const arm of n.cases) {

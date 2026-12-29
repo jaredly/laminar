@@ -318,6 +318,7 @@ export function diverges(block: Block): boolean {
     return (
         last?.op === 'let' &&
         (last.value.op === 'trap' ||
+            (last.value.op === 'loop' && !last.value.each && diverges(last.value.body)) ||
             (last.value.op === 'match' &&
                 last.value.arms.length > 0 &&
                 last.value.arms.every((arm) => diverges(arm.body))))

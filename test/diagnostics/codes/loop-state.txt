@@ -1,0 +1,7 @@
+type error [loop-state]: The body of a loop must leave `name` as it found it, since it runs again: it is empty at the end. Put a value back before the body ends, or use a copy, as in `dup(~name)`
+  --> codes/loop-state.lm:3:5
+    |
+  3 |     for i in 0..3 {
+    |     ^^^^^^^^^^^^^^^
+  4 |         last = name
+    |                ---- it is moved here

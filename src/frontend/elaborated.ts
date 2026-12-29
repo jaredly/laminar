@@ -1,4 +1,5 @@
 import {
+    eachParameter,
     effectSealer,
     needsProperty,
     schemeEffects,
@@ -23,20 +24,26 @@ import {
 import { normalizeBorrowed } from './normalize-borrowed.ts';
 import { normalizeVectors } from './normalize-vectors.ts';
 import type { Decl, Linear, WrittenName } from './ast.ts';
+import type { WalkMode } from './where-clauses.ts';
 import type { LiteralValue } from './literal-data.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
 
 /** Compile-time member selection, or a forwarded clause of the enclosing definition. */
-export type MethodEvidence<T> = {
+export type MethodEvidence<T, V = string> = {
     definition: string;
     arguments: { parameter: string; type: T }[];
     type: T;
     /** Which method of the enclosing definition's `where` clause this passes on. */
     constraint?: number;
     /** What the member's own clause is given. */
-    evidence?: MethodEvidence<T>[];
+    evidence?: MethodEvidence<T, V>[];
+    /**
+     * Variables that everything above may mention and each use of the method fills in: what a
+     * requirement with `each` is given (see `MethodRequirement`).
+     */
+    each?: V[];
     /** A member of the recursion group, whose arguments are known once it is finished. */
     recursive?: true;
 };
@@ -85,6 +92,32 @@ export type BindingRecord = {
     borrow?: string;
     initialType: SemanticType;
 };
+/**
+ * A place that the body of a loop uses from outside it, whole or in part, at one type. `permit` is
+ * the loan it is reached through where the loop is.
+ */
+export type LoopPlace<T> = { place: PlaceId; path: Step[]; type: T; permit?: string };
+/** What goes over the source of the `for` at `node`, and what its body uses from outside. */
+type ElaboratedLoop<T, V> = {
+    node: NodeId;
+    mode: WalkMode;
+    element: T;
+    /** The built-in type that the source is, whose loops call no walker. */
+    builtIn?: string;
+    /** Otherwise, the walker, whose `env` and `view` are the types of those below. */
+    evidence?: MethodEvidence<T, V>;
+    /**
+     * `mut` storage and writable lenses, and then read-only lenses, in the order the body first
+     * uses them. No two overlap. A walker takes one lens on all of each: on `()` for none, on
+     * the place itself for one, and on a tuple for several.
+     */
+    env: LoopPlace<T>[];
+    view: LoopPlace<T>[];
+    /** Shared values, which the function that a walker is given captures. */
+    captured: LoopPlace<T>[];
+    /** Places that are empty as a pass starts, and so as it ends: it uses them for itself alone. */
+    local: LoopPlace<T>[];
+};
 type ElaboratedNode = {
     id: NodeId;
     kind: string;
@@ -104,9 +137,12 @@ export type Elaboration = {
     uses: { node: NodeId; binding: BindingId; mode: 'value' | 'lens' }[];
     /**
      * Dot calls that selected a member, as a qualified call would have: the apply node, and
-     * the callee occurrence to call with the receiver first. Absent when no call resolved.
+     * the callee occurrence to call with the receiver first. `lens` marks one that takes a lens
+     * on its receiver, which a `where` clause states. Absent when no call resolved.
      */
-    methodCalls?: { node: NodeId; callee: NodeId }[];
+    methodCalls?: { node: NodeId; callee: NodeId; lens?: true }[];
+    /** Every `for`. Absent when there is none. */
+    loops?: ElaboratedLoop<SemanticType, string>[];
     /** Pure closure conversion: exactly-once callbacks closed over the current dependencies. */
     supplies?: NodeId[];
     /** The `taken` copies that move what they name. */
@@ -240,7 +276,12 @@ export type Elaboration = {
     traps?: ElaboratedTrap[];
     signature: {
         quantified: TypeVariableId[];
-        constraints?: { receiver: SemanticType; member: string; type: SemanticType }[];
+        constraints?: {
+            receiver: SemanticType;
+            member: string;
+            type: SemanticType;
+            each?: TypeVariableId[];
+        }[];
         bounds?: Bound[];
         callsOnce?: readonly number[];
         rows?: RowConstraint[];
@@ -314,7 +355,8 @@ export class ElaborationBuilder {
     private nextBorrow = 0;
     readonly bindings: (Omit<BindingRecord, 'initialType'> & { initialType: Ty })[] = [];
     readonly uses: Elaboration['uses'] = [];
-    readonly methodCalls: { node: NodeId; callee: NodeId }[] = [];
+    readonly methodCalls: { node: NodeId; callee: NodeId; lens?: true }[] = [];
+    readonly loops: ElaboratedLoop<Ty, number>[] = [];
     readonly borrows: Elaboration['borrows'] = [];
     readonly temporaryLenses: {
         node: NodeId;
@@ -331,7 +373,7 @@ export class ElaborationBuilder {
         type: Ty;
         arguments: { parameter: TypeVariableId; type: Ty }[];
         constraint?: number;
-        evidence?: MethodEvidence<Ty>[];
+        evidence?: MethodEvidence<Ty, number>[];
         /** A use within the recursion group, whose arguments `finish` is given. */
         recursive?: true;
     }[] = [];
@@ -510,12 +552,28 @@ export class ElaborationBuilder {
                     return convert(t);
             }
         };
+        // The variables a clause binds, and those of the evidence given to one.
+        const bound = new Map<number, string>(
+            scheme.constraints?.flatMap(({ each = [] }, i) =>
+                each.map((id, k) => [id, eachParameter(this.context.id, i, k)] as const),
+            ),
+        );
+        const bind = (i: MethodEvidence<Ty, number>): void => {
+            i.each?.forEach((id) => bound.set(id, `${this.context.id}/r${id}`));
+            i.evidence?.forEach(bind);
+        };
+        for (const i of this.instantiations) i.evidence?.forEach(bind);
+        for (const { evidence } of this.loops) if (evidence) bind(evidence);
         const convert = (t: Ty): SemanticType => {
             switch (t.tag) {
                 case 'meta':
                     return { tag: 'variable', id: variable(t.id), rigid: false };
                 case 'rigid':
-                    return { tag: 'variable', id: `${this.context.id}/r${t.id}`, rigid: true };
+                    return {
+                        tag: 'variable',
+                        id: bound.get(t.id) ?? `${this.context.id}/r${t.id}`,
+                        rigid: !bound.has(t.id),
+                    };
                 case 'con':
                     return { ...t, args: t.args.map(type) };
                 case 'tuple':
@@ -610,7 +668,7 @@ export class ElaborationBuilder {
             return found.tag === 'tuple' ? [] : [{ node, presence: found }];
         });
         cancellations.forEach((c) => scan(c.presence));
-        const evidence = (i: MethodEvidence<Ty>): MethodEvidence<SemanticType> => ({
+        const evidence = (i: MethodEvidence<Ty, number>): MethodEvidence<SemanticType> => ({
             definition: i.definition,
             type: type(i.type),
             ...(i.constraint !== undefined ? { constraint: i.constraint } : {}),
@@ -619,6 +677,7 @@ export class ElaborationBuilder {
                 type: i.recursive ? convert(a.type) : type(a.type),
             })),
             ...(i.evidence ? { evidence: i.evidence.map(evidence) } : {}),
+            ...(i.each ? { each: i.each.map((id) => bound.get(id)!) } : {}),
         });
         const result: Elaboration = {
             schemaVersion: 1,
@@ -632,6 +691,25 @@ export class ElaborationBuilder {
             bindings: this.bindings.map((b) => ({ ...b, initialType: type(b.initialType) })),
             uses: this.uses,
             ...(this.methodCalls.length ? { methodCalls: this.methodCalls } : {}),
+            ...(this.loops.length
+                ? {
+                      loops: this.loops.map((l) => {
+                          const places = (found: LoopPlace<Ty>[]) =>
+                              found.map((p) => ({ ...p, type: type(p.type) }));
+                          return {
+                              node: l.node,
+                              mode: l.mode,
+                              element: type(l.element),
+                              ...(l.builtIn ? { builtIn: l.builtIn } : {}),
+                              ...(l.evidence ? { evidence: evidence(l.evidence) } : {}),
+                              env: places(l.env),
+                              view: places(l.view),
+                              captured: places(l.captured),
+                              local: places(l.local),
+                          };
+                      }),
+                  }
+                : {}),
             borrows: this.borrows,
             ...(this.shared.size ? { shared: [...this.shared] } : {}),
             temporaryLenses: this.temporaryLenses.map((m) => ({
@@ -719,10 +797,11 @@ export class ElaborationBuilder {
                 quantified,
                 ...(scheme.constraints
                     ? {
-                          constraints: scheme.constraints.map((c) => ({
+                          constraints: scheme.constraints.map(({ each, ...c }) => ({
                               ...c,
                               receiver: type(c.receiver),
                               type: type(c.type),
+                              ...(each ? { each: each.map((id) => bound.get(id)!) } : {}),
                           })),
                       }
                     : {}),

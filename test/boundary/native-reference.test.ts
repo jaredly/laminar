@@ -170,9 +170,6 @@ describe('C and Go describe a reference interface as TypeScript does', () => {
                 expect(codes(entry('((Int, Int)) => Int'), profile, abi)).toContain(
                     'boundary/unsupported-tuple',
                 );
-                expect(codes(entry('(Option(Int)) => Int'), profile, abi)).toContain(
-                    'boundary/unsupported-nominal',
-                );
                 expect(codes(entry('(mut ~Int) => Int', '(mut ~x) { 0 }'), profile, abi)).toContain(
                     'boundary/lens',
                 );

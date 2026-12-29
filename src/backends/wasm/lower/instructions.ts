@@ -1,9 +1,9 @@
 import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 import { positions } from '@/src/typed-ir/typed-ir.ts';
 import { drop } from '../runtime.ts';
-import { call, get, i32, type Instruction as I } from '../syntax.ts';
+import { call, get, i32, set, type Instruction as I } from '../syntax.ts';
 import { beginArenaRegion, endArenaRegion } from './arena.ts';
-import { lowerCase, lowerThrow, lowerTry } from './branches.ts';
+import { lowerCase, lowerLoop, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
 import { directScalarRead, directSwapToken } from './direct.ts';
 import {
@@ -165,8 +165,11 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
         }
         case 'construct':
             return valueFromPointer(f.low, i.out, lowerConstruct(f, i));
-        case 'move':
+        case 'move': {
+            const place = i.slot.path.length ? undefined : f.scalarPlaces.get(i.slot.place);
+            if (place) return scalarValue(place.layout, place.type, get(place.local));
             return valueFromPointer(f.low, i.out, lowerMove(f, i));
+        }
         case 'scalar-read':
         case 'copy-read': {
             if (i.slot.path.length === 0) {
@@ -189,6 +192,7 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             return valueFromPointer(f.low, i.out, call('lens_get', ref(f, i.slot).pointer));
         }
         case 'acquire': {
+            if (f.scalarAcquires.has(i.out.id)) return unitValue();
             const direct = f.allowDirect ? f.directPlaces.get(i.slot.place) : undefined;
             if (direct?.plan) {
                 const path = positions(i.slot.path);
@@ -218,12 +222,16 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
         case 'lens-construct':
             return valueFromPointer(f.low, i.out, lowerLensConstruct(f, i));
         case 'swap': {
+            const written = f.scalarAcquires.get(i.lens);
+            if (written !== undefined) return swapScalarPlace(f, i, written);
             const direct = directSwapToken(f, i);
             if (direct) return direct;
             return valueFromPointer(f.low, i.out, lowerSwap(f, i));
         }
         case 'give':
             return lowerGive(f, i);
+        case 'loop':
+            return lowerLoop(f, i, lowerBlock);
         case 'scope': {
             const result = lowerBlock(f, i.body);
             // A diverging block has no result value; keep the nominal output representation
@@ -306,6 +314,18 @@ function lowerLensConstruct(f: FunctionState, i: Of<'lens-construct'>): I {
             ? pointerWord(f, value(f, i.items[0]), 'constructor lens payload')
             : lensTuple(f, i.items);
     return f.b.lens(3, payload, tag(f.low, i.name));
+}
+
+/** Writes a place that is kept in a typed local, and gives what it held. */
+function swapScalarPlace(f: FunctionState, i: Of<'swap'>, id: string): LoweredValue {
+    const { b } = f;
+    const place = f.scalarPlaces.get(id) ?? unsupported(`Missing scalar place ${id}`);
+    const old =
+        layout(f.low, i.out.layout).kind === 'unit'
+            ? unitValue()
+            : scalarValue(i.out.layout, place.type, b.save(get(place.local), place.type));
+    b.emit(set(place.local, readScalar(f, value(f, i.value), 'swap value')));
+    return old;
 }
 
 function lowerSwap(f: FunctionState, i: Of<'swap'>): I {

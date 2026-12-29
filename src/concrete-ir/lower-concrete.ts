@@ -596,6 +596,25 @@ export function lowerConcreteProgram(
                         out,
                         body: lower(i.body, values.get(i.out.id) ?? divergentResult),
                     };
+                if (i.op === 'loop') {
+                    const { each, ...loop } = i;
+                    return {
+                        ...loop,
+                        out,
+                        body: lower(i.body, values.get(i.out.id) ?? divergentResult),
+                        ...(each
+                            ? {
+                                  each: {
+                                      list: each.list,
+                                      element: {
+                                          ...each.element,
+                                          layout: layout(values.get(each.element.id)!),
+                                      },
+                                  },
+                              }
+                            : {}),
+                    };
+                }
                 if (i.op === 'try')
                     return {
                         op: 'try',

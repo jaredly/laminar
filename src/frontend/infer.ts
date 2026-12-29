@@ -1,6 +1,13 @@
 import { lensName, openLens, parameterLensMode, readOnlyPart } from './infer/lens-mode.ts';
 import { isHostService } from '../host-services.ts';
-import { validateWhereClause } from './where-clauses.ts';
+import { eachParameter } from '../core/semantic.ts';
+import {
+    pickedByUses,
+    validateWhereClause,
+    walkerNames,
+    walkers,
+    type WalkMode,
+} from './where-clauses.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-table.ts';
 import type {
@@ -20,12 +27,21 @@ import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
 import { NominalResolver } from './infer/nominal.ts';
+import {
+    builtInSource,
+    headers,
+    storesNone,
+    walkerType,
+    writeClause,
+    type Walk,
+} from './infer/walkers.ts';
 import { PlaceEnvironment } from './infer/places.ts';
 import type { Copy } from './infer/copies.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 import type { InferVisitContext } from './infer/visit/context.ts';
 import { alternativePatterns } from './infer/visit/alternatives.ts';
 import { caseBody, lensCase } from './infer/visit/case.ts';
+import { forBody } from './infer/visit/for.ts';
 import { lambda } from './infer/visit/lambda.ts';
 import { alias, letBody } from './infer/visit/let.ts';
 import { throwValue, tryBody } from './infer/visit/try.ts';
@@ -184,8 +200,9 @@ const discardedValues = (tree: unknown): WeakSet<object> => {
         if (discarded) found.add(n);
         for (const [key, child] of Object.entries(n)) {
             if (n.type === 'let' && key === 'value') pending.push([child, n.pat.type === 'drop']);
-            // Nothing takes what the cleanup of a computed lens gives.
-            else if (n.type === 'aslens' && key === 'body') pending.push([child, true]);
+            // Nothing takes what the cleanup of a computed lens gives, or a pass of a loop.
+            else if ((n.type === 'aslens' || n.type === 'for') && key === 'body')
+                pending.push([child, true]);
             else if (
                 key === 'body' &&
                 (n.type === 'let' || n.type === 'inject' || n.type === 'try')
@@ -521,7 +538,7 @@ export class Inferencer implements InferVisitContext {
             : target || constraint !== undefined
               ? []
               : imports.values.get(name)!.parameters;
-        this.builder.instantiations.push({
+        const made: (typeof this.builder.instantiations)[number] = {
             node: this.builder.node(node),
             definition:
                 constraint !== undefined
@@ -533,11 +550,20 @@ export class Inferencer implements InferVisitContext {
             type: result.type,
             ...(constraint !== undefined ? { constraint } : {}),
             ...(evidence.length ? { evidence } : {}),
-            arguments: parameters.map((p) => ({
-                parameter: p.parameter,
-                type: result.arguments.get(p.local)!,
-            })),
-        });
+            arguments:
+                constraint !== undefined
+                    ? this.pickedArguments(
+                          constraint,
+                          scheme.quantified.map((id) => result.arguments.get(id)!),
+                      )
+                    : parameters.map((p) => ({
+                          parameter: p.parameter,
+                          type: result.arguments.get(p.local)!,
+                      })),
+        };
+        this.builder.instantiations.push(made);
+        if (target)
+            this.targetUses.push({ target, given: made, loc: (node as { loc: number }).loc });
         return result.type;
     }
     selfName?: string;
@@ -1022,26 +1048,137 @@ export class Inferencer implements InferVisitContext {
         /** The members whose own clauses led here. */
         chain: string[];
         /** Filled in once the member is known. */
-        evidence: MethodEvidence<Ty>;
+        evidence: MethodEvidence<Ty, number>;
+        /** The loop that needs it, if one does. */
+        walk?: Walk;
+    }[] = [];
+    /** The uses of members of the group, each of which a clause inferred for one is given to. */
+    private targetUses: {
+        target: Inferencer;
+        given: { evidence?: MethodEvidence<Ty, number>[] };
+        loc: number;
+        chain?: string[];
     }[] = [];
     private constraintsOf(declaration: Decl, vars: Map<string, Ty>): MethodRequirement[] {
-        return (declaration.constraints ?? []).map((c) => ({
-            receiver: this.annotations.valueAnnotation(c.receiver, vars),
-            member: c.member.text,
-            type: this.annotations.methodAnnotation(c.ann, vars),
-        }));
+        const picked = pickedByUses(declaration);
+        return (declaration.constraints ?? []).map((c, index) => {
+            const receiver = this.annotations.valueAnnotation(c.receiver, vars);
+            // Only this clause binds them, and all readings of it bind the same.
+            const each = [...picked[index]!].map((name) => {
+                const key = `${index}.${name}`;
+                const variable = this.pickedVariables.get(key) ?? this.solver.rigid();
+                this.pickedVariables.set(key, variable);
+                vars.set(name, variable);
+                return (variable as Ty & { tag: 'rigid' }).id;
+            });
+            const type = this.annotations.methodAnnotation(c.ann, vars);
+            for (const name of picked[index]!) vars.delete(name);
+            return {
+                receiver,
+                member: c.member.text,
+                type,
+                ...(each.length ? { each } : {}),
+            };
+        });
+    }
+    /** The variables that uses of the methods of this definition's own clause pick. */
+    private pickedVariables = new Map<string, Ty>();
+    /** The type of a required method, with `make` standing for each variable a use picks. */
+    private methodType(c: MethodRequirement, make: () => Ty): { type: Ty; picked: Ty[] } {
+        const picked = (c.each ?? []).map(make);
+        if (!picked.length) return { type: c.type, picked };
+        const type = mapType(this.solver.resolve(c.type), (t) =>
+            t.tag === 'rigid' ? picked[c.each!.indexOf(t.id)] : undefined,
+        );
+        return { type, picked };
     }
     /** Ask for `requirements`, returning what will say which members they are. */
     private requireMethods(
         requirements: readonly MethodRequirement[],
         loc: number,
         chain: string[] = [],
-    ): MethodEvidence<Ty>[] {
+    ): MethodEvidence<Ty, number>[] {
         return requirements.map((requirement) => {
             const evidence = { definition: '', arguments: [], type: requirement.type };
             this.pendingMethods.push({ requirement, loc, chain, evidence });
             return evidence;
         });
+    }
+    /** Ask for the member that walks `receiver` as the header of a loop does. */
+    requireWalker(mode: WalkMode, receiver: Ty, whole: Ty, at: Spot): Walk {
+        const arrow = () => ({
+            needs: this.solver.fresh(),
+            throws: this.effects.throws.freshRow(at.loc),
+            effects: freshEffect(),
+        });
+        const parts = {
+            mode,
+            receiver,
+            whole,
+            element: this.solver.fresh(),
+            replaceable: this.solver.fresh(),
+            env: this.solver.fresh(),
+            envReplaceable: this.solver.fresh(),
+            view: this.solver.fresh(),
+            visit: arrow(),
+            walker: arrow(),
+        };
+        const type = walkerType(parts);
+        const walk: Walk = {
+            ...parts,
+            at,
+            evidence: { definition: '', arguments: [], type },
+            throwsItself: [],
+            performsItself: [],
+        };
+        const member = walkers[mode];
+        // Two loops over one type that is not known yet go over the same elements.
+        for (const { walk: earlier } of this.pendingMethods)
+            if (earlier?.mode === mode && this.sameReceiver(earlier.receiver, receiver)) {
+                this.solver.unify(earlier.element, walk.element, at.loc);
+                break;
+            }
+        this.pendingMethods.push({
+            requirement: { receiver, member, type },
+            loc: at.loc,
+            chain: [],
+            evidence: walk.evidence,
+            walk,
+        });
+        this.solveMethods();
+        return walk;
+    }
+    /** A loop over a built-in type, which has no member for it: what it gives and throws. */
+    private walkBuiltIn(walk: Walk, name: string): void {
+        const { mode, walker, at } = walk;
+        const source = builtInSource(name)!;
+        if (!source.modes.includes(mode))
+            this.error('unsatisfied-method', at.loc, storesNone(name));
+        const type = this.solver.shape(walk.receiver);
+        this.solver.unify(
+            walk.element,
+            source.element(type.tag === 'con' ? type.args : []),
+            at.loc,
+        );
+        this.oneArrow(walk);
+        walk.found = 'built-in';
+        walk.evidence.definition = name;
+        // A throw leaves the elements that the loop has not come to.
+        if (mode === 'owned')
+            this.effects.hazards.push({
+                kind: 'lost',
+                row: walker.throws,
+                loc: at.loc,
+                what: 'the body of this loop',
+                name: 'what is left of its source',
+                type: walk.element,
+            });
+    }
+    /** The walker needs, throws and performs what the body does. */
+    oneArrow({ visit, walker, at }: Walk): void {
+        this.solver.unify(walker.needs, visit.needs, at.loc);
+        this.solver.unify(walker.throws, visit.throws, at.loc);
+        this.solver.effects.merge(visit.effects, walker.effects, at.loc);
     }
     /** Solve before a result is inspected, and once more before publishing a group. */
     solveMethods(final = false): void {
@@ -1049,18 +1186,32 @@ export class Inferencer implements InferVisitContext {
             changed = false;
             for (let i = 0; i < this.pendingMethods.length;) {
                 const pending = this.pendingMethods[i]!;
-                const { requirement: c, loc, chain } = pending;
+                const { requirement: c, loc, chain, walk } = pending;
                 const receiver = this.solver.prune(c.receiver);
+                // Each use of the method picks some of its types, so what is given takes any.
+                const { type: wanted, picked } = this.methodType(c, () => this.solver.anyType());
+                const each = picked.map((t) => (t as Ty & { tag: 'rigid' }).id);
+                const bound = each.length ? { each } : {};
                 const own = this.bodyConstraints.find(
                     (b) => b.member === c.member && this.sameReceiver(b.receiver, receiver),
                 );
                 if (own) {
-                    this.fitMethod(own.type, c.type, loc, `forwarded ${c.member}`);
+                    const { type, picked: given } = this.methodType(own, () => this.solver.fresh());
+                    this.fitMethod(type, wanted, loc, `forwarded ${c.member}`, each, [
+                        c.type,
+                        own.type,
+                    ]);
+                    const constraint = this.bodyConstraints.indexOf(own);
                     Object.assign(pending.evidence, {
                         definition: '$constraint',
-                        constraint: this.bodyConstraints.indexOf(own),
-                        type: own.type,
+                        constraint,
+                        type,
+                        arguments: this.pickedArguments(constraint, given),
+                        ...bound,
                     });
+                    if (walk) walk.found = 'clause';
+                } else if (walk && receiver.tag === 'con' && builtInSource(receiver.name)) {
+                    this.walkBuiltIn(walk, receiver.name);
                 } else {
                     const owner = nominalOwner(this, receiver);
                     if (owner === undefined) {
@@ -1072,7 +1223,7 @@ export class Inferencer implements InferVisitContext {
                         this.error(
                             unresolved ? 'ambiguous-constraint' : 'unsatisfied-method',
                             loc,
-                            `Cannot satisfy ${printType(this.solver.resolve(receiver))}.${c.member}: ${unresolved ? 'the receiver is not determined; add an annotation or a where clause' : 'only nominal types with visible members satisfy method constraints'}`,
+                            `Cannot satisfy ${printType(this.solver.resolve(receiver))}.${c.member}: ${unresolved ? 'the receiver is not determined; add an annotation or a where clause' : 'only nominal types with visible members satisfy method constraints'}${this.neededBy(walk)}`,
                         );
                     }
                     const label = `${printType(this.solver.resolve(receiver))}.${c.member}`;
@@ -1086,19 +1237,24 @@ export class Inferencer implements InferVisitContext {
                     // In the group's own variables, as every other use of a name is.
                     const member = this.scope.get(name)?.scheme;
                     try {
+                        // A `Range` has no walker for the headers that lend elements.
+                        if (!member && walkerNames.has(c.member) && builtInSource(owner))
+                            this.error('unknown-member', loc, storesNone(owner));
                         if (!member) this.unknownMember(owner, c.member, loc);
+                        const required = this.solver.prune(wanted);
                         methodTargetFromScheme(
                             { ...member, body: this.solver.prune(member.body) },
                             name,
                             name,
                             loc,
+                            required.tag === 'fn' && required.args[0]?.tag === 'flow',
                         );
                     } catch (error) {
                         if (!(error instanceof TypeDiagnostic)) throw error;
                         this.error(
                             'unsatisfied-method',
                             loc,
-                            `Cannot satisfy ${label}: ${error.message}`,
+                            `Cannot satisfy ${label}: ${error.message}${this.neededBy(walk)}`,
                         );
                     }
                     // Group members use the same variables as their bodies, never a polymorphic instance.
@@ -1107,7 +1263,22 @@ export class Inferencer implements InferVisitContext {
                     const selected = target
                         ? { type: member!.body, constraints: [], arguments: new Map<number, Ty>() }
                         : this.solver.instantiateWithArguments(member!, false, loc);
-                    this.fitMethod(selected.type, c.type, loc, label);
+                    const itself = this.solver.prune(selected.type);
+                    if (walk && !target && itself.tag === 'fn') {
+                        walk.throwsItself = this.listedCases(itself.throws);
+                        walk.performsItself = this.effects.trace.names(this.solver.effects, [
+                            itself.effects,
+                        ]);
+                    }
+                    this.fitMethod(
+                        selected.type,
+                        wanted,
+                        loc,
+                        label,
+                        each,
+                        [c.type, ...(target ? [selected.type] : [])],
+                        !!target,
+                    );
                     const definition = target
                         ? target.builder.context.id
                         : this.group.imports.values.definition(name);
@@ -1128,12 +1299,125 @@ export class Inferencer implements InferVisitContext {
                         })),
                         ...(target ? { recursive: true } : {}),
                         ...(evidence.length ? { evidence } : {}),
+                        ...bound,
                     });
+                    if (target)
+                        this.targetUses.push({
+                            target,
+                            given: pending.evidence,
+                            loc,
+                            chain: [...chain, label],
+                        });
+                    if (walk) {
+                        walk.found = 'member';
+                        walk.callee = { name, definition, scheme: member! };
+                    }
                 }
                 this.pendingMethods.splice(i, 1);
                 changed = true;
             }
         }
+    }
+    private neededBy(walk: Walk | undefined): string {
+        return walk
+            ? `. A \`${headers[walk.mode]}\` loop goes over its source with that member`
+            : '';
+    }
+    /**
+     * The clause of a definition with no signature is what its loops, and the clauses of what it
+     * calls, still need of the types that its callers pick. Only walkers are inferred: the header
+     * of a loop says how the source and the elements are passed, as no other call does.
+     */
+    private static inferClauses(group: Group): void {
+        for (let changed = true; changed;) {
+            changed = false;
+            for (const member of group.members) {
+                const found = member.missingClause();
+                if (!found) continue;
+                if (member.declaration) member.refuseMissingClause(found);
+                member.addClause(found);
+                changed = true;
+            }
+            if (changed) for (const member of group.members) member.solveMethods();
+        }
+    }
+    /** A walker that is needed of a type variable which the type of the definition reaches. */
+    private missingClause(): MethodRequirement | undefined {
+        const { ast } = this;
+        if (ast.type !== 'fn' || !ast.name || ast.constant) return undefined;
+        const reached = this.solver.free(withMethods(this.type!, this.bodyConstraints));
+        const pending = this.pendingMethods.find(({ requirement: { receiver, member } }) => {
+            const t = this.solver.prune(receiver);
+            return walkerNames.has(member) && t.tag === 'meta' && reached.has(t.id);
+        });
+        if (!pending) return undefined;
+        const { requirement: c, walk } = pending;
+        const { type, picked } = walk
+            ? this.walkerClause(walk)
+            : this.methodType(c, () => this.solver.rigid());
+        const each = picked.map((t) => (t as Ty & { tag: 'rigid' }).id);
+        return {
+            receiver: c.receiver,
+            member: c.member,
+            type,
+            ...(each.length ? { each } : {}),
+        };
+    }
+    /** What a loop needs, with `env` and `view` left to each use. */
+    private walkerClause(walk: Walk): { type: Ty; picked: Ty[] } {
+        const env = this.solver.rigid(),
+            view = this.solver.rigid();
+        const type = walkerType({
+            ...walk,
+            env,
+            view,
+            whole: REPLACEABLE,
+            envReplaceable: REPLACEABLE,
+            replaceable: REPLACEABLE,
+        });
+        return { type, picked: [env, view] };
+    }
+    private addClause(clause: MethodRequirement): void {
+        this.bodyConstraints.push(clause);
+        // The clause is the last of the definition's, as its evidence is of each use's.
+        for (const user of this.group.members)
+            for (const { target, given, loc, chain } of [...user.targetUses])
+                if (target === this)
+                    given.evidence = [
+                        ...(given.evidence ?? []),
+                        ...user.requireMethods([clause], loc, chain),
+                    ];
+    }
+    private refuseMissingClause(clause: MethodRequirement): never {
+        const pending = this.pendingMethods.find(
+            (p) =>
+                p.requirement.member === clause.member &&
+                this.sameReceiver(p.requirement.receiver, clause.receiver),
+        )!;
+        const { name, loc } = this.declaration!;
+        const error = new TypeDiagnostic(
+            'missing-constraint',
+            pending.loc,
+            `Add where [${this.writtenClause(clause)}] to the signature of ${name.text}, ${
+                pending.walk ? 'so that this loop can go over' : 'since what is used here goes over'
+            } its type variable`,
+        );
+        error.related.push({ loc, label: 'the signature is here' });
+        throw error;
+    }
+    /** `clause` as a signature would write it, in the names the signature has. */
+    private writtenClause(clause: MethodRequirement): string {
+        // What the signature says the body has not been told yet. This is an error whether or not
+        // the two agree, so where they do not is left out.
+        try {
+            this.solver.unify(this.type!, this.signature!, NOWHERE);
+        } catch (e) {
+            if (!(e instanceof TypeDiagnostic)) throw e;
+        }
+        this.literals.defaultLiterals();
+        // Gives each mode that nothing decided its default.
+        this.solver.generalize(clause.receiver, [clause]);
+        return writeClause(this.solver, this.effects.throws, clause, this.signatureVariables);
     }
     private sameReceiver(a: Ty, b: Ty): boolean {
         const x = this.solver.prune(a),
@@ -1144,10 +1428,45 @@ export class Inferencer implements InferVisitContext {
             x.id === (y as typeof x).id
         );
     }
-    private fitMethod(actual: Ty, required: Ty, loc: number, name: string): void {
+    /** What a use of method `constraint` of the enclosing clause gives the variables it picks. */
+    private pickedArguments(constraint: number, picked: readonly Ty[]) {
+        return picked.map((type, k) => ({
+            parameter: eachParameter(this.builder.context.id, constraint, k),
+            type,
+        }));
+    }
+    private fitMethod(
+        actual: Ty,
+        required: Ty,
+        loc: number,
+        name: string,
+        /** Variables of `required` that stand for any type. */
+        any: readonly number[] = [],
+        /** What else speaks of the variables of either type, so cannot come to hold one of `any`. */
+        outside: readonly Ty[] = [],
+        /** Whether `actual` is the one type that a member of the recursion group has. */
+        together = false,
+    ): void {
+        const open = any.length
+            ? outside
+                  .flatMap((t) => [...this.solver.free(t)])
+                  .map((id) => ({ tag: 'meta', id }) as Ty)
+            : [];
         const names = new Map<number, string>();
         const shown = printType(this.solver.resolve(actual), undefined, names);
         const wanted = printType(this.solver.resolve(required), undefined, names);
+        const variables = any.map(
+            (id) => `\`${printType({ tag: 'rigid', id }, undefined, names)}\``,
+        );
+        const generic = variables.length
+            ? `. Each use of the method picks ${listed(variables, 'and')}, so the member must accept any type there${
+                  together
+                      ? '. This one is checked together with the function that uses it, since each calls the other, so it has only one type here'
+                      : ''
+              }`
+            : together
+              ? '. This member is checked together with the function that uses it, since each calls the other, so it has only one type here'
+              : '';
         try {
             this.solver.unify(
                 fitKind(
@@ -1161,20 +1480,58 @@ export class Inferencer implements InferVisitContext {
         } catch (error) {
             if (!(error instanceof TypeDiagnostic) || error.code === 'undeclared-effect')
                 throw error;
+            const itself = this.solver.prune(actual);
+            const own = itself.tag === 'fn' ? this.listedCases(itself.throws) : [];
+            // A row that has to be another and more: only what a function it is given throws fits.
+            const reason =
+                error.code === 'infinite-type' && own.length
+                    ? `The member throws ${listed(own, 'and')} besides what the function it is given does, and nothing else is allowed for; catch that in the member`
+                    : error.message;
             this.error(
                 'unsatisfied-method',
                 loc,
-                `Member ${name} has type ${shown}; required ${wanted}. ${error.message}`,
+                `Member ${name} has type ${shown}; required ${wanted}. ${reason}${generic}`,
             );
         }
+        // A type that is decided once cannot be one that every use picks, nor can a row of fields
+        // that the member adds to.
+        const holds = (t: Ty) => {
+            let found = false;
+            mapType(this.solver.resolve(t), (v) => {
+                if (v.tag === 'rigid' && any.includes(v.id)) found = true;
+                return undefined;
+            });
+            return found;
+        };
+        if (open.some(holds) || any.some((id) => this.solver.rowKind(id)))
+            this.error(
+                'unsatisfied-method',
+                loc,
+                `Member ${name} has type ${shown}; required ${wanted}${generic}`,
+            );
     }
     /** `owner.member` is not in scope. The checker says why, since it knows what was declared. */
     unknownMember(owner: string, member: string, loc: number): never {
         this.options.methodMember?.(owner, member, loc);
         this.error('unknown-member', loc, `\`${owner}\` has no member \`${member}\``);
     }
+    /** How a lens on the receiver `place` is spelled, if it is what the function was given. */
+    private lensOfParameter(place: Lens | undefined): string {
+        while (place?.type === 'field') place = place.target;
+        if (place?.type !== 'id' || this.ast.type !== 'fn') return '';
+        const { text } = place;
+        const given = this.ast.args.find(({ pat }) => names(pat).includes(text));
+        if (given?.pat.type !== 'lens') return '';
+        return given.lensMode === 'read' ? '~' : 'mut ~';
+    }
     /** Synthetic occurrence checked through the ordinary ownership/effects call path. */
-    constrainedCallee(receiver: Ty, member: string, loc: number, env: Env): Linear | undefined {
+    constrainedCallee(
+        receiver: Ty,
+        member: string,
+        loc: number,
+        env: Env,
+        place?: Lens,
+    ): { callee: Linear; lens: boolean } | undefined {
         const index = this.bodyConstraints.findIndex(
             (c) => c.member === member && this.sameReceiver(c.receiver, receiver),
         );
@@ -1188,25 +1545,33 @@ export class Inferencer implements InferVisitContext {
                 this.error(
                     'missing-constraint',
                     loc,
-                    `Add where [a.${member} : (a) => result] to the signature to call .${member} on its type variable`,
+                    `Add where [a.${member} : (${this.lensOfParameter(place)}a) => result] to the signature to call .${member} on its type variable`,
                 );
             return undefined;
         }
-        const { receiver: variable, type } = this.bodyConstraints[index]!;
-        const written = this.declaration!.constraints![index]!.receiver;
-        const text = `${written.type === 'id' ? written.text : printType(variable)}.${member}`;
+        const required = this.bodyConstraints[index]!;
+        const { receiver: variable } = required;
+        const written = this.declaration?.constraints?.[index]?.receiver;
+        const text = `${written?.type === 'id' ? written.text : printType(variable)}.${member}`;
         if (!env.has(text)) {
+            // Uses share all but the variables that each of them picks.
+            const { type, picked } = this.methodType(required, () => this.solver.fresh());
+            const quantified = picked.map((t) => (t as Ty & { tag: 'meta' }).id);
             env.set(
                 text,
                 this.ownership.globalBinding(
                     text,
-                    mono(type),
+                    { quantified, body: type },
                     `constraint/${this.builder.context.id}/${index}`,
                 ),
             );
             this.constraintCallees.set(text, index);
         }
-        return { type: 'id', text, loc };
+        const type = this.solver.prune(required.type);
+        return {
+            callee: { type: 'id', text, loc },
+            lens: type.tag === 'fn' && type.args[0]?.tag === 'flow',
+        };
     }
 
     ast!: Linear;
@@ -1408,6 +1773,7 @@ export class Inferencer implements InferVisitContext {
                 ].flatMap((t) => [...solver.free(t)]),
             );
         for (const m of members) m.solveMethods();
+        Inferencer.inferClauses(group);
         if (group.mutual) Inferencer.settleGroupThrows(group, given);
         for (const m of members) {
             m.deferred.forEach((check) => check());
@@ -1657,10 +2023,18 @@ export class Inferencer implements InferVisitContext {
             declaration.loc,
             new Set(omitted),
         );
+        inferredInstance.constraints.forEach((c, i) => {
+            const stated = contractInstance.constraints[i]!.type,
+                written = declaration.constraints![i]!;
+            // The body decided a type of the clause that the signature leaves to its callers.
+            this.expect(c.type, stated, written.loc, () => ({
+                subject: `the method \`.${c.member}\` of the \`where\` clause`,
+                sentence: (expected, found) =>
+                    `the \`where\` clause gives \`.${c.member}\` the type \`${expected}\`, but the body uses it as \`${found}\``,
+                expected: 1,
+            }));
+        });
         try {
-            inferredInstance.constraints.forEach((c, i) =>
-                this.solver.unify(c.type, contractInstance.constraints[i]!.type, declaration.loc),
-            );
             this.solver.unify(
                 this.asDeclared(inferredInstance.type, stated, type, declaration.loc),
                 contractInstance.type,
@@ -1893,8 +2267,11 @@ export class Inferencer implements InferVisitContext {
         const vars = new Map<string, Ty>();
         const stated = this.annotations.annotation(declaration.ann, vars);
         this.bodyConstraints = this.constraintsOf(declaration, vars);
+        this.signatureVariables = vars;
         return stated.tag === 'plain' && stated.value.tag === 'fn' ? stated.value : undefined;
     }
+    /** What the names of variables in the definition's own signature stand for in its body. */
+    private signatureVariables: ReadonlyMap<string, Ty> = new Map();
     /** The variables that something outside the code being checked has a say in. */
     externalVariables(): Set<number> {
         // What any member throws stays open while another body can still add to it.
@@ -1902,6 +2279,10 @@ export class Inferencer implements InferVisitContext {
             [
                 ...this.external,
                 ...this.bodyConstraints.map((c) => c.type),
+                // A walker that is not known yet may become a clause, which callers satisfy.
+                ...this.pendingMethods.flatMap(({ requirement: c }) =>
+                    walkerNames.has(c.member) ? [c.type] : [],
+                ),
                 ...this.group.members.map((m) => m.selfThrows),
                 ...this.group.openRows,
             ].flatMap((t) => [...this.solver.free(t)]),
@@ -2589,6 +2970,8 @@ export class Inferencer implements InferVisitContext {
                 return lambda(this, n, env, expected);
             case 'case':
                 return caseBody(this, n, env, expected);
+            case 'for':
+                return forBody(this, n, env);
             case 'throw':
                 return throwValue(this, n, env);
             case 'try':

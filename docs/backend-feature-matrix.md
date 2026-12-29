@@ -1,6 +1,6 @@
 # Language feature × backend matrix
 
-Status as of **2026-12-28**, after [ABI 3 for C and Go](done/c-go-abi3-plan.md). This is a hand-maintained overview
+Status as of **2026-12-29**, after [`for` loops](done/for-loops-plan.md). This is a hand-maintained overview
 for comparing the backends at a glance. The detailed and authoritative sources remain:
 
 - [`docs/architecture.md`](architecture.md) — pipeline stages and which IR each backend consumes
@@ -42,6 +42,8 @@ explain the non-obvious cells.
 | Lists & vectors | Yes | Yes | Yes | Yes | Yes | Yes |
 | Pattern matching & destructuring | Yes | Yes | Yes | Yes | Yes | Yes |
 | Recursion & mutual recursion | Yes | Yes | Yes | Yes | Yes | Yes |
+| `for` over a `Range`, `Vector`, `List` or slice | Yes²⁵ | Yes | Yes | Yes | Yes | Yes |
+| `for` over a type with a walker, and in a generic function | Yes | Partial²⁷ | Yes | Yes²⁶ | Yes | Yes²⁶ |
 | `impl` blocks, constants, receiver calls | Yes | Yes | Yes | Yes | Yes | Yes |
 | Source modules & imports | Yes | Yes³ | Yes | Yes | Yes | Yes³ |
 | Schema derivation (`derive schema`) | Yes | No⁴ | Yes | Yes | Yes | Yes³ |
@@ -51,13 +53,13 @@ explain the non-obvious cells.
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Pure syntax (`--pure`) | Yes | Yes | Yes | Yes | Yes | Yes |
-| Shared and `mut` bindings | Yes | No⁵ | Yes | Yes | Yes | Yes |
-| Linear resources (`type linear T`) | Yes | Partial⁵ | Yes | Yes | Yes | Yes⁶ |
-| Function ownership kinds (`once` / `linear` function types) | Yes | Partial⁵ | Yes | Yes | Yes | No⁷ |
+| Shared and `mut` bindings | Yes | Yes⁵ | Yes | Yes | Yes | Yes |
+| Linear resources (`type linear T`) | Yes | Yes | Yes | Yes | Yes | Yes⁶ |
+| Function ownership kinds (`once` / `linear` function types) | Yes | Yes | Yes | Yes | Yes | No⁷ |
 | Dependency injection (`inject`, `#name`, needs rows) | Yes | No⁸ | Yes | Yes | Yes | Yes⁹ |
 | Borrowed lens parameters & projections (`~x`, field/index/computed lenses) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Type-changing slots and lens shapes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Read-only lens parameters (`~x`) | Yes | No⁵ | Yes | Yes | Yes | Yes |
+| Read-only lens parameters (`~x`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Owned lens parameters (`own ~x`) | Yes | Partial¹⁰ | Yes | Yes | Yes | Yes |
 | Returned lenses, lens-valued matches/scopes, manual restoration (`lens`, `aslens`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |
@@ -93,11 +95,9 @@ explain the non-obvious cells.
    broader codec coverage on Wasm is not asserted by those suites.
 4. No schema suite covers the linear backend, and schema code generally reads shared values,
    which it rejects.
-5. The value-passing/linear backend has no sharing, so it reports `unsupported-linear` for a
-   shared read or a read-only lens. Linear resources, owned lenses and `once`/`linear` functions
-   lower when the program has neither. A program in pure syntax never has them. The shared
-   linear corpus runs 805 of 813 samples; the 8 rejections are seven that read shared values
-   and `heapsize`.
+5. The value-passing/linear backend copies a shared value wherever it is read. Read-only lenses,
+   linear resources, owned lenses and `once`/`linear` functions lower. The shared linear corpus
+   runs 821 of 822 samples; the other uses `heapsize`.
 6. Internal `type linear` resources work on direct Wasm. Resources at a host-boundary signature
    are not supported on the direct Wasm profiles (need ABI 2; `boundary/wasm-wire-resource`);
    see the boundary table below.
@@ -148,6 +148,13 @@ explain the non-obvious cells.
     through the generated loader (`wasm-direct-node`/`wasm-direct-browser`).
 24. CLI `run --hot-reload --target native` or `--target go` swaps whole-program versions into the
     running process, with no REPL. Under ABI 3 an edit that changes a layout that the host has asks for a restart. See [hot reload](hot-reload.md#compiled-programs).
+25. A loop over one of these is a real loop on every compiled target, and uses no stack for each pass. The
+    reference evaluator takes about 30 µs for a pass.
+26. A walker that ends by calling itself does so by a jump on TypeScript, C, Go and direct Wasm. On C a few
+    walkers still use stack for each element: one whose last call lends a local of its own, one that keeps
+    `visit` in a value, and some in the same recursion group as the loop. Direct Wasm frees nothing between
+    the elements of such a walk, so a long one can exhaust the arena.
+27. JavaScript uses stack for each element of such a type. Some walks overflow at about 8,000 elements.
 
 ## Host boundary and platform profiles
 
@@ -159,7 +166,7 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | --- | --- | --- | --- | --- | --- |
 | Scalars, `String`, `Vector(U8)`, records, closed unions, nominal sums/records, recursive types, checked-error payloads | Yes | Yes | Yes | Yes | Playground hooks |
 | `List(t)` / `Vector(t)` crossing as sequences | Yes | Yes | Yes | Yes (list length uses arena, not stack) | Playground hooks |
-| `Option(t)` at a hosted signature | Only with ABI 3 (`boundary/unsupported-nominal`) | Only with ABI 3 | Yes (nominal-sum stop-gap) | No | — |
+| `Option(t)` at a hosted signature | Yes (a nominal sum) | Yes (a nominal sum) | Yes (a nominal sum) | Yes (a nominal sum) | — |
 | Host-boundary resources | Yes (ABI 2; handles under ABI 3) | Yes (ABI 2; handles under ABI 3, which an entry can borrow too) | Yes (ABI 2; handles under ABI 3) | No (ABI 2; `boundary/wasm-wire-resource`) | — |
 | ABI 3, values by reference ([guide](platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3)) | Yes | Yes | Yes (`ts-node`, `ts-browser`) | No | — |
 | Lending data to `mut ~T` | Only with ABI 3 (`boundary/lens`) | Only with ABI 3 | Only with ABI 3 | No | — |

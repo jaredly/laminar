@@ -1,0 +1,3 @@
+fn f(xs) {
+    for x of xs { g(x) }
+}

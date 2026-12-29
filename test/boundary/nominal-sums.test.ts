@@ -260,7 +260,7 @@ describe('nominal sums: validation', () => {
 
     it('reports payload problems at the case and position, and every independent one', () => {
         const diagnostics = rejection(
-            sourceFixture(`    type Bad = [Fine(Int), Chars(Char), Maybe(String, Option(Int))]
+            sourceFixture(`    type Bad = [Fine(Int), Chars(Char), Maybe(String, (Int, Int))]
     at :: (Bad) => ()
     fn at(b) { () }`),
         );
@@ -270,8 +270,8 @@ describe('nominal sums: validation', () => {
                 'parameter 0.case "Chars".payload 0: Char is not in the version-1 transfer subset',
             ],
             [
-                'boundary/unsupported-nominal',
-                'parameter 0.case "Maybe".payload 1: Option is not transferable yet; it is handled separately from lists',
+                'boundary/unsupported-tuple',
+                'parameter 0.case "Maybe".payload 1: tuples are not transferable; use a closed record',
             ],
         ]);
     });
@@ -314,21 +314,14 @@ describe('nominal sums: validation', () => {
         expect(gated.map((d) => d.code)).toEqual(['boundary/unsupported-nominal']);
     });
 
-    it('leaves Option on its own diagnostic', () => {
-        const diagnostics = rejection(
+    it('accepts Option as an ordinary nominal sum (see options.test.ts)', () => {
+        const boundary = validated(
             sourceFixture(`    at :: (Option(Int)) => Option(Int)
     fn at(o) { o }`),
         );
-        expect(diagnostics.map((d) => [d.code, d.message])).toEqual([
-            [
-                'boundary/unsupported-nominal',
-                'parameter 0: Option is not transferable yet; it is handled separately from lists',
-            ],
-            [
-                'boundary/unsupported-nominal',
-                'result: Option is not transferable yet; it is handled separately from lists',
-            ],
-        ]);
+        const sums = nominalSums(boundary);
+        expect(sums).toHaveLength(1);
+        expect(sums[0]!.shape.cases.map((entry) => entry.name)).toEqual(['None', 'Some']);
     });
 
     it('leaves an unchanged transparent record a record', () => {

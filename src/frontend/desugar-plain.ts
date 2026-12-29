@@ -55,7 +55,11 @@ const ids = (pat: ArmPat): Id[] => {
     }
 };
 
-export function desugarPlain(source: Linear): PlainResult {
+/** `lensMembers` are the methods the definition's `where` clause gives a lens receiver. */
+export function desugarPlain(
+    source: Linear,
+    lensMembers: ReadonlySet<string> = new Set(),
+): PlainResult {
     const plainBinders = new Set<number>();
     let fresh = 0;
     const bind = (scope: Scope, pat: ArmPat, mode: Mode): Scope => {
@@ -199,6 +203,16 @@ export function desugarPlain(source: Linear): PlainResult {
                     body: linear(n.body, letScope(n, scope)),
                 };
             }
+            case 'for':
+                // The binding is that of a parameter: `~x` and `mut x` are `mut`, and `x` is plain.
+                return {
+                    ...n,
+                    source: term(n.source, scope),
+                    body: linear(
+                        n.body,
+                        bind(scope, n.pat, n.mut || n.pat.type === 'lens' ? 'mut' : 'plain'),
+                    ),
+                };
             case 'case':
                 return {
                     ...n,
@@ -293,6 +307,19 @@ export function desugarPlain(source: Linear): PlainResult {
             const target = n.fn.target,
                 root = rootOf(target);
             if (root && scope.get(root.text) === 'plain') {
+                if (lensMembers.has(n.method.name))
+                    return {
+                        ...n,
+                        method: { ...n.method, copied: true },
+                        fn: {
+                            ...n.fn,
+                            // Marked as a lens of a shared place, unlike the copies that reads make.
+                            target: unshared(
+                                copyOf(lens(target as Lens, scope), target.loc),
+                            ) as Linear,
+                        },
+                        args: n.args.map((a) => term(a, scope)),
+                    };
                 const temporary = `$recv${fresh++}`,
                     receiver = { type: 'id' as const, text: temporary, loc: target.loc };
                 const body = {
