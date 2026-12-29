@@ -50,7 +50,7 @@ checked-errors {
 }
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
-  block 1: {"debugCells":["module/source/definition/%40source%40plus/p3"],"releaseCells":["module/source/definition/%40source%40plus/p3"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+  block 1: {"debugCells":["module/source/definition/%40source%40plus/p3"],"releaseCells":["module/source/definition/%40source%40plus/p3"],"releaseDirectPlaces":["module/source/definition/%40source%40plus/p3"],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
   block 2: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
 }
 "
@@ -61,12 +61,17 @@ exports[`incoming-lens: optimized print fixture agrees across inspection backend
 typed-ir 1
 unit module/source/definition/%40source%40inc : (Int / Int) -> () {
     fn lambda0 : (Int / Int) -> () captures () parameters (lens $p0 $p0: Int) {
-        %1: () / Int = acquire $p0
-        %2: Int = move $p0
+        %1: Int / Int = acquire $p0
+        %2: Int = scalar-read $p0
         %3: Int = 1: Int
         %4: Int = native native/+ <native/+/q0: Int> (%2, %3)
-        %5: () = swap(%1, %4)
-        return %5
+        %5: Int = swap(%1, %4)
+        %6: () = scope {
+            bind _: Int = %5
+            %7: () = ()
+            return %7
+        }
+        return %6
         cleanup {restored $p0 : Int}
     }
     entry {
@@ -84,7 +89,7 @@ unit entry1 : Int {
             %4: () = call %3(%2)
             %5: Int = scope {
                 bind _: () = %4
-                %6: Int = move $p0
+                %6: Int = scalar-read $p0
                 return %6
             }
             return %5
@@ -96,39 +101,42 @@ unit entry1 : Int {
 facts {
   0: closure effects=unknown completion=unknown
   1: acquire effects=[] completion=empty provenance={"kind":"reborrow","slot":{"path":[],"place":"module/source/definition/%40source%40inc/p2"}} ownership={"completion":[],"owner":"module/source/definition/%40source%40inc/p2","path":[],"retained":[{"kind":"incoming","place":"module/source/definition/%40source%40inc/p2"}],"root":{"path":[],"place":"module/source/definition/%40source%40inc/p2"},"version":"unknown"}
-  2: move effects=unknown completion=unknown
+  2: scalar-read effects=["mutable-read","debug-fullness"] completion=empty escape=none
   3: constant effects=unknown completion=unknown
   4: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
   5: swap effects=unknown completion=unknown
-  6: constant effects=unknown completion=unknown
-  7: scope effects=unknown completion=unknown
-  8: bind effects=unknown completion=unknown
-  9: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"module/source/expression/0/p0"}} ownership={"completion":[],"owner":"module/source/expression/0/p0","path":[],"retained":[],"root":{"path":[],"place":"module/source/expression/0/p0"},"version":"module/source/expression/0/v1"}
-  10: global effects=unknown completion=unknown
-  11: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
-  12: scope effects=unknown completion=unknown
-  13: bind effects=unknown completion=unknown
-  14: move effects=unknown completion=unknown
+  6: scope effects=unknown completion=unknown
+  7: bind effects=unknown completion=unknown
+  8: constant effects=unknown completion=unknown
+  9: constant effects=unknown completion=unknown
+  10: scope effects=unknown completion=unknown
+  11: bind effects=unknown completion=unknown
+  12: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"module/source/expression/0/p0"}} ownership={"completion":[],"owner":"module/source/expression/0/p0","path":[],"retained":[],"root":{"path":[],"place":"module/source/expression/0/p0"},"version":"module/source/expression/0/v1"}
+  13: global effects=unknown completion=unknown
+  14: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
+  15: scope effects=unknown completion=unknown
+  16: bind effects=unknown completion=unknown
+  17: scalar-read effects=["mutable-read","debug-fullness"] completion=empty escape=none
 }
 completions {
   block 0: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
   block 1: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
-  block 2: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
+  block 3: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
 }
 uses {
-  block 0: [{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v6"}]
-  block 1: [{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v0"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v2"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v3"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v4"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v5"}]
-  block 2: [{"cleanup":0,"computational":1,"value":"module/source/expression/0/v0"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v1"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v2"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v3"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v4"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v5"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v6"}]
+  block 0: [{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v8"}]
+  block 1: [{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v0"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v2"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v3"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v4"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v5"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v6"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40inc/v7"}]
+  block 3: [{"cleanup":0,"computational":1,"value":"module/source/expression/0/v0"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v1"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v2"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v3"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v4"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v5"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v6"}]
 }
 checked-errors {
   block 0: {"cases":[],"open":false}
   block 1: {"cases":[],"open":false}
-  block 2: {"cases":[],"open":false}
+  block 3: {"cases":[],"open":false}
 }
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
   block 1: {"debugCells":["module/source/definition/%40source%40inc/p2"],"releaseCells":["module/source/definition/%40source%40inc/p2"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
-  block 2: {"debugCells":["module/source/expression/0/p0"],"releaseCells":["module/source/expression/0/p0"],"releaseDirectPlaces":[],"releaseTerminalMoves":[14],"releaseTypedPlaces":[{"place":"module/source/expression/0/p0","type":{"args":[],"name":"Int","tag":"con"}}]}
+  block 3: {"debugCells":["module/source/expression/0/p0"],"releaseCells":["module/source/expression/0/p0"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[{"place":"module/source/expression/0/p0","type":{"args":[],"name":"Int","tag":"con"}}]}
 }
 "
 `;
@@ -146,7 +154,7 @@ unit entry0 : Int {
         } catch %6: union {Boom: (Int)} {
             %4: Int = case %6 {
                 Boom($p0) -> {
-                    %5: Int = move $p0
+                    %5: Int = scalar-read $p0
                     return %5
                     cleanup {drop $p0}
                 }
@@ -162,7 +170,7 @@ facts {
   2: variant effects=unknown completion=unknown
   3: throw effects=unknown completion=unknown
   4: case effects=unknown completion=unknown
-  5: move effects=unknown completion=unknown
+  5: scalar-read effects=["mutable-read","debug-fullness"] completion=empty escape=none
 }
 completions {
   block 0: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
@@ -186,18 +194,23 @@ exports[`scoped-restoration: optimized print fixture agrees across inspection ba
 typed-ir 1
 unit module/source/definition/%40source%40shifted : (Int / Int) -> Int / Int {
     fn lambda0 : (Int / Int) -> Int / Int captures () parameters (lens $p0 $p0: Int) {
-        %1: Int = move $p0
+        %1: Int = scalar-read $p0
         %2: Int = 2: Int
         %3: Int = native native/+ <native/+/q0: Int> (%1, %2)
         %4: Int / Int = aslens %3 backing $p1 holds ($p0) deferred {
             %5: Int = move $p1
             bind $p2: Int = %5
-            %6: () / Int = acquire $p0
-            %7: Int = move $p2
+            %6: Int / Int = acquire $p0
+            %7: Int = scalar-read $p2
             %8: Int = 2: Int
             %9: Int = native native/- <native/-/q0: Int> (%7, %8)
-            %10: () = swap(%6, %9)
-            return %10
+            %10: Int = swap(%6, %9)
+            %11: () = scope {
+                bind _: Int = %10
+                %12: () = ()
+                return %12
+            }
+            return %11
             cleanup {drop $p2}
         }
         return %4
@@ -220,7 +233,7 @@ unit entry1 : Int {
             %6: Int = swap(%4, %5)
             %7: Int = scope {
                 bind _: Int = %6
-                %8: Int = move $p0
+                %8: Int = scalar-read $p0
                 return %8
             }
             return %7
@@ -231,49 +244,52 @@ unit entry1 : Int {
 }
 facts {
   0: closure effects=unknown completion=unknown
-  1: move effects=unknown completion=unknown
+  1: scalar-read effects=["mutable-read","debug-fullness"] completion=empty escape=none
   2: constant effects=unknown completion=unknown
   3: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
-  4: aslens effects=unknown completion=[{"block":2,"kind":"cleanup"}] provenance={"backing":"module/source/definition/%40source%40shifted/p4","kind":"scoped"} ownership={"completion":[{"backing":"module/source/definition/%40source%40shifted/p4","body":{"block":2},"kind":"user"}],"owner":"module/source/definition/%40source%40shifted/v11","path":[],"retained":[],"root":{"path":[],"place":"module/source/definition/%40source%40shifted/p4"},"version":"module/source/definition/%40source%40shifted/v11"}
+  4: aslens effects=unknown completion=[{"block":2,"kind":"cleanup"}] provenance={"backing":"module/source/definition/%40source%40shifted/p4","kind":"scoped"} ownership={"completion":[{"backing":"module/source/definition/%40source%40shifted/p4","body":{"block":2},"kind":"user"}],"owner":"module/source/definition/%40source%40shifted/v13","path":[],"retained":[],"root":{"path":[],"place":"module/source/definition/%40source%40shifted/p4"},"version":"module/source/definition/%40source%40shifted/v13"}
   5: move effects=unknown completion=unknown
   6: bind effects=unknown completion=unknown
   7: acquire effects=[] completion=empty provenance={"kind":"reborrow","slot":{"path":[],"place":"module/source/definition/%40source%40shifted/p3"}} ownership={"completion":[],"owner":"module/source/definition/%40source%40shifted/p3","path":[],"retained":[{"kind":"incoming","place":"module/source/definition/%40source%40shifted/p3"}],"root":{"path":[],"place":"module/source/definition/%40source%40shifted/p3"},"version":"unknown"}
-  8: move effects=unknown completion=unknown
+  8: scalar-read effects=["mutable-read","debug-fullness"] completion=empty escape=none
   9: constant effects=unknown completion=unknown
   10: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
   11: swap effects=unknown completion=unknown
-  12: constant effects=unknown completion=unknown
-  13: scope effects=unknown completion=unknown
-  14: bind effects=unknown completion=unknown
-  15: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"module/source/expression/0/p0"}} ownership={"completion":[],"owner":"module/source/expression/0/p0","path":[],"retained":[],"root":{"path":[],"place":"module/source/expression/0/p0"},"version":"module/source/expression/0/v1"}
-  16: global effects=unknown completion=unknown
-  17: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"normal":"unknown","returnedLens":"deferred","trap":"bypass-cleanup"} ownership={"completion":[{"kind":"unknown"}],"owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
-  18: constant effects=unknown completion=unknown
-  19: swap effects=unknown completion=unknown
-  20: scope effects=unknown completion=unknown
-  21: bind effects=unknown completion=unknown
-  22: move effects=unknown completion=unknown
+  12: scope effects=unknown completion=unknown
+  13: bind effects=unknown completion=unknown
+  14: constant effects=unknown completion=unknown
+  15: constant effects=unknown completion=unknown
+  16: scope effects=unknown completion=unknown
+  17: bind effects=unknown completion=unknown
+  18: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"module/source/expression/0/p0"}} ownership={"completion":[],"owner":"module/source/expression/0/p0","path":[],"retained":[],"root":{"path":[],"place":"module/source/expression/0/p0"},"version":"module/source/expression/0/v1"}
+  19: global effects=unknown completion=unknown
+  20: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"normal":"unknown","returnedLens":"deferred","trap":"bypass-cleanup"} ownership={"completion":[{"kind":"unknown"}],"owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
+  21: constant effects=unknown completion=unknown
+  22: swap effects=unknown completion=unknown
+  23: scope effects=unknown completion=unknown
+  24: bind effects=unknown completion=unknown
+  25: scalar-read effects=["mutable-read","debug-fullness"] completion=empty escape=none
 }
 completions {
   block 0: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
-  block 1: {"calls":"unknown","result":{"completion":[{"backing":"module/source/definition/%40source%40shifted/p4","body":{"block":2},"kind":"user"},{"kind":"observe","step":{"kind":"restored","slot":{"path":[],"place":"module/source/definition/%40source%40shifted/p3"},"type":{"args":[],"name":"Int","tag":"con"}}}],"owner":"module/source/definition/%40source%40shifted/v11","path":[],"retained":[],"root":{"path":[],"place":"module/source/definition/%40source%40shifted/p4"},"version":"module/source/definition/%40source%40shifted/v11"}}
-  block 3: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
+  block 1: {"calls":"unknown","result":{"completion":[{"backing":"module/source/definition/%40source%40shifted/p4","body":{"block":2},"kind":"user"},{"kind":"observe","step":{"kind":"restored","slot":{"path":[],"place":"module/source/definition/%40source%40shifted/p3"},"type":{"args":[],"name":"Int","tag":"con"}}}],"owner":"module/source/definition/%40source%40shifted/v13","path":[],"retained":[],"root":{"path":[],"place":"module/source/definition/%40source%40shifted/p4"},"version":"module/source/definition/%40source%40shifted/v13"}}
+  block 4: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
 }
 uses {
-  block 0: [{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v12"}]
-  block 1: [{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v1"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v10"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v11"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v2"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v3"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v4"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v5"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v7"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v8"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v9"}]
-  block 3: [{"cleanup":0,"computational":1,"value":"module/source/expression/0/v0"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v1"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v2"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v3"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v4"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v5"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v6"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v7"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v8"}]
+  block 0: [{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v14"}]
+  block 1: [{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v1"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v10"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v11"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v12"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v13"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v2"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v3"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v4"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v5"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v7"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v8"},{"cleanup":0,"computational":1,"value":"module/source/definition/%40source%40shifted/v9"}]
+  block 4: [{"cleanup":0,"computational":1,"value":"module/source/expression/0/v0"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v1"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v2"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v3"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v4"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v5"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v6"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v7"},{"cleanup":0,"computational":1,"value":"module/source/expression/0/v8"}]
 }
 checked-errors {
   block 0: {"cases":[],"open":false}
   block 2: {"cases":[],"open":false}
   block 1: {"cases":[],"open":false}
-  block 3: {"cases":[],"open":false}
+  block 4: {"cases":[],"open":false}
 }
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
   block 1: {"debugCells":["module/source/definition/%40source%40shifted/p3","module/source/definition/%40source%40shifted/p5","module/source/definition/%40source%40shifted/p4"],"releaseCells":["module/source/definition/%40source%40shifted/p3","module/source/definition/%40source%40shifted/p4","module/source/definition/%40source%40shifted/p5"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[{"place":"module/source/definition/%40source%40shifted/p5","type":{"args":[],"name":"Int","tag":"con"}}]}
-  block 3: {"debugCells":["module/source/expression/0/p0"],"releaseCells":["module/source/expression/0/p0"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+  block 4: {"debugCells":["module/source/expression/0/p0"],"releaseCells":["module/source/expression/0/p0"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
 }
 "
 `;

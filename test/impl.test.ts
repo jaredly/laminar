@@ -2085,9 +2085,9 @@ test "twice" {
 const record = {a: [:1:]}
 test "copies" {
     let mut v = dup(vector)
-    v[0] := 10
+    v[0] = 10
     let mut r = dup(record)
-    r.a[0] := 20
+    r.a[0] = 20
     assertEqual(v, [:10, 2:])
     assertEqual(vector, [:1, 2:])
     assertEqual(record, {a: [:1:]})

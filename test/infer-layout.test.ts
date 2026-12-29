@@ -40,6 +40,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../mismatch',
         '../nominal',
         '../types',
+        'copies',
     ],
     nominal: [
         '../../lowering/pattern-coverage',
@@ -74,6 +75,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../types',
         'context',
         'explain',
+        'copies',
     ],
     places: [
         '../../keys',
@@ -86,7 +88,10 @@ const allowedImports: Record<string, readonly string[]> = {
         'explain',
         'imports',
         'lens-mode',
+        'copies',
     ],
+    // What a read that is not yet a copy or a move has left behind; it holds no state.
+    copies: ['../elaborated', '../types'],
     // What a lens may do, which every concern that sees one asks; it holds no state.
     'lens-mode': [
         '../../definition-names',
@@ -138,6 +143,7 @@ const allowedImports: Record<string, readonly string[]> = {
         'lens-mode',
         'places',
         'visit/context',
+        'copies',
     ],
     'visit/lambda': [
         '../../effects',
@@ -178,6 +184,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../types',
         'context',
         'visit/context',
+        'copies',
     ],
     'visit/try': [
         '../../throws',

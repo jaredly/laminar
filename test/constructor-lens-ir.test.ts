@@ -96,7 +96,7 @@ describe('executing constructor lenses', () => {
     let mut x = 1
     match ~pick(true, ~x) {
         Some(y) -> {
-            y := 5
+            y = 5
             ()
         }
         None -> ()
@@ -111,7 +111,7 @@ describe('executing constructor lenses', () => {
 fn bx(mut ~a) ~{Box.Box(a)}
 {
     let mut x = 1
-    bx(~x) := Box.Box(5)
+    bx(~x) = Box.Box(5)
     x
 }`),
         ).toEqual(5);

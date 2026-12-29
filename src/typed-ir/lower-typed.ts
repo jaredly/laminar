@@ -28,6 +28,7 @@ import { key } from '../keys.ts';
 export { importScheme } from '../core/ir-scheme.ts';
 import { verifyElaboration } from '../frontend/verify-elaboration.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
+import { copyInstance } from './place-semantics.ts';
 import {
     encodeInt,
     encodeNumber,
@@ -427,11 +428,28 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         operation: Operation,
         result = type(node),
     ): IRValue => emitAt(block, id(node), operation, result);
+    const copies = new Set(e.copies);
+    /** The read of a scalar, which copies it and leaves its place full. */
+    const scalarRead = (
+        b: IRBlock,
+        nodeId: string,
+        slot: SlotRef,
+        result: SemanticFlow,
+    ): IRValue => {
+        const dup = findScheme(imports, nativeDefinition('dup'));
+        const copy = dup && result.tag === 'plain' ? copyInstance(dup, result.value) : undefined;
+        if (!copy) return fail('Missing scalar copy', { nodeId } as object);
+        return emitAt(b, nodeId, { op: 'scalar-read', slot, copy }, result);
+    };
+    /** A name or field read for its value: a copy where the checker says so, or a move. */
+    const readValue = (b: IRBlock, nodeId: string, slot: SlotRef, result: SemanticFlow): IRValue =>
+        copies.has(nodeId)
+            ? scalarRead(b, nodeId, slot, result)
+            : emitAt(b, nodeId, { op: 'move', slot }, result);
     /** A selected member occurrence, which no source node names on its own. */
     const globalValue = (nodeId: string, b: IRBlock): IRValue => {
         const bound = bindingById(nodeId);
-        if (!bound.definition)
-            return emitAt(b, nodeId, { op: 'move', slot: ref(bound) }, typeById(nodeId));
+        if (!bound.definition) return readValue(b, nodeId, ref(bound), typeById(nodeId));
         const global = instanceById(nodeId),
             used = typeById(nodeId);
         // One that needs nothing, used where its type has needs, gets an adapter. So does
@@ -785,7 +803,10 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             callee: callee.id,
             args,
             ...(constant === undefined ? {} : { constant }),
-            ...((n as { share?: boolean }).share ? { share: true as const } : {}),
+            // A shared scalar that is read belongs to whoever reads it, so its copy is not shared.
+            ...((n as { share?: boolean }).share && !copies.has(id(n))
+                ? { share: true as const }
+                : {}),
         });
     };
     /** What a `taken` copy names. */
@@ -1058,7 +1079,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     parts: n.interp.map((p) => ({ value: linear(p.value, b).id, tail: p.tail })),
                 });
             case 'field':
-                return emit(b, n, { op: 'move', slot: ref(binding(n)) });
+                return readValue(b, id(n), ref(binding(n)), type(n));
             case 'tuple': {
                 if (n.items.length === 1) return linear(n.items[0], b);
                 return emit(
@@ -1246,12 +1267,9 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                             (m) => m.node === id(n) && m.binding === c.from,
                         );
                         if (!move) {
-                            const value = emit(
-                                b,
-                                n,
-                                { op: 'move', slot: ref(from) },
-                                irPlain(c.type),
-                            );
+                            const value = c.copy
+                                ? scalarRead(b, id(n), ref(from), irPlain(c.type))
+                                : emit(b, n, { op: 'move', slot: ref(from) }, irPlain(c.type));
                             return { place: to.place, value: value.id, type: c.type };
                         }
                         const write = move.write ?? fail('Missing captured lens contract', n);

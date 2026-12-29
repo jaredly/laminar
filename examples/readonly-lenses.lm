@@ -4,7 +4,7 @@
 app { host: platform "laminar:default" }
 
 fn step(mut ~state) {
-    state.ticks := dup(~state.ticks) + 1
+    state.ticks = dup(~state.ticks) + 1
     state.score := dup(~state.score) + dup(~state.ticks)
 }
 

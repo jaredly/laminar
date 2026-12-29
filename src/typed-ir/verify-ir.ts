@@ -22,6 +22,7 @@ import {
     comparableUnions,
     requirements,
     linearUnions,
+    isNumberPredicate,
     type Predicate,
 } from '../frontend/constraints.ts';
 import {
@@ -1477,7 +1478,18 @@ export function verifyTypedProgram(
             if (s.slots.has(place)) fail('Place allocated twice');
             s.slots.set(place, { type, empty: [], version: new Map() });
         };
+        /** A generic that can only be instantiated at a number, which is a scalar. */
+        const numberVariable = (type: SemanticType): boolean =>
+            type.tag === 'variable' &&
+            !!u.signature.bounds?.some(
+                (b) =>
+                    isNumberPredicate(b.predicate) &&
+                    u.signature.quantified[b.parameter] === type.id,
+            );
         const requireBound = (predicate: Predicate, type: SemanticType) => {
+            // Every number can be copied and dropped.
+            if ((predicate === 'Copyable' || predicate === 'Droppable') && numberVariable(type))
+                return;
             const remaining = requirements(predicate, type, nominal, (name) => linear.has(name));
             if (
                 !remaining ||
@@ -2025,7 +2037,9 @@ export function verifyTypedProgram(
                         lexicalPlace(i.slot.place);
                         if (
                             i.out.type.tag !== 'plain' ||
-                            (i.op === 'scalar-read' && !scalarCopyType(i.out.type.value))
+                            (i.op === 'scalar-read' &&
+                                !scalarCopyType(i.out.type.value) &&
+                                !numberVariable(i.out.type.value))
                         )
                             fail('Scalar read requires a scalar result', i.origin);
                         if (!full(s, i.slot)) fail('Use after move', i.origin);

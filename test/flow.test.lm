@@ -5,7 +5,7 @@
 // ~a means the same as a/a,
 // so this has type `Float/Int -> ()`, modifying the integer it was passed in place.
 inc :: (mut ~Float) => mut ()
-fn inc(mut ~x) {x := x + 1}
+fn inc(mut ~x) {x = x + 1}
 
 {
     let mut x = 5
@@ -184,7 +184,7 @@ fn take(mut ~a) {a := ()}
 ()
 
 map :: (mut (mut a) => mut b, mut a/b) => mut ()
-fn map(mut f, mut ~x) {x := f(x)}
+fn map(mut f, mut ~x) {x = f(x)}
 
 fn double(mut x) {(x * 2)}
 
@@ -246,7 +246,7 @@ fn fcomp(mut g, mut f, mut ~x) {~g(~f(~x))}
 
 {
     let mut x = ((1, 2), 3)
-    fcomp(fst, fst, ~x) := 5
+    fcomp(fst, fst, ~x) = 5
     x
 }
 
@@ -273,7 +273,7 @@ fn join(mut f, mut g, mut ~(x, y)) ~(f(~x), g(~y))
 // This isn't actually interesting in my setup
 //
 // swapPair :: (a, b)/(b, a) -> ()
-fn swapPair(mut ~(x, y)) {y := x := y}
+fn swapPair(mut ~(x, y)) {y = x := y}
 
 {
     let mut x = (1, 2)
@@ -318,7 +318,7 @@ closeFile :: Handle -> ~World -> ()
 fn pop(mut ~xs) (
     match xs {
         mut [y, ...ys] -> {
-            xs := ys
+            xs = ys
             y
         }
     }

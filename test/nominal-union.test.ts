@@ -378,7 +378,7 @@ fn ordinary(reply: Reply) {
         const source = `type Counter = [Number(Int), Idle]
 {
     let mut counter = Counter.Number(3)
-    match ~counter Counter.{ Number(n) -> n := n + 1; Idle -> () }
+    match ~counter Counter.{ Number(n) -> n = n + 1; Idle -> () }
     match counter Counter.{ Number(n) -> n; Idle -> 0 }
 }`;
         expect(executeTypedProgram(typedProgram(source))).toBe(4);
@@ -572,8 +572,8 @@ fn f() {
         expect(
             typeOf(`${types}f :: (mut ~Line) => mut ()
 fn f(mut ~l) {
-    l.from.x := l.to.x
-    l.to.x := 1.0
+    l.from.x = l.to.x
+    l.to.x = 1.0
 }`),
         ).toBe('(mut ~Line) ={![]}> mut ()');
     });
@@ -720,7 +720,9 @@ fn f(mut l) { l.to.y }`);
         const visit = (v: unknown): void => {
             if (!v || typeof v !== 'object') return;
             const node = v as { op?: string; slot?: { path: unknown[] } };
-            if (node.op === 'move' && node.slot?.path.length) paths.push(node.slot.path);
+            // A number is copied out, which is a `scalar-read` in place of a `move`.
+            if ((node.op === 'move' || node.op === 'scalar-read') && node.slot?.path.length)
+                paths.push(node.slot.path);
             Object.values(v).forEach(visit);
         };
         visit(program.units);
@@ -1033,15 +1035,15 @@ fn refilled(i) {
     let mut n = build(i + 0)
     let mut old = n.name
     let mut next = n.next
-    n.name := "new \${old}"
-    n.next := Some(Node.{name: "added \${i}", tags: [::], next: next})
+    n.name = "new \${old}"
+    n.next = Some(Node.{name: "added \${i}", tags: [::], next: next})
     n
 }
 overwritten :: (Int) => mut Node
 fn overwritten(i) {
     let mut n = build(i + 0)
     let mut old = n.name
-    n := Node.{name: "over \${old}", tags: [::], next: None}
+    n = Node.{name: "over \${old}", tags: [::], next: None}
     n
 }
 spread :: (Int) => mut Node
@@ -1071,7 +1073,7 @@ fn dropped(i) {
         let mut tags = n.tags
         let mut name = boom(i + 0)
         n.name := name
-        n.tags := tags
+        n.tags = tags
         dup("kept")
     } catch {
         Deep(m) -> "caught \${m}"
@@ -1080,7 +1082,7 @@ fn dropped(i) {
 rename :: (mut ~Node) ={[Deep(String)]}> ()
 fn rename(mut ~n) {
     let mut old = n.name
-    n.name := "renamed \${old}"
+    n.name = "renamed \${old}"
     let mut x = boom(1)
     ()
 }

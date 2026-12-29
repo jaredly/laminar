@@ -278,8 +278,14 @@ fn finish(mut c) {
     }
 }
 fn mightThrow(n) { if n < 1 { throw Bad } else { () } }
-fn parse(n) { if n < 1 { throw Bad } else { n * 1 } }
+fn parse(mut n) {
+    match n {
+        [] -> { throw Bad }
+        mut [h, ...t] -> [h, ...t]
+    }
+}
 `;
+// `parse` takes a list, which a read moves: a number would only be copied.
 const rule = (source: string) => code(`${conn}${source}`);
 
 describe('throws: lenses that end are ended', () => {
@@ -293,11 +299,13 @@ describe('throws: lenses that end are ended', () => {
     });
     it('requires a callback that would find a hole to throw nothing', () => {
         const source = 'fn mapInPlace(mut ~x, mut f) { x := f(x)\n () }';
-        expect(scheme(`${conn}fn mapInPlace(mut ~x, f) { x := f(x) }`)).toMatch(
+        expect(scheme(`${conn}fn mapInPlace(mut ~x, f) { x = f(x) }`)).toMatch(
             /\(mut a\) =\{c, \[\], !e\}> mut b\) =\{c, !e\}>/,
         );
         expect(
-            rule(`${source}\nfn go() {\n let mut n = 1\n mapInPlace(~n, fn (v) { parse(v) })\n }`),
+            rule(
+                `${source}\nfn go() {\n let mut n = [1]\n mapInPlace(~n, fn (mut v) { parse(v) })\n }`,
+            ),
         ).toBe('throws-mismatch');
     });
     it('lets a signature leave such a callback open to throwing nothing only', () => {
@@ -328,7 +336,7 @@ fn go() {
         // `x` outlives the `try`, so the arm may fill it.
         expect(
             rule(
-                'fn f(mut ~x) {\n try { x := parse(x)\n () } catch {\n Bad -> { x := 0\n () }\n }\n }',
+                'fn f(mut ~x) {\n try { x := parse(x)\n () } catch {\n Bad -> { x := [0]\n () }\n }\n }',
             ),
         ).toBe('accepted');
         // Left empty by the arm, it is empty when the function returns.
@@ -338,7 +346,7 @@ fn go() {
         // A borrow made inside the `try` would end on the way out.
         expect(
             rule(
-                'fn f() {\n let mut a = 1\n try {\n let b = ~a\n b := parse(b)\n ()\n } catch {\n Bad -> ()\n }\n }',
+                'fn f() {\n let mut a = [1]\n try {\n let b = ~a\n b := parse(b)\n ()\n } catch {\n Bad -> ()\n }\n }',
             ),
         ).toBe('unrestored-lens-on-throw');
     });
@@ -353,7 +361,7 @@ fn go() {
     }
 }`;
         expect(rule(source)).toBe('accepted');
-        const hole = `type Box = Int
+        const hole = `type Box = List(Int)
 fn f(mut ~box) {
     match ~box {
         Box.(n) -> {
@@ -401,7 +409,7 @@ describe('throws: nothing linear is lost', () => {
     });
     it('rejects a linear temporary', () => {
         expect(rule('fn f(n) { (Conn.(1), mightThrow(n)) }')).toBe('linear-live-at-throw');
-        expect(rule('fn g(mut c, n) { finish(c) }\nfn f(n) { g(Conn.(1), parse(n)) }')).toBe(
+        expect(rule('fn g(mut c, n) { finish(c) }\nfn f(mut n) { g(Conn.(1), parse(n)) }')).toBe(
             'linear-live-at-throw',
         );
     });
@@ -554,7 +562,7 @@ f(1)`;
 describe('throws: a callback that must throw nothing says why', () => {
     const mapInPlace = 'fn mapInPlace(mut ~x, mut f) {\n    x := f(x)\n    ()\n}\n';
     const given = (callee: string) =>
-        `fn go() {\n    let mut n = 1\n    ${callee}(~n, fn (v) { if v > 0 { throw Big } else { v * 1 } })\n}`;
+        `fn go() {\n    let mut n = [1]\n    ${callee}(~n, fn (mut v) { match v { [] -> { throw Big }\n mut [h, ...t] -> [h, ...t] } })\n}`;
     it('after a lens that would be left empty', () => {
         expect(message(mapInPlace + given('mapInPlace'))).toContain(
             '`mapInPlace` requires a function it is given to throw nothing: `x` is empty',

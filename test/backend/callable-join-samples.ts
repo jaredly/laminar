@@ -94,7 +94,7 @@ export const callableJoinSamples = [
     {
         name: 'joined callable with both lens ABIs',
         source: `fn choose(mut condition) {let mut offset = 3
- match condition {true -> fn (mut ~(x, y)) {x := x + offset}; false -> fn (mut ~(x, y)) {x := x + 7}}}
+ match condition {true -> fn (mut ~(x, y)) {x = x + offset}; false -> fn (mut ~(x, y)) {x = x + 7}}}
 {let mut pair = (1, 2)
  let mut a = 1
  let mut b = 2

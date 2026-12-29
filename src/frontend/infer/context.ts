@@ -7,6 +7,7 @@ import type { Scheme, Solver, Ty } from '../types.ts';
 import type { Pending } from '../../unwind.ts';
 import type { MethodTarget } from '../methods.ts';
 import type { AbstractNominalDefinition, NominalDefinition } from '../nominal.ts';
+import type { Copies, Copy } from './copies.ts';
 
 /**
  * Shared state types of the inferencer, moved out of `infer.ts` unchanged so that the concerns
@@ -71,6 +72,8 @@ export type Root = {
      * Only read for a path that is empty now.
      */
     vacated?: Map<string, Vacated>;
+    /** Paths a read may or may not have emptied: see `Copy`. */
+    pending?: Copies;
     borrows: Set<Borrow>;
     revisions: Map<string, Revision>;
     /**
@@ -88,6 +91,7 @@ export type Root = {
 export type PathState = {
     type: Ty;
     empty: Step[][];
+    pending?: Copies;
     revisions: Map<string, Revision>;
     moved?: boolean;
     callsOnce?: OnceParameters;
@@ -199,7 +203,13 @@ export class Env {
     }
 }
 /** A spread's value: what it holds now, what it held before any moves, and the emptied fields. */
-export type SpreadValue = { current: Ty; original: Ty; holes: Set<string> };
+export type SpreadValue = {
+    current: Ty;
+    original: Ty;
+    holes: Set<string>;
+    /** The fields that something was read from, and may have emptied. */
+    read: { name: string; copy: Copy }[];
+};
 export type View = {
     /** Stage final focus contents now; the returned action completes restoration. */
     provenance?: Binding[];

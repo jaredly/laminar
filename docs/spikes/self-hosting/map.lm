@@ -18,7 +18,7 @@ fn find(key, i, ~slots) {
 put :: (k, v, mut ~Map(k, v)) => () where [k.hash : (k) => Int]
 fn put(key, value, mut ~m) {
     let at = find(key, key.hash() % Vector.size(~m.slots), ~m.slots)
-    m.slots[at] := Entry.Full(dup(key), dup(value))
+    m.slots[at] = Entry.Full(dup(key), dup(value))
     ()
 }
 fn main() {

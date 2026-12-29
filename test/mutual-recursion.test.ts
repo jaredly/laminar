@@ -594,10 +594,10 @@ fn b(y, n) { a(y, n - 1) }`,
         bothGive(
             'fn a(mut v, n) { if n == 0 { v } else {\n b(~v, n - 1)\n v } }',
             `fn b(mut ~w, n) { if n == 0 {
- w := [:2:]
+ w = [:2:]
  () } else {
  let mut r = a([::], n - 1)
- w := r
+ w = r
  () } }`,
             {
                 a: '(mut Vector(Int), Int) ={![]}> mut Vector(Int)',
@@ -626,7 +626,7 @@ fn b(y, n) { a(y, n - 1) }`,
                 items(`{
  let mut v = (1, 2)
  {let l = ~b(~v, false)
- l := 10
+ l = 10
  ()}
  v }`)[0] as Linear,
             );
@@ -801,7 +801,7 @@ a :: (mut ~P, Int) => mut Int
 fn a(mut ~p, n) {
  let mut v = p.v
  let mut k = b(n)
- p.v := v
+ p.v = v
  k }`;
         const caller = (end: string) =>
             `fn b(n) { if n == 0 { ${end} } else {\n let mut x = P.{v: [:1:], n: 1}\n a(~x, n - 1) } }`;

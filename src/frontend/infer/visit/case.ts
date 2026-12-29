@@ -1,5 +1,6 @@
 import { names, type Focus, type Id, type Lens, type Linear, type Pat } from '../../ast.ts';
 import type { Pending } from '../../../unwind.ts';
+import type { Copies } from '../copies.ts';
 import type { Step } from '../../elaborated.ts';
 import { either, valueOf, type Hint } from '../../hints.ts';
 import { typeOf } from '../../identity.ts';
@@ -278,6 +279,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
         revisions: Map<string, Revision>;
         moved?: boolean;
         callsOnce?: OnceParameters;
+        pending: Copies;
     }[];
     const snapshot = (): Snapshot =>
         roots.map((r) => ({
@@ -287,6 +289,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
             revisions: new Map(r.revisions),
             moved: r.moved,
             callsOnce: r.callsOnce,
+            pending: new Map(r.pending),
         }));
     const restore = (states: Snapshot) =>
         roots.forEach((r, i) =>
@@ -295,12 +298,15 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
                 empty: [...states[i].empty],
                 borrows: new Set(states[i].borrows),
                 revisions: new Map(states[i].revisions),
+                pending: new Map(states[i].pending),
             }),
         );
     const initial = snapshot();
     const join = (states: Snapshot[]): Snapshot =>
         roots.map((_, i) => {
             const empty = states.flatMap((s) => s[i].empty);
+            const sides = states.map((s) => ({ type: s[i].type, pending: s[i].pending }));
+            const pending = ctx.ownership.joinPending(sides, empty, n.loc);
             const erase = (type: Ty) => {
                 const root: Root = {
                     type,
@@ -314,10 +320,10 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
                     ctx.ownership.put({ root, path }, tuple(), n.loc, false, true);
                 return root.type;
             };
-            const type = erase(states[0][i].type);
-            for (const state of states.slice(1)) {
+            const type = erase(sides[0]!.type);
+            for (const side of sides.slice(1)) {
                 try {
-                    ctx.solver.unify(type, erase(state[i].type), n.loc);
+                    ctx.solver.unify(type, erase(side.type), n.loc);
                 } catch (e) {
                     ctx.explain.explainBranchStates(e);
                     if (e instanceof TypeDiagnostic)
@@ -338,6 +344,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
             return {
                 type,
                 empty,
+                pending,
                 moved: states[0][i].moved,
                 callsOnce: states.map((s) => s[i].callsOnce).reduce(commonOnceParameters),
                 borrows: new Set(initial[i].borrows),
@@ -433,6 +440,21 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
         ];
         for (const use of uses) {
             const j = roots.indexOf(use.root);
+            // What another arm read from there may have moved it, unless it was a copy.
+            arms.forEach((other, k) => {
+                if (k === i) return;
+                for (const [key, { path, copy }] of other.state[j]!.pending) {
+                    if (initial[j]!.pending.has(key) || arm.state[j]!.pending.has(key)) continue;
+                    if (!ctx.ownership.overlaps(path, use.path)) continue;
+                    ctx.ownership.requireCopy(copy, () =>
+                        ctx.error(
+                            'branch-state',
+                            n.loc,
+                            'One arm of this lens consumes a value, which the lens of another arm still uses',
+                        ),
+                    );
+                }
+            });
             const lost = consumed.some((c, k) =>
                 c[j]!.some(
                     (path) =>
@@ -501,8 +523,13 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
                                 (path, k, all) => !all.slice(0, k).some((p) => covers(p, path)),
                             );
                         let { type, empty } = s;
+                        const pending: Copies = new Map(s.pending);
                         for (const path of locked) {
                             const own = arm.state[j];
+                            for (const [key, e] of pending)
+                                if (ctx.ownership.overlaps(e.path, path)) pending.delete(key);
+                            for (const [key, e] of own.pending)
+                                if (ctx.ownership.overlaps(e.path, path)) pending.set(key, e);
                             type = ctx.ownership.replaceAt(
                                 type,
                                 path,
@@ -518,6 +545,7 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
                             ...s,
                             type,
                             empty,
+                            pending,
                             borrows: new Set([...s.borrows, ...opened[i]![j]!]),
                         };
                     }),

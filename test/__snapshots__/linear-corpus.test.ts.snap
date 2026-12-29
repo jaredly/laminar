@@ -8,8 +8,8 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
   "rejected": [
     "import: heapsize: the native \`heapsize\`",
   ],
-  "running": 815,
-  "samples": 816,
+  "running": 821,
+  "samples": 822,
 }
 `;
 

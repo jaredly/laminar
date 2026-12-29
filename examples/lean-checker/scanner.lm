@@ -9,7 +9,7 @@ fn scanDelimiter(mut ~tokens: mut ~Tokens): () {
     match dup(~tokens) {
         Tokens.Empty -> throw Bad
         Tokens.Next(token, rest) -> {
-            tokens := dup(rest)
+            tokens = dup(rest)
             match token {
                 Token.Delimiter -> ()
                 Token.Text -> throw Bad
@@ -26,8 +26,8 @@ fn scanOrRecover(mut input: (Tokens, Bool)): ScanResult {
 }
 
 fn consumeBoth(mut ~left: mut ~Tokens, mut ~right: mut ~Tokens, fail: Bool): () {
-    left := dup(Tokens.Empty)
-    right := dup(Tokens.Next(Token.Delimiter, Tokens.Empty))
+    left = dup(Tokens.Empty)
+    right = dup(Tokens.Next(Token.Delimiter, Tokens.Empty))
     if fail { throw Bad } else { () }
 }
 

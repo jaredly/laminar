@@ -168,7 +168,7 @@ it('keeps one worker, appends cell output and hot-swaps a running body', async (
 
 it('rechecks an unchanged document when a load switches to Pure', async () => {
     const { send, messages } = rawWorker(await workerBundle);
-    const source = 'fn twice(x) { x + x }';
+    const source = 'fn twice(x) { (x, x) }';
     send({ kind: 'load', request: 1, source });
     expect(messages.some((m) => m.kind === 'ready')).toBe(true);
     send({ kind: 'load', request: 2, source, pure: true });

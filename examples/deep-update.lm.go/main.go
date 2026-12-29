@@ -2,24 +2,20 @@ package main
 
 import "fmt"
 
-type Unit struct{}
-
-const List_Int_nil uint32 = 0
-
-const List_Int_cons uint32 = 1
-
-type List_Int struct {
-	tag uint32
-	v0 Unit
-	v1 *Tuple_Int_List_Int
-}
-
 type Fields_Option_Int struct {
 	tag uint32
 	v0 *int64
-	restore Func_Option_Int_to_Unit_2f119e7d2a
+	restore Func_Option_Int_to_Unit_3a63ebfc06
 	context any
 }
+
+type Lens_List_Int struct {
+	read *List_Int
+	restore Func_List_Int_to_Unit_cec3fd0613
+	context any
+}
+
+type Unit struct{}
 
 const Option_Int_Some uint32 = 0
 
@@ -31,20 +27,24 @@ type Option_Int struct {
 	v1 Unit
 }
 
+const List_Int_nil uint32 = 0
+
+const List_Int_cons uint32 = 1
+
+type List_Int struct {
+	tag uint32
+	v0 Unit
+	v1 *Tuple_Int_List_Int
+}
+
 type Tuple_Int_List_Int struct {
 	item0 int64
 	item1 List_Int
 }
 
-type Lens_List_Int struct {
-	read *List_Int
-	restore Func_List_Int_to_Unit_19d917a3e3
-	context any
-}
+type Func_Option_Int_to_Unit_3a63ebfc06 func(environment any, arg0 Option_Int) Unit
 
-type Func_List_Int_to_Unit_19d917a3e3 func(environment any, arg0 List_Int) Unit
-
-type Func_Option_Int_to_Unit_2f119e7d2a func(environment any, arg0 Option_Int) Unit
+type Func_List_Int_to_Unit_cec3fd0613 func(environment any, arg0 List_Int) Unit
 
 type Backing_List_Int_d98167e7da struct {
 	read0 List_Int
@@ -119,14 +119,14 @@ func entry() List_Int {
 	case Option_Int_None:
 	}
 	if v34.restore != nil {
-		var v49 Option_Int
+		var v52 Option_Int
 		switch v34.tag {
 		case Option_Int_Some:
-			v49 = Option_Int{tag: Option_Int_Some, v0: *v34.v0}
+			v52 = Option_Int{tag: Option_Int_Some, v0: *v34.v0}
 		case Option_Int_None:
-			v49 = Option_Int{tag: Option_Int_None, v1: Unit{}}
+			v52 = Option_Int{tag: Option_Int_None, v1: Unit{}}
 		}
-		v34.restore(v34.context, v49)
+		v34.restore(v34.context, v52)
 	}
 	return *v35.read
 }

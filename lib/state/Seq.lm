@@ -39,7 +39,7 @@ impl Seq {
                     match place(rows, after, id, value) {
                         None -> None
                         Some(next) -> {
-                            seq := dup(Seq.(next))
+                            seq = dup(Seq.(next))
                             Some(Edit.Remove(id))
                         }
                     }
@@ -50,7 +50,7 @@ impl Seq {
                 match take(rows, id, None) {
                     None -> None
                     Some(found) -> {
-                        seq := dup(Seq.(found.rows))
+                        seq = dup(Seq.(found.rows))
                         Some(Edit.Insert(id, found.after, found.value))
                     }
                 }
@@ -62,7 +62,7 @@ impl Seq {
                     Some(found) -> match place(found.rows, after, id, found.value) {
                         None -> None
                         Some(next) -> {
-                            seq := dup(Seq.(next))
+                            seq = dup(Seq.(next))
                             Some(Edit.Move(id, found.after))
                         }
                     }
@@ -149,7 +149,7 @@ impl Bump {
     fn apply(Bump.(by), mut ~item) {
         let Item.(n) = !item
         if n + by < 0 { None } else {
-            item := Item.(n + by)
+            item = Item.(n + by)
             Some(Bump.(0 - by))
         }
     }

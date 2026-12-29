@@ -13,7 +13,7 @@ fn lookup(env: Env, key: Bool): Entry {
 }
 
 fn insert(mut ~env: mut ~Env, key: Bool, value: Bool): () {
-    env := dup(Env.Bind(key, value, dup(~env)))
+    env = dup(Env.Bind(key, value, dup(~env)))
     ()
 }
 

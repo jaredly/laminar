@@ -213,10 +213,6 @@
                 "code": "unbound-name"
             },
             {
-                "name": "test/flow.test.lm:555",
-                "code": "unrestored-lens"
-            },
-            {
                 "name": "test/flow.test.lm:560",
                 "code": "unbound-name"
             }

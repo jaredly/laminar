@@ -113,7 +113,7 @@ fn across(d: Float, size: Float): Float {
 // each element is read in a small helper of its own.
 fn random(mut ~seed: mut ~U32): Float {
     let next = dup(~seed) * 1664525 + 1013904223
-    seed := dup(next)
+    seed = dup(next)
     Float.fromInt(Int.fromInteger(next)) / 4294967296.0
 }
 
@@ -129,8 +129,8 @@ fn addAsteroid(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~see
         let vx = between(~seed, -70.0, 70.0)
         let vy = between(~seed, -70.0, 70.0)
         let shape = try { Float.floor(between(~seed, 0.0, 4.0)) } catch { _ -> 0 }
-        rocks[n] := Asteroid.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy), r: dup(r), size: dup(size), shape: dup(shape)}
-        count := n + 1
+        rocks[n] = Asteroid.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy), r: dup(r), size: dup(size), shape: dup(shape)}
+        count = n + 1
         ()
     } else {
         ()
@@ -140,8 +140,8 @@ fn addAsteroid(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~see
 fn addBoid(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, x: Float, y: Float, vx: Float, vy: Float) {
     let n = dup(~count)
     if n < Vector.size(~boids) {
-        boids[n] := Boid.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy)}
-        count := n + 1
+        boids[n] = Boid.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy)}
+        count = n + 1
         ()
     } else {
         ()
@@ -170,22 +170,22 @@ fn addClump(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut 
 
 fn removeAsteroid(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, i: Int) {
     let last = dup(~count) - 1
-    rocks[i] := dup(~rocks[last])
-    count := dup(last)
+    rocks[i] = dup(~rocks[last])
+    count = dup(last)
     ()
 }
 
 fn removeBoid(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, i: Int) {
     let last = dup(~count) - 1
-    boids[i] := dup(~boids[last])
-    count := dup(last)
+    boids[i] = dup(~boids[last])
+    count = dup(last)
     ()
 }
 
 fn removeBullet(mut ~bullets: mut ~Vector(Bullet), mut ~count: mut ~Int, i: Int) {
     let last = dup(~count) - 1
-    bullets[i] := dup(~bullets[last])
-    count := dup(last)
+    bullets[i] = dup(~bullets[last])
+    count = dup(last)
     ()
 }
 
@@ -235,13 +235,13 @@ fn addStressClumps(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~see
 // ---- starting a game -------------------------------------------------------------------------
 
 fn centerShip(mut ~state: mut ~State) {
-    state.shipX := widthF() * 0.5
-    state.shipY := heightF() * 0.5
-    state.shipVX := 0.0
-    state.shipVY := 0.0
-    state.headX := 0.0
-    state.headY := -1.0
-    state.safe := 2.0
+    state.shipX = widthF() * 0.5
+    state.shipY = heightF() * 0.5
+    state.shipVX = 0.0
+    state.shipVY = 0.0
+    state.headX = 0.0
+    state.headY = -1.0
+    state.safe = 2.0
     ()
 }
 
@@ -249,19 +249,19 @@ fn reset(mut ~state: mut ~State, stress: Bool) {
     let count = dup(~state.stressCount)
     let asteroidRoom = if stress { count * 2 } else { 512 }
     let boidRoom = if stress { 3000 } else { 600 }
-    state.stress := dup(stress)
-    state.score := 0
-    state.lives := 3
-    state.wave := 1
-    state.over := false
-    state.cooldown := 0.0
-    state.thrusting := false
-    state.asteroids := Vector.array(asteroidRoom, Asteroid.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, r: 0.0, size: 0, shape: 0})
-    state.asteroidCount := 0
-    state.boids := Vector.array(boidRoom, Boid.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0})
-    state.boidCount := 0
-    state.bullets := Vector.array(64, Bullet.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, life: 0.0})
-    state.bulletCount := 0
+    state.stress = dup(stress)
+    state.score = 0
+    state.lives = 3
+    state.wave = 1
+    state.over = false
+    state.cooldown = 0.0
+    state.thrusting = false
+    state.asteroids = Vector.array(asteroidRoom, Asteroid.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, r: 0.0, size: 0, shape: 0})
+    state.asteroidCount = 0
+    state.boids = Vector.array(boidRoom, Boid.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0})
+    state.boidCount = 0
+    state.bullets = Vector.array(64, Bullet.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, life: 0.0})
+    state.bulletCount = 0
     centerShip(~state)
     if stress {
         addStressAsteroids(~state.asteroids, ~state.asteroidCount, ~state.seed, count)
@@ -305,7 +305,7 @@ fn init(): State {
         reset(~state, false)
     } catch {
         _ -> {
-            state.faults := 1
+            state.faults = 1
             ()
         }
     }
@@ -325,8 +325,8 @@ fn turnShip(mut ~state: mut ~State, angle: Float) {
     let nx = hx * c - hy * s
     let ny = hx * s + hy * c
     let fix = 1.5 - 0.5 * (nx * nx + ny * ny)
-    state.headX := nx * fix
-    state.headY := ny * fix
+    state.headX = nx * fix
+    state.headY = ny * fix
     ()
 }
 
@@ -341,8 +341,8 @@ fn fire(mut ~state: mut ~State, spread: Float) {
         let y = dup(~state.shipY) + hy * 14.0
         let vx = dx * 560.0 + dup(~state.shipVX)
         let vy = dy * 560.0 + dup(~state.shipVY)
-        state.bullets[n] := Bullet.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy), life: 1.1}
-        state.bulletCount := n + 1
+        state.bullets[n] = Bullet.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy), life: 1.1}
+        state.bulletCount = n + 1
         ()
     } else {
         ()
@@ -352,26 +352,26 @@ fn fire(mut ~state: mut ~State, spread: Float) {
 fn flyShip(mut ~state: mut ~State, left: Bool, right: Bool, thrust: Bool, trigger: Bool, dt: Float) {
     if left { turnShip(~state, 0.0 - 4.2 * dt) } else { () }
     if right { turnShip(~state, 4.2 * dt) } else { () }
-    state.thrusting := dup(thrust)
+    state.thrusting = dup(thrust)
     let push = if thrust { 340.0 * dt } else { 0.0 }
     let drag = 1.0 - 0.5 * dt
     let vx = (dup(~state.shipVX) + dup(~state.headX) * push) * drag
     let vy = (dup(~state.shipVY) + dup(~state.headY) * push) * drag
-    state.shipVX := dup(vx)
-    state.shipVY := dup(vy)
-    state.shipX := dup(wrap(dup(~state.shipX) + vx * dt, widthF()))
-    state.shipY := dup(wrap(dup(~state.shipY) + vy * dt, heightF()))
-    state.cooldown := dup(maxF(0.0, dup(~state.cooldown) - dt))
-    state.safe := dup(maxF(0.0, dup(~state.safe) - dt))
+    state.shipVX = dup(vx)
+    state.shipVY = dup(vy)
+    state.shipX = dup(wrap(dup(~state.shipX) + vx * dt, widthF()))
+    state.shipY = dup(wrap(dup(~state.shipY) + vy * dt, heightF()))
+    state.cooldown = dup(maxF(0.0, dup(~state.cooldown) - dt))
+    state.safe = dup(maxF(0.0, dup(~state.safe) - dt))
     if trigger && dup(~state.cooldown) <= 0.0 {
         fire(~state, 0.0)
         if dup(~state.stress) {
             fire(~state, 0.12)
             fire(~state, -0.12)
-            state.cooldown := 0.07
+            state.cooldown = 0.07
             ()
         } else {
-            state.cooldown := 0.18
+            state.cooldown = 0.18
             ()
         }
     } else {
@@ -380,9 +380,9 @@ fn flyShip(mut ~state: mut ~State, left: Bool, right: Bool, thrust: Bool, trigge
 }
 
 fn moveBullet(mut ~bullet: mut ~Bullet, dt: Float) {
-    bullet.life := dup(~bullet.life) - dt
-    bullet.x := dup(wrap(dup(~bullet.x) + dup(~bullet.vx) * dt, widthF()))
-    bullet.y := dup(wrap(dup(~bullet.y) + dup(~bullet.vy) * dt, heightF()))
+    bullet.life = dup(~bullet.life) - dt
+    bullet.x = dup(wrap(dup(~bullet.x) + dup(~bullet.vx) * dt, widthF()))
+    bullet.y = dup(wrap(dup(~bullet.y) + dup(~bullet.vy) * dt, heightF()))
     ()
 }
 
@@ -403,8 +403,8 @@ fn moveBullets(mut ~bullets: mut ~Vector(Bullet), mut ~count: mut ~Int, i: Int, 
 }
 
 fn moveAsteroid(mut ~rock: mut ~Asteroid, dt: Float) {
-    rock.x := dup(wrap(dup(~rock.x) + dup(~rock.vx) * dt, widthF()))
-    rock.y := dup(wrap(dup(~rock.y) + dup(~rock.vy) * dt, heightF()))
+    rock.x = dup(wrap(dup(~rock.x) + dup(~rock.vx) * dt, widthF()))
+    rock.y = dup(wrap(dup(~rock.y) + dup(~rock.vy) * dt, heightF()))
     ()
 }
 
@@ -445,8 +445,8 @@ fn boidCell(~boid: ~Boid): Int {
 fn gridAsteroids(~rocks: ~Vector(Asteroid), i: Int, count: Int, mut ~head, mut ~next) {
     if i < count {
         let cell = asteroidCell(~rocks[i])
-        next[i] := dup(~head[cell])
-        head[cell] := dup(i)
+        next[i] = dup(~head[cell])
+        head[cell] = dup(i)
         gridAsteroids(~rocks, i + 1, count, ~head, ~next)
     } else {
         ()
@@ -456,8 +456,8 @@ fn gridAsteroids(~rocks: ~Vector(Asteroid), i: Int, count: Int, mut ~head, mut ~
 fn gridBoids(~boids: ~Vector(Boid), i: Int, count: Int, mut ~head, mut ~next) {
     if i < count {
         let cell = boidCell(~boids[i])
-        next[i] := dup(~head[cell])
-        head[cell] := dup(i)
+        next[i] = dup(~head[cell])
+        head[cell] = dup(i)
         gridBoids(~boids, i + 1, count, ~head, ~next)
     } else {
         ()
@@ -472,15 +472,15 @@ fn feelBoid(~other: ~Boid, x: Float, y: Float, mut ~flock: mut ~Flock) {
     let dy = across(dup(~other.y) - y, heightF())
     let d2 = dx * dx + dy * dy
     if d2 < 2025.0 {
-        flock.count := dup(~flock.count) + 1
-        flock.towardX := dup(~flock.towardX) + dx
-        flock.towardY := dup(~flock.towardY) + dy
-        flock.velX := dup(~flock.velX) + dup(~other.vx)
-        flock.velY := dup(~flock.velY) + dup(~other.vy)
+        flock.count = dup(~flock.count) + 1
+        flock.towardX = dup(~flock.towardX) + dx
+        flock.towardY = dup(~flock.towardY) + dy
+        flock.velX = dup(~flock.velX) + dup(~other.vx)
+        flock.velY = dup(~flock.velY) + dup(~other.vy)
         if d2 < 256.0 {
             let close = 1.0 - d2 / 256.0
-            flock.awayX := dup(~flock.awayX) - dx * close
-            flock.awayY := dup(~flock.awayY) - dy * close
+            flock.awayX = dup(~flock.awayX) - dx * close
+            flock.awayY = dup(~flock.awayY) - dy * close
             ()
         } else {
             ()
@@ -497,8 +497,8 @@ fn feelAsteroid(~rock: ~Asteroid, x: Float, y: Float, mut ~flock: mut ~Flock) {
     let d2 = dx * dx + dy * dy
     if d2 < reach * reach {
         let close = 1.0 - d2 / (reach * reach)
-        flock.dodgeX := dup(~flock.dodgeX) - dx * close
-        flock.dodgeY := dup(~flock.dodgeY) - dy * close
+        flock.dodgeX = dup(~flock.dodgeX) - dx * close
+        flock.dodgeY = dup(~flock.dodgeY) - dy * close
         ()
     } else {
         ()
@@ -568,7 +568,7 @@ fn steerBoid(~rocks: ~Vector(Asteroid), mut ~boids: mut ~Vector(Boid), i: Int, d
     }
     let fvx = nvx * scale
     let fvy = nvy * scale
-    boids[i] := Boid.{x: dup(wrap(x + fvx * dt, widthF())), y: dup(wrap(y + fvy * dt, heightF())), vx: dup(fvx), vy: dup(fvy)}
+    boids[i] = Boid.{x: dup(wrap(x + fvx * dt, widthF())), y: dup(wrap(y + fvy * dt, heightF())), vx: dup(fvx), vy: dup(fvy)}
     ()
 }
 
@@ -631,7 +631,7 @@ fn destroyAsteroid(mut ~state: mut ~State, i: Int) {
     let size = rock.size
     removeAsteroid(~state.asteroids, ~state.asteroidCount, i)
     let points = if size >= 3 { 20 } else if size == 2 { 50 } else { 100 }
-    state.score := dup(~state.score) + points
+    state.score = dup(~state.score) + points
     if size > 1 {
         addAsteroid(~state.asteroids, ~state.asteroidCount, ~state.seed, x, y, r * 0.55, size - 1)
         addAsteroid(~state.asteroids, ~state.asteroidCount, ~state.seed, x, y, r * 0.55, size - 1)
@@ -656,7 +656,7 @@ fn shootThings(mut ~state: mut ~State, b: Int) {
             if boid >= 0 {
                 removeBullet(~state.bullets, ~state.bulletCount, b)
                 removeBoid(~state.boids, ~state.boidCount, boid)
-                state.score := dup(~state.score) - 50
+                state.score = dup(~state.score) - 50
                 shootThings(~state, b)
             } else {
                 shootThings(~state, b + 1)
@@ -673,15 +673,15 @@ fn ramThings(mut ~state: mut ~State) {
     let boid = boidAt(~state.boids, 0, dup(~state.boidCount), x, y, 12.0)
     if boid >= 0 {
         removeBoid(~state.boids, ~state.boidCount, boid)
-        state.score := dup(~state.score) - 25
+        state.score = dup(~state.score) - 25
         ()
     } else {
         ()
     }
     if not dup(~state.stress) && dup(~state.safe) <= 0.0 && asteroidAt(~state.asteroids, 0, dup(~state.asteroidCount), x, y, 9.0) >= 0 {
-        state.lives := dup(~state.lives) - 1
+        state.lives = dup(~state.lives) - 1
         if dup(~state.lives) <= 0 {
-            state.over := true
+            state.over = true
             ()
         } else {
             centerShip(~state)
@@ -713,7 +713,7 @@ fn advance(mut ~state: mut ~State, left: Bool, right: Bool, thrust: Bool, trigge
         if dup(~state.stress) {
             addStressAsteroids(~state.asteroids, ~state.asteroidCount, ~state.seed, dup(~state.stressCount))
         } else {
-            state.wave := dup(~state.wave) + 1
+            state.wave = dup(~state.wave) + 1
             addWave(~state.asteroids, ~state.asteroidCount, ~state.seed, dup(~state.wave) + 3)
         }
     } else {
@@ -727,10 +727,10 @@ fn chooseMode(mut ~state: mut ~State, classic: Bool, stress: Bool, more: Bool, f
     } else if stress {
         reset(~state, true)
     } else if more && dup(~state.stress) && dup(~state.stressCount) < maxStressCount() {
-        state.stressCount := dup(~state.stressCount) * 2
+        state.stressCount = dup(~state.stressCount) * 2
         reset(~state, true)
     } else if fewer && dup(~state.stress) && dup(~state.stressCount) > minStressCount() {
-        state.stressCount := dup(~state.stressCount) / 2
+        state.stressCount = dup(~state.stressCount) / 2
         reset(~state, true)
     } else if again && dup(~state.over) {
         reset(~state, false)
@@ -750,10 +750,10 @@ fn step(mut ~state: mut ~State, input: Input) {
     let {dt} = input
     // A slow frame slows the game down instead of letting things jump through each other.
     let tick = minF(dt, 0.05)
-    state.time := dup(~state.time) + tick
-    state.frameMs := dup(~state.frameMs) * 0.95 + dt * 1000.0 * 0.05
+    state.time = dup(~state.time) + tick
+    state.frameMs = dup(~state.frameMs) * 0.95 + dt * 1000.0 * 0.05
     if pressed("Escape") {
-        state.quit := true
+        state.quit = true
         ()
     } else {
         ()
@@ -764,7 +764,7 @@ fn step(mut ~state: mut ~State, input: Input) {
     } catch {
         // Every index is meant to be in range, so this counts bugs and shows them on screen.
         _ -> {
-            state.faults := dup(~state.faults) + 1
+            state.faults = dup(~state.faults) + 1
             ()
         }
     }

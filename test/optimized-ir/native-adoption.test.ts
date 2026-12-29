@@ -41,7 +41,7 @@ for (const target of [goTarget('test'), cTestTarget('test')]) {
             { unit: original.units.at(-1)!.id, arguments: [] },
         ]);
         const ops = instructions(semantic.program);
-        expect(ops.filter((i) => i.op === 'scalar-read')).toHaveLength(2);
+        expect(ops.filter((i) => i.op === 'scalar-read')).toHaveLength(4);
         expect(ops.filter((i) => i.op === 'native').length).toBeGreaterThan(0);
         expect(ops.some((i) => i.op === 'acquire')).toBe(false);
         expect(
@@ -53,7 +53,7 @@ for (const target of [goTarget('test'), cTestTarget('test')]) {
         expect(JSON.stringify(original)).toBe(before);
         const compiled = compileSource(witnesses[0]!.source, { target });
         const lowered = concreteInstructions(compiled.concrete());
-        expect(lowered.filter((i) => i.op === 'scalar-read')).toHaveLength(2);
+        expect(lowered.filter((i) => i.op === 'scalar-read')).toHaveLength(4);
         for (const i of lowered.filter((i) => i.op === 'native')) {
             expect(compiled.concrete().wrappers.find((w) => w.id === i.wrapper)).toMatchObject({
                 kind: 'native',
@@ -65,11 +65,9 @@ for (const target of [goTarget('test'), cTestTarget('test')]) {
             target,
             optimization: { optimize: false },
         });
-        expect(
-            concreteInstructions(disabled.concrete()).some(
-                (i) => i.op === 'scalar-read' || i.op === 'native',
-            ),
-        ).toBe(false);
+        expect(concreteInstructions(disabled.concrete()).some((i) => i.op === 'native')).toBe(
+            false,
+        );
         expect(() =>
             verifyConcreteProgram(JSON.parse(JSON.stringify(compiled.concrete()))),
         ).not.toThrow();

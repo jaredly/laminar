@@ -15,6 +15,11 @@ export type Id = {
      * desugar says so, with how a message names the value.
      */
     shared?: string;
+    /**
+     * A read in `dup(x)` of a `mut` binding named so, which has to be a copy: the binding-mode
+     * desugar says so, before anything says what `x` holds.
+     */
+    dupOfOwned?: string;
 };
 
 export type Pat =

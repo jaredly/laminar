@@ -17,15 +17,15 @@ fn handleResponse(response, mut ~state) {
         "higher" -> {
             let mut next = nextGuess(Higher, ~state)
             let (min, _, last) = ~state
-            min := last
-            last := next
+            min = last
+            last = next
             false
         }
         "lower" -> {
             let mut next = nextGuess(Lower, ~state)
             let (_, max, last) = ~state
-            max := last
-            last := next
+            max = last
+            last = next
             false
         }
         "match" -> true

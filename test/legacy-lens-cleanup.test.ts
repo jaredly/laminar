@@ -15,7 +15,7 @@ const cases = [
     },
     {
         name: 'returned lens cleanup precedes argument cleanup',
-        source: 'fn first(mut ~(x, y)) ~{{lens finalFocus <- x\nx := finalFocus\n{x := x + 1}}}\n{let mut seen = 0\n let mut old = first(~{lens (a, b) <- (3, 4)\n seen := a}) := 7\n (old, seen)}',
+        source: 'fn first(mut ~(x, y)) ~{{lens finalFocus <- x\nx = finalFocus\n{x = x + 1}}}\n{let mut seen = 0\n let mut old = first(~{lens (a, b) <- (3, 4)\n seen := a}) := 7\n (old, seen)}',
         expected: [3, 8],
     },
 ];

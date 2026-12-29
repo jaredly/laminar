@@ -136,8 +136,8 @@ fn both(mut ~(a, b)) ~{Choice.Both(a, b)}
     let mut p = (1, 2)
     match ~both(~p) {
         Both(x, y) -> {
-            x := dup(~y) + 10
-            y := 7
+            x = dup(~y) + 10
+            y = 7
             ()
         }
         Neither -> ()
@@ -151,7 +151,7 @@ fn node(mut ~(v, t)) ~{Tree.Node(v, t)}
     let mut p = (1, Tree.Leaf)
     match ~node(~p) {
         Node(v, rest) -> {
-            v := 5
+            v = 5
             ()
         }
         Leaf -> ()

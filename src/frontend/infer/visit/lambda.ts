@@ -3,7 +3,7 @@ import { captureUses } from '../../captures.ts';
 import type { Capture } from '../../constraints.ts';
 import { isLinear } from '../../linear.ts';
 import { freshEffect } from '../../../effects.ts';
-import type { Handler } from '../../../unwind.ts';
+import { undecided, type Handler } from '../../../unwind.ts';
 import type { Sink } from '../../../throws.ts';
 import { isScalarType } from '../../../scalars.ts';
 import type { RawState } from '../../elaborated.ts';
@@ -52,13 +52,16 @@ function leaveByThrowing(
             if (!state || state.moved) continue;
             const base = { row: point.row, loc: point.loc, what: point.what };
             const name = ctx.ownership.places.get(lens.root)?.name ?? 'a captured lens';
+            const unless = undecided(state, []);
+            if (unless.length) ctx.effects.hazards.push({ ...base, kind: 'hole', name, unless });
             if (!state.empty.length)
                 ctx.effects.hazards.push({
                     ...base,
                     kind: 'retyped',
                     name,
-                    found: state.type,
+                    found: ctx.effects.copied(state, point.loc),
                     expected: final,
+                    ...(unless.length ? { ifCopied: unless } : {}),
                 });
             // The unwinding finds one that is empty in part, but takes one that is empty as a
             // whole to have been used up. This one still has to end.
@@ -74,12 +77,16 @@ function leaveByThrowing(
                 ctx.effects.hazards.push({ ...base, kind: 'hole', name });
                 continue;
             }
+            const unless = undecided(state, []);
+            if (unless.length) ctx.effects.hazards.push({ ...base, kind: 'hole', name, unless });
+            const found = ctx.effects.copied(state, point.loc);
             ctx.effects.hazards.push({
                 ...base,
                 kind: 'retyped',
                 name,
-                found: state.type,
+                found,
                 expected: exit.write,
+                ...(unless.length ? { ifCopied: unless } : {}),
             });
             // A returned lens decides what is written back, and a throw returns none.
             if (returnsLens)
@@ -343,17 +350,19 @@ function captureValues(
                     ctx.labelled(n as Spot, 'in this closure'),
                 );
             const once = !b.path.length ? b.root.callsOnce : undefined;
-            const type = ctx.ownership.consume(b, n.loc),
+            const recorded: (typeof ctx.builder.captures)[number] = {
+                node: ctx.builder.node(n),
+                from: b.id!,
+                to: '',
+                type: b.root.type,
+            };
+            // A scalar is copied into the closure, and the binding outside keeps it.
+            const type = ctx.ownership.read(b, n.loc, () => (recorded.copy = true)),
                 captured = ctx.ownership.freshBinding(type);
             captured.root.callsOnce = once;
             captured.root.mode = b.root.mode;
             ctx.ownership.declare(captured, name, n, 'capture');
-            ctx.builder.captures.push({
-                node: ctx.builder.node(n),
-                from: b.id!,
-                to: captured.id!,
-                type,
-            });
+            ctx.builder.captures.push(Object.assign(recorded, { to: captured.id!, type }));
             sub.set(name, captured);
             captureRoots.push(captured.root);
             captureTypes.push(type);
@@ -849,7 +858,7 @@ function acceptingParameters(
 }
 /** Whether the function in the binding `id`, all of `root`, is called once on every path. */
 function calledOnce(ctx: InferVisitContext, id: string, root: Root, branchStart: number): boolean {
-    const consumed = (s: RawState) => s.empty.some((path) => !path.length);
+    const consumed = (s: RawState) => ctx.ownership.givenUp(s);
     return (
         !ctx.effects.liveAtThrow.some((l) => l.root === root && !ctx.effects.neverThrows(l.row)) &&
         consumed(ctx.ownership.state(root)) &&

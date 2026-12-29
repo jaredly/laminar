@@ -54,8 +54,8 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
  let mut pair = (1, 2)
  let mut a = 1
  let mut b = 2
- f(~pair) := (true, (3, 4))
- g(~(a, b)) := (true, (3, 4))
+ f(~pair) = (true, (3, 4))
+ g(~(a, b)) = (true, (3, 4))
  (pair, a, b)}`,
         expected: [[[true, [3, 4]], 2], [true, [3, 4]], 2],
     },
@@ -84,7 +84,7 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
 {let mut f = choose(false)
  let mut g = choose(false)
  let mut pair = ((1, (2, 3)), (4, 5))
- f(~g(~pair)) := (true, (6, 7))
+ f(~g(~pair)) = (true, (6, 7))
  pair}`,
         expected: [
             [
@@ -105,7 +105,7 @@ fn choose(mut condition) {match condition {true -> first; false -> fst}}
     {
         name: 'native nested direct projection',
         source: `{let mut pair = ((1, 2), 3)
- fst(~fst(~pair)) := true
+ fst(~fst(~pair)) = true
  pair}`,
         expected: [[true, 2], 3],
     },

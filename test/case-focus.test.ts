@@ -24,7 +24,7 @@ const instructions = (program: ReturnType<typeof focused>): Instruction[] => {
 };
 
 const bump =
-    'fn bump(mut ~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h := h + 1\n bump(~t)\n }\n }\n}\n';
+    'fn bump(mut ~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h = h + 1\n bump(~t)\n }\n }\n}\n';
 
 describe('lowering', () => {
     it('focuses the owner instead of moving it out and rebuilding it', () => {
@@ -60,7 +60,7 @@ describe('reference semantics', () => {
     match ~xs {
         [] -> ()
         [h, ...t] -> {
-            h := h + 10
+            h = h + 10
             if dup(~h) > 11 { throw Big(dup(~h)) } else { fail(~t) }
         }
     }
@@ -81,8 +81,11 @@ describe('reference semantics', () => {
 });
 
 describe('verification', () => {
+    // The elements are lists, which a read moves: a number would only be copied.
+    const grow =
+        'fn bump(mut ~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h = [0, ...h]\n bump(~t)\n }\n }\n}\n';
     const program = () =>
-        structuredClone(focused(`${bump}{let mut x = [1, 2]\n bump(~x)\n x}`)) as any;
+        structuredClone(focused(`${grow}{let mut x = [[1], [2]]\n bump(~x)\n x}`)) as any;
     const focus = (p: any): any => instructions(p).find((i) => i.op === 'case-focus');
     const unit = (p: any): any =>
         p.units.find((u: any) => u.functions.some((f: any) => f.id.includes('bump')));

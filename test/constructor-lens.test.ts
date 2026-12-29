@@ -93,7 +93,7 @@ describe('matching a constructor lens', () => {
             typeOf(
                 using(`    match ~find(2, ~x) {
         Some(y) -> {
-            y := 20
+            y = 20
             ()
         }
         None -> ()
@@ -106,7 +106,7 @@ describe('matching a constructor lens', () => {
             code(
                 using(`    match ~find(2, ~x) {
         Some(y) -> {
-            y := "s"
+            y = "s"
             ()
         }
         None -> ()
@@ -119,8 +119,8 @@ describe('matching a constructor lens', () => {
             code(
                 using(`    match ~find(2, ~x) {
         Some(y) -> {
-            x := []
-            y := 1
+            x = []
+            y = 1
             ()
         }
         None -> ()
@@ -160,7 +160,7 @@ ${inner}
         let r = ~find(2, ~x)
         match ~r {
             Some(y) -> {
-                y := 20
+                y = 20
                 ()
             }
             None -> ()

@@ -29,8 +29,8 @@ export const lensBranchSamples = [
     },
     {
         name: 'setup availability join',
-        source: '{let mut x = 1\n let mut spare = 2\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n f := true}\n spare := 3\n (x, spare)}',
-        expected: [true, 3],
+        source: '{let mut x = 1\n let mut spare = [2]\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n f := true}\n spare = [3]\n (x, spare)}',
+        expected: [true, [3]],
     },
     ...(['true', 'false'] as const).map((condition) => ({
         name: `selected setup ${condition}`,

@@ -395,7 +395,7 @@ describe('unions: borrowed matches', () => {
     const bump = `fn bump(mut ~s) {
     match ~s {
         Count(n) -> {
-            n := dup(~n) + 1
+            n = dup(~n) + 1
             ()
         }
         _ -> ()
@@ -424,7 +424,7 @@ describe('unions: borrowed matches', () => {
             typeOf(`fn reset(mut ~s) {
     match ~s {
         A(n) -> {
-            n := 0
+            n = 0
             ()
         }
         B -> ()
@@ -436,7 +436,7 @@ describe('unions: borrowed matches', () => {
         const error = failure(`fn f(mut ~s) {
     match ~s {
         A(n) -> {
-            n := dup(~n) == 0
+            n = dup(~n) == 0
             ()
         }
         _ -> ()
@@ -450,7 +450,7 @@ describe('unions: borrowed matches', () => {
             code(`fn f(mut ~s) {
     match ~s {
         A(n) -> n
-        _ -> 0
+        _ -> "none"
     }
 }`),
         ).toBe('unrestored-lens');

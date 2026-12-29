@@ -123,7 +123,7 @@ fn take(own ~c) ()
 fn give() take(~noisy())
 fn outer(own ~c) ~{
  lens v <- dup(~c)
- c := v
+ c = v
  heapsize()
 }
 fn nested() { let x = ~outer(~noisy())

@@ -86,7 +86,7 @@ test('owned self-tail continuations, capture snapshots, traps and affine debug c
             'owned checked unwind',
             'fn temp() ~{lens x <- 7\n try {print("close ${x}")} catch {IoError(_) -> ()}}\nfn own(own ~x) {1 / 0}\ntry {own(~temp())} catch {DivisionByZero -> 9}',
         ],
-        ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}'],
+        ['capture snapshot', '{let mut x = 3\nlet f = fn () x\nx = 9\n(f(),x)}'],
     ];
     for (const [, source] of cases) {
         const p = checkSource(checkedEntry(source!));

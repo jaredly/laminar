@@ -33,7 +33,7 @@ impl Probe {
     tick :: (Int) => Int
     fn tick(n) { n }
     bumpPt :: (mut ~Pt) => ()
-    fn bumpPt(mut ~p) { p.x := p.x + 1
+    fn bumpPt(mut ~p) { p.x = p.x + 1
  () }
 }
 viaPing :: (Probe.Pt) => Probe.Pt

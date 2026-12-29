@@ -9,19 +9,19 @@ fn right(i, mut ~nodes) { let (_, _, r, _) = ~nodes[i]
 fn height(i, mut ~nodes) { if i < 0 { 0 } else { let (_, _, _, h) = ~nodes[i]
  dup(~h) } }
 fn setLeft(i, v, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
- l := dup(v)
+ l = dup(v)
  () }
 fn setRight(i, v, mut ~nodes) { let (_, _, r, _) = ~nodes[i]
- r := dup(v)
+ r = dup(v)
  () }
 fn setKey(i, v, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
- k := dup(v)
+ k = dup(v)
  () }
 fn update(i, mut ~nodes) {
     let a = height(left(i, ~nodes), ~nodes)
     let b = height(right(i, ~nodes), ~nodes)
     let (_, _, _, h) = ~nodes[i]
-    h := dup(1 + (if a > b { a } else { b }))
+    h = dup(1 + (if a > b { a } else { b }))
     ()
 }
 fn rotateLeft(i, mut ~nodes) {
@@ -64,8 +64,8 @@ fn balance(i, mut ~nodes) {
 fn insert(i, k, mut ~nodes, mut ~next) {
     if i < 0 {
         let at = dup(~next)
-        nodes[at] := (dup(k), -1, -1, 1)
-        next := dup(at + 1)
+        nodes[at] = (dup(k), -1, -1, 1)
+        next = dup(at + 1)
         at
     } else if k == key(i, ~nodes) { i } else {
         if k < key(i, ~nodes) {
@@ -125,9 +125,9 @@ fn trace(i, mut ~ops, mut ~out, mut ~nodes, mut ~next, mut ~root) {
         let code = dup(~ops[i])
         let k = (code / 3) % 97
         let exists = contains(dup(~root), k, ~nodes)
-        out[i] := dup(if exists { 1 } else { 0 })
-        if code % 3 == 0 { root := dup(insert(dup(~root), k, ~nodes, ~next))
-                               () } else if code % 3 == 2 { root := dup(remove(dup(~root), k, ~nodes))
+        out[i] = dup(if exists { 1 } else { 0 })
+        if code % 3 == 0 { root = dup(insert(dup(~root), k, ~nodes, ~next))
+                               () } else if code % 3 == 2 { root = dup(remove(dup(~root), k, ~nodes))
                                                                () } else { () }
         audit(dup(~root), -1, 97, 0, ~nodes)
         trace(i + 1, ~ops, ~out, ~nodes, ~next, ~root)

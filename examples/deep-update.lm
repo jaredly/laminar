@@ -9,7 +9,7 @@ fn replace(mut needle, mut repl, mut ~lst) {
         [one, ...rest] -> {
             match (dup(~one) == dup(~needle)) {
                 true -> {
-                    one := repl
+                    one = repl
                     ()
                 }
                 false -> {
@@ -40,7 +40,7 @@ fn find(mut needle, mut ~lst) ~{
     replace(2, 5, ~x)
     match ~find(3, ~x) {
         Some(one) -> {
-            one := 3
+            one = 3
             ()
         }
         None -> ()

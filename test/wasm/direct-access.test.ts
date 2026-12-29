@@ -71,11 +71,11 @@ describe('phase 4 direct accesses', () => {
             bothOptimizations(`{
   let mut r = {a: 5, b: 7}
   let x = dup(~r.a)
-  r.b := 9
+  r.b = 9
   let y = dup(~r.a)
   try {
     let mut v = [:1, 2, 3, 4:]
-    v[1] := 20
+    v[1] = 20
     let z = dup(~v[0]) + dup(~v[1])
     (x, y, r.b, z, v)
   } catch { mut IndexOutOfBounds(_) -> (0, 0, 0, 0, [:0:]) }
@@ -87,7 +87,7 @@ describe('phase 4 direct accesses', () => {
   let mut v = [:1, 2, 3:]
   try {
     let first = dup(~v[0])
-    v := [:9, 8:]
+    v = [:9, 8:]
     let second = dup(~v[0])
     (first, second, Vector.size(~v))
   } catch { mut IndexOutOfBounds(_) -> (0, 0, 0) }
@@ -102,7 +102,7 @@ describe('phase 4 direct accesses', () => {
   let r = try {
     let s = ~Vector.slice(1, 3, ~v)
     let x = dup(~s[0])
-    s[1] := 99
+    s[1] = 99
     (x, dup(~s[1]), Vector.size(~s))
   } catch { mut InvalidSlice(_) -> (0, 0, 0)
     mut IndexOutOfBounds(_) -> (0, 0, 0) }
@@ -160,7 +160,7 @@ describe('phase 4 direct accesses', () => {
   let mut restores = 0
   let result = try {
     let l = ~{lens final <- dup(~n) + 2
-             restores := dup(~restores) + 1
+             restores = dup(~restores) + 1
              n := final - 2}
     let mut v = [:7:]
     take(dup(~l), dup(~v[5]))
@@ -175,7 +175,7 @@ describe('phase 4 direct accesses', () => {
   let mut restores = 0
   let x = {
     let l = ~{lens final <- dup(~n) + 2
-             restores := dup(~restores) + 1
+             restores = dup(~restores) + 1
              n := final - 2}
     dup(~l)
   }
@@ -189,7 +189,7 @@ describe('phase 4 direct accesses', () => {
             bothOptimizations(`type R = {a: Int}
 {
   let mut x = {p: 0, q: true}
-  x.p := R.{a: 11}
+  x.p = R.{a: 11}
   (x.p.a, x.q)
 }`),
         ).toEqual([11n, true]);

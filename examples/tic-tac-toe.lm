@@ -108,7 +108,7 @@ fn takeTurn(player, mut ~board) {
                 Console.print("That square is taken.")
                 takeTurn(player, ~board)
             } else {
-                board[slot(square)] := dup(player)
+                board[slot(square)] = dup(player)
                 ()
             }
         }

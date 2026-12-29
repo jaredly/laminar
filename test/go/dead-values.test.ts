@@ -76,7 +76,7 @@ for (const [name, source, expected, output] of [
     ],
     [
         'restoration of discarded dup',
-        '{let mut x = 1\n let mut (a, _) = (1, dup(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}))\n a}',
+        '{let mut x = 1\n let mut (a, _) = (1, dup(~{{lens finalFocus <- x\nx = finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}))\n a}',
         1,
         'cleanup\n',
     ],

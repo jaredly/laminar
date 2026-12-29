@@ -408,12 +408,12 @@ fn viaHost(n, x, times) {
     Host.repeatBack(f, x, times)
 }
 button :: (String, Int) ={![]}> View(Model)
-fn button(label, step) { Button(label, fn (mut ~c) { c.count := c.count + step
+fn button(label, step) { Button(label, fn (mut ~c) { c.count = c.count + step
  () }) }
 buildView :: () ={![]}> View(Model)
 fn buildView() { Column([Text("Count"), button("+", 1), Column([button("+5", 5), button("-", 0 - 1)])]) }
 bump :: (mut ~Model) ={![]}> ()
-fn bump(mut ~m) { m.count := m.count + 100
+fn bump(mut ~m) { m.count = m.count + 100
  () }
 countOf :: (Model) ={![]}> Int
 fn countOf(m) { m.count }
@@ -437,7 +437,7 @@ fn onceFn() {
     let mut r = Bag.{count: 0, data: [:0:]}
     fn () {
         let mut w = r
-        w.count := w.count + 1
+        w.count = w.count + 1
         w.count
     }
 }
