@@ -228,6 +228,7 @@ export function verifyElaboration(e: Elaboration): void {
     });
     e.supplies?.forEach(node);
     e.moves?.forEach(node);
+    e.copies?.forEach(node);
     e.instantiations.forEach((i) => {
         node(i.node);
         type(i.type);

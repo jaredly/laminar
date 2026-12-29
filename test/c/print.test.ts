@@ -57,7 +57,7 @@ int main(void) {
 });
 
 it('prints complete thin-update C', () => {
-    expect(compile('fn inc(mut ~x) {x := x + 1}\n{let mut x = 1\n inc(~x)\n x}'))
+    expect(compile('fn inc(mut ~x) {x = x + 1}\n{let mut x = 1\n inc(~x)\n x}'))
         .toBe(`#include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -78,9 +78,9 @@ void print_int(int64_t value);
 Unit inc(void *environment, Lens_int64_t x) {
     (void)environment;
     int64_t x_2 = *x.read;
-    Unit v3 = {0};
+    Unit v5 = {0};
     *x.read = int_add(x_2, 1);
-    return v3;
+    return v5;
 }
 int64_t entry(void *environment) {
     (void)environment;
@@ -112,7 +112,7 @@ int main(void) {
 it('prints complete scattered-update C', () => {
     expect(
         compile(
-            'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
+            'fn inc(mut ~(x, y)) {x = x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
         ),
     ).toBe(`#include <stdio.h>
 #include <stdlib.h>
@@ -139,9 +139,9 @@ void print_int(int64_t value);
 Unit inc(void *environment, Scattered_Lens_int64_t_Lens_int64_t x_y) {
     (void)environment;
     int64_t x = *x_y.item0.read;
-    Unit v3 = {0};
+    Unit v5 = {0};
     *x_y.item0.read = int_add(x, 1);
-    return v3;
+    return v5;
 }
 Tuple_Int_Int entry(void *environment) {
     (void)environment;

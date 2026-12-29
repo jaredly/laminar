@@ -90,8 +90,10 @@ it('prints owned positions with mut in function types', () => {
 
 it('copies a plain value into an owned one with dup(value)', () => {
     expect(errorCode('{let p = (1, 2)\n let mut m = dup(p)\n m}')).toBe('ok');
-    expect(errorCode('{let p = 1\n let mut v = [:3, 4:]\n v[0] := dup(p)\n v}')).toBe('ok');
-    expect(errorCode('{let p = 1\n let mut v = [:3, 4:]\n v[0] := p\n v}')).toBe('shared-into-mut');
+    expect(errorCode('{let p = "a"\n let mut v = [:"b", "c":]\n v[0] := dup(p)\n v}')).toBe('ok');
+    expect(errorCode('{let p = "a"\n let mut v = [:"b", "c":]\n v[0] := p\n v}')).toBe(
+        'shared-into-mut',
+    );
     expect(errorCode('{let mut m = dup((1, 2))\n m}')).toBe('ok');
     expect(errorCode('fn f(x) {let mut m = dup(x)\n m}')).toBe('ok');
     expect(errorCode('{let mut m = (1, 2)\n let mut c = dup(~m)\n (m, c)}')).toBe('ok');

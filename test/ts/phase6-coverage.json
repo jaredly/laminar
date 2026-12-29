@@ -1324,7 +1324,13 @@
             "impl: members as closure values",
             "impl: a member that returns a lens",
             "impl: nested recursive types and functions",
-            "impl: cases and fields spliced from nested types"
+            "impl: cases and fields spliced from nested types",
+            "scalar copies: a number read twice, and `:=` giving the old one",
+            "scalar copies: a type learned after the read",
+            "scalar copies: a numeric generic at two types",
+            "scalar copies: a closure captures a copy",
+            "scalar copies: `dup` of a `mut` number",
+            "scalar copies: a shared number goes into `mut` storage without `dup`"
         ],
         "deferred": {}
     },
@@ -1632,6 +1638,17 @@
             "print as a value",
             "write has no newline",
             "string escape e is ESC"
+        ],
+        "deferred": {}
+    },
+    "scalar-copy-samples.ts:scalarCopySamples": {
+        "claimed": [
+            "scalar copies: a number read twice, and `:=` giving the old one",
+            "scalar copies: a type learned after the read",
+            "scalar copies: a numeric generic at two types",
+            "scalar copies: a closure captures a copy",
+            "scalar copies: `dup` of a `mut` number",
+            "scalar copies: a shared number goes into `mut` storage without `dup`"
         ],
         "deferred": {}
     },

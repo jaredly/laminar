@@ -27,7 +27,7 @@ it('reserves mut and linear', () => {
 });
 
 it('uses shared plain bindings by default and consumes them under pure syntax', () => {
-    const source = '{ let n = 6\n n + n }';
+    const source = '{ let n = [6]\n (n, n) }';
     expect(() => checkSource(source)).not.toThrow();
     expect(failure(() => checkSource(source, { pure: true })).code).toBe('use-after-move');
 });

@@ -68,7 +68,7 @@ it('restores borrowed lexical storage from owned constructor fields', () => {
 
 for (const [source, code, message] of [
     [
-        rowType + '{let f = ~{lens Row.Row(h, t) <- 1\n (h, h)}\n f := Row.Row(2, 3)}',
+        rowType + '{let f = ~{lens Row.Row(h, t) <- 1\n (h, h)}\n f := Row.Row("a", "b")}',
         'use-after-move',
         'Value has already been consumed',
     ],

@@ -30,7 +30,7 @@ describe('what a read-only lens may do', () => {
     const accepted: [string, string][] = [
         [
             'step and draw, as a game loop',
-            `fn step(mut ~s: mut ~Int) { s := s + 1 }
+            `fn step(mut ~s: mut ~Int) { s = s + 1 }
 fn draw(~s: ~Int) { dup(~s) }
 fn go() { let mut s = 1
   step(~s)
@@ -90,7 +90,7 @@ fn f(mut ~r: mut ~{a: Int}) { draw(~r.a) + dup(~r.a) }`,
         [
             'a copy that is then written',
             `fn f(~s: ~Int) { let mut y = dup(~s)
-  y := y + 1
+  y = y + 1
   y }`,
         ],
         [
@@ -109,7 +109,7 @@ fn f() { let mut x = 1
         ['a read-only lens in a try', 'fn f(~s: ~Int) { try { dup(~s) } catch { _ -> 0 } }'],
         [
             'a writable parameter still writes',
-            `fn f(mut ~r: mut ~{a: Int}) { r.a := 1
+            `fn f(mut ~r: mut ~{a: Int}) { r.a = 1
   let x = ~r
   x.a := 2 }`,
         ],
@@ -122,7 +122,7 @@ fn f() { let mut x = 1
     it('reads without changing the owner', () => {
         expect(
             run(
-                dual(`fn step(mut ~s: mut ~Int) { s := s + 1 }
+                dual(`fn step(mut ~s: mut ~Int) { s = s + 1 }
 fn draw(~s: ~Int) { dup(~s) * 10 }
 { let mut s = 1
   step(~s)
@@ -209,46 +209,47 @@ fn f(~p: ~(Int, Int)) { let a = ~first(~p)
 });
 
 describe('moving out of a read-only lens', () => {
+    // Strings throughout: a number would only be copied out of the lens.
     const rejected: [string, string][] = [
-        ['reading it by name', 'fn f(~s: ~Int) { s + 1 }'],
-        ['reading a field by name', 'fn f(~r: ~{a: Int}) { r.a }'],
+        ['reading it by name', 'fn f(~s: ~String) { s + "a" }'],
+        ['reading a field by name', 'fn f(~r: ~{a: String}) { r.a }'],
         [
             'binding it by name',
-            `fn f(~s: ~Int) { let y = s
+            `fn f(~s: ~String) { let y = s
   0 }`,
         ],
         [
             'matching it as a value',
-            `fn f(~s: ~Int) { match s { 0 -> 1
+            `fn f(~s: ~String) { match s { "a" -> 1
   _ -> 2 } }`,
         ],
-        ['interpolating it', 'fn f(~s: ~Int) { "${s}" }'],
-        ['throwing it', 'fn f(~s: ~Int) { throw s }'],
+        ['interpolating it', 'fn f(~s: ~String) { "${s}" }'],
+        ['throwing it', 'fn f(~s: ~String) { throw s }'],
         [
             'passing it to a function by value',
-            `fn g(x: Int) { 0 }
-fn f(~s: ~Int) { g(s) }`,
+            `fn g(x: String) { 0 }
+fn f(~s: ~String) { g(s) }`,
         ],
         [
             'returning what a borrowed match names',
-            `fn f(~o: ~Option(Int)) { match ~o { Some(v) -> v
-  None -> 0 } }`,
+            `fn f(~o: ~Option(String)) { match ~o { Some(v) -> v
+  None -> "a" } }`,
         ],
-        ['spreading it into an update', 'fn f(~r: ~{a: Int, b: Int}) { {...r, a: 1} }'],
+        ['spreading it into an update', 'fn f(~r: ~{a: Int, b: String}) { {...r, a: 1} }'],
         [
             'calling a method that takes the receiver by value',
-            `type T = {a: Int}
+            `type T = {a: String}
 impl T { fn get(self) { self.a } }
 fn f(~r: ~T) { r.get() }`,
         ],
         [
             'handing it to an effect injection',
-            `fn f(~s: ~Int) {
+            `fn f(~s: ~String) {
     inject log = s
     0
 }`,
         ],
-        ['using it as the value of a try', 'fn f(~s: ~Int) { try { s } catch { _ -> 0 } }'],
+        ['using it as the value of a try', 'fn f(~s: ~String) { try { s } catch { _ -> "a" } }'],
         ['calling a function it holds', 'fn f(~g) { g(1) }'],
     ];
     for (const [name, body] of rejected)
@@ -259,7 +260,7 @@ fn f(~r: ~T) { r.get() }`,
         });
 
     it('says to copy it', () => {
-        expect(outcome(dual('fn f(~s: ~Int) { s + 1 }')).message).toContain('dup(~');
+        expect(outcome(dual('fn f(~s: ~String) { s + "a" }')).message).toContain('dup(~');
     });
 });
 
@@ -362,7 +363,7 @@ describe('where a read-only lens comes from', () => {
     // What a lens of a shared value may do is in test/shared-lenses.test.ts.
     it('takes a shared value where a reader does, and not where a writer does', () => {
         const draw = 'fn draw(~s: ~Int) { dup(~s) }\n';
-        const step = 'fn step(mut ~s: mut ~Int) { s := s + 1 }\n';
+        const step = 'fn step(mut ~s: mut ~Int) { s = s + 1 }\n';
         const local = (name: string) => `fn f() { let x = 1\n  ${name}(~x) }`;
         expect(outcome(dual(`${draw}fn f(x: Int) { draw(~x) }`)).code).toBe('ok');
         expect(outcome(dual(draw + local('draw'))).code).toBe('ok');
@@ -375,7 +376,7 @@ describe('pure mode', () => {
     it('keeps `~` writable', () => {
         expect(
             outcome(
-                `fn bump(~s) { s := s + 1 }
+                `fn bump(~s) { s = s + 1 }
 fn go() { let s = 1
   bump(~s)
   s }`,
@@ -391,8 +392,8 @@ describe('what a borrowed match lends', () => {
         for (const scrutinee of ['(s, 1)', 'id(s)', '{ s }', '"${s}"'])
             expect(
                 outcome(
-                    dual(`fn id(x: Int) { x }
-fn f(~s: ~Int) { match ${scrutinee} { _ -> 0 } }`),
+                    dual(`fn id(x: String) { x }
+fn f(~s: ~String) { match ${scrutinee} { _ -> 0 } }`),
                 ),
             ).toMatchObject({ code: 'readonly-lens-write' });
     });

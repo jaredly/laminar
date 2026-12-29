@@ -97,7 +97,7 @@ it('rejects assigning a shared value into mut storage in the checker', () => {
         }
         return 'ok';
     };
-    expect(code('{let p = 1\n let mut x = 0\n x := p\n x}')).toBe('shared-into-mut');
+    expect(code('{let p = "a"\n let mut x = "b"\n x := p\n x}')).toBe('shared-into-mut');
     expect(code('{let p = (1, 2)\n let mut x = (0, 0)\n x := dup(p)\n x}')).toBe('ok');
 });
 
@@ -284,7 +284,7 @@ const bump = `fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {
-            head := head + 1
+            head = head + 1
             bump(~tail)
         }
     }
@@ -313,11 +313,11 @@ it('reads an element of a plain vector as a shared value', () => {
             throw error;
         }
     };
-    const c = compile(checkedEntry('{let p = [:1, 2:]\n (p[0], p[1])}'));
+    const c = compile(checkedEntry('{let p = [:"a", "b":]\n (p[0], p[1])}'));
     verifyConcreteProgram(clone(c));
     expect(sharedOutputs(c).filter((n) => n.op === 'invoke' && n.share === true)).not.toEqual([]);
-    expect(code('{let p = [:1, 2:]\n let mut m = p[0]\n m}')).toBe('shared-into-mut');
-    expect(code('{let p = [:1, 2:]\n let mut m = dup(p[0])\n m}')).toBe('ok');
+    expect(code('{let p = [:"a", "b":]\n let mut m = p[0]\n m}')).toBe('shared-into-mut');
+    expect(code('{let p = [:"a", "b":]\n let mut m = dup(p[0])\n m}')).toBe('ok');
     expect(code('{let p = [:1, 2:]\n p[0] := 3\n p}')).toBe('plain-lens');
     expect(code('{let mut v = [:1, 2:]\n v[0]}')).toBe('index-value');
 });
@@ -333,7 +333,7 @@ for (const name of ['native', 'go'] as const)
     let grid = [:[:1, 2:], [:3:]:]
     let i = 1
     let mut row = dup(grid[0])
-    row[0] := 9
+    row[0] = 9
     (words[0], words[i], words[0], grid[1], grid[1], first(grid), row, grid[0])
 }`,
                 name,

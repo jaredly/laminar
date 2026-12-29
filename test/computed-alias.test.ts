@@ -21,7 +21,7 @@ for (const [body, code] of [
     it(`computed alias rejects ${code}: ${body}`, () => {
         try {
             typedProgram(
-                first + `{let mut pair = (1, 2)\n {let focus = ~first(~pair)\n ${body}}\n ()}`,
+                first + `{let mut pair = ([1], 2)\n {let focus = ~first(~pair)\n ${body}}\n ()}`,
             );
             throw new Error('Expected rejection');
         } catch (e) {
@@ -51,11 +51,11 @@ it('rejects removed or forged computed owner protection before execution', () =>
 it('preserves empty slots when a tuple lens becomes a persistent alias', () => {
     expect(() =>
         typedProgram(
-            '{let mut a = 1\n let mut b = 2\n let mut old = a\n {let f = ~(a, b)\n ()}\n ()}',
+            '{let mut a = [1]\n let mut b = 2\n let mut old = a\n {let f = ~(a, b)\n ()}\n ()}',
         ),
     ).toThrow(TypeDiagnostic);
     const source =
-        '{let mut a = 1\n let mut b = 2\n let mut old = a\n {let (x, y) = ~(a, b)\n x := true}\n (a, b)}';
+        '{let mut a = [1]\n let mut b = 2\n let mut old = a\n {let (x, y) = ~(a, b)\n x = true}\n (a, b)}';
     expect(executeTypedProgram(JSON.parse(JSON.stringify(typedProgram(source))))).toEqual([
         true,
         2,

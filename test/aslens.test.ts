@@ -50,12 +50,12 @@ for (const sample of aslensSamples)
 
 for (const [source, code, message] of [
     [
-        '{let f = ~{lens v <- 1\n (v, v)}\n f := true}',
+        '{let f = ~{lens v <- 1\n (v, v)}\n f := "a"}',
         'use-after-move',
         'Value has already been consumed',
     ],
     [
-        '{let f = ~{lens v <- 1\n ()}\n f}',
+        '{let f = ~{lens v <- "a"\n ()}\n f}',
         'unrestored-lens',
         'Lens must contain a value at the end of its lifetime',
     ],

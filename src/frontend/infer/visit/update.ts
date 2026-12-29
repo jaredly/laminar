@@ -5,6 +5,7 @@ import { OWNED, plain, printType, tuple, type RecordTy, type Ty } from '../../ty
 import type { Env, SpreadValue } from '../context.ts';
 import { wholeFlag } from '../context.ts';
 import type { InferVisitContext } from './context.ts';
+import type { Copy } from '../copies.ts';
 
 /** `r` or `r.a.b` naming storage, as opposed to an expression that makes a new value. */
 function isPlace(n: Linear, env: Env): boolean {
@@ -20,6 +21,9 @@ function isPlace(n: Linear, env: Env): boolean {
 function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
     let b = n.type === 'field' ? ctx.fieldPlace(n, env) : ctx.lookup(env, (n as Id).text, n.loc);
     ctx.ownership.accessible(b, n.loc);
+    // What is spread is a record, so an earlier read of all of it moved it.
+    if (ctx.ownership.pendingAt(b))
+        ctx.error('use-after-move', n.loc, 'Value has already been consumed');
     ctx.nominal.requireRepresentation(ctx.ownership.get(b, n.loc), n.loc);
     // A nominal type spreads the record it wraps, which is all that moves: the place keeps the
     // wrapper, with nothing in it.
@@ -35,8 +39,12 @@ function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
     if (wholeFlag(b)) ctx.requireFlag(wholeFlag(b), n.loc, 'move it out');
     const current = ctx.ownership.get(b, n.loc);
     const holes = b.root.empty.filter(within);
+    // Parts a read may have emptied: the operations replace them, or they were copied.
+    const read = ctx.ownership.pendingWithin(b);
     // Restore the moved parts' types, outermost first, to see what the record held.
     let original = current;
+    for (const { path, copy } of read)
+        original = ctx.ownership.replaceAt(original, path.slice(b.path.length), copy.type, n.loc);
     for (const path of [...holes].sort((x, y) => x.length - y.length))
         original = ctx.ownership.replaceAt(
             original,
@@ -53,6 +61,7 @@ function takeSpread(ctx: InferVisitContext, n: Linear, env: Env): SpreadValue {
         // Nothing is missing from it, so no wrapper in it is open.
         original: ctx.ownership.closeWrappers(original, [], n.loc),
         holes: new Set(holes.map((path) => path[b.path.length] as string)),
+        read: read.map(({ path, copy }) => ({ name: path[b.path.length] as string, copy })),
     };
 }
 /**
@@ -80,7 +89,7 @@ export function update(ctx: InferVisitContext, n: Linear & { type: 'update' }, e
             ctx.nominal.requireRepresentation(made, item.loc);
             if (ctx.ownership.isWrappedRecord(made))
                 type = ctx.ownership.unwrap(made, item.loc).held;
-            values.set(item, { current: type, original: type, holes: new Set() });
+            values.set(item, { current: type, original: type, holes: new Set(), read: [] });
         }
     }
     ctx.ownership.temporaries.length = held;
@@ -98,7 +107,7 @@ export function update(ctx: InferVisitContext, n: Linear & { type: 'update' }, e
             unknown[1]!.loc,
             'Records can be merged only when at most one of them has unknown fields at this point',
         );
-    type Field = { type: Ty; current: Ty; hole: boolean };
+    type Field = { type: Ty; current: Ty; hole: boolean; read?: Copy[] };
     const fields = new Map<string, Field>();
     let rest: Ty | undefined;
     const add = (name: string, field: Field, loc: number) => {
@@ -149,6 +158,7 @@ export function update(ctx: InferVisitContext, n: Linear & { type: 'update' }, e
                             type: f.type,
                             current: current.fields.find((g) => g.name === f.name)!.type,
                             hole: value.holes.has(f.name),
+                            read: value.read.filter((r) => r.name === f.name).map((r) => r.copy),
                         },
                         item.loc,
                     );
@@ -185,13 +195,16 @@ export function update(ctx: InferVisitContext, n: Linear & { type: 'update' }, e
         else fields.set(item.name, { type, current: type, hole: false });
     }
     settle();
-    for (const [name, field] of fields)
-        if (field.hole)
+    for (const [name, field] of fields) {
+        const moved = (): never =>
             ctx.error(
                 'use-after-move',
                 n.loc,
                 `Field ${name} was moved out, so the spread must remove or replace it`,
             );
+        if (field.hole) moved();
+        for (const copy of field.read ?? []) ctx.ownership.requireCopy(copy, moved);
+    }
     return ctx.solver.row(
         [...fields].map(([name, f]) => ({ name, type: f.type })),
         rest,

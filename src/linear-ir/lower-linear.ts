@@ -41,6 +41,7 @@ import {
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
 import { readOnlyLenses } from '../typed-ir/read-only.ts';
+import { expandReads } from '../optimized-ir/expand.ts';
 import { reachableArms } from '../typed-ir/cancellation.ts';
 import { isNoThrows, throwsParameters, unfilledRows, withNoThrows } from './throws-rows.ts';
 import {
@@ -3052,7 +3053,9 @@ function endsInTrap(block: IRBlock): boolean {
     return false;
 }
 
-export function lowerLinearProgram(program: TypedProgram, root?: string): LinearProgram {
+export function lowerLinearProgram(typed: TypedProgram, root?: string): LinearProgram {
+    // A scalar is read into a copy, which this has as the call of `dup` that it is.
+    const program = expandReads(typed);
     const constant = program.units.find((unit) => unit.constant);
     if (constant && root === undefined) return unsupported('constants', constant.entry.origin);
     const descriptors = reportingDescriptors(program.nominalTypes);

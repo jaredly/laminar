@@ -40,13 +40,13 @@ const ordered = dual(`fn trace(label, mut value) {
 }
 {
     let mut v = [:30, 20, 10:]
-    v[trace("destination", 2)] := trace("value", dup(~v[trace("source", 0)]) + Vector.size(~v))
+    v[trace("destination", 2)] = trace("value", dup(~v[trace("source", 0)]) + Vector.size(~v))
     let mut grid = Vector.array(2, Vector.array(2, 1))
-    grid[1][0] := dup(~grid[0][1]) + 5
-    grid[trace("outer", 0)][trace("inner", 1)] := trace("last", Vector.size(~grid[1])) * 10
+    grid[1][0] = dup(~grid[0][1]) + 5
+    grid[trace("outer", 0)][trace("inner", 1)] = trace("last", Vector.size(~grid[1])) * 10
     let mut rows = Vector.array(2, [:1, 2:])
-    rows[1][0] := 9
-    rows[0] := dup(~rows[1])
+    rows[1][0] = 9
+    rows[0] = dup(~rows[1])
     let old = rows[1] := [:Vector.size(~rows[0]):]
     (v, grid, rows, old)
 }`);
@@ -65,7 +65,7 @@ const orderedText = 'destination\nsource\nvalue\nouter\ninner\nlast\n';
 const field = dual(`alias Queue = {items: Vector(Int), head: Int}
 {
     let mut q = {items: [:2, 0, 7:], head: 0}
-    q.items[dup(~q.items[0])] := dup(~q.items[2]) + Vector.size(~q.items)
+    q.items[dup(~q.items[0])] = dup(~q.items[2]) + Vector.size(~q.items)
     q
 }`);
 const fieldOutput = [0, [2, 0, 10]];
@@ -73,16 +73,16 @@ const fieldOutput = [0, [2, 0, 10]];
 // Assign from another element, here from an owned result of a read.
 const owned = `{
     let mut v = [:1, 2, 3:]
-    v[0] := dup(~v[2]) + Vector.size(~v)
+    v[0] = dup(~v[2]) + Vector.size(~v)
     v
 }`;
 
 // An index runs before anything borrows the vector, so it may even replace it.
-const replacing = dual(`fn replace(mut ~w) { w := [:5, 6, 7:]
+const replacing = dual(`fn replace(mut ~w) { w = [:5, 6, 7:]
     2 }
 {
     let mut v = [:1:]
-    v[replace(~v)] := dup(~v[0]) + 1
+    v[replace(~v)] = dup(~v[0]) + 1
     v
 }`);
 
@@ -110,7 +110,7 @@ const late = dual(`fn trace(mut value) {
 }
 {
     let mut v = [:1, 2:]
-    v[5] := trace(dup(~v[0]))
+    v[5] = trace(dup(~v[0]))
     v
 }`);
 
@@ -181,10 +181,10 @@ describe('indexed assignment checking', () => {
     it('still refuses a plain value in `mut` storage', () => {
         expect(
             code(
-                dual(`fn put(x, mut ~v) { v[0] := if dup(~v[1]) > 0 { x } else { x } }
+                dual(`fn put(x, mut ~v) { v[0] := if true { x } else { x } }
 {
-    let mut v = [:1, 2:]
-    put(3, ~v)
+    let mut v = [:"a", "b":]
+    put("c", ~v)
 }`),
             ),
         ).toBe('shared-into-mut');

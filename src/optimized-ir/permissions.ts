@@ -136,6 +136,9 @@ function analyzeRoot(
     };
     let hasRelease = false;
     const moves: (Instruction & { op: 'move' })[] = [];
+    // Places a number is copied out of, and those anything else is done with.
+    const copiedOut = new Set<string>(),
+        otherwiseUsed = new Set<string>();
     const scan = (b: IRBlock, deferred = false) => {
         observeCleanup(b.cleanup);
         for (const i of b.instructions) {
@@ -144,6 +147,8 @@ function analyzeRoot(
             for (const s of instructionSlots(i)) {
                 release.add(s.place);
                 debug.add(s.place);
+                if (i.op === 'scalar-read') copiedOut.add(s.place);
+                else if (i.op !== 'move') otherwiseUsed.add(s.place);
                 if (
                     (i.op !== 'move' &&
                         i.op !== 'copy-read' &&
@@ -209,7 +214,13 @@ function analyzeRoot(
         releaseDirectPlaces: [...release].filter(
             (p) =>
                 !acquired.has(p) &&
-                terminal.some((i) => i.slot.place === p) &&
+                (terminal.some((i) => i.slot.place === p) ||
+                    // Nothing changes a place that is only copied out of, so it needs no cell.
+                    (copiedOut.has(p) &&
+                        !otherwiseUsed.has(p) &&
+                        !barriers.has(p) &&
+                        bindings.has(p) &&
+                        !hasRelease)) &&
                 moves.filter((i) => i.slot.place === p).every((i) => terminal.includes(i)),
         ),
         releaseCells: [...release],
