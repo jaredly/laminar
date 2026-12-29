@@ -17,6 +17,7 @@ import type { CheckedRun } from './checked-run.ts';
 import { type PlaygroundDocumentSummary } from './platform.ts';
 import type { PlatformSchema } from '../src/browser-platform.ts';
 import type { ReplCellEngine, ReplDocumentOutcome, ReplSuspensionToken } from './repl-protocol.ts';
+import { attachesEngine } from '../src/repl-engine-traits.ts';
 import { defaultPlatformId } from '../src/platform/manifest.ts';
 import {
     ReplDriver,
@@ -455,7 +456,7 @@ export class ReplSession {
     #hotEligible(document: PlaygroundDocumentSummary, engine: ReplCellEngine): boolean {
         return (
             this.#options.createHotWorker !== undefined &&
-            (engine === 'reference' || engine === 'ts') &&
+            attachesEngine(engine) &&
             document.entry &&
             document.runnable !== false
         );
@@ -717,8 +718,8 @@ export class ReplSession {
     setEngine = (engine: ReplCellEngine | undefined) => {
         if (engine === this.#engine) return;
         this.#engine = engine;
-        if (engine === 'reference' || engine === 'ts') this.#hotUnsupported = undefined;
-        if (engine !== 'reference' && engine !== 'ts' && this.#hot !== undefined) {
+        if (attachesEngine(engine)) this.#hotUnsupported = undefined;
+        if (!attachesEngine(engine) && this.#hot !== undefined) {
             // The live program runs only on reference or TS: stop it and let the old path take over.
             this.#forgetHot();
         }
@@ -784,8 +785,7 @@ export class ReplSession {
         if (revision === this.#dismissedRevision) return;
         if (
             this.#options.createHotWorker !== undefined &&
-            engine !== 'reference' &&
-            engine !== 'ts' &&
+            !attachesEngine(engine) &&
             this.#activeSource !== undefined
         ) {
             // A non-hot backend has no live program to edit: never restart one behind the user's
@@ -936,7 +936,7 @@ export class ReplSession {
         return new Promise<SubmitResult>((settle) => {
             this.#cell = { entry, settle };
             try {
-                if (this.#hotActive() && (engine === 'reference' || engine === 'ts')) {
+                if (this.#hotActive() && attachesEngine(engine)) {
                     // Evaluated against the live program and its platform host.
                     this.#hot!.evalCell(this.#ledger, { id: cell, text }, (end) =>
                         this.#endCell(entry, end),
@@ -1086,7 +1086,7 @@ export class ReplSession {
         return (
             preparing.automatic &&
             this.#hotActive() &&
-            (preparing.engine === 'reference' || preparing.engine === 'ts') &&
+            attachesEngine(preparing.engine) &&
             this.#options.createHotWorker !== undefined
         );
     }

@@ -15,13 +15,16 @@ This brief covers the next three steps, in recommended order:
 
 **Status.** C and Go hot reload from the CLI is done: `laminar run app.lm --hot-reload --target
 native` and `--target go`. See [docs/hot-reload.md](../hot-reload.md#compiled-programs) for what it
-does and its limits. That includes platforms of ABI 3 (item 4). Still open: `--repl` on compiled targets, TypeScript in the CLI (item 1), and
-Wasm (item 3).
+does and its limits. That includes platforms of ABI 3 (item 4). TypeScript in the CLI (item 1) is done:
+`--hot-reload` and `--repl` take `--target ts`. Still open: `--repl` attached to a compiled program
+(`laminar repl --target native` and `go` run cells without one), and Wasm (item 3).
 
 The first is a small, self-contained landing. The others are runtime projects; the ordering below
 is a recommendation, not a settled decision.
 
 ## 1. TypeScript hot reload in the CLI — small
+
+**Done.** The text below is the original brief.
 
 ### Current state
 

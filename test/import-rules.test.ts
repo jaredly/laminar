@@ -127,13 +127,10 @@ const EXCEPTION_GROUPS: string[][] = [
         'src/frontend/infer/nominal.ts -> src/lowering/pattern-coverage.ts',
         'src/lowering/erase-unions.ts -> src/specialize/lower-needs.ts',
     ],
-    // The REPL's CLI runner loads the playground's bundled platforms and two example hosts (review
-    // finding 11).
+    // The REPL's CLI runner loads two example hosts (review finding 11).
     [
         'src/hot/cli-runner.ts -> examples/platforms/demo-io/host/browser/host.ts',
         'src/hot/cli-runner.ts -> examples/platforms/text-game/host/browser/host.ts',
-        'src/hot/cli-runner.ts -> web/bundled-platforms.ts',
-        'src/hot/cli-runner.ts -> web/platform.ts',
     ],
     // A measurement script borrows execution samples from `test/`.
     ['cli/measure-callables.ts -> test/backend/execution-samples.ts'],

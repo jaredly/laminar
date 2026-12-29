@@ -1,13 +1,8 @@
-import { goTarget, targetConfig, tsTarget, wasmTarget } from '../src/backend/target.ts';
+import { goTarget, targetConfig, tsTarget } from '../src/backend/target.ts';
+import { directWasmTarget } from '../src/wasm-target.ts';
 import type { ReplCellEngine } from './repl-protocol.ts';
 
-/**
- * Laminar's own binary emitter, run by the browser's WebAssembly engine. `wasm-browser` is the
- * emitter's runtime name.
- */
-export const directWasmTarget = wasmTarget({ runtime: 'wasm-browser' });
-/** The playground's bound on a Direct Wasm execution arena, in 64KiB pages (64MiB). */
-export const directWasmMaxMemoryPages = 1024;
+export { directWasmMaxMemoryPages, directWasmTarget } from '../src/wasm-target.ts';
 
 // These are emission profiles, not claims about an installed native toolchain. `reference` is
 // the exception: the evaluator runs the checked program directly, so it has no profile.
