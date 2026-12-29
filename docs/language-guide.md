@@ -576,21 +576,23 @@ is owned and must be written `own ~T`; a `mut ~T` result with `borrows []` is `l
 ```laminar
 open :: (db: mut ~Int) => own ~Int borrows []
 fn open(mut ~db) ~{
-    let n = dup(~db)
-    {
-        lens stmt <- n + 100
-        ()
-    }
+    lens handle <- dup(~db) + 100
+    ()
+}
+
+{
+    let mut db = 1
+    let handle = ~open(~db)
+    db = 2
+    handle
 }
 ```
 
 A body whose lens depends on an input that the clause leaves out is rejected (`unlisted-borrow`).
 List the input, or return a lens that does not use it.
 
-Omitting the clause keeps the existing behavior: the result keeps every borrowed lens parameter.
-This replaces the older rule that any borrowed lens parameter makes a returned lens a sublease of all
-of its inputs. That rule now applies only when a signature has no clause; an explicit list names
-exactly the inputs that stay borrowed. Renaming a label does not change the type.
+Without a clause, the result keeps every borrowed lens parameter, so it is a sublease of all of
+them. The labels exist only for the clause to refer to; renaming one does not change the type.
 
 ### How to think about lenses
 
