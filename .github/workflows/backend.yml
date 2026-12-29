@@ -389,7 +389,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: [plan, regression, typescript, direct-wasm, direct-wasm-browser, execution, algorithms, platform-extensibility, playground-build]
-    if: ${{ always() }}
+    # Not always(): a cancelled run would still wait for a runner to run this.
+    if: ${{ !cancelled() }}
     steps:
       - name: Require all selected jobs to pass
         run: |
