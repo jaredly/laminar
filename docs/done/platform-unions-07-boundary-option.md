@@ -1,8 +1,8 @@
 # Platform unions 07: `Option(t)` across the boundary
 
-Implementation plan for [task 07](../tasks/07-boundary-option.md), following the landed plans for
-[02](../done/platform-unions-02-boundary-payload-unions.md), [03](../done/platform-unions-03-boundary-lists.md) and
-[04](../done/platform-unions-04-boundary-recursive-types.md).
+Implementation plan for [task 07](tasks/07-boundary-option.md), following the landed plans for
+[02](platform-unions-02-boundary-payload-unions.md), [03](platform-unions-03-boundary-lists.md) and
+[04](platform-unions-04-boundary-recursive-types.md).
 
 ## Outcome
 
@@ -72,7 +72,7 @@ gets an `Option`-specific wire shape, plan node, emitter branch or converter.
 ## Stage 0: audit the generic path (simple) — complete
 
 Before deleting the gate, confirm there is no hidden `Option`-specific path in the lower levels,
-then write the findings to `docs/plans/platform-unions-07-boundary-option.log.md`:
+then write the findings to `docs/done/platform-unions-07-boundary-option.log.md`:
 
 1. Temporarily bypass the `Option` rejection and emit and run an `Option(String)` boundary on
    `ts-node`, `c-native`, `go-native` and `wasm-direct-node`. Direct Wasm has
@@ -180,7 +180,7 @@ Also move the `Option` probes in `test/platforms/phase6-stage0.test.ts` and
 Targeted checks: `bun test test/boundary/option-conformance.test.ts
 test/platforms/phase6-stage0.test.ts test/platforms/phase6-extensibility.test.ts`.
 
-## Stage 6: documentation and completion (simple)
+## Stage 6: documentation and completion (simple) — complete
 
 - `docs/platform-author-guide.md`: the table row at line 113 becomes accepted on all profiles; the
   "what still needs compiler work" row at line 504 is removed or becomes supported; update the

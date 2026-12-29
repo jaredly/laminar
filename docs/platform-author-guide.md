@@ -194,7 +194,7 @@ a manifest change that adds exactly one module and leaves the adapters as they a
 
 ### The wire subset (what an operation may mention)
 
-This is what ABI 1 and 2 accept. ABI 3 also takes tuples, `Option(t)`, opaque types, functions and `mut ~T`; see it on
+This is what ABI 1 and 2 accept. ABI 3 also takes tuples, opaque types, functions and `mut ~T`; see it on
 [TypeScript](#passing-values-by-reference-on-typescript-abi-3) and on
 [C and Go](#passing-values-by-reference-on-c-and-go-abi-3). At a hosted signature the boundary accepts:
 
@@ -209,6 +209,8 @@ This is what ABI 1 and 2 accept. ABI 3 also takes tuples, `Option(t)`, opaque ty
 - **declared nominal sums** (`type Msg = [Add(String), Done]`, `type Node(m) = [Text(String), Column(List(Node(m)))]`)
   and **recursive types**, a type that contains itself through a union case or a list
   (see [Recursive types and nominal sums](#recursive-types-and-nominal-sums-at-the-boundary));
+- **`Option(t)`**, the prelude's nominal sum `[Some(t), None]`, on every profile and ABI
+  (see [Option at the boundary](#option-at-the-boundary));
 - checked-error rows: closed unions whose cases carry any of the above (including several fields);
 - resources, only at the top level of a hosted signature (phase 5; the `sqlite` platform builds on
   this in stage 3).
@@ -241,7 +243,7 @@ two direct Wasm profiles take the same JavaScript values):
 | nominal record or non-recursive nominal sum (`type T = ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) | yes (same) |
 | closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) | yes (same) |
 | recursive type (depth cap 1000) | yes | yes (the same objects and `{ tag, items }` unions) | yes (same; the cap is measured on V8 only) |
-| `Option(t)` | no (`boundary/unsupported-nominal`), but yes under ABI 3; a nominal sum on `ts-node` | no (`boundary/unsupported-nominal`) | no (same) |
+| `Option(t)`, a nominal sum (`{ tag, items }` on TypeScript; see [Option at the boundary](#option-at-the-boundary)) | yes | yes (same sum) | yes (same) |
 | resource | yes | no, ABI 2 | no, ABI 2 |
 
 The direct profiles' defaults differ in one place: `wasm-direct-browser` is always `embedded` and
@@ -501,8 +503,8 @@ a union may sit in a record, in a payload of another union and in a checked-erro
 all-nullary union (`[Red, Green, Blue]`) is a union too. Open rows, empty unions, resources
 in a payload and everything outside the wire subset keep their diagnostics
 (`boundary/open-union`, `boundary/empty-union`, ...). Declared nominal sums and recursive types reuse
-this wire shape and are described [below](#recursive-types-and-nominal-sums-at-the-boundary); `Option`
-is separate work (see the table), and callbacks and open unions stay out.
+this wire shape and are described [below](#recursive-types-and-nominal-sums-at-the-boundary). `Option(t)` is one
+of them: see [Option at the boundary](#option-at-the-boundary). Callbacks and open unions stay out.
 
 - **Ordering.** Case names are sorted by Unicode code point and numbered from **one**, whatever the source
   order, using the same rule as checked-error rows. Zero is never a valid case. Case names, arities and
@@ -711,7 +713,7 @@ What still needs compiler work:
 | a recursive type whose cycle cannot end (`type T = {next: T}`) | `boundary/recursive-type` | not planned: it has no finite value; add a union case or a list |
 | a type nested more than 64 declarations deep without repeating | `boundary/type-too-deep` | not planned |
 | `List(t)` or `Vector(t)` of anything transferable | accepted | none: supported |
-| `Option(t)` | `boundary/unsupported-nominal` on C and Go; accepted on the TypeScript profiles as a nominal sum (`TransferPolicy.allowOption`, a stop-gap so tea-ui's `Model` can hold options) | `Option`'s own public form and its special-casing: [task 07](tasks/07-boundary-option.md) |
+| `Option(t)` | accepted | none: supported, as a nominal sum on every profile ([Option at the boundary](#option-at-the-boundary)) |
 | a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
 | a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
 | a resource in a record, `Option` or error payload | `linear-plain` or `boundary/resource-placement` | resource placement rules |
@@ -730,15 +732,61 @@ Two kinds of change always sit on the compiler side:
   boundary emitters and the assembler hold no per-profile switches. (The profile rules in
   `src/boundary/validate.ts` still live in `src/boundary/`.)
 
+### Option at the boundary
+
+`Option(t)` is the prelude's declared nominal sum `type Option(a) := [Some(a), None]`. It crosses on every profile and under
+every ABI through the nominal-sum path above, with no special layout, plan node or converter. So `Option(Option(String))`
+keeps `Some(None)` distinct from `None`, and an option can hold a record, a list, a union or a recursive type.
+
+- **Tags.** Cases are sorted by code point, so `None` is tag **1** and `Some` is tag **2** on the copying boundaries
+  (ABI 1 and 2), as for any nominal sum. Under ABI 3 the tags are the program's own constants, published with the
+  layout. Do not write the numbers in either case; TypeScript has no numbers at all.
+- **Public forms, ABI 1 and 2.** Each form is the generated union for the signature, so the names carry the
+  fingerprint `<fp>`. No `Option`-named declaration is generated.
+
+| | C | Go | TypeScript |
+| --- | --- | --- | --- |
+| Type | `lm_u_<fp>` (`uint32_t tag`, `as.c<n>.v<k>`) | `LmU_<fp>` (`Case uint32`, `C<n>V<k>` fields) | `LmU_<fp>`: `{ readonly tag: "None" } \| { readonly tag: "Some"; readonly items: readonly [T] }` |
+| Build a value | `lm_u_<fp>_Some(v0)`, `lm_u_<fp>_None()` | `LmU_<fp>_Some(v0)`, `LmU_<fp>_None()` | `{ tag: 'Some', items: [v] }`, `{ tag: 'None' }` |
+| Test a case | `lm_u_<fp>__is_Some(&value)` | `LmU_<fp>__Is_Some(value)` | `value.tag === 'Some'` |
+| Read the payload | `lm_u_<fp>__get_Some(&value, &out0)` returns `bool` | `LmU_<fp>__Get_Some(value)` returns the payload and a `bool` | `value.items[0]` after narrowing on `tag` |
+| Tag constants | `LM_U_<FP>_TAG_Some`, `LM_U_<FP>_TAG_None` | `LmU_<fp>__Tag_Some` | the case names |
+
+Each signature also gets readable aliases (`lm_<op>_arg0`, `Lm<Symbol>Arg0`), as in the table in
+[Readable aliases](#what-a-union-is-at-the-boundary). Under ABI 3 the nominal keeps its own name instead, so the
+layout is `lm_Option_String` in C (`lm_Option_String_make_Some`) and `Option_String` in Go
+(`Option_String_make_Some`).
+- **Validation.** `Option` is checked like any sum, so a bad payload is reported at its own path:
+  `Option((Int) => Int)` gets `boundary/function-field` at `case "Some", payload 0`, and `Option((Int, String))` gets
+  `boundary/unsupported-tuple` there. `test/boundary/options.test.ts` pins these.
+- **Not the `derive schema` option form.** `derive schema` writes an option as `{ tag: "None" }` or
+  `{ tag: "Some", value }`, with a named field and its own byte format (see
+  [What `derive schema` carries](#what-derive-schema-carries)). The boundary form is `{ tag: "Some", items: [v] }`, a
+  positional payload in the union layout. They are separate contracts; convert between them in host code.
+- **Why not `T | null`.** A nullable form would not be injective: `Option(Option(String))` would send both `Some(None)`
+  and `None` to `null`, and each payload type would need its own nullable C and Go layout. The tagged form is used
+  everywhere.
+- **Depth.** An option adds a level only where it sits on a cycle. Wrapping a recursive value in an option adds none:
+  with `type Tree = [Leaf(Int), Branch(List(Tree))]`, `Some(t)` accepts exactly the trees a bare `Tree` accepts, and
+  `ts-options.test.ts` pins that at the cap. A recursive chain linked through an option does add levels: in
+  `type Chain = [End, Link(Int, Option(Chain))]` each link is two levels (the link and its option) and `End` is one,
+  so `n` links are `2n + 1` levels. `go-options.test.ts` pins 499 links accepted and 500 refused at
+  `LM_WIRE_MAX_DEPTH = 1000`.
+- **Limit: the plain-value TypeScript host adapter.** Under ABI 3 on TypeScript, the generated `host-adapter.ts` (see
+  [the browser playground section](#browser-playground-support)) has no plain form for an operation
+  whose signature mentions a declared sum anywhere, `Option` included. `createHostOperations` throws a `TypeError` only
+  if the host implements that operation. Such an operation must take the program's own values, as `createProgram`
+  does, and the rest of the adapter is unaffected.
+
 ### Staying inside the subset
 
 When a natural shape is outside the subset, prefer the domain's own handle API over widening the
 wire format:
 
-- A value that may be absent is a closed union (`[Found(String), Missing]`, the walkthrough's `Env.lookup`),
-  which every profile now supports. `Option(t)` is still rejected on C and Go under ABI 1 and 2 (the TypeScript profiles
-  accept it as an ordinary nominal sum, a stop-gap, and so does ABI 3 everywhere); use a closed union, a closed record with a presence flag
-  (`{found: Bool, value: String}`) or two operations (`has` and `get`).
+- A value that may be absent is `Option(t)` ([Option at the boundary](#option-at-the-boundary)) or a closed union
+  (`[Found(String), Missing]`, the walkthrough's `Env.lookup`), and every profile supports both. Use a closed union when
+  the absent case should have a name of its own. A closed record with a presence flag (`{found: Bool, value: String}`) or
+  two operations (`has` and `get`) also works.
 - A list is a `List(t)` or `Vector(t)` and crosses as an ordinary sequence (see
   [Lists and vectors](#lists-and-vectors-at-the-boundary)). Keep a resource handle with typed accessors
   where *retention* is the point and copying the whole sequence on every call would be wasteful
@@ -1182,7 +1230,7 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 | `Bool`, `String`, `Float` | scalar | `boolean`, `string`, finite `number` |
 | `U8`, `U32` | scalar | `number` |
 | `Int`, `U64` | scalar | canonical decimal text |
-| `Option(T)` | option | `{tag: "None"}` or `{tag: "Some", value}` |
+| `Option(T)` | option | `{tag: "None"}` or `{tag: "Some", value}` (not the boundary form; see [Option at the boundary](#option-at-the-boundary)) |
 | closed record | record, fields in declaration order | plain object |
 | nominal union, every case without values | enum, cases in declaration order | the case name |
 | nominal union, at least one case with values | union, cases **sorted by name** | `{tag: "Rect", items: [a, b]}`; `items` absent for a case without values |
@@ -1559,7 +1607,8 @@ Also unchanged and still rejected: `Char`, owned lenses and escaping lens result
 [return-borrow plan](plans/return-borrow-annotations-plan.md) is not implemented), `linear` functions and
 functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
 unresolved generics and dependency rows, and a function whose effects include `!Async`
-(`boundary/async-function`). Under ABI 1 and 2, `Option(t)` crosses on the TypeScript profiles only.
+(`boundary/async-function`). Under ABI 1 and 2, `Option(t)` crosses on every profile as a nominal sum (see
+[Option at the boundary](#option-at-the-boundary)).
 
 ### Migrating an ABI 1/2 TypeScript adapter
 
@@ -1605,7 +1654,8 @@ usually corrupts memory without an error. [`game-2d`](#a-2d-game-platform-c-firs
 | --- | --- | --- |
 | Values | Copied and checked at each crossing | The program's own structs, by value |
 | `mut ~T` on data | `boundary/lens` | A pointer to the host's variable, written in place |
-| Functions, tuples, `Option`, opaque types | Rejected | Cross, also inside data |
+| Functions, tuples, opaque types | Rejected | Cross, also inside data |
+| `Option(t)` | Crosses as a nominal sum | Crosses, also inside data |
 | Arguments of an entry on C | One struct, by pointer | Each by value, then the outcome |
 | Outcome of an operation on C | Has a `status` and maybe an `owner` | Has neither: what the operation returns is its status |
 | Memory on C | Release the outcome's `owner` | `T_share`, `T_dup` and `T_drop`, between `lm_begin` and `lm_end` or in an operation |

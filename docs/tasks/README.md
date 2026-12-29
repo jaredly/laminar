@@ -15,13 +15,13 @@ It splits into six tasks:
 | 04 | [Recursive types across the boundary and in `derive schema`; native tea-ui view](../done/tasks/04-boundary-recursive-types.md) | 02, 03, 01 |
 | 05 | [Fast snapshot codecs and a baseline measurement](../done/tasks/05-tea-ui-fast-snapshot-codecs.md) | none |
 | 06 | [Retained values and handles (no roundtrip)](../done/tasks/06-retained-values-and-handles.md): done on TypeScript as values by reference (ABI 3) | 05 |
-| 07 | [`Option(t)` across the boundary](07-boundary-option.md) | 02, 03 (follow-up) |
+| 07 | [`Option(t)` across the boundary](../done/tasks/07-boundary-option.md): done, see [status](#status) | 02, 03 (follow-up) |
 
 ## Status
 
 - 02 (payload unions and constructors) has landed: [plan](../done/platform-unions-02-boundary-payload-unions.md).
 - 03 (lists and vectors) has landed on all six profiles: [plan](../done/platform-unions-03-boundary-lists.md),
-  conformance in `test/boundary/list-conformance.test.ts`. `Option(t)` was deliberately left out and is
+  conformance in `test/boundary/list-conformance.test.ts`. `Option(t)` was deliberately left out and was
   tracked as 07.
 - 04 (recursive types, nominal sums, `derive schema` recursion and the native tea-ui view) has landed on all six
   profiles: [plan](../done/platform-unions-04-boundary-recursive-types.md) and its
@@ -33,8 +33,10 @@ It splits into six tasks:
   checklist](../done/platform-retained-value-bindings-stage6.md), author-facing description in the
   [platform author guide](../platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3). tea-ui uses it
   (ABI 3 on `ts-node` and `ts-browser`). C and Go have ABI 3 since, by [another plan](../done/c-go-abi3-plan.md); Wasm has none.
-- 07 (`Option(t)`) is still open. Until it lands, `Option` crosses under ABI 3 and on the TypeScript profiles only, as an
-  ordinary nominal sum (`TransferPolicy.allowOption`, a stop-gap for tea-ui's `Model`), and C and Go reject it under ABI 1 and 2.
+- 07 (`Option(t)`) has landed on all six profiles under ABI 1 and 2, and on every ABI 3 profile: [plan](../done/platform-unions-07-boundary-option.md)
+  and its [log](../done/platform-unions-07-boundary-option.log.md). `Option` is an ordinary nominal sum everywhere; the
+  `TransferPolicy.allowOption` stop-gap is gone. The public forms are in the
+  [platform author guide](../platform-author-guide.md#option-at-the-boundary).
 
 ## Suggested order
 

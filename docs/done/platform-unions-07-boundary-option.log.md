@@ -192,3 +192,11 @@ No `Option`-specific wire shape, plan node, emitter or converter was found on th
 (C, Go, direct Wasm, TypeScript ABI 1): the generated declarations, layouts and converters are the
 generic nominal-sum ones. The plan's design holds for those paths. Open question for stage 1 or
 the plan: item 1 above (the ABI 3 plain adapter refuses every sum, `Option` included).
+
+## Resolution (stage 6)
+
+- Open item 1 (ABI 3 plain-value adapter refuses declared sums, `Option` included): kept as the adapter's
+  documented limit, not a code change. The guide's "Option at the boundary" section states it; the reference
+  `createProgram` path is unaffected.
+- Items 2 and 3: no `Option` special path remains. `TransferPolicy.allowOption` and its use in `validate.ts` were
+  removed in stage 1 (`d68f8230`).
