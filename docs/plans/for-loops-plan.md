@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: not started. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phase 1 is built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -80,7 +80,8 @@ the source; a loop says it.
 `start..end` is a value of the built-in type `Range = {start: Int, end: Int}`, holding each `Int`
 from `start` up to, not including, `end`. It is empty when `end <= start`. Both bounds are
 evaluated once, left to right. `..` binds more loosely than every other binary operator, so
-`0..n - 1` is `0..(n - 1)`.
+`0..n - 1` is `0..(n - 1)`. It does not chain: `a..b..c` is a syntax error. A line may end or start
+with it, as with the other binary operators.
 
 ```laminar
 let indices = 0..dup(~count)
@@ -360,7 +361,10 @@ there for that reason, not because of the loop.
 - **`for` becomes a reserved word; `in` does not.** `in` only means something in a `for` header.
   No `.lm` program in the repository uses `for` as a name.
 - **`..` is a general operator.** It lexes as one operator today and nothing uses it. Operators are
-  read greedily, so a negative end needs a space: `0.. -1`.
+  read greedily, so an end that starts with `-` or `!` needs a space: `0.. -1`, `0.. !n`. Without
+  one, the error says so.
+- **`Range` is a prelude type name.** A file can no longer declare a type called `Range`, as with
+  `Option`. A union case may still have that name.
 - **`Range` holds `Int`.** Ranges of other integer types can follow.
 
 ## Limits of this design
@@ -427,12 +431,19 @@ Each phase leaves the tree passing. Until a backend's phase lands, it rejects a 
 `for` loop with a diagnostic that names the target, and never emits a recursive stand-in for a
 built-in loop.
 
-### Phase 1 — `Range` and `..` (simple)
+### Phase 1 — `Range` and `..` (simple) ✅
 
 - Add `..` to [`laminar.cst`](../../src/frontend/laminar.cst) below `||`, and `Range` as a built-in
   nominal record, beside the [list library](../../src/frontend/list-library.ts). Run
   `bun run laminar-parser`.
 - Tests: precedence, `0.. -1`, and a range bound, passed and stored.
+- As built: `Range` is declared in `preludeTypes`, in
+  [`builtins.ts`](../../src/frontend/builtins.ts), where `List`, `Option` and `Result` are.
+  `list-library.ts` holds only the members of `List`, and `Range` has none until Phase 8.
+- The parser turns `start..end` into `Range.{start: start, end: end}`, so nothing after it knows
+  the operator. A tight `a..b` is one node of a spaced list, so `0..n - 1` is regrouped by
+  `infixOf` in [`laminar-helpers.ts`](../../src/frontend/laminar-helpers.ts). A `for` header has to
+  give its source to `infixOf` too, as `if` does with its condition.
 
 ### Phase 2 — `for` syntax (simple)
 

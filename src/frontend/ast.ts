@@ -324,6 +324,8 @@ export type LinearOps = { loc: Loc; end?: Loc } & (
     | { type: 'braced'; value: Linear }
     // `r.x` lexes as `r`, `.`, `x`; handleSuffixes pairs a dot with the name after it.
     | { type: 'dot' }
+    /** `..to`, or `..` alone where the end of the range follows a gap. */
+    | { type: 'range'; to?: Linear }
     | { type: 'name'; text: string }
 );
 
@@ -448,7 +450,11 @@ export type Linear =
     | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
     /** A record built from spreads and field operations, applied left to right. */
     | { type: 'update'; items: RecordItem[]; loc: Loc }
-    /** `spread` marks the list written `[a, ...rest]`. */
+    /**
+     * `spread` marks the list written `[a, ...rest]`. `openRange` marks a `start..end` with no
+     * parentheses or braces around it, whose bounds an operator beside it still joins. One that
+     * is a `start..` has no `end` field yet, and never leaves the parser.
+     */
     | {
           type: 'constructor';
           name: string;
@@ -457,6 +463,7 @@ export type Linear =
           args: Linear[];
           loc: Loc;
           spread?: true;
+          openRange?: true;
       }
     | { type: 'case'; value: Term; matchType?: Id; cases: LinearCase[]; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */

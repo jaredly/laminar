@@ -1324,7 +1324,13 @@
             "impl: members as closure values",
             "impl: a member that returns a lens",
             "impl: nested recursive types and functions",
-            "impl: cases and fields spliced from nested types"
+            "impl: cases and fields spliced from nested types",
+            "range: literal bounds, a negative end and the whole value",
+            "range: operators beside the bounds bind more tightly",
+            "range: bound, passed, returned and used twice",
+            "range: stored in records, lists and options",
+            "range: each bound is evaluated once, start first",
+            "range: assigned, borrowed, matched and compared"
         ],
         "deferred": {}
     },
@@ -1921,6 +1927,17 @@
             "impl: a constant taken apart by patterns, closures and throws is whole for the next read",
             "impl: computed constants are the values their initializers made, shared by each use",
             "impl: cases and fields spliced from nested types"
+        ],
+        "deferred": {}
+    },
+    "range-samples.ts:rangeSamples": {
+        "claimed": [
+            "range: literal bounds, a negative end and the whole value",
+            "range: operators beside the bounds bind more tightly",
+            "range: bound, passed, returned and used twice",
+            "range: stored in records, lists and options",
+            "range: each bound is evaluated once, start first",
+            "range: assigned, borrowed, matched and compared"
         ],
         "deferred": {}
     },

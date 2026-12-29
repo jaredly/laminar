@@ -111,6 +111,11 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     ['EffectfulContinuation__tight', 'TypePart_one__none'],
     ['EffectfulAfterDotted_statement', 'TypePart_one__none'],
     ['EffectfulSegmentName_type_segment', 'TypePart_type_segment'],
+    // A `..` has the end of its range right after it, or after a gap.
+    ['LinearOps_one__none', 'LinearOps_range_end'],
+    // `!a.b[i]` is a copy, and also the start of the range `!a.b[i]..n` until its `..` is missing.
+    ['LensOp_one__none', 'LinearOps_one__none'],
+    ['LinearOps_subscript', 'Term__all'],
 ];
 
 /**
@@ -147,6 +152,11 @@ export const laminarPriorities: Readonly<Record<string, number>> = {
     // The strict matcher tries the long `try e catch { ... }` before the short `try e`. When both
     // can read the same text (for example `try [] catch {}`), tree-sitter must take the long form.
     'Linear#try_expression': 100,
+    // `!a.b` is a copy; only one that a `..` follows is the start of a range.
+    'Linear#copy_expression': 100,
+    'TightOperand#copy_expression': 100,
+    // What follows a `..` with no gap is the end of the range, not another suffix.
+    'LinearOps#range_end': 1000,
 };
 
 /**

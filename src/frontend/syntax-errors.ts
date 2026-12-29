@@ -421,6 +421,14 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
             help: [foreign[head]!],
         };
 
+    const joined = v.inside(part).find((p) => /^\.\.[-!~#]$/.test(v.text(p) ?? ''));
+    if (joined)
+        return {
+            message: `\`${v.text(joined)}\` reads as one operator`,
+            at: v.span(joined),
+            help: [`put a space after \`..\`, as in \`0.. ${v.text(joined)!.slice(2)}n\``],
+        };
+
     const fat = v.operator(part, '=>');
     if (fat && isArm(path, v))
         return {

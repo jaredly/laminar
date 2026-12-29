@@ -88,6 +88,7 @@ const typeDescriptions: Readonly<Record<string, string>> = {
     List: 'Singly linked list, with `nil` and `cons` cases.',
     Option: 'Either `Some(value)` or `None`.',
     Result: 'Either `Ok(value)` or `Err(error)`.',
+    Range: 'Each `Int` from `start` up to, not including, `end`, written `start..end`.',
 };
 
 const typeParameters: Readonly<Record<string, readonly string[]>> = {

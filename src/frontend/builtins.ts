@@ -5,6 +5,7 @@ import {
     fn,
     plain,
     reads,
+    record,
     unionOf,
     mapEffects,
     type Scheme,
@@ -75,8 +76,9 @@ function numberEffects(scheme: Scheme): void {
 
 /**
  * The built-in nominal types, as these would declare them:
- * `type List(a) = [nil, cons(a, List(a))]`, `type Option(a) = [Some(a), None]` and
- * `type Result(a, e) = [Ok(a), Err(e)]`.
+ * `type List(a) = [nil, cons(a, List(a))]`, `type Option(a) = [Some(a), None]`,
+ * `type Result(a, e) = [Ok(a), Err(e)]` and `type Range = {start: Int, end: Int}`, which
+ * `start..end` builds.
  * Only `List` may have lowercase cases, and its order is the order of its tags.
  */
 export function preludeTypes(): Map<string, NominalDefinition> {
@@ -112,6 +114,20 @@ export function preludeTypes(): Map<string, NominalDefinition> {
             ['Ok', [a!]],
             ['Err', [e!]],
         ]),
+        [
+            'Range',
+            {
+                kind: 'nominal',
+                params: [],
+                quantified: [],
+                backing: record([
+                    { name: 'start', type: con('Int') },
+                    { name: 'end', type: con('Int') },
+                ]),
+                cases: ['Range'],
+                wraps: true,
+            },
+        ],
     ]);
 }
 
@@ -121,17 +137,21 @@ export function preludeTypes(): Map<string, NominalDefinition> {
  */
 export function preludeConstructors(): Map<string, Scheme> {
     return new Map(
-        [...preludeTypes()].flatMap(([name, { params, backing, cases }]) => {
+        [...preludeTypes()].flatMap(([name, { params, backing, cases, wraps }]) => {
             const solver = new Solver(),
                 // The first variables, which are the ones the backing type names.
                 elements = params.map(() => solver.fresh()),
                 row = backing.tag === 'union' && backing.row;
-            return cases.map((tag): [string, Scheme] => {
+            const declare = (tag: string, payload: readonly Ty[]): [string, Scheme] => [
+                constructorKey(name, tag),
+                solver.generalize(fn(payload.map(reads), plain(con(name, ...elements)))),
+            ];
+            if (wraps) return [declare(name, [backing])];
+            return cases.map((tag) => {
                 const payload =
                     row && row.tag === 'record' && row.fields.find((f) => f.name === tag)?.type;
                 if (!payload || payload.tag !== 'tuple') throw new Error(`No case ${tag}`);
-                const made = fn(payload.items.map(reads), plain(con(name, ...elements)));
-                return [constructorKey(name, tag), solver.generalize(made)];
+                return declare(tag, payload.items);
             });
         }),
     );

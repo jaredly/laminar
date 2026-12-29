@@ -2,7 +2,7 @@
 
 exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:5e97fa9770db7918a03ea11ba814099581d6c788da47624a76001572c0f0ba5c",
+  "assemblyFingerprint": "sha256:da0223de04d1e21470b392211be05fcf83f7e4ca401bf074d2bd184601c40dab",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:941945bc9d7c2d7f0333ba43f1c99430777a686cd8dd52f513e1fed50cf83d33",
@@ -22,7 +22,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "569df4d788abba395a58ce9324866bddfe8b23560cdb2fdcacdd2d9251a2d61a",
+        "sha256": "4b56658699c261e7c58b39bcb54c82aeb0afc35b5c13c369253cfaebe7178769",
       },
       {
         "executable": false,
@@ -96,7 +96,7 @@ exports[`boundary assembly golden output c-native: writeEmittedArtifact 1`] = `
 
 exports[`boundary assembly golden output go-native: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:638c198999ee196d7a2a3da7a2602e87b1c20afd3b083cea4a41c8d544209315",
+  "assemblyFingerprint": "sha256:dc124c651968d4aa86c974af3e23541608ddb5919994db93cddb343402d084db",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:5b918c857c1259837a2a33501fac755384534eaaa5c65cc41e4cc3ee291d9b6f",
@@ -116,7 +116,7 @@ exports[`boundary assembly golden output go-native: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "76e9f89881f0188f4c6c0d2021c4e80f9e090f3f164ae9ffdb2ac6f72e93e6e1",
+        "sha256": "4aa6a0ac4f115a1b4516160fb96a35b35954b4d10939a6989fa662099374e743",
       },
       {
         "executable": false,
@@ -196,7 +196,7 @@ exports[`boundary assembly golden output go-native: writeEmittedArtifact 1`] = `
 
 exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:4e5aee197f60e578c8f2379827809b72296d096e583a8ab739ad811dcd0a1249",
+  "assemblyFingerprint": "sha256:d96c35fe5310d90e90efde7a25b78ca42f276efc76b20ebf096ded33b24f3b01",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:2d96aa46153d80db3dffca3004ed4b97f618fb58c5e6b125f68b7b1fc0f4a524",
@@ -216,7 +216,7 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "7f4467a74105bd487d997c2483d22902091a83fadb2879751c9760465a5c9ea5",
+        "sha256": "adf8b88c3819cd324d5a2d40ee462a5abd9be9be875f246959072f73a8bbad42",
       },
       {
         "executable": false,
@@ -278,7 +278,7 @@ exports[`boundary assembly golden output ts-node: writeEmittedArtifact 1`] = `
 
 exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:3d8acfb8dbd8d714a7ccc50e1a3af6370ffba1299b29e400b4f352e26dbab249",
+  "assemblyFingerprint": "sha256:3daaa3f554594f255161fd60ea28839fa14d9c0e31bd3c33237872fa642ac234",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:f16d83f8b7d71e490563d093de00291c3255e409a5555fd89f2994f45202c6a2",
@@ -298,7 +298,7 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "6857bd062318bebff8272d4ddfa0220e16d20b33d54bb26edcc40b8a5fd412a9",
+        "sha256": "b599c508dc183f0d25dd6b3f89f39e2a219f1a91bb0a46447a8022c26b381e7a",
       },
       {
         "executable": false,
@@ -360,7 +360,7 @@ exports[`boundary assembly golden output ts-browser: writeEmittedArtifact 1`] = 
 
 exports[`boundary assembly golden output wasm-direct-node: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:96109ce100868f7b1fa4b7b2e02a1b066fa0dd06d419b3bd67126e22d96b9e2d",
+  "assemblyFingerprint": "sha256:1d8d5524f867c4603f6eaf114e0dbc2505abd929bff62ede0a70bb744bd08a1f",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:aaef76db2ec49a8a4c7d68d4f7eb28917c9b2decb1cea824a89fa443db72b0e7",
@@ -380,13 +380,13 @@ exports[`boundary assembly golden output wasm-direct-node: writeEmittedArtifact 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "de8202d3cfd849a13d597a8c1deb37d392d2210106ac2fa5e49209118d714857",
+        "sha256": "f5d4071d4d3a953e5fc4731ef5d6f9fd2d8d1dec9f08d932cf360247a0910b22",
       },
       {
         "executable": false,
         "path": "host/host/bindings.json",
         "role": "binding",
-        "sha256": "f800d7b9364baa4d581cc2c2a8c09e11416e7c801e3626295ac23241b8b8925d",
+        "sha256": "754a9d503180ff87c3b2730188305c8feacf5089dc8ad183b6c53d9a603aab26",
       },
       {
         "executable": false,
@@ -416,7 +416,7 @@ exports[`boundary assembly golden output wasm-direct-node: writeEmittedArtifact 
         "executable": false,
         "path": "laminar_generated/program-bindings.json",
         "role": "binding",
-        "sha256": "f800d7b9364baa4d581cc2c2a8c09e11416e7c801e3626295ac23241b8b8925d",
+        "sha256": "754a9d503180ff87c3b2730188305c8feacf5089dc8ad183b6c53d9a603aab26",
       },
       {
         "executable": false,
@@ -448,7 +448,7 @@ exports[`boundary assembly golden output wasm-direct-node: writeEmittedArtifact 
 
 exports[`boundary assembly golden output wasm-direct-browser: writeEmittedArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:cfc2c41a191433da3044a844ccb1589aee5fee1a2553851f2b98dd1a5b2aad1d",
+  "assemblyFingerprint": "sha256:0aae8288f5e80ab35ebd7b1796c81570a3e4fb07b0009f52be3a20d90d0cf130",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:023e4fa15b337f1170bc81a6c05e0350c42bc35942a9ed21d1a5b39946199bbf",
@@ -468,13 +468,13 @@ exports[`boundary assembly golden output wasm-direct-browser: writeEmittedArtifa
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "cac3bb655e5ff78ccace9a6e7549f12ca399441e038b202386d341a4a3fb1e26",
+        "sha256": "1b848bfeb02e7b48d0cf69a11c820bf07439d0d67bf8206c40f42c29ab300689",
       },
       {
         "executable": false,
         "path": "host/host/bindings.json",
         "role": "binding",
-        "sha256": "a99216fc72411caeab7903f9c04d1e0efb897d4e6b05eef8623d42aba9cb2fcb",
+        "sha256": "28fb9226467fd0168c54ab4ab04ac1309ad5afb96ebe43dd598ac7ae05e89b1d",
       },
       {
         "executable": false,
@@ -504,7 +504,7 @@ exports[`boundary assembly golden output wasm-direct-browser: writeEmittedArtifa
         "executable": false,
         "path": "laminar_generated/program-bindings.json",
         "role": "binding",
-        "sha256": "a99216fc72411caeab7903f9c04d1e0efb897d4e6b05eef8623d42aba9cb2fcb",
+        "sha256": "28fb9226467fd0168c54ab4ab04ac1309ad5afb96ebe43dd598ac7ae05e89b1d",
       },
       {
         "executable": false,
@@ -536,7 +536,7 @@ exports[`boundary assembly golden output wasm-direct-browser: writeEmittedArtifa
 
 exports[`boundary assembly golden output wasm-direct-node: assembleArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:bfc217887ad50c73eab2fcf24ef6cfb6ad5e037c5dfd517edaf89adf1a4e86db",
+  "assemblyFingerprint": "sha256:0fd1eea1609cab4b7a13ad51d4c4f1bb12681de3eb0af7121d823685179f48b6",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:aaef76db2ec49a8a4c7d68d4f7eb28917c9b2decb1cea824a89fa443db72b0e7",
@@ -561,13 +561,13 @@ exports[`boundary assembly golden output wasm-direct-node: assembleArtifact 1`] 
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "de8202d3cfd849a13d597a8c1deb37d392d2210106ac2fa5e49209118d714857",
+        "sha256": "f5d4071d4d3a953e5fc4731ef5d6f9fd2d8d1dec9f08d932cf360247a0910b22",
       },
       {
         "executable": false,
         "path": "host/host/bindings.json",
         "role": "binding",
-        "sha256": "f800d7b9364baa4d581cc2c2a8c09e11416e7c801e3626295ac23241b8b8925d",
+        "sha256": "754a9d503180ff87c3b2730188305c8feacf5089dc8ad183b6c53d9a603aab26",
       },
       {
         "executable": true,
@@ -597,7 +597,7 @@ exports[`boundary assembly golden output wasm-direct-node: assembleArtifact 1`] 
         "executable": false,
         "path": "laminar_generated/program-bindings.json",
         "role": "binding",
-        "sha256": "f800d7b9364baa4d581cc2c2a8c09e11416e7c801e3626295ac23241b8b8925d",
+        "sha256": "754a9d503180ff87c3b2730188305c8feacf5089dc8ad183b6c53d9a603aab26",
       },
       {
         "executable": false,
@@ -614,7 +614,7 @@ exports[`boundary assembly golden output wasm-direct-node: assembleArtifact 1`] 
         "wasm-node",
       ],
       "toolchain": {
-        "fingerprint": "sha256:71653675f82c4da8704a4b0ad13cce1ee50fbde0a2b460b01c9d616d310e7f28",
+        "fingerprint": "sha256:c0112f1ea5c7d9a56e3a6bae042ece897f4a736d480461390efce247ea49a438",
         "id": "laminar-wasm",
       },
     },
@@ -629,7 +629,7 @@ exports[`boundary assembly golden output wasm-direct-node: assembleArtifact 1`] 
 
 exports[`boundary assembly golden output wasm-direct-browser: assembleArtifact 1`] = `
 {
-  "assemblyFingerprint": "sha256:8a0488127c9bd09463c3f8056197cf080594465f4352bef1a704cc998ac92fa3",
+  "assemblyFingerprint": "sha256:0926f220a97090f5206e6c0d95d9a822f352baa9aa511bdaf4029fbaddbec370",
   "cacheStatus": "disabled",
   "description": {
     "abiFingerprint": "sha256:023e4fa15b337f1170bc81a6c05e0350c42bc35942a9ed21d1a5b39946199bbf",
@@ -649,13 +649,13 @@ exports[`boundary assembly golden output wasm-direct-browser: assembleArtifact 1
         "executable": false,
         "path": "build/recipe.json",
         "role": "recipe",
-        "sha256": "cac3bb655e5ff78ccace9a6e7549f12ca399441e038b202386d341a4a3fb1e26",
+        "sha256": "1b848bfeb02e7b48d0cf69a11c820bf07439d0d67bf8206c40f42c29ab300689",
       },
       {
         "executable": false,
         "path": "host/host/bindings.json",
         "role": "binding",
-        "sha256": "a99216fc72411caeab7903f9c04d1e0efb897d4e6b05eef8623d42aba9cb2fcb",
+        "sha256": "28fb9226467fd0168c54ab4ab04ac1309ad5afb96ebe43dd598ac7ae05e89b1d",
       },
       {
         "executable": false,
@@ -685,7 +685,7 @@ exports[`boundary assembly golden output wasm-direct-browser: assembleArtifact 1
         "executable": false,
         "path": "laminar_generated/program-bindings.json",
         "role": "binding",
-        "sha256": "a99216fc72411caeab7903f9c04d1e0efb897d4e6b05eef8623d42aba9cb2fcb",
+        "sha256": "28fb9226467fd0168c54ab4ab04ac1309ad5afb96ebe43dd598ac7ae05e89b1d",
       },
       {
         "executable": false,
@@ -702,7 +702,7 @@ exports[`boundary assembly golden output wasm-direct-browser: assembleArtifact 1
         "wasm-direct-browser",
       ],
       "toolchain": {
-        "fingerprint": "sha256:878969b3e09e15f58b3d9e6167ba2c214857b48fa90759d31ae9caa53a5f8842",
+        "fingerprint": "sha256:bc47995ea16a94fabac1bc08a1a5627ca6e62462bb74e2430566581f2a636913",
         "id": "laminar-wasm",
       },
     },
