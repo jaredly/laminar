@@ -800,7 +800,7 @@ export function emitProject(
 }
 
 /** Mirror the generated files a host imports into the authored package source tree. */
-function writeInPlaceGeneratedSources(
+export function writeInPlaceGeneratedSources(
     project: PreparedPlatformProject,
     emitted: EmittedBoundary,
 ): void {
