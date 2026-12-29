@@ -60,6 +60,7 @@ It splits into six tasks:
   [read-only lens parameters](readonly-lens-parameters.md) and
   [functions in TypeScript programs that use tasks](functions-in-task-programs.md).
   [Data lenses and functions on C and Go](../done/tasks/native-boundary-lending.md) are done.
+- [Unions in the plain-value TypeScript host adapter](host-adapter-plain-unions.md), left over from task 07.
 - [Hot reload next steps](hot-reload-next-steps.md): TypeScript hot reload in the CLI, then the
   control channel and dynamic-code story for compiled C (and optionally Go or Wasm).
 - [Mutable box benchmark follow-ups](mutable-boxes-benchmark-followups.md):
