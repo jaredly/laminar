@@ -1,6 +1,6 @@
 // Host-owned startup for the stage-0 spike ts-node adapter. Exit policy mirrors the C and Go
 // hosts: a fatal outcome is 70, and any handle still live after a successful run is 71.
-import { platformRun } from '../../laminar_generated/program.js';
+import { platformRun } from './laminar_generated/program.js';
 import { state } from './host.js';
 
 declare const process: {

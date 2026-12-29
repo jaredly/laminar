@@ -21,6 +21,7 @@ import {
     type Step,
 } from '../frontend/elaborated.ts';
 import { scalarNativeNames } from '../runtime-values.ts';
+import { everyArm, onePattern, withArmsExpanded } from '../typed-ir/expand-arms.ts';
 import {
     decodeLiteral,
     irUnit,
@@ -29,6 +30,7 @@ import {
     type Cleanup,
     type IRBlock,
     type IRFunction,
+    type IRArmPattern,
     type IRPattern,
     type IRScheme,
     type IRUnit,
@@ -2226,7 +2228,8 @@ class Lowering {
             const scrutinee = this.var(this.owned(i.value));
             const sources = reachable<CaseArm>(i.cases, i.origin).map((arm): ArmSource => ({
                 arm,
-                open: (discarded) => this.pattern(arm.pattern, discarded, i.origin),
+                open: (discarded) =>
+                    this.pattern(onePattern(arm.pattern, i.origin), discarded, i.origin),
             }));
             return { scrutinee, sources, owners: [] };
         }
@@ -2237,10 +2240,15 @@ class Lowering {
             arm,
             open: () => {
                 const slot = { place: arm.place, path: [] };
-                const { pattern, held } = this.view(arm.pattern, slot, i.origin);
+                const { pattern, held } = this.view(
+                    onePattern(arm.pattern, i.origin),
+                    slot,
+                    i.origin,
+                );
                 this.places.set(arm.place, held);
                 this.loanOwners.set(arm.place, owners);
-                const close = () => this.putFocus(owner, this.unview(arm.written, slot));
+                const close = () =>
+                    this.putFocus(owner, this.unview(onePattern(arm.written), slot));
                 this.loans.set(arm.loan, { owners, close });
                 return pattern;
             },
@@ -2651,7 +2659,7 @@ class Lowering {
         const [only, ...others] = i.op === 'case' ? i.cases : [];
         const anything = only?.pattern.kind === 'drop' || only?.pattern.kind === 'bind';
         if (i.op === 'case' && only && anything && !others.length) {
-            this.bind(this.owned(i.value), only.pattern, i.origin);
+            this.bind(this.owned(i.value), onePattern(only.pattern), i.origin);
             return this.block(only.body) ?? UNIT;
         }
         const { scrutinee, sources } = this.branches(i);
@@ -2948,7 +2956,7 @@ function commonSuffix(lists: UnwindStep[][]): UnwindStep[] {
  * The arms that some value can reach. Where an instance throws nothing, an arm that takes
  * the rest of what it throws takes a value of no cases, and no such value exists.
  */
-function reachable<T extends { pattern: IRPattern }>(arms: T[], origin: string): T[] {
+function reachable<T extends { pattern: IRArmPattern }>(arms: T[], origin: string): T[] {
     const found = reachableArms(arms).filter(({ pattern }) => {
         if (pattern.kind !== 'others') return true;
         const { type } = pattern.inner;
@@ -3074,8 +3082,9 @@ function endsInTrap(block: IRBlock): boolean {
 }
 
 export function lowerLinearProgram(typed: TypedProgram, root?: string): LinearProgram {
-    // A scalar is read into a copy, which this has as the call of `dup` that it is.
-    const program = expandReads(typed);
+    // A scalar is read into a copy, which this has as the call of `dup` that it is. An arm of a
+    // `match` here binds variables of its own, so each pattern needs its own body.
+    const program = withArmsExpanded(expandReads(typed), everyArm);
     const constant = program.units.find((unit) => unit.constant);
     if (constant && root === undefined) return unsupported('constants', constant.entry.origin);
     const descriptors = reportingDescriptors(program.nominalTypes);

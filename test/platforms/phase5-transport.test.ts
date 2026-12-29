@@ -393,18 +393,18 @@ describe('phase 5 stage 2: fingerprinting', () => {
 
             const emittedTs = emitProject(ts);
             expect(emittedTs.files.map((file) => file.path)).toContain(
-                'laminar_generated/schema/config.ts',
+                'host/ts/laminar_generated/schema/config.ts',
             );
             const configModule = emittedTs.files.find(
-                (file) => file.path === 'laminar_generated/schema/config.ts',
+                (file) => file.path === 'host/ts/laminar_generated/schema/config.ts',
             )!.text;
             // The external type follows the contract requirement through the `Settings` alias.
             expect(configModule).toContain('export type ConfigInput = {');
             expect(configModule).toContain('function encodeInput(value)');
             // Native inventories carry no JavaScript artifact, but keep the same key.
-            expect(emitProject(native).files.map((file) => file.path)).not.toContain(
-                'laminar_generated/schema/config.ts',
-            );
+            expect(
+                emitProject(native).files.some((file) => file.path.endsWith('/schema/config.ts')),
+            ).toBe(false);
         } finally {
             project.cleanup();
         }

@@ -2,7 +2,7 @@
 // every shape with the constructors, reads each member, counts and copies, and has the program's own
 // code read what it built.
 export const C_HOST = String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -271,7 +271,7 @@ int main(int argc, char **argv) {
 
 /** What the host asks of the generated files that no host has. */
 export const C_PROBE = String.raw`
-#include "bindings_internal.h"
+#include "./laminar_generated/bindings_internal.h"
 size_t live_blocks(lm_instance *instance);
 size_t live_blocks(lm_instance *instance) { return !LM_POOLED && instance->allocations; }
 `;

@@ -194,7 +194,7 @@ a manifest change that adds exactly one module and leaves the adapters as they a
 
 ### The wire subset (what an operation may mention)
 
-This is what ABI 1 and 2 accept. ABI 3 also takes tuples, `Option(t)`, opaque types, functions and `mut ~T`; see it on
+This is what ABI 1 and 2 accept. ABI 3 also takes tuples, opaque types, functions and `mut ~T`; see it on
 [TypeScript](#passing-values-by-reference-on-typescript-abi-3) and on
 [C and Go](#passing-values-by-reference-on-c-and-go-abi-3). At a hosted signature the boundary accepts:
 
@@ -209,6 +209,8 @@ This is what ABI 1 and 2 accept. ABI 3 also takes tuples, `Option(t)`, opaque ty
 - **declared nominal sums** (`type Msg = [Add(String), Done]`, `type Node(m) = [Text(String), Column(List(Node(m)))]`)
   and **recursive types**, a type that contains itself through a union case or a list
   (see [Recursive types and nominal sums](#recursive-types-and-nominal-sums-at-the-boundary));
+- **`Option(t)`**, the prelude's nominal sum `[Some(t), None]`, on every profile and ABI
+  (see [Option at the boundary](#option-at-the-boundary));
 - checked-error rows: closed unions whose cases carry any of the above (including several fields);
 - resources, only at the top level of a hosted signature (phase 5; the `sqlite` platform builds on
   this in stage 3).
@@ -241,7 +243,7 @@ two direct Wasm profiles take the same JavaScript values):
 | nominal record or non-recursive nominal sum (`type T = ...`) | yes | yes (a record is a plain object, a sum `{ tag, items }`) | yes (same) |
 | closed union, checked-error payloads | yes | yes (`{ tag, items }`, `items` omitted when nullary) | yes (same) |
 | recursive type (depth cap 1000) | yes | yes (the same objects and `{ tag, items }` unions) | yes (same; the cap is measured on V8 only) |
-| `Option(t)` | no (`boundary/unsupported-nominal`), but yes under ABI 3; a nominal sum on `ts-node` | no (`boundary/unsupported-nominal`) | no (same) |
+| `Option(t)`, a nominal sum (`{ tag, items }` on TypeScript; see [Option at the boundary](#option-at-the-boundary)) | yes | yes (same sum) | yes (same) |
 | resource | yes | no, ABI 2 | no, ABI 2 |
 
 The direct profiles' defaults differ in one place: `wasm-direct-browser` is always `embedded` and
@@ -340,9 +342,9 @@ lifecycle and the per-entry memory budget.
 host/wasm/
   driver.mjs    # entry: reads laminar_generated/, owns exit status
   host.mjs      # operations: one export per hosted operation, named as the rule says (`consoleLine`)
-laminar_generated/
-  program.wasm  # emitted binary
-  loader.mjs    # generated createProgram(bytes, operations)
+  laminar_generated/
+    program.wasm  # emitted binary
+    loader.mjs    # generated createProgram(bytes, operations)
 ```
 
 ```js
@@ -354,11 +356,11 @@ export function consoleLine(text) {
 
 // host/wasm/driver.mjs
 import { readFileSync } from 'node:fs';
-import { createProgram } from '../../laminar_generated/loader.mjs';
+import { createProgram } from './laminar_generated/loader.mjs';
 import * as operations from './host.mjs';
 
 const program = createProgram(
-    readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url)),
+    readFileSync(new URL('./laminar_generated/program.wasm', import.meta.url)),
     operations,
 );
 try {
@@ -421,23 +423,24 @@ scheduler: TypeScript has one, Go has one if the adapter says `"scheduler": true
 
 ### Generated files in the source tree
 
-When `laminar emit`, `build` or `run` succeeds in emission, it mirrors the emitted files under
-`laminar_generated/` into the authored platform source tree so your host imports resolve in an IDE:
+When `laminar emit`, `build` or `run` succeeds in emission, it mirrors the generated files
+beside the selected host so imports resolve in an editor. The artifact and the source tree both
+place these files in a `laminar_generated/` directory inside the host module.
 
-- `ts-node`, `ts-browser`, `wasm-direct-node` and `wasm-direct-browser`: at the package root,
-  `<packageRoot>/laminar_generated/...`.
-- `go-native`: inside the declared Go module root, so hosts import
-  `host/go/laminar_generated/bindings` (e.g. `examples/platforms/image-draw/host/go/laminar_generated/bindings`).
-- `c-native`: no `laminar_generated/` files; its outputs live under
-  `generated/` and its host does not import them by that path.
+- TypeScript hosts import `./laminar_generated/program.js` and direct Wasm hosts import
+  `./laminar_generated/loader.mjs`. The adapter's `assembly.module` selects the host directory.
+- C hosts include `"./laminar_generated/bindings.h"` from the host root. The root is the common
+  parent directory of the declared C sources, or the package root when there are no sources.
+- Go hosts import `<go-module-path>/laminar_generated/bindings` using the module path in `go.mod`.
 
-These files are tool-owned, reserved derived outputs for tooling only. They are never build
-inputs: builds emit from the in-memory boundary, and the assembler skips `laminar_generated/`
-directories when collecting host trees and when building distribution archives. The copy mirrors
-the most recent build using that package; application-specific files such as `program.ts` are
-overwritten by the next application build. Nothing requires you to commit them — add
-`laminar_generated/` to your `.gitignore` if you would rather not. Locked or installed immutable
-packages never receive writes.
+Builds and distribution archives exclude `laminar_generated/` from their host inputs. Each module
+has its own mirror. When applications or profiles share a module, its mirror reflects the most
+recent emission. Add `laminar_generated/` to `.gitignore` to keep these derived files out of
+version control. Locked and installed packages remain read-only.
+
+Run `bun run platforms:generate` from the repository root to populate the mirrors for the example
+platforms. The command checks and emits the example applications for their declared adapters
+without probing foreign toolchains.
 
 ### Linking details that surprised the walkthrough
 
@@ -500,8 +503,8 @@ a union may sit in a record, in a payload of another union and in a checked-erro
 all-nullary union (`[Red, Green, Blue]`) is a union too. Open rows, empty unions, resources
 in a payload and everything outside the wire subset keep their diagnostics
 (`boundary/open-union`, `boundary/empty-union`, ...). Declared nominal sums and recursive types reuse
-this wire shape and are described [below](#recursive-types-and-nominal-sums-at-the-boundary); `Option`
-is separate work (see the table), and callbacks and open unions stay out.
+this wire shape and are described [below](#recursive-types-and-nominal-sums-at-the-boundary). `Option(t)` is one
+of them: see [Option at the boundary](#option-at-the-boundary). Callbacks and open unions stay out.
 
 - **Ordering.** Case names are sorted by Unicode code point and numbered from **one**, whatever the source
   order, using the same rule as checked-error rows. Zero is never a valid case. Case names, arities and
@@ -532,7 +535,7 @@ is separate work (see the table), and callbacks and open unions stay out.
 The `<fp>` identifiers are the union's content hash: do not copy them. Use the signature aliases
 (they are built from the operation's foreign name, `env_lookup` in C, `EnvLookup` in Go and
 `envLookup` in TypeScript, with `Lm` before the Pascal-cased name in Go and TypeScript), or read the exact spellings from
-`generated/bindings.h`, `laminar_generated/bindings/bindings.go` or `laminar_generated/bindings.ts`,
+`laminar_generated/bindings.h`, `laminar_generated/bindings/bindings.go` or `laminar_generated/bindings.ts`,
 which also name every case in a comment. A case name that is not a plain ASCII letter or digit string is
 encoded in identifiers (every other character, `_` included, becomes `_` plus six lowercase hex digits of
 its code point); the original spelling stays in the comments and, in TypeScript, as the property name.
@@ -710,7 +713,7 @@ What still needs compiler work:
 | a recursive type whose cycle cannot end (`type T = {next: T}`) | `boundary/recursive-type` | not planned: it has no finite value; add a union case or a list |
 | a type nested more than 64 declarations deep without repeating | `boundary/type-too-deep` | not planned |
 | `List(t)` or `Vector(t)` of anything transferable | accepted | none: supported |
-| `Option(t)` | `boundary/unsupported-nominal` on C and Go; accepted on the TypeScript profiles as a nominal sum (`TransferPolicy.allowOption`, a stop-gap so tea-ui's `Model` can hold options) | `Option`'s own public form and its special-casing: [task 07](tasks/07-boundary-option.md) |
+| `Option(t)` | accepted | none: supported, as a nominal sum on every profile ([Option at the boundary](#option-at-the-boundary)) |
 | a tuple | `boundary/unsupported-tuple` | tuple layout (a closed record already works) |
 | a callback parameter | `boundary/unresolved-parameter` | host-retained closures and re-entry |
 | a resource in a record, `Option` or error payload | `linear-plain` or `boundary/resource-placement` | resource placement rules |
@@ -729,15 +732,61 @@ Two kinds of change always sit on the compiler side:
   boundary emitters and the assembler hold no per-profile switches. (The profile rules in
   `src/boundary/validate.ts` still live in `src/boundary/`.)
 
+### Option at the boundary
+
+`Option(t)` is the prelude's declared nominal sum `type Option(a) := [Some(a), None]`. It crosses on every profile and under
+every ABI through the nominal-sum path above, with no special layout, plan node or converter. So `Option(Option(String))`
+keeps `Some(None)` distinct from `None`, and an option can hold a record, a list, a union or a recursive type.
+
+- **Tags.** Cases are sorted by code point, so `None` is tag **1** and `Some` is tag **2** on the copying boundaries
+  (ABI 1 and 2), as for any nominal sum. Under ABI 3 the tags are the program's own constants, published with the
+  layout. Do not write the numbers in either case; TypeScript has no numbers at all.
+- **Public forms, ABI 1 and 2.** Each form is the generated union for the signature, so the names carry the
+  fingerprint `<fp>`. No `Option`-named declaration is generated.
+
+| | C | Go | TypeScript |
+| --- | --- | --- | --- |
+| Type | `lm_u_<fp>` (`uint32_t tag`, `as.c<n>.v<k>`) | `LmU_<fp>` (`Case uint32`, `C<n>V<k>` fields) | `LmU_<fp>`: `{ readonly tag: "None" } \| { readonly tag: "Some"; readonly items: readonly [T] }` |
+| Build a value | `lm_u_<fp>_Some(v0)`, `lm_u_<fp>_None()` | `LmU_<fp>_Some(v0)`, `LmU_<fp>_None()` | `{ tag: 'Some', items: [v] }`, `{ tag: 'None' }` |
+| Test a case | `lm_u_<fp>__is_Some(&value)` | `LmU_<fp>__Is_Some(value)` | `value.tag === 'Some'` |
+| Read the payload | `lm_u_<fp>__get_Some(&value, &out0)` returns `bool` | `LmU_<fp>__Get_Some(value)` returns the payload and a `bool` | `value.items[0]` after narrowing on `tag` |
+| Tag constants | `LM_U_<FP>_TAG_Some`, `LM_U_<FP>_TAG_None` | `LmU_<fp>__Tag_Some` | the case names |
+
+Each signature also gets readable aliases (`lm_<op>_arg0`, `Lm<Symbol>Arg0`), as in the table in
+[Readable aliases](#what-a-union-is-at-the-boundary). Under ABI 3 the nominal keeps its own name instead, so the
+layout is `lm_Option_String` in C (`lm_Option_String_make_Some`) and `Option_String` in Go
+(`Option_String_make_Some`).
+- **Validation.** `Option` is checked like any sum, so a bad payload is reported at its own path:
+  `Option((Int) => Int)` gets `boundary/function-field` at `case "Some", payload 0`, and `Option((Int, String))` gets
+  `boundary/unsupported-tuple` there. `test/boundary/options.test.ts` pins these.
+- **Not the `derive schema` option form.** `derive schema` writes an option as `{ tag: "None" }` or
+  `{ tag: "Some", value }`, with a named field and its own byte format (see
+  [What `derive schema` carries](#what-derive-schema-carries)). The boundary form is `{ tag: "Some", items: [v] }`, a
+  positional payload in the union layout. They are separate contracts; convert between them in host code.
+- **Why not `T | null`.** A nullable form would not be injective: `Option(Option(String))` would send both `Some(None)`
+  and `None` to `null`, and each payload type would need its own nullable C and Go layout. The tagged form is used
+  everywhere.
+- **Depth.** An option adds a level only where it sits on a cycle. Wrapping a recursive value in an option adds none:
+  with `type Tree = [Leaf(Int), Branch(List(Tree))]`, `Some(t)` accepts exactly the trees a bare `Tree` accepts, and
+  `ts-options.test.ts` pins that at the cap. A recursive chain linked through an option does add levels: in
+  `type Chain = [End, Link(Int, Option(Chain))]` each link is two levels (the link and its option) and `End` is one,
+  so `n` links are `2n + 1` levels. `go-options.test.ts` pins 499 links accepted and 500 refused at
+  `LM_WIRE_MAX_DEPTH = 1000`.
+- **Limit: the plain-value TypeScript host adapter.** Under ABI 3 on TypeScript, the generated `host-adapter.ts` (see
+  [the browser playground section](#browser-playground-support)) has no plain form for an operation
+  whose signature mentions a declared sum anywhere, `Option` included. `createHostOperations` throws a `TypeError` only
+  if the host implements that operation. Such an operation must take the program's own values, as `createProgram`
+  does, and the rest of the adapter is unaffected.
+
 ### Staying inside the subset
 
 When a natural shape is outside the subset, prefer the domain's own handle API over widening the
 wire format:
 
-- A value that may be absent is a closed union (`[Found(String), Missing]`, the walkthrough's `Env.lookup`),
-  which every profile now supports. `Option(t)` is still rejected on C and Go under ABI 1 and 2 (the TypeScript profiles
-  accept it as an ordinary nominal sum, a stop-gap, and so does ABI 3 everywhere); use a closed union, a closed record with a presence flag
-  (`{found: Bool, value: String}`) or two operations (`has` and `get`).
+- A value that may be absent is `Option(t)` ([Option at the boundary](#option-at-the-boundary)) or a closed union
+  (`[Found(String), Missing]`, the walkthrough's `Env.lookup`), and every profile supports both. Use a closed union when
+  the absent case should have a name of its own. A closed record with a presence flag (`{found: Bool, value: String}`) or
+  two operations (`has` and `get`) also works.
 - A list is a `List(t)` or `Vector(t)` and crosses as an ordinary sequence (see
   [Lists and vectors](#lists-and-vectors-at-the-boundary)). Keep a resource handle with typed accessors
   where *retention* is the point and copying the whole sequence on every call would be wasteful
@@ -1184,7 +1233,7 @@ Stage 7 ([`go-http`](../examples/platforms/go-http/Readme.md) `-concurrency`,
 | `Bool`, `String`, `Float` | scalar | `boolean`, `string`, finite `number` |
 | `U8`, `U32` | scalar | `number` |
 | `Int`, `U64` | scalar | canonical decimal text |
-| `Option(T)` | option | `{tag: "None"}` or `{tag: "Some", value}` |
+| `Option(T)` | option | `{tag: "None"}` or `{tag: "Some", value}` (not the boundary form; see [Option at the boundary](#option-at-the-boundary)) |
 | closed record | record, fields in declaration order | plain object |
 | nominal union, every case without values | enum, cases in declaration order | the case name |
 | nominal union, at least one case with values | union, cases **sorted by name** | `{tag: "Rect", items: [a, b]}`; `items` absent for a case without values |
@@ -1371,8 +1420,8 @@ The program module exports the factory, `LifecycleError`, the runtime classes an
 (`LmHot` in the bindings says what a dev server puts there). Importing it runs nothing.
 
 ```ts
-import { createProgram } from '../../laminar_generated/program.js';
-import type { LmHostOperations } from '../../laminar_generated/bindings.js'; // a type, never the program
+import { createProgram } from './laminar_generated/program.js';
+import type { LmHostOperations } from './laminar_generated/bindings.js'; // a type, never the program
 
 // `Host.note :: (Reading) ={!Observe}> Int`: the argument is the program's own Reading, read in place.
 const operations: LmHostOperations = { note: (reading) => reading.items[0].seq * 10 };
@@ -1434,9 +1483,9 @@ const unsubscribe = hot?.onSwap(() => {
 - **What is served.** `laminar dev` serves the host's TypeScript modules (types removed), the page, the assets
   the assembly declares, and the generated modules. Another file that a host imports, such as JSON or CSS, is
   not served. Declare it as an `assets` entry, or put its content in a module.
-- **The package mirror.** Each build's `laminar_generated/` declarations are written into the platform package,
-  as `build` writes them, so that `tsc` and an editor resolve the host's imports. The package's `program.ts`
-  holds the page's facade instead of the program. If you check those files in, `laminar dev` changes them; `laminar build` writes the program back.
+- **The host module mirror.** Each build writes `laminar_generated/` under the browser host module
+  so that `tsc` and editors resolve the host's imports. `laminar dev` writes the page facade to
+  `program.ts`. `laminar build` writes the generated program there.
 
 ### Ownership and borrows
 
@@ -1562,7 +1611,8 @@ Also unchanged and still rejected: `Char`, owned lenses and escaping lens result
 boundary support), `linear` functions and
 functions that can throw checked errors or leave an open effect row (see [Functions](#functions) above),
 unresolved generics and dependency rows, and a function whose effects include `!Async`
-(`boundary/async-function`). Under ABI 1 and 2, `Option(t)` crosses on the TypeScript profiles only.
+(`boundary/async-function`). Under ABI 1 and 2, `Option(t)` crosses on every profile as a nominal sum (see
+[Option at the boundary](#option-at-the-boundary)).
 
 ### Migrating an ABI 1/2 TypeScript adapter
 
@@ -1608,7 +1658,8 @@ usually corrupts memory without an error. [`game-2d`](#a-2d-game-platform-c-firs
 | --- | --- | --- |
 | Values | Copied and checked at each crossing | The program's own structs, by value |
 | `mut ~T` on data | `boundary/lens` | A pointer to the host's variable, written in place |
-| Functions, tuples, `Option`, opaque types | Rejected | Cross, also inside data |
+| Functions, tuples, opaque types | Rejected | Cross, also inside data |
+| `Option(t)` | Crosses as a nominal sum | Crosses, also inside data |
 | Arguments of an entry on C | One struct, by pointer | Each by value, then the outcome |
 | Outcome of an operation on C | Has a `status` and maybe an `owner` | Has neither: what the operation returns is its status |
 | Memory on C | Release the outcome's `owner` | `T_share`, `T_dup` and `T_drop`, between `lm_begin` and `lm_end` or in an operation |
@@ -1704,7 +1755,7 @@ because an entry cannot take a read-only lens yet.
 The C host, `host/c/main.c`:
 
 ```c
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -2007,7 +2058,7 @@ random numbers (it replaces the ambient `getInput`, `waitKey`, `print`, `write`,
   `Console.Error` for I/O failures and declares only its own `InvalidByte`; the driver lists each error
   type once.
 - **`Vector(U8)` and `Vector(Int)` cross differently on ts-node.** A plain `Vector(U8)` (`readBytes`,
-  `writeBytes`) is the generated runtime's `Vector<number>` (import it from `laminar_generated/program.js`
+  `writeBytes`) is the generated runtime's `Vector<number>` (import it from `./laminar_generated/program.js`
   and read `.items`), while `Vector(Int)` (`writeFile`) is an ordinary `number[]` (see
   [Lists and vectors](#lists-and-vectors-at-the-boundary)). A host that returns a `Uint8Array` for
   `readBytes` fails inside the first operation that touches it.
@@ -2279,7 +2330,7 @@ A platform package can also run inside the web playground. Its glue lives in the
 `host/browser` and `host/ts-browser` are different things. `host/browser` is imported directly by
 the playground's in-process runners and has no generated imports. `host/ts-browser` is an
 **assembly product**: the toolchain builds it from a generated program
-(`import '../../laminar_generated/...'`). Nothing in `host/browser` may import React or touch the
+(`import './laminar_generated/...'`). Nothing in `host/browser` may import React or touch the
 DOM — the worker imports it — so `host.ts` and `state.ts` import only `src/` (`src/browser-platform.ts`
 holds the contract: `BrowserPlatformContext`, `BrowserPlatformRun`, `BrowserPlatformHost`,
 `BrowserPlatformReducer`, `hostedDefinitions`); only `view.tsx` is main-thread code.

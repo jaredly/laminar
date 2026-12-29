@@ -131,6 +131,8 @@ const allowedImports: Record<string, readonly string[]> = {
         'context',
         'visit/context',
     ],
+    // The patterns of an arm that lists several, which `visit/case` checks through it.
+    'visit/alternatives': ['../ast', '../hints', '../types', 'context', 'visit/context'],
     'visit/case': [
         '../../unwind',
         '../ast',
@@ -142,6 +144,7 @@ const allowedImports: Record<string, readonly string[]> = {
         'context',
         'lens-mode',
         'places',
+        'visit/alternatives',
         'visit/context',
         'copies',
     ],

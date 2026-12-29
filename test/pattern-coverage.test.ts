@@ -1,4 +1,4 @@
-import { expect, it } from 'bun:test';
+import { describe, expect, it, test } from 'bun:test';
 import { checkSource, CompileError, compileSource } from './backend/checked-source.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
@@ -7,7 +7,12 @@ import { goTarget } from '../src/backend/target.ts';
 import { cTestTarget } from './backend/test-target.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { expectRun, selectedBackends } from './backend/backends.ts';
-import { coversPatterns, type CoverageDomain } from '../src/pattern-coverage.ts';
+import {
+    coversPattern,
+    coversPatterns,
+    type CoverageDomain,
+    type CoveragePattern,
+} from '../src/pattern-coverage.ts';
 
 const rejected = [
     'match false { true -> 1 }',
@@ -253,4 +258,98 @@ it('enforces whole-pattern coverage in both language modes', () => {
             checkSource('match (true, false) {(true, true) -> 1\n (false, false) -> 2}', { pure }),
         ).toThrow('These patterns do not cover every value');
     }
+});
+
+describe('whether earlier patterns match all that one does', () => {
+    const bool: CoverageDomain = {
+        key: 'Bool',
+        constructors: () => [
+            { tag: '$true', args: [] },
+            { tag: '$false', args: [] },
+        ],
+    };
+    const int: CoverageDomain = { key: 'Int' };
+    /** A union over itself, with a payload no pattern can list. */
+    const tree: CoverageDomain = {
+        key: 'Tree',
+        constructors: () => [
+            { tag: 'Leaf', args: [int] },
+            { tag: 'Flag', args: [bool] },
+            { tag: 'Node', args: [tree, tree] },
+        ],
+    };
+    type Value = { tag: string; args: Value[] };
+    const literals = ['1', '2'];
+    const values = (domain: CoverageDomain, depth: number): Value[] =>
+        domain.constructors
+            ? domain.constructors().flatMap(({ tag, args }) => {
+                  if (args.length && !depth) return [];
+                  return args
+                      .map((arg) => values(arg, depth - 1))
+                      .reduce<Value[][]>(
+                          (made, next) => made.flatMap((m) => next.map((v) => [...m, v])),
+                          [[]],
+                      )
+                      .map((args) => ({ tag, args }));
+              })
+            : // One that no pattern names stands for all the others.
+              [...literals, 'other'].map((tag) => ({ tag, args: [] }));
+    const matches = (p: CoveragePattern, v: Value): boolean =>
+        p === null ||
+        (p.tag === v.tag && (p.args ?? []).every((arg, i) => matches(arg, v.args[i]!)));
+
+    test('agrees with trying every value, on patterns made at random', () => {
+        let seed = 7;
+        const below = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+        const pattern = (domain: CoverageDomain, depth: number): CoveragePattern => {
+            if (!depth || !below(3)) return null;
+            if (!domain.constructors) return { tag: literals[below(2)]! };
+            const made = domain.constructors();
+            const { tag, args } = made[below(made.length)]!;
+            return { tag, args: args.map((arg) => pattern(arg, depth - 1)) };
+        };
+        const every = values(tree, 3);
+        let covered = 0;
+        for (let n = 0; n < 1500; n++) {
+            const rows = Array.from({ length: below(7) }, () => pattern(tree, 2));
+            const target = pattern(tree, 2);
+            const expected = every
+                .filter((v) => matches(target, v))
+                .every((v) => rows.some((row) => matches(row, v)));
+            expect({ rows, target, found: coversPattern(tree, rows, target) }).toEqual({
+                rows,
+                target,
+                found: expected,
+            });
+            if (expected) covered++;
+        }
+        expect(covered).toBeGreaterThan(100);
+    });
+
+    test('is not said of what is not known', () => {
+        const nothing: CoverageDomain = { key: 'Never', constructors: () => [] };
+        expect(coversPattern(nothing, [], null)).toBe(false);
+        const cases: CoverageDomain = {
+            key: 'Cases',
+            constructors: () => [
+                { tag: 'A', args: [nothing] },
+                { tag: 'B', args: [] },
+            ],
+        };
+        expect(coversPattern(cases, [{ tag: 'B' }], { tag: 'A', args: [null] })).toBe(false);
+        expect(coversPattern(cases, [{ tag: 'B' }], null)).toBe(false);
+        // A type that is not known has only what the patterns say of it.
+        const a = { tag: 'A', args: [null] };
+        expect(coversPattern(int, [a], a)).toBe(true);
+        expect(coversPattern(int, [a], null)).toBe(false);
+        // An open union may hold more than it lists.
+        const open: CoverageDomain = {
+            key: 'Open',
+            constructors: () => [
+                { tag: 'A', args: [] },
+                { tag: '$open', args: [] },
+            ],
+        };
+        expect(coversPattern(open, [{ tag: 'A' }], null)).toBe(false);
+    });
 });

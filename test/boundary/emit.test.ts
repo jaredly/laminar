@@ -23,14 +23,26 @@ const file = (files: readonly { path: string; text: string }[], path: string) =>
 
 describe('boundary source preview with only virtual compiler inputs', () => {
     it.each([
-        ['native', 'host_read', 'run', { sources: ['host/main.c'] }, 'generated/program.c'],
-        ['go', 'HostRead', 'Run', { module: 'host/go' }, 'laminar_generated/bindings/program.go'],
+        [
+            'native',
+            'host_read',
+            'run',
+            { sources: ['host/main.c'] },
+            'host/laminar_generated/program.c',
+        ],
+        [
+            'go',
+            'HostRead',
+            'Run',
+            { module: 'host/go' },
+            'host/host/go/laminar_generated/bindings/program.go',
+        ],
         [
             'ts',
             'hostRead',
             'run',
             { module: 'host/ts', entry: 'main.ts', operations: 'operations.ts' },
-            'laminar_generated/program.ts',
+            'host/ts/laminar_generated/program.ts',
         ],
     ] as const)(
         'uses the selected %s adapter and emits the CLI program',
@@ -96,7 +108,7 @@ describe('boundary source preview with only virtual compiler inputs', () => {
                     concreteSource.concrete.wrappers.some((wrapper) => wrapper.kind === 'host'),
                 ).toBe(true);
             }
-            if (command === 'ts') expect(generated.program).toContain('../host/ts/operations.js');
+            if (command === 'ts') expect(generated.program).toContain('../operations.js');
         },
     );
 
@@ -145,17 +157,17 @@ describe('boundary source preview with only virtual compiler inputs', () => {
 });
 
 describe('emitBoundary: generated file inventory and recipe', () => {
-    it('emits C sources, bindings and a declarative recipe under generated/', () => {
+    it('emits C sources, bindings and a declarative recipe under laminar_generated/', () => {
         const { boundary } = validate('c-native');
         const emitted = emitBoundary(boundary, defaultBoundaryTargets, {
             additionalFingerprints: [{ id: 'fixture-input', fingerprint: 'sha256:abc' }],
         });
         const paths = emitted.files.map((entry) => entry.path);
-        expect(paths).toContain('generated/bindings.h');
-        expect(paths).toContain('generated/bindings_internal.h');
-        expect(paths).toContain('generated/bindings.c');
-        expect(paths).toContain('generated/program.c');
-        expect(paths).toContain('generated/bindings.json');
+        expect(paths).toContain('laminar_generated/bindings.h');
+        expect(paths).toContain('laminar_generated/bindings_internal.h');
+        expect(paths).toContain('laminar_generated/bindings.c');
+        expect(paths).toContain('laminar_generated/program.c');
+        expect(paths).toContain('laminar_generated/bindings.json');
         expect(paths).toContain('build/recipe.json');
         expect(emitted.inventory.every((entry) => /^[a-f0-9]{64}$/.test(entry.sha256))).toBe(true);
         expect(emitted.inventory.every((entry) => entry.bytes > 0)).toBe(true);
@@ -163,15 +175,15 @@ describe('emitBoundary: generated file inventory and recipe', () => {
             schemaVersion: 1,
             profile: 'c-native',
             output: 'executable',
-            bindings: 'generated/bindings.json',
-            sourceRoots: ['generated'],
-            includeRoots: ['generated'],
+            bindings: 'laminar_generated/bindings.json',
+            sourceRoots: ['laminar_generated'],
+            includeRoots: ['laminar_generated'],
             additionalFingerprints: [{ id: 'fixture-input', fingerprint: 'sha256:abc' }],
         });
         if (emitted.recipe.profile === 'c-native')
-            expect(emitted.recipe.sources).toContain('generated/program.c');
+            expect(emitted.recipe.sources).toContain('laminar_generated/program.c');
 
-        const header = file(emitted.files, 'generated/bindings.h')!;
+        const header = file(emitted.files, 'laminar_generated/bindings.h')!;
         expect(header).toContain('typedef struct lm_instance lm_instance;');
         expect(header).toContain('typedef uint32_t lm_status;');
         expect(header).toContain('lm_status lm_create(');
@@ -181,7 +193,7 @@ describe('emitBoundary: generated file inventory and recipe', () => {
         expect(header).toContain('void (*release)(void *context);');
         expect(header).toContain('f_753332'); // source-name comment follows
         expect(header).toContain('/* u32 */');
-        const program = file(emitted.files, 'generated/program.c')!;
+        const program = file(emitted.files, 'laminar_generated/program.c')!;
         expect(program).toContain('lm_status app_0(');
         // Hosted operations became host calls, never runtime builtins.
         expect(program).toContain('instance->host.host_0');

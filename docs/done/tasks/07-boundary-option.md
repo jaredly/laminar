@@ -1,9 +1,13 @@
 # 07 — `Option(t)` across the platform boundary
 
-Part of the platform-unions set; see [`README.md`](README.md). Follow-up to
-[03](../done/tasks/03-boundary-lists.md), which handled `List` and `Vector` and left `Option` out on purpose.
+**Status: landed** (see [the plan](../platform-unions-07-boundary-option.md) and its
+[log](../platform-unions-07-boundary-option.log.md)). `Option(t)` crosses on all six profiles under ABI 1 and 2, and on
+every ABI 3 profile, as an ordinary nominal sum; the `TransferPolicy.allowOption` stop-gap is gone. The sections below are the original task text.
 
-**Narrowed by [04](../done/tasks/04-boundary-recursive-types.md).** Declared nominal sums in general (and recursive
+Part of the platform-unions set; see [`README.md`](../../tasks/README.md). Follow-up to
+[03](03-boundary-lists.md), which handled `List` and `Vector` and left `Option` out on purpose.
+
+**Narrowed by [04](04-boundary-recursive-types.md).** Declared nominal sums in general (and recursive
 types) now cross on every profile with the union wire layout, so what remains here is **`Option` only**: its
 public form and its special-casing. A stop-gap exists: the TypeScript profiles accept `Option` as an
 ordinary nominal sum (`TransferPolicy.allowOption`, added in 04 stage 6 because tea-ui's `Model` holds
@@ -43,4 +47,4 @@ without a hand-written mapping.
 ## Plan
 
 The implementation plan is
-[`docs/plans/platform-unions-07-boundary-option.md`](../plans/platform-unions-07-boundary-option.md).
+[`docs/done/platform-unions-07-boundary-option.md`](../platform-unions-07-boundary-option.md).

@@ -4,8 +4,8 @@
 //
 // tea-ui moved to the reference interface (ABI 3) in stage 5. The structural ABI 1 version of the
 // platform lives in git history; `extractTeaUi` pulls it out with `git archive` into a fresh temporary
-// directory, so the baseline is the exact sources that were measured in stage 0 and never a rebuilt
-// approximation. `BASELINE_COMMIT` is the last commit before the migration (stage 4).
+// directory and updates the syntax, manifest, and host paths for the current compiler.
+// `BASELINE_COMMIT` is the last commit before the migration (stage 4).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,6 +34,10 @@ export function extractTeaUi(commit: string, into: string): string {
     const teaUi = join(into, 'examples/platforms/tea-ui');
     // Any commit on the structural ABI predates read-only lenses, when `~A` was writable.
     respell(teaUi, fromOpeningSpelling);
+    for (const entry of ['ts-browser/index.ts', 'ts-node/driver.ts'])
+        edit(join(teaUi, 'platform/host', entry), (text) =>
+            text.replaceAll('../../laminar_generated/', './laminar_generated/'),
+        );
     // That manifest is version 1. The symbols it states are the names that are now derived.
     edit(join(teaUi, 'platform/platform.json'), (text) => {
         const { id, modules, entries, link, adapters } = JSON.parse(text);

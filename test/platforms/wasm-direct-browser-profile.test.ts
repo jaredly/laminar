@@ -163,10 +163,10 @@ describe('wasm-direct-browser: profile and target identity', () => {
 
 describe('wasm-direct-browser: embedded stepper product', () => {
     const expectedFiles = [
-        'laminar_generated/program.wasm',
-        'laminar_generated/loader.mjs',
-        'laminar_generated/loader.d.ts',
-        'laminar_generated/program-bindings.json',
+        'host/wasm/laminar_generated/program.wasm',
+        'host/wasm/laminar_generated/loader.mjs',
+        'host/wasm/laminar_generated/loader.d.ts',
+        'host/wasm/laminar_generated/program-bindings.json',
         'build/recipe.json',
     ];
 
@@ -203,7 +203,7 @@ describe('wasm-direct-browser: embedded stepper product', () => {
         const recipe = JSON.parse(readFileSync(join(destination, 'build/recipe.json'), 'utf8'));
         expect(recipe.profile).toBe('wasm-direct-browser');
         expect(recipe.output).toBe('module');
-        expect(recipe.executable).toBe('laminar_generated/loader.mjs');
+        expect(recipe.executable).toBe('host/wasm/laminar_generated/loader.mjs');
         expect(() => runProject(project)).toThrow(/embedding host/);
         expect(runArtifact(built).ok).toBe(false);
     });
@@ -253,7 +253,7 @@ describe('wasm-direct-browser: embedded stepper product', () => {
         const destination = tempDirectory('browser-cli-build');
         const built = cli(['build', file, '--target', 'wasm-direct-browser', '-o', destination]);
         expect(built.status).toBe(0);
-        expect(existsSync(join(destination, 'laminar_generated/loader.mjs'))).toBe(true);
+        expect(existsSync(join(destination, 'host/wasm/laminar_generated/loader.mjs'))).toBe(true);
         expect(cli(['run', file, '--target', 'wasm-direct-browser']).status).not.toBe(0);
 
         const plain = join(tempRoot('wasm-direct-browser-plain'), 'main.lm');
@@ -281,7 +281,10 @@ describe('wasm-direct-browser: loader module', () => {
 
     test('the browser loader touches no Node feature and has no stdin plumbing', () => {
         const { browserDir, nodeDir } = built();
-        const source = readFileSync(join(browserDir, 'laminar_generated/loader.mjs'), 'utf8');
+        const source = readFileSync(
+            join(browserDir, 'host/wasm/laminar_generated/loader.mjs'),
+            'utf8',
+        );
         for (const forbidden of [
             /\bimport\s*[({'"]/,
             /\brequire\b/,
@@ -296,22 +299,25 @@ describe('wasm-direct-browser: loader module', () => {
         expect(source).toContain('export function instantiate');
         expect(source).toContain('export default instantiate');
         const declarations = readFileSync(
-            join(browserDir, 'laminar_generated/loader.d.ts'),
+            join(browserDir, 'host/wasm/laminar_generated/loader.d.ts'),
             'utf8',
         );
         expect(declarations).not.toContain('stdin');
         expect(declarations).toContain('export declare function instantiate');
         // The Node product keeps its stdin option, and (embedded) the same entry point.
-        const node = readFileSync(join(nodeDir, 'laminar_generated/loader.mjs'), 'utf8');
+        const node = readFileSync(join(nodeDir, 'host/wasm/laminar_generated/loader.mjs'), 'utf8');
         expect(node).toContain('options.stdin');
-        expect(readFileSync(join(nodeDir, 'laminar_generated/loader.d.ts'), 'utf8')).toContain(
-            'stdin',
-        );
+        expect(
+            readFileSync(join(nodeDir, 'host/wasm/laminar_generated/loader.d.ts'), 'utf8'),
+        ).toContain('stdin');
     });
 
     test('the loader runs in a global scope without process, require or Buffer', async () => {
         const { browserDir } = built();
-        const source = readFileSync(join(browserDir, 'laminar_generated/loader.mjs'), 'utf8');
+        const source = readFileSync(
+            join(browserDir, 'host/wasm/laminar_generated/loader.mjs'),
+            'utf8',
+        );
         // Evaluate the module body as a function whose Node globals are shadowed to throw, with
         // `export` rewritten into returned bindings.
         const body =
@@ -324,7 +330,7 @@ describe('wasm-direct-browser: loader module', () => {
             ...args: unknown[]
         ) => any;
         const loader = factory(...poisoned.map(() => undefined));
-        const bytes = readFileSync(join(browserDir, 'laminar_generated/program.wasm'));
+        const bytes = readFileSync(join(browserDir, 'host/wasm/laminar_generated/program.wasm'));
         const program = loader.instantiate(await WebAssembly.compile(bytes));
         expect(program.platformInit()).toBe(10n);
         expect(program.platformStep(10n, 'inc')).toEqual({ status: 'ok', value: 11n });
@@ -334,8 +340,10 @@ describe('wasm-direct-browser: loader module', () => {
     test('bytes, ArrayBuffer and a compiled module give identical transcripts to the Node product', async () => {
         const { browserDir, nodeDir } = built();
         const transcript = async (dir: string) => {
-            const loader = (await import(join(dir, 'laminar_generated/loader.mjs'))) as any;
-            const bytes = readFileSync(join(dir, 'laminar_generated/program.wasm'));
+            const loader = (await import(
+                join(dir, 'host/wasm/laminar_generated/loader.mjs')
+            )) as any;
+            const bytes = readFileSync(join(dir, 'host/wasm/laminar_generated/program.wasm'));
             const compiled = await WebAssembly.compile(bytes);
             const out: unknown[] = [];
             for (const source of [bytes, new Uint8Array(bytes).buffer, compiled]) {
@@ -383,7 +391,9 @@ describe('wasm-direct-browser: loader module', () => {
 
     test('rejects a source that is not bytes or a module', async () => {
         const { browserDir } = built();
-        const loader = (await import(join(browserDir, 'laminar_generated/loader.mjs'))) as any;
+        const loader = (await import(
+            join(browserDir, 'host/wasm/laminar_generated/loader.mjs')
+        )) as any;
         expect(() => loader.instantiate('program.wasm')).toThrow(/source must be/);
         expect(() => loader.instantiate(new Uint8Array([1, 2, 3]))).toThrow(/invalid WebAssembly/);
     });

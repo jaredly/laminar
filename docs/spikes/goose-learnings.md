@@ -1,7 +1,7 @@
 # Apply Goose's lessons to Laminar's compiler
 
 > **Research notes from 2026-11-29.** The box-reuse contract discussed here has since been deleted. The
-> ideas that became work are in [allocation counters](../plans/allocation-counters-plan.md) and
+> ideas that became work are in [allocation counters](../done/allocation-counters-plan.md) and
 > [owned box reuse](../plans/owned-box-reuse.md).
 
 Goose's most useful contribution to Laminar is a disciplined way to make storage costs explicit, prove optimizations safe, and test the costs that remain. The immediate opportunities are optimization diagnostics, stronger resource-sensitive regression tests, and controlled benchmarks. Destination-aware construction and known-callable specialization deserve targeted experiments after those measurements exist. Goose's data stacks and packed values are interesting representation designs, but adopting its complete memory model would change important Laminar semantics. Laminar should build on its existing reuse proofs, ownership checks, closures, exceptions, and channels.

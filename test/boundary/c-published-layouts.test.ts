@@ -5,7 +5,7 @@
 //   2. names        stable, readable, and apart from each other and from the program's
 //   3. fingerprint  the interface's, with the layouts in it
 import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -153,14 +153,15 @@ afterAll(() => {
 function stage(files: Readonly<Record<string, string>>): string {
     const root = mkdtempSync(join(tmpdir(), 'c-published-layouts-'));
     roots.push(root);
+    mkdirSync(join(root, 'laminar_generated'));
     for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
     return root;
 }
 const generated = (emitted: ReturnType<typeof emitCReferenceSource>) => ({
-    'bindings.h': emitted.header,
-    'bindings_internal.h': emitted.internalHeader,
-    'bindings.c': emitted.bindings,
-    'program.c': emitted.program,
+    'laminar_generated/bindings.h': emitted.header,
+    'laminar_generated/bindings_internal.h': emitted.internalHeader,
+    'laminar_generated/bindings.c': emitted.bindings,
+    'laminar_generated/program.c': emitted.program,
 });
 const run = (root: string, command: string, args: string[]) =>
     spawnSync(command, args, {
@@ -198,8 +199,8 @@ for (const optimize of [false, true])
                     '-fno-sanitize-recover=all',
                     'host.c',
                     'probe.c',
-                    'program.c',
-                    'bindings.c',
+                    'laminar_generated/program.c',
+                    'laminar_generated/bindings.c',
                     '-pthread',
                     '-lm',
                     '-o',
@@ -292,10 +293,16 @@ describe('names', () => {
         if (!native) return;
         const root = stage({
             ...generated(emitted),
-            'host.c': '#include <math.h>\n#include <stdio.h>\n#include "bindings.h"\n',
+            'host.c':
+                '#include <math.h>\n#include <stdio.h>\n#include "./laminar_generated/bindings.h"\n',
         });
-        for (const file of ['host.c', 'program.c', 'bindings.c'])
-            checked(root, 'clang', [...STRICT, '-c', file, '-o', `${file}.o`]);
+        checked(root, 'clang', [
+            ...STRICT,
+            '-c',
+            'host.c',
+            'laminar_generated/program.c',
+            'laminar_generated/bindings.c',
+        ]);
     });
 
     it('are for the layouts that entries take, give and throw', () => {
@@ -353,7 +360,7 @@ fn f(mut ~p, mut ~t, xs) { throw Bad(dup(~p)) }`,
             checked(stage(generated(emitted as ReturnType<typeof emitCReferenceSource>)), 'clang', [
                 ...STRICT,
                 '-c',
-                'program.c',
+                'laminar_generated/program.c',
             ]);
     });
 });

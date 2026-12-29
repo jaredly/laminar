@@ -1,5 +1,5 @@
 // Spike host (TypeScript / ts-node): see host/c/main.c.
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 const TAG = 1n << 63n;
 type Db = { gen: bigint; rollbackFails: boolean; log: string };

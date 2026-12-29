@@ -1,0 +1,6 @@
+fn kind(shape: [Square(Int), Circle(Int), Point]) {
+    match shape {
+        Square(_) | Circle(_) | Square(1) -> 1
+        Point -> 0
+    }
+}

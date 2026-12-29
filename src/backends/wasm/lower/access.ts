@@ -6,6 +6,7 @@ import type {
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { structuralEqual } from '@/src/structural-equal.ts';
 import {
+    armPatterns,
     positions,
     type Cleanup,
     type IRPattern,
@@ -736,7 +737,8 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
             case 'case': {
                 useValue(i.value, { kind: 'other', role: 'case', deferred });
                 for (const arm of i.cases) {
-                    seedPattern(arm.pattern, valueLayouts.get(i.value) ?? '');
+                    for (const p of armPatterns(arm.pattern))
+                        seedPattern(p, valueLayouts.get(i.value) ?? '');
                     walkCleanup(arm.setup ?? [], deferred);
                     walkBlock(arm.body, deferred);
                     walkCleanup(arm.restored ?? [], deferred);
@@ -973,7 +975,7 @@ function lensParamAliasSafe(code: ConcreteCode, place: string): boolean {
                     break;
                 case 'case': {
                     for (const arm of i.cases) {
-                        if (bindsPlace(arm.pattern)) return false;
+                        if (armPatterns(arm.pattern).some(bindsPlace)) return false;
                         if (!cleanupSafe(arm.setup ?? [])) return false;
                         if (!walk(arm.body)) return false;
                         if (!cleanupSafe(arm.restored ?? [])) return false;

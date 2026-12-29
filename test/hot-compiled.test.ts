@@ -306,7 +306,12 @@ describe.skipIf(!targets.length || process.platform === 'win32').each(targets)(
             expect(await run.exited).toBe(0);
             expect(run.leftovers()).toEqual([]);
             // Nothing was written beside the platform's own sources.
-            expect(readdirSync(join(run.directory, 'demo-io'))).not.toContain('laminar_generated');
+            expect(
+                readdirSync(join(run.directory, 'demo-io'), {
+                    recursive: true,
+                    withFileTypes: true,
+                }).some((entry) => entry.name === 'laminar_generated'),
+            ).toBe(false);
         });
 
         it('keeps the program when an edit does not compile, and takes the next one', async () => {

@@ -5,7 +5,7 @@
 // `Input.wait` uses the timed reader in `timed-input.ts` (a copy of `src/hot/timed-input.ts`): a
 // non-blocking `/dev/tty` or `/dev/stdin`, paced with `Atomics.wait`, with the terminal restored on
 // exit and signals. That reader is POSIX-only; Windows is out of scope.
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 import { openTimedInput, parseSeedText, type TimedInput } from './timed-input.js';
 
 // The adapter build has no Node type declarations, so describe just what is used.

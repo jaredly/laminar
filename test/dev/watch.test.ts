@@ -189,7 +189,7 @@ it('does not build for a save that changes nothing, or for what a build writes',
     const { session, next } = await start(project);
     // The first result is given after the watcher has looked for the last time.
     session.looks.clear();
-    project.write('platform/laminar_generated/program.ts', 'export {};');
+    project.write('platform/host/ts-browser/laminar_generated/program.ts', 'export {};');
     project.write('platform/host/ts-browser/.host.ts.swp', 'x');
     project.write(ledgerMain, project.read(ledgerMain));
     expect(await session.looks.next('look')).toBe(false);

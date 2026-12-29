@@ -1,4 +1,4 @@
-import type { Decl, Lens, Linear, Pat, Type } from '../../ast.ts';
+import type { ArmPat, Decl, Lens, Linear, Pat, Type } from '../../ast.ts';
 import type { Later, PassedValue, Sink } from '../../../throws.ts';
 import type { Capture } from '../../constraints.ts';
 import type { ElaborationBuilder, Step } from '../../elaborated.ts';
@@ -32,6 +32,8 @@ export interface InferVisitContext extends InferContext {
     readonly types: ReadonlyMap<object, FlowTy>;
     /** Set while matching the pattern of a focus arm, whose names are bound to its view. */
     matchingFocus: boolean;
+    /** Set while matching a pattern of an arm after its first, whose names are the first one's. */
+    matchingLater: boolean;
     /** The path being checked has met a recovery trap, so nothing on it need be left in order. */
     trapped: boolean;
     /** The path being checked has thrown, so what follows on it never runs. */
@@ -117,9 +119,9 @@ export interface InferVisitContext extends InferContext {
     /** Make two types the same, for the reason `why` gives if they cannot be. */
     expect(a: Ty, b: Ty, loc: number, why: (mismatch: Mismatch) => Reason): void;
     /** Check the pattern of arm `at` of `arms` against `scrutinee`, binding its names. */
-    armPattern(arms: { pat: Pat }[], at: number, scrutinee: Ty, env: Env): void;
+    armPattern(arms: { pat: ArmPat }[], at: number, scrutinee: Ty, env: Env): void;
     /** End the scope of what `arm`'s pattern bound in `sub`. */
-    bindingScope(arm: { pat: Pat; body: Linear }, sub: Env): void;
+    bindingScope(arm: { pat: ArmPat; body: Linear }, sub: Env): void;
     /** Run the `arms` of `n` as paths that join again, each from the state they all start in. */
     joinArms(n: Linear, env: Env, roots: Root[], arms: BranchArm[]): void;
 

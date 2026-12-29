@@ -190,7 +190,7 @@ function declaredTypes(header: string) {
 }
 
 const HOST = (t: ReturnType<typeof declaredTypes>) => String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include "bindings_internal.h"
 #include <assert.h>
 #include <stdio.h>
@@ -516,7 +516,9 @@ describe('C boundary allocations: entries and hosted calls', () => {
                 return;
             }
             const emitted = emitCorpus(optimize);
-            const header = emitted.files.find((f) => f.path === 'generated/bindings.h')!.text;
+            const header = emitted.files.find(
+                (f) => f.path === 'laminar_generated/bindings.h',
+            )!.text;
             const root = stage(emitted);
             writeFileSync(join(root, 'main.c'), HOST(declaredTypes(header)));
             writeFileSync(join(root, 'alloc_hook.h'), HOOK);
@@ -528,7 +530,7 @@ describe('C boundary allocations: entries and hosted calls', () => {
                         ...cFlags,
                         level,
                         '-DLM_POOLED=0',
-                        '-Igenerated',
+                        '-Ilaminar_generated',
                         '-I.',
                         ...extra,
                         '-c',
@@ -539,8 +541,8 @@ describe('C boundary allocations: entries and hosted calls', () => {
                     root,
                 );
             // Only the generated sources see the counting allocator.
-            compile(['generated/program.c'], 'program.o', ['-include', 'alloc_hook.h']);
-            compile(['generated/bindings.c'], 'bindings.o', ['-include', 'alloc_hook.h']);
+            compile(['laminar_generated/program.c'], 'program.o', ['-include', 'alloc_hook.h']);
+            compile(['laminar_generated/bindings.c'], 'bindings.o', ['-include', 'alloc_hook.h']);
             compile(['main.c'], 'main.o');
             run(
                 'clang',

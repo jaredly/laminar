@@ -144,7 +144,7 @@ const goEnv = () => ({
     GOTOOLCHAIN: 'local',
 });
 
-const C_HOST = `#include "bindings.h"
+const C_HOST = `#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 typedef struct { uint64_t next; int reads, releases; } Host;
 static lm_status canvas_create(void *ctx, int64_t n, lm_canvas_create_outcome *out) {
@@ -253,10 +253,10 @@ describe('stage 3 resource ABI', () => {
             [
                 ...cFlags,
                 '-O1',
-                '-Igenerated',
+                '-Ilaminar_generated',
                 'main.c',
-                'generated/program.c',
-                'generated/bindings.c',
+                'laminar_generated/program.c',
+                'laminar_generated/bindings.c',
                 '-lm',
                 '-o',
                 'app',
@@ -280,7 +280,7 @@ describe('stage 3 resource ABI', () => {
         writeFileSync(join(root, 'host/ts/host.js'), TS_HOST);
         writeFileSync(
             join(root, 'driver.ts'),
-            `import { platformRun } from './laminar_generated/program.ts';\nimport { stats } from './host/ts/host.js';\nconsole.log(platformRun(), stats.reads, stats.releases);\n`,
+            `import { platformRun } from './host/ts/laminar_generated/program.ts';\nimport { stats } from './host/ts/host.js';\nconsole.log(platformRun(), stats.reads, stats.releases);\n`,
         );
         expect(run('bun', ['driver.ts'], root)).toBe('42 1 1');
     });

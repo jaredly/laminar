@@ -75,6 +75,11 @@ export type BindingRecord = {
     id: BindingId;
     name: string;
     declaration?: NodeId;
+    /**
+     * For a name of an arm with several patterns, where each pattern after the first binds it, in
+     * the order of the patterns. `declaration` is where the first does.
+     */
+    alternatives?: NodeId[];
     definition?: DefinitionId;
     place: PlaceId;
     path: Step[];
@@ -469,6 +474,11 @@ export class ElaborationBuilder {
         const id = `${this.context.id}/b${this.nextBinding++}`;
         this.bindings.push({ id, ...record });
         return id;
+    }
+    /** `node`, in a later pattern of an arm, also binds the name `id` that its first one declares. */
+    bindAgain(id: BindingId, node: object): void {
+        const record = this.bindings.find((b) => b.id === id)!;
+        (record.alternatives ??= []).push(this.node(node));
     }
     finish(
         source: Linear,

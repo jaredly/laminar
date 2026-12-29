@@ -55,11 +55,11 @@ export function consoleLine(text) {
 
 // host/wasm/driver.mjs
 import { readFileSync } from 'node:fs';
-import { createProgram } from '../../laminar_generated/loader.mjs';
+import { createProgram } from './laminar_generated/loader.mjs';
 import * as operations from './host.mjs';
 
 const program = createProgram(
-    readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url)),
+    readFileSync(new URL('./laminar_generated/program.wasm', import.meta.url)),
     operations,
 );
 try {

@@ -74,8 +74,8 @@ ordinary data, never an error. The exact spellings, ownership and invalid-value 
 [platform author guide](../../../docs/platform-author-guide.md#the-second-boundary-unions-and-where-compiler-work-begins);
 the browser profile runs the same union corpus in `test/boundary/union-conformance.test.ts`.
 
-Staying outside the wire subset is still cheap when a shape really is unsupported (`Option(t)`,
-`List(t)`): `{found: Bool, value: String}` or a `has`/`get` pair works. The test records the
+Staying outside the wire subset is still cheap when a shape really is unsupported (a tuple or a
+callback): `{found: Bool, value: String}` or a `has`/`get` pair works. The test records the
 rejected and accepted shapes.
 
 ## The CI check

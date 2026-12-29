@@ -254,7 +254,6 @@ describe('the wire subset at hosted signatures', () => {
         });
 
     const rejected: [string, string, string][] = [
-        ['Option(Int)', 'hosted f :: (mut ~Probe) => Option(Int)', 'boundary/unsupported-nominal'],
         ['a tuple', 'hosted f :: (mut ~Probe) => (Int, String)', 'boundary/unsupported-tuple'],
         [
             'a callback parameter',
@@ -279,6 +278,8 @@ describe('the wire subset at hosted signatures', () => {
         ['List(String)', 'hosted f :: (mut ~Probe) => List(String)'],
         // Structural unions were rejected here until platform unions made them transferable.
         ['a payload union result', 'hosted f :: (mut ~Probe) => [A(Int), B(String)]'],
+        // `Option` was rejected on the copying boundaries until task 07 made it an ordinary nominal sum.
+        ['Option(Int)', 'hosted f :: (mut ~Probe) => Option(Int)'],
         // Nominal sums and recursive types were rejected here until platform unions 04 made them transferable.
         [
             'a recursive union through a list',
@@ -298,11 +299,7 @@ describe('the wire subset at hosted signatures', () => {
     for (const [name, signature, code] of rejected)
         it(`rejects ${name} on every adapter with ${code}`, () => {
             const w = probe(signature);
-            // `Option` crosses on the TypeScript adapters only (a stop-gap of platform unions 04, stage 6,
-            // because tea-ui's `Model` holds options; task 07 owns the real design). The others still refuse it.
-            const tsOption = name === 'Option(Int)' || name === 'an Option result';
-            for (const target of targets)
-                expect(codeOf(w, target)).toBe(tsOption && target === 'ts' ? 'ok' : code);
+            for (const target of targets) expect(codeOf(w, target)).toBe(code);
         });
     for (const [name, signature] of accepted)
         it(`accepts ${name}`, () => {

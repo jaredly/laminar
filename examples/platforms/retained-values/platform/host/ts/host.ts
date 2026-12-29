@@ -1,7 +1,7 @@
 // The hosted operations of the keeper platform, as plain TypeScript. `LmHostOperations` is imported
 // as a TYPE only: this module never imports the program, so there is no initialization cycle and
 // the same module can supply any number of program instances, each with its own implementation.
-import type { LmHostOperations } from '../../laminar_generated/bindings.js';
+import type { LmHostOperations } from './laminar_generated/bindings.js';
 
 /** What one implementation saw, for the report. */
 export type Seen = { texts: string[]; tags: string[][] };

@@ -483,9 +483,9 @@ export class EffectAndThrowChecker {
         }
         this.widenedThrows = [];
     }
-    /** Have `thrown` hold each case the arms name, whether or not anything throws it. */
-    includeNamed(thrown: Sink, arms: readonly { pat: Pat }[]): void {
-        for (const { pat } of arms) {
+    /** Have `thrown` hold each case the `patterns` of the arms name, whether or not anything throws it. */
+    includeNamed(thrown: Sink, patterns: readonly Pat[]): void {
+        for (const pat of patterns) {
             if (pat.type !== 'constructor' || pat.of) continue;
             const row = this.solver.prune(thrown.row);
             if (row.tag === 'record' && row.fields.some((f) => f.name === pat.name)) continue;
@@ -523,20 +523,17 @@ export class EffectAndThrowChecker {
         );
     }
     /** What the arms do not take is thrown on, and what they never see: the reserved case. */
-    rethrow(n: Linear & { type: 'try' }, thrown: Sink, into: Sink): void {
+    rethrow(n: Linear & { type: 'try' }, patterns: Pat[], thrown: Sink, into: Sink): void {
         const cancelled = thrown.aside?.cancelled;
         const passed = cancelled ? [cancelledCase(cancelled)] : [];
-        if (n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))) {
+        if (patterns.some((pat) => ['id', 'drop', 'others'].includes(pat.type))) {
             if (!passed.length) return;
             this.throws.include(into, record(passed), n.loc, { kind: 'rethrow' });
             this.throwPoint(record(passed), n.loc, 'this `try`');
             return;
         }
-        // A case is caught if an arm takes it whatever it holds.
-        const handled = this.host.coveredCases(
-            union(thrown.row),
-            n.cases.map((c) => c.pat),
-        );
+        // A case is caught if the arms take it whatever it holds.
+        const handled = this.host.coveredCases(union(thrown.row), patterns);
         const row = this.solver.prune(thrown.row);
         const rest =
             row.tag === 'record'

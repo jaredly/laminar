@@ -7,7 +7,9 @@
 // Nothing is checked here beyond the rules of `impl` and `const` themselves.
 import {
     isTypeDecl,
+    mapAlternatives,
     names,
+    type ArmPat,
     type AsyncCall,
     type EffectTerm,
     type ConstItem,
@@ -1406,7 +1408,7 @@ export function resolveItem<Item extends Linear>(
         bound.forEach((name) => rest.delete(name));
         return rest;
     };
-    const bind = (visible: Visible, pat: Pat) => without(visible, names(pat));
+    const bind = (visible: Visible, pat: ArmPat) => without(visible, names(pat));
     /** What the body of a `let` sees. */
     const letScope = (n: (Linear | Lens) & { type: 'let' }, visible: Visible) =>
         n.pat.type === 'drop' && n.value.type === 'fn' && n.value.name
@@ -1416,12 +1418,12 @@ export function resolveItem<Item extends Linear>(
         n.type === 'lens' ? { ...n, lens: lens(n.lens, visible) } : linear(n, visible);
     const linearArm = (c: LinearCase, visible: Visible): LinearCase => ({
         ...c,
-        pat: pattern(c.pat),
+        pat: mapAlternatives(c.pat, pattern),
         body: linear(c.body, bind(visible, c.pat)),
     });
     const lensArm = (c: LensCase, visible: Visible): LensCase => ({
         ...c,
-        pat: pattern(c.pat),
+        pat: mapAlternatives(c.pat, pattern),
         body: lens(c.body, bind(visible, c.pat)),
     });
     const recordItem = (item: RecordItem, visible: Visible): RecordItem =>

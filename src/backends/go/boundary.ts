@@ -2,6 +2,7 @@
 // program/bindings source emitter.
 import {
     executablePathForTriple,
+    GENERATED_DIRECTORY,
     joinRelative,
     stageModulePath,
 } from '@/src/boundary/assemble/path.ts';
@@ -44,20 +45,18 @@ export const goBoundaryTarget: BoundaryTarget = {
             : undefined;
         const generated = reference ?? emitGoBoundarySource(boundary, options);
         const abiFingerprint = reference?.abiFingerprint ?? shared.abiFingerprint;
+        const g = assembly?.profile === 'go-native' ? assembly.section : undefined;
+        const moduleStage = g ? stageModulePath(g.module) : '.';
+        const directory = joinRelative(moduleStage, `${GENERATED_DIRECTORY}/bindings`);
+        const bindings = joinRelative(directory, 'bindings.json');
         const files = [
-            textFile('laminar_generated/bindings/bindings.go', 'binding', generated.bindings),
-            textFile('laminar_generated/bindings/program.go', 'source', generated.program),
-            textFile('laminar_generated/bindings/bindings.json', 'binding', ctx.bindingsJson),
+            textFile(joinRelative(directory, 'bindings.go'), 'binding', generated.bindings),
+            textFile(joinRelative(directory, 'program.go'), 'source', generated.program),
+            textFile(bindings, 'binding', ctx.bindingsJson),
             ...('hot' in generated
-                ? [textFile('laminar_generated/bindings/hot.go', 'binding', generated.hot!)]
+                ? [textFile(joinRelative(directory, 'hot.go'), 'binding', generated.hot!)]
                 : []),
         ];
-        const g = assembly?.profile === 'go-native' ? assembly.section : undefined;
-        // With a caller manifest the whole module is staged under `host/<module>`, and the
-        // generated package lives inside that module. Without one, stage-2 paths are unchanged.
-        const moduleStage = g ? stageModulePath(g.module) : '.';
-        const remap = (path: string): string =>
-            moduleStage === '.' ? path : joinRelative(moduleStage, path);
         const recipe: AssemblyRecipe = {
             schemaVersion: shared.schemaVersion,
             profile: 'go-native',
@@ -68,15 +67,11 @@ export const goBoundaryTarget: BoundaryTarget = {
             loweringFingerprint: shared.loweringFingerprint,
             output: 'executable',
             module: moduleStage,
-            bindings: remap('laminar_generated/bindings/bindings.json'),
+            bindings,
             executable,
             assets: shared.assets,
             ...(g ? { inputs: goInputs(g) } : {}),
-            generated: ctx
-                .generatedInputs(files)
-                .map((entry) =>
-                    moduleStage === '.' ? entry : { ...entry, path: remap(entry.path) },
-                ),
+            generated: ctx.generatedInputs(files),
             additionalFingerprints: shared.additionalFingerprints,
         };
         return { files, recipe, abiFingerprint };

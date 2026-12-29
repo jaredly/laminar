@@ -367,8 +367,18 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                 const name = unit.source.text.slice(selection.start, selection.end);
                 if (name !== binding.name) continue;
                 const written = bindingsInSyntax.get(`${sourceId}/${selection.start}`);
+                // Where the other patterns of an arm bind the same name.
+                const again = (binding.alternatives ?? []).flatMap((node) => {
+                    const span = spanOf(nodes.get(node)?.sourceName);
+                    if (!span) return [];
+                    const key = `${sourceId}/${span.start}`;
+                    const shorthand = bindingsInSyntax.get(key)?.shorthand;
+                    bindingsInSyntax.delete(key);
+                    return [{ span, shorthand }];
+                });
                 const indexed: Declaration = {
                     ...written,
+                    ...(again.some((one) => one.shorthand) && { shorthand: true }),
                     id: binding.id,
                     sourceId,
                     name,
@@ -384,6 +394,14 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                 };
                 declarations.push(indexed);
                 authoredBindings.set(binding.id, indexed);
+                for (const { span } of again)
+                    occurrences.push({
+                        sourceId,
+                        span,
+                        target: binding.id,
+                        type: indexed.type,
+                        semanticType: binding.initialType,
+                    });
             }
             const instances = new Map(
                 elaboration.instantiations.map((instance) => [instance.node, instance]),

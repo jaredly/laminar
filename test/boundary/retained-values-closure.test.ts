@@ -39,7 +39,7 @@ const request = (file: string, target: Target): PlatformProjectRequest =>
 const emit = (file: string, target: Target) =>
     emitProject(prepareProject(request(file, target)), { optimize: true });
 const fileText = (emitted: ReturnType<typeof emit>, path: string): string =>
-    emitted.files.find((file) => file.path === path)?.text ??
+    emitted.files.find((file) => file.path === `${emitted.recipe.module}/${path}`)?.text ??
     (() => {
         throw Error(`No emitted file ${path}`);
     })();

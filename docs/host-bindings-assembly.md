@@ -43,13 +43,11 @@ caller-supplied registry built with `createAssemblyDrivers([...])`.
 `assemblySection` is a field on `ValidatedBoundary`. When `BoundarySpec.assembly.declaration` is
 supplied, `validateBoundary` structurally validates it for the caller-selected profile. Declaration
 diagnostics use `stage: 'backend'` and codes beginning with `assembly/`, so boundary/declaration
-validation stays distinct from tool failures. Without a declaration, stage-2 emission is unchanged.
+validation stays distinct from tool failures.
 
-`BoundarySpec.assembly.files` is the in-memory input list; `InputMaterializer` decides how bytes
-are read. The generated binding file is coordinator-assigned: platform projects set
-`BoundarySpec.assembly.bindings` to `laminar_generated/bindings.json`, outside any
-author-controlled tree. Standalone boundary users (fixtures) may supply the same internal field
-for a file they stage themselves. `BoundarySpec.assembly.assets` is a legacy fallback used only
+`BoundarySpec.assembly.files` is the in-memory input list. `InputMaterializer` decides how
+bytes are read. Low-level boundary callers can use `BoundarySpec.assembly.bindings` to stage a
+caller-supplied binding file. `BoundarySpec.assembly.assets` is a legacy fallback used only
 when no declaration is present.
 
 ### `BuildOptions`
@@ -122,15 +120,13 @@ compiled entry. It has no default, and every other profile rejects it. See
 [the author guide](platform-author-guide.md#browser-playground-support).
 
 The platform coordinator derives the set of host bytes from the declaration: the listed C
-sources, the complete trees under `sourceRoots`/`includeRoots`, the complete Go module tree, and
-asset sources. Those files are read once as immutable snapshots through the shared path policy, so
+sources, the trees under `sourceRoots`/`includeRoots`, the Go, TypeScript and direct Wasm
+module trees, and asset sources. Those files are read once as immutable snapshots through the shared path policy, so
 there is no second file list to disagree. The adapter's `product` (`executable` or `embedded`) is
 the only artifact-kind field; the assembler's internal output kind remains `executable`.
 
-The coordinator assigns the generated binding file the fixed path
-`laminar_generated/bindings.json` and adds it to the inputs. An authored declaration cannot name
-it: `bindings` is not an accepted declaration field, and the reserved path collides with any
-author file of the same name. Stage 1/2 already validated the resolved binding map.
+Emission writes the canonical binding map under the staged host module's `laminar_generated/`.
+The recipe's `bindings` field gives its artifact-relative path.
 
 `platform.json` is version 2 (`"schemaVersion": 2`). The loader rejects other versions, duplicate
 JSON keys and unknown fields, including the removed adapter `hostFiles` and `output`. The author
@@ -148,10 +144,8 @@ guide lists every field and how to convert a version 1 manifest.
   include root). `<…>` system headers are allowed. Non-literal include directives are rejected.
 - Asset destinations are artifact-relative, must start with `assets/`, and may not collide with
   generated paths or with one another.
-- `laminar_generated/` directories are excluded from host tree collection: they are
-  tool-generated output (a build mirrors emitted files into the source tree), not host inputs.
-  Caller-supplied host input under a reserved `laminar_generated/` path — e.g. Go's module — is
-  still rejected by `materialize`.
+- Platform host tree collection skips `laminar_generated/` directories at any depth. The
+  assembler rejects caller-supplied host inputs under that reserved directory.
 
 ## Staging, tool invocation and publication
 
@@ -199,12 +193,15 @@ the driver's `toolchain` hook are applied after scrubbing and before fingerprint
 
 ## Artifact layout and `artifact.json`
 
-C host snapshots are staged under `host/` + the declared input path (for example
-`host/host/c/main.c`). A Go module is staged as a host snapshot at
-`host/<module>` with the generated package inside that module
-(`host/<module>/laminar_generated/bindings/…`). Assets are staged at their declared
-`assets/…` destinations. The recipe is at `build/recipe.json`; the executable at `bin/program`
-(`bin/program.exe` for Windows triples).
+C, TypeScript and direct Wasm host snapshots keep their declared paths. A Go module is staged
+at `host/<module>`. The recipe's `module` field gives the staged root. For C, it is the common
+parent directory of the declared sources, or `.` when there are no sources. Generated files sit
+under `<module>/laminar_generated/`. The paths in the emitted inventory and in the recipe's
+`generated` list are relative to the artifact root.
+
+Assets are staged at their declared `assets/…` destinations. The recipe is at
+`build/recipe.json`. Native executables are at `bin/program` (`bin/program.exe` for Windows
+triples).
 
 ```json
 {
@@ -218,7 +215,7 @@ C host snapshots are staged under `host/` + the declared input path (for example
     "abiVersion": 1,
     "abiFingerprint": "sha256:...",
     "files": [
-        { "path": "generated/program.c", "role": "source", "sha256": "...", "executable": false },
+        { "path": "host/c/laminar_generated/program.c", "role": "source", "sha256": "...", "executable": false },
         { "path": "assets/help.txt", "role": "asset", "sha256": "...", "executable": false },
         { "path": "bin/program", "role": "executable", "sha256": "...", "executable": true }
     ],
@@ -280,9 +277,6 @@ before reuse. Explicit build-environment injection variables (`CFLAGS`, `CPATH`,
 - **Go staging.** The module is snapshotted under `host/<module>` (rather than at the artifact
   root) so generated imports resolve while host inputs stay under `host/`. The recipe records the
   staged module root.
-- **Host binding snapshot.** The coordinator-generated binding file is staged as a host snapshot
-  and fingerprinted. The artifact's canonical binding role remains the generated `bindings.json`
-  (`generated/bindings.json`, or its copy inside the Go module).
 - **Emitted native inventories** use `kind: "native-executable"` with `state: "emitted"` and no
   executable/execution; `library-source` is always emitted in this version.
 - **Sanitizers** apply to C only. They are validated and fingerprinted for Go but not passed to

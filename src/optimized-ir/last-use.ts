@@ -1,11 +1,12 @@
 import { borrowedParameters, copiesFreely } from '../typed-ir/place-semantics.ts';
 import {
+    armPatterns,
     nestedBlocks,
-    subpatterns,
+    patternBinders,
     type Instruction,
     type IRBlock,
     type IRFunction,
-    type IRPattern,
+    type IRArmPattern,
     type IRUnit,
     type SlotRef,
     type TypedProgram,
@@ -16,16 +17,9 @@ import { lensPlaces } from './borrow.ts';
 import { operands } from './native.ts';
 import { instructionSlots } from './permissions.ts';
 
-const boundPlaces = (p: IRPattern): string[] =>
-    p.kind === 'bind'
-        ? [p.slot.place]
-        : p.kind === 'others'
-          ? boundPlaces(p.inner)
-          : p.kind === 'record'
-            ? subpatterns(p).flatMap(boundPlaces)
-            : p.kind === 'drop' || p.kind === 'literal'
-              ? []
-              : p.items.flatMap(boundPlaces);
+/** The places that a pattern binds. All the patterns of an arm bind the same ones. */
+const boundPlaces = (p: IRArmPattern): string[] =>
+    patternBinders(armPatterns(p)[0]!).map((b) => b.slot.place);
 
 const isRead = (i: Instruction) =>
     i.op === 'copy-read' || i.op === 'scalar-read' || i.op === 'borrow-read';
@@ -56,7 +50,7 @@ export function readPlaces(unit: IRUnit, root: IRBlock, f?: IRFunction): Readonl
         for (const s of stepSlots(list))
             if (waits || !s.drop || s.path.length || s.permit) others.add(s.place);
     };
-    const bind = (p: IRPattern, into: Set<string>) =>
+    const bind = (p: IRArmPattern, into: Set<string>) =>
         boundPlaces(p).forEach((place) => into.add(place));
     /** `waits`: the block, or one around it, may be cleaned up after what follows it. */
     const visit = (b: IRBlock, waits: boolean): void => {

@@ -1192,10 +1192,13 @@ const matchPat = (
                     case 'many-items': {
                         if (!item.items.length && i < count)
                             return fail(input, 'empty repeated pattern');
+                        // A group with items after it repeats until its first item does not
+                        // match; a last one has to take every entry that is left.
+                        const last = n === pat.items.length - 1;
                         const got: Record<string, any>[] = [];
-                        while (i < count) {
+                        repeating: while (i < count) {
                             const inner: Record<string, any> = {};
-                            for (const child of item.items) {
+                            for (const [at, child] of item.items.entries()) {
                                 if (i >= count) return fail(input, `ran out of items`);
                                 const result = parsePatInput(
                                     child,
@@ -1203,14 +1206,18 @@ const matchPat = (
                                     ctx,
                                     depth + 1,
                                 );
-                                if (result.type === 'failure') return result;
+                                if (result.type === 'failure') {
+                                    if (at === 0 && !last) break repeating;
+                                    return result;
+                                }
                                 Object.assign(inner, result.bindings);
                                 i++;
                             }
                             got.push(inner);
                         }
                         bindings[item.name.text] = got;
-                        return { type: 'success', bindings };
+                        if (last) return { type: 'success', bindings };
+                        continue;
                     }
                     default: {
                         const parsed = parsePatInput(item, entryOf(view, i), ctx, depth + 1);

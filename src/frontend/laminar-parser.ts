@@ -3158,6 +3158,7 @@ import {
     foldLinearRest,
     foldBlockStatements,
     foldLensBlockStatements,
+    armPat,
 } from './laminar-helpers.ts';
 
 import type { BlockStatement, LensBlockStatement } from './laminar-helpers.ts';
@@ -4403,13 +4404,33 @@ grammar.add('LinearCase', [
     ),
     // LinearCase:2
     option(
-        list(' ', b('pat', 'Pat'), lit('->'), rest('body', 'Linear', false)),
-        ({ pat, body }: { pat: Pat; body: Linear }): LinearCase => ({ pat, body }),
+        list(
+            ' ',
+            b('pat', 'Pat'),
+            manyItems('more', [lit('|'), b('pat', 'Pat')]),
+            lit('->'),
+            rest('body', 'Linear', false),
+        ),
+        ({ pat, more, body }: { pat: Pat; more: { pat: Pat }[]; body: Linear }): LinearCase => ({
+            pat: armPat(pat, more),
+            body,
+        }),
     ),
     // LinearCase:3
     option(
-        list(' ', lit('mut'), b('pat', 'Pat'), lit('->'), rest('body', 'Linear', false)),
-        ({ pat, body }: { pat: Pat; body: Linear }): LinearCase => ({ pat, body, mut: true }),
+        list(
+            ' ',
+            lit('mut'),
+            b('pat', 'Pat'),
+            manyItems('more', [lit('|'), b('pat', 'Pat')]),
+            lit('->'),
+            rest('body', 'Linear', false),
+        ),
+        ({ pat, more, body }: { pat: Pat; more: { pat: Pat }[]; body: Linear }): LinearCase => ({
+            pat: armPat(pat, more),
+            body,
+            mut: true,
+        }),
     ),
 ]);
 
@@ -4441,13 +4462,33 @@ grammar.add('LensCase', [
     ),
     // LensCase:2
     option(
-        list(' ', b('pat', 'Pat'), lit('->'), rest('body', 'Lens', false)),
-        ({ pat, body }: { pat: Pat; body: Lens }): LensCase => ({ pat, body }),
+        list(
+            ' ',
+            b('pat', 'Pat'),
+            manyItems('more', [lit('|'), b('pat', 'Pat')]),
+            lit('->'),
+            rest('body', 'Lens', false),
+        ),
+        ({ pat, more, body }: { pat: Pat; more: { pat: Pat }[]; body: Lens }): LensCase => ({
+            pat: armPat(pat, more),
+            body,
+        }),
     ),
     // LensCase:3
     option(
-        list(' ', lit('mut'), b('pat', 'Pat'), lit('->'), rest('body', 'Lens', false)),
-        ({ pat, body }: { pat: Pat; body: Lens }): LensCase => ({ pat, body, mut: true }),
+        list(
+            ' ',
+            lit('mut'),
+            b('pat', 'Pat'),
+            manyItems('more', [lit('|'), b('pat', 'Pat')]),
+            lit('->'),
+            rest('body', 'Lens', false),
+        ),
+        ({ pat, more, body }: { pat: Pat; more: { pat: Pat }[]; body: Lens }): LensCase => ({
+            pat: armPat(pat, more),
+            body,
+            mut: true,
+        }),
     ),
 ]);
 

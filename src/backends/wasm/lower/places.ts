@@ -3,7 +3,7 @@ import type {
     ConcreteCode,
     ConcreteInstruction,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import type { IRPattern, SlotRef } from '@/src/typed-ir/typed-ir.ts';
+import { armPatterns, type IRPattern, type SlotRef } from '@/src/typed-ir/typed-ir.ts';
 import { children, layout, scalarKind, variantLayout, type WasmLowering } from './module.ts';
 
 type CleanupStep = ConcreteBlock['cleanup'][number] | { kind: 'discard'; value: string };
@@ -197,7 +197,9 @@ export function eligibleScalarPlaces(low: WasmLowering, code: ConcreteCode): Map
             case 'case': {
                 const subjectLayout = valueLayouts.get(i.value);
                 for (const arm of i.cases) {
-                    if (subjectLayout) bindPattern(arm.pattern, subjectLayout, deferred);
+                    if (subjectLayout)
+                        for (const p of armPatterns(arm.pattern))
+                            bindPattern(p, subjectLayout, deferred);
                     walkCleanup(arm.setup ?? [], deferred);
                     walkBlock(arm.body, deferred);
                     walkCleanup(arm.restored ?? [], deferred);

@@ -1,6 +1,12 @@
 // The C boundary target: the files and recipe for the `c-native` profile, plus the
 // program/bindings source emitter.
-import { executablePathForTriple, stageHostPath } from '@/src/boundary/assemble/path.ts';
+import {
+    executablePathForTriple,
+    GENERATED_DIRECTORY,
+    isUnder,
+    joinRelative,
+    parentDir,
+} from '@/src/boundary/assemble/path.ts';
 import { textFile } from '@/src/boundary/emit/files.ts';
 import { compileBoundary, compileReferenceBoundary } from '@/src/backend/boundary-compile.ts';
 import type { HotVersion } from '@/src/backend/hot.ts';
@@ -26,23 +32,32 @@ import { printC } from './syntax.ts';
 
 type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'hot'>;
 
-const cInputs = (section: AssemblyCNativeSection): RecipeInputs => ({
+const cInputs = (section: AssemblyCNativeSection, module: string): RecipeInputs => ({
     bindings: section.bindings,
+    module,
     sources: section.sources,
     sourceRoots: section.sourceRoots,
     includeRoots: section.includeRoots,
 });
 
-const stagedHostRoot = (root: string): string => (root === '.' ? 'host' : stageHostPath(root));
-
-const stagedHostSource = (source: string): string => stageHostPath(source);
+/** Common directory of the authored C source files. */
+function hostRoot(sources: readonly string[]): string {
+    let root = parentDir(sources[0] ?? '.');
+    for (const source of sources) {
+        const directory = parentDir(source);
+        while (root !== '.' && !isUnder(directory, root)) root = parentDir(root);
+    }
+    return root;
+}
 
 /** The hot reload runtime. A module has only the header: the host has the rest. */
-const hotFiles = (hot: HotVersion | undefined): EmittedFile[] =>
+const hotFiles = (directory: string, hot: HotVersion | undefined): EmittedFile[] =>
     hot
         ? [
-              textFile('generated/hot.h', 'binding', hotHeader),
-              ...(hot.module ? [] : [textFile('generated/hot.c', 'source', hotSource)]),
+              textFile(joinRelative(directory, 'hot.h'), 'binding', hotHeader),
+              ...(hot.module
+                  ? []
+                  : [textFile(joinRelative(directory, 'hot.c'), 'source', hotSource)]),
           ]
         : [];
 
@@ -57,15 +72,24 @@ export const cBoundaryTarget: BoundaryTarget = {
             : undefined;
         const generated = reference ?? emitCBoundarySource(boundary, options);
         const abiFingerprint = reference?.abiFingerprint ?? shared.abiFingerprint;
-        const files = [
-            textFile('generated/bindings.h', 'binding', generated.header),
-            textFile('generated/bindings_internal.h', 'binding', generated.internalHeader),
-            textFile('generated/bindings.c', 'binding', generated.bindings),
-            textFile('generated/program.c', 'source', generated.program),
-            textFile('generated/bindings.json', 'binding', ctx.bindingsJson),
-            ...hotFiles(options.hot),
-        ];
         const c = assembly?.profile === 'c-native' ? assembly.section : undefined;
+        const module = hostRoot(c?.sources ?? []);
+        const directory = joinRelative(module, GENERATED_DIRECTORY);
+        const bindings = joinRelative(directory, 'bindings.json');
+        const programSource = joinRelative(directory, 'program.c');
+        const bindingsSource = joinRelative(directory, 'bindings.c');
+        const files = [
+            textFile(joinRelative(directory, 'bindings.h'), 'binding', generated.header),
+            textFile(
+                joinRelative(directory, 'bindings_internal.h'),
+                'binding',
+                generated.internalHeader,
+            ),
+            textFile(bindingsSource, 'binding', generated.bindings),
+            textFile(programSource, 'source', generated.program),
+            textFile(bindings, 'binding', ctx.bindingsJson),
+            ...hotFiles(directory, options.hot),
+        ];
         const recipe: AssemblyRecipe = {
             schemaVersion: shared.schemaVersion,
             profile: 'c-native',
@@ -75,22 +99,23 @@ export const cBoundaryTarget: BoundaryTarget = {
             abiFingerprint,
             loweringFingerprint: shared.loweringFingerprint,
             output: 'executable',
-            bindings: 'generated/bindings.json',
+            module,
+            bindings,
             executable,
             sources: options.hot?.module
                 ? // The rest of the program is in the host that loads it.
-                  ['generated/program.c']
+                  [programSource]
                 : [
-                      'generated/program.c',
-                      'generated/bindings.c',
-                      ...(options.hot ? ['generated/hot.c'] : []),
-                      ...(c ? c.sources.map(stagedHostSource) : []),
+                      programSource,
+                      bindingsSource,
+                      ...(options.hot ? [joinRelative(directory, 'hot.c')] : []),
+                      ...(c?.sources ?? []),
                   ],
-            sourceRoots: ['generated', ...(c ? c.sourceRoots.map(stagedHostRoot) : [])],
-            includeRoots: ['generated', ...(c ? c.includeRoots.map(stagedHostRoot) : [])],
+            sourceRoots: [directory, ...(c?.sourceRoots ?? [])],
+            includeRoots: [directory, ...(c?.includeRoots ?? [])],
             ...(c?.pkgConfig?.length ? { pkgConfig: c.pkgConfig } : {}),
             assets: shared.assets,
-            ...(c ? { inputs: cInputs(c) } : {}),
+            ...(c ? { inputs: cInputs(c, module) } : {}),
             generated: ctx.generatedInputs(files),
             additionalFingerprints: shared.additionalFingerprints,
         };

@@ -10,9 +10,9 @@
 // and their traces can be compared. `createApp()` is the trace form (every entry also saves the model
 // and fills the frame); `createApp({trace: false})` is the form a page uses, where an entry costs the
 // program call alone.
-import { Msg as msgs, Node as nodes } from '../../laminar_generated/bindings.js';
-import { createProgram } from '../../laminar_generated/program.js';
-import { descriptor, encodeInput as encodeModel } from '../../laminar_generated/schema/model.js';
+import { Msg as msgs, Node as nodes } from './laminar_generated/bindings.js';
+import { createProgram } from './laminar_generated/program.js';
+import { descriptor, encodeInput as encodeModel } from './laminar_generated/schema/model.js';
 import { toHtml, toVirtual, findAction, type VNode } from './vdom.js';
 import {
     Loop,

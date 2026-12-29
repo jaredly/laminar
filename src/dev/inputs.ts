@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isGeneratedPath } from '../boundary/assemble/path.ts';
 import { importFilename } from '../module-path.ts';
 import type { ModuleHost } from '../modules.ts';
 import type { ReadObserver } from '../platform-project.ts';
@@ -18,12 +19,9 @@ export type Input = { readonly kind: 'file' | 'tree'; readonly path: string };
 export const isTemporaryName = (name: string): boolean =>
     /^(?:\.#.*|#.*#|.*~|\..*\.sw[a-z]|4913|.*\.tmp|\.DS_Store)$/.test(name);
 
-/** The mirror that a build writes into a host tree. `relative` is a path in the tree. */
-const isGenerated = (relative: string): boolean => /^laminar_generated(?:\/|$)/.test(relative);
-
 /** Whether a path in a tree, relative to it, has no part in a build. */
 export const isIgnoredInTree = (relative: string): boolean =>
-    isGenerated(relative) || relative.split('/').some(isTemporaryName);
+    isGeneratedPath(relative) || relative.split('/').some(isTemporaryName);
 
 /** Calls `visit` for every directory (first) and other entry of a tree, in a fixed order. */
 export function walkTree(

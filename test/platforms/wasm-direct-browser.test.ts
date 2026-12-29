@@ -283,7 +283,7 @@ suite('wasm-direct-browser: a real Chromium runs the emitted loader', () => {
             const result = await page.evaluate(async () => {
                 const { harness } = globalThis as any;
                 const { loader, bytes } = await harness.load(
-                    '/stepper/laminar_generated',
+                    '/stepper/host/wasm/laminar_generated',
                     'program.wasm',
                 );
                 // `instantiate` takes bytes; `createProgram` takes a compiled module.
@@ -318,7 +318,7 @@ suite('wasm-direct-browser: a real Chromium runs the emitted loader', () => {
             const result = await page.evaluate(async () => {
                 const { harness } = globalThis as any;
                 const { loader, bytes } = await harness.load(
-                    '/stepper/laminar_generated',
+                    '/stepper/host/wasm/laminar_generated',
                     'program.wasm',
                 );
                 const program = loader.instantiate(bytes);
@@ -348,7 +348,7 @@ suite('wasm-direct-browser: a real Chromium runs the emitted loader', () => {
             const result = await page.evaluate(async () => {
                 const { harness } = globalThis as any;
                 const { loader, bytes } = await harness.load(
-                    '/stepper/laminar_generated',
+                    '/stepper/host/wasm/laminar_generated',
                     'program.wasm',
                 );
                 const program = loader.instantiate(bytes);
@@ -382,7 +382,7 @@ suite('wasm-direct-browser: a real Chromium runs the emitted loader', () => {
             const result = await page.evaluate(async () => {
                 const { harness } = globalThis as any;
                 const { loader, bytes } = await harness.load(
-                    '/stepper/laminar_generated',
+                    '/stepper/host/wasm/laminar_generated',
                     'program.wasm',
                 );
                 const trapped = loader.instantiate(bytes);
@@ -409,7 +409,7 @@ suite('wasm-direct-browser: a real Chromium runs the emitted loader', () => {
             const result = await page.evaluate(async () => {
                 const { harness } = globalThis as any;
                 const { loader, bytes } = await harness.load(
-                    '/stepper/laminar_generated',
+                    '/stepper/host/wasm/laminar_generated',
                     'program.wasm',
                 );
                 const program = loader.instantiate(bytes);
@@ -500,7 +500,7 @@ suite('wasm-direct-browser: a real Chromium runs the emitted loader', () => {
                 async ({ max }) => {
                     const { harness } = globalThis as any;
                     const { loader, bytes } = await harness.load(
-                        '/recursive/laminar_generated',
+                        '/recursive/host/laminar_generated',
                         'program.wasm',
                     );
                     const driverUrl = '/recursive/driver.mjs';

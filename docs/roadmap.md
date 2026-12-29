@@ -28,20 +28,18 @@ duplicate logs/handoffs are not separate tasks.
 
 ## Partially completed
 
-- [ ] [Algorithms and data structures benchmarks](plans/algorithms-and-data-structures-benchmark-plan.md) (2/5) — The initial capability audit and end-to-end sort/queue experiment are complete. Phases 3–5 have useful initial deliveries, but resource instrumentation, additional scaling axes, workload variants and full compression remain. Per-family capability audits continue. **Depends on:** the shared measurement helpers from [allocation counters](plans/allocation-counters-plan.md), phase 1, for the remaining resource measurements; workload expansion also needs its recorded capability prerequisites.
+- [ ] [Algorithms and data structures benchmarks](plans/algorithms-and-data-structures-benchmark-plan.md) (2/5) — The initial capability audit and end-to-end sort/queue experiment are complete. Phases 3–5 have useful initial deliveries, but resource instrumentation, additional scaling axes, workload variants and full compression remain. Per-family capability audits continue. **Depends on:** the shared measurement helpers from [allocation counters](done/allocation-counters-plan.md), phase 1, for the remaining resource measurements; workload expansion also needs its recorded capability prerequisites.
 
-- [ ] [Benchmark language and compiler suggestions](plans/benchmark-suggestions.md) (5/8) — Of the eight numbered language/compiler recommendations, unsigned words, packed bytes, scoped indexed assignment, container operations and eligible self-tail-call lowering are implemented. Last-use borrow lifetimes, earlier cleanup and projection-read investigation remain, alongside broader variants and measurements. **Depends on:** shared resource measurements from [allocation counters](plans/allocation-counters-plan.md) for cleanup cost assertions; further optimization choices need the [benchmark plan's](plans/algorithms-and-data-structures-benchmark-plan.md) remaining profiles and measurements.
+- [ ] [Benchmark language and compiler suggestions](plans/benchmark-suggestions.md) (5/8) — Of the eight numbered language/compiler recommendations, unsigned words, packed bytes, scoped indexed assignment, container operations and eligible self-tail-call lowering are implemented. Last-use borrow lifetimes, earlier cleanup and projection-read investigation remain, alongside broader variants and measurements. **Depends on:** shared resource measurements from [allocation counters](done/allocation-counters-plan.md) for cleanup cost assertions; further optimization choices need the [benchmark plan's](plans/algorithms-and-data-structures-benchmark-plan.md) remaining profiles and measurements.
 
 - [ ] [Mergesort lowering](plans/mergesort-lowering-plan.md) — Formerly "Borrowed iterators". The benchmark tests pass again, and Go now loops a throwing self call with a unit result. C still recurses in `merge`, and both targets recurse when a value-returning self call is nested. Then: direct element access, new measurements, and a decision on cursors.
 
 - [ ] [TypeScript benchmark improvements](plans/ts-benchmark-improvements-plan.md) (4/6) — Phases 1–4 are implemented and verified: scalar vector reads without tuple rebuild/write-back, eligibility checks, redundant argument preparation and empty reborrows. Phase 5 (owned tuple copies) and phase 6 (standalone runtime size) remain. Evidence is in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
-- [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) (1/3) — Compiled C can count allocations, copies, retains and releases, and `test/backend/resource-metrics.ts` returns the numbers. Phases 2–3 remain: use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
-
 ## Not started
 
 - [ ] [`for` loops](plans/for-loops-plan.md) — Phases 1–9: loops over an integer range and over the elements of a vector, lowered to real loops on every compiled target. Replaces the recursion now needed to walk a vector.
-- [ ] [Allocation counters and cost benchmarks](plans/allocation-counters-plan.md) — Phases 1–3: count allocations, copies and releases in compiled C, use the counts in tests, then add a small cost benchmark. Supplies the measurements that the benchmark and box-reuse plans need.
+- [x] [Allocation counters and cost benchmarks](done/allocation-counters-plan.md) — Phases 1–3: compiled C counts allocations, copies and releases, tests assert the counts, and [a small benchmark](../bench/optimization-costs/README.md) records what the C emitter's optimization saves. Supplies the measurements that the benchmark and box-reuse plans need.
 - [ ] [Compound platforms](spikes/compound-platforms.md) (2/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), and [step 2](done/platform-composition-plan.md), re-exporting modules from other platforms, have landed. [Step 3](plans/platform-parts-plan.md), reusing a dependency's host files on TypeScript, is planned in phases 1–5. Steps 4–5 need plans.
 
 - [x] [ABI 3 for C and Go](done/c-go-abi3-plan.md) — Phases 1–10: a C or Go host works on the program's own values, lends its variables to `mut ~T` and passes functions both ways, by a [written contract](host-invariants.md) that nothing checks. `game-2d` uses it. Replaces the [function values plan](done/boundary-function-values-plan.md). It [hot-reloads](hot-reload.md#hosts-that-hold-the-programs-values) as long as the layouts that the host has stay the same. [Not done](done/c-go-abi3-plan.md#what-is-not-done): Wasm, and tasks on C. Go [runs tasks](host-invariants.md#tasks-on-go).
@@ -56,11 +54,10 @@ duplicate logs/handoffs are not separate tasks.
 
 - [x] [Language server for Zed and Vim](done/language-server-plan.md) — Completed phases 1–4: shared stdio server with diagnostics, navigation, completion, rename, semantic tokens, inlay hints, quick fixes, and formatting. [Playground editor integration](tasks/playground-language-server.md) follows separately.
 
-- [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md). **Depends on:** [allocation counters](plans/allocation-counters-plan.md), phase 1, for its resource assertions.
+- [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md). **Depends on:** [allocation counters](done/allocation-counters-plan.md), phase 1, for its resource assertions.
 
-- [ ] [Module-local generated files for platform hosts](plans/platform-module-local-generated.md) — Proposed phases 1–5: move generated files to `<module>/laminar_generated/` for TS, direct-Wasm, C and Go hosts, then add an example generation script and tests. Follow-up to the in-source generated files landed in [platform build in place](done/platform-build-in-place.md); C hosts and the module-local layout remain.
+- [x] [Module-local generated files for platform hosts](done/platform-module-local-generated.md) — Completed phases 1–5. TS, direct Wasm, C and Go hosts each own a `laminar_generated/` directory, and `bun run platforms:generate` refreshes the example mirrors.
 
-- [ ] [Platform unions 07: `Option(t)` across the boundary](plans/platform-unions-07-boundary-option.md) — Open follow-up to [03](done/platform-unions-03-boundary-lists.md) and [04](done/platform-unions-04-boundary-recursive-types.md): remove the TypeScript `Option` stop-gap and let `Option(t)` cross on all six profiles through the ordinary nominal-sum machinery, with conformance tests and guide updates. Task: [07](tasks/07-boundary-option.md).
 
 - [x] [Return borrow annotations](done/return-borrow-annotations-plan.md) — Stages 0–3: `borrows [...]` clauses for lens returns that state which inputs stay borrowed, checked by the compiler and enforced on every backend except Lean, with SQLite migrated to `~Stmt.prepare`. **Depends on:** read-only lenses for its spellings.
 
@@ -108,8 +105,9 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Generators](tasks/generators.md) — Pull values from straight-line producer code, as an owned lens. Open questions to settle before a plan. **Depends on:** [async calls and tasks](done/async-plan.md), phases 1–5.
 
-- [ ] [Compatibility fixes](tasks/compat-fixes.md) — Function kinds on Wasm, tasks on C and Wasm, wider hot reload and `Option` at the boundary.
+- [ ] [Compatibility fixes](tasks/compat-fixes.md) — Function kinds on Wasm, tasks on C and Wasm, wider hot reload.
 
 ## Completed
 
 - [x] [Checked runtime errors](done/checked-runtime-errors-plan.md) — Domain failures are checked errors on every target. Follow-up: [default `ts` integer range](tasks/ts-int-range-trap.md).
+- [x] [Platform unions 07: `Option(t)` across the boundary](done/platform-unions-07-boundary-option.md) — `Option(t)` crosses on all six profiles through the ordinary nominal-sum machinery, under ABI 1, 2 and 3; the TypeScript stop-gap is removed. Task: [07](done/tasks/07-boundary-option.md).

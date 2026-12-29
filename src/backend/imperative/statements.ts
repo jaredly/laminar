@@ -22,14 +22,28 @@ export type LocalDeclaration = {
     // when the declaration stays here; hoisted cells still need their reset.
     zeroInitial?: boolean;
 };
-export type LocalAssignment = { kind: 'set'; name: string; value: Expr };
+export type LocalAssignment = {
+    kind: 'set';
+    name: string;
+    value: Expr;
+    /** The value has no effects, so where nothing reads the local this goes, and the local too. */
+    pure?: true;
+};
 /** One conditional chain. An arm without a condition is the final `else`. */
-export type IfChain = { kind: 'if'; arms: { condition?: Expr; body: Statement[] }[] };
+export type IfChain = {
+    kind: 'if';
+    arms: { condition?: Expr; body: Statement[] }[];
+    /** Testing has no effects, so where no body does anything this goes. */
+    pure?: true;
+};
 /** A multiway branch. A case without a label is the default. */
 export type Switch = {
     kind: 'switch';
     subject: Expr;
-    cases: { label?: Expr; body: Statement[] }[];
+    /** `also`: more labels with the same body. */
+    cases: { label?: Expr; also?: Expr[]; body: Statement[] }[];
+    /** As for `IfChain`. */
+    pure?: true;
 };
 /** A target-specific nested scope (a loop, a closure) that passes treat as opaque. */
 export type Block = { head: Expr; body: Statement[] };
@@ -49,6 +63,8 @@ export const isBlock = (s: Statement): s is Block => !isExpr(s) && !Array.isArra
 /** A statement that opens nested scopes. */
 export const isScope = (s: Statement): s is IfChain | Switch | Block =>
     !isExpr(s) && !Array.isArray(s) && !isLocal(s);
+/** A statement that runs one of its bodies. */
+export const isBranch = (s: Statement): s is IfChain | Switch => isScope(s) && !isBlock(s);
 
 /** The expressions a statement evaluates directly, outside its nested bodies. */
 export const expressions = (s: Single): Expr[] =>
@@ -62,7 +78,12 @@ export const expressions = (s: Single): Expr[] =>
             ? [s.head]
             : s.kind === 'if'
               ? s.arms.flatMap((a) => (a.condition === undefined ? [] : [a.condition]))
-              : [s.subject, ...s.cases.flatMap((c) => (c.label === undefined ? [] : [c.label]))];
+              : [
+                    s.subject,
+                    ...s.cases.flatMap((c) =>
+                        c.label === undefined ? [] : [c.label, ...(c.also ?? [])],
+                    ),
+                ];
 
 /** Nested bodies, each its own lexical scope. */
 export const bodies = (s: Single): Statement[][] =>
@@ -83,17 +104,18 @@ export function mapScope(
     if ('head' in s) return { head: expr(s.head), body: body(s.body) };
     if (s.kind === 'if')
         return {
-            kind: 'if',
+            ...s,
             arms: s.arms.map((a) => ({
                 ...(a.condition === undefined ? {} : { condition: expr(a.condition) }),
                 body: body(a.body),
             })),
         };
     return {
-        kind: 'switch',
+        ...s,
         subject: expr(s.subject),
         cases: s.cases.map((c) => ({
             ...(c.label === undefined ? {} : { label: expr(c.label) }),
+            ...(c.also ? { also: c.also.map(expr) } : {}),
             body: body(c.body),
         })),
     };

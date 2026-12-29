@@ -7,6 +7,7 @@ import {
 import { runtimeDefinition } from './runtime-services.ts';
 import { stableHash } from './stable-hash.ts';
 import {
+    armPatterns,
     nestedBlocks,
     subpatterns,
     type IRBlock,
@@ -65,8 +66,8 @@ function dependencies(unit: IRUnit): Set<string> {
                 case 'case':
                 case 'case-focus':
                     for (const arm of i.cases) {
-                        pattern(arm.pattern);
-                        if ('written' in arm) pattern(arm.written);
+                        armPatterns(arm.pattern).forEach(pattern);
+                        if ('written' in arm) armPatterns(arm.written).forEach(pattern);
                     }
                     break;
                 case 'constant':

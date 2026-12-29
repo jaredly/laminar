@@ -21,7 +21,7 @@ import {
     inspectGoModule,
     type InputProblem,
 } from '@/src/boundary/assemble/inputs.ts';
-import { joinRelative, stageHostPath } from '@/src/boundary/assemble/path.ts';
+import { isGeneratedPath, joinRelative, stageHostPath } from '@/src/boundary/assemble/path.ts';
 import {
     probeToolchain,
     runTool,
@@ -128,13 +128,6 @@ const resolveGoToolchain = (ctx: ToolchainDriverContext): ResolvedToolchain =>
 export const goAssemblyDriver: AssemblyDriver = {
     profiles: ['go-native'],
     toolName: () => 'go',
-    stagedPath: (emitted, path) => {
-        if (path === 'build/recipe.json') return path;
-        const recipe = emitted.recipe;
-        if (recipe.profile === 'go-native' && recipe.module !== '.')
-            return joinRelative(recipe.module, path);
-        return path;
-    },
     stage: (emitted, ctx) => {
         const recipe = emitted.recipe;
         if (recipe.profile !== 'go-native')
@@ -159,8 +152,7 @@ export const goAssemblyDriver: AssemblyDriver = {
             problems.push(...tree.problems);
             const moduleFiles = new Map<string, Uint8Array>();
             for (const file of tree.files) {
-                const relative = moduleRelative(file.inputPath, moduleRoot);
-                if (relative === 'laminar_generated' || relative.startsWith('laminar_generated/')) {
+                if (isGeneratedPath(file.stagedPath)) {
                     problems.push({
                         code: 'assembly/go-reserved-input',
                         message: `Host input ${JSON.stringify(

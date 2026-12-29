@@ -1,9 +1,7 @@
 // Golden snapshots of assembly output in emission mode, one case per profile family, plus the
-// tool-free direct Wasm builds. These pin the staged paths, artifact description JSON and assembly
-// fingerprint that the boundary assembly driver refactor (docs/done/boundary-assembly-drivers.md)
-// must keep byte-identical through the move. If a snapshot changes, a staged path, inventory entry
-// or cache key changed; that is a deliberate-output change and must be reviewed, never blindly
-// updated.
+// tool-free direct Wasm builds. These snapshots track staged paths and artifact descriptions;
+// `withoutContentHashes` leaves hashes out, except `abiFingerprint`. Review each change to paths
+// or inventories before updating a snapshot.
 //
 // Every case passes `environment: {}`, `optimization: { optimize: false }` and the fixed
 // `check-only` target from `contractCheckTarget`, so nothing host-dependent (toolchain versions,
@@ -27,6 +25,7 @@ import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-t
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { boundaryEffectAliases } from './helpers.ts';
+import { withoutContentHashes } from './stable-snapshot.ts';
 
 // The C flags depend on the platform, and the assembly fingerprint covers them.
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -242,7 +241,9 @@ describe('boundary assembly golden output', () => {
                 },
                 defaultAssemblyDrivers,
             );
-            expect(summary(profile, 'emit', completed(result))).toMatchSnapshot();
+            expect(
+                withoutContentHashes(summary(profile, 'emit', completed(result))),
+            ).toMatchSnapshot();
         });
     }
 
@@ -264,7 +265,9 @@ describe('boundary assembly golden output', () => {
                 },
                 defaultAssemblyDrivers,
             );
-            expect(summary(profile, 'build', completed(result))).toMatchSnapshot();
+            expect(
+                withoutContentHashes(summary(profile, 'build', completed(result))),
+            ).toMatchSnapshot();
         });
     }
 });

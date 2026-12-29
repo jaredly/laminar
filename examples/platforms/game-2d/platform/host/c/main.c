@@ -20,7 +20,7 @@
  */
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <ctype.h>
 #include <math.h>
 #include <stdarg.h>

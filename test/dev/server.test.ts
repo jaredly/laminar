@@ -37,7 +37,7 @@ const PAGE = 'host/ts-browser/index.html';
 const PAGE_SOURCE = `platform/${PAGE}`;
 // The URL in the page is an attribute, so its `&` is written `&amp;`.
 const CLIENT =
-    /\/@laminar\/client\.js\?server=([0-9a-f-]+)&(?:amp;)?generation=(\d+)(?:&(?:amp;)?swapKey=(\w+))?&(?:amp;)?stateKey=laminar-dev-state-[0-9a-f]+"/;
+    /\/@laminar\/client\.js\?server=([0-9a-f-]+)&(?:amp;)?generation=(\d+)(?:&(?:amp;)?swapKey=(\w+))?&(?:amp;)?stateKey=laminar-dev-state-[0-9a-f]+(?:&(?:amp;)?session=([^"]+))?"/;
 
 /** A copy of tea-ui (fresh unless given), served on a free port unless another is asked for. */
 function serve(
@@ -241,15 +241,15 @@ describe('the page', () => {
             '/host/ts-browser/dom.js',
             `/${PAGE}`,
             '/host/ts-browser/index.js',
+            '/host/ts-browser/laminar_generated/bindings.js',
+            '/host/ts-browser/laminar_generated/dev-session.js',
+            '/host/ts-browser/laminar_generated/errors.js',
+            '/host/ts-browser/laminar_generated/hot-runtime.js',
+            '/host/ts-browser/laminar_generated/program.js',
+            '/host/ts-browser/laminar_generated/runtime.js',
+            '/host/ts-browser/laminar_generated/schema/model.js',
             '/host/ts-browser/vdom.js',
             '/host/ts-browser/view.js',
-            '/laminar_generated/bindings.js',
-            '/laminar_generated/dev-session.js',
-            '/laminar_generated/errors.js',
-            '/laminar_generated/hot-runtime.js',
-            '/laminar_generated/program.js',
-            '/laminar_generated/runtime.js',
-            '/laminar_generated/schema/model.js',
         ]);
         for (const [url, type] of graph)
             if (!url.endsWith('.html')) expect(type).toStartWith('text/javascript');
@@ -305,7 +305,7 @@ describe('the socket', () => {
     it('says hello with the server id, generation and swap key the page was given', async () => {
         const { server, base } = serve();
         const html = await (await fetch(`${base}/${PAGE}`)).text();
-        const [, id, generation, swapKey] = html.match(CLIENT)!;
+        const [, id, generation, swapKey, sessionPath] = html.match(CLIENT)!;
         const socket = socketTo(server.port);
         const hello = await socket.next((m) => m.kind === 'hello', 'hello');
         expect(hello).toEqual({
@@ -317,7 +317,10 @@ describe('the socket', () => {
         expect(generation).toBe('1');
         expect(swapKey).toBeString();
         // The program's own session says the same.
-        const session = await (await fetch(`${base}/laminar_generated/dev-session.js`)).text();
+        expect(decodeURIComponent(sessionPath!)).toBe(
+            '/host/ts-browser/laminar_generated/dev-session.js',
+        );
+        const session = await (await fetch(new URL(decodeURIComponent(sessionPath!), base))).text();
         for (const text of [id, swapKey]) expect(session).toContain(`"${text}"`);
     });
 
@@ -363,7 +366,7 @@ describe('the socket', () => {
         project.edit(teaUiMain, '"count: ', '"total: ');
         await socket.next((m) => m.kind === 'update', 'generation 2');
         const session = () =>
-            fetch(`${base}/laminar_generated/dev-session.js`).then((r) => r.text());
+            fetch(`${base}/host/ts-browser/laminar_generated/dev-session.js`).then((r) => r.text());
         const accepted = await session();
         expect(accepted).toContain('gen/2.js');
 
@@ -459,7 +462,9 @@ describe('the socket', () => {
         const socket = socketTo(server.port);
         const hello = await socket.next((m) => m.kind === 'hello', 'hello');
         expect(Object.keys(hello).sort()).toEqual(['generation', 'kind', 'server']);
-        expect((await fetch(`${base}/laminar_generated/dev-session.js`)).status).toBe(404);
+        expect(
+            (await fetch(`${base}/host/ts-browser/laminar_generated/dev-session.js`)).status,
+        ).toBe(404);
         for (const [from, to] of [
             ['one', 'two'],
             ['two', 'three'],

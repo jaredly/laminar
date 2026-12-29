@@ -236,7 +236,7 @@ function declaredTypes(header: string) {
 const MAX = LM_WIRE_MAX_DEPTH;
 
 const HOST = (t: ReturnType<typeof declaredTypes>) => String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include "bindings_internal.h"
 #include <assert.h>
 #include <stdio.h>
@@ -1126,7 +1126,7 @@ void lm_test_free(void *);
 describe('C recursive types: generated declarations', () => {
     it('forward-declares every recursive type, and members are pointers or list elements', () => {
         const emitted = emitCorpus(true);
-        const header = emitted.files.find((f) => f.path === 'generated/bindings.h')!.text;
+        const header = emitted.files.find((f) => f.path === 'laminar_generated/bindings.h')!.text;
         const types = declaredTypes(header);
         const forward = (name: string) => `typedef struct ${name} ${name};`;
         for (const name of [types.tree, types.chain, types.dir, types.a, types.b, types.node])
@@ -1136,7 +1136,7 @@ describe('C recursive types: generated declarations', () => {
         expect(header).toMatch(new RegExp(`${types.trees} v0;`));
         expect(header).toContain(`typedef struct ${types.trees} { const ${types.tree} *data;`);
         // The recursion helpers carry the depth, and the cap is defined once.
-        const program = emitted.files.find((f) => f.path === 'generated/program.c')!.text;
+        const program = emitted.files.find((f) => f.path === 'laminar_generated/program.c')!.text;
         expect(program).toContain(`#define LM_WIRE_MAX_DEPTH ${LM_WIRE_MAX_DEPTH}u`);
         expect(program).toContain('if (depth >= LM_WIRE_MAX_DEPTH)');
         expect(program).toContain('_Alignas(max_align_t) unsigned char bytes[]');
@@ -1179,7 +1179,7 @@ fn run(n) { Lookup.step(n) }
         const checked = fixture.validate();
         if (!checked.ok) throw Error(JSON.stringify(checked.diagnostics));
         const program = emitBoundary(checked.value, defaultBoundaryTargets).files.find(
-            (f) => f.path === 'generated/program.c',
+            (f) => f.path === 'laminar_generated/program.c',
         )!.text;
         expect(program).not.toContain('LM_WIRE_MAX_DEPTH');
         expect(program).not.toContain('uint32_t depth');
@@ -1199,7 +1199,9 @@ describe('C recursive types: conformance under sanitizers', () => {
                 return;
             }
             const emitted = emitCorpus(optimize);
-            const header = emitted.files.find((f) => f.path === 'generated/bindings.h')!.text;
+            const header = emitted.files.find(
+                (f) => f.path === 'laminar_generated/bindings.h',
+            )!.text;
             const root = stage(emitted);
             writeFileSync(join(root, 'main.c'), HOST(declaredTypes(header)));
             writeFileSync(join(root, 'alloc_hook.h'), HOOK);
@@ -1211,7 +1213,7 @@ describe('C recursive types: conformance under sanitizers', () => {
                         ...cFlags,
                         level,
                         `-DLM_POOLED=${Number(pooled)}`,
-                        '-Igenerated',
+                        '-Ilaminar_generated',
                         '-I.',
                         ...extra,
                         '-c',
@@ -1222,8 +1224,8 @@ describe('C recursive types: conformance under sanitizers', () => {
                     root,
                 );
             // Only the generated sources see the counting allocator.
-            compile(['generated/program.c'], 'program.o', ['-include', 'alloc_hook.h']);
-            compile(['generated/bindings.c'], 'bindings.o', ['-include', 'alloc_hook.h']);
+            compile(['laminar_generated/program.c'], 'program.o', ['-include', 'alloc_hook.h']);
+            compile(['laminar_generated/bindings.c'], 'bindings.o', ['-include', 'alloc_hook.h']);
             compile(['main.c'], 'main.o');
             run(
                 'clang',
