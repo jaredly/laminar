@@ -26,7 +26,7 @@ const everyByte = Array.from({ length: 256 }, (_, i) => i);
 // The file round trip runs on the in-repo test platform, whose host keeps files in memory.
 const roundTrip = `fn fill(i, mut ~b) {
     if i == Vector.size(~b) { () } else {
-        b[i] := U8.fromInteger(i)
+        b[i] = U8.fromInteger(i)
         fill(i + 1, ~b)
     }
 }
@@ -45,7 +45,7 @@ const roundTripOutput = [true, 0, everyByte];
 const views = dual(`fn increment(i, mut ~s) {
     if i == Vector.size(~s) { () } else {
         let x = dup(~s[i])
-        s[i] := x + U8.fromInteger(1)
+        s[i] = x + U8.fromInteger(1)
         increment(i + 1, ~s)
     }
 }
@@ -59,12 +59,12 @@ fn middle(mut ~b) { ~Vector.slice(1, 4, ~b) }
     let inner = {
         let outer = ~Vector.slice(1, 5, ~b)
         let narrow = ~Vector.slice(1, 3, ~outer)
-        narrow[0] := U8.fromInteger(99)
+        narrow[0] = U8.fromInteger(99)
         Vector.size(~narrow)
     }
     let returned = {
         let view = ~middle(~b)
-        view[2] := U8.fromInteger(42)
+        view[2] = U8.fromInteger(42)
         Vector.size(~view)
     }
     let mut nothing = Vector.array(0, U8.fromInteger(0))
@@ -99,9 +99,9 @@ const aggregates = dual(`{
     let mut rows = Vector.array(3, Vector.array(2, 0))
     let copy = {
         let tail = ~Vector.slice(1, 3, ~rows)
-        tail[0][1] := 5
+        tail[0][1] = 5
         let copy = dup(~tail)
-        tail[1][0] := 6
+        tail[1][0] = 6
         copy
     }
     (copy, rows)
@@ -129,10 +129,10 @@ fn load32LE(at, mut ~b) {
     bitOr(bitOr(b0, b1), bitOr(b2, b3))
 }
 fn store32BE(at, value, mut ~b) {
-    b[at] := U8.fromInteger(bitShiftRight(value, 24))
-    b[at + 1] := U8.fromInteger(bitShiftRight(value, 16))
-    b[at + 2] := U8.fromInteger(bitShiftRight(value, 8))
-    b[at + 3] := U8.fromInteger(value)
+    b[at] = U8.fromInteger(bitShiftRight(value, 24))
+    b[at + 1] = U8.fromInteger(bitShiftRight(value, 16))
+    b[at + 2] = U8.fromInteger(bitShiftRight(value, 8))
+    b[at + 3] = U8.fromInteger(value)
     ()
 }
 {

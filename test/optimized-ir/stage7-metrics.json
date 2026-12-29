@@ -23,15 +23,15 @@
         {
             "name": "2-little-lens",
             "raw": {
-                "lines": 21,
-                "locals": 3,
+                "lines": 24,
+                "locals": 5,
                 "iifes": 0,
                 "casts": 0,
                 "arrows": 2
             },
             "cli": {
-                "lines": 32,
-                "locals": 3,
+                "lines": 34,
+                "locals": 5,
                 "iifes": 0,
                 "casts": 0,
                 "arrows": 2

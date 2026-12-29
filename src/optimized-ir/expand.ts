@@ -88,6 +88,19 @@ export function expandNativeUnit(unit: IRUnit): void {
     unit.functions.forEach((f) => expandBlock(f.body, ids));
 }
 
+/** `program` with its canonical reads expanded, itself where it has none. */
+export function expandReads(program: TypedProgram): TypedProgram {
+    const reads = (b: IRBlock): boolean =>
+        b.instructions.some(
+            (i) => i.op === 'scalar-read' || i.op === 'copy-read' || nestedBlocks(i).some(reads),
+        );
+    return program.units.some(
+        (unit) => reads(unit.entry) || unit.functions.some((f) => reads(f.body)),
+    )
+        ? expandNativeProgram(program)
+        : program;
+}
+
 /** A new body; the input is left untouched. */
 export function expandNativeProgram(program: TypedProgram): TypedProgram {
     const body = structuredClone(program);

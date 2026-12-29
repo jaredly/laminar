@@ -25,7 +25,7 @@ fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [h, ...t] -> {
-            h := h + 1
+            h = h + 1
             bump(~t)
         }
     }
@@ -52,7 +52,7 @@ fn bump(mut ~xs) {
     match ~xs {
         Tree.Leaf -> ()
         Tree.Node(h, l, r) -> {
-            h := h + 1
+            h = h + 1
             bump(~l)
         }
     }

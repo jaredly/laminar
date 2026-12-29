@@ -87,6 +87,13 @@ export function lowerRead(
         f.recipes.set(i.out.id, f.reference(place));
         return done;
     }
+    if (
+        i.op === 'scalar-read' &&
+        !options.debug &&
+        !path.length &&
+        f.plan.directLensParameters.has(place)
+    )
+        return { kind: 'value', value: runtimeCall('read', [f.reference(place)]) };
     // What a lens is of may be written later, so a copy through one is always made.
     if (i.op === 'copy-read' && lens && !path.length)
         return opaque(`rt.copy(rt.read(${slot(f, i.slot, t.value)}))`);

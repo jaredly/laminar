@@ -23,15 +23,15 @@
         {
             "name": "lens",
             "raw": {
-                "lines": 21,
-                "locals": 3,
+                "lines": 24,
+                "locals": 5,
                 "iifes": 0,
                 "casts": 0,
                 "arrows": 2
             },
             "formatted": {
-                "lines": 32,
-                "locals": 3,
+                "lines": 35,
+                "locals": 5,
                 "iifes": 0,
                 "casts": 0,
                 "arrows": 2
@@ -59,15 +59,15 @@
         {
             "name": "lens-renamed",
             "raw": {
-                "lines": 21,
-                "locals": 3,
+                "lines": 24,
+                "locals": 5,
                 "iifes": 0,
                 "casts": 0,
                 "arrows": 2
             },
             "formatted": {
-                "lines": 32,
-                "locals": 3,
+                "lines": 35,
+                "locals": 5,
                 "iifes": 0,
                 "casts": 0,
                 "arrows": 2

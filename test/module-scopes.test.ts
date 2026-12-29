@@ -104,8 +104,8 @@ it('resolves qualified and exposed lens callees', () => {
         const p = check(
             `import Cell as C exposing [first]
  { let mut pair = (1, 2)
- C.first(~pair) := 4
- first(~pair) := 7
+ C.first(~pair) = 4
+ first(~pair) = 7
  let (a, _) = pair
  a }`,
             {

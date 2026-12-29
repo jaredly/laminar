@@ -256,7 +256,7 @@ go()`,
         `fn peek() {
     let v = #v
     let mut own = dup(v)
-    own[0] := "changed"
+    own[0] = "changed"
     own
 }
 fn go() {
@@ -318,7 +318,7 @@ go()`,
     ],
     [
         'a lens function with needs',
-        `fn bump(mut ~c) { c := c + #step }
+        `fn bump(mut ~c) { c = c + #step }
 {
     inject step = 5
     let mut n = 1

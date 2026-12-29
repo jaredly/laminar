@@ -19,7 +19,7 @@ exports[`printed linear IR of owned lenses a lens moved into a function, which e
 "
 {
     let c = ~connection(2)
-    c := dup(~c) + 10
+    c = dup(~c) + 10
     end(~c)
 }
 ---
@@ -167,10 +167,13 @@ fn go(mut flag) {
 ---
 fn go(flag) =
     let (a, !back) = connection(1)
-    match flag {
+    let (r, flag1) = dup(flag)
+    let t = match r {
         true -> end((a, back))
         false -> back(a)
     }
+    drop flag1
+    t
 
 entry =
     let t = go(true)
@@ -187,8 +190,11 @@ fn again(mut n) ~connection(n + 1)
 }
 ---
 fn again(n) =
-    let t = n + 1
-    connection(t)
+    let (r, n1) = dup(n)
+    let t = r + 1
+    let (t1, !back) = connection(t)
+    drop n1
+    (t1, back)
 
 entry =
     let (t, !back) = again(1)

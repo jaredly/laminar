@@ -4,22 +4,22 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <errno.h>
+typedef struct Fields_Option_Int Fields_Option_Int;
 typedef struct Lens_List_Int Lens_List_Int;
 typedef struct Unit Unit;
 typedef struct List_Int List_Int;
 typedef struct Tuple_Int_List_Int Tuple_Int_List_Int;
 typedef struct Option_Int Option_Int;
-typedef struct Fields_Option_Int Fields_Option_Int;
-typedef Unit (*Func_Option_Int_to_Unit_0f346abe7d)(void *, Option_Int);
-typedef Unit (*Func_List_Int_to_Unit_8c215f98a2)(void *, List_Int);
-struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_8c215f98a2 restore; void *context; };
+typedef Unit (*Func_Option_Int_to_Unit_426337212e)(void *, Option_Int);
+typedef Unit (*Func_List_Int_to_Unit_d0332d0351)(void *, List_Int);
+struct Fields_Option_Int { uint32_t tag; int64_t *v0; Func_Option_Int_to_Unit_426337212e restore; void *context; };
+struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_d0332d0351 restore; void *context; };
 struct Unit { unsigned char inhabitant; };
 enum { List_Int_nil = 0, List_Int_cons = 1 };
 struct List_Int { uint32_t tag; union { Unit v0; Tuple_Int_List_Int *v1; } as; };
 struct Tuple_Int_List_Int { int64_t item0; List_Int item1; };
 enum { Option_Int_Some = 0, Option_Int_None = 1 };
 struct Option_Int { uint32_t tag; union { int64_t v0; Unit v1; } as; };
-struct Fields_Option_Int { uint32_t tag; int64_t *v0; Func_Option_Int_to_Unit_0f346abe7d restore; void *context; };
 typedef struct { List_Int read0; } Backing_List_Int;
 static size_t live_contexts = 0;
 void laminar_out_of_memory(const char *operation);
@@ -83,8 +83,8 @@ Unit replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst)
                     v7 = (Unit){0};
                 }
                 else {
-                    Lens_List_Int v15 = (Lens_List_Int){.read=&(*v5).item1};
-                    lst = v15;
+                    Lens_List_Int v17 = (Lens_List_Int){.read=&(*v5).item1};
+                    lst = v17;
                     continue;
                 }
                 v3 = v7;
@@ -139,11 +139,11 @@ List_Int entry(void *environment) {
     if (v23.restore) {
         v23.restore(v23.context, (v23.tag == Option_Int_Some ? (Option_Int){.tag=Option_Int_Some, .as.v0=*v23.v0} : (Option_Int){.tag=Option_Int_None, .as.v1=(Unit){0}}));
     }
-    List_Int v34 = *v24.read;
+    List_Int v36 = *v24.read;
     release_context(back1);
     Unit v25 = v27;
     (void)v25;
-    return v34;
+    return v36;
 }
 void laminar_out_of_memory(const char *operation) {
     fflush(stdout);

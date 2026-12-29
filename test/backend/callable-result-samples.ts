@@ -75,8 +75,8 @@ export const callableResultSamples = [
  let mut pair = (1, 2)
  let mut a = 1
  let mut b = 2
- left(~pair) := true
- right(~(a, b)) := true
+ left(~pair) = true
+ right(~(a, b)) = true
  (pair, a, b)}`,
         expected: [[true, 2], true, 2],
     },

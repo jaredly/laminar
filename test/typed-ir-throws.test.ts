@@ -74,7 +74,7 @@ describe('a `try` while a borrowed match has its owner', () => {
     it('catches a throw between writes through the view', () =>
         runs(
             matched(`try {
-                a := 4
+                a = 4
                 check(10)
                 b := 9
             } catch { Big(_) -> b := 8 }`),
@@ -83,7 +83,7 @@ describe('a `try` while a borrowed match has its owner', () => {
     it('throws on from its `catch`, out of the match', () =>
         runs(
             `try ${matched(`try { check(10) } catch { Big(_) -> {
-                a := 4
+                a = 4
                 check(10)
             } }`)} catch { _ -> say("caught") }`,
             'caught\n',
@@ -119,12 +119,12 @@ fn run(mut a, mut b) {
     eat(v)
     try {
         check(a)
-        v := [:2:]
+        v = [:2:]
         check(b)
         eat(v)
         check(7)
     } catch { Big(_) -> say("caught") }
-    v := [:3:]
+    v = [:3:]
     eat(v)
     say("done")
 }

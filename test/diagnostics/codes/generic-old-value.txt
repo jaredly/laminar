@@ -1,0 +1,5 @@
+type error [generic-old-value]: This `:=` returns the old value of a place that was read, and the type is generic, so it cannot say whether the value is still there; write out the type, or write `=` if you do not need the old value
+  --> codes/generic-old-value.lm:3:5
+    |
+  3 |     n := 5
+    |     ^

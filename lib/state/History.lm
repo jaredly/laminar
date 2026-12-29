@@ -48,7 +48,7 @@ impl History {
     preview :: (mut ~s, mut ~History(e), List(e)) => () where [e.apply: (e, mut ~s) => Option(e)]
     fn preview(mut ~state, mut ~history, edits) {
         cancel(~state, ~history)
-        history.shown := dup(run(~state, edits, []))
+        history.shown = dup(run(~state, edits, []))
         ()
     }
 
@@ -66,8 +66,8 @@ impl History {
                 let others = history.below := []
                 let id = !history.next
                 let from = history.here := dup(id)
-                history.next := id + 1
-                history.above := [dup(Crumb.{id: from, up: up, others: others}), ...history.above]
+                history.next = id + 1
+                history.above = [dup(Crumb.{id: from, up: up, others: others}), ...history.above]
                 true
             }
         }
@@ -86,16 +86,16 @@ impl History {
     fn rise(mut ~state, mut ~history) {
         match history.above {
             [] -> {
-                history.above := []
+                history.above = []
                 false
             }
             mut [crumb, ...rest] -> {
-                history.above := rest
+                history.above = rest
                 let Crumb.{id, up, others} = crumb
                 let down = run(~state, up, [])
                 let from = history.here := dup(id)
                 let below = history.below := []
-                history.below := dup([Branch.{id: from, down: down, below: below}, ...others])
+                history.below = dup([Branch.{id: from, down: down, below: below}, ...others])
                 true
             }
         }
@@ -148,10 +148,10 @@ impl History {
             Some(found) -> {
                 let up = run(~state, found.branch.down, [])
                 let from = history.here := dup(found.branch.id)
-                history.above := [
+                history.above = [
                     dup(Crumb.{id: from, up: up, others: found.others}), ...history.above
                 ]
-                history.below := dup(found.branch.below)
+                history.below = dup(found.branch.below)
                 true
             }
         }
@@ -218,15 +218,15 @@ impl Step {
         let Count.(n) = !held
         match edit {
             Step.Add(by) -> if n + by < 0 {None} else {
-                held := Count.(n + by)
+                held = Count.(n + by)
                 Some(Step.Add(0 - by))
             }
             Step.Scale(factor) -> if factor < 0 {None} else {
-                held := Count.(n * factor)
+                held = Count.(n * factor)
                 Some(Step.Set(n))
             }
             Step.Set(next) -> if next < 0 {None} else {
-                held := dup(Count.(next))
+                held = dup(Count.(next))
                 Some(Step.Set(n))
             }
         }

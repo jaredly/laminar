@@ -971,11 +971,11 @@ const SMALL = `type Probe = {}
 impl Probe {
     type Pt = {x: Int, y: Int}
     bump :: (mut ~Pt) => ()
-    fn bump(mut ~p) { p.x := p.x + 1000
+    fn bump(mut ~p) { p.x = p.x + 1000
  () }
 }
 nudge :: (mut ~Probe.Pt) => ()
-fn nudge(mut ~p) { p.x := p.x + 10
+fn nudge(mut ~p) { p.x = p.x + 10
  () }
 `;
 const WITH = (extra: string) => `${SMALL}${extra}\n`;
@@ -1263,12 +1263,12 @@ fn viaHostRepeat(n, x, times) {
     Probe.repeatBack(f, x, times)
 }
 button :: (String, Int) ={![]}> View(Model)
-fn button(label, step) { Button(label, fn (mut ~c) { c.count := c.count + step
+fn button(label, step) { Button(label, fn (mut ~c) { c.count = c.count + step
  () }) }
 buildView :: () ={![]}> View(Model)
 fn buildView() { Column([Text("Count"), button("+", 1), Column([button("+5", 5), button("-", 0 - 1)])]) }
 bump :: (mut ~Model) ={![]}> ()
-fn bump(mut ~m) { m.count := m.count + 100
+fn bump(mut ~m) { m.count = m.count + 100
  () }
 countOf :: (Model) ={![]}> Int
 fn countOf(m) { m.count }
@@ -1292,7 +1292,7 @@ fn onceFn() {
     let mut r = Bag.{count: 0, data: [:0:]}
     fn () {
         let mut w = r
-        w.count := w.count + 1
+        w.count = w.count + 1
         w.count
     }
 }

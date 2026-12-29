@@ -102,7 +102,7 @@ reject('missing entry', (a) => {
     a.entries.pop();
 });
 const lensText =
-    'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}';
+    'fn inc(mut ~(x, y)) {x = x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}';
 reject(
     'missing backing',
     (a) => {
@@ -165,7 +165,7 @@ for (const [label, text] of [
     ],
     [
         'shape variants',
-        'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
+        'fn inc(mut ~(x, y)) {x = x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
     ],
 ] as const)
     it(`verifies ${label} contracts`, () => {

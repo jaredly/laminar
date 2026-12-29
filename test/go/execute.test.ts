@@ -127,10 +127,10 @@ const phase2CorpusSamples = backendCorpus.filter((s) =>
 );
 
 const phase2ExtraSamples = [
-    { name: 'simple-swap', source: '{let mut x = 1\n x := x + 1\n x}', expected: 2 },
+    { name: 'simple-swap', source: '{let mut x = 1\n x = x + 1\n x}', expected: 2 },
     {
         name: 'lexical-alias',
-        source: '{let mut x = 1\n {let y = ~x\n y := y + 1}\n x}',
+        source: '{let mut x = 1\n {let y = ~x\n y = y + 1}\n x}',
         expected: 2,
     },
 ];

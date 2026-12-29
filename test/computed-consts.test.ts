@@ -333,7 +333,7 @@ const safe = try { divide(1, 0) } catch { _ -> -1 }`);
         const v = values(
             `const v = [: 1, 2 :]
 const w = try { let mut x = dup(v)
- x[0] := 9
+ x[0] = 9
  x } catch { _ -> [: :] }
 const again = v`,
         );
@@ -835,7 +835,7 @@ spin(${turns}, 0)`;
                     checkedEntry(`const grid = [:[:1, 2:], [:3:]:]
 {
     let mut a = dup(grid)
-    a[0][1] := 9
+    a[0][1] = 9
     (a, grid)
 }`),
                     {},
@@ -1258,7 +1258,7 @@ fn scoped() {
     let total = {
         let x = r
         let mut y = dup(x.items)
-        y[0] := 7
+        y[0] = 7
         y
     }
     total

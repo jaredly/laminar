@@ -168,6 +168,7 @@ export function letBody(
             p.type === 'id' && p.text.startsWith('%')
                 ? 'A plain (shared) value cannot be assigned into `mut` storage; `dup(x)` it first'
                 : 'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
+            type,
         );
     const scope = ctx.ownership.inScope();
     ctx.pattern(p, type, sub);

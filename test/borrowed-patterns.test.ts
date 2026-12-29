@@ -21,20 +21,23 @@ for (const [source, code] of [
         'use-while-borrowed',
     ],
     [
-        '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n f}}\n xs}',
+        '{let mut xs = Row.Row([1], [2])\n {let Row(h, rest) = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n f}}\n xs}',
         'unrestored-lens',
     ],
     [
         '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n xs := []}\n xs}',
         'use-while-borrowed',
     ],
-    ['{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h}\n xs}', 'unrestored-lens'],
-    ['{let mut xs = Row.Row(1, [2])\n match ~xs {Row.Row(h, rest) -> h}\n xs}', 'unrestored-lens'],
+    ['{let mut xs = Row.Row([1], [2])\n {let Row(h, rest) = ~xs\n h}\n xs}', 'unrestored-lens'],
+    [
+        '{let mut xs = Row.Row([1], [2])\n match ~xs {Row.Row(h, rest) -> h}\n xs}',
+        'unrestored-lens',
+    ],
     [
         '{let mut xs = [1, 2]\n match ~xs {[h, ...rest] -> {h := true\n ()}; [] -> ()}\n xs}',
         'type-mismatch',
     ],
-    ['{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n (h, h)}\n xs}', 'use-after-move'],
+    ['{let mut xs = Row.Row([1], [2])\n {let Row(h, rest) = ~xs\n (h, h)}\n xs}', 'use-after-move'],
     [
         '{let mut xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n let mut f = fn () {h := 4}\n ()}\n xs}',
         'borrowed-capture',

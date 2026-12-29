@@ -2,6 +2,12 @@ package main
 
 import "fmt"
 
+type Lens_List_Int struct {
+	read *List_Int
+	restore Func_List_Int_to_Unit_cec3fd0613
+	context any
+}
+
 type Unit struct{}
 
 const List_Int_nil uint32 = 0
@@ -19,13 +25,7 @@ type Tuple_Int_List_Int struct {
 	item1 List_Int
 }
 
-type Lens_List_Int struct {
-	read *List_Int
-	restore Func_List_Int_to_Unit_19d917a3e3
-	context any
-}
-
-type Func_List_Int_to_Unit_19d917a3e3 func(environment any, arg0 List_Int) Unit
+type Func_List_Int_to_Unit_cec3fd0613 func(environment any, arg0 List_Int) Unit
 
 type Backing_List_Int_d98167e7da struct {
 	read0 List_Int

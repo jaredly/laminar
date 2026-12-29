@@ -283,8 +283,8 @@ impl Game {
     fn update(mut s, msg) {
         match msg {
             Add(n, why) -> {
-                s.score := s.score + n
-                s.log := [dup(why), ...s.log]
+                s.score = s.score + n
+                s.log = [dup(why), ...s.log]
             }
             Reset -> {
                 s.score := 0

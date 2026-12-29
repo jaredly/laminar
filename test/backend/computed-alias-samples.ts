@@ -94,7 +94,7 @@ export const computedAliases = [
             first +
             `{let mut pair = ((1, 2), 3)
  {let (a, b) = ~pair
- first(~a) := {b := b + 1
+ first(~a) := {b = b + 1
  4}}
  pair}`,
         expected: [[4, 2], 4],
@@ -106,7 +106,7 @@ export const computedAliases = [
             `fn replace(mut v, mut ~x) {x := v}
 {let mut pair = ((1, 2), 3)
  {let (a, b) = ~pair
- replace({b := b + 1
+ replace({b = b + 1
  4}, ~first(~a))}
  pair}`,
         expected: [[4, 2], 4],
@@ -117,7 +117,7 @@ export const computedAliases = [
             first +
             `{let mut pair = ((1, 2), 3)
  {let (a, b) = ~pair
- first(~a) := {b := true
+ first(~a) := {b = true
  4}}
  pair}`,
         expected: [[4, 2], true],
@@ -129,7 +129,7 @@ export const computedAliases = [
             `fn replace(mut v, mut ~x) {x := v}
 {let mut pair = ((1, 2), 3)
  {let (a, b) = ~pair
- replace({b := true
+ replace({b = true
  4}, ~first(~a))}
  pair}`,
         expected: [[4, 2], true],
@@ -141,7 +141,7 @@ export const computedAliases = [
             `fn replace(mut v, mut ~x) {x := v}
 {let mut pair = ((1, 2), 3)
  {let (a, b) = ~pair
- ({b := b + 1
+ ({b = b + 1
  replace})(4, ~first(~a))}
  pair}`,
         expected: [[4, 2], 4],

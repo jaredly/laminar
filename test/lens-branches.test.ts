@@ -34,7 +34,7 @@ for (const [source, code] of [
         'use-while-borrowed',
     ],
     [
-        '{let mut x = 1\n {let f = ~{match true {true -> x; false -> x}}\n f}\n ()}',
+        '{let mut x = [1]\n {let f = ~{match true {true -> x; false -> x}}\n f}\n ()}',
         'unrestored-lens',
     ],
     [
@@ -113,7 +113,7 @@ for (const [name, arms] of [
 
 it('lets the cleanup of one arm refill what another arm consumes', () => {
     const source =
-        'fn eat(mut v) { () }\n{let mut w = [:3:]\n let mut z = [:5:]\n {match false {true -> {eat(w)\n z}; false -> {lens x <- [:1:]\n w := x}}} := [:4:]\n ()}';
+        'fn eat(mut v) { () }\n{let mut w = [:3:]\n let mut z = [:5:]\n {match false {true -> {eat(w)\n z}; false -> {lens x <- [:1:]\n w = x}}} := [:4:]\n ()}';
     expect(executeTypedProgram(typedProgram(source))).toBe(null);
 });
 
@@ -191,7 +191,7 @@ it('rejects incomplete lens branches before execution', () => {
 
 it('joins setup availability independently of the selected runtime branch', () => {
     const source =
-        '{let mut x = 1\n let mut spare = 2\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n spare}\n ()}';
+        '{let mut x = 1\n let mut spare = [2]\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n spare}\n ()}';
     try {
         typedProgram(source);
         throw Error('Expected rejection');

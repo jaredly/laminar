@@ -99,7 +99,7 @@ const dispatchSource = `fn makeAdder(n) {
   }
   let mut v = [:1, 2, 3:]
   try {
-    v[1] := dup(add5(seen))
+    v[1] = dup(add5(seen))
     let total = add5(dup(~v[1])) + dup(~v[2])
     (total, v)
   } catch { mut IndexOutOfBounds(_) -> (0, [:0:]) }

@@ -29,17 +29,17 @@ fn right(i, mut ~nodes) { let (_, _, r, _) = ~nodes[i]
 fn height(i, mut ~nodes) { if i < 0 { 0 } else { let (_, _, _, h) = ~nodes[i]
  dup(~h) } }
 { let mut nodes = Vector.array(4, (0, -1, -1, 1))
-  nodes[0] := (10, 1, 2, 3)
-  nodes[1] := (4, -1, 3, 2)
-  nodes[2] := (20, -1, -1, 1)
-  nodes[3] := (7, -1, -1, 1)
+  nodes[0] = (10, 1, 2, 3)
+  nodes[1] = (4, -1, 3, 2)
+  nodes[2] = (20, -1, -1, 1)
+  nodes[3] = (7, -1, -1, 1)
   (key(0, ~nodes), left(0, ~nodes), right(0, ~nodes), height(0, ~nodes), height(-1, ~nodes), key(2, ~nodes)) }`,
     pairKey: `fn key(mut ~item) { let (k, _) = ~item
  dup(~k) }
 { let mut items = Vector.array(3, (0, 0))
-  items[0] := (9, 5)
-  items[1] := (3, 8)
-  items[2] := (7, 1)
+  items[0] = (9, 5)
+  items[1] = (3, 8)
+  items[2] = (7, 1)
   (key(~items[0]), key(~items[1]), key(~items[2])) }`,
     comparisons: `fn key(mut ~item) { let (k, _) = ~item
  dup(~k) }
@@ -49,9 +49,9 @@ fn compareBoth(i, j, k, mut ~a) {
   (first, second)
 }
 { let mut a = Vector.array(3, (0, 0))
-  a[0] := (5, 0)
-  a[1] := (5, 1)
-  a[2] := (2, 2)
+  a[0] = (5, 0)
+  a[1] = (5, 1)
+  a[2] = (2, 2)
   compareBoth(0, 1, 2, ~a) }`,
     loopForwarding: `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
  dup(~k) }
@@ -61,22 +61,22 @@ fn sumKeys(i, end, acc, mut ~nodes) {
   }
 }
 { let mut nodes = Vector.array(4, (0, -1, -1, 1))
-  nodes[0] := (10, 1, 2, 3)
-  nodes[1] := (4, -1, 3, 2)
-  nodes[2] := (20, -1, -1, 1)
-  nodes[3] := (7, -1, -1, 1)
+  nodes[0] = (10, 1, 2, 3)
+  nodes[1] = (4, -1, 3, 2)
+  nodes[2] = (20, -1, -1, 1)
+  nodes[3] = (7, -1, -1, 1)
   sumKeys(0, 8, 0, ~nodes) }`,
     pairCopy: `fn copy(i, end, mut ~a, mut ~scratch) {
   if i == end { () } else {
-    scratch[i] := dup(~a[i])
+    scratch[i] = dup(~a[i])
     copy(i + 1, end, ~a, ~scratch)
   }
 }
 { let mut a = Vector.array(3, (0, 0))
   let mut scratch = Vector.array(3, (0, 0))
-  a[0] := (9, 0)
-  a[1] := (3, 1)
-  a[2] := (7, 2)
+  a[0] = (9, 0)
+  a[1] = (3, 1)
+  a[2] = (7, 2)
   copy(0, 3, ~a, ~scratch)
   (a, scratch) }`,
 } as const;
@@ -135,7 +135,7 @@ fn forward(i, mut ~nodes) { key(i, ~nodes) }
   (nodes, f) }`,
     // A tuple parameter passed on. Calls once rebuilt a tuple before lending it.
     tupleForward: `fn bump(mut ~pair) { let (a, b) = ~pair
- a := a + 1
+ a = a + 1
  () }
 fn caller(mut ~pair) { bump(~pair) }
 { let mut pair = (1, 2)
