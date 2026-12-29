@@ -323,7 +323,7 @@ export type Ty =
           effects: number;
           /**
            * The borrowed lens parameters that the lens result does not keep borrowed
-           * (docs/plans/return-borrow-annotations-plan.md), by sorted index; absent when it
+           * (docs/done/return-borrow-annotations-plan.md), by sorted index; absent when it
            * keeps them all.
            */
           released?: number[];

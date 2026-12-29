@@ -191,7 +191,7 @@ export function borrowedCompletionOrder<T>(argumentsInSourceOrder: readonly T[])
 /**
  * Refuse a program with a function whose lens result releases an argument, or a call of one, for
  * a target that has not been shown to handle it: see
- * docs/plans/return-borrow-annotations-plan.md.
+ * docs/done/return-borrow-annotations-plan.md.
  */
 export function refuseReleasedArguments(program: TypedProgram, backend: string): void {
     const refuse = (origin: string): never => {

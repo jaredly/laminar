@@ -62,7 +62,7 @@ impl Query {
     // Every row `sql` returns, with `params` bound first.
     query :: (mut ~Db, String, List(Value)) ={Db.Error, !Sql.Read, !Sql.Write}> List(List(Value))
     fn query(mut ~db, sql, params) {
-        let stmt = ~Stmt.scoped(Stmt.prepare(~db, sql))
+        let stmt = ~Stmt.prepare(~db, sql)
         bindAll(~stmt, 1, params)
         rows(~stmt)
     }
@@ -79,7 +79,7 @@ impl Query {
     // rows it changed.
     execute :: (mut ~Db, String, List(Value)) ={Db.Error, !Sql.Read, !Sql.Write}> Int
     fn execute(mut ~db, sql, params) {
-        let stmt = ~Stmt.scoped(Stmt.prepare(~db, sql))
+        let stmt = ~Stmt.prepare(~db, sql)
         bindAll(~stmt, 1, params)
         Stmt.step(~stmt)
         Db.changes(~db)

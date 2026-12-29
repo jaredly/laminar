@@ -355,7 +355,7 @@ do not use the full repository suite as a substitute for adversarial host fixtur
 
 ## Related and deferred work
 
-[Return borrow annotations](../plans/return-borrow-annotations-plan.md) describe which input lenses a
+[Return borrow annotations](return-borrow-annotations-plan.md) describe which input lenses a
 returned lens retains. Callback retention describes a function value's foreign lifetime. Keep
 them separate: `borrows []` does not by itself authorize keeping a closure after an entry ends.
 The initial lens-free callback signature subset does not depend on that proposal landing.

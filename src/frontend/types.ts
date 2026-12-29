@@ -1899,7 +1899,7 @@ const withoutReserved = (t: Ty): Ty =>
 
 /**
  * The argument positions that a function's lens result keeps borrowed: its borrowed lens
- * parameters, less those it `released` (docs/plans/return-borrow-annotations-plan.md).
+ * parameters, less those it `released` (docs/done/return-borrow-annotations-plan.md).
  */
 export function retainedArguments(t: Ty & { tag: 'fn' }): number[] {
     return t.args.flatMap((a, index) =>

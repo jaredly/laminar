@@ -62,7 +62,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Platform unions 07: `Option(t)` across the boundary](plans/platform-unions-07-boundary-option.md) — Open follow-up to [03](done/platform-unions-03-boundary-lists.md) and [04](done/platform-unions-04-boundary-recursive-types.md): remove the TypeScript `Option` stop-gap and let `Option(t)` cross on all six profiles through the ordinary nominal-sum machinery, with conformance tests and guide updates. Task: [07](tasks/07-boundary-option.md).
 
-- [ ] [Return borrow annotations](plans/return-borrow-annotations-plan.md) — Draft stages 0–3: syntax and inference for lens returns that state which inputs stay borrowed, checking reduced contracts and enforcing completion, then migrating SQLite. The syntax is not implemented. **Depends on:** read-only lenses for its spellings.
+- [x] [Return borrow annotations](done/return-borrow-annotations-plan.md) — Stages 0–3: `borrows [...]` clauses for lens returns that state which inputs stay borrowed, checked by the compiler and enforced on every backend except Lean, with SQLite migrated to `~Stmt.prepare`. **Depends on:** read-only lenses for its spellings.
 
 - [x] [Direct Wasm boxing and allocation](done/wasm-boxing-and-allocation-plan.md) — Completed phases 1–7: scalars stay in Wasm locals, short-lived place/lens/tuple allocations are resolved directly, private vector storage is inline (Int pairs 16 B, AVL nodes 32 B), generated code shrank ~15%, and proven discard regions bound arena growth. Public ABI, bridge contract and loader lifecycle are unchanged; final measurements are in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 

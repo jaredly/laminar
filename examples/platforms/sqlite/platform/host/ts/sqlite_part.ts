@@ -375,7 +375,7 @@ export function dbLiveStatements(handle: bigint): number {
 
 // ---- Stmt ----------------------------------------------------------------------------------
 
-export function stmtPrepare(handle: bigint, sql: string): bigint {
+export function stmtPrepareRaw(handle: bigint, sql: string): bigint {
     const found = findDb(handle);
     if (!found) return misuse('stale database handle') as never;
     // Text after the first statement is ignored, as on the C adapter. Whitespace or comments

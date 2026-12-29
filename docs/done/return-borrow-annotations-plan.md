@@ -1,9 +1,10 @@
 # Return borrow annotations
 
-Status: in progress. Stages 0, 1a, 1b and 2a to 2d are complete (see [Decisions](#decisions)): the
-reference evaluator and the TypeScript, C, Go, Wasm and linear (`js`) backends release arguments.
-Only Lean extraction still refuses a releasing function. Where an earlier section and Decisions differ, Decisions wins.
-Signatures use the spellings from the [read-only lenses plan](../done/readonly-lenses-plan.md), which should
+Status: complete. Stages 0, 1a, 1b, 2a to 2d and 3 are done (see [Decisions](#decisions)): the
+reference evaluator and the TypeScript, C, Go, Wasm and linear (`js`) backends release arguments,
+and the SQLite platforms use `~Stmt.prepare` with `borrows []`. Only Lean extraction still refuses a
+releasing function. Where an earlier section and Decisions differ, Decisions wins.
+Signatures use the spellings from the [read-only lenses plan](readonly-lenses-plan.md), which should
 land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
 
 ## Goal
@@ -521,7 +522,7 @@ Exit condition for stage 2: independent and selectively borrowing producers work
 and indirect calls on every path; dishonest annotations and malformed IR cannot release a live
 dependency early.
 
-### Stage 3 Migrate SQLite and document the rule (simple)
+### Stage 3 Migrate SQLite and document the rule (simple) - complete
 
 - In both `examples/platforms/sqlite/platform/Stmt.lm` and `sqlite-repl/platform/Stmt.lm`: rename
   `hosted prepare` to `prepareRaw`, replace `scoped` with the `prepare` producer shown above.

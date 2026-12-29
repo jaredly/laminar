@@ -548,6 +548,50 @@ its own temporary can return an owned lens. Such a lens may be transferred to an
 parameter or an owning closure, and its eventual holder is responsible for ending it. A reborrow
 of someone else's lens cannot be transferred this way.
 
+### Returned lenses and borrows
+
+A returned lens keeps the listed inputs borrowed until it ends.
+
+A signature says which inputs a returned lens keeps with a `borrows [...]` clause after the lens
+result and its effect suffix. Each name is a labeled parameter:
+
+```laminar
+second :: (pair: mut ~(Int, Int), config: mut ~Int) => mut ~Int borrows [pair]
+fn second(mut ~(a, b), mut ~config) ~b
+
+{
+    let mut pair = (1, 7)
+    let mut config = 2
+    let p = ~second(~pair, ~config)
+    config = 3
+    p
+}
+```
+
+While `p` lives, `pair` is still borrowed, so assigning to it is `use-while-borrowed`. `config` is
+free again as soon as the call returns, so it can be written. An empty list, `borrows []`, means the
+call has finished with all its inputs before it returns the lens. Such a lens keeps nothing, so it
+is owned and must be written `own ~T`; a `mut ~T` result with `borrows []` is `lens-ownership-mismatch`:
+
+```laminar
+open :: (db: mut ~Int) => own ~Int borrows []
+fn open(mut ~db) ~{
+    let n = dup(~db)
+    {
+        lens stmt <- n + 100
+        ()
+    }
+}
+```
+
+A body whose lens depends on an input that the clause leaves out is rejected (`unlisted-borrow`).
+List the input, or return a lens that does not use it.
+
+Omitting the clause keeps the existing behavior: the result keeps every borrowed lens parameter.
+This replaces the older rule that any borrowed lens parameter makes a returned lens a sublease of all
+of its inputs. That rule now applies only when a signature has no clause; an explicit list names
+exactly the inputs that stay borrowed. Renaming a label does not change the type.
+
 ### How to think about lenses
 
 A lens is **access to a place, plus a duty to finish with it**. It is not a value. The value is what the

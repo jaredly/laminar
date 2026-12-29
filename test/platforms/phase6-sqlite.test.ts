@@ -749,7 +749,7 @@ const dishonest: Dishonest[] = [
         prepare: forgetStatementRelease,
         body: `fn main(mut ~db) {
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+        let s = ~Stmt.prepare(~db, "SELECT 1")
         Stmt.step(~s)
     }
     Console.line("statement scope left; live @{Db.liveStatements(~db)}")
@@ -773,7 +773,7 @@ const dishonest: Dishonest[] = [
         name: 'releasing a statement twice is an unexpected failure, never a crash',
         prepare: addUnsafeOperations,
         body: `fn main(mut ~db) {
-    let mut s = Stmt.prepare(~db, "SELECT 1")
+    let mut s = Stmt.prepareRaw(~db, "SELECT 1")
     try {
         Stmt.release(~s)
         Console.line("released once; live @{Db.liveStatements(~db)}")
@@ -795,7 +795,7 @@ const dishonest: Dishonest[] = [
         name: 'a statement used after its release is a checked Misuse, then its finalize is a failure',
         prepare: addUnsafeOperations,
         body: `fn main(mut ~db) {
-    let mut s = Stmt.prepare(~db, "SELECT 1")
+    let mut s = Stmt.prepareRaw(~db, "SELECT 1")
     try {
         Stmt.release(~s)
         let stepped = try { "@{Stmt.step(~s)}" } catch { err -> describe(err) }
@@ -824,7 +824,7 @@ const dishonest: Dishonest[] = [
         name: 'closing a database with live statements finalizes them and reports the count',
         prepare: addUnsafeOperations,
         body: `fn main(mut ~db) {
-    let mut s = Stmt.prepare(~db, "SELECT 1")
+    let mut s = Stmt.prepareRaw(~db, "SELECT 1")
     try {
         let closed = try {
             Db.shut(~db)
@@ -861,7 +861,7 @@ const dishonest: Dishonest[] = [
     Console.line("exec after shut: @{executed}")
     let prepared = try {
         {
-            let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+            let s = ~Stmt.prepare(~db, "SELECT 1")
             "prepared"
         }
     } catch { err -> describe(err) }
@@ -893,7 +893,7 @@ const dishonest: Dishonest[] = [
         prepare: () => {},
         body: `fn main(mut ~db) {
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+        let s = ~Stmt.prepare(~db, "SELECT 1")
         Console.line("in scope; live @{Db.liveStatements(~db)}")
         let bad = 1 + "x"
         Stmt.step(~s)

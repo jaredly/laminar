@@ -21,7 +21,7 @@ platform author guide has a [section](../../platform-author-guide.md#passing-val
 Follow-ups, none started: reference ABIs for C, Go and Wasm (they would need their own backend work and a lifetime
 story for foreign hosts, and tea-ui is TypeScript only); a path-independent nominal tag in the generated declarations
 (today the tag string embeds the declaring module's absolute path); exported escaping lens results and owned lenses
-(blocked on the draft [return-borrow annotations plan](../../plans/return-borrow-annotations-plan.md)); function values at
+(blocked on the draft [return-borrow annotations plan](../return-borrow-annotations-plan.md)); function values at
 the boundary.
 
 The sections below are the original task text and spike findings, kept as history. Where they propose a retained-value

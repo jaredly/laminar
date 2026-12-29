@@ -11,6 +11,6 @@ fn capture(mut ~outer) {
     body()
 }
 fn main(mut ~db) {
-    let outer = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+    let outer = ~Stmt.prepare(~db, "SELECT 1")
     capture(~outer)
 }

@@ -1,5 +1,5 @@
 /**
- * Return borrow clauses: see `docs/plans/return-borrow-annotations-plan.md`. The checker, the IR
+ * Return borrow clauses: see `docs/done/return-borrow-annotations-plan.md`. The checker, the IR
  * verifier, the reference evaluator and the TypeScript, C, Go, Wasm and linear backends end a
  * released argument as the call returns; only Lean extraction refuses a releasing function. Each fixture
  * is checked as written, and without its clause, which shows that it is the clause that makes

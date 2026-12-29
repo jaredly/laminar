@@ -96,6 +96,9 @@ into tasks.
 - Computed lens: `fn shifted(mut ~x) ~{ lens final <- x + 2` then newline `x := final - 2 }`.
   `<-` sets up once; remaining body cleans up later using FINAL contents; cleanup cannot throw.
 - `own ~x` takes OWNERSHIP of an owned lens; a borrowed lens/reborrow cannot move into `own ~x`.
+- A returned lens keeps the listed inputs borrowed until it ends: `=> mut ~T borrows [pair]`. `borrows []`
+  keeps none, so the result is `own ~T`. Omitting the clause keeps every borrowed lens parameter, as before.
+  Write labels as `pair: mut ~(Int, Int)`. See [returned lenses and borrows](language-guide.md#returned-lenses-and-borrows).
 
 ## Data and control
 

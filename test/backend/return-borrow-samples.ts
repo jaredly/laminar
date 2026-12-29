@@ -1,6 +1,6 @@
 /**
  * The agreed behavior of `borrows [...]` return clauses, one entry per case of
- * `docs/plans/return-borrow-annotations-plan.md` (see its Decisions section).
+ * `docs/done/return-borrow-annotations-plan.md` (see its Decisions section).
  *
  * `source` is written in the syntax the plan adds. `feature` is what it
  * has to do once stage 2 lands: print `output`, or be refused with `rejects`. `today` is what
