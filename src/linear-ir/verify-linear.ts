@@ -7,6 +7,7 @@ import { BackendDiagnostic } from '../backend/target.ts';
 import {
     boundVars,
     freeVars,
+    loopParams,
     operands,
     patternVars,
     type Block,
@@ -216,6 +217,7 @@ function verifyScope(
             introduced.push(...patternVars(pattern));
             if (
                 value.op === 'trap' ||
+                (value.op === 'loop' && !value.each && divergent.has(value.body)) ||
                 (value.op === 'match' &&
                     value.arms.length > 0 &&
                     value.arms.every((arm) => divergent.has(arm.body)))
@@ -290,6 +292,24 @@ function verifyScope(
                 expr.params.forEach((v) => bind(v, inside));
                 checkBlock(expr.body, inside, [...free, ...expr.params]);
                 leave(expr.params, expr.body);
+                return undefined;
+            }
+            case 'view':
+                consume(expr.value, live);
+                if (mustVar(expr.value)) fail(`${describe(expr.value)} must be used, and is seen`);
+                return { items: [undefined, shapes.get(expr.value.id)] };
+            case 'loop': {
+                operands(expr).forEach((v) => consume(v, live));
+                if (expr.initial.length !== expr.params.length)
+                    fail(
+                        `a loop is given ${expr.initial.length} values and its passes take ${expr.params.length}`,
+                    );
+                // The body runs more than once, so what is live outside it is not live in it.
+                const own = loopParams(expr);
+                const inside = new Set<string>();
+                own.forEach((v) => bind(v, inside));
+                checkBlock(expr.body, inside, own);
+                leave(own, expr.body);
                 return undefined;
             }
             case 'match': {

@@ -96,6 +96,8 @@ export function lensEndings(
                 if (view) focuses.set(c.place, { owner: i.value, view });
                 else holders.add(c.place);
             }
+        // It points into a cell of the list. Whoever holds the lens on the list ends that.
+        if (i.op === 'loop' && i.each) of.set(i.each.element.id, 'none');
         nestedBlocks(i).forEach(visit);
         if (i.op === 'borrow') {
             const ending = of.get(i.lens) ?? 'ends';

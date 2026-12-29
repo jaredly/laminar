@@ -1,6 +1,9 @@
 // Shared descriptions for the builtins that source programs can name. Signatures come from the
 // existing scheme tables, so there is one typing authority and one place for prose.
 import { builtinSourceBindings } from './builtin-modules.ts';
+import { headers } from './infer/walkers.ts';
+import { walkerMemberSpellings } from './walker-library.ts';
+import { walkers } from './where-clauses.ts';
 import { bundledMembers } from '../bundled-members.ts';
 import { builtinTypes, preludeTypes } from './builtins.ts';
 import {
@@ -68,6 +71,19 @@ const descriptions: Readonly<Record<string, string>> = {
     toU32: 'The `U32` equal to a whole number modulo its width.',
     toU64: 'The `U64` equal to a whole number modulo its width.',
     not: 'Boolean negation.',
+    ...Object.fromEntries(
+        walkerMemberSpellings.map((name) => {
+            const [owner, member] = name.split('.');
+            const mode = (['shared', 'owned', 'read', 'write'] as const).find(
+                (mode) => walkers[mode] === member,
+            )!;
+            const source = `\`${headers[mode]}\` loop over a \`${owner}\``;
+            return [
+                name,
+                `Calls \`visit\` on each element in order, as a ${source} runs its body.`,
+            ];
+        }),
+    ),
     'List.map': 'Applies a pure callback to every element in order, returning owned results.',
     'List.filterMap': 'Keeps the payload of each `Some` result and skips `None`, in order.',
     'List.all':
@@ -88,6 +104,7 @@ const typeDescriptions: Readonly<Record<string, string>> = {
     List: 'Singly linked list, with `nil` and `cons` cases.',
     Option: 'Either `Some(value)` or `None`.',
     Result: 'Either `Ok(value)` or `Err(error)`.',
+    Range: 'Each `Int` from `start` up to, not including, `end`, written `start..end`.',
 };
 
 const typeParameters: Readonly<Record<string, readonly string[]>> = {

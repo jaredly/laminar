@@ -87,6 +87,8 @@ export const laminarKeywords = [
     'not',
     'if',
     'else',
+    'for',
+    'in',
     'true',
     'false',
 ];

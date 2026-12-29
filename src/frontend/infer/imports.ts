@@ -55,8 +55,19 @@ export class ImportTable {
         const variables = new Map(
             scheme.quantified.map((id) => [id, this.solver.fresh() as Ty & { tag: 'meta' }]),
         );
+        const picked = new Map(
+            scheme.constraints?.flatMap(({ each = [] }) =>
+                each.map((id) => [id, this.solver.rigid()] as const),
+            ),
+        );
         const replace = (type: Ty) =>
-            mapType(type, (t) => (t.tag === 'meta' ? variables.get(t.id) : undefined));
+            mapType(type, (t) =>
+                t.tag === 'meta'
+                    ? variables.get(t.id)
+                    : t.tag === 'rigid'
+                      ? picked.get(t.id)
+                      : undefined,
+            );
         const quantified = scheme.quantified.map((id) => variables.get(id)!.id);
         return {
             scheme: {
@@ -68,6 +79,7 @@ export class ImportTable {
                         ...c,
                         receiver: replace(c.receiver),
                         type: replace(c.type),
+                        ...(c.each && { each: c.each.map((id) => picked.get(id)!.id) }),
                     })),
                 }),
             },

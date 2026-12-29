@@ -60,6 +60,7 @@ import {
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { isLinear } from './linear.ts';
 import { desugarPlain } from './desugar-plain.ts';
+import { lensMembers } from './where-clauses.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
 import { normalizeAssignments } from './normalize-assignments.ts';
 import type { Names } from './impls.ts';
@@ -1104,7 +1105,11 @@ export class Checker {
                 normalizeNeeds(ast),
                 new Set([...this.natives.get(NATIVE_DUP)!, ...this.natives.get(NATIVE_SIZE)!]),
             );
-            const { ast: rewritten, plainBinders, mutBinders } = desugarPlain(ast);
+            const {
+                ast: rewritten,
+                plainBinders,
+                mutBinders,
+            } = desugarPlain(ast, lensMembers(declaration));
             const inferencer = new Inferencer(
                 group,
                 { id },

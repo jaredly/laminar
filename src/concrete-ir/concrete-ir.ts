@@ -12,6 +12,7 @@ import type {
     Instruction,
     IRArmPattern,
     IRPattern,
+    IRValue,
     Cleanup,
     UnwindStep,
     FocusArm,
@@ -138,6 +139,7 @@ export type ConcreteInstruction =
                   | 'bind'
                   | 'borrow'
                   | 'scope'
+                  | 'loop'
                   | 'case'
                   | 'case-focus'
                   | 'call'
@@ -156,6 +158,14 @@ export type ConcreteInstruction =
           op: 'scope';
           origin: string;
           body: ConcreteBlock;
+      } & ConcreteOutput)
+    | ({
+          op: 'loop';
+          origin: string;
+          /** One pass. It gives a `Bool`, and `true` begins another. */
+          body: ConcreteBlock;
+          /** Each pass is given `element`, one thin lens on the next element: see the typed loop. */
+          each?: { list: string; element: IRValue & { layout: string } };
       } & ConcreteOutput)
     | ({
           op: 'try';
@@ -228,6 +238,7 @@ export type ConcreteInstruction =
 export function concreteBlocks(i: ConcreteInstruction): ConcreteBlock[] {
     switch (i.op) {
         case 'scope':
+        case 'loop':
             return [i.body];
         case 'aslens':
             return [i.cleanup];

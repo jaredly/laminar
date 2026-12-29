@@ -12,7 +12,7 @@ import { equalValues } from './equality.ts';
 import { hostNative } from './host-natives.ts';
 import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
-import { vectorArray } from './vectors.ts';
+import { vectorArray, vectorReverse } from './vectors.ts';
 
 /** Natives that take and return plain data, by registered name. Lens natives are separate. */
 export function simpleNative(
@@ -82,6 +82,7 @@ export function simpleNative(
     if (op === 'heapsize') return constant(0n);
     if (op === '[::]') return zero(result);
     if (op === '[:push:]') return go`append(${args[0]}, ${args[1]})`;
+    if (op === '[:reverse:]') return go`${vectorReverse(low, result)}(${args[0]})`;
     if (op === 'array') return go`${vectorArray(low, result)}(${args[0]}, ${args[1]})`;
     return hostNative(low, op, args, result, parameters);
 }

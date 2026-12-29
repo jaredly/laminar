@@ -9,6 +9,7 @@ import {
     linearPatternFields,
     linearRecord,
     linearScalar,
+    linearTogether,
     linearTuple,
     literalLinearType,
 } from './linear-types.ts';
@@ -148,6 +149,29 @@ export function annotateLinearTypes(program: LinearProgram): void {
                 case 'call': {
                     const callee = read(expr.callee);
                     return callee?.tag === 'fn' ? callee.result : undefined;
+                }
+                case 'view': {
+                    const seen = read(expr.value);
+                    return seen && linearTuple([seen, seen]);
+                }
+                case 'loop': {
+                    const { each } = expr;
+                    const list = each && read(each.list);
+                    if (each) bind(each.element, list?.tag === 'con' ? list.args[0] : undefined);
+                    expr.params.forEach((param, i) => bind(param, expr.initial[i]!.type));
+                    const pass = block(expr.body);
+                    const state = all(expr.params);
+                    if (!state) return undefined;
+                    const back = list && !each.reads ? [list] : [];
+                    const given = [...back, ...state];
+                    if (!expr.throws) return linearTogether(given);
+                    if (pass?.tag !== 'outcome' || !pass.raised) return undefined;
+                    const [error, ...left] = pass.raised;
+                    return {
+                        tag: 'outcome',
+                        ...(pass.ok || each ? { ok: given } : {}),
+                        raised: [error!, ...back, ...left.slice(back.length)],
+                    };
                 }
                 case 'match': {
                     const scrutinee = read(expr.value);

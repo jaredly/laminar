@@ -117,6 +117,13 @@ export function normalizeBorrowed(source: Linear): Linear {
                 };
             }
         }
+        if (c.type === 'for' && c.pat.type === 'lens') {
+            const { inner } = c.pat;
+            if (!hasConstructor(inner)) return { ...c, pat: { ...c.pat, inner: lend(inner) } };
+            const owner = fresh(c.pat.loc);
+            const body = matching(owner, [borrow(inner, c.body)], c.pat.loc);
+            return { ...c, pat: { ...c.pat, inner: owner }, body };
+        }
         if (c.type === 'let' && c.value.type === 'lens' && hasConstructor(c.pat)) {
             const owner = fresh(c.loc);
             return letNode(

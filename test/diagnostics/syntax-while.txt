@@ -1,0 +1,6 @@
+parse error [syntax]: Laminar has no `while`
+  --> syntax-while.lm:2:5
+    |
+  2 |     while xs { 1 }
+    |     ^^^^^
+  = help: write a function that calls itself, or `for x in source { ... }` to go over a collection

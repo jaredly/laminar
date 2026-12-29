@@ -19,4 +19,4 @@ export const isBuiltinTypeName = (name: string) => Object.hasOwn(builtinTypeArit
 
 /** The types that `preludeTypes` declares. */
 export const isPreludeTypeName = (name: string) =>
-    name === 'List' || name === 'Option' || name === 'Result';
+    name === 'List' || name === 'Option' || name === 'Result' || name === 'Range';

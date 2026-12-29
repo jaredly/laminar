@@ -29,6 +29,7 @@ import {
     mapType,
     tuple,
     type Mismatch,
+    type PathStep,
     type Scheme,
     type Solver,
     type Ty,
@@ -1067,6 +1068,16 @@ export class NominalResolver implements TypeScope {
         const items = caseHints(this.solver, expected, name);
         return items ? args.map((a, i) => this.host.fitKind(a, items[i])) : args;
     }
+    /** The bound of a written `start..end` that a mismatch in the record it makes is about. */
+    private rangeBound(node: object, step: PathStep | undefined) {
+        const n = node as Linear;
+        if (n.type !== 'constructor' || !n.of?.invented || step?.kind !== 'field') return undefined;
+        const bounds = n.args[0];
+        const bound =
+            bounds?.type === 'record' ? bounds.fields.find((f) => f.name === step.name) : undefined;
+        const type = bound && this.host.valueType(bound.value);
+        return type && { ...bound, type };
+    }
     /** Returns whether `name` is declared; an undeclared one makes `result` a structural union. */
     constructorType(
         name: string,
@@ -1111,6 +1122,17 @@ export class NominalResolver implements TypeScope {
                         known = this.solver.prune(instance);
                     if (known.tag !== 'fn' || !step) return undefined;
                     const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
+                    const bound = this.rangeBound(node, path[1]);
+                    if (bound)
+                        return {
+                            subject: `the ${bound.name} of \`..\``,
+                            expected: 0,
+                            at: bound.value,
+                            within: {
+                                whole: [con('Int'), bound.type],
+                                steps: 2,
+                            },
+                        };
                     if (step.kind === 'parameter')
                         return {
                             subject:

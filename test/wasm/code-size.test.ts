@@ -182,19 +182,20 @@ type B = [One(Int), Two]
         expect(WebAssembly.validate(bytes)).toBe(true);
         const disposers = module.functions.filter((f) => /^dispose\d+$/.test(f.name));
         const printers = module.functions.filter((f) => /^print\d+$/.test(f.name));
-        // Five layouts (unit, Int, A, B, pair): A and B share disposal and printing because their
-        // required shapes and printed case names match; unit/Int/scalar disposal is shared too.
+        // Five layouts (unit, Int, A, B, pair): A and B share printing because their required shapes
+        // and printed case names match. None holds a closure or a lens, so one disposer that does
+        // nothing serves them all.
         expect(layouts.length).toBe(5);
-        expect(disposers.length).toBe(3);
+        expect(disposers.length).toBe(1);
         expect(printers.length).toBe(3);
         const breakdown = binaryBreakdown(
             bytes,
             module.functions.map((f) => f.name),
         );
-        expect(breakdown.helpers.functions).toBe(6);
+        expect(breakdown.helpers.functions).toBe(4);
         expect(breakdown.helpers.bytes).toBeGreaterThan(0);
         expect(breakdown.helpers.bytes).toBeLessThan(breakdown.codeSectionBytes);
-        expect(breakdown.bodies.disposer.functions).toBe(3);
+        expect(breakdown.bodies.disposer.functions).toBe(1);
         expect(breakdown.bodies.printer.functions).toBe(3);
         expect(
             binaryBreakdown(
@@ -202,6 +203,23 @@ type B = [One(Int), Two]
                 module.functions.map((f) => f.name),
             ),
         ).toEqual(breakdown);
+    });
+
+    it('shares a disposer that has closures to end between layouts of one shape', () => {
+        const compiled = compile(`type A = [One((Int) ={![]}> Int), Two]
+type B = [One((Int) ={![]}> Int), Two]
+{ let k = 2
+  let a = A.One(fn (x: Int) { x + k })
+  let b = B.One(fn (x: Int) { x * k })
+  (match a { A.One(f) -> f(1)
+    A.Two -> 0 }, match b { B.One(f) -> f(3)
+    B.Two -> 0 }) }`);
+        const module = lowerWasm(compiled.concrete(), { maxMemoryPages: 4096 });
+        const ending = module.functions.filter(
+            (f) => /^dispose\d+$/.test(f.name) && JSON.stringify(f.body).includes('drop_value'),
+        );
+        expect(ending).toHaveLength(1);
+        expect(runWasm(encodeWasm(module)).results).toEqual([[3, 6]]);
     });
 
     it('keeps traps, diagnostics, names and custom sections separate from code bytes', () => {

@@ -70,11 +70,15 @@ Keep `where [` on the signature line; entries inside the brackets may span lines
 otherwise an ordinary name. Each left side is a signature type variable followed by a member
 name. It must occur in the parameters or result, or be determined by an earlier clause. There is
 one entry per variable/member pair, and its type must be a function whose first parameter is
-that variable passed plainly. Lens receivers, static members and concrete or applied receivers
-cannot be constrained. Other parameters and results retain their ordinary ownership modes.
+that variable, passed plainly or as `mut`, `~` or `mut ~`. An `own ~` receiver, static members and
+concrete or applied receivers cannot be constrained. Other parameters and results retain their ordinary ownership modes.
 
 A variable occurring only on a clause's right side is determined by the selected member: above,
 `Box(Int).get` can determine `item` as `Int`. Chained clauses can then require a method on `item`.
+In a clause for `walkShared`, `walkOwned`, `walk` or `walkMut`, a variable written as the whole of
+the second or third parameter (`mut ~env`, `~view`) and mentioned nowhere outside that clause or
+another walker's `env` and `view` is picked anew by each use. The clause binds it, and a member must
+be generic in it.
 An unresolved receiver reports `ambiguous-constraint`; a missing or non-fitting concrete member
 reports `unsatisfied-method`, with both types when they do not fit. A rigid receiver's missing
 body clause reports `missing-constraint`. Invalid clause shapes report `invalid-where-clause`.
@@ -87,6 +91,8 @@ fn forward(c) extract(c)
 ```
 
 Within the body, a constraint is used only as `x.get()`, not as a bound method value or `c.get(x)`.
+Where the clause takes a lens on the receiver, the call borrows `x`, which must be a variable or a
+field path (`method-receiver`); a shared `x` is lent only to be read (`plain-lens`).
 Without a signature, `fn f(r) { r.get() }` still infers a structural function field.
 A bare `=>` in a clause permits no throws and no dependencies, since it has no body to infer
 from. Share an effects row with the outer function to forward them:

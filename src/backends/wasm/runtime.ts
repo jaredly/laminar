@@ -38,6 +38,127 @@ export function ensureRuntimeFunctions(module: WasmModule, names: readonly strin
     for (const fn of temporary.functions) if (missing.includes(fn.name)) module.functions.push(fn);
 }
 
+/** Starts a pass over the next element of a list: see `listStep`. */
+export const listStepName = 'list_step';
+
+/** The address of the `n`th part of the tuple lens `lens`. */
+const partOf = (lens: I, n: I): I => add(load(lens, 4), op('i32.mul', n, i32(4)));
+
+/**
+ * For a projection (kind 2 or 6) of a tuple lens, `then` with the address of the part it names. Such
+ * a projection is that part. To get or set the whole tuple for it would do the same to every other
+ * part, and each of those may be a projection too, so the work would double at each level.
+ *
+ * Uses the locals `kind`, `target` and `n`, and leaves `target` past what only borrows or defers.
+ */
+const projectsPart = (then: (part: I) => I[]): I =>
+    iff(op('i32.or', op('i32.eq', get('kind'), i32(2)), op('i32.eq', get('kind'), i32(6))), [
+        {
+            op: 'loop',
+            immediate: 'through',
+            args: [],
+            then: [
+                iff(op('i32.eq', op('i32.and', load(get('target')), i32(-2)), i32(4)), [
+                    set('target', load(get('target'), 4)),
+                    ins('br', [], 'through'),
+                ]),
+            ],
+        },
+        iff(op('i32.eq', load(get('target')), i32(1)), then(load(partOf(get('target'), get('n'))))),
+    ]);
+
+/**
+ * `lens_place(lens)`: a lens on the same location that is a place in storage (kind 0), or is made of
+ * parts (kinds 1 and 3). It borrows nothing, so it is not to be finished.
+ *
+ * A record or a union is changed where it is, so a projection of one is the address of its word for
+ * as long as it is borrowed. That is what keeps a walk down a structure, which projects from a
+ * projection at every step, from having to go back up through all of them each time.
+ */
+function lensPlace(): WasmFunction {
+    const fn = func('lens_place', 1);
+    fn.locals = ['kind', 'target', 'n', 'value'].map((name) => ({ name, type: 'i32' }));
+    fn.body = [
+        set('kind', load(get('p0'))),
+        iff(op('i32.or', op('i32.lt_u', get('kind'), i32(2)), op('i32.eq', get('kind'), i32(3))), [
+            ret(get('p0')),
+        ]),
+        set('target', call('lens_place', load(get('p0'), 4))),
+        iff(op('i32.eq', op('i32.and', get('kind'), i32(-2)), i32(4)), [ret(get('target'))]),
+        set('n', load(get('p0'), 8)),
+        iff(op('i32.eq', load(get('target')), i32(1)), [
+            ret(call('lens_place', load(partOf(get('target'), get('n'))))),
+        ]),
+        // The only part of a constructor lens is its payload.
+        iff(op('i32.eq', load(get('target')), i32(3)), [
+            ret(call('lens_place', load(get('target'), 4))),
+        ]),
+        set('value', load(load(get('target'), 4))),
+        iff(op('i32.eq', get('kind'), i32(6)), [
+            iff(load(op('i32.sub', get('value'), i32(8))), [set('n', i32(1))]),
+        ]),
+        set('target', add(get('value'), op('i32.mul', get('n'), i32(4)))),
+        ...newLens('value', 0, get('target')),
+        get('value'),
+    ];
+    return fn;
+}
+
+/** Puts a new lens without a callback in `local`. `target` may not read that local. */
+const newLens = (local: string, kind: number, target: I): I[] => [
+    set(local, call('allocate', i32(24))),
+    store(get(local), i32(kind)),
+    store(get(local), target, 4),
+    ...[8, 12, 16, 20].map((offset) => store(get(local), i32(0), offset)),
+];
+
+/**
+ * `list_step(at, cons)`: a lens on the next element of a list, or zero at its end. `at` is
+ * `[lens, cell]`: a lens on the rest of the list, or zero, and then the cell that starts it. `cons`
+ * is the tag of a cell with an element.
+ *
+ * A lens on a list can be made of others, as `~[a, ...l]` is. What `lens_get` gives for one is a new
+ * cell, and a write there would be lost, so such a lens lends its own parts.
+ */
+function listStep(): WasmFunction {
+    const fn = func(listStepName, 2);
+    fn.locals = ['lens', 'cell', 'element'].map((name) => ({ name, type: 'i32' }));
+    const at = get('p0'),
+        cons = get('p1'),
+        lens = get('lens'),
+        cell = get('cell');
+    fn.body = [
+        set('cell', load(at, 4)),
+        iff(load(at), [
+            set('lens', call('lens_place', load(at))),
+            iff(op('i32.eq', load(lens), i32(3)), [
+                iff(op('i32.ne', load(lens, 8), cons), [ret(i32(0))]),
+                set('lens', call('lens_place', load(lens, 4))),
+                iff(op('i32.eq', load(lens), i32(1)), [
+                    store(at, load(partOf(lens, i32(1)))),
+                    set('lens', call('lens_place', load(partOf(lens, i32(0))))),
+                    ...newLens('element', transparentLensKind, lens),
+                    ret(get('element')),
+                ]),
+                // A lens on the pair as a whole.
+                set('cell', load(load(lens, 4))),
+                store(at, i32(0)),
+                store(at, load(cell, 4), 4),
+                ...newLens('element', 0, cell),
+                ret(get('element')),
+            ]),
+            set('cell', load(load(lens, 4))),
+            store(at, i32(0)),
+        ]),
+        iff(op('i32.ne', load(cell), cons), [ret(i32(0))]),
+        set('cell', load(cell, 4)),
+        store(at, load(cell, 4), 4),
+        ...newLens('element', 0, cell),
+        get('element'),
+    ];
+    return fn;
+}
+
 export function runtime(module: WasmModule): void {
     // An execution-scoped arena. Every pointer is aligned to eight bytes; address 8 is unit.
     const allocate = func('allocate', 1);
@@ -110,6 +231,7 @@ export function runtime(module: WasmModule): void {
             },
             ret(get('result')),
         ]),
+        projectsPart((part) => [ret(call('lens_get', part))]),
         iff(op('i32.eq', get('kind'), i32(2)), [
             ret(load(add(call('lens_get', get('target')), op('i32.mul', get('n'), i32(4))))),
         ]),
@@ -160,6 +282,7 @@ export function runtime(module: WasmModule): void {
             },
             ret(i32(0)),
         ]),
+        projectsPart((part) => [ret(call('lens_set', part, get('p1')))]),
         iff(op('i32.eq', get('kind'), i32(2)), [
             set('value', call('lens_get', get('target'))),
             store(add(get('value'), op('i32.mul', get('n'), i32(4))), get('p1')),
@@ -228,6 +351,7 @@ export function runtime(module: WasmModule): void {
         ]),
         i32(0),
     ];
+    module.functions.push(lensPlace(), listStep());
     const concat = func('string_concat', 2);
     concat.locals = ['length', 'bytes', 'result'].map((name) => ({ name, type: 'i32' }));
     concat.body = [
@@ -386,7 +510,9 @@ export function runtime(module: WasmModule): void {
  * Canonicalize a transparent borrow's target in one hop. Reads and writes through a
  * transparent descriptor (kind 5) delegate to its target without transforming the value, so
  * an adjacent transparent link is redundant and can be skipped. The returned pointer is the
- * immediate target for a plain kind-5 descriptor and the input pointer for every other kind.
+ * immediate target for a plain kind-5 descriptor and the input pointer for every other kind, but
+ * for a projection of something other than a cell. That becomes the place it names, so that a walk
+ * down a structure does not make each step slower than the last.
  *
  * The callback guard (offset 12) is defensive. A kind-5 descriptor that carries a restoration
  * callback is a boundary whose target must not be followed, but the current producer never
@@ -395,11 +521,22 @@ export function runtime(module: WasmModule): void {
  */
 export function reborrowTarget(): WasmFunction {
     const fn = func(reborrowTargetName, 1);
+    fn.locals = ['kind', 'target'].map((name) => ({ name, type: 'i32' }));
     const p = get('p0');
     fn.body = [
-        iff(op('i32.ne', load(p), i32(transparentLensKind)), [ret(p)]),
-        iff(op('i32.ne', load(p, 12), i32(0)), [ret(p)]),
-        load(p, 4),
+        set('kind', load(p)),
+        set('target', load(p, 4)),
+        iff(op('i32.eq', get('kind'), i32(transparentLensKind)), [
+            iff(load(p, 12), [ret(p)]),
+            ret(get('target')),
+        ]),
+        iff(op('i32.or', op('i32.eq', get('kind'), i32(2)), op('i32.eq', get('kind'), i32(6))), [
+            iff(op('i32.eq', load(get('target')), i32(transparentLensKind)), [
+                set('target', load(get('target'), 4)),
+            ]),
+            iff(load(get('target')), [ret(call('lens_place', p))]),
+        ]),
+        p,
     ];
     return fn;
 }

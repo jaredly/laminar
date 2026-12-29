@@ -4,6 +4,7 @@
 import { BackendDiagnostic } from './errors.ts';
 import {
     REPLACEABLE_NAME,
+    eachParameter,
     effectSealer,
     FIXED_NAME,
     serializedLensMode,
@@ -27,7 +28,13 @@ export type IRScheme = {
     /** Coordinator-provided provisional task signature, replaced by the checked declaration. */
     serviceTemplate?: true;
     /** The methods a use supplies evidence for, in order. */
-    constraints?: { receiver: SemanticType; member: string; type: SemanticType }[];
+    constraints?: {
+        receiver: SemanticType;
+        member: string;
+        type: SemanticType;
+        /** The variables of `type` that each use picks: see `MethodRequirement`. */
+        each?: string[];
+    }[];
     definition: string;
     linearResult?: true;
     /** Requires the nominal registry even when no source representation is visible. */
@@ -41,6 +48,11 @@ export type IRScheme = {
 
 export function importScheme(definition: string, scheme: Scheme): IRScheme {
     const vars = new Map(scheme.quantified.map((id, i) => [id, `${definition}/q${i}`]));
+    const picked = new Map(
+        scheme.constraints?.flatMap(({ each = [] }, i) =>
+            each.map((id, k) => [id, eachParameter(definition, i, k)] as const),
+        ),
+    );
     const effects = effectSealer();
     const type = (t: Ty): SemanticType => {
         switch (t.tag) {
@@ -53,8 +65,11 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                     );
                 return { tag: 'variable', id, rigid: false };
             }
-            case 'rigid':
-                throw new BackendDiagnostic('open-import', 'Rigid variable in import');
+            case 'rigid': {
+                const id = picked.get(t.id);
+                if (!id) throw new BackendDiagnostic('open-import', 'Rigid variable in import');
+                return { tag: 'variable', id, rigid: false };
+            }
             case 'con':
                 return { ...t, args: t.args.map(type) };
             case 'tuple':
@@ -112,10 +127,11 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
     const imported: IRScheme = {
         definition,
         ...(scheme.constraints && {
-            constraints: scheme.constraints.map((c) => ({
+            constraints: scheme.constraints.map(({ each, ...c }) => ({
                 ...c,
                 receiver: type(c.receiver),
                 type: type(c.type),
+                ...(each ? { each: each.map((id) => picked.get(id)!) } : {}),
             })),
         }),
         ...(scheme.bounds && { bounds: structuredClone(scheme.bounds) }),

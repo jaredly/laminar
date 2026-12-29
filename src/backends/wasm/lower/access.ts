@@ -1,8 +1,9 @@
-import type {
-    ConcreteBlock,
-    ConcreteCode,
-    ConcreteInstruction,
-    ConcreteWrapper,
+import {
+    concreteBlocks,
+    type ConcreteBlock,
+    type ConcreteCode,
+    type ConcreteInstruction,
+    type ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { structuralEqual } from '@/src/structural-equal.ts';
 import {
@@ -478,6 +479,10 @@ export type DirectAccessPlan = {
     readonly unstablePlaces: ReadonlySet<string>;
     readonly inlineValues: ReadonlySet<string>;
     readonly deadSwaps: ReadonlySet<string>;
+    /** The bound places that can live in typed locals, and the layout of each. */
+    readonly scalarPlaces: ReadonlyMap<string, string>;
+    /** Acquires that only name one of `scalarPlaces` for the swap that writes it. */
+    readonly scalarAcquires: ReadonlyMap<string, string>;
     /** Candidate element plans that this code cannot lower directly; the plan must be declined. */
     readonly unplannedElements: ReadonlySet<string>;
 };
@@ -542,27 +547,12 @@ function collectValueLayouts(code: ConcreteCode): Map<string, string> {
             };
             if (one.out?.layout) layouts.set(one.out.id, one.out.layout);
             if (i.op === 'try') layouts.set(i.caught.id, i.caught.layout);
-            for (const nested of nestedBlocks(i)) walk(nested);
+            if (i.op === 'loop' && i.each) layouts.set(i.each.element.id, i.each.element.layout);
+            for (const nested of concreteBlocks(i)) walk(nested);
         }
     };
     walk(code.body);
     return layouts;
-}
-
-function nestedBlocks(i: ConcreteInstruction): ConcreteBlock[] {
-    switch (i.op) {
-        case 'scope':
-            return [i.body];
-        case 'aslens':
-            return [i.cleanup];
-        case 'try':
-            return [i.body, i.handler];
-        case 'case':
-        case 'case-focus':
-            return i.cases.map((arm) => arm.body);
-        default:
-            return [];
-    }
 }
 
 function patternPlaces(
@@ -706,6 +696,10 @@ function collect(low: WasmLowering, code: ConcreteCode): Collected {
             case 'give':
                 if ('loan' in i.from) useLoan(i.from.loan, { kind: 'give', deferred });
                 else usePlace(i.from.place, { kind: 'give', deferred });
+                break;
+            case 'loop':
+                if (i.each) useValue(i.each.list, { kind: 'other', role: 'each', deferred });
+                walkBlock(i.body, deferred);
                 break;
             case 'scope':
                 walkBlock(i.body, deferred);
@@ -967,6 +961,7 @@ function lensParamAliasSafe(code: ConcreteCode, place: string): boolean {
                 case 'bind':
                     if (bindsPlace(i.pattern)) return false;
                     break;
+                case 'loop':
                 case 'scope':
                     if (!walk(i.body)) return false;
                     break;
@@ -1062,6 +1057,7 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
                 (use.kind === 'other' &&
                     [
                         'case-focus',
+                        'each',
                         'capture',
                         'throw',
                         'string',
@@ -1254,7 +1250,13 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
         if (!directIndex.has(call.out.id)) unplannedElements.add(indexed.element);
     }
 
-    const scalarCandidates = eligibleScalarPlaces(low, code);
+    const scalarWrites = writesInLoopCode(low, code, data);
+    const scalarCandidates = eligibleScalarPlaces(low, code, scalarWrites);
+    const scalarAcquires = new Map<string, string>();
+    for (const id of scalarWrites?.keys() ?? []) {
+        const { place } = data.acquires.get(id)!.slot;
+        if (scalarCandidates.has(place)) scalarAcquires.set(id, place);
+    }
     const inlineBindSafe = (pattern: IRPattern, layoutId: string): boolean => {
         if (pattern.kind === 'drop' || pattern.kind === 'literal') return true;
         if (pattern.kind !== 'tuple') return false;
@@ -1336,8 +1338,45 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
         unstablePlaces: unstable,
         inlineValues,
         deadSwaps,
+        scalarPlaces: scalarCandidates,
+        scalarAcquires,
         unplannedElements,
     };
+}
+
+/**
+ * The acquires that do nothing but write a scalar over a whole place, each with the layout that it
+ * writes. A code that has a loop keeps such a place in a local, as a loop's own counter is. A write
+ * to a cell would leave a new box in it on every pass, which no pass could then reclaim. Code
+ * without a loop keeps its cells, and gets nothing here.
+ */
+function writesInLoopCode(
+    low: WasmLowering,
+    code: ConcreteCode,
+    data: Collected,
+): ReadonlyMap<string, string> | undefined {
+    const hasLoop = (block: ConcreteBlock): boolean =>
+        block.instructions.some((i) => i.op === 'loop' || concreteBlocks(i).some(hasLoop));
+    if (!hasLoop(code.body)) return undefined;
+    const writes = new Map<string, string>();
+    for (const [id, { slot }] of data.acquires) {
+        if (slot.path.length || slot.permit || data.deferredValues.has(id)) continue;
+        const uses = data.valueUses.get(id) ?? [];
+        const consumers = uses.filter((use) => use.kind !== 'discard');
+        const [use] = consumers;
+        if (consumers.length !== 1 || use?.kind !== 'swapLens') continue;
+        if (uses.some(({ deferred }) => deferred)) continue;
+        const written = data.valueLayouts.get(use.instr.value),
+            old = use.instr.out.layout;
+        // What a place that was moved out of holds is unit.
+        if (
+            written &&
+            scalarKind(low, written) &&
+            (written === old || layout(low, old).kind === 'unit')
+        )
+            writes.set(id, written);
+    }
+    return writes;
 }
 
 /**

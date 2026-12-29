@@ -391,6 +391,78 @@ import Counter
     expected: [5, 4],
 });
 moduleSamples.push({
+    name: 'where owned receiver transfers a linear opaque resource',
+    files: {
+        '/app/Finish.lm': `type Finish = []
+impl Finish {
+ run :: (mut a) => mut Int where [a.close : (mut a) => mut Int]
+ fn run(mut x) x.close()
+ forward :: (mut a) => mut Int where [a.close : (mut a) => mut Int]
+ fn forward(mut x) run(x)
+}`,
+        '/app/Resource.lm': resourceModule,
+    },
+    source: `import Finish
+import Resource
+{ let mut resource = Resource.make()
+ let mut result = Finish.forward(resource)
+ result }`,
+    expected: 5,
+});
+moduleSamples.push({
+    name: 'where walker picks what each loop carries across modules',
+    files: {
+        '/app/Loops.lm': `type Loops = []
+impl Loops {
+ both :: (c) => (Int, String) where [c.walkShared : (c, mut ~env, ~view, (Int, mut ~env, ~view) => mut ()) => mut ()]
+ fn both(c) { let mut sum = 0
+  let by = 10
+  c.walkShared(~sum, ~by, fn (x, mut ~sum, ~by) { sum = dup(~sum) + x * dup(~by) })
+  let mut text = ""
+  let nothing = ()
+  c.walkShared(~text, ~nothing, fn (x, mut ~text, ~nothing) { text = "\${dup(~text)}\${x};" })
+  (sum, text) }
+}`,
+        '/app/Middle.lm': `import Loops
+type Middle = []
+impl Middle {
+ pass :: (d) => (Int, String) where [d.walkShared : (d, mut ~e, ~v, (Int, mut ~e, ~v) => mut ()) => mut ()]
+ fn pass(c) Loops.both(c)
+}`,
+        '/app/Pair.lm': `type opaque Pair = (Int, Int)
+impl Pair {
+ fn make(a, b) Pair.((a, b))
+ fn walkShared(Pair.((a, b)), mut ~env, ~view, visit) { visit(a, ~env, ~view)
+  visit(b, ~env, ~view) }
+}`,
+    },
+    source: `import Middle
+import Pair
+Middle.pass(Pair.make(1, 2))`,
+    expected: [30, '1;2;'],
+});
+moduleSamples.push({
+    name: 'where lens receiver borrows a linear opaque resource',
+    files: {
+        '/app/Finish.lm': `type Finish = []
+impl Finish {
+ look :: (mut ~a) => Int where [a.peek : (mut ~a) => Int]
+ fn look(mut ~x) x.peek()
+ run :: (mut a) => mut Int where [a.peek : (mut ~a) => Int, a.close : (mut a) => mut Int]
+ fn run(mut x) { let n = x.peek() + look(~x)
+  n + x.close() }
+}`,
+        '/app/Resource.lm': resourceModule,
+    },
+    source: `import Finish
+import Resource
+{ let mut resource = Resource.make()
+ let n = Finish.look(~resource)
+ let mut result = Finish.run(resource)
+ n + result }`,
+    expected: 20,
+});
+moduleSamples.push({
     name: 'where owned argument transfers a linear opaque resource',
     files: {
         '/app/Apply.lm': `import Resource

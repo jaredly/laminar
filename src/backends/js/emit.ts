@@ -34,8 +34,14 @@ const identifier = (name: string): string =>
 /** The name of a top-level function or unit value. */
 const globalName = (name: string): string => `$g_${identifier(name)}`;
 
-/** Where a block's result goes: out of the function, or into a variable. */
-type Finish = (result: string) => string[];
+/**
+ * Where a block's result goes: out of the function, or into a variable. `made` is what the result
+ * was just built as, for a finish that only takes it apart, and then `result` is not written.
+ */
+type Finish = {
+    (result: string): string[];
+    apart?: (made: Expr & { op: 'tuple' | 'construct' }) => string[];
+};
 const returns: Finish = (result) => [`return ${result};`];
 
 /** Emits one top-level function or unit entry, which name their variables on their own. */
@@ -44,6 +50,8 @@ class Scope {
     private readonly counts = new Map<string, number>();
     private readonly taken = new Set<string>();
     private labels = 0;
+    /** The text of the variables that are known to hold `true` or `false`. */
+    private readonly answers = new Map<string, string>();
 
     /** `globals` is what the program defines; any other global is a native. */
     constructor(private readonly globals: ReadonlySet<string>) {}
@@ -145,8 +153,17 @@ class Scope {
             last.pattern.var.id === block.result.id
                 ? last.value
                 : undefined;
-        const statements = tail ? block.statements.slice(0, -1) : block.statements;
+        const built =
+            finish.apart &&
+            last?.op === 'let' &&
+            (last.value.op === 'tuple' || last.value.op === 'construct') &&
+            last.pattern.kind === 'bind' &&
+            last.pattern.var.id === block.result.id
+                ? last.value
+                : undefined;
+        const statements = tail || built ? block.statements.slice(0, -1) : block.statements;
         const lines = statements.flatMap((s) => this.statement(s));
+        if (built) return [...lines, ...finish.apart!(built)];
         if (!tail) return [...lines, ...finish(this.ref(block.result))];
         // Past the last arm of a `match` that does not return, there must be no way on.
         return [...lines, ...this.arms(tail, finish)];
@@ -166,9 +183,100 @@ class Scope {
         ];
     }
 
+    /**
+     * A `loop` as a `for (;;)`. What passes hand on is in variables of the loop, and each pass has
+     * constants of its own for what it was given, since a function that it makes may keep those.
+     */
+    private loop(pattern: Pattern, loop: Expr & { op: 'loop' }): string[] {
+        const { each, throws } = loop;
+        const state = loop.params.map(() => this.temporary());
+        const given = loop.initial.map((v) => this.ref(v));
+        const items = each && this.temporary(),
+            at = each && this.temporary();
+        const target = pattern.kind === 'bind' ? this.declare(pattern.var) : this.temporary();
+        const list = each && !each.reads ? [items!] : [];
+        const gives = [...list, ...state];
+        const several = (values: string[]): string =>
+            values.length === 1 ? values[0]! : values.length ? `[${values.join(', ')}]` : 'null';
+        const ok = throws ? `$.construct("Ok", [${gives.join(', ')}])` : several(gives);
+        /** What a pass gives, as text for each part. */
+        const next = (again: string, parts: string[]): string[] => {
+            // The element goes back into its list, which nothing else holds.
+            const element = list.length ? [`${items}[${at}] = ${parts[0]};`] : [];
+            const values = parts.slice(list.length);
+            // What they are set to is constant, so one at a time will do.
+            const assign = state.flatMap((name, n) =>
+                values[n] === this.ref(loop.params[n]!) ? [] : [`${name} = ${values[n]};`],
+            );
+            const stop = [`${target} = ${ok};`, 'break;'];
+            if (again === 'false') return [...element, ...assign, ...stop];
+            return [
+                ...element,
+                ...assign,
+                ...(again === 'true' ? [] : [`if (!${again}) {`, ...indent(stop), '}']),
+                ...(each ? [`${at}++;`] : []),
+                'continue;',
+            ];
+        };
+        const raise = (parts: string[]): string[] => {
+            const [error, ...rest] = parts;
+            const element = list.length ? [`${items}[${at}] = ${rest[0]};`] : [];
+            const left = [error, ...list, ...rest.slice(list.length)].join(', ');
+            return [...element, `${target} = $.construct("Raised", [${left}]);`, 'break;'];
+        };
+        const count = 1 + gives.length;
+        const finish: Finish = (result) => {
+            const part = (from: string, n: number) =>
+                Array.from({ length: n }, (_, k) => `${from}[${k}]`);
+            if (!throws) {
+                if (count === 1) return next(result, []);
+                const [again, ...rest] = part(result, count);
+                return next(again!, rest);
+            }
+            const [again, ...rest] = part(`${result}.items`, count);
+            const error = [`${result}.items[0]`, ...list.map(() => `${result}.items[1]`)];
+            return [
+                `if (${result}.name === "Raised") {`,
+                ...indent(raise([...error, `...${result}.items.slice(${1 + list.length})`])),
+                '}',
+                ...next(again!, rest),
+            ];
+        };
+        finish.apart = (made) => {
+            const parts = made.items.map((v) => this.ref(v));
+            if (made.op === 'construct' && made.outcome === 'raised') return raise(parts);
+            const [again, ...rest] = parts;
+            return next(this.answers.get(made.items[0]!.id) ?? again!, rest);
+        };
+        const bound = [
+            ...(each ? [`const ${this.declare(each.element)} = ${items}[${at}];`] : []),
+            ...loop.params.map((param, n) => `const ${this.declare(param)} = ${state[n]};`),
+        ];
+        const body = this.block(loop.body, finish);
+        return [
+            `let ${target};`,
+            ...(each ? [`const ${items} = ${this.ref(each.list)};`, `let ${at} = 0;`] : []),
+            ...state.map((name, n) => `let ${name} = ${given[n]};`),
+            'for (;;) {',
+            ...indent([
+                ...(each ? [`if (${at} === ${items}.length) { ${target} = ${ok}; break; }`] : []),
+                ...bound,
+                ...body,
+            ]),
+            '}',
+            ...(pattern.kind === 'bind' ? [] : this.destructure(pattern, target)),
+        ];
+    }
+
     private statement(statement: Statement): string[] {
         if (statement.op === 'drop') return [];
         const { pattern, value } = statement;
+        if (value.op === 'loop') return this.loop(pattern, value);
+        if (value.op === 'constant' && typeof value.value === 'boolean' && pattern.kind === 'bind')
+            this.answers.set(pattern.var.id, String(value.value));
+        // Both are the value itself, so there is no pair to make.
+        if (value.op === 'view' && pattern.kind === 'tuple')
+            return pattern.items.flatMap((item) => this.destructure(item, this.ref(value.value)));
         if (value.op === 'match') {
             // The value goes where the pattern binds it, or somewhere the pattern can read.
             const target = pattern.kind === 'bind' ? this.declare(pattern.var) : this.temporary();
@@ -203,7 +311,7 @@ class Scope {
         return [`const ${whole} = ${text};`, ...this.destructure(pattern, whole)];
     }
 
-    private expr(expr: Exclude<Expr, { op: 'match' }>): string {
+    private expr(expr: Exclude<Expr, { op: 'match' | 'loop' }>): string {
         switch (expr.op) {
             case 'constant':
                 return literal(expr.value);
@@ -211,6 +319,8 @@ class Scope {
                 return `$.fatal(${JSON.stringify(expr.diagnostic)})`;
             case 'use':
                 return this.ref(expr.value);
+            case 'view':
+                return `[${this.ref(expr.value)}, ${this.ref(expr.value)}]`;
             case 'tuple':
                 return expr.items.length ? `[${this.list(expr.items)}]` : 'null';
             case 'construct':

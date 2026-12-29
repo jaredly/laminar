@@ -412,6 +412,19 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                         block(i.cleanup),
                     );
                     break;
+                case 'loop':
+                    expression = words(
+                        'loop',
+                        ...(i.each
+                            ? [
+                                  typed(value(i.each.element.id), name(i.each.element.layout)),
+                                  'in',
+                                  value(i.each.list),
+                              ]
+                            : []),
+                        block(i.body),
+                    );
+                    break;
                 case 'scope':
                     expression = words('scope', block(i.body));
                     break;
