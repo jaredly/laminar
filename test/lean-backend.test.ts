@@ -204,7 +204,9 @@ fn checked(mut values: List(Bool)): List(Bool) {
 }`;
     const code = definition(compileLeanSource(source, 'checked'), '«check$loop1»');
     expect(code).toMatch(/\.raised \((v\d+), _root_\.List\.cons v\d+ v2\)$/m);
-    expect(code).toMatch(/\.ok \(?_root_\.List\.cons v\d+ v\d+\)?$/m);
+    // Without the parentheses Lean reads the constructor and its two parts as three arguments.
+    expect(code).toMatch(/\.ok \(_root_\.List\.cons v\d+ v\d+\)$/m);
+    expect(code).not.toMatch(/\.(ok|raised) _root_\.List\.cons/);
 });
 
 test('a loop over a type that is a variable has the type parameters it names, and no others', () => {

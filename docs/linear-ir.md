@@ -569,8 +569,6 @@ one list or the other in turn, as a merge does, which Lean may accept as it is. 
 whose call may not end is refused, since its type does not say so. That includes the body of a loop
 over a user type that calls such a function.
 
-What is emitted for loops, and `partial_fixpoint`, has not been checked with Lean yet.
-
 The [example workflow](../examples/lean-checker/README.md) regenerates the modules
 and checks the proofs with the pinned Lean toolchain. The
 [Lean backend plan](done/lean-linear-backend-plan.md) records the design and

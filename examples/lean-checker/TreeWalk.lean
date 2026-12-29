@@ -1,4 +1,3 @@
--- Written without a Lean toolchain at hand, and not checked yet.
 import GeneratedTreeWalk
 
 open Generated

@@ -15,9 +15,6 @@ the extracted functions.
 | [Item.lm](../state/Item.lm) | [ItemLaws.lean](../state/ItemLaws.lean) | Refused edits preserve the item. Successful edits preserve nonempty titles and return inverses that restore valid items. |
 | [Seq.lm](../../lib/state/Seq.lm) | [SeqLaws.lean](../state/SeqLaws.lean) | On sequences with unique string IDs and valid todo items, applying an accepted edit's inverse restores the original rows and returns the original edit. |
 
-The three proofs about `loops.lm`, and the Lean emitted for loops, were written where Lean was not
-installed. They have not been checked yet, and may need changes.
-
 Run the workflow from the repository root.
 
 ```sh
