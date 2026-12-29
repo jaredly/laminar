@@ -173,23 +173,16 @@ it('runs many passes, which a hot session can stop between', () => {
     expect(polls).toBeGreaterThan(20);
 }, 60_000);
 
-describe('a target that has no `loop` yet', () => {
-    const direct = `fn f() { for i in 0..3 { () } }\nf()`;
-    const refused = (compile: () => unknown) => {
-        try {
-            compile();
-        } catch (e) {
-            const { code, message } = e as { code: string; message: string };
-            return `${code}: ${message}`;
-        }
-        return 'accepted';
-    };
-    const says = (target: string) =>
-        `unsupported-for: The ${target} target does not support \`for\` over a built-in source yet`;
-    it('says so, by its name', () => {
-        expect(refused(() => compileLeanSource(direct.split('\n')[0]!, 'f'))).toBe(says('Lean'));
+describe('a loop on a target that has less than the others', () => {
+    it('is refused by Lean for its numbers', () => {
+        expect(() => compileLeanSource('fn f() { for i in 0..3 { () } }', 'f')).toThrow(
+            expect.objectContaining({
+                code: 'unsupported-lean',
+                message: 'Lean extraction does not support the value type `Int`',
+            }),
+        );
     });
-    it('still runs a constant that a loop computes', async () => {
+    it('is computed before Wasm runs, where a constant holds it', async () => {
         const source = `const last = { let mut n = 0
  for i in 0..4 { n = dup(~n) + i }
  n }

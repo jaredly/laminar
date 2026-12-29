@@ -547,12 +547,29 @@ contents. Single-constructor nominal patterns can destructure values in bindings
 
 The subset includes ordinary shared reads, direct mutable borrows, pure put-back
 functions from returned lenses, and closed checked errors.
-The `dup` native and `view` map to copying an immutable Lean value. A `loop` is refused
-(`unsupported-for`). The emitter keeps
+The `dup` native and `view` map to copying an immutable Lean value. The emitter keeps
 matches and their constructor fields visible to Lean's structural recursion check.
 Each error outcome carries the corresponding Linear IR payload. The emitted
 matches restore final lens values before running the handler, in the order
 specified under [Errors](#errors).
+
+A `loop` becomes a definition beside the function, named after it (`«f$loop1»`), that takes what a
+pass is given and calls itself with what the pass gives the next. One over a list matches the list
+and goes on with its tail. A loop that gives the elements back puts each on the list that the rest
+of the passes give. Where the body calls the function that it is in, the two are `mutual`. A loop
+over a `Range` or a `Vector` is refused by the type, `Int` or `Vector`, which the target does not
+have.
+
+Lean accepts a recursive definition as it is where each call is given something matched out of one
+parameter. [`recursion.ts`](../src/backends/lean/recursion.ts) looks for such a parameter. Without
+one, the definition gives an `Option`, in which `none` stands for a call that never ends, and has
+`partial_fixpoint`. So does whatever calls it, without `partial_fixpoint` unless it needs that
+itself. This is so of every recursive function, not only of walkers. It includes one that takes from
+one list or the other in turn, as a merge does, which Lean may accept as it is. A function value
+whose call may not end is refused, since its type does not say so. That includes the body of a loop
+over a user type that calls such a function.
+
+What is emitted for loops, and `partial_fixpoint`, has not been checked with Lean yet.
 
 The [example workflow](../examples/lean-checker/README.md) regenerates the modules
 and checks the proofs with the pinned Lean toolchain. The

@@ -5,8 +5,8 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 12 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
-`383548d3` around walkers.
+Status: phases 1 to 12 are built. Phase 13 is written, but its output has not been checked with
+Lean. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against `383548d3` around walkers.
 
 ## Why
 
@@ -635,7 +635,7 @@ Phase 10.
 - Of the built-in sources, `Range` and the two lens forms over a `Vector` or a slice become a `loop`
   here, since nothing else gives the evaluator one to run. The body is lowered in place, under a
   counter. `loopNotLowered` names what is left, which `module-check.ts` refuses for every target.
-- [`backend/loops.ts`](../../src/backend/loops.ts) has the refusal of each target. C, Go and direct
+- `backend/loops.ts` has the refusal of each target, until Phase 13 deletes it. C, Go and direct
   Wasm refuse a `loop` in `specializeOptimizedProgram`, as soon as it is known what is reachable, and
   TypeScript as it starts to emit. JavaScript and Lean refuse the instruction in `lower-linear.ts`. A
   constant that a loop computes needs no loop at run time, so it is accepted.
@@ -831,7 +831,7 @@ Phase 10.
   1,000,000. A value of the user that holds itself is still copied by a function that calls itself, so
   without the optimizer, which removes most copies, the second of them overflows the stack at 10,000.
 - [`test/wasm/for-loops.test.ts`](../../test/wasm/for-loops.test.ts) runs the samples in a build that
-  overwrites what it gives back. Only Lean refuses a `loop` now.
+  overwrites what it gives back.
 
 ### Phase 13 — Lean (complex)
 
@@ -844,6 +844,27 @@ Phase 10.
 - Reject a `Range` or `Vector` loop through the existing diagnostics for `Int` and `Vector`.
 - Tests: a proof about a list loop and one about a tree walker, a partial correctness proof about a
   walker that is not structural, and the two rejections.
+- Written, but not checked: Lean was not installed where this was built, so no emitted loop, no
+  `partial_fixpoint` and none of the three new proofs has been compiled. The third point above is
+  open. To close it, run `bash examples/lean-checker/check.sh`, which has them last, fix what Lean
+  refuses, and take the notes that say so out of [linear-ir.md](../linear-ir.md#lean), the
+  [example's README](../../examples/lean-checker/README.md) and the proofs. The tests compare text, and
+  run [`loops.lm`](../../examples/lean-checker/loops.lm) on the reference and JavaScript backends.
+- As built: [`emit.ts`](../../src/backends/lean/emit.ts) writes the helper of a loop beside its
+  function, as `«f$loop1»`. The end of a pass is written into each arm of the `match` that ends the
+  body. So `for mut x in list`, which takes the list apart itself, also goes on with the tail that it
+  matched, and is as plain to Lean as the other three.
+- [`recursion.ts`](../../src/backends/lean/recursion.ts) decides what is structural. A function is
+  emitted as if it were, and again in `Option` if it was not. This holds for every recursive
+  function, since a walker may leave the recursion to a helper. One that recursed on two parameters in
+  turn was emitted as it was before, and Lean may have accepted it; it is in `Option` now.
+- A walker that loops over the list of its parts, as one of a tree with any number of branches does,
+  is `mutual` with the helper of that loop.
+- `partial_fixpoint` in `Option` needs no `Inhabited` instance, as far as the documentation says.
+- A definition has only the type parameters that it names. Every walker is generic in its errors,
+  and Lean could not have told from a call what those stand for.
+- A function value cannot carry the `Option`, so a loop over a user type is refused if its body calls
+  something that Lean cannot see to end. A loop over a list is not, since its body is no function.
 
 ### Phase 14 — Documentation and use (simple)
 
