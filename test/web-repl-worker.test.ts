@@ -797,6 +797,63 @@ it('accepts exactly one reply for a pending input request in the worker', async 
     expect(output).toBe('hi ada\n');
 });
 
+it.each(['reference', 'ts'] as const)(
+    'runs the 2D game contract to completion on %s and publishes the final frame',
+    async (engine) => {
+        const file = 'examples/platforms/game-2d/apps/empty.lm';
+        const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+            .replace(
+                'state.ticks = state.ticks + 1',
+                'if Input.held(_input, "d") { state.ticks = state.ticks + 1 }',
+            )
+            .replace(
+                'Draw.clear(Draw.rgb(0, 0, 0))',
+                'Draw.clear(if dup(~state.ticks) == 3 { Draw.red() } else { Draw.black() })',
+            );
+        const { send, messages } = rawWorker(await workerBundle);
+        send({ kind: 'document', operation: 1, engine, source, path: playgroundSourcePath(file) });
+
+        for (let request = 1; request <= 4; request++) {
+            expect(messages.at(-1)).toMatchObject({
+                kind: 'suspended',
+                suspension: { kind: 'frame' },
+                request,
+            });
+            send({
+                kind: 'reply',
+                operation: 1,
+                request,
+                value: {
+                    keysDown: request === 1 ? [] : ['d'],
+                    keysPressed: [],
+                    keysReleased: [],
+                    mouseX: 0,
+                    mouseY: 0,
+                    mouseDown: [],
+                    mousePressed: [],
+                    mouseReleased: [],
+                    wheel: 0,
+                    quit: false,
+                },
+            });
+        }
+
+        expect(
+            messages.flatMap((message) => (message.kind === 'platform' ? [message.event] : [])),
+        ).toEqual([
+            { kind: 'configure', config: { width: 640, height: 480, title: 'empty', fps: 60 } },
+            ...Array.from({ length: 4 }, () => ({
+                kind: 'frame',
+                commands: [['clear', { r: 0, g: 0, b: 0, a: 255 }]],
+            })),
+            { kind: 'frame', commands: [['clear', { r: 255, g: 0, b: 0, a: 255 }]] },
+            { kind: 'exit', status: 0 },
+        ]);
+        expect(messages.at(-1)).toMatchObject({ kind: 'document-complete' });
+    },
+    60_000,
+);
+
 // The manual browser check: snake repaints while waiting for keys, and Stop releases the console.
 it('runs snake through key waits and stops it while suspended', async () => {
     const snake = readFileSync(new URL('../examples/snake.lm', import.meta.url), 'utf8');
