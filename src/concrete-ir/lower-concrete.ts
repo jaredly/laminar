@@ -20,6 +20,7 @@ import { verifyRepresentations } from '../representations/verify-representations
 import {
     backingKey,
     memberKey,
+    nativeMember,
     representationKey,
     thinShapeKey,
 } from '../representations/representation-key.ts';
@@ -43,6 +44,7 @@ import {
     type SpecializationRoot,
 } from '../specialize/specialize.ts';
 import type { TargetConfig } from '../backend/target.ts';
+import { onePattern } from '../typed-ir/expand-arms.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
 import {
     borrowedArguments,
@@ -225,10 +227,7 @@ export function lowerConcreteProgram(
             for (const i of b.instructions) {
                 if (i.op === 'native') {
                     typeGroup(typeKey(i.instance.type));
-                    memberGroup(
-                        { kind: 'native', definition: i.instance.definition },
-                        typeKey(i.instance.type),
-                    );
+                    memberGroup(nativeMember(i.instance), typeKey(i.instance.type));
                 } else if (i.op === 'call') {
                     const callee = values.get(i.callee) ?? fail('Missing callable annotation'),
                         call = calls.get(i.out.id)!;
@@ -432,6 +431,9 @@ export function lowerConcreteProgram(
                     abi,
                     environment,
                     definition: c.target,
+                    ...(g.descriptor.kind === 'native' && g.descriptor.display
+                        ? { display: g.descriptor.display }
+                        : {}),
                     ownership: 'no-environment',
                 };
         wrappers.set(id, w);
@@ -619,6 +621,8 @@ export function lowerConcreteProgram(
                         out,
                         cases: i.cases.map((c) => ({
                             ...c,
+                            pattern: onePattern(c.pattern, i.origin),
+                            written: onePattern(c.written, i.origin),
                             body: lower(c.body, values.get(i.out.id) ?? divergentResult),
                             // With every field keeping its type, the owner keeps its layout.
                             form:
@@ -656,7 +660,7 @@ export function lowerConcreteProgram(
                         member =
                             target && entry?.op === 'closure'
                                 ? memberOf({ unit: target.id, function: entry.function }, [])
-                                : { kind: 'native', definition: i.instance.definition };
+                                : nativeMember(i.instance);
                     }
                     const c = callable(memberGroup(member, type));
                     return {
@@ -668,10 +672,7 @@ export function lowerConcreteProgram(
                     };
                 }
                 if (i.op === 'native') {
-                    const g = memberGroup(
-                        { kind: 'native', definition: i.instance.definition },
-                        typeKey(i.instance.type),
-                    );
+                    const g = memberGroup(nativeMember(i.instance), typeKey(i.instance.type));
                     const w = wrapper(g, calls.get(i.out.id)!, memberEnvironment(g).environment);
                     return { ...i, out, wrapper: w.id, abi: w.abi };
                 }

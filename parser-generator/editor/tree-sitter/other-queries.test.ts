@@ -359,6 +359,24 @@ describe('locals.scm', () => {
         ]);
     });
 
+    test('each alternative of an arm defines its names in the scope of the arm', () => {
+        for (const text of [
+            'fn f(~x) { match x { A(y) | B(_, y) | y -> y; _ -> 0 } }',
+            'fn f(~x) { try g(x) catch { A(y) | B(_, y) | y -> y } }',
+            'fn f(~x) ~{ match ~x { A(y) | B(_, y) | y -> y } }',
+        ]) {
+            const found = withTree(text, (tree) => analyse(tree, text).definitions)
+                .filter((d) => d.name === 'y')
+                .map((d) => [d.scope.split('@')[0], d.at]);
+            const at = [...text.matchAll(/\by\b/g)].map((m) => m.index);
+            // The last one is the body's use.
+            expect({ text, found }).toEqual({
+                text,
+                found: at.slice(0, 3).map((start) => ['match_arm', start]),
+            });
+        }
+    });
+
     test('a reference resolves to the nearest definition that has taken effect', () => {
         const at = (needle: string, nth = 0) => {
             let index = -1;

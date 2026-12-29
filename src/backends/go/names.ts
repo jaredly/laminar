@@ -39,6 +39,8 @@ const runtime = new Set([
     'printString',
     'formatNumber',
     'quoteDisplay',
+    'displayChar',
+    'displayFloat',
     'laminarRound',
     'laminarMod',
     'hostInput',

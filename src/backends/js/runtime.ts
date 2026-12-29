@@ -40,8 +40,6 @@ import { nativeDefinition } from '@/src/definition-names.ts';
 export type JsHost = {
     /** Where `write` and `print` go. */
     stdout?: (text: string) => void;
-    writeFile?: (fname: string, text: Buffer) => void;
-    getInput?: (text: string) => string;
 };
 
 type Native = (...args: unknown[]) => unknown;
@@ -129,9 +127,7 @@ export function createRuntime(host: JsHost = {}) {
             return failed ? raised(failed.label, failed.payload) : ok(value(args));
         };
     };
-    // `getInput` and `writeFile` stay available to platform adapters even though they are no
-    // longer source-level linear natives.
-    const natives: Record<LinearNative, Native> & { getInput: Native; writeFile: Native } = {
+    const natives: Record<LinearNative, Native> = {
         ...(Object.fromEntries(scalarNativeNames.map((name) => [name, scalar(name)])) as Record<
             ScalarNativeName,
             Native
@@ -151,16 +147,6 @@ export function createRuntime(host: JsHost = {}) {
             condition ? ok(null) : raised('AssertionFailed', ['The condition is false']),
         print: (text) => output('print', `${text as string}\n`),
         write: (text) => output('write', text as string),
-        getInput: (text) => {
-            if (!host.getInput) return raised('Builtin not provided', ['getInput']);
-            return ok(host.getInput?.(text as string));
-        },
-        writeFile: (fileName, text) => {
-            if (!host.writeFile) return raised('Builtin not provided', ['writeFile']);
-            const data = (text as { items: bigint[] }).items;
-            host.writeFile?.(fileName as string, Buffer.from(data.map((n) => Number(n))));
-            return ok(null);
-        },
         // A native whose result is a lens gives the focus and what puts it back. The
         // program is linear and shared reads copy their data, so a vector can change in place.
         fst: (pair) => {

@@ -1,4 +1,6 @@
+import { displayKey } from '../display-shape.ts';
 import { child, key } from '../keys.ts';
+import type { Instance } from '../typed-ir/typed-ir.ts';
 import type { CallableMember, ValueRepresentation } from './infer-representations.ts';
 
 /** Identity of a thin lens backing: its read and replacement layouts. */
@@ -25,10 +27,17 @@ export function representationKey(v: ValueRepresentation): string {
             return key('callable', v.type);
     }
 }
+/** The member that a use of a native is. */
+export const nativeMember = ({ definition, display }: Instance): CallableMember => ({
+    kind: 'native',
+    definition,
+    ...(display ? { display } : {}),
+});
+
 /** Canonical identity of a callable member (closure code with captures, or a native). */
 export function memberKey(m: CallableMember): string {
     return m.kind === 'native'
-        ? key('native', m.definition)
+        ? key('native', m.definition, ...(m.display ? [displayKey(m.display)] : []))
         : key(
               'closure',
               m.unit,

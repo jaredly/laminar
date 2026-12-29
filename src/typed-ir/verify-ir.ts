@@ -1,3 +1,4 @@
+import { closedShape } from '../display-shape.ts';
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import { cancelledIn } from './cancellation.ts';
@@ -46,12 +47,16 @@ import {
     nominalCase,
     nestedBlocks,
     subpatterns,
+    armPatterns,
+    patternBinders,
+    unboundPattern,
     focusViewType,
     type FocusArm,
     type Instruction,
     type TypedProgram,
     type IRUnit,
     type IRBlock,
+    type IRArmPattern,
     type IRPattern,
     type Instance,
     type SlotRef,
@@ -1514,6 +1519,11 @@ export function verifyTypedProgram(
                 return c.type;
             }
             uses.add(i.definition);
+            if (
+                i.display &&
+                (i.definition !== nativeDefinition('assertEqual') || !closedShape(i.display))
+            )
+                fail(`Malformed display shape on ${i.definition}`);
             const scheme =
                 definitions.get(i.definition) ?? fail(`Unknown definition ${i.definition}`);
             const args = new Map(i.arguments.map((a) => [a.parameter, a.type]));
@@ -1661,20 +1671,61 @@ export function verifyTypedProgram(
                     fail('Unknown pattern kind');
             }
         };
-        /** A focus pattern binds nothing: the arm reaches every position through its view. */
-        const focusPattern = (p: IRPattern): void => {
+        /** Only a whole arm has alternatives, and then more than one. */
+        const armShape = (p: IRArmPattern): void => {
+            if (p.kind !== 'or') return;
+            if (p.alternatives.length < 2) fail('An `or` pattern needs several patterns');
+            const single = (q: IRArmPattern): void => {
+                if (q.kind === 'or' || q.kind === 'others')
+                    fail('A pattern among several must be an ordinary one');
+                else if (q.kind === 'record') subpatterns(q).forEach(single);
+                else if ('items' in q) q.items.forEach(single);
+            };
+            p.alternatives.forEach(single);
+        };
+        /** Whichever pattern of an arm matched, its body finds the same places, at the same types. */
+        const armPattern = (s: State, p: IRArmPattern, t: SemanticType): void => {
+            if (p.kind !== 'or') return pattern(s, p, t);
+            eq(p.type, t);
+            const [first, ...others] = p.alternatives as [IRPattern, ...IRPattern[]];
+            const bound = (q: IRPattern) =>
+                new Map(patternBinders(q).map((b) => [b.slot.place, b.type]));
+            const wanted = bound(first);
+            for (const other of others) {
+                pattern(clone(s), other, t);
+                const found = bound(other);
+                if (found.size !== wanted.size)
+                    fail('The patterns of an arm bind different places');
+                for (const [place, type] of found)
+                    eq(
+                        type,
+                        wanted.get(place) ?? fail('The patterns of an arm bind different places'),
+                    );
+            }
+            pattern(s, first, t);
+        };
+        /**
+         * A focus pattern binds nothing: the arm reaches every position through its view. One of
+         * several binds parts of the `view` of its arm.
+         */
+        const focusPattern = (p: IRPattern, view?: FocusArm): void => {
             switch (p.kind) {
+                case 'bind':
+                    if (!view) fail('A focus pattern binds nothing');
+                    else if (p.slot.place !== view.place || p.slot.permit !== view.loan)
+                        fail('A focus pattern binds something besides its view');
+                    return;
                 case 'drop':
                 case 'literal':
                     return;
                 case 'tuple':
                 case 'constructor':
                 case 'variant':
-                    p.items.forEach(focusPattern);
+                    p.items.forEach((q) => focusPattern(q, view));
                     return;
                 case 'record':
                     if (p.rest) fail('A focus pattern cannot bind the other fields');
-                    p.fields.forEach((f) => focusPattern(f.pattern));
+                    p.fields.forEach((f) => focusPattern(f.pattern, view));
                     return;
                 default:
                     fail('A focus pattern binds nothing');
@@ -1690,7 +1741,51 @@ export function verifyTypedProgram(
                     ? [p.kind, p.name, p.items.map(shape)]
                     : p.kind === 'record'
                       ? [p.kind, p.fields.map((f) => [f.name, shape(f.pattern)])]
-                      : [p.kind];
+                      : p.kind === 'bind'
+                        ? [p.kind, p.slot]
+                        : [p.kind];
+        /**
+         * The patterns of a focus arm that has several. Each binds every part of the view, once, at
+         * the type the view has there, before the body and after. A part that one passes over is
+         * not in the view, so nothing changes its type.
+         */
+        const focusAlternatives = (arm: FocusArm): void => {
+            const read = armPatterns(arm.pattern),
+                written = armPatterns(arm.written);
+            const count = patternBinders(read[0]!).length;
+            const view = [focusViewType(arm.pattern), focusViewType(arm.written)];
+            const passedOver = (p: IRPattern): SemanticType[] =>
+                p.kind === 'drop'
+                    ? [p.type]
+                    : p.kind === 'record'
+                      ? subpatterns(p).flatMap(passedOver)
+                      : 'items' in p
+                        ? p.items.flatMap(passedOver)
+                        : [];
+            read.forEach((p, n) => {
+                [p, written[n]!].forEach((q, side) => {
+                    const parts = patternBinders(q);
+                    const at = new Set(parts.map((b) => b.slot.path[0]));
+                    if (parts.length !== count || at.size !== count)
+                        fail('The patterns of a focus arm bind different parts of its view');
+                    for (const { slot, type } of parts) {
+                        const [step, ...deeper] = slot.path;
+                        if (step === undefined ? count !== 1 : count === 1 || deeper.length)
+                            fail('A focus pattern binds no part of its view');
+                        const whole = view[side]!;
+                        eq(
+                            type,
+                            step === undefined
+                                ? whole
+                                : (tupleItems(whole)[step as number] ??
+                                      fail('A focus pattern binds no part of its view')),
+                        );
+                    }
+                });
+                const kept = passedOver(written[n]!);
+                passedOver(p).forEach((type, i) => eq(type, kept[i]!));
+            });
+        };
         /** Lend an arm its view: a computed loan whose ending writes the owner back. */
         const enterFocus = (
             s: State,
@@ -1700,13 +1795,22 @@ export function verifyTypedProgram(
             type: SemanticFlow,
         ): void => {
             if (type.tag !== 'flow') return fail('A focus needs an owner lens');
-            focusPattern(arm.pattern);
-            focusPattern(arm.written);
-            if (!structuralEqual(shape(arm.pattern), shape(arm.written)))
+            const several = arm.pattern.kind === 'or';
+            const shapes = [arm.pattern, arm.written].map((p) => {
+                armPatterns(p).forEach((q) => focusPattern(q, several ? arm : undefined));
+                return [p.kind === 'or', armPatterns(p).map(shape)];
+            });
+            if (!structuralEqual(shapes[0], shapes[1]))
                 fail('A focus changes the shape of what it matched');
             // Binding nothing, these only check the two trees' types.
-            pattern(s, arm.pattern, type.read);
-            pattern(s, arm.written, type.write);
+            for (const [p, t] of [
+                [arm.pattern, type.read],
+                [arm.written, type.write],
+            ] as const) {
+                eq(p.type, t);
+                armPatterns(p).forEach((q) => pattern(s, unboundPattern(q), t));
+            }
+            if (several) focusAlternatives(arm);
             const loan = loans.get(arm.loan) ?? fail('Unknown lexical loan');
             if (
                 s.loans.has(arm.loan) ||
@@ -2389,7 +2493,7 @@ export function verifyTypedProgram(
                                     }
                                 else if (instruction.op === 'case')
                                     for (const arm of instruction.cases) {
-                                        patternPlaces(arm.pattern);
+                                        armPatterns(arm.pattern).forEach(patternPlaces);
                                         scan(arm.body);
                                         for (const a of [
                                             ...(arm.setup ?? []),
@@ -2586,11 +2690,12 @@ export function verifyTypedProgram(
                         const t = owner ? read(s, owner) : plain(scrutinee);
                         if (owner && empty(s, owner).length) fail('Use after move', i.origin);
                         if (!i.cases.length) fail('Empty case');
+                        i.cases.forEach((c) => armShape(c.pattern));
                         const domain = coverageDomain(t, owner ? undefined : scrutinee.excluded);
                         if (
                             !coversPatterns(
                                 domain,
-                                i.cases.map((c) => irPattern(c.pattern)),
+                                i.cases.flatMap((c) => armPatterns(c.pattern).map(irPattern)),
                             )
                         )
                             fail('Non-exhaustive case patterns', i.origin);
@@ -2620,17 +2725,19 @@ export function verifyTypedProgram(
                                 const earlier = i.cases.slice(0, index);
                                 narrows(
                                     c.pattern,
-                                    earlier.map((a) => a.pattern),
+                                    earlier.flatMap((a) => armPatterns(a.pattern)),
                                 );
                                 if (earlier.length !== i.cases.length - 1)
                                     fail('A `...rest` arm must be the last one');
                                 pattern(branch, c.pattern.inner, c.pattern.inner.type);
                             } else {
-                                pattern(branch, c.pattern, t);
+                                armPattern(branch, c.pattern, t);
                                 if (c.pattern.kind === 'bind') {
                                     const excluded = coveredConstructors(
                                         domain,
-                                        i.cases.slice(0, index).map((a) => irPattern(a.pattern)),
+                                        i.cases
+                                            .slice(0, index)
+                                            .flatMap((a) => armPatterns(a.pattern).map(irPattern)),
                                     );
                                     branch.slots.get(c.pattern.slot.place)!.excluded = new Set([
                                         ...(scrutinee.excluded ?? []),

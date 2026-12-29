@@ -6,13 +6,17 @@
 import { semanticRecord, type SemanticType, type Step } from '../core/semantic.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
 import { child, key, pathKey } from '../keys.ts';
+import { onePattern, withArmsExpanded, type ArmChoice } from '../typed-ir/expand-arms.ts';
 import {
+    armPatterns,
     eraseRecords,
     irPlain,
     irUnit,
+    mapArmPattern,
     type Cleanup,
     type Instruction,
     type IRBlock,
+    type IRArmPattern,
     type IRPattern,
     type IRUnit,
     type SlotRef,
@@ -40,8 +44,20 @@ const fieldsOf = (t: SemanticType, origin: string): Field[] => {
 const drops = (places: string[]): Cleanup[] =>
     places.map((place) => ({ kind: 'drop-place', slot: { place, path: [] } }));
 
+/** Whether `p` binds the other fields of some record. */
+const bindsRest = (p: IRPattern): boolean =>
+    p.kind === 'record'
+        ? p.rest?.kind === 'bind' || p.fields.some((f) => bindsRest(f.pattern))
+        : 'items' in p && p.items.some(bindsRest);
+/**
+ * The arms with a pattern whose `...rest` the body has to begin by building, from fields that only
+ * that pattern has. Another pattern of the arm may bind the same name to a part as it is.
+ */
+const buildsRest: ArmChoice = (arm) => armPatterns(arm.pattern).some(bindsRest);
+
 /** `program` must be specialized: no type variables, though records and field names remain. */
-export function eraseRecordForms(program: TypedProgram): TypedProgram {
+export function eraseRecordForms(input: TypedProgram): TypedProgram {
+    const program = withArmsExpanded(input, buildsRest);
     // This traversal is required even when assertion-only IR verification is disabled.
     // Which position a name has depends on the record a place holds at that point, which the
     // verifier tracks. One path object is one use; the key serves the declarations of a use.
@@ -130,6 +146,18 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
             const { fields: _, rest: __, kind: ___, ...common } = p;
             return { pattern: { ...common, kind: 'tuple', items }, after, places };
         };
+
+        const armPattern = (
+            p: IRArmPattern,
+            origin: string,
+        ): Omit<ErasedPattern, 'pattern'> & { pattern: IRArmPattern } =>
+            p.kind === 'or'
+                ? {
+                      pattern: mapArmPattern(p, (q) => pattern(q, origin).pattern),
+                      after: [],
+                      places: [],
+                  }
+                : pattern(p, origin);
 
         /** Returns the places it had to create, which the enclosing block disposes. */
         const update = (i: RecordUpdate, into: Instruction[]): string[] => {
@@ -267,8 +295,8 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                         ...i,
                         cases: i.cases.map((arm) => ({
                             ...arm,
-                            pattern: pattern(arm.pattern, i.origin).pattern,
-                            written: pattern(arm.written, i.origin).pattern,
+                            pattern: pattern(onePattern(arm.pattern, i.origin), i.origin).pattern,
+                            written: pattern(onePattern(arm.written, i.origin), i.origin).pattern,
                             body: block(arm.body),
                         })),
                     });
@@ -276,7 +304,8 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                     instructions.push({
                         ...i,
                         cases: i.cases.map((arm) => {
-                            const erased = pattern(arm.pattern, i.origin);
+                            // The patterns of an arm that has several add nothing here: `buildsRest`.
+                            const erased = armPattern(arm.pattern, i.origin);
                             return {
                                 ...arm,
                                 pattern: erased.pattern,
@@ -295,7 +324,7 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                 },
             );
         };
-        const prefixed = (b: IRBlock, patterns: ErasedPattern[]): IRBlock => {
+        const prefixed = (b: IRBlock, patterns: Omit<ErasedPattern, 'pattern'>[]): IRBlock => {
             const added = drops(patterns.flatMap((p) => p.places));
             const extended = alsoDropping(b, added);
             return {

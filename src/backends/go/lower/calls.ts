@@ -10,7 +10,7 @@ import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import type { Statement } from '../syntax.ts';
 import { adapt } from './adapters.ts';
 import { goText } from './code.ts';
-import { leave } from './errors.ts';
+import { leave, raisedHere } from './errors.ts';
 import { unsupported, type Layouts } from './layouts.ts';
 import { lowerLensNative } from './lens-natives.ts';
 import { closureLens, runtimeLens } from './lenses.ts';
@@ -43,7 +43,7 @@ export function lowerCall(
     if (w?.kind === 'native' && isUnobserved(low.layouts, w))
         return lowerUnobserved(f, i, w, body, name, operands, inline);
     const abi = low.layouts.abi(i.abi);
-    if (lowerLensNative(f, i, nativeCallOperation(i, w)?.name, abi, body, name, operands)) return;
+    if (lowerLensNative(f, i, nativeCallOperation(i, w)?.name, body, name, operands)) return;
     const isLens = layout(id).fields.some((field) => field.name === 'restore');
     /** What ends each lens that the call was lent. */
     const finishes: Completion[] = [];
@@ -185,7 +185,10 @@ function callWith(
     const environment = () => dot(operands.value(callee(i)), 'environment');
     const task = () => currentTask(f);
     const calling = (fn: Expr, environment: Expr): Expr =>
-        go`${fn}(${joinCode([environment, ...(low.layouts.takesTask(abi) ? [task()] : []), ...args], ', ')})`;
+        go`${fn}(${joinCode(
+            [environment, ...(low.layouts.takesTask(abi) ? [task()] : []), ...args],
+            ', ',
+        )})`;
     if (i.field !== undefined)
         return calling(dot(operands.value(callee(i)), i.field), environment());
     // A direct call invokes its known member's wrapper itself.
@@ -234,12 +237,25 @@ function failureEdge(
     };
     f.checkedResults.push({ name: resultName, bind: bindResult });
     bindResult(isLens);
+    // A native may be called as a value: it fails where it is invoked. A callee that throws
+    // records its own origin over this one.
+    if (i.op === 'invoke') raisedHere(f, i.origin, body);
     body.push(invocation);
     const failure: Statement[] = [];
     body.push({ head: goText`if ${raised}_failed`, body: failure });
     // The callee left its lenses as a return would, so what follows a
     // return follows here too.
-    leave(f, goText`${raised}_error`, error, i.unwind ?? [], failure, finish, !!i.uncaught);
+    leave(
+        f,
+        goText`${raised}_error`,
+        error,
+        i.unwind ?? [],
+        failure,
+        finish,
+        !!i.uncaught,
+        // A native that waits lets other tasks run, so its own origin is recorded once it fails.
+        i.op === 'native' ? i.origin : undefined,
+    );
     if (isLens) {
         declare(f, id, resultName, body, name);
         f.values.set(i.out.id, name);
@@ -253,7 +269,11 @@ function failureEdge(
             i.out.id,
             onDemand(name, () => {
                 bindResult(true);
-                at.push(locals.declaration(name, low.names.type(id), resultName, { pure: true }));
+                at.push(
+                    locals.declaration(name, low.names.type(id), resultName, {
+                        pure: true,
+                    }),
+                );
             }),
         );
     }

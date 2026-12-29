@@ -39,7 +39,7 @@ bun run laminar test main.lm --type-errors strict
 ```
 
 `check` always rejects type errors. By default, `run`, `build`, `emit`, and `test` report type
-errors but defer them to fatal runtime traps if the invalid code is reached. Therefore a
+errors but defer them to a fatal `trap` if the invalid code is reached. Therefore a
 successful run alone does **not** prove a program type checks. Use `check` and strict execution
 while developing.
 
@@ -692,6 +692,59 @@ A final `...rest -> body` arm narrows a union to the cases not completely handle
 arms. In contrast, `other -> other` preserves the whole original type. Use the latter to
 update one constructor and keep all other values unchanged. Empty matches are unsupported.
 
+### Several patterns in one arm
+
+An arm can list several patterns with ` | ` between them. It runs its body if any of them matches,
+trying them from left to right.
+
+```laminar
+type Shape = [Circle(Float), Square(Float), Tilted(Bool, Float), Empty]
+
+fn width(shape: Shape): Float {
+    match shape {
+        Circle(w) | Square(w) | Tilted(_, w) -> w
+        Empty -> 0.0
+    }
+}
+(width(Shape.Circle(2.0)), width(Shape.Tilted(true, 3.0)), width(Shape.Empty))
+```
+
+Every pattern of the arm must bind the same names, each at the same type, since the body is checked
+once. The names can be in another order or at another depth. Use `_` for a part that only some of the
+patterns have, as `Tilted(_, w)` does. `A(x) | B(y)` is an `or-pattern-names` error, and `x` as an
+`Int` in one pattern and a `String` in another is a `type-mismatch`.
+
+- Write the patterns of an arm on one line. `|` does not continue a line.
+- `|` goes between whole patterns only. Instead of `Some(A(x) | B(x))`, write each one out:
+  `Some(A(x)) | Some(B(x))`. `let` and parameter patterns do not take `|`.
+- `...rest` needs an arm of its own, after the others. It binds what none of their patterns cover.
+- `mut` goes before the first pattern and applies to all of them: `mut A(x) | B(x) -> x`.
+- Each pattern counts toward an exhaustive match. A pattern that adds nothing to those before it in
+  its arm is an error (`repeated-pattern`), and so is an arm with several patterns that earlier arms
+  already cover (`unreachable-arm`).
+
+In a borrowed match the names are lenses, and writing to one updates the owner through whichever
+pattern matched:
+
+```laminar
+type Counter = [Small(Int), Large(String, Int), Off]
+
+reset :: (mut ~Counter) => ()
+fn reset(mut ~counter) {
+    match ~counter {
+        Small(n) | Large(_, n) -> n = 0
+        Off -> ()
+    }
+}
+{
+    let mut counter = Counter.Large("many", 7)
+    reset(~counter)
+    counter
+}
+```
+
+The arms of a `catch` take several patterns too, as shown under [checked errors](#checked-errors).
+
 ## Lists and vectors
 
 Lists and vectors are different types with different literal and access syntax.
@@ -1071,6 +1124,30 @@ try { checked(-2) } catch {
 }
 ```
 
+One arm can handle several errors, by the same rules as [in a match](#several-patterns-in-one-arm):
+
+```laminar
+alias SaveError = [Constraint(String), Failed(String), Busy(Int)]
+
+save :: (Int) ={SaveError}> String
+fn save(n) {
+    match n {
+        0 -> throw Constraint("no rows")
+        1 -> throw Failed("disk full")
+        2 -> throw Busy(5)
+        _ -> "saved"
+    }
+}
+
+fn report(n) {
+    try { save(n) } catch {
+        Constraint(m) | Failed(m) -> "not saved: ${m}"
+        Busy(seconds) -> "try again in ${seconds}s"
+    }
+}
+(report(0), report(1), report(2), report(3))
+```
+
 A catch arm for an error the body cannot throw is rejected as unreachable. A final `...rest`
 arm can bind the remaining error cases. A top-level expression cannot leave any checked error
 uncaught, except under defer mode's allowance above: there an error beyond the declared row
@@ -1106,8 +1183,8 @@ try {
 
 `x = parse(x)` would leave `x` empty if `parse` threw. This is rejected even if some outer
 caller catches the error. Cleanup bodies must not let checked errors escape, and neither may a task that is detached.
-Fatal runtime traps, including deferred type errors and unexpected host failures, are not
-catchable checked errors and do not promise Laminar cleanup. An uncaught error beyond a declared
+Traps are not catchable checked errors and do not promise Laminar cleanup; [Runtime
+failures](#runtime-failures) lists which failures are traps. An uncaught error beyond a declared
 row in defer mode is likewise not caught by `try`, but it is a reported abort rather than a trap.
 
 Short `try` turns escaping checked errors into an ordinary value. `try e` evaluates `e` and
@@ -1157,6 +1234,61 @@ A Result union is a value and cannot carry a lens or borrowed focus, so short `t
 lens-returning or borrowed result is rejected by the ordinary mode rules. Short `try` catches
 checked errors only: needs and effects remain in the surrounding type, and effects and fatal
 traps are not caught, exactly as for `try/catch`.
+
+### Runtime failures
+
+Domain failures are checked errors. A program that checks has each one in the throws row of the
+function that can raise it, and `try`/`catch` handles it with the same ownership and cleanup rules
+as `throw`:
+
+```laminar
+fn safeQuotient(a, b): Int {
+    try { a / b } catch { DivisionByZero -> 0 }
+}
+```
+
+The built-in labels are below. Each label has one payload type in every throws row.
+
+| Label | Raised by |
+| --- | --- |
+| `DivisionByZero` | `/` and `%` |
+| `NegativeShift(Int)` | `bitShiftLeft` and `bitShiftRight` with a negative count |
+| `IntConversion(Float)` | `Float.round`, `Float.floor`, `Float.ceil` and `Float.trunc` when the result is not an Int |
+| `InvalidCharCode(Int)` | `Char.fromCode` for a value that is not a Unicode scalar value |
+| `InvalidArrayLength(Int)` | `Vector.array` with a negative length |
+| `ResourceLimit(String)` | `Vector.array` with a length the backend cannot represent, raised before allocating |
+| `IndexOutOfBounds({index: Int, length: Int})` | `v[i]` and `Vector.swapElements` |
+| `InvalidSlice({start: Int, end: Int, length: Int})` | `Vector.slice` |
+| `Panic(String)` | `panic`, which always raises it |
+| `AssertionFailed(String)` | `assert` and `assertEqual` |
+| `IoError({operation: String, resource: String, message: String})` | Console output on the default platform, such as `Console.print` and `Console.write` |
+
+`/` and `%` declare `DivisionByZero` for Float too, although Float division by zero produces an
+infinity or NaN and raises nothing. A Float division therefore needs a handler, or its function
+must declare the error, even though it never fails.
+
+A program that checks has its domain failures in its throws rows, and can catch them. These are
+the exceptions:
+
+- **Host memory exhaustion** in an implicit allocation aborts the program with a message. The
+  standalone C executable names the operation and exits with status 71. Representation limits, such
+  as `ResourceLimit`, are raised as checked errors before anything is allocated.
+- **Stack exhaustion** from deep recursion is fatal. Standalone C executables print
+  `laminar: stack exhaustion: recursion is too deep` and exit with status 71. Other hosts and
+  builds do what their runtime does: Go, TypeScript and direct Wasm report the runtime's own
+  error. Some C builds stay silent: platform builds with the host's own `main`, C libraries,
+  hot-reload hosts, C that `laminar emit` writes for a hand-built program, threads other than the
+  main thread, and an unlimited stack limit.
+- **Default `ts` integers.** The default TypeScript target keeps `Int` within ±(2^53 − 1). A result
+  outside that range stops the program with `LaminarTrap: Int exceeds the safe range; use exact
+  integers`, even when the throws row is empty. This is a current limitation and an open design
+  question, not the intended behavior. Exact integers (`--ints exact`) are 64-bit and wrap.
+- **Host-boundary transfer limits.** A value too deep or too large to cross a host boundary fails
+  that host call under the boundary's failure contract. No `catch` sees it.
+
+These remain traps: deferred type errors under `--type-errors defer`, the `trap` instruction,
+host-boundary contract violations, and internal compiler invariant failures. A trap is never
+caught by `try`, and it runs no Laminar cleanup.
 
 ### Effects
 

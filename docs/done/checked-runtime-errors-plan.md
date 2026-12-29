@@ -1,6 +1,7 @@
 # Plan: replace runtime traps with checked exceptions
 
-Status: phases 1–6 implemented; phases 7–8 remain; see [implementation log](checked-runtime-errors-log.md). Written 2026-11-30 after inspecting the runtime import registry,
+Status: implemented, including the [completion phases](#completion-phases). One exception to the end
+claim is still open: [default `ts` integers](../tasks/ts-int-range-trap.md). See [implementation log](checked-runtime-errors-log.md). Written 2026-11-30 after inspecting the runtime import registry,
 typed evaluator, C/Go lowering (and the since-removed Zig backend), exception rules, and test runners. The phase gates below govern the migration; incomplete work is tracked explicitly.
 
 ## Goal
@@ -16,9 +17,9 @@ language error, including errors in primitives. Dependent predicates may later
 prove a check unnecessary; they are not required to make failures catchable.
 
 This deliberately changes the decision in the implemented
-[exceptions plan](../done/exceptions-plan.md) that natives never throw and
+[exceptions plan](exceptions-plan.md) that natives never throw and
 built-in failures remain fatal. The current ownership and cleanup rules in
-[type inference](../done/type-inference.md#errors) still apply. In particular, this
+[type inference](type-inference.md#errors) still apply. In particular, this
 does not permit throwing through an empty lens, losing a linear value, or
 throwing from a cleanup.
 
@@ -29,7 +30,7 @@ separately below; do not quietly leave a source domain error in that category.
 
 ## Exception: deferred type errors
 
-The [deferred type errors plan](../done/deferred-type-errors-plan.md), implemented since this was
+The [deferred type errors plan](deferred-type-errors-plan.md), implemented since this was
 written, adds one deliberate source-reachable trap. Under `--type-errors defer` (the default
 for `run`, `build`, `emit` and `test`), reaching code that failed to check is a fatal `trap`.
 It is not part of any throws row, `try` cannot catch it, and no cleanup runs after it. It does
@@ -290,7 +291,7 @@ lenses can perform fallible work with an explicit, nonthrowing cleanup policy.
 
 ### 6. Eliminate pattern failures and verify invariants
 
-Implement [pattern-matching exhaustiveness](../done/pattern-matching-exhaustiveness.md):
+Implement [pattern-matching exhaustiveness](pattern-matching-exhaustiveness.md):
 whole-pattern coverage, irrefutable bindings/parameters, partial catch residuals,
 and independent IR verification. Reject source-reachable invalid lens tag changes.
 Do not add an implicit `MatchFailed` throw to every match or binding as a substitute
@@ -308,7 +309,7 @@ and there is no managed allocation budget or emergency error reserve. Host
 exhaustion stops the program with a message naming the operation. Representation
 limits still raise `ResourceLimit` before allocating. See the
 [decision record](checked-runtime-errors-remaining-handoff.md#decision-implicit-allocation-failure-aborts-with-a-message)
-and the [backend contract](../done/backend-contract.md#resource-limits-and-memory-exhaustion).
+and the [backend contract](backend-contract.md#resource-limits-and-memory-exhaustion).
 
 Implement checked capacity/size limits. Migrate examples, benchmarks, library code, web/CLI callers,
 tests, task bodies, and host exports to handle or propagate the new errors.
@@ -375,3 +376,80 @@ catchability, cleanup, or backend agreement.
 
 Completion is demonstrated by caught typed errors and continued execution after
 the handler, not merely a nonzero exit or a matching failure message.
+
+## Completion phases
+
+Written 2026-12-29. Main is green in CI, so the corpus migration of phase 7 is done: the failing
+lists in the log are history. These are the gaps left.
+
+### A. Compiled assertion values (complex) — done
+
+C, Go and direct Wasm raise `assertEqual failed` alone. They must raise the same
+`AssertionFailed` payload as the reference evaluator, byte for byte, for every type `assertEqual`
+accepts: records with field names, tuples, lists, vectors, variants (also recursive and nominal),
+chars, words, Floats (`1.0`, `-0.0`, `NaN`), quoted strings and opaque markers. The payload is a
+source-observable value, so the runner cannot render it after the fact.
+
+**Decision:** the specializer derives a serializable *display shape* from each `assertEqual`
+instance's operand type, before record erasure removes field names, and carries it to the
+backends beside the layout. Each backend generates render helpers from (layout, shape), as it
+generates equality helpers from layouts. The shape is reporting metadata: it never changes a
+layout, a type key of a value, or comparison, but natives that differ only in shape must not be
+merged. A renderer written once in IR was rejected: it would need string, loop and float
+formatting operations built by hand, several of which can throw. Code is generated only for
+programs that call `assertEqual`.
+
+**Done when:** the nine `assert-equal` entries of `pinnedVectorDifferences` are deleted, vectors
+cover records and recursive types, and `test/testing-execution.test.ts` compares whole messages.
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-a--compiled-assertion-values)). The
+generic TypeScript target is not specialized, so it still writes an integral Float without its
+point (`1`, not `1.0`) when `assertEqual` is inside a function generic in that type. One vector
+pins this (`tsPinnedDifferences`); closing it needs run-time type descriptions passed to generic
+functions, as numeric dictionaries are.
+
+### B. Compiled assertion and error locations (complex) — done
+
+The reference test report points at the `throw` or native call that raised; a compiled report
+points at the test. **Decision:** test builds only (the runner-boundary dispatch) record an origin
+ID where an error is first raised (a `throw`, or a failing native at its invoke), never on
+propagation, and the runner maps it to a location with the typed program it already holds. Other
+builds emit nothing extra.
+
+**Done when:** `test/testing-execution.test.ts` compares failure locations between the reference,
+native and Go, including a rethrow, an error from a called function, and a native used as a value.
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-b--compiled-error-locations)). No ID
+table was needed: the program holds the origin itself and prints it on stderr. In Go, where tasks
+run in parallel and share the record, a failing test with a task that raises at the same moment can
+be reported at the task's location.
+
+### C. Guards and dead helpers (complex) — done
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-c--guards-and-dead-helpers)). The
+[ledger](checked-runtime-errors-ledger.md) lists four open exceptions to the end claim.
+
+Classify every remaining `abort()`, Go `panic` and Wasm trap in the backends as unreachable
+invariant guard, checked path or external execution failure. Delete raw host helper paths that no
+caller reaches. Bring every ledger row to a disposition, including the `pending` ones.
+
+**Done when:** no ledger row is `pending`, and each guard class states why checked source cannot
+reach it.
+
+### D. Documentation (simple) — done
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-d--documentation)).
+
+Replace the old trap contract in the language guide and cheatsheet, backend contract and feature
+matrix, optimized and linear IR notes, TS and Wasm backend docs, and any open plan that still
+proposes a trap effect. Deferred type errors and the `trap` IR instruction stay. State the end
+claim, with its host-memory exception.
+
+**Done when:** no current doc describes a domain failure as fatal or uncatchable.
+
+### E. Final verification — done
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-e--final-verification)).
+
+Run the backend tiers, record exact counts in the log, check CI on the pushed branch, and move the
+plan, log, ledger and handoff to `docs/done/`, fixing links.

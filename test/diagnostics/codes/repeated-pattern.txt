@@ -1,0 +1,5 @@
+type error [repeated-pattern]: The patterns before this one in its arm already match everything it does
+  --> codes/repeated-pattern.lm:3:33
+    |
+  3 |         Square(_) | Circle(_) | Square(1) -> 1
+    |                                 ^^^^^^

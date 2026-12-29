@@ -248,3 +248,102 @@ Phase 7: finish checking the corpus, and compiled assertion diagnostics. Phase 8
 classify the remaining C/Go invariant guards, update the remaining trap wording
 in the language, dependent-type and backend plan docs, and reconcile the ledger.
 The overall no-language-traps migration is incomplete.
+
+## Phase A — compiled assertion values
+
+- `src/display-shape.ts` derives a display shape from each specialized `assertEqual` instance's
+  operand type and pairs it with the layout (`displayPlan`). C, Go and direct Wasm generate
+  render helpers from that plan. The shape is part of a native member's identity, so natives that
+  differ only in it are not merged, and the IR verifiers check it against the operand layouts.
+- The pinned compiled differences and the compiled expectation in the module fixtures are gone.
+  Runtime vectors cover records, recursive and nominal types, lists, words, escapes, opaque
+  markers, generic helpers and the native as a value.
+- The generic TS target now writes lists as `[a, b]` and keeps the point of Floats in nominal
+  payloads. Inside a generic function it still cannot; see the plan. `js`/`linear` and Lean do
+  not implement `assertEqual`.
+- Seen and left alone: `test/module-backends.test.ts`, "native host consumes an imported generic
+  nominal handle through root private exports", fails with and without this change. Wasm
+  interpolation quotes strings inside tuples as JSON, not as source, and the platform loader
+  writes non-finite and negative-zero Floats as JSON objects.
+
+## Phase B — compiled error locations
+
+- The compiled test runner builds with `recordRaises`. The C and Go programs then keep the origin
+  of the error in flight in one global and print it on stderr after each test's result; the runner
+  locates it as the reference does (`locateRaise`). Other builds emit what they did before.
+- A `throw` and a failing native record after their unwind. An `invoke` also records before the
+  call, since its callee may be a native; a callee that throws records over it. A failed `invoke`
+  keeps the origin across its unwind, whose cleanups may raise and catch errors of their own.
+- Test builds do not forward a caught error past the handler's `throw`, so that a rethrow records.
+- Known limit: Go tasks run in parallel and share the global, so a task that raises while a
+  failing test is unwinding can give the location. C has no tasks.
+- `test/testing-execution.test.ts` now compares locations, excerpts and file names between the
+  reference, native and Go, including across two modules.
+
+## Phase C — guards and dead helpers
+
+The ledger was rewritten by class of site, with no pending rows. No source program reached a C, Go,
+reference or Wasm invariant guard. Attempts to replace a fixed slice view through larger lenses and
+indirect calls are now regression tests in `test/checked-vectors.test.ts`.
+
+Deleted: the Go raw host paths (sockets, files, `random`, `waitKey`, unchecked vector lens natives),
+the C `random`, `waitKey` and file paths with their POSIX headers and reserved names, and the linear
+JS `getInput` and `writeFile` natives. The dead reference, TypeScript and Wasm cases for the same
+names remain. Wasm trap 1 now reports out of memory.
+
+Open exceptions, recorded in the ledger: the default TypeScript profile's `int-range` trap (needs
+an owner decision), no message for C stack exhaustion, direct Wasm console failures not raising
+`IoError`, and boundary transfer limits.
+
+## Console failures in direct Wasm, and C stack exhaustion
+
+- The direct Wasm `write_string` import now takes a newline flag and returns zero or the host's
+  failure message; `read_line` returns the line, or the message with the low bit set. The `run.ts`
+  runner catches its host's exceptions there, and passes `BackendDiagnostic`s on. An end of input
+  stays the empty line.
+- Standalone C executables link `stack-guard.c`, a second translation unit, so its POSIX headers
+  take no names from the program. It runs on an alternate stack, claims only a fault about the
+  stack limit below `main`'s start, keeps a handler that is already there (sanitizers), prints
+  `laminar: stack exhaustion: recursion is too deep` and exits 71. Libraries and hosted builds do
+  not link it.
+- Updated the direct Wasm golden hashes and cost baselines.
+
+## Phase D — documentation
+
+- The [language guide](../language-guide.md#runtime-failures) has one section stating the end claim:
+  domain failures are checked errors with labels and payloads from `src/runtime-errors.ts`, and
+  the exceptions match the ledger (host memory, stack exhaustion, default `ts` `Int` range, transfer
+  limits). The cheatsheet, feature matrix and TypeScript backend doc link to it.
+- Checked against the compiler: `Float` `/` and `%` declare `DivisionByZero` (the conservative
+  typing from phase 3), and a `Float` division by zero still yields infinity. The guide says so.
+  The default `ts` target stops with `LaminarTrap: Int exceeds the safe range; use exact integers`
+  for an empty throws row, exit 70, while the reference target wraps.
+- Reviewed and left unchanged: the `trap` IR notes in the optimized and linear IR docs, the Wasm
+  backend doc (its traps are the fatal `trap` and the arena limit), the host-boundary and platform
+  docs, the hot-reload note, and the dependent-types plan, which already has no trap effect.
+- Not changed: `docs/done/` history. The phase D list names the backend contract, which lives there
+  and was left as written. Its resource-limit section already states the memory-exhaustion decision.
+- Not verified: the native-backend section of the platform guide, under tea-ui, says host stdout and
+  read failures are fatal (exit 70) on every adapter. It describes that platform's adapters, so it
+  was left as written. It should be checked against the platform's declared operations.
+
+## Phase E — final verification
+
+CI run `52512973914` ("Compiler backends") on `4dd7ec0` passed all 25 jobs. Test counts, summed over
+shards from the job logs:
+
+| Jobs | Pass | Skip | Fail |
+| --- | --- | --- | --- |
+| regression (5 shards) | 14101 | 1233 | 0 |
+| execution, Go (6 shards) | 14053 | 699 | 0 |
+| execution, native (6 shards) | 13921 | 724 | 0 |
+| direct-wasm | 1412 | 0 | 0 |
+| direct-wasm-browser | 25 | 0 | 0 |
+| typescript (2 shards) | 722 | 0 | 0 |
+| platform-extensibility (2 jobs) | 494 | 1 | 0 |
+| playground-build | 3 | 0 | 0 |
+
+The algorithms job reports 104 passed in its own format.
+
+The default `ts` target's `Int` range is filed as a [task](../tasks/ts-int-range-trap.md). The other
+exceptions in the [ledger](checked-runtime-errors-ledger.md) are host limits.

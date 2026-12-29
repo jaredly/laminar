@@ -32,8 +32,6 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Benchmark language and compiler suggestions](plans/benchmark-suggestions.md) (5/8) — Of the eight numbered language/compiler recommendations, unsigned words, packed bytes, scoped indexed assignment, container operations and eligible self-tail-call lowering are implemented. Last-use borrow lifetimes, earlier cleanup and projection-read investigation remain, alongside broader variants and measurements. **Depends on:** shared resource measurements from [allocation counters](plans/allocation-counters-plan.md) for cleanup cost assertions; further optimization choices need the [benchmark plan's](plans/algorithms-and-data-structures-benchmark-plan.md) remaining profiles and measurements.
 
-- [ ] [Checked runtime errors](plans/checked-runtime-errors-plan.md) (6/8) — Finish phase 7's corpus migration/verification and rich compiled assertion diagnostics; phase 8 still needs invariant-guard classification, documentation updates and ledger reconciliation. The [latest log](plans/checked-runtime-errors-log.md#remaining-work) and [remaining-work handoff](plans/checked-runtime-errors-remaining-handoff.md) supersede the original allocation-budget proposal: host OOM is an external failure, not a checked language error.
-
 - [ ] [Mergesort lowering](plans/mergesort-lowering-plan.md) — Formerly "Borrowed iterators". The benchmark tests pass again, and Go now loops a throwing self call with a unit result. C still recurses in `merge`, and both targets recurse when a value-returning self call is nested. Then: direct element access, new measurements, and a decision on cursors.
 
 - [ ] [TypeScript benchmark improvements](plans/ts-benchmark-improvements-plan.md) (4/6) — Phases 1–4 are implemented and verified: scalar vector reads without tuple rebuild/write-back, eligibility checks, redundant argument preparation and empty reborrows. Phase 5 (owned tuple copies) and phase 6 (standalone runtime size) remain. Evidence is in the [benchmark spike](spikes/ts-wasm-bench-results.md).
@@ -111,3 +109,7 @@ duplicate logs/handoffs are not separate tasks.
 - [ ] [Generators](tasks/generators.md) — Pull values from straight-line producer code, as an owned lens. Open questions to settle before a plan. **Depends on:** [async calls and tasks](done/async-plan.md), phases 1–5.
 
 - [ ] [Compatibility fixes](tasks/compat-fixes.md) — Function kinds on Wasm, tasks on C and Wasm, wider hot reload and `Option` at the boundary.
+
+## Completed
+
+- [x] [Checked runtime errors](done/checked-runtime-errors-plan.md) — Domain failures are checked errors on every target. Follow-up: [default `ts` integer range](tasks/ts-int-range-trap.md).

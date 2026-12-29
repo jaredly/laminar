@@ -4,14 +4,7 @@ import type { Names } from './names.ts';
 import { markUnusedParameters } from './unused.ts';
 import { nativeName } from '@/src/definition-names.ts';
 
-export type UnionHelperKind =
-    | 'drop'
-    | 'dup'
-    | 'share'
-    | 'print'
-    | 'char_list'
-    | 'rewrap'
-    | 'host_random';
+export type UnionHelperKind = 'drop' | 'dup' | 'share' | 'print' | 'char_list' | 'rewrap';
 
 /**
  * What the translation unit is made of so far. The order of `declarations`, `auxTypes` and
@@ -34,6 +27,7 @@ export class Registry {
     readonly conversions = new Map<string, string>();
     /** The helpers already made, by kind and layout. */
     private readonly made = new Map<string, string>();
+    private readonly shapes = new Map<string, number>();
     private helperCount = 0;
     private raisedCount = 0;
     private loopCount = 0;
@@ -46,6 +40,12 @@ export class Registry {
 
     readonly usesImport = (name: string): boolean =>
         this.imports.some((d) => nativeName(d) === name);
+    /** A number for each display shape, which names the helpers that render by it. */
+    readonly shapeNumber = (key: string): number => {
+        const found = this.shapes.get(key) ?? this.shapes.size;
+        this.shapes.set(key, found);
+        return found;
+    };
     /** The next number for a helper function made for a lens context or restoration. */
     readonly nextHelper = (): number => this.helperCount++;
     /** The next number for the name of a raised error value. */

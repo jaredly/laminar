@@ -1,8 +1,9 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
-import { irrefutable } from '@/src/backend/lens-joins.ts';
-import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
+import { catchesAll, irrefutable } from '@/src/backend/lens-joins.ts';
+import { armPatterns, type IRArmPattern, type IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import { expression as code, type Data } from '../storage.ts';
 import { goBytes } from '../strings.ts';
+import type { Switch } from '@/src/backend/imperative/statements.ts';
 import type { Statement } from '../syntax.ts';
 import { literal } from './literals.ts';
 import type { FunctionState } from './state.ts';
@@ -57,8 +58,22 @@ function matches(f: FunctionState, p: IRPattern, data: Data, id: string): Expr {
     );
 }
 
+/** Whether `data` matches one of the patterns of an arm. */
+function matchesAny(f: FunctionState, p: IRArmPattern, data: Data, id: string): Expr {
+    const tests = armPatterns(p)
+        .map((q) => matches(f, q, data, id))
+        .filter((test) => !same(test, 'false'));
+    if (tests.some((test) => same(test, 'true'))) return 'true';
+    if (tests.length < 2) return tests[0] ?? 'false';
+    const { go, joinCode } = f.low.code;
+    return joinCode(
+        tests.map((test) => go`(${test})`),
+        ' || ',
+    );
+}
+
 type BoolLiteral = Extract<IRPattern, { kind: 'literal' }> & { value: boolean };
-const isBool = (p: IRPattern): p is BoolLiteral =>
+const isBool = (p: IRArmPattern): p is BoolLiteral =>
     p.kind === 'literal' && typeof p.value === 'boolean';
 
 /**
@@ -69,7 +84,7 @@ const isBool = (p: IRPattern): p is BoolLiteral =>
  */
 export function emitMatch(
     f: FunctionState,
-    patterns: IRPattern[],
+    patterns: IRArmPattern[],
     arms: Statement[][],
     data: Data,
     id: string,
@@ -78,7 +93,7 @@ export function emitMatch(
     const { low } = f;
     const { layout } = low.layouts;
     const { go } = low.code;
-    const wildcard = patterns.findIndex(irrefutable);
+    const wildcard = patterns.findIndex(catchesAll);
     const count = wildcard < 0 ? patterns.length : wildcard + 1;
     const used = patterns.slice(0, count);
     const tests = used.slice(0, wildcard < 0 ? count : count - 1);
@@ -102,14 +117,14 @@ export function emitMatch(
     }
     if (emitSwitch(f, tests, arms, wildcard >= 0, data, id, body)) return;
     // A leading catch-all needs no test at all.
-    if (irrefutable(used[0]!)) {
+    if (catchesAll(used[0]!)) {
         body.push(arms[0]!);
         return;
     }
     const chain: { condition?: Expr; body: Statement[] }[] = used.map((p, n) => {
-        if (irrefutable(p)) return { body: arms[n]! };
+        if (catchesAll(p)) return { body: arms[n]! };
         const condition =
-            layout(id).kind === 'bool' && isBool(p) ? test(p) : matches(f, p, data, id);
+            layout(id).kind === 'bool' && isBool(p) ? test(p) : matchesAny(f, p, data, id);
         return { condition, body: arms[n]! };
     });
     if (wildcard < 0) chain.push({ body: ['panic("unmatched case")'] });
@@ -119,7 +134,7 @@ export function emitMatch(
 /** Matches on a string or a tag with a `switch`, if that is all that `tests` test. */
 function emitSwitch(
     { low }: FunctionState,
-    tests: IRPattern[],
+    tests: IRArmPattern[],
     arms: Statement[][],
     /** The arm after the tests is a catch-all. */
     wildcard: boolean,
@@ -128,33 +143,38 @@ function emitSwitch(
     body: Statement[],
 ): boolean {
     const { layout, tagOf } = low.layouts;
+    const patterns = tests.flatMap(armPatterns);
     const strings =
         layout(id).kind === 'string' &&
-        tests.every((p) => p.kind === 'literal' && typeof p.value === 'string');
+        patterns.every((p) => p.kind === 'literal' && typeof p.value === 'string');
     const tags =
         layout(id).kind === 'union' &&
         (Array.isArray(data) || !data.constructed) &&
-        tests.every((p) => p.kind === 'constructor' && p.items.every(irrefutable));
-    const labels = tests.map((p) =>
-        strings && p.kind === 'literal'
-            ? goBytes(p.value as string)
-            : tags && p.kind === 'constructor'
-              ? low.names.tagValue(id, tagOf(id, p.name))
-              : '',
+        patterns.every((p) => p.kind === 'constructor' && p.items.every(irrefutable));
+    const labels = tests.map((arm) =>
+        armPatterns(arm).map((p) =>
+            strings && p.kind === 'literal'
+                ? goBytes(p.value as string)
+                : tags && p.kind === 'constructor'
+                  ? low.names.tagValue(id, tagOf(id, p.name))
+                  : '',
+        ),
     );
+    const distinct = new Set(labels.flat()).size;
     // Duplicate labels need ordered matching, which Go switches reject.
-    if (!tests.length || !(strings || tags) || new Set(labels).size !== labels.length) return false;
+    if (!tests.length || !(strings || tags) || distinct !== patterns.length) return false;
     // A scattered lens carries the same tag, so match on it without rebuilding the union.
     const selector =
         tags && !Array.isArray(data) && data.scattered
             ? code(data.scattered.lens)
             : read(low, data, id);
-    const cases: { label?: Expr; body: Statement[] }[] = labels.map((label, n) => ({
+    const cases: Switch['cases'] = labels.map(([label, ...also], n) => ({
         label,
+        ...(also.length ? { also } : {}),
         body: arms[n]!,
     }));
     if (wildcard) cases.push({ body: arms[tests.length]! });
-    else if (!tags || labels.length !== layout(id).fields.length)
+    else if (!tags || distinct !== layout(id).fields.length)
         cases.push({ body: ['panic("unmatched case")'] });
     body.push({
         kind: 'switch',

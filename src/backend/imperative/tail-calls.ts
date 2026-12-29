@@ -14,7 +14,7 @@
  * used, or which is followed by a drop or a restoration, is left alone.
  */
 import { isExpr } from './code.ts';
-import { isLocal, type Block, type Single, type Statement } from './statements.ts';
+import { isBranch, isLocal, type Block, type Single, type Statement } from './statements.ts';
 
 export type TailDialect = {
     /** The function's own name, as its calls spell it. */
@@ -93,9 +93,6 @@ export const callArguments = (text: string, name: string): string[] | undefined 
 
 export const flatten = (list: Statement[]): Single[] =>
     list.flatMap((s) => (Array.isArray(s) ? flatten(s) : [s]));
-
-/** An `if` or `switch`, whose arms each end where it does. */
-const isBranch = (s: Single): boolean => !isExpr(s) && !isLocal(s) && !('head' in s);
 
 /** The body as a loop, or undefined if it makes no self call that can become a jump. */
 export function loopTailCalls(statements: Statement[], dialect: TailDialect): Block | undefined {

@@ -2,7 +2,7 @@
 // parses with no ERROR or MISSING node, with the same tokens. The parser is built by the real CLI
 // from src/frontend/laminar.cst and src/frontend/laminar-editor.ts (cached while they are the same).
 import { beforeAll, describe, expect, test } from 'bun:test';
-import type { Parser, Tree } from 'web-tree-sitter';
+import type { Node, Parser, Tree } from 'web-tree-sitter';
 import { parseSource } from '../../../src/parse.ts';
 import { grammar as strict } from '../../../src/frontend/laminar-parser.ts';
 import type { Choice } from '../../grammar-lexer.ts';
@@ -141,6 +141,72 @@ describe('tokens', () => {
                 `fn f(${name}) { 1 }`,
             ])
                 expect(problem(text, text)).toBeNull();
+    });
+
+    test('the patterns of an arm are its `pat` fields, separated by `|`', () => {
+        const arms = (text: string) => {
+            expect({ text, diagnostics: parseSource(text).diagnostics }).toEqual({
+                text,
+                diagnostics: [],
+            });
+            expect(problem(text, text)).toBeNull();
+            const field = (arm: Node, name: string) =>
+                arm.children.flatMap((child, i) =>
+                    child && arm.fieldNameForChild(i) === name ? [child.text] : [],
+                );
+            return parser
+                .parse(text)!
+                .rootNode.descendantsOfType('match_arm')
+                .map((arm) => ({
+                    pat: field(arm!, 'pat'),
+                    bars: arm!.children.filter((child) => child?.type === '|').length,
+                    body: field(arm!, 'body'),
+                }));
+        };
+        const block = 'A(x) | B.C(_, x) | x -> x';
+        const several = { pat: ['A(x)', 'B.C(_, x)', 'x'], bars: 2, body: ['x'] };
+        const one = { pat: ['_'], bars: 0, body: ['y'] };
+        for (const head of ['match y ', 'match y T.', 'try f(y) catch ']) {
+            const inline = `${head}{ ${block}; mut ${block}; _ -> y }`;
+            const lines = `${head}{\n    ${block}\n    mut ${block}\n    _ -> y\n}`;
+            for (const body of [inline, lines])
+                expect(arms(`fn g(y) { ${body} }`)).toEqual([several, several, one]);
+        }
+        expect(arms(`fn g(y) { try f(y) catch { ${block} } }`)).toEqual([several]);
+        expect(arms(`fn g(~y) ~{ match ~y { ${block}; _ -> y } }`)).toEqual([several, one]);
+    });
+
+    test('an arm with a broken list of patterns is an error until it is mended', () => {
+        const around = (arm: string) =>
+            `fn f(x) {\n    match x {\n        ${arm}\n        _ -> 2\n    }\n}\nfn g(y) { y }`;
+        // `^` is where the text that mends the arm goes.
+        for (const [arm, mend] of [
+            ['A | ^-> 1', 'B '],
+            ['^| A -> 1', 'B '],
+            ['A | ^| B -> 1', 'C '],
+        ]) {
+            const at = around(arm).indexOf('^');
+            const broken = around(arm.replace('^', ''));
+            expect({ arm, strict: parseSource(broken).diagnostics.length > 0 }).toEqual({
+                arm,
+                strict: true,
+            });
+            expect({ arm, error: parser.parse(broken)!.rootNode.hasError }).toEqual({
+                arm,
+                error: true,
+            });
+            const { text, tree } = parseIncrementally(parser, broken, at, 0, mend);
+            expect({ text, diagnostics: parseSource(text).diagnostics }).toEqual({
+                text,
+                diagnostics: [],
+            });
+            expect({ text, error: tree.rootNode.hasError }).toEqual({ text, error: false });
+        }
+        for (const arm of ['Some(A | B) -> 1', 'A | ...r -> 1', 'A | mut B -> 1'])
+            expect({ arm, error: parser.parse(around(arm))!.rootNode.hasError }).toEqual({
+                arm,
+                error: true,
+            });
     });
 
     test('numbers, comments and strings', () => {

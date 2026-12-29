@@ -1,5 +1,6 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { ConcreteABI } from '@/src/concrete-ir/concrete-ir.ts';
+import type { DisplayShape } from '@/src/display-shape.ts';
 import { cBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
 import { unsupported } from './layouts.ts';
@@ -14,6 +15,8 @@ export type NativeFunction = {
     readonly name: string;
     readonly abi: ConcreteABI;
     readonly body: Statement[];
+    /** On `assertEqual`: how a failure spells its operands. */
+    readonly display?: DisplayShape;
 };
 
 /** Throws the native's error `label`. Without a payload, the error holds nothing. */

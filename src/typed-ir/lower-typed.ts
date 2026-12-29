@@ -3,7 +3,7 @@ import { verifyIR } from '../verification.ts';
 import { coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isWordType } from '../scalars.ts';
-import type { Linear, Lens, Pat } from '../frontend/ast.ts';
+import { alternatives, type ArmPat, type Linear, type Lens, type Pat } from '../frontend/ast.ts';
 import type { LiteralValue } from '../frontend/literal-data.ts';
 import type {
     Elaboration,
@@ -35,12 +35,16 @@ import {
     type EncodedLiteral,
     irPlain,
     subpatterns,
+    armPatterns,
+    mapArmPattern,
+    unboundPattern,
     type RecordPart,
     type TypedProgram,
     type TrapDiagnostic,
     type IRUnit,
     type IRBlock,
     type IRPattern,
+    type IRArmPattern,
     type IRValue,
     type Instruction,
     type IRFunction,
@@ -94,23 +98,26 @@ export function defaultIRImports(): IRScheme[] {
 const caseNames = (type: SemanticType): string[] =>
     type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
 
-/** A focus pattern binds nothing: the arm reaches every position through its view. */
-const unbound = (p: IRPattern): IRPattern => {
-    switch (p.kind) {
-        case 'bind':
-            return { kind: 'drop', type: p.type };
-        case 'tuple':
-        case 'constructor':
-        case 'variant':
-            return { ...p, items: p.items.map(unbound) };
-        case 'record':
-            return {
-                ...p,
-                fields: p.fields.map((f) => ({ name: f.name, pattern: unbound(f.pattern) })),
-            };
-        default:
-            return p;
-    }
+/**
+ * `written` binding what `matched`, a pattern of the same shape, does, at the types that `written`
+ * has there: the parts of a view that an arm with several patterns puts back.
+ */
+const boundAlike = (matched: IRPattern, written: IRPattern): IRPattern => {
+    if (matched.kind === 'bind') return { ...matched, type: written.type };
+    if ('items' in matched && 'items' in written)
+        return {
+            ...written,
+            items: matched.items.map((p, i) => boundAlike(p, written.items[i]!)),
+        };
+    if (matched.kind === 'record' && written.kind === 'record')
+        return {
+            ...written,
+            fields: matched.fields.map((f, i) => ({
+                name: f.name,
+                pattern: boundAlike(f.pattern, written.fields[i]!.pattern),
+            })),
+        };
+    return written;
 };
 
 function trapDiagnostic(diagnostic: Diagnostic, file: string): TrapDiagnostic {
@@ -356,8 +363,10 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 if (!used.some((slot) => reaches(slot, hold))) hold.unreached = true;
         }
     };
+    /** What `p` binds: a name of its own, or of the first pattern of its arm if it is in a later one. */
     const declaration = (p: Pat): BindingRecord =>
-        e.bindings.find((b) => b.declaration === id(p)) ?? fail('Missing pattern declaration', p);
+        e.bindings.find((b) => b.declaration === id(p) || b.alternatives?.includes(id(p))) ??
+        fail('Missing pattern declaration', p);
     const instance = (node: object): Instance => {
         const i = e.instantiations.find((i) => i.node === id(node));
         if (!i) return fail('Missing generic instantiation', node);
@@ -739,6 +748,10 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                     : { kind: 'variant', type: t, name: p.name, items: p.args.map(pattern) };
         }
     };
+    const armPattern = (p: ArmPat): IRArmPattern =>
+        p.type === 'or'
+            ? { kind: 'or', type: plainType(p), alternatives: p.alternatives.map(pattern) }
+            : pattern(p);
     /** What the wrapper that \`i\` builds or matches holds. */
     const wrappedType = (i: Instance, node: object): SemanticType => {
         const argument = i.type.tag === 'fn' ? i.type.args[0] : undefined;
@@ -756,8 +769,14 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 : p.kind === 'record'
                   ? subpatterns(p).flatMap(slots)
                   : [];
-    const drops = (p: IRPattern): Cleanup[] =>
-        [...new Set(slots(p).map((s) => s.place))].map((place) => ({
+    const drops = (p: IRArmPattern): Cleanup[] =>
+        [
+            ...new Set(
+                armPatterns(p)
+                    .flatMap(slots)
+                    .map((s) => s.place),
+            ),
+        ].map((place) => ({
             kind: 'drop-place',
             slot: { place, path: [] },
         }));
@@ -1376,7 +1395,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 }
                 const value = linear(n.value, b);
                 const lowered = n.cases.map((arm) => ({
-                    pattern: pattern(arm.pat),
+                    pattern: armPattern(arm.pat),
                     body: block(arm.body),
                 }));
                 joinEdges(
@@ -1405,10 +1424,15 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             const loan =
                 e.borrows.find((loan) => loan.node === id(written)) ??
                 fail('Missing focus loan', written);
+            const matched = armPattern(arm.pat),
+                left = armPattern(written);
             return {
                 source: arm.body,
-                pattern: unbound(pattern(arm.pat)),
-                written: pattern(written),
+                pattern: matched.kind === 'or' ? matched : unboundPattern(matched),
+                written:
+                    matched.kind === 'or'
+                        ? mapArmPattern(left, (p, i) => boundAlike(matched.alternatives[i]!, p))
+                        : left,
                 place: loan.place,
                 loan: loan.id,
                 write: plainType(written),
@@ -1553,7 +1577,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
         };
         types.set(caught.id, caught.type);
         const lowered = n.cases.map((arm) => ({
-            pattern: pattern(arm.pat),
+            pattern: armPattern(arm.pat),
             body: block(arm.body),
         }));
         /** The lenses from outside that the body gives away, on any of its paths. */
@@ -1588,7 +1612,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 drops: () => drops(p),
             })),
         ];
-        const rest = n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))
+        const patterns = n.cases.flatMap((c) => alternatives(c.pat));
+        const rest = patterns.some((p) => ['id', 'drop', 'others'].includes(p.type))
             ? undefined
             : rethrown(n, thrown);
         joinEdges(join, [
@@ -1653,7 +1678,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
     const rethrown = (n: Linear & { type: 'try' }, thrown: SemanticType & { tag: 'union' }) => {
         const handled = coveredConstructors(
             semanticDomain(thrown, imports),
-            n.cases.map((c) => irPattern(pattern(c.pat))),
+            n.cases.flatMap((c) => armPatterns(armPattern(c.pat)).map(irPattern)),
         );
         const row = thrown.row;
         const left = row.tag === 'record' ? row.fields.filter((f) => !handled.has(f.name)) : [];
@@ -1831,7 +1856,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
                 }
                 const value = linear(n.value, b);
                 const cases = n.cases.map((arm, i) => {
-                    const p = pattern(arm.pat),
+                    const p = armPattern(arm.pat),
                         body = block(arm.body);
                     body.result = lens(arm.body, body).id;
                     unmoved(arm.body);

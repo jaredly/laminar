@@ -285,9 +285,9 @@ export function simpleNative(
     parameters: readonly string[],
 ): Expr | undefined {
     const { layout } = low.layouts;
-    const { type, use } = low.names;
+    const { use } = low.names;
     const { activeLocals, cc, joinCode, zero } = low.code;
-    const { pairHelper, unionHelper } = low.registry;
+    const { pairHelper } = low.registry;
     if ((op === '==' || op === '!=') && !isDirect(layout(parameters[0]!).kind)) {
         // The native consumes both operands, so the wrapper drops them after comparing.
         const id = parameters[0]!;
@@ -349,32 +349,5 @@ export function simpleNative(
     if (op === '[::]') return zero(result);
     if (op === '[:push:]') return cc`${vectorPush(low, result)}(${args[0]}, ${args[1]})`;
     if (op === 'array') return cc`${vectorArray(low, result)}(${args[0]}, ${args[1]})`;
-    if (op === 'random')
-        return cc`${unionHelper(
-            'host_random',
-            result,
-            () => type(result),
-            (body) =>
-                body.push(
-                    'static uint32_t state = 0;',
-                    {
-                        head: 'if (value < 1 || value >= INT64_C(4294967296))',
-                        body: ['abort();'],
-                    },
-                    {
-                        head: 'if (state == 0)',
-                        body: [
-                            'const char *seed = getenv("LAMINAR_SEED");',
-                            'state = seed ? (uint32_t)strtoul(seed, NULL, 10) : (uint32_t)time(NULL);',
-                            { head: 'if (state == 0)', body: ['state = 2463534242u;'] },
-                        ],
-                    },
-                    'state ^= state << 13;',
-                    'state ^= state >> 17;',
-                    'state ^= state << 5;',
-                    'return (int64_t)(state % (uint32_t)value);',
-                ),
-            () => type(parameters[0]!),
-        )}(${args[0]})`;
     return undefined;
 }

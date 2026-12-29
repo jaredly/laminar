@@ -124,8 +124,15 @@ into tasks.
 | Conditional | `if c { a } else { b }`; `else if` chains; `else`/`else if` same-line after `}` or next line; NO `then` |
 | No else | `if c { ... }` requires unit/nonreturning branch |
 | Match | `match v { A(x) -> expr; B -> expr }`; newline arms also supported |
+| Several patterns, one arm | `A(x) \| B(_, x) -> body`, in `match` and `catch`; tried left to right |
 | Catch-all | `_ -> body` drops; `other -> other` retains whole type |
 | Union remainder | FINAL `...rest -> body` removes fully covered earlier cases; structural remainder |
+
+All patterns of an `A(x) | B(x)` arm bind the SAME names at the SAME types (`or-pattern-names`,
+`type-mismatch`); use `_` for other parts. Keep them on ONE line, with spaces around `|`. No nesting:
+`Some(A(x)) | Some(B(x))`, NOT `Some(A(x) | B(x))`. `...rest` cannot be one of them; it gets its own
+final arm. `mut` goes once, first: `mut A(x) | B(x) -> ...`. In `match ~v` the names are lenses.
+Redundant patterns are errors (`repeated-pattern`, `unreachable-arm`).
 
 Matches must cover payloads too: `A(1)` alone is not exhaustive. Literal scalar patterns need
 catch-all; Bool can cover both cases. Let/parameter patterns must be irrefutable. No width
@@ -183,6 +190,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   Closure needs come from CALLER.
 - `throw Bad(payload)` throws STRUCTURAL union only. Nominal values may be payloads.
 - `try { work() } catch { Bad(x) -> fallback(x); ...rest -> throw rest }`.
+  One arm for several errors: `Constraint(m) | Failed(m) -> report(m)`.
   Unmatched errors propagate. Catching impossible cases fails (`unreachable-catch`).
 - Short `try e` turns escaping checked errors into a value: `Ok(e)` or `Err(error)`.
   Desugars to `try { Ok(e) } catch { error -> Err(error) }`; with no expected type the type is
@@ -200,7 +208,9 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - All exiting lenses must be full; no live untransferred linear values on throw. Never empty a
   lens before a fallible call: use `let mut next = parse(dup(~x))` then `x := next` (`parse`
   takes `mut n`, so its result is owned).
-- No escaping checked errors in a cleanup or a detached task. Fatal traps are NOT catchable.
+- No escaping checked errors in a cleanup or a detached task. Traps are NOT catchable. Domain
+  failures (division, indexing, conversion, `panic`, `assert`, console output) are checked errors;
+  see [Runtime failures](language-guide.md#runtime-failures) for the labels and the exceptions.
 - Arrow entries: `={log: (String) => (), [Bad(Int)], !Sleep}> Result`.
   Record entries = dependencies; union entries = throws; `!` entries = effects.
 - Ordinary definition `=>` infers. `={}>` = no needs/throws (effects still inferred).

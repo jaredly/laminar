@@ -1,3 +1,4 @@
+import type { DisplayShape } from '../display-shape.ts';
 import type { IRScheme } from '../core/ir-scheme.ts';
 import type { WordType } from '../scalars.ts';
 import { lensFits } from '../core/semantic.ts';
@@ -97,6 +98,62 @@ export type IRPattern = { type: SemanticType } & (
      */
     | { kind: 'others'; excluded: string[]; inner: IRPattern }
 );
+/**
+ * What an arm matches: one pattern, or several tried in order, the first of which that matches
+ * goes on to the arm's one body. Each binds the same places at the same types, so the body does
+ * not depend on which it was, and drops what else it matched. In a focus arm they bind parts of
+ * the arm's view instead: see `FocusArm`. Only an arm has several patterns, never a part of one.
+ */
+export type IRArmPattern =
+    | IRPattern
+    | { kind: 'or'; type: SemanticType; alternatives: IRPattern[] };
+/** The patterns of an arm, in the order they are tried. */
+export const armPatterns = (p: IRArmPattern): readonly IRPattern[] =>
+    p.kind === 'or' ? p.alternatives : [p];
+/** `p` with `f` applied to each of its patterns. */
+export const mapArmPattern = (
+    p: IRArmPattern,
+    f: (p: IRPattern, at: number) => IRPattern,
+): IRArmPattern =>
+    p.kind === 'or' ? { ...p, alternatives: p.alternatives.map((q, at) => f(q, at)) } : f(p, 0);
+/** What a pattern binds, in the order it does. */
+export const patternBinders = (p: IRPattern): (IRPattern & { kind: 'bind' })[] => {
+    switch (p.kind) {
+        case 'bind':
+            return [p];
+        case 'tuple':
+        case 'constructor':
+        case 'variant':
+            return p.items.flatMap(patternBinders);
+        case 'record':
+            return subpatterns(p).flatMap(patternBinders);
+        case 'others':
+            return patternBinders(p.inner);
+        default:
+            return [];
+    }
+};
+/** `p` binding nothing. */
+export const unboundPattern = (p: IRPattern): IRPattern => {
+    switch (p.kind) {
+        case 'bind':
+            return { kind: 'drop', type: p.type };
+        case 'tuple':
+        case 'constructor':
+        case 'variant':
+            return { ...p, items: p.items.map(unboundPattern) };
+        case 'record':
+            return {
+                ...p,
+                fields: p.fields.map((f) => ({
+                    name: f.name,
+                    pattern: unboundPattern(f.pattern),
+                })),
+            };
+        default:
+            return p;
+    }
+};
 /** The patterns nested directly in a record pattern. */
 export const subpatterns = (p: IRPattern & { kind: 'record' }): IRPattern[] => [
     ...p.fields.map((f) => f.pattern),
@@ -109,6 +166,8 @@ export type Instance = {
     definition: DefinitionId;
     arguments: { parameter: string; type: SemanticType }[];
     type: SemanticType;
+    /** On a specialized `assertEqual`: how a failure spells its operands. */
+    display?: DisplayShape;
 };
 export type IRValue = { id: ValueId; type: SemanticFlow };
 export type RecordPart =
@@ -288,7 +347,12 @@ export type Instruction =
     | (Output & {
           op: 'case';
           value: ValueId;
-          cases: { pattern: IRPattern; body: IRBlock; setup?: Cleanup[]; restored?: Cleanup[] }[];
+          cases: {
+              pattern: IRArmPattern;
+              body: IRBlock;
+              setup?: Cleanup[];
+              restored?: Cleanup[];
+          }[];
       })
     /**
      * A borrowed match (docs/done/focus-spec.md): `value` is the owner's lens, which is
@@ -299,10 +363,20 @@ export type Instruction =
     | { op: 'bind'; origin: string; value: ValueId; pattern: IRPattern }
     | { op: 'borrow'; origin: string; loan: string; lens: ValueId };
 export type FocusArm = {
-    /** Matched against what the owner holds. It binds nothing. */
-    pattern: IRPattern;
-    /** The same tree at the types the arm leaves behind. */
-    written: IRPattern;
+    /**
+     * Matched against what the owner holds. One pattern binds nothing: the view has every part it
+     * passes over (`focusPatternView`). Of several, each passes over something else, so the view
+     * is only of what they all name: each binds slots of `place`, which say where in the view that
+     * part of the owner is. The view is that part itself if its slot has no path, and else a tuple
+     * of them. A `_` part is not in the view and stays in the owner, or, where the end of the arm
+     * builds the owner's value again, is kept for that.
+     */
+    pattern: IRArmPattern;
+    /**
+     * The same tree, and the same slots, at the types the arm leaves behind. Of several patterns,
+     * the one that puts the view back is the one that matched. They all leave the same type.
+     */
+    written: IRArmPattern;
     /** Where the view is while the arm runs. */
     place: string;
     /** The loan on the view, which the body releases. */
@@ -373,7 +447,14 @@ export function focusPatternView(p: IRPattern): FocusPatternView {
     return { type, fields, preserved, complete };
 }
 /** What a focus borrows; also used by typed verification and reference execution. */
-export const focusViewType = (p: IRPattern): SemanticType => focusPatternView(p).type;
+export const focusViewType = (p: IRArmPattern): SemanticType => {
+    if (p.kind !== 'or') return focusPatternView(p).type;
+    const parts = patternBinders(p.alternatives[0]!);
+    if (parts.length === 1 && !parts[0]!.slot.path.length) return parts[0]!.type;
+    const items: SemanticType[] = [];
+    for (const { slot, type } of parts) items[slot.path[0] as number] = type;
+    return { tag: 'tuple', items };
+};
 /** The blocks an instruction holds. */
 export function nestedBlocks(i: Instruction): IRBlock[] {
     switch (i.op) {

@@ -167,20 +167,28 @@ const displayScalarValue = (value: unknown, nested = false): string => {
     return String(value);
 };
 export const scalarDisplay = (value: unknown): string => displayScalarValue(displayData(value));
-type DisplayShape = {
-    readonly [key: string]: unknown;
-    tag?: string;
-    name?: string;
-    items?: DisplayShape[];
-    fields?: { name: string; type: DisplayShape }[];
-    row?: DisplayShape;
-    args?: DisplayShape[];
+/** A node of the compiler's `DisplayShape`: how the operands of an assertion are typed. */
+type DisplayNode = {
+    readonly kind: string;
+    readonly float?: true;
+    readonly items?: readonly number[];
+    readonly fields?: readonly { readonly name: string; readonly value: number }[];
+    readonly cases?: readonly {
+        readonly name: string;
+        readonly text: string;
+        readonly args: readonly number[];
+    }[];
+    readonly element?: number;
+    readonly text?: string;
 };
-export const scalarDescribe = (value: unknown, shape?: DisplayShape): string => {
+/** `value` as source would write it. `at` is its node of `shape`; -1 if that is not known. */
+export const scalarDescribe = (value: unknown, shape: readonly DisplayNode[], at = 0): string => {
     const marker = reportedMarker(value);
     if (marker) return marker;
-    if (value instanceof Vector)
-        return '[:' + value.items.map((v) => scalarDescribe(v, shape?.args?.[0])).join(', ') + ':]';
+    const node = shape[at];
+    const all = (items: readonly unknown[], nodes: (k: number) => number | undefined) =>
+        items.map((v, k) => scalarDescribe(v, shape, nodes(k) ?? -1)).join(', ');
+    if (value instanceof Vector) return '[:' + all(value.items, () => node?.element) + ':]';
     if (value instanceof Char) {
         const char = String.fromCodePoint(value.code);
         return (
@@ -189,38 +197,44 @@ export const scalarDescribe = (value: unknown, shape?: DisplayShape): string => 
             "'"
         );
     }
-    if (Array.isArray(value))
-        return '(' + value.map((v, k) => scalarDescribe(v, shape?.items?.[k])).join(', ') + ')';
+    if (Array.isArray(value)) return '(' + all(value, (k) => node?.items?.[k]) + ')';
     if (value && typeof value === 'object') {
         if ('tag' in value && 'items' in value && Array.isArray(value.items)) {
-            const items = value.items,
-                itemShapes = shape?.row?.fields?.find((f) => f.name === value.tag)?.type.items;
+            const tag = String(value.tag),
+                items: readonly unknown[] = value.items,
+                found = node?.cases?.find((c) => c.name === tag);
+            // Every `nil` and `cons` chain is written as a list.
+            if (tag === 'nil') return '[]';
+            if (tag === 'cons' && items.length === 2) {
+                const head = node?.kind === 'list' ? node.element : found?.args[0];
+                const out: unknown[] = [];
+                let rest = value as { tag: unknown; items: readonly unknown[] };
+                while (rest.tag === 'cons') {
+                    out.push(rest.items[0]);
+                    rest = rest.items[1] as typeof rest;
+                }
+                return '[' + all(out, () => head) + ']';
+            }
             return (
-                reportingName(String(value.tag)) +
-                (items.length
-                    ? '(' + items.map((v, k) => scalarDescribe(v, itemShapes?.[k])).join(', ') + ')'
-                    : '')
+                reportingName(tag) +
+                (items.length ? '(' + all(items, (k) => found?.args[k]) + ')' : '')
             );
         }
+        const record = value as Record<string, unknown>;
         return (
             '{' +
-            Object.keys(value)
+            Object.keys(record)
                 .sort()
-                .map(
-                    (k) =>
-                        k +
-                        ': ' +
-                        scalarDescribe(
-                            (value as Record<string, unknown>)[k],
-                            shape?.fields?.find((f) => f.name === k)?.type,
-                        ),
-                )
+                .map((k) => {
+                    const field = node?.fields?.find((f) => f.name === k)?.value ?? -1;
+                    return k + ': ' + scalarDescribe(record[k], shape, field);
+                })
                 .join(', ') +
             '}'
         );
     }
     if (typeof value === 'string') return quoteScalar(value);
-    if (typeof value === 'number' && shape?.name === 'Float' && Number.isInteger(value))
+    if (typeof value === 'number' && node?.float && Number.isInteger(value))
         return Object.is(value, -0)
             ? '-0.0'
             : /e/.test(String(value))

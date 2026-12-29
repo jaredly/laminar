@@ -1,4 +1,5 @@
 import type { Statement, TranslationUnit } from '../syntax.ts';
+import { Declaration } from '@/src/backend/reachable.ts';
 import { usesHost } from '@/src/runtime-imports.ts';
 import { cText } from './code.ts';
 import { unsupported } from './layouts.ts';
@@ -14,6 +15,10 @@ export function testProgram(
     const { program } = low.layouts;
     const { refs, use } = low.names;
     const functions: TranslationUnit['functions'] = [];
+    if (low.raisedAt !== undefined)
+        low.registry.declarations.push(
+            new Declaration(low.raisedAt, `static const char *${low.raisedAt};`),
+        );
     const main: Statement[] = [];
     if (dispatch) {
         // Each entry is a function of its own, and the argument picks the one to run.
@@ -33,7 +38,11 @@ export function testProgram(
     main.push({ head: cText`if (${use('live_contexts')} != 0)`, body: ['abort();'] }, 'return 0;');
     use('main'); // the program's only root; every other function is reached from it
     const parameters = dispatch ? 'int argc, char **argv' : 'void';
-    functions.push({ name: 'main', signature: `int main(${parameters})`, body: main });
+    functions.push({
+        name: 'main',
+        signature: `int main(${parameters})`,
+        body: main,
+    });
     return functions;
 }
 
@@ -47,5 +56,9 @@ function runEntry(low: CLowering, entry: string, v: string, body: Statement[]): 
     if (usesHost(low.registry.imports)) body.push("putchar('\\x1e');");
     print(low, v, c.body.layout, body);
     body.push("putchar('\\n');");
+    if (low.raisedAt !== undefined) {
+        const at = use(low.raisedAt);
+        body.push(`if (${at}) fprintf(stderr, "laminar raised at %s\\n", ${at});`);
+    }
     drop(low, { expression: v, layout: c.body.layout }, body);
 }

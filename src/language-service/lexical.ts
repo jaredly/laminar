@@ -1,6 +1,6 @@
 import { scanSource, type SourceToken } from '../../parser-generator/lexer.ts';
 import type { Span } from '../diagnostics.ts';
-import type { FnArg, Pat, TopItem, Type } from '../frontend/ast.ts';
+import type { ArmPat, FnArg, Pat, TopItem, Type } from '../frontend/ast.ts';
 import { parseSource } from '../parse.ts';
 import type { AnalysisUnit } from './analyze.ts';
 
@@ -22,7 +22,7 @@ const position = (node: Positioned, outer: Span): Span => ({
 });
 
 function patternBindings(
-    pat: Pat,
+    pat: ArmPat,
     scope: Span,
     found: LexicalBinding[],
     fields?: readonly string[],
@@ -66,6 +66,9 @@ function patternBindings(
                     parameter,
                 );
             if (pat.rest) patternBindings(pat.rest, scope, found, undefined, false, parameter);
+            break;
+        case 'or':
+            pat.alternatives.forEach((each) => patternBindings(each, scope, found));
             break;
     }
 }
@@ -122,7 +125,7 @@ export function lexicalBindings(item: TopItem, span: Span): LexicalBinding[] {
                     });
             }
         } else if (node.type === undefined && node.pat)
-            patternBindings(node.pat as Pat, scope, result);
+            patternBindings(node.pat as ArmPat, scope, result);
     });
     return result;
 }

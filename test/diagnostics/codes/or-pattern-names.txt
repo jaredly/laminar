@@ -1,0 +1,6 @@
+type error [or-pattern-names]: This pattern binds `radius`, but the first pattern of the arm does not. The patterns of an arm must all bind the same names
+  --> codes/or-pattern-names.lm:3:31
+    |
+  3 |         Square(side) | Circle(radius) -> 1
+    |                               ^^^^^^
+    |         ------------ this is the first pattern

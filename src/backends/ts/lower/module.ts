@@ -1,3 +1,4 @@
+import { displayShape } from '@/src/display-shape.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { reportingDescriptors } from '@/src/reporting.ts';
 import { decodeDeclarationIdentity } from '@/src/frontend/identity.ts';
@@ -538,7 +539,8 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
                     U64: 'numU64',
                 }[t.name] ?? fail(`No dictionary for ${t.name}`))
               : fail('Non-numeric dictionary');
-    const scalars = scalarLowering(exact, flow, dictionary, cast, suspending, js);
+    const shape = (t: SemanticType) => displayShape(t, program.imports, descriptors);
+    const scalars = scalarLowering(exact, flow, dictionary, cast, suspending, js, shape);
     return {
         optimized,
         program,

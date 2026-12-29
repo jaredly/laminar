@@ -38,7 +38,9 @@ import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { eraseRecordForms } from '../lowering/erase-records.ts';
 import { UnionEraser } from '../lowering/erase-unions.ts';
 import { lowerImportNeeds, lowerNeeds } from './lower-needs.ts';
-import { constructorDefinition, isConstructor } from '../definition-names.ts';
+import { constructorDefinition, isConstructor, nativeDefinition } from '../definition-names.ts';
+import { displayShape } from '../display-shape.ts';
+import { reportingDescriptors } from '../reporting.ts';
 
 export type SpecializationRoot = { unit: string; arguments: SemanticType[] };
 export type SemanticSpecialization = {
@@ -287,6 +289,8 @@ export function specializeOptimizedProgram(
     // plus the generated codec. That graph is larger than the original 256-instance default,
     // while ordinary recursion still reuses one instance. The budget remains a
     // loop/nonconvergence guard, not a reachability limit.
+    const descriptors = reportingDescriptors(input.nominalTypes);
+    const assertEqual = nativeDefinition('assertEqual');
     const limit = options.maxInstances ?? 2048;
     if (!Number.isSafeInteger(limit) || limit < 1)
         throw new BackendDiagnostic(
@@ -416,6 +420,16 @@ export function specializeOptimizedProgram(
                     `Unknown definition ${i.definition}`,
                 );
             const byParameter = new Map(applied.arguments.map((a) => [a.parameter, a.type]));
+            // Named here, while the type still says what the fields are called.
+            if (i.definition === assertEqual) {
+                const operand = (applied.type as SemanticType & { tag: 'fn' }).args[0]!;
+                if (operand.tag !== 'plain')
+                    throw new BackendDiagnostic(
+                        'invalid-specialization',
+                        'assertEqual takes a value',
+                    );
+                applied.display = displayShape(operand.value, input.imports, descriptors);
+            }
             const dependency = request(
                 i.definition,
                 schema.quantified.map((p) => byParameter.get(p)!),
