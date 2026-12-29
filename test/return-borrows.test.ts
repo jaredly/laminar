@@ -1,16 +1,21 @@
 /**
  * Return borrow clauses: see `docs/plans/return-borrow-annotations-plan.md`. The checker, the IR
- * verifier, the reference evaluator and the TypeScript backend end a released argument as the call
- * returns; the other backends refuse such a call until they do. Each fixture is checked as written, and without its
- * clause, which shows that it is the clause that makes the difference.
+ * verifier, the reference evaluator and the TypeScript, C, Go and Wasm backends end a released
+ * argument as the call returns; the linear backend refuses such a call until it does. Each fixture
+ * is checked as written, and without its clause, which shows that it is the clause that makes
+ * the difference.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import {
-    checkSource,
-    compileLinear,
-    compileWasmSource,
-    firstCode,
-} from './backend/checked-source.ts';
+import { checkSource, compileLinear, firstCode, startsTasks } from './backend/checked-source.ts';
+import { backendAvailable, canonical, runsAsync } from './backend/backends.ts';
+import { checkedEntry, returned } from './backend/checked-entry.ts';
+import { compileProgram, compileWasmProgram } from '../src/compiler-core.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { detectTarget } from '../src/backend/host.ts';
+import { buildAndRun } from '../src/backends/c/build.ts';
+import { buildAndRunGo } from '../src/backends/go/build.ts';
+import { runWasm } from '../src/backends/wasm/run.ts';
+import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { buildTs, type TsBuild } from '../src/backends/ts/build.ts';
 import { compileTs } from '../src/compiler.ts';
 import { internalOutputBindings } from './backend/internal-output.ts';
@@ -585,6 +590,98 @@ fn job(k) {
             }),
         ],
     ],
+    [
+        'writes to a released parameter before the yield, which the caller then replaces',
+        `bump :: (x: mut ~Int, y: mut ~Int) => mut ~Int borrows [y]
+fn bump(mut ~x, mut ~y) ~{ let _ = x := dup(~x) + 1
+  y }
+computed :: (x: mut ~Int, y: mut ~Int) => mut ~Int borrows [y]
+fn computed(mut ~x, mut ~y) ~{
+  let _ = x := dup(~x) + 1
+  { lens v <- dup(~y)
+    y := v + 1 } }
+{ let mut a = 1
+  let mut b = 2
+  { let s = ~bump(~a, ~b)
+    record("\${dup(~a)} \${dup(~s)}")
+    a := 50 }
+  { let s = ~computed(~a, ~b)
+    record("\${dup(~a)} \${dup(~s)}")
+    a := 70 }
+  record("\${dup(~a)} \${dup(~b)}") }`,
+        ['2 2', '51 2', '70 3'],
+    ],
+    [
+        'writes to released tuple and union parameters in the arms of a forwarding match',
+        `${logged}fn shown(v) {match v {None -> "none"; Some(n) -> "some \${n}"}}
+two :: (a: mut ~(Int, Int), b: mut ~Option(Int), c: mut ~Int) => mut ~Int borrows [c]
+fn two(mut ~(p, q), mut ~b, mut ~c) ~{
+  let _ = p := dup(~p) + 10
+  match dup(~c) {
+    1 -> { let _ = b := Some(100)
+      { lens v <- 7
+        c := v } }
+    _ -> { let _ = q := dup(~q) + 20
+      c }
+  } }
+{ let mut a = (1, 2)
+  let mut b = None
+  let mut c = 1
+  { let s = ~two(~a, ~b, ~c)
+    record("\${dup(~a)} \${shown(dup(~b))} \${dup(~s)}")
+    a := (3, 4)
+    b := Some(5) }
+  record("\${dup(~a)} \${shown(dup(~b))} \${dup(~c)}")
+  { let s = ~two(~logged("a", ~a), ~b, ~c)
+    record("\${dup(~a)} \${shown(dup(~b))} \${dup(~s)}")
+    a := (6, 8) }
+  record("\${dup(~a)} \${shown(dup(~b))} \${dup(~c)}") }`,
+        [
+            '(11, 2) some 100 7',
+            '(3, 4) some 5 7',
+            'restore a (13, 24)',
+            '(13, 24) some 5 7',
+            '(6, 8) some 5 7',
+        ],
+    ],
+    [
+        'a releasing function with needs of its own',
+        `${logged}type Box = Int
+impl Box {
+    fn key(Box.(k)) k
+}
+gen :: (a, x: mut ~Int, y: mut ~Int) => mut ~Int borrows [y] where [a.key : (a) => Int]
+fn gen(k, mut ~x, mut ~y) ~{
+    let _ = x := dup(~x) + k.key()
+    y
+}
+use :: (a, mut ~Int, mut ~Int) => () where [a.key : (a) => Int]
+fn use(k, mut ~x, mut ~y) {
+    let s = ~gen(k, ~logged("x", ~x), ~logged("y", ~y))
+    record("\${dup(~x)} \${dup(~s)}")
+}
+{ let mut a = 1
+  let mut b = 2
+  { let s = ~gen(Box.(100), ~logged("a", ~a), ~logged("b", ~b))
+    record("\${dup(~a)} \${dup(~s)}") }
+  use(Box.(200), ~a, ~b) }`,
+        ['restore a 101', '101 2', 'restore b 2', 'restore x 301', '301 2', 'restore y 2'],
+    ],
+    [
+        'strings lent to released and retained parameters',
+        `${logged}pick :: (a: mut ~(String, String), b: mut ~String) => mut ~String borrows [b]
+fn pick(mut ~a, mut ~b) ~{
+    let _ = a := (dup(~b), "set")
+    b
+}
+{ let mut a = ("x", "w")
+  let mut b = "y\${1}"
+  { let s = ~pick(~logged("a", ~a), ~logged("b", ~b))
+    record("\${dup(~a)} \${dup(~s)}")
+    a := ("z", "v") }
+  record("\${dup(~a)} \${dup(~b)}") }`,
+        ['restore a ("y1", "set")', '("y1", "set") y1', 'restore b y1', '("z", "v") y1'],
+    ],
 ];
 
 /** A program that calls a releasing function of another module, and gives [3, 101, 102]. */
@@ -827,17 +924,83 @@ describe('return borrows on the TypeScript backend', () => {
         });
 });
 
+/**
+ * C runs under ASan and UBSan, which find a use after free or a leak, on the program as it is
+ * lowered and as it is optimized, and then at `-O2`.
+ */
+describe.each(['native', 'go', 'wasm'] as const)('return borrows on the %s backend', (backend) => {
+    const programs = [
+        ...returnBorrowFixtures.flatMap(({ name, source, feature }) =>
+            'output' in feature ? [[name, source] as const] : [],
+        ),
+        ...completions.map(([name, source]) => [name, prints + source] as const),
+        // Of these backends, only Go runs tasks. The others refuse `async` before this matters.
+    ].filter(([, source]) => runsAsync(backend) || !startsTasks(source));
+    const run = backendAvailable(backend) ? it : it.skip;
+    const serviceBindings = internalOutputBindings();
+
+    const execute = async (
+        program: TypedProgram,
+        source: string,
+        optimize: boolean,
+        expected: { result: unknown; output: string },
+    ) => {
+        const results = canonical([expected.result]);
+        if (backend === 'wasm') {
+            const { bytes } = compileWasmProgram(program, source, {
+                optimization: { optimize },
+            });
+            const got = runWasm(bytes);
+            expect(got.output).toBe(expected.output);
+            expect(canonical(got.results)).toEqual(results);
+            return;
+        }
+        const target = backend === 'go' ? goTarget('test') : detectTarget('native');
+        const { code } = compileProgram(program, source, {
+            target,
+            optimization: { optimize },
+        });
+        const options = { target, expected: [expected.result], output: expected.output };
+        if (backend === 'go') await buildAndRunGo(code, options);
+        else {
+            await buildAndRun(code, { compiler: 'clang', sanitize: true, ...options });
+            if (optimize)
+                await buildAndRun(code, { compiler: 'clang', optimize: true, ...options });
+        }
+    };
+
+    for (const optimize of [false, true])
+        describe(optimize ? 'optimized' : 'unoptimized', () => {
+            run.each(programs)(
+                'prints what the reference does: %s',
+                async (_, written) => {
+                    const source = checkedEntry(written);
+                    const program = checkSource(source, { serviceBindings });
+                    const { output } = referenceRun(program);
+                    const expected = { result: returned(null), output };
+                    await execute(program, source, optimize, expected);
+                },
+                120_000,
+            );
+
+            run(
+                'keeps the contract of an imported function',
+                () => {
+                    const expected = { result: [3, 101, 102], output: '' };
+                    return execute(importing(), '', optimize, expected);
+                },
+                120_000,
+            );
+        });
+});
+
 describe('backends that do not release yet', () => {
     const source = prints + returnBorrowFixtures[0]!.source.slice(prints.length);
-    const options = () => ({ serviceBindings: internalOutputBindings() });
 
-    it.each<[string, () => unknown]>([
-        ['concrete', () => compileWasmSource(source, options())],
-        ['linear', () => compileLinear(source, options())],
-    ])('%s refuses the call', (_, compile) => {
+    it('linear refuses the call', () => {
         let code: unknown;
         try {
-            compile();
+            compileLinear(source, { serviceBindings: internalOutputBindings() });
         } catch (error) {
             const e = error as { code?: string; diagnostics?: { code: string }[] };
             code = e.code ?? e.diagnostics?.[0]?.code;

@@ -104,7 +104,8 @@ function bindParameters(f: FunctionState, body: Statement[]): void {
         const view = incoming(f.low, storage, expression, layout);
         f.places.set(lensPlace, view);
         const readOnly = f.reading.places.has(lensPlace);
-        f.parameters.push({ expression, layout, view, readOnly });
+        const released = !!f.source?.type.released?.includes(i);
+        f.parameters.push({ expression, layout, view, readOnly, released });
         f.physicalLenses.push({ expression, layout, data: storage.get(view) });
     });
 }
@@ -152,7 +153,9 @@ function bindCaptures(f: FunctionState, body: Statement[]): void {
             erased
                 ? zero(layout)
                 : reaches(low.layouts, layout)
-                  ? cc`(${use('unique_context')}(${'environment'}) ? ${captured} : ${other(low, captured, layout)})`
+                  ? cc`(${use(
+                        'unique_context',
+                    )}(${'environment'}) ? ${captured} : ${other(low, captured, layout)})`
                   : captured,
             body,
             base ? f.locals.reference(f.sourceNames.versionName(base)) : fresh(f),
@@ -173,7 +176,11 @@ function lowerBody(f: FunctionState, body: Statement[]): void {
     if (block.diverges) {
         // Every path has returned already, which the compiler cannot always see.
         body.push('abort();');
-    } else if (asIs) {
+        return;
+    }
+    // The caller has a released argument again as soon as it is given the lens.
+    if (lens) flushParameters(f, body, 'released');
+    if (asIs) {
         body.push(f.locals.returnValue(returning(f.abi, lens.forwarded!.expression)));
     } else if (lens) {
         const out = closureLens(f, lens, block.layout, body, true);

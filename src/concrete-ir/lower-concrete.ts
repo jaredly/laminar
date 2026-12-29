@@ -49,7 +49,7 @@ import {
     borrowedArguments,
     borrowedParameters,
     lentArguments,
-    refuseReleasedArguments,
+    releasingCalls,
 } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import { boundaryFunctions } from '../representations/boundary-functions.ts';
@@ -133,7 +133,12 @@ export function lowerConcreteProgram(
         const key = typeGroupKey(type);
         let g = groups.get(key);
         if (!g) {
-            g = { descriptor: { kind: 'callable', type }, type, key, contracts: new Map() };
+            g = {
+                descriptor: { kind: 'callable', type },
+                type,
+                key,
+                contracts: new Map(),
+            };
             groups.set(key, g);
             (members.get(type) ?? []).forEach((m) => memberGroup(m, type));
         }
@@ -150,7 +155,12 @@ export function lowerConcreteProgram(
         return g;
     };
     const memberOf = (code: { unit: string; function: string }, captures: ValueRepresentation[]) =>
-        ({ kind: 'closure', unit: code.unit, function: code.function, captures }) as const;
+        ({
+            kind: 'closure',
+            unit: code.unit,
+            function: code.function,
+            captures,
+        }) as const;
     function discover(v: ValueRepresentation): void {
         if (v.kind === 'aggregate') v.items.forEach(discover);
         if (v.kind === 'callable') typeGroup(v.type);
@@ -442,7 +452,10 @@ export function lowerConcreteProgram(
     // Build environments independently of entries so member captures may refer
     // to their own callable type.
     const environments = new Map<string, { environment: string; dispose: string }>();
-    function memberEnvironment(g: Group): { environment: string; dispose: string } {
+    function memberEnvironment(g: Group): {
+        environment: string;
+        dispose: string;
+    } {
         const prior = environments.get(g.key);
         if (prior) return prior;
         const captures = g.descriptor.kind === 'closure' ? g.descriptor.captures : [];
@@ -450,7 +463,11 @@ export function lowerConcreteProgram(
             // Environments are keyed by capture layouts, like callable storage.
             { kind: 'environment', captures: captures.map(layout) },
             'record',
-            captures.map((v, i) => ({ name: `capture${i}`, kind: 'value', layout: layout(v) })),
+            captures.map((v, i) => ({
+                name: `capture${i}`,
+                kind: 'value',
+                layout: layout(v),
+            })),
         );
         const disposeKeyValue = disposeKey(
             targetKey(semantic.target),
@@ -485,7 +502,11 @@ export function lowerConcreteProgram(
         const physical = table.record({ kind: 'callable', abis }, 'record', [
             { name: 'environment', kind: 'pointer' },
             { name: 'dispose', kind: 'code', abi: table.abi([], unitLayout) },
-            ...abis.map((abi, n) => ({ name: `invoke${n}`, kind: 'code' as const, abi })),
+            ...abis.map((abi, n) => ({
+                name: `invoke${n}`,
+                kind: 'code' as const,
+                abi,
+            })),
         ]);
         typeLayouts.set(g.key, physical);
         return physical;
@@ -556,6 +577,7 @@ export function lowerConcreteProgram(
     ): ConcreteBlock => {
         const values = new Map(record.values.map((v) => [v.value, v.representation]));
         const lent = lentArguments(body);
+        const released = releasingCalls(body);
         const calls = new Map(
             record.calls.map((c) => [
                 c.value,
@@ -572,8 +594,12 @@ export function lowerConcreteProgram(
                           kind: 'selected' as const,
                           arms: i.cases.map(
                               (c) =>
-                                  (values.get(c.body.result)! as { kind: 'lens'; shape: string })
-                                      .shape,
+                                  (
+                                      values.get(c.body.result)! as {
+                                          kind: 'lens';
+                                          shape: string;
+                                      }
+                                  ).shape,
                           ),
                           result: (values.get(i.out.id)! as { kind: 'lens'; shape: string }).shape,
                       },
@@ -603,7 +629,10 @@ export function lowerConcreteProgram(
                         out,
                         ...(i.masked ? { masked: i.masked } : {}),
                         body: lower(i.body, values.get(i.out.id) ?? divergentResult),
-                        caught: { id: i.caught.id, layout: layout(values.get(i.caught.id)!) },
+                        caught: {
+                            id: i.caught.id,
+                            layout: layout(values.get(i.caught.id)!),
+                        },
                         handler: lower(i.handler, values.get(i.out.id) ?? divergentResult),
                         forwarding: forwardingErrorRoutes(
                             i.handler,
@@ -679,6 +708,7 @@ export function lowerConcreteProgram(
                     const calleeValue = values.get(i.callee)!;
                     if (calleeValue.kind !== 'callable')
                         return fail('Call operand is not callable');
+                    const releases = released.get(i.out.id);
                     if (contract.callee) {
                         // A direct call: the member's exact wrapper, not a record entry.
                         const g = memberGroup(contract.callee, calleeValue.type);
@@ -690,6 +720,7 @@ export function lowerConcreteProgram(
                             callee: i.callee,
                             args: i.args,
                             ...(i.share ? { share: true as const } : {}),
+                            ...(releases ? { released: releases } : {}),
                             ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
                             ...(i.uncaught ? { uncaught: true as const } : {}),
                             wrapper: w.id,
@@ -709,6 +740,7 @@ export function lowerConcreteProgram(
                         callee: i.callee,
                         args: i.args,
                         ...(i.share ? { share: true as const } : {}),
+                        ...(releases ? { released: releases } : {}),
                         ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
                         ...(i.uncaught ? { uncaught: true as const } : {}),
                         abi: entry.abi,
@@ -741,7 +773,10 @@ export function lowerConcreteProgram(
                 place: c.place,
                 layout: layout(v.captures[i]!),
             })),
-            parameters: fn.parameters.map((p, i) => ({ ...p, layout: layout(v.arguments[i]!) })),
+            parameters: fn.parameters.map((p, i) => ({
+                ...p,
+                layout: layout(v.arguments[i]!),
+            })),
             body: lowerBody(u.id, fn.body, v, v.result),
         };
     });
@@ -774,7 +809,10 @@ export function lowerConcreteProgram(
         const key = contractKey(contract);
         const { abi, field } =
             callable(g).entries[sortedContracts(g).findIndex((c) => contractKey(c) === key)]!;
-        return { ...called, call: publishedCall(type, abi, field, (t) => table.data(t)) };
+        return {
+            ...called,
+            call: publishedCall(type, abi, field, (t) => table.data(t)),
+        };
     });
     const finished = table.finish();
     const output: ConcreteProgram = {
@@ -824,7 +862,9 @@ export type ConcreteCompileOptions = {
 export function compileConcreteProgram(
     generic: TypedProgram,
     target: TargetConfig,
-    roots: readonly (SpecializationRoot & { parameters?: EntryRepresentationArgument[] })[],
+    roots: readonly (SpecializationRoot & {
+        parameters?: EntryRepresentationArgument[];
+    })[],
     options: ConcreteCompileOptions = {},
 ): ConcreteProgram {
     return compileOptimizedConcreteProgram(
@@ -839,11 +879,12 @@ export function compileConcreteProgram(
 export function compileOptimizedConcreteProgram(
     optimized: OptimizedProgram,
     target: TargetConfig,
-    roots: readonly (SpecializationRoot & { parameters?: EntryRepresentationArgument[] })[],
+    roots: readonly (SpecializationRoot & {
+        parameters?: EntryRepresentationArgument[];
+    })[],
     options: ConcreteCompileOptions = {},
 ): ConcreteProgram {
     if (verifyIR) verifyOptimizedProgram(optimized);
-    refuseReleasedArguments(optimized.body, 'concrete (C, Go and Wasm)');
     const semantic = specializeOptimizedProgram(optimized, target, roots, {
         maxInstances: options.maxInstances,
         lendsAlways: options.lendsAlways,

@@ -83,7 +83,8 @@ function bindParameters(f: FunctionState, body: Statement[]): void {
         const view = incoming(f.low, storage, expression, layout);
         f.places.set(lensPlace, view);
         const readOnly = f.reading.places.has(lensPlace);
-        f.parameters.push({ expression, layout, view, readOnly });
+        const released = !!f.source?.type.released?.includes(i);
+        f.parameters.push({ expression, layout, view, readOnly, released });
         f.physicalLenses.push({ expression, layout, data: storage.get(view) });
     });
 }
@@ -133,6 +134,8 @@ function lowerBody(f: FunctionState, body: Statement[]): void {
         body.push('panic("unreachable")');
         return;
     }
+    // The caller has a released argument again as soon as it is given the lens.
+    if (lens) flushParameters(f, body, 'released');
     let returned: Expr;
     if (asIs) returned = lens.forwarded!.expression;
     else if (lens) returned = closureLens(f, lens, block.layout, body, true);

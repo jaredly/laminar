@@ -1,8 +1,8 @@
 # Return borrow annotations
 
-Status: in progress. Stages 0, 1a, 1b, 2a and 2b are complete (see [Decisions](#decisions)): the
-reference evaluator and the TypeScript backend release arguments, and the other backends still refuse
-a clause that releases one. Where an earlier section and Decisions differ, Decisions wins.
+Status: in progress. Stages 0, 1a, 1b, 2a, 2b and 2c are complete (see [Decisions](#decisions)): the
+reference evaluator and the TypeScript, C, Go and Wasm backends release arguments, and the linear
+path (with Lean and `js`) still refuses a clause that releases one. Where an earlier section and Decisions differ, Decisions wins.
 Signatures use the spellings from the [read-only lenses plan](../done/readonly-lenses-plan.md), which should
 land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
 
@@ -335,8 +335,8 @@ yield.
 ### Semantic IR and verifier
 
 - `SemanticType` `fn` gains the same `released?: number[]`. No new instruction: `call` reads it
-  from the callee's type, and release is purely a caller-side action. Callee code and ABI are
-  unchanged.
+  from the callee's type, and release is a caller-side action with an unchanged ABI. In C and Go
+  the callee also differs: see stage 2c.
 - `verifyCall` (`verify-ir.ts`): after building the unwind state (all arguments restored), apply
   the released lens arguments last-first at once, and put only retained ones in the `call`
   capability's `effects` and `guards`. A result with none retained then has no targets, which is
@@ -461,7 +461,7 @@ a self tail call puts the released ones in `prepare`. Who finishes a lens (`lowe
 whether a self call leaves work (`plan.ts`) already held, and programs without a released argument
 emit the same text as before. `test/return-borrows.test.ts` compares the traces with the reference's.
 
-### Stage 2c C, Go and direct Wasm (complex)
+### Stage 2c C, Go and direct Wasm (complex) - complete
 
 `releasedArguments(type)` belongs in `src/typed-ir/place-semantics.ts`. Layouts erase semantic
 types, so put `released` on the concrete call instruction: `src/concrete-ir/lower-concrete.ts`,
@@ -475,6 +475,23 @@ types, so put `released` on the concrete call instruction: `src/concrete-ir/lowe
   consumed set cover only retained ones.
 - Audit `src/specialize/lens-specialization.ts`, `src/backend/lens-forward.ts` and `handed`
   paths for anything assuming that a lens result keeps all its arguments.
+
+As built:
+
+- `releasedArguments` and `releasingCalls` are in `place-semantics.ts`. Only the concrete `invoke`
+  carries `released`, since a native gives no released lens result. The concrete verifier rebuilds
+  it from the callee's type, and the concrete printer shows it as `releases`.
+- C and Go share `splitCompletions` (`backend/lens-forward.ts`). Wasm splits its adapters in
+  `wasm/lower/calls.ts`.
+- C and Go needed a callee-side change too. They write incoming lenses back from the returned
+  lens's restoration, but the caller of a released parameter has ended it, and may have freed its
+  backing, by then. A released parameter is now written back before the lens is returned, and left
+  out of the restoration and of the forwarding trials (`writtenBack`). A throw still writes back
+  every parameter. Without this, C has a heap use after free. Wasm writes through at once and needs
+  no change.
+- Lens specialization and `handed` needed no change.
+- `test/return-borrows.test.ts` runs every accepted fixture and completion case on C (ASan and
+  UBSan, then `-O2`), Go and Wasm, with and without IR optimization. Only Go runs the task case.
 
 ### Stage 2d Linear path and optimizer audit (complex)
 

@@ -52,7 +52,8 @@ export function lowerCall(f: FunctionState, i: CallInstruction): LoweredValue {
         i.field === undefined ? callWrapper(f, i, args) : callIndirect(f, i, args),
     );
     // Lens arguments are ended newest first.
-    const adapters = i.args.filter((v) => f.lensValues.has(v)).reverse();
+    const lent = i.args.map((v, index) => ({ v, index })).filter(({ v }) => f.lensValues.has(v));
+    const adapters = lent.map(({ v }) => v).reverse();
     // An uncaught call reports and aborts, so it traps even when the callee's
     // declared row is empty and has no error ABI to check.
     if (f.low.abis.get(i.abi)!.error || i.uncaught) failureEdge(f, i, adapters);
@@ -60,10 +61,19 @@ export function lowerCall(f: FunctionState, i: CallInstruction): LoweredValue {
         finishAll(f, adapters);
         return valueFromPointer(f.low, i.out, result);
     }
+    // A released argument ends as the lens result is returned. The result may still reach the
+    // others, so they end when it does.
+    const released = i.op === 'invoke' ? (i.released ?? []) : [];
+    const ending = (now: boolean) =>
+        lent
+            .filter(({ index }) => released.includes(index) === now)
+            .map(({ v }) => v)
+            .reverse();
+    finishAll(f, ending(true));
     const lens = lensValue(result);
-    // A lens result may still reach its arguments, so they end when it does.
-    return adapters.length
-        ? defer(f, lens, (inner) => finishAll(inner, adapters), new Set(adapters))
+    const retained = ending(false);
+    return retained.length
+        ? defer(f, lens, (inner) => finishAll(inner, retained), new Set(retained))
         : lens;
 }
 

@@ -1,3 +1,4 @@
+import { writtenBack, type WrittenParameters } from '@/src/backend/lens-forward.ts';
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
 import type { Completion, Lens as SharedLens } from '@/src/backend/lens-forward.ts';
 import { lensMapPair } from '@/src/backend/lens-joins.ts';
@@ -56,7 +57,14 @@ export type CallInstruction = Of<'native' | 'invoke'>;
 export type LowerBlock = (f: FunctionState, block: ConcreteBlock, body: Statement[]) => Expression;
 
 /** An incoming lens, what it points at, and whether it is only read. */
-type Parameter = { expression: Expr; layout: string; view: View; readOnly: boolean };
+type Parameter = {
+    expression: Expr;
+    layout: string;
+    view: View;
+    readOnly: boolean;
+    /** The returned lens does not keep it borrowed: see `writtenBack`. */
+    released: boolean;
+};
 
 /** What is known at one point of the function being lowered, by the ids of the concrete IR. */
 export class FunctionState {
@@ -232,16 +240,24 @@ export const ref = (f: FunctionState, slot: SlotRef): View =>
  */
 export const nothing = ({ code, layouts, names }: GoLowering): Leaf => {
     const { id } = layouts.unit;
-    return { expression: () => code.zero(id), key: `${names.spelling(id)}{}`, layout: id };
+    return {
+        expression: () => code.zero(id),
+        key: `${names.spelling(id)}{}`,
+        layout: id,
+    };
 };
 
 /**
  * Write the incoming lenses back. A lens that is only read is left as it was: what it is of may
  * be shared.
  */
-export function flushParameters(f: FunctionState, body: Statement[]): void {
+export function flushParameters(
+    f: FunctionState,
+    body: Statement[],
+    which: WrittenParameters = 'all',
+): void {
     const { low, storage } = f;
-    const written = f.parameters
+    const written = writtenBack(f.parameters, which)
         .filter((p) => !p.readOnly)
         .map((p) => ({ ...p, data: storage.get(p.view) }));
     const at: Statement[] = [];
