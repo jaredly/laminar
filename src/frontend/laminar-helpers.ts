@@ -401,7 +401,7 @@ function briefly(n: Lens | Term): string | undefined {
         case 'bool':
             return String(n.value);
         case 'string':
-            return n.interp.length || n.head.length > 20 ? undefined : JSON.stringify(n.head);
+            return n.interp.length || !/^[^"\\\n]{0,20}$/.test(n.head) ? undefined : `"${n.head}"`;
         case 'field': {
             const target = briefly(n.target);
             return target === undefined ? undefined : `${target}.${n.name}`;
