@@ -91,7 +91,7 @@ export function App() {
         if (!busy && engine !== undefined && hostMessage === undefined)
             void repl.runDocument(code, { engine });
     };
-    const inspection = useInspection(code, backend, pure, path, sample);
+    const { highlights, ...inspection } = useInspection(code, backend, pure, path, sample);
     const editor = React.useRef<SourceEditorHandle>(null);
     return (
         <main className="workspace">
@@ -181,7 +181,12 @@ export function App() {
                             {formatError}
                         </div>
                     )}
-                    <SourceEditor ref={editor} value={code} onChange={setCode} />
+                    <SourceEditor
+                        ref={editor}
+                        value={code}
+                        onChange={setCode}
+                        highlights={highlights}
+                    />
                     <footer className="panel-footer">
                         <span>Laminar · {pure ? 'pure syntax' : 'dual'}</span>
                         <span>{code.split('\n').length} lines</span>

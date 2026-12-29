@@ -124,7 +124,7 @@ prints, a function that waits, and a recursive group.
 A syntax error stops the check, so no highlights arrive until the source parses again. Phase 5
 covers what the editor shows meanwhile.
 
-### 5. Render in the editor (complex)
+### 5. Render in the editor (complex) — done
 
 - `SourceEditor` takes `highlights` with the source they were computed for. It draws the lexical
   highlighting first and adds classes to identifiers. Move `syntaxColors` into CSS classes in

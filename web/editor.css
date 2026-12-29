@@ -198,6 +198,75 @@ select {
 .source-editor:focus-visible {
     box-shadow: inset 2px 0 #83cfb1;
 }
+/* Lexical colors. Identifiers keep the text color. */
+.syntax-keyword {
+    color: #c5a3ff;
+}
+.syntax-operator,
+.syntax-escape,
+.syntax-field {
+    color: #f1b879;
+}
+.syntax-punctuation {
+    color: #95a4b6;
+}
+.syntax-number {
+    color: #87c8fa;
+}
+.syntax-string {
+    color: #a6dba0;
+}
+.syntax-comment {
+    color: #81928b;
+}
+.syntax-doc-comment {
+    color: #93b39a;
+}
+.syntax-function-declaration {
+    color: #8eb8ff;
+}
+.syntax-parameter-declaration {
+    color: #e4c79b;
+}
+.syntax-type {
+    color: #7bd5c9;
+}
+/*
+ * What the checker knows about a name, over its lexical color. One channel per meaning, so that
+ * they combine: color says whether you can write, italic that it is a lens, a solid underline
+ * that you own it; pink bold that a call performs an effect, a dotted underline that it can throw.
+ */
+.semantic-variable {
+    color: inherit;
+}
+.semantic-function {
+    color: #8eb8ff;
+}
+.semantic-function.semantic-effectful {
+    color: #f28fd0;
+}
+.semantic-mutable {
+    color: #ff9e8a;
+}
+.semantic-effectful {
+    font-weight: bold;
+}
+.semantic-lens {
+    font-style: italic;
+}
+.semantic-owned {
+    text-decoration: underline solid;
+}
+.semantic-throwing {
+    text-decoration: underline dotted;
+    text-decoration-thickness: 2px;
+    /* Skipping descenders would leave too few dots under a short name to read. */
+    text-decoration-skip-ink: none;
+}
+.semantic-owned.semantic-throwing {
+    text-decoration: underline solid;
+    border-bottom: 2px dotted;
+}
 .panel-footer {
     display: flex;
     justify-content: space-between;
