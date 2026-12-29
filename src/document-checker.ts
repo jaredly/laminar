@@ -651,11 +651,7 @@ function checkDocument(
 function promptChecker(
     { shared }: CheckContext,
     document: string,
-    {
-        path = playgroundMainPath,
-        session = shared,
-        ...options
-    }: DocumentCheckOptions = {},
+    { path = playgroundMainPath, session = shared, ...options }: DocumentCheckOptions = {},
     defaultPlatform = true,
 ): ReplChecker {
     const bundled = selectedBundledPlatform(document, path, session.parse);
@@ -811,7 +807,7 @@ export function createDocumentChecker({
 }
 
 /**
- * Why a document cannot be checked this source, when the compiler reported `import-loader-required`:
+ * Why a document cannot be checked, when the compiler reported `import-loader-required`:
  * it imports a module, or names a platform, that the playground's virtual project does not
  * contain. Platforms that are bundled but have no browser host are not this case; they check and
  * compile, and the REPL reports them as not runnable.
