@@ -19,6 +19,8 @@ export const joinPaths = (
     declarations: Statement[],
     /** What the paths agree on that is kept as it is. */
     keep: JoinKeep,
+    /** Each path only says what the storage is, so a piece that nothing reads needs none. */
+    pure = false,
 ): void =>
     joinData(f.storage, paths, before, {
         keep,
@@ -27,7 +29,7 @@ export const joinPaths = (
                 ? 'Branch owner storage requires an adapter'
                 : 'Storage version join requires an adapter',
         unsupported,
-        phi: (layout, inputs) => phi(f, layout, inputs, declarations),
+        phi: (layout, inputs) => phi(f, layout, inputs, declarations, pure),
     });
 
 /** A variable declared in `into` that each path sets, at its end, to its own data. */
@@ -36,9 +38,10 @@ function phi(
     layout: string,
     inputs: { data: Data; body: Statement[] }[],
     into: Statement[],
+    pure: boolean,
 ): Data {
     const variable = declare(f, layout, f.low.code.zero(layout), into);
     for (const { data, body } of inputs)
-        body.push(f.locals.assign(variable, read(f.low, data, layout)));
+        body.push(f.locals.assign(variable, read(f.low, data, layout), pure));
     return { expression: variable, layout };
 }

@@ -63,7 +63,10 @@ function check(file: string): Build {
     if (!validated.ok) throw new Error(validated.diagnostics.map((d) => d.message).join('\n'));
     return {
         boundary: validated.value,
-        schemas: schemaArtifactFiles(project.profile, project.resolvedSchemas),
+        schemas: schemaArtifactFiles(project.profile, project.resolvedSchemas).map((file) => ({
+            ...file,
+            path: `host/ts-browser/${file.path}`,
+        })),
     };
 }
 
@@ -94,13 +97,13 @@ function write(root: string, files: readonly DevFile[]): void {
 function generatedFiles(build: Build): DevFile[] {
     const { boundary, schemas } = build;
     return [
-        ...facadeFiles(),
+        ...facadeFiles().map((file) => ({ ...file, path: `host/ts-browser/${file.path}` })),
         ...schemas,
-        { path: 'laminar_generated/bindings.ts', text: emitted(build).bindings! },
+        { path: 'host/ts-browser/laminar_generated/bindings.ts', text: emitted(build).bindings! },
         ...(needsHostAdapter(boundary)
             ? [
                   {
-                      path: 'laminar_generated/host-adapter.ts',
+                      path: 'host/ts-browser/laminar_generated/host-adapter.ts',
                       text: generateHostAdapter(boundary, hostInterpreterSource()),
                   },
               ]
@@ -112,7 +115,7 @@ function generatedFiles(build: Build): DevFile[] {
 const hostFiles = (platform: string): DevFile[] =>
     readdirSync(join(platform, 'host/ts-browser'), { recursive: true })
         .map((name) => join(platform, 'host/ts-browser', String(name)))
-        .filter((path) => path.endsWith('.ts'))
+        .filter((path) => path.endsWith('.ts') && !path.split('/').includes('laminar_generated'))
         .map((path) => ({ path: relative(platform, path), text: readFileSync(path, 'utf8') }));
 
 const stripper = new Bun.Transpiler({ loader: 'ts' });
@@ -140,19 +143,20 @@ async function openPage(first: Build, host: readonly DevFile[] = []) {
         write(root, strip([generationFile(number, build)]));
         return load(`@laminar/gen/${number}.js`);
     };
-    const current = sessionFile({
+    const current = sessionFile('host/ts-browser', {
         server: 'server-1',
         generation: 1,
         swapKey,
         stateKey: 'laminar-dev-state-test',
     });
     write(root, strip([...generatedFiles(first), ...host, current, generationFile(1, first)]));
-    const page: DevSession = (await load('laminar_generated/dev-session.js')).session;
+    const page: DevSession = (await load('host/ts-browser/laminar_generated/dev-session.js'))
+        .session;
     return {
         load,
         generation,
         session: page,
-        facade: await load('laminar_generated/program.js'),
+        facade: await load('host/ts-browser/laminar_generated/program.js'),
         /** What the client does with an `update`. */
         async update(number: number, build: Build) {
             expect(keyOf(build)).toBe(page.swapKey);
@@ -215,7 +219,7 @@ describe('tea-ui', () => {
         const product = join(temporary, 'product');
         const { files } = emitBoundary(first.boundary, defaultBoundaryTargets);
         write(product, strip(files.filter((file) => file.path.endsWith('.ts'))));
-        const program = await import(join(product, 'laminar_generated/program.js'));
+        const program = await import(join(product, 'host/ts-browser/laminar_generated/program.js'));
         expect(Object.keys(page.facade).sort()).toEqual(Object.keys(program).sort());
         expect(program.hot).toBeUndefined();
         expect(page.facade.hot).toBe(page.session.hot);
@@ -253,7 +257,9 @@ describe('image-draw', () => {
         const page = await openPage(first, hostFiles(join(temporary, 'image-draw')));
         const host = await page.load('host/ts-browser/index.js');
         const { hostOperations, setTarget } = await page.load('host/ts-browser/host.js');
-        const { encodeInput } = await page.load('laminar_generated/schema/config.js');
+        const { encodeInput } = await page.load(
+            'host/ts-browser/laminar_generated/schema/config.js',
+        );
         expect(drawn(host)).toEqual([255, 255, 0, 255]);
         const kept = page.facade.createProgram(hostOperations);
         const run = kept.platformRunInput;
@@ -725,7 +731,7 @@ function typeCheck(build: Build, platform: string, extra: readonly DevFile[] = [
     };
     writeFileSync(
         join(root, 'tsconfig.json'),
-        JSON.stringify({ compilerOptions, include: ['host', 'laminar_generated', '@laminar'] }),
+        JSON.stringify({ compilerOptions, include: ['host', '@laminar'] }),
     );
     const { status, stdout } = spawnSync(process.execPath, [tsc, '-p', root], { encoding: 'utf8' });
     expect(stdout).toBe('');
@@ -735,7 +741,7 @@ function typeCheck(build: Build, platform: string, extra: readonly DevFile[] = [
 describe('types', () => {
     const use = {
         path: 'host/ts-browser/use.ts',
-        text: `import { createProgram, hot, LaminarThrow, LifecycleError, Vector, type Lens } from '../../laminar_generated/program.js';
+        text: `import { createProgram, hot, LaminarThrow, LifecycleError, Vector, type Lens } from './laminar_generated/program.js';
 const program = createProgram({});
 const off: (() => void) | undefined = hot?.onSwap(() => {});
 hot?.preserve(() => hot?.restored);
@@ -751,7 +757,7 @@ program.nothing();
     it('hold inside the session and a generation', () => {
         const build = counter();
         typeCheck(build, join(teaUi, 'platform'), [
-            sessionFile({
+            sessionFile('host/ts-browser', {
                 server: 's',
                 generation: 1,
                 swapKey: 'k',
@@ -761,7 +767,7 @@ program.nothing();
             // A generation imports only types from here, so the server has no such file.
             {
                 path: '@laminar/gen/bindings.ts',
-                text: `export * from '../../laminar_generated/bindings.js';`,
+                text: `export * from '../../host/ts-browser/laminar_generated/bindings.js';`,
             },
         ]);
     });

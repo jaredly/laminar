@@ -202,7 +202,7 @@ export const SCENARIOS: Readonly<Record<string, string>> = {
 };
 
 export const HOST = String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

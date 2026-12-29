@@ -195,9 +195,11 @@ export function startDevServer(options: DevServerOptions): DevServer {
     });
     const clientUrl = () => {
         const { server, generation, swapKey } = current();
-        const query = `server=${server}&generation=${generation}`;
-        const key = swapKey === undefined ? '' : `&swapKey=${swapKey}`;
-        return `${CLIENT_PATH}?${query}${key}&stateKey=${session.stateKey}`;
+        const query = new URLSearchParams({ server, generation: String(generation) });
+        if (swapKey !== undefined) query.set('swapKey', swapKey);
+        query.set('stateKey', session.stateKey);
+        if (accepted?.sessionPath) query.set('session', `/${encodePath(accepted.sessionPath)}`);
+        return `${CLIENT_PATH}?${query}`;
     };
     const send = (socket: Socket, message: DevMessage) => socket.send(JSON.stringify(message));
     const broadcast = (message: DevMessage) => {

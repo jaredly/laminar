@@ -82,7 +82,7 @@ const MANIFEST = {
     adapters: { 'c-native': adapter, 'go-native': adapter },
 };
 
-const C_HOST = String.raw`#include "bindings.h"
+const C_HOST = String.raw`#include "./laminar_generated/bindings.h"
 /* Only to see that nothing is left. */
 #include "bindings_internal.h"
 #include <stdio.h>

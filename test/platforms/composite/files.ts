@@ -167,7 +167,7 @@ impl Driver {
     }
 }
 `,
-    'shop/host/c/main.c': `#include "bindings.h"
+    'shop/host/c/main.c': `#include "./laminar_generated/bindings.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -286,7 +286,7 @@ int main(void) {
     return (int)out.as.ok.value;
 }
 `,
-    'shop/host/ts/driver.ts': `import { platformRun, setHost } from '../../laminar_generated/program.js';
+    'shop/host/ts/driver.ts': `import { platformRun, setHost } from './laminar_generated/program.js';
 import { open } from './host.js';
 
 declare const process: { stdout: { write(text: string): void }; exitCode: number };
@@ -295,8 +295,8 @@ setHost({ stdout: (text) => process.stdout.write(text) });
 process.exitCode = platformRun();
 process.stdout.write(\`open: \${open.files} \${open.sockets}\\n\`);
 `,
-    'shop/host/ts/host.ts': `import type { LmFsLogLineArg0, LmNetLogLineArg0 } from '../../laminar_generated/bindings.js';
-import { LaminarThrow } from '../../laminar_generated/errors.js';
+    'shop/host/ts/host.ts': `import type { LmFsLogLineArg0, LmNetLogLineArg0 } from './laminar_generated/bindings.js';
+import { LaminarThrow } from './laminar_generated/errors.js';
 
 declare const process: { stdout: { write(text: string): void } };
 export const open = { files: 0, sockets: 0 };
@@ -504,10 +504,10 @@ export const STATUS = 5;
 export const REFERENCE = {
     adapter: { abiVersion: 3, runtimeServices: services, assembly: { module: 'host/ref' } },
     files: {
-        'shop/host/ref/driver.ts': `import { createProgram } from '../../laminar_generated/program.js';
-import { Entry_local_fs, Entry_local_net } from '../../laminar_generated/bindings.js';
-import type { LmHostOperations } from '../../laminar_generated/bindings.js';
-import { LaminarThrow } from '../../laminar_generated/errors.js';
+        'shop/host/ref/driver.ts': `import { createProgram } from './laminar_generated/program.js';
+import { Entry_local_fs, Entry_local_net } from './laminar_generated/bindings.js';
+import type { LmHostOperations } from './laminar_generated/bindings.js';
+import { LaminarThrow } from './laminar_generated/errors.js';
 
 declare const process: { stdout: { write(text: string): void }; exitCode: number };
 const open = { files: 0, sockets: 0 };
@@ -574,9 +574,9 @@ exposes [fs.Log as FsLog, net.Log as NetLog]
     }),
     'logs/entry.lm': 'fn platformRun() {\n    main()\n    0\n}\n()\n',
     'logs/host/wasm/driver.mjs': `import { readFileSync } from 'node:fs';
-import { createProgram } from '../../laminar_generated/loader.mjs';
+import { createProgram } from './laminar_generated/loader.mjs';
 import * as operations from './host.mjs';
-const bytes = readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url));
+const bytes = readFileSync(new URL('./laminar_generated/program.wasm', import.meta.url));
 process.exitCode = Number(createProgram(bytes, operations).platformRun());
 `,
     'logs/host/wasm/host.mjs': `const print = (text) => {

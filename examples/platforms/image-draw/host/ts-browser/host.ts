@@ -4,7 +4,7 @@
 // supplies the canvas table and the sinks: `present` copies the finished frame into the ambient
 // canvas target that `draw` (index.ts) installed for exactly this call, and `Driver.report`
 // collects diagnostics.
-import { createHostOperations } from '../../laminar_generated/host-adapter.js';
+import { createHostOperations } from './laminar_generated/host-adapter.js';
 import { canvases, imageDrawOperations, type CanvasEvent } from './operations.js';
 
 /** The canvas the page draws into. `put` receives one pixel as `[r, g, b, a]`. */

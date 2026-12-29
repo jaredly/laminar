@@ -279,7 +279,7 @@ const adapters = {
     'ts-node': { assembly: { module: 'host/ts', entry: 'driver.ts', operations: 'host.ts' } },
 };
 const hostFiles = {
-    'host/c/main.c': `#include "bindings.h"
+    'host/c/main.c': `#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 static lm_status print(void *context, lm_view text, lm_console_print_outcome *out) {
     (void)context;
@@ -335,7 +335,7 @@ func main() {
 	os.Exit(int(instance.PlatformRun().Value))
 }
 `,
-    'host/ts/driver.ts': `import { platformRun } from '../../laminar_generated/program.js';
+    'host/ts/driver.ts': `import { platformRun } from './laminar_generated/program.js';
 declare const process: { exitCode: number };
 try {
     process.exitCode = platformRun();
@@ -409,7 +409,7 @@ describe('hosts written against derived names', () => {
         () => {
             const project = derivedProject('ts', {
                 'host/ts/driver.ts': "import './host.js';\n",
-                'host/ts/host.ts': `import { platformRun } from '../../laminar_generated/program.js';
+                'host/ts/host.ts': `import { platformRun } from './laminar_generated/program.js';
 declare const process: { exitCode: number };
 ${tsHost.print}${tsHost.body}process.exitCode = platformRun();
 `,

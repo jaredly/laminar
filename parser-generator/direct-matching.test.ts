@@ -318,6 +318,22 @@ describe('repetition forms', () => {
         expect(run('Items', '(a.b, !, c.d)').type).toBe('failure');
         expect(run('Items', '()').type).toBe('success');
     });
+    test('many-items before other items stops at what its first item refuses', () => {
+        const { Grammar, option, list, b, lit, manyItems } = current;
+        const g = new Grammar({ defaultLayout: 'strict' }, layouts);
+        g.add('Arm', [
+            option(
+                list(' ', b('a', 'id'), manyItems('more', [lit('|'), b('a', 'id')]), lit('->')),
+                (v: any) => [v.a.text, v.more.map((x: any) => x.a.text)],
+            ),
+        ]);
+        const arm = (source: string) => g.parseSource('Arm', readSourceLayout(source).root);
+        expect(arm('a ->')).toMatchObject({ value: ['a', []] });
+        expect(arm('a | b | c ->')).toMatchObject({ value: ['a', ['b', 'c']] });
+        // Unlike `many`, a group that takes every entry leaves the items after it unmatched.
+        for (const source of ['a | b', 'a | ->', 'a | b c ->', 'a | b -> c'])
+            expect({ source, type: arm(source).type }).toEqual({ source, type: 'failure' });
+    });
     test('aliases normalize singleton wrapper coercion in either canonical order', () => {
         for (const layout of ['loose', 'reverseAlias'])
             for (const [source, expected] of [

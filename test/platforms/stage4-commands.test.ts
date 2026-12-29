@@ -17,7 +17,6 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { CompileError } from '@/src/frontend.ts';
 import {
-    GENERATED_BINDINGS_PATH,
     buildArtifact,
     deriveAssemblyFiles,
     emitArtifact,
@@ -87,7 +86,7 @@ describe('explicit platform detection', () => {
 });
 
 describe('derived assembly files', () => {
-    test('reads the declared trees and appends the coordinator bindings path', () => {
+    test('reads the declared trees and assets', () => {
         const root = realpathSync(mkdtempSync(join(tmpdir(), 'laminar-derive-')));
         roots.push(root);
         mkdirSync(join(root, 'host/c/include'), { recursive: true });
@@ -105,17 +104,14 @@ describe('derived assembly files', () => {
                     includeRoots: ['host/c/include'],
                     assets: [{ source: 'data/help.txt', destination: 'assets/help.txt' }],
                 },
-                bindings: GENERATED_BINDINGS_PATH,
             },
             'c-native',
         );
         if (!section.ok) throw Error(JSON.stringify(section.diagnostics));
         const paths = deriveAssemblyFiles(root, section.value).map((file) => file.path);
-        // The generated binding file is added by `prepareProject`, not by derivation.
         expect(paths).toContain('host/c/main.c');
         expect(paths).toContain('host/c/include/helper.h');
         expect(paths).toContain('data/help.txt');
-        expect(paths).not.toContain(GENERATED_BINDINGS_PATH);
     });
 
     test('rejects a symlinked host input', () => {
@@ -496,7 +492,7 @@ Console.line("last")
         const emit = cli('emit', w.file, ...strictTs, '-o', emitted);
         expect(emit.status).toBe(0);
         expect(emit.stdout).toContain('(emitted, cache ');
-        expect(existsSync(join(emitted, 'laminar_generated/program.ts'))).toBe(true);
+        expect(existsSync(join(emitted, 'host/ts/laminar_generated/program.ts'))).toBe(true);
         expect(existsSync(join(emitted, 'build/recipe.json'))).toBe(true);
         expect(existsSync(join(emitted, 'dist/host/ts/driver.js'))).toBe(false);
     });

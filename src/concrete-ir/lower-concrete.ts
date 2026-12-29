@@ -44,6 +44,7 @@ import {
     type SpecializationRoot,
 } from '../specialize/specialize.ts';
 import type { TargetConfig } from '../backend/target.ts';
+import { onePattern } from '../typed-ir/expand-arms.ts';
 import { nestedBlocks, typeKey, type TypedProgram } from '../typed-ir/typed-ir.ts';
 import {
     borrowedArguments,
@@ -620,6 +621,8 @@ export function lowerConcreteProgram(
                         out,
                         cases: i.cases.map((c) => ({
                             ...c,
+                            pattern: onePattern(c.pattern, i.origin),
+                            written: onePattern(c.written, i.origin),
                             body: lower(c.body, values.get(i.out.id) ?? divergentResult),
                             // With every field keeping its type, the owner keeps its layout.
                             form:

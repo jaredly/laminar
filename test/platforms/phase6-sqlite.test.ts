@@ -379,9 +379,9 @@ describe('contract and layout', () => {
             },
         );
         const hashes = new Map(artifact.description.files.map((f) => [f.path, f.sha256]));
-        expect(hashes.get('host/host/c/vendor/sqlite3.c')).toBe(sha(c));
-        expect(hashes.get('host/host/c/vendor/sqlite3.h')).toBe(sha(h));
-        expect(hashes.has('host/host/c/sqlite_amalgamation.c')).toBe(true);
+        expect(hashes.get('host/c/vendor/sqlite3.c')).toBe(sha(c));
+        expect(hashes.get('host/c/vendor/sqlite3.h')).toBe(sha(h));
+        expect(hashes.has('host/c/sqlite_amalgamation.c')).toBe(true);
         // The ts-node adapter has no vendored sources to inventory.
         const tsArtifact = emitArtifact(
             prepareProject(
@@ -970,7 +970,7 @@ describe('what invalidates a build', () => {
             'the C shell',
             'native',
             (w) => edit(w, 'host/c/main.c', 'static int enter(', '/* edited */\nstatic int enter('),
-            'host/host/c/main.c',
+            'host/c/main.c',
         ],
         [
             'the C part',
@@ -982,7 +982,7 @@ describe('what invalidates a build', () => {
                     '#define TAG_BASE',
                     '/* edited */\n#define TAG_BASE',
                 ),
-            'host/host/c/sqlite_part.c',
+            'host/c/sqlite_part.c',
         ],
         [
             'the C code for Db.open',
@@ -994,7 +994,7 @@ describe('what invalidates a build', () => {
                     'static lm_status db_open(',
                     '/* edited */\nstatic lm_status db_open(',
                 ),
-            'host/host/c/sqlite_open.c',
+            'host/c/sqlite_open.c',
         ],
         [
             'a header of the C part',
@@ -1006,7 +1006,7 @@ describe('what invalidates a build', () => {
                     '#define BEGIN',
                     '/* edited */\n#define BEGIN',
                 ),
-            'host/host/c/sqlite_part_internal.h',
+            'host/c/sqlite_part_internal.h',
         ],
         [
             'the amalgamation wrapper (its compile-time options)',
@@ -1018,25 +1018,25 @@ describe('what invalidates a build', () => {
                     '#define SQLITE_DQS 0',
                     '#define SQLITE_DQS 1',
                 ),
-            'host/host/c/sqlite_amalgamation.c',
+            'host/c/sqlite_amalgamation.c',
         ],
         [
             'the vendored amalgamation',
             'native',
             (w) => append(w, 'host/c/vendor/sqlite3.c', '\n/* patched */\n'),
-            'host/host/c/vendor/sqlite3.c',
+            'host/c/vendor/sqlite3.c',
         ],
         [
             'the vendored header',
             'native',
             (w) => append(w, 'host/c/vendor/sqlite3.h', '\n/* patched */\n'),
-            'host/host/c/vendor/sqlite3.h',
+            'host/c/vendor/sqlite3.h',
         ],
         [
             'an unused file under the vendored include root',
             'native',
             (w) => append(w, 'host/c/vendor/Readme.md', '\nedited\n'),
-            'host/host/c/vendor/Readme.md',
+            'host/c/vendor/Readme.md',
         ],
         [
             'the ts-node host code',
@@ -1114,7 +1114,9 @@ describe('what invalidates a build', () => {
                 // The generated program moved (the wrapper's text is not part of it); the foreign
                 // host sources did not.
                 const program =
-                    target === 'native' ? 'generated/program.c' : 'laminar_generated/program.ts';
+                    target === 'native'
+                        ? 'host/c/laminar_generated/program.c'
+                        : 'host/ts/laminar_generated/program.ts';
                 if (path !== 'entry.lm')
                     expect(after.files.get(program)).not.toBe(before.files.get(program));
                 for (const [other, hash] of before.files)

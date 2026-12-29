@@ -23,9 +23,9 @@
 // `screen` prints the rendered view and, for a rejected or invalid entry, the reason. With
 // `--state <file>` the host loads the file's snapshot at start-up (a `resume` frame) and rewrites it
 // after every entry that produced one: the model survives the process.
-import { LmList } from '../../laminar_generated/bindings.js';
-import { createProgram } from '../../laminar_generated/program.js';
-import { descriptor, encodeInput as encodeModel } from '../../laminar_generated/schema/model.js';
+import { LmList } from './laminar_generated/bindings.js';
+import { createProgram } from './laminar_generated/program.js';
+import { descriptor, encodeInput as encodeModel } from './laminar_generated/schema/model.js';
 import { Loop, fromHex, type Frame, type ViewNode } from './view.js';
 
 declare const process: {

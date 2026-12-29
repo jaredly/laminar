@@ -1,6 +1,6 @@
 // The direct Wasm boundary target: the files and recipe for the `wasm-direct-node` and
 // `wasm-direct-browser` profiles, plus the direct Wasm boundary plan.
-import { joinRelative } from '@/src/boundary/assemble/path.ts';
+import { GENERATED_DIRECTORY, joinRelative } from '@/src/boundary/assemble/path.ts';
 import { binaryFile, textFile } from '@/src/boundary/emit/files.ts';
 import { WirePlans, signaturePlan } from '@/src/boundary/emit/wire-plan.ts';
 import { lowerConcreteBoundary } from '@/src/backend/boundary-compile.ts';
@@ -482,17 +482,20 @@ export const wasmBoundaryTarget: BoundaryTarget = {
             host: browser ? 'browser' : 'node',
             embedded,
         });
-        const files: EmittedFile[] = [
-            binaryFile('laminar_generated/program.wasm', 'source', wasm),
-            textFile('laminar_generated/loader.mjs', 'source', loader.loader),
-            textFile('laminar_generated/loader.d.ts', 'binding', loader.declarations),
-            textFile('laminar_generated/program-bindings.json', 'binding', loader.bindings),
-        ];
         const w =
             assembly?.profile === 'wasm-direct-node' || assembly?.profile === 'wasm-direct-browser'
                 ? assembly.section
                 : undefined;
         const moduleStage = w ? w.module : 'host';
+        const directory = joinRelative(moduleStage, GENERATED_DIRECTORY);
+        const bindings = joinRelative(directory, 'program-bindings.json');
+        const loaderPath = joinRelative(directory, 'loader.mjs');
+        const files: EmittedFile[] = [
+            binaryFile(joinRelative(directory, 'program.wasm'), 'source', wasm),
+            textFile(loaderPath, 'source', loader.loader),
+            textFile(joinRelative(directory, 'loader.d.ts'), 'binding', loader.declarations),
+            textFile(bindings, 'binding', loader.bindings),
+        ];
         const entry = w?.entry ?? 'main.mjs';
         const operations = w?.operations;
         // An embedded product is imported, never launched: no driver is made runnable, and the
@@ -509,10 +512,8 @@ export const wasmBoundaryTarget: BoundaryTarget = {
             module: moduleStage,
             entry,
             ...(operations ? { operations } : {}),
-            bindings: 'laminar_generated/program-bindings.json',
-            executable: embedded
-                ? 'laminar_generated/loader.mjs'
-                : joinRelative(moduleStage, entry),
+            bindings,
+            executable: embedded ? loaderPath : joinRelative(moduleStage, entry),
             bridgeVersion: BRIDGE_VERSION,
             assets: shared.assets,
             ...(w

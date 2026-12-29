@@ -1,5 +1,6 @@
 import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import { structuralEqual } from '../structural-equal.ts';
+import { onePattern } from '../typed-ir/expand-arms.ts';
 import {
     focusPatternView,
     nestedBlocks,
@@ -22,8 +23,8 @@ export type FocusShape = {
 };
 /** Recomputed after substitution as well as at the generic optimized boundary. */
 export function focusShape(arm: Pick<FocusArm, 'pattern' | 'written'>): FocusShape {
-    const read = focusPatternView(arm.pattern),
-        write = focusPatternView(arm.written);
+    const read = focusPatternView(onePattern(arm.pattern)),
+        write = focusPatternView(onePattern(arm.written));
     const paths = (v: FocusPatternView) => ({
         fields: v.fields.map((f) => [f.source, f.view, typeKey(f.type)]),
         preserved: v.preserved,

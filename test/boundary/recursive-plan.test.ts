@@ -553,8 +553,9 @@ describe('recursive declarations compile', () => {
         () => {
             const { planned, tree, chain, rose } = fixtureNames();
             const root = scratch();
+            mkdirSync(join(root, 'laminar_generated'));
             writeFileSync(
-                join(root, 'bindings.h'),
+                join(root, 'laminar_generated/bindings.h'),
                 generateC(planned.boundary, planned.compiled.c).header,
             );
             const C = `lm_u_${chain.fingerprint}`;
@@ -565,7 +566,7 @@ describe('recursive declarations compile', () => {
                 .fingerprint;
             writeFileSync(
                 join(root, 'main.c'),
-                `#include "bindings.h"
+                `#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 int main(void) {
     ${C} end = ${C}_End();

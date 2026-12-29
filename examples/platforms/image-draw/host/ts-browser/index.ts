@@ -3,13 +3,13 @@
 // encodes the canonical transport bytes and runs the checked program against a canvas target.
 // The generated Laminar decoder remains the only constructor of the nominal `Config`; the
 // validation here is the same early, agreeing check the native CLI performs.
-import { createProgram } from '../../laminar_generated/program.js';
+import { createProgram } from './laminar_generated/program.js';
 import {
     decodeConfigInput,
     descriptor,
     encodeInput,
     type ConfigInput,
-} from '../../laminar_generated/schema/config.js';
+} from './laminar_generated/schema/config.js';
 import {
     hostOperations,
     reclaim,

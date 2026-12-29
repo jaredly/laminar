@@ -1,4 +1,4 @@
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 
 /* Input views are call-borrowed: write them out before returning. */

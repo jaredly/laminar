@@ -1,6 +1,6 @@
 // The C host of `c-functions.test.ts`, which has only the generated header.
 export const HOST = String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

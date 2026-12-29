@@ -160,9 +160,10 @@ let session: DevSession | undefined;
  * own import of this URL gives it the same module, whichever of the two is first.
  */
 const loaded: Promise<void> = (async () => {
-    if (served.swapKey === undefined) return;
+    const path = query.get('session');
+    if (path === null) return;
     try {
-        const url = new URL('/laminar_generated/dev-session.js', location.href).href;
+        const url = new URL(path, location.href).href;
         session = ((await import(url)) as { session: DevSession }).session;
     } catch (error) {
         report('The program did not load.', error);

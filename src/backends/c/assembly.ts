@@ -23,7 +23,12 @@ import {
     type InputProblem,
     type MaterializedTree,
 } from '@/src/boundary/assemble/inputs.ts';
-import { stageHostPath } from '@/src/boundary/assemble/path.ts';
+import {
+    collidesWithReserved,
+    GENERATED_DIRECTORY,
+    isUnder,
+    joinRelative,
+} from '@/src/boundary/assemble/path.ts';
 import {
     describeToolFailure,
     fingerprintParts,
@@ -285,63 +290,62 @@ export const cAssemblyDriver: AssemblyDriver = {
             throw Error('C assembly driver called for a non-C recipe');
         const entries: StagedEntry[] = [];
         const problems: InputProblem[] = [];
-        const generatedPaths = new Set<string>();
-        for (const file of emitted.files)
-            if (file.path.startsWith('generated/')) generatedPaths.add(file.path);
+        const generatedRoot = joinRelative(recipe.module, GENERATED_DIRECTORY);
+        const generatedPaths = new Set(
+            emitted.files.map((file) => file.path).filter((path) => isUnder(path, generatedRoot)),
+        );
 
         const inputs = recipe.inputs;
         const collected = new Map<string, MaterializedTree>();
+        const add = (file: MaterializedTree, role: 'source' | 'binding'): void => {
+            if (collected.has(file.inputPath)) return;
+            collected.set(file.inputPath, file);
+            if (collidesWithReserved(file.stagedPath)) {
+                problems.push({
+                    code: 'assembly/c-reserved-input',
+                    message: `C host input ${JSON.stringify(file.inputPath)} occupies a reserved artifact path`,
+                });
+                return;
+            }
+            entries.push(staged(file.inputPath, file.stagedPath, role, file.bytes));
+        };
         for (const root of [...(inputs?.sourceRoots ?? []), ...(inputs?.includeRoots ?? [])]) {
             const tree = collectTree(
                 ctx.materializer,
                 root,
-                stageHostPath,
+                (path) => path,
                 `source/include root ${JSON.stringify(root)}`,
             );
             problems.push(...tree.problems);
-            for (const file of tree.files) {
-                if (!collected.has(file.inputPath)) {
-                    collected.set(file.inputPath, file);
-                    entries.push(staged(file.inputPath, file.stagedPath, 'source', file.bytes));
-                }
-            }
+            for (const file of tree.files) add(file, 'source');
         }
         for (const source of inputs?.sources ?? []) {
             if (collected.has(source)) continue;
             const file = collectFile(
                 ctx.materializer,
                 source,
-                stageHostPath(source),
+                source,
                 `source ${JSON.stringify(source)}`,
             );
             problems.push(...file.problems);
-            if (file.file) {
-                collected.set(file.file.inputPath, file.file);
-                entries.push(
-                    staged(file.file.inputPath, file.file.stagedPath, 'source', file.file.bytes),
-                );
-            }
+            if (file.file) add(file.file, 'source');
         }
         if (inputs?.bindings && !collected.has(inputs.bindings)) {
             const file = collectFile(
                 ctx.materializer,
                 inputs.bindings,
-                stageHostPath(inputs.bindings),
+                inputs.bindings,
                 `binding file ${JSON.stringify(inputs.bindings)}`,
             );
             problems.push(...file.problems);
-            if (file.file) {
-                collected.set(file.file.inputPath, file.file);
-                entries.push(
-                    staged(file.file.inputPath, file.file.stagedPath, 'binding', file.file.bytes),
-                );
-            }
+            if (file.file) add(file.file, 'binding');
         }
         problems.push(
             ...scanCIncludes({
                 files: new Map([...collected].map(([path, file]) => [path, file.bytes])),
                 sourceRoots: inputs?.sourceRoots ?? [],
                 includeRoots: inputs?.includeRoots ?? [],
+                generatedRoot,
                 generatedPaths,
             }),
         );

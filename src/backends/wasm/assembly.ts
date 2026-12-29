@@ -15,7 +15,7 @@ import {
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
 import { canonicalJson } from '@/src/boundary/fingerprint.ts';
 import { collectFile, collectTree, type InputProblem } from '@/src/boundary/assemble/inputs.ts';
-import { joinRelative, stageHostPath } from '@/src/boundary/assemble/path.ts';
+import { isGeneratedPath, joinRelative, stageHostPath } from '@/src/boundary/assemble/path.ts';
 
 /**
  * Make the authored direct Wasm driver runnable. There is nothing to compile: the generated
@@ -102,8 +102,7 @@ export const wasmAssemblyDriver: AssemblyDriver = {
             );
             problems.push(...tree.problems);
             for (const file of tree.files) {
-                const relative = moduleRelative(file.inputPath, moduleRoot);
-                if (relative === 'laminar_generated' || relative.startsWith('laminar_generated/')) {
+                if (isGeneratedPath(file.stagedPath)) {
                     problems.push({
                         code: 'assembly/wasm-direct-reserved-input',
                         message: `Host input ${JSON.stringify(

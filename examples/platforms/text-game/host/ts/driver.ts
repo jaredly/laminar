@@ -1,6 +1,6 @@
 // Host-owned startup for the ts-node adapter: the host, not Laminar, owns process startup and
 // the exit-status policy. The platform entry returns the game's exit status.
-import { platformRun } from '../../laminar_generated/program.js';
+import { platformRun } from './laminar_generated/program.js';
 
 declare const process: {
     stderr: { write(text: string): void };

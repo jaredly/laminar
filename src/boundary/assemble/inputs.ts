@@ -329,9 +329,10 @@ export type IncludeScanInput = {
     readonly includeRoots: readonly string[];
     /** Generated files that are available as an implicit include root. */
     readonly generatedPaths: ReadonlySet<string>;
+    readonly generatedRoot: string;
 };
 
-/** Reject quoted includes that do not resolve inside source/include roots (or generated/). */
+/** Reject quoted includes that do not resolve inside the host or generated roots. */
 export function scanCIncludes(input: IncludeScanInput): InputProblem[] {
     const problems: InputProblem[] = [];
     const roots = [...input.sourceRoots, ...input.includeRoots];
@@ -366,13 +367,20 @@ export function scanCIncludes(input: IncludeScanInput): InputProblem[] {
                 return;
             }
             const include = directive.slice(1, -1);
-            const bases = [parentDir(path), ...input.includeRoots, ...input.sourceRoots];
+            const bases = [
+                parentDir(path),
+                input.generatedRoot,
+                ...input.includeRoots,
+                ...input.sourceRoots,
+            ];
             for (const base of bases) {
                 const candidate = resolveInclude(base, include);
-                if (candidate && input.files.has(candidate)) return;
+                if (
+                    candidate &&
+                    (input.files.has(candidate) || input.generatedPaths.has(candidate))
+                )
+                    return;
             }
-            const generated = resolveInclude('generated', include);
-            if (generated && input.generatedPaths.has(generated)) return;
             problems.push({
                 code: 'assembly/include-unresolved',
                 message: `${path}:${index + 1}: quoted include ${JSON.stringify(

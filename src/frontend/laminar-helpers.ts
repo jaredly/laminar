@@ -1,4 +1,4 @@
-import { Lens, Linear, IfPart, Pat, Term } from './ast.ts';
+import { Lens, Linear, IfPart, Pat, Term, type ArmPat, type OrPat } from './ast.ts';
 import { Op } from '@/parser-generator/lexer.ts';
 import { ActionFault } from '@/parser-generator/grammar-lexer.ts';
 
@@ -18,6 +18,13 @@ export const endOf = (part: unknown): { end?: number } => {
     const end = (part as { end?: number } | undefined)?.end;
     return end === undefined ? {} : { end };
 };
+
+/** What an arm matches: its one pattern, or the alternatives written `first | ...more`. */
+export function armPat(first: Pat, more: { pat: Pat }[]): ArmPat {
+    if (!more.length) return first;
+    const alternatives: OrPat['alternatives'] = [first, ...more.map((m) => m.pat)];
+    return { type: 'or', alternatives, loc: first.loc, ...endOf(alternatives.at(-1)) };
+}
 
 /**
  * One statement of a block, read flat before the block's action folds the statements into the

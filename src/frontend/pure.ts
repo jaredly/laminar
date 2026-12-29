@@ -1,4 +1,4 @@
-import type { File, FnArg, Lens, Linear, Pat, Term, TopItem, Type } from './ast.ts';
+import type { ArmPat, File, FnArg, Lens, Linear, Term, TopItem, Type } from './ast.ts';
 
 /** Translate parsed teaching syntax before name resolution. Keep the parsed tree for tooling. */
 export function rewritePure(source: File) {
@@ -72,7 +72,7 @@ export function rewritePure(source: File) {
         }
     }
 
-    function bind(b: { pat: Pat; mut?: boolean }, borrowed = false) {
+    function bind(b: { pat: ArmPat; mut?: boolean }, borrowed = false) {
         if (b.mut) reject('`mut`', b.pat.loc);
         if (!borrowed) b.mut = true;
     }

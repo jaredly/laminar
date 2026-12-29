@@ -1,4 +1,4 @@
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

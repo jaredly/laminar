@@ -3,7 +3,7 @@
 // result; 70 for an unexpected failure (a host exception or an uncatchable trap); 71 when a run
 // that otherwise succeeded left a database or statement open. A leak is reported as
 // `leaks: db=N stmt=M` on stderr and the leaked objects are then reclaimed.
-import { platformRun } from '../../laminar_generated/program.js';
+import { platformRun } from './laminar_generated/program.js';
 import { destroy, entryEnd, loadSqlite } from './host.js';
 
 declare const process: {

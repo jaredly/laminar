@@ -44,7 +44,7 @@ export function cTypes(header: string): CTypes {
 }
 
 export const C_CORPUS = (t: CTypes): string => String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>

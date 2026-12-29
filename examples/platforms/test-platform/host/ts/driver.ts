@@ -1,4 +1,4 @@
-import { platformRun, setHost } from '../../laminar_generated/program.js';
+import { platformRun, setHost } from './laminar_generated/program.js';
 
 declare const process: {
     stdout: { write(text: string): void };

@@ -1,0 +1,5 @@
+type error [unreachable-arm]: Nothing reaches this arm: the arms before it already match everything its patterns do
+  --> codes/unreachable-arm.lm:5:9
+    |
+  5 |         Square(1) | Point -> 3
+    |         ^^^^^^

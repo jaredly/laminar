@@ -132,8 +132,9 @@ anything else with no parsing code here.
    rule).
 8. **Effect rows are repeated.** `setup` and `session` list their effects in `platform.lm`, and the
    driver lists them again on the callback parameter and on itself.
-9. **Checked errors are caught case by case.** The driver spells out `Constraint` and `Failed` even
-   though it treats them alike.
+9. **Checked errors were caught case by case.** `Driver.start` treats `Constraint` and `Failed` alike
+   but had to spell out an arm for each; now one arm takes both, as `Constraint(m) | Failed(m) -> ...`
+   (`test/or-patterns.test.ts` covers the rules).
 10. **Only self tail calls are loops** (on Go). Writing the session as `guestLoop` and `roomLoop` that
     call each other would grow the stack for as long as the connection lasts.
 

@@ -1,7 +1,7 @@
 // Host-owned startup for the ts-node adapter. The generated module supplies the checked
 // application wrapper and a module-local host configuration; this file owns process startup
 // and exit-status policy, exactly as the C and Go hosts own their `main`.
-import { platformRun, setHost } from '../../laminar_generated/program.js';
+import { platformRun, setHost } from './laminar_generated/program.js';
 
 declare const process: {
     stdout: { write(text: string): void };

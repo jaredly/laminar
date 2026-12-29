@@ -692,6 +692,59 @@ A final `...rest -> body` arm narrows a union to the cases not completely handle
 arms. In contrast, `other -> other` preserves the whole original type. Use the latter to
 update one constructor and keep all other values unchanged. Empty matches are unsupported.
 
+### Several patterns in one arm
+
+An arm can list several patterns with ` | ` between them. It runs its body if any of them matches,
+trying them from left to right.
+
+```laminar
+type Shape = [Circle(Float), Square(Float), Tilted(Bool, Float), Empty]
+
+fn width(shape: Shape): Float {
+    match shape {
+        Circle(w) | Square(w) | Tilted(_, w) -> w
+        Empty -> 0.0
+    }
+}
+(width(Shape.Circle(2.0)), width(Shape.Tilted(true, 3.0)), width(Shape.Empty))
+```
+
+Every pattern of the arm must bind the same names, each at the same type, since the body is checked
+once. The names can be in another order or at another depth. Use `_` for a part that only some of the
+patterns have, as `Tilted(_, w)` does. `A(x) | B(y)` is an `or-pattern-names` error, and `x` as an
+`Int` in one pattern and a `String` in another is a `type-mismatch`.
+
+- Write the patterns of an arm on one line. `|` does not continue a line.
+- `|` goes between whole patterns only. Instead of `Some(A(x) | B(x))`, write each one out:
+  `Some(A(x)) | Some(B(x))`. `let` and parameter patterns do not take `|`.
+- `...rest` needs an arm of its own, after the others. It binds what none of their patterns cover.
+- `mut` goes before the first pattern and applies to all of them: `mut A(x) | B(x) -> x`.
+- Each pattern counts toward an exhaustive match. A pattern that adds nothing to those before it in
+  its arm is an error (`repeated-pattern`), and so is an arm with several patterns that earlier arms
+  already cover (`unreachable-arm`).
+
+In a borrowed match the names are lenses, and writing to one updates the owner through whichever
+pattern matched:
+
+```laminar
+type Counter = [Small(Int), Large(String, Int), Off]
+
+reset :: (mut ~Counter) => ()
+fn reset(mut ~counter) {
+    match ~counter {
+        Small(n) | Large(_, n) -> n = 0
+        Off -> ()
+    }
+}
+{
+    let mut counter = Counter.Large("many", 7)
+    reset(~counter)
+    counter
+}
+```
+
+The arms of a `catch` take several patterns too, as shown under [checked errors](#checked-errors).
+
 ## Lists and vectors
 
 Lists and vectors are different types with different literal and access syntax.
@@ -1069,6 +1122,30 @@ fn checked(n) {
 try { checked(-2) } catch {
     Negative(n) -> 0 - n
 }
+```
+
+One arm can handle several errors, by the same rules as [in a match](#several-patterns-in-one-arm):
+
+```laminar
+alias SaveError = [Constraint(String), Failed(String), Busy(Int)]
+
+save :: (Int) ={SaveError}> String
+fn save(n) {
+    match n {
+        0 -> throw Constraint("no rows")
+        1 -> throw Failed("disk full")
+        2 -> throw Busy(5)
+        _ -> "saved"
+    }
+}
+
+fn report(n) {
+    try { save(n) } catch {
+        Constraint(m) | Failed(m) -> "not saved: ${m}"
+        Busy(seconds) -> "try again in ${seconds}s"
+    }
+}
+(report(0), report(1), report(2), report(3))
 ```
 
 A catch arm for an error the body cannot throw is rejected as unreachable. A final `...rest`

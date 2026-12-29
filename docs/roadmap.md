@@ -56,7 +56,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Owned box reuse](plans/owned-box-reuse.md) — Proposed follow-up to [mutable heap boxes](done/mutable-boxes.md): a consuming match that rebuilds the same boxed variant writes into the consumed box instead of allocating another. Benchmark follow-ups are tracked separately in the [task](tasks/mutable-boxes-benchmark-followups.md). **Depends on:** [allocation counters](done/allocation-counters-plan.md), phase 1, for its resource assertions.
 
-- [ ] [Module-local generated files for platform hosts](plans/platform-module-local-generated.md) — Proposed phases 1–5: move generated files to `<module>/laminar_generated/` for TS, direct-Wasm, C and Go hosts, then add an example generation script and tests. Follow-up to the in-source generated files landed in [platform build in place](done/platform-build-in-place.md); C hosts and the module-local layout remain.
+- [x] [Module-local generated files for platform hosts](done/platform-module-local-generated.md) — Completed phases 1–5. TS, direct Wasm, C and Go hosts each own a `laminar_generated/` directory, and `bun run platforms:generate` refreshes the example mirrors.
 
 - [ ] [Platform unions 07: `Option(t)` across the boundary](plans/platform-unions-07-boundary-option.md) — Open follow-up to [03](done/platform-unions-03-boundary-lists.md) and [04](done/platform-unions-04-boundary-recursive-types.md): remove the TypeScript `Option` stop-gap and let `Option(t)` cross on all six profiles through the ordinary nominal-sum machinery, with conformance tests and guide updates. Task: [07](tasks/07-boundary-option.md).
 

@@ -1,7 +1,8 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
+import { isBranch } from '@/src/backend/imperative/statements.ts';
 import type { ForwardPlan } from '@/src/backend/lens-forward.ts';
-import { forgetEnded, irrefutable } from '@/src/backend/lens-joins.ts';
-import type { Cleanup } from '@/src/typed-ir/typed-ir.ts';
+import { bindAny, forgetEnded, irrefutable } from '@/src/backend/lens-joins.ts';
+import { armPatterns, type Cleanup, type IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import type { Cell, Data, Leaf } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { enterFocus } from './focus.ts';
@@ -68,8 +69,22 @@ function enterArm(
 ): void {
     if ('place' in arm) return enterFocus(f, i.value, arm, subject.expression, nested);
     const data = { expression: value(f, i.value), layout: f.outputLayouts.get(i.value)! };
-    if (f.borrowed.has(i.value)) bindInPlace(f, arm.pattern, data, nested);
-    else bind(f, arm.pattern, data, nested, f.sharedValues.has(i.value));
+    const bindOne = (p: IRPattern, body: Statement[]): void =>
+        f.borrowed.has(i.value)
+            ? bindInPlace(f, p, data, body)
+            : bind(f, p, data, body, f.sharedValues.has(i.value));
+    if (arm.pattern.kind !== 'or') return bindOne(arm.pattern, nested);
+    bindAny(f, armPatterns(arm.pattern), nested, {
+        bind: bindOne,
+        nothing: () => nothing(f.low),
+        join: (paths, cells, declarations) =>
+            joinPaths(f, paths, cells, declarations, 'versions', true),
+        select: (patterns, bodies, into) => {
+            const select: Statement[] = [];
+            emitMatch(f.low, patterns, bodies, data.expression, data.layout, select);
+            into.push(...select.map((s) => (isBranch(s) ? { ...s, pure: true as const } : s)));
+        },
+    });
 }
 
 /** A case whose arms give a value, which each assigns to `name`. */

@@ -7,7 +7,7 @@
 // holds for it and hands that object to `App.send`: no `data-*` lookup, no JSON, no decoding. The
 // handler's event and message types are the DOM's and the generated program's, so a mismatch fails the
 // build. A listener lives only as long as the element it is on; a repaint replaces both.
-import { hot } from '../../laminar_generated/program.js';
+import { hot } from './laminar_generated/program.js';
 import type { App } from './index.js';
 import { toVirtual, type VNode } from './vdom.js';
 

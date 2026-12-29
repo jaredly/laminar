@@ -437,8 +437,8 @@ describe('platform applications emit native source', () => {
         const result = inspectApplication(source, 'c');
         expect(result.error).toBeUndefined();
         expect(result.code).not.toContain('playground assembles none');
-        expect(result.code).toContain('generated/bindings.h');
-        expect(result.code).toContain('generated/program.c');
+        expect(result.code).toContain('laminar_generated/bindings.h');
+        expect(result.code).toContain('laminar_generated/program.c');
         // The demo-io adapter's C symbols (derived from `File.writeBytes`) are what the program calls.
         expect(result.code).toContain('file_write_bytes');
         expect(result.code).toContain('#include');

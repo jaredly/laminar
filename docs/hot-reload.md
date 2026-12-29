@@ -208,9 +208,10 @@ TypeScript is checked with the pinned `tsc` (`noEmit`, `isolatedModules`). Its e
 and to the overlay, which says the page still runs. They never reload a page, and a later clean check
 removes them.
 
-**Generated files.** Each build writes its `laminar_generated/` declarations into the platform package,
-as `build` does, so that editors and `tsc` resolve a host's imports without a build. The package's
-`program.ts` receives the page's facade rather than the program. If you check those files in, `laminar dev` changes them; `laminar build` writes the program back. A bundled or locked package is not written.
+**Generated files.** Each build writes `laminar_generated/` under the browser host module so
+editors and `tsc` can resolve the host's imports. `laminar dev` writes the page facade to
+`program.ts`. `laminar build` writes the generated program there. Bundled and locked packages
+remain read-only.
 
 **Serving.** The server listens on `127.0.0.1` only. It answers a request only when the `Host` is
 `127.0.0.1` or `localhost` with its port, and the page's WebSocket only when the `Origin` is the same.

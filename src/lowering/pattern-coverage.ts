@@ -5,7 +5,7 @@ import { mapType, type Ty } from '../frontend/types.ts';
 import type { CoverageDomain, CoveragePattern, CoverageConstructor } from '../pattern-coverage.ts';
 
 export function sourcePattern(p: Pat | undefined): CoveragePattern {
-    if (!p || ['id', 'drop', 'others'].includes(p.type)) return null;
+    if (!p || p.type === 'id' || p.type === 'drop' || p.type === 'others') return null;
     if (p.type === 'lens') return sourcePattern(p.inner);
     if (p.type === 'bool') return { tag: p.value ? '$true' : '$false' };
     if (p.type === 'tuple') return { tag: '$tuple', args: p.items.map(sourcePattern) };
@@ -17,7 +17,24 @@ export function sourcePattern(p: Pat | undefined): CoveragePattern {
         };
     if (p.type === 'constructor' && p.wrapper) return sourcePattern(p.args[0]);
     if (p.type === 'constructor') return { tag: p.name, args: p.args.map(sourcePattern) };
-    return { tag: '$literal' };
+    return { tag: literalTag(p) };
+}
+
+/**
+ * A literal's value, so that one can be seen to repeat another. Coverage of its type, which has no
+ * list of constructors, takes no account of it. Two spellings of one value may differ here, never
+ * the other way round.
+ */
+function literalTag(p: Pat & { type: 'number' | 'char' | 'string' }): string {
+    if (p.type !== 'number') return `$${p.type}:${p.type === 'char' ? p.value : p.text}`;
+    if (Object.is(p.value, -0)) return '$number:-0';
+    const whole =
+        p.int !== undefined
+            ? BigInt(p.int)
+            : Number.isSafeInteger(p.value)
+              ? BigInt(p.value)
+              : p.value;
+    return `$number:${whole}`;
 }
 
 export function sourceDomain(

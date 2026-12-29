@@ -9,8 +9,9 @@ import { basename, resolve } from 'node:path';
 import { missingHostModules } from '../backends/ts/assembly.ts';
 import { tsHostAdapterFiles, tsProgramFiles } from '../backends/ts/boundary.ts';
 import { runtimeSupportFiles } from '../backends/ts/build.ts';
-import { joinRelative } from '../boundary/assemble/path.ts';
+import { GENERATED_DIRECTORY, isGeneratedPath, joinRelative } from '../boundary/assemble/path.ts';
 import { canonicalJson, isReferenceAbi, type ValidatedBoundary } from '../boundary/index.ts';
+import type { AssemblyTSSection } from '../boundary/types.ts';
 import { hostInterpreterSource } from '../boundary-targets.ts';
 import type { CompileSession } from '../cache-types.ts';
 import { COMPILER_VERSION } from '../compiler-version.ts';
@@ -46,6 +47,8 @@ export type DevBuild = {
     readonly page?: string;
     /** The path in `files` of the host module that a page imports. */
     readonly entry: string;
+    /** The path in `files` of the module that manages a page's generations, if supported. */
+    readonly sessionPath?: string;
     /** `program` if nothing but Laminar code differs from the last good build. */
     readonly scope: 'program' | 'all';
     /**
@@ -59,8 +62,8 @@ export type DevBuild = {
     readonly unswappable?: string;
     /**
      * The TypeScript that the host and its generated declarations are made of, by path in the
-     * platform package (`host/...`, `laminar_generated/...`). `laminar dev` checks it with `tsc` and
-     * mirrors its `laminar_generated/` files into the package. It holds no generation and no session
+     * platform package. `laminar dev` checks it with `tsc` and mirrors the host's
+     * `laminar_generated/` files into the package. It holds no generation and no session
      * module, which change with every build.
      */
     readonly sources: readonly SourceFile[];
@@ -220,12 +223,21 @@ export class DevSession {
             reads,
         });
         const boundary = validateProject(project);
-        const host = this.#hostFiles(project, boundary, reads);
+        const assembly = boundary.assemblySection;
+        if (assembly?.profile !== 'ts-browser')
+            throw new Error('A ts-browser project has no ts-browser assembly');
+        const host = this.#hostFiles(project, assembly.section, reads);
         const { page, entry, surroundings } = host;
         const generation = (this.#last?.generation ?? 0) + 1;
-        const program = this.#programFiles(project, boundary, generation, surroundings);
+        const program = this.#programFiles(
+            project,
+            boundary,
+            assembly.section.module,
+            generation,
+            surroundings,
+        );
         const files = new Map([...host.files, ...program.files]);
-        const { swapKey, unswappable } = program;
+        const { swapKey, unswappable, sessionPath } = program;
         const sources = [...host.sources, ...program.sources];
 
         const scope = this.#last && surroundings === this.#surroundings ? 'program' : 'all';
@@ -235,6 +247,7 @@ export class DevSession {
             files,
             page,
             entry,
+            sessionPath,
             scope,
             swapKey,
             unswappable,
@@ -248,32 +261,41 @@ export class DevSession {
     #programFiles(
         project: PreparedPlatformProject,
         boundary: ValidatedBoundary,
+        module: string,
         generation: number,
         surroundings: string,
-    ): Pick<DevBuild, 'files' | 'swapKey' | 'unswappable' | 'sources'> {
+    ): Pick<DevBuild, 'files' | 'sessionPath' | 'swapKey' | 'unswappable' | 'sources'> {
         const options = {
             // As `build` without `--optimize`.
             optimization: { optimize: false },
             optimizationMemo: project.moduleOptions.optimization,
         };
-        const schemas = schemaArtifactFiles(project.profile, project.resolvedSchemas);
+        const inModule = (path: string) => joinRelative(module, path);
+        const inModuleSource = (file: SourceFile): SourceFile => ({
+            ...file,
+            path: inModule(file.path),
+        });
+        const schemas = schemaArtifactFiles(project.profile, project.resolvedSchemas).map(
+            inModuleSource,
+        );
         const served = (sources: readonly SourceFile[]) =>
             sources.map((source) => [compiledPath(source.path), this.#script(source)] as const);
         if (!isReferenceAbi(boundary.abiVersion)) {
-            const generated = [...tsProgramFiles(boundary, options), ...schemas];
+            const generated = [...tsProgramFiles(boundary, options, module), ...schemas];
             return { files: new Map(served(generated)), sources: generated };
         }
 
         const { program, bindings, suspending } = emitGeneration(boundary, options);
+        const generatedPath = (file: string) => inModule(`${GENERATED_DIRECTORY}/${file}`);
         const perBuild: SourceFile[] = [
-            { path: 'laminar_generated/bindings.ts', text: bindings! },
+            { path: generatedPath('bindings.ts'), text: bindings! },
             ...schemas,
-            ...tsHostAdapterFiles(boundary, hostInterpreterSource),
+            ...tsHostAdapterFiles(boundary, hostInterpreterSource, module),
         ];
         // What a page's host imports: the facade and its runtime, and the declarations of the session.
-        const declared = [...facadeOf(), ...perBuild];
+        const declared = [...facadeOf().map(inModuleSource), ...perBuild];
         const support = Object.entries(runtimeSupportFiles()).map(([name, text]) => ({
-            path: `laminar_generated/${name}`,
+            path: generatedPath(name),
             text,
         }));
         let key: string;
@@ -285,30 +307,31 @@ export class DevSession {
             unswappable = error instanceof Error ? error.message : String(error);
             key = `generation-${generation}`;
         }
-        const session = sessionFile({
+        const session = sessionFile(module, {
             server: this.id,
             generation,
             swapKey: key,
             stateKey: this.stateKey,
         });
+        const sessionPath = compiledPath(session.path);
         const files = new Map([
-            ...servedFacade(),
+            ...Array.from(servedFacade(), ([path, file]) => [inModule(path), file] as const),
             ...served(perBuild),
             // By one name for all generations, so that only the last one's text is remembered.
             [
                 compiledPath(generationPath(generation)),
-                this.#script({ path: 'laminar_generated/program.ts', text: program }),
+                this.#script({ path: generatedPath('program.ts'), text: program }),
             ] as const,
             // Plain JavaScript as it is.
-            [compiledPath(session.path), script(session.text)] as const,
+            [sessionPath, script(session.text)] as const,
         ]);
-        return { files, swapKey: key, unswappable, sources: declared };
+        return { files, sessionPath, swapKey: key, unswappable, sources: declared };
     }
 
     /** The files that are not made from Laminar code, and a hash of all that they depend on. */
     #hostFiles(
         project: PreparedPlatformProject,
-        boundary: ValidatedBoundary,
+        section: AssemblyTSSection,
         reads: BuildInputs,
     ): {
         files: Map<string, ServedFile>;
@@ -317,10 +340,6 @@ export class DevSession {
         entry: string;
         surroundings: string;
     } {
-        const assembly = boundary.assemblySection;
-        if (assembly?.profile !== 'ts-browser')
-            throw new Error('A ts-browser project has no ts-browser assembly');
-        const { section } = assembly;
         const inHost = (path: string) => joinRelative(section.module, path);
         const entry = inHost(section.entry);
         const given = this.#options.page;
@@ -330,8 +349,7 @@ export class DevSession {
 
         const sources = new Map<string, Uint8Array>();
         for (const { path, bytes } of project.files)
-            // The boundary's own `laminar_generated/bindings.json` is among them.
-            if (bytes && !path.startsWith('laminar_generated/')) sources.set(path, bytes);
+            if (bytes && !isGeneratedPath(path)) sources.set(path, bytes);
         if (given) {
             reads.file(given);
             sources.set(page!, new TextEncoder().encode(readInput(resolve(given), 'page')));
