@@ -1,4 +1,3 @@
-import { refuseReleasedArguments } from '../../typed-ir/place-semantics.ts';
 import { verifyIR } from '@/src/verification.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
@@ -18,7 +17,6 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
 
 /** Internal lowering consumes the explicit verified generic optimization stage. */
 export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions = {}): TsLowered {
-    refuseReleasedArguments(optimized.body, 'TypeScript');
     const { emitCache, optimizationMemo, ...emitted } = options;
     if (!emitCache) return emitOptimizedTs(optimized, emitted);
     const text = emitCache.memo(

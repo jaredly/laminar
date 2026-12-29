@@ -1,20 +1,21 @@
 /**
  * Return borrow clauses: see `docs/plans/return-borrow-annotations-plan.md`. The checker, the IR
- * verifier and the reference evaluator end a released argument as the call returns; the other
- * backends refuse such a call until they do. Each fixture is checked as written, and without its
+ * verifier, the reference evaluator and the TypeScript backend end a released argument as the call
+ * returns; the other backends refuse such a call until they do. Each fixture is checked as written, and without its
  * clause, which shows that it is the clause that makes the difference.
  */
-import { describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import {
     checkSource,
     compileLinear,
     compileWasmSource,
     firstCode,
 } from './backend/checked-source.ts';
+import { buildTs, type TsBuild } from '../src/backends/ts/build.ts';
+import { compileTs } from '../src/compiler.ts';
 import { internalOutputBindings } from './backend/internal-output.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { returnBorrowFixtures, withoutBorrows } from './backend/return-borrow-samples.ts';
-import { lowerTs } from '../src/backends/ts/lower.ts';
 import { boundaryTypeKey } from '../src/boundary/function-types.ts';
 import { importScheme } from '../src/core/ir-scheme.ts';
 import { freshEffect } from '../src/effects.ts';
@@ -277,22 +278,22 @@ const outputOf = (source: string) =>
         checkSource(prints + source, { serviceBindings: internalOutputBindings() }),
     ).output.split('\n');
 
-describe('completing released arguments', () => {
-    it.each([
-        [
-            'recursion',
-            `walk :: (x: mut ~Int, y: mut ~Int, Int) => mut ~Int borrows [y]
+/** Programs, and the lines that they print. */
+const completions: [string, string, string[]][] = [
+    [
+        'recursion',
+        `walk :: (x: mut ~Int, y: mut ~Int, Int) => mut ~Int borrows [y]
 fn walk(mut ~x, mut ~y, n) ~{match n {0 -> y; _ -> walk(~x, ~y, n - 1)}}
 { let mut a = 1
   let mut b = 2
   { let s = ~walk(~a, ~b, 3)
     a := 5
     record("\${dup(~a)} \${dup(~s)}") } }`,
-            ['5 2'],
-        ],
-        [
-            'mutual recursion',
-            `${producer}even :: (x: mut ~Int, Int) => own ~Int borrows []
+        ['5 2'],
+    ],
+    [
+        'mutual recursion',
+        `${producer}even :: (x: mut ~Int, Int) => own ~Int borrows []
 fn even(mut ~x, n) ~{match n {0 -> open(~x); _ -> odd(~x, n - 1)}}
 odd :: (x: mut ~Int, Int) => own ~Int borrows []
 fn odd(mut ~x, n) ~even(~x, n)
@@ -300,11 +301,11 @@ fn odd(mut ~x, n) ~even(~x, n)
   { let s = ~even(~a, 3)
     a := 5
     record("\${dup(~a)} \${dup(~s)}") } }`,
-            ['open 1', '5 101', 'close 101'],
-        ],
-        [
-            'a method, directly and through a where clause',
-            `type Box = Int
+        ['open 1', '5 101', 'close 101'],
+    ],
+    [
+        'a method, directly and through a where clause',
+        `type Box = Int
 impl Box {
     rel :: (Box, x: mut ~Int) => own ~Int borrows []
     fn rel(Box.(k), mut ~x) ~{
@@ -327,11 +328,11 @@ fn use(k, mut ~x) {
     d := 2
     record("\${dup(~d)} \${dup(~s)}") }
   use(Box.(200), ~d) }`,
-            ['2 101', '9 202'],
-        ],
-        [
-            'a contract written as an alias, on a definition and a callback',
-            `${producer}alias Producer = (db: mut ~Int) => own ~Int borrows []
+        ['2 101', '9 202'],
+    ],
+    [
+        'a contract written as an alias, on a definition and a callback',
+        `${producer}alias Producer = (db: mut ~Int) => own ~Int borrows []
 made :: Producer
 fn made(mut ~db) ~open(~db)
 use :: ((Producer, Int), mut ~Int) => ()
@@ -343,29 +344,29 @@ fn use(pair, mut ~db) {
 }
 { let mut d = 1
   use((made, 0), ~d) }`,
-            ['open 1', '9 101', 'close 101'],
-        ],
-        [
-            'a released owned lens stays owned by the caller',
-            `${producer}fn consume(own ~h) {record("consume \${dup(~h)}")}
+        ['open 1', '9 101', 'close 101'],
+    ],
+    [
+        'a released owned lens stays owned by the caller',
+        `${producer}fn consume(own ~h) {record("consume \${dup(~h)}")}
 { let mut d = 1
   let h = ~open(~d)
   { let s = ~open(~h)
     consume(~h)
     record("s \${dup(~s)}") } }`,
-            ['open 1', 'open 101', 'consume 101', 'close 101', 's 201', 'close 201'],
-        ],
-        [
-            'a released temporary owned lens ends at the call',
-            `${producer}{ let mut d = 1
+        ['open 1', 'open 101', 'consume 101', 'close 101', 's 201', 'close 201'],
+    ],
+    [
+        'a released temporary owned lens ends at the call',
+        `${producer}{ let mut d = 1
   { let s = ~open(~open(~d))
     d := 7
     record("\${dup(~d)} \${dup(~s)}") } }`,
-            ['open 1', 'open 101', 'close 101', '7 201', 'close 201'],
-        ],
-        [
-            'computed and case arguments before and after a retained one',
-            `${logged}${mix}{ let mut a = 1
+        ['open 1', 'open 101', 'close 101', '7 201', 'close 201'],
+    ],
+    [
+        'computed and case arguments before and after a retained one',
+        `${logged}${mix}{ let mut a = 1
   let mut b = 2
   let mut c = 3
   { let m = ~mix(~{let t = ~a
@@ -374,11 +375,11 @@ fn use(pair, mut ~db) {
     c := 30
     record("held \${dup(~a)} \${dup(~c)} \${dup(~m)}") }
   record("\${dup(~a)} \${dup(~b)} \${dup(~c)}") }`,
-            ['restore c 3', 'restore a 1', 'held 10 30 2', 'restore b 2', '10 2 30'],
-        ],
-        [
-            'a released tuple argument',
-            `${logged}second :: (a: mut ~(Int, Int), b: mut ~Int) => mut ~Int borrows [b]
+        ['restore c 3', 'restore a 1', 'held 10 30 2', 'restore b 2', '10 2 30'],
+    ],
+    [
+        'a released tuple argument',
+        `${logged}second :: (a: mut ~(Int, Int), b: mut ~Int) => mut ~Int borrows [b]
 fn second(mut ~a, mut ~b) ~b
 { let mut a = 1
   let mut c = 3
@@ -387,11 +388,11 @@ fn second(mut ~a, mut ~b) ~b
     a := 10
     c := 30
     record("\${dup(~a)} \${dup(~c)} \${dup(~m)}") } }`,
-            ['restore c 3', '10 30 2'],
-        ],
-        [
-            'a throw before the yield restores every argument',
-            `${logged}alias Err = [Bad]
+        ['restore c 3', '10 30 2'],
+    ],
+    [
+        'a throw before the yield restores every argument',
+        `${logged}alias Err = [Bad]
 fn refuse(n) { if n > 0 { throw Bad } else { () } }
 t :: (a: mut ~Int, b: mut ~Int, c: mut ~Int) ={Err}> mut ~Int borrows [b]
 fn t(mut ~a, mut ~b, mut ~c) ~{
@@ -411,15 +412,185 @@ fn main() {
     record("\${dup(~a)} \${dup(~b)} \${dup(~c)}")
 }
 main()`,
-            ['restore c 3', 'restore b 2', 'restore a 1', 'caught', '1 2 3'],
+        ['restore c 3', 'restore b 2', 'restore a 1', 'caught', '1 2 3'],
+    ],
+    [
+        'computed arguments of a self tail call, released and retained',
+        `${logged}walk :: (x: mut ~Int, y: mut ~Int, Int) => mut ~Int borrows [y]
+fn walk(mut ~x, mut ~y, n) ~{match dup(~n) {0 -> y; _ -> walk(~logged("x\${dup(~n)}", ~x), ~logged("y\${dup(~n)}", ~y), n - 1)}}
+{ let mut a = 1
+  let mut b = 2
+  { let s = ~walk(~a, ~b, 3)
+    a := 5
+    record("\${dup(~a)} \${dup(~s)}") }
+  record("done \${dup(~a)} \${dup(~b)}") }`,
+        [
+            'restore x1 1',
+            'restore x2 1',
+            'restore x3 1',
+            '5 2',
+            'restore y1 2',
+            'restore y2 2',
+            'restore y3 2',
+            'done 5 2',
         ],
-    ])('%s', (_, source, expected) => {
-        expect(outputOf(source)).toEqual([...expected, '']);
-    });
+    ],
+    [
+        'a self tail call with a scope to end after the result',
+        `${producer}${logged}again :: (x: mut ~Int, Int) => own ~Int borrows []
+fn again(mut ~x, n) ~{
+    let t = ~{
+        lens v <- dup(~n)
+        record("end scope \${dup(~v)}")
+    }
+    match dup(~t) {0 -> open(~x); _ -> again(~logged("x\${dup(~t)}", ~x), dup(~t) - 1)}
+}
+{ let mut a = 1
+  { let s = ~again(~a, 2)
+    a := 5
+    record("\${dup(~a)} \${dup(~s)}") } }`,
+        [
+            'open 1',
+            'restore x1 1',
+            'restore x2 1',
+            '5 101',
+            'close 101',
+            'end scope 0',
+            'end scope 1',
+            'end scope 2',
+        ],
+    ],
+    [
+        'a throw at the end of a chain of self tail calls',
+        `${logged}alias Err = [Bad]
+fn refuse() { throw Bad }
+walk :: (x: mut ~Int, y: mut ~Int, Int) ={Err}> mut ~Int borrows [y]
+fn walk(mut ~x, mut ~y, n) ~{match dup(~n) {0 -> { let _ = refuse()
+  y }; _ -> walk(~logged("x\${dup(~n)}", ~x), ~logged("y\${dup(~n)}", ~y), n - 1)}}
+fn main() {
+  let mut a = 1
+  let mut b = 2
+  try { let s = ~walk(~a, ~b, 2)
+    record("got \${dup(~s)}") } catch { Bad -> record("caught") }
+  record("\${dup(~a)} \${dup(~b)}") }
+main()`,
+        ['restore y1 2', 'restore x1 1', 'restore y2 2', 'restore x2 1', 'caught', '1 2'],
+    ],
+    [
+        'a failure while the result is in use',
+        `${producer}${logged}alias Err = [Bad]
+fn refuse() { throw Bad }
+${mix}fn main() {
+  let mut a = 1
+  let mut b = 2
+  let mut c = 3
+  try { let m = ~mix(~logged("a", ~a), ~logged("b", ~b), ~logged("c", ~c))
+    let s = ~open(~a)
+    record("held \${dup(~m)} \${dup(~s)}")
+    refuse() } catch { Bad -> record("caught") }
+  record("\${dup(~a)} \${dup(~b)} \${dup(~c)}") }
+main()`,
+        [
+            'restore c 3',
+            'restore a 1',
+            'open 1',
+            'held 2 101',
+            'close 101',
+            'restore b 2',
+            'caught',
+            '1 2 3',
+        ],
+    ],
+    [
+        'a forwarded result, from either arm of a match',
+        `${logged}two :: (a: mut ~Int, b: mut ~Int) => mut ~Int borrows [b]
+fn two(mut ~a, mut ~b) ~b
+forward :: (a: mut ~Int, b: mut ~Int, Int) => mut ~Int borrows [b]
+fn forward(mut ~a, mut ~b, k) ~{match dup(~k) {
+    1 -> two(~logged("t", ~a), ~b)
+    _ -> two(~logged("a", ~a), ~logged("b", ~b))
+}}
+{ let mut a = 1
+  let mut b = 2
+  { let m = ~forward(~logged("oa", ~a), ~b, 1)
+    a := 10
+    record("held \${dup(~a)} \${dup(~m)}") }
+  { let m = ~forward(~a, ~logged("ob", ~b), 0)
+    a := 20
+    record("held \${dup(~a)} \${dup(~m)}") }
+  record("\${dup(~a)} \${dup(~b)}") }`,
+        [
+            'restore t 1',
+            'restore oa 1',
+            'held 10 2',
+            'restore a 10',
+            'held 20 2',
+            'restore b 2',
+            'restore ob 2',
+            '20 2',
+        ],
+    ],
+    [
+        'a result that is assigned and not kept',
+        `${logged}two :: (a: mut ~(Int, Int), b: mut ~Int) => mut ~Int borrows [b]
+fn two(mut ~a, mut ~b) ~b
+{ let mut a = 1
+  let mut c = 3
+  let mut b = 2
+  { let old = two(~(logged("a", ~a), logged("c", ~c)), ~logged("b", ~b)) := 7
+    record("old \${old} \${dup(~a)} \${dup(~b)}") }
+  record("\${dup(~a)} \${dup(~b)}") }`,
+        ['restore c 3', 'restore a 1', 'restore b 7', 'old 2 1 7', '1 7'],
+    ],
+    [
+        'tasks whose released arguments wait as they are restored',
+        `${producer}fn slow(name, mut ~x) ~{
+    lens v <- x
+    sleep(1)
+    record("restore \${name} \${dup(~v)}")
+    x := v
+}
+two :: (x: mut ~Int, y: mut ~Int) => mut ~Int borrows [y]
+fn two(mut ~x, mut ~y) ~y
+walk :: (x: mut ~Int, y: mut ~Int, Int) => mut ~Int borrows [y]
+fn walk(mut ~x, mut ~y, n) ~{match dup(~n) {0 -> y; _ -> walk(~slow("w", ~x), ~y, n - 1)}}
+fn job(k) {
+    let mut a = k
+    let mut b = k + 1
+    { let m = ~two(~slow("a", ~a), ~slow("b", ~b))
+      let s = ~open(~slow("o", ~a))
+      record("held \${dup(~a)} \${dup(~m)} \${dup(~s)}") }
+    { let m = ~walk(~a, ~b, 2)
+      record("walked \${dup(~a)} \${dup(~m)}") }
+    record("job \${dup(~a)} \${dup(~b)}")
+}
+{ let t = ~async job(1)
+  Task.await(~t)
+  job(10) }`,
+        [
+            ...['1 2 101', '10 11 110'].flatMap((held) => {
+                const [a, b, s] = held.split(' ');
+                return [
+                    `restore a ${a}`,
+                    `open ${a}`,
+                    `restore o ${a}`,
+                    `held ${held}`,
+                    `close ${s}`,
+                    `restore b ${b}`,
+                    `restore w ${a}`,
+                    `restore w ${a}`,
+                    `walked ${a} ${b}`,
+                    `job ${a} ${b}`,
+                ];
+            }),
+        ],
+    ],
+];
 
-    it('keeps the contract of an imported function', () => {
-        const files = {
-            '/app/Lib.lm': `type Lib = [Lib]
+/** A program that calls a releasing function of another module, and gives [3, 101, 102]. */
+function importing() {
+    const files = {
+        '/app/Lib.lm': `type Lib = [Lib]
 impl Lib {
   open :: (db: mut ~Int) => own ~Int borrows []
   fn open(mut ~db) ~{
@@ -429,22 +600,30 @@ impl Lib {
   }
 }
 `,
-        };
-        const program = checkProgram(
-            {
-                id: '/app/main.lm',
-                path: '/app/main.lm',
-                text: `import Lib
+    };
+    return checkProgram(
+        {
+            id: '/app/main.lm',
+            path: '/app/main.lm',
+            text: `import Lib
 { let mut d = 1
   let a = ~Lib.open(~d)
   d := 2
   let b = ~Lib.open(~d)
   d := 3
   (dup(~d), dup(~a), dup(~b)) }`,
-            },
-            { host: new MemoryModuleHost(files) },
-        );
-        expect(executeTypedProgram(program) as unknown).toEqual([3, 101, 102]);
+        },
+        { host: new MemoryModuleHost(files) },
+    );
+}
+
+describe('completing released arguments', () => {
+    it.each(completions)('%s', (_, source, expected) => {
+        expect(outputOf(source)).toEqual([...expected, '']);
+    });
+
+    it('keeps the contract of an imported function', () => {
+        expect(executeTypedProgram(importing()) as unknown).toEqual([3, 101, 102]);
     });
 });
 
@@ -607,12 +786,52 @@ fn f(mut ~x, mut ~y, mut ~z) ${body}
     });
 });
 
+describe('return borrows on the TypeScript backend', () => {
+    const programs = [
+        ...returnBorrowFixtures.flatMap(({ name, source, feature }) =>
+            'output' in feature ? [{ name, source }] : [],
+        ),
+        ...completions.map(([name, source]) => ({ name, source: prints + source })),
+    ];
+
+    for (const debug of [false, true])
+        describe(debug ? 'in a debug build' : 'in a release build', () => {
+            let build: TsBuild;
+            let expected: string[];
+            beforeAll(() => {
+                const checked = programs.map(({ source }) =>
+                    checkSource(source, { serviceBindings: internalOutputBindings() }),
+                );
+                expected = checked.map((program) => referenceRun(program).output);
+                build = buildTs(
+                    [...checked, importing()].map((program, n) => ({
+                        name: `borrows${n}`,
+                        source: compileTs(program, { debug }).code,
+                    })),
+                    ['bun'],
+                );
+            }, 120_000);
+            afterAll(() => build?.cleanup());
+
+            it.each(programs.map(({ name }, n) => [name, n] as const))(
+                'prints what the reference does: %s',
+                (_, n) => {
+                    expect(build.runs[n]!.stdout).toBe(expected[n]!);
+                    expect(build.runs[n]!.result).toHaveProperty('result');
+                },
+            );
+
+            it('keeps the contract of an imported function', () => {
+                expect(build.runs[programs.length]!.result).toEqual({ result: [3, 101, 102] });
+            });
+        });
+});
+
 describe('backends that do not release yet', () => {
     const source = prints + returnBorrowFixtures[0]!.source.slice(prints.length);
     const options = () => ({ serviceBindings: internalOutputBindings() });
 
     it.each<[string, () => unknown]>([
-        ['TypeScript', () => lowerTs(checkSource(source, options()))],
         ['concrete', () => compileWasmSource(source, options())],
         ['linear', () => compileLinear(source, options())],
     ])('%s refuses the call', (_, compile) => {

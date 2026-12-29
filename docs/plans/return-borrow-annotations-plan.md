@@ -1,7 +1,8 @@
 # Return borrow annotations
 
-Status: in progress. Stages 0, 1a, 1b and 2a are complete (see [Decisions](#decisions)): the syntax below is
-read and recorded, but a clause that releases a borrowed argument is refused. Where an earlier section and Decisions differ, Decisions wins.
+Status: in progress. Stages 0, 1a, 1b, 2a and 2b are complete (see [Decisions](#decisions)): the
+reference evaluator and the TypeScript backend release arguments, and the other backends still refuse
+a clause that releases one. Where an earlier section and Decisions differ, Decisions wins.
 Signatures use the spellings from the [read-only lenses plan](../done/readonly-lenses-plan.md), which should
 land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
 
@@ -446,12 +447,19 @@ As built, where it differs from or adds to the list above:
   (`borrow-contract-mismatch` or `use-while-borrowed`). Annotating the parameter fixes it. An
   unsigned wrapper of a releasing function retains its own parameters.
 
-### Stage 2b TypeScript backend (complex)
+### Stage 2b TypeScript backend (complex) - complete
 
 `src/backends/ts/lower/calls.ts` (`finishArguments`, `guardedLens`, `returnSelfCall`),
 `lower/endings.ts`, `lower/places.ts`, `lower/function.ts` (`pending`/`settle`: released finishes
 of a self tail call belong to `prepare`, which runs at return). `finishArguments` must split its
 list into "now" and "with the result". Run the fixtures on `ts`, debug and not.
+
+As built: only `lower/calls.ts` changed. `finishArguments` gives the finishes of all arguments (for a
+throw or a plain result), of the released ones and of the retained ones, each last-first.
+`guardedLens` runs the released ones after the `try` and scopes the result with the retained ones;
+a self tail call puts the released ones in `prepare`. Who finishes a lens (`lower/endings.ts`) and
+whether a self call leaves work (`plan.ts`) already held, and programs without a released argument
+emit the same text as before. `test/return-borrows.test.ts` compares the traces with the reference's.
 
 ### Stage 2c C, Go and direct Wasm (complex)
 
