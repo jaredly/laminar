@@ -377,6 +377,49 @@ export const asyncCall = (call: Linear, loc: Linear['loc']): Lens & { type: 'asy
         : fault('`async` starts a call, so it needs one after it, as in `~async f(x)`', call);
 
 /**
+ * What starts a message about a `place = value` that fails, since one may have been written to
+ * compare the two. A part that is not short to name is left out.
+ */
+function assigning(lens: Lens, value: Linear): string {
+    const place = briefly(lens),
+        written = briefly(value);
+    if (place === undefined) return 'in this assignment: ';
+    return written === undefined
+        ? `when assigning to \`${place}\`: `
+        : `when assigning \`${written}\` to \`${place}\`: `;
+}
+
+/** How a message names what was written, if it can do so briefly. */
+function briefly(n: Lens | Term): string | undefined {
+    switch (n.type) {
+        case 'lens':
+            return briefly(n.lens);
+        case 'id':
+            return n.text;
+        case 'number':
+            return n.int ?? String(n.value);
+        case 'bool':
+            return String(n.value);
+        case 'string':
+            return n.interp.length || n.head.length > 20 ? undefined : JSON.stringify(n.head);
+        case 'field': {
+            const target = briefly(n.target);
+            return target === undefined ? undefined : `${target}.${n.name}`;
+        }
+        case 'index': {
+            const target = briefly(n.target);
+            return target === undefined ? undefined : `${target}[...]`;
+        }
+        case 'constructor':
+            return n.wrapper ? undefined : n.args.length ? `${n.name}(...)` : n.name;
+        case 'apply':
+            return n.fn.type === 'id' && !n.fn.invented ? `${n.fn.text}(...)` : undefined;
+        default:
+            return undefined;
+    }
+}
+
+/**
  * `place = value` assigns and drops what was there: it is `let _ = place := value` followed by
  * `()`, with the assignment marked so that the checker can speak of `=`.
  */
@@ -388,7 +431,7 @@ export const droppingAssign = (lens: Lens, value: Linear, loc: number): Linear =
     return {
         type: 'let',
         pat: { type: 'drop', loc },
-        value: { type: 'assign', lens, value, drops: true, loc, ...endOf(value) },
+        value: { type: 'assign', lens, value, drops: assigning(lens, value), loc, ...endOf(value) },
         body: { type: 'tuple', items: [], loc },
         loc,
         ...endOf(value),

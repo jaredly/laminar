@@ -90,6 +90,18 @@ describe('dropping assignment', () => {
         }
     });
 
+    it('says which assignment an error is about', () => {
+        const context = (source: string) => refusal(source).message.split(': ')[0];
+        // A comparison written with one `=` as what a function returns.
+        expect(context('fn same(a, b) { a = b }\n0')).toBe('when assigning `b` to `a`');
+        expect(context('fn same(mut a, b) { a = b }\n0')).toBe('when assigning `b` to `a`');
+        expect(context('{\n    y = 2\n    1\n}')).toBe('when assigning `2` to `y`');
+        expect(context('fn f(~x) { x = "no" }\n0')).toBe('when assigning `"no"` to `x`');
+        expect(refusal('{\n    let x = 1\n    x := 2\n    x\n}').message).toStartWith(
+            'x is not mut',
+        );
+    });
+
     it('keeps `=` in a condition a comparison mistake', () => {
         const report = parseSource('{\n    let mut x = 0\n    if x = 1 { 2 } else { 3 }\n}');
         expect(report.diagnostics.map((d) => d.message)).toEqual(['`=` is not an operator']);
@@ -113,7 +125,7 @@ describe('dropping assignment and linear values', () => {
         ).toEqual({
             code: 'linear-unconsumed',
             message:
-                '`=` drops the old value, so it cannot be linear; use `:=` and consume what it returns',
+                'when assigning to `t`: `=` drops the old value, so it cannot be linear; use `:=` and consume what it returns',
         });
     });
 

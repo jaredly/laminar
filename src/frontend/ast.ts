@@ -370,8 +370,11 @@ export type MethodCandidate = {
 export type Linear =
     | Id
     | Op
-    /** `drops` marks a `place = value`, which drops what was there; `:=` returns it. */
-    | { type: 'assign'; lens: Lens; value: Linear; loc: Loc; drops?: true }
+    /**
+     * `drops` marks a `place = value`, which drops what was there; `:=` returns it. It is what
+     * starts a message about one that fails, naming the two as they were written.
+     */
+    | { type: 'assign'; lens: Lens; value: Linear; loc: Loc; drops?: string }
     /**
      * A number literal. `int` is the digits, with any sign, of one written without a point: it
      * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.

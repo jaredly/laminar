@@ -2462,71 +2462,8 @@ export class Inferencer implements InferVisitContext {
             }
             case 'apply':
                 return n.taken ? this.taken(n, env) : call(this, n, env, false).read;
-            case 'assign': {
-                const view = this.lens(n.lens, env);
-                if (view.readOnly)
-                    this.ownership.refuseWrite(view.readOnly, n.loc, 'write', lensName(n.lens));
-                this.requireReplaceable(view, n.loc, 'assign to it');
-                const states = view.targets.map((b) => this.ownership.revision(b));
-                const value = this.linear(
-                    n.value,
-                    env,
-                    this.declaredPart(view.targets, n.lens) ?? view.read,
-                );
-                this.requireOwned(
-                    n.value,
-                    n.value.loc,
-                    'A plain (shared) value cannot be assigned into `mut` storage; `dup(x)` it first',
-                );
-                if (
-                    n.lens.type !== 'id' &&
-                    n.lens.type !== 'field' &&
-                    n.lens.type !== 'tuple' &&
-                    view.targets.some((b, i) => this.ownership.revision(b) !== states[i])
-                )
-                    this.error(
-                        'alias-conflict',
-                        n.loc,
-                        'Assignment RHS changes the owner of an active computed lens',
-                    );
-                const previous = view.read;
-                const target =
-                    n.lens.type === 'id' ? this.lookup(env, n.lens.text, n.loc) : undefined;
-                if (target && !target.path.length)
-                    this.ownership.callsOnce.set(n, target.root.callsOnce);
-                this.matching(
-                    () => ({
-                        subject: 'the value assigned here',
-                        expected: 0,
-                        at: n.value,
-                    }),
-                    () => view.put(value),
-                );
-                if (target && !target.path.length)
-                    target.root.callsOnce = this.ownership.callsOnce.get(n.value);
-                if (this.ownership.hasOpened(previous)) {
-                    if (n.lens.type !== 'id' && n.lens.type !== 'field')
-                        this.error(
-                            'partial-assign',
-                            n.loc,
-                            'Part of what this assigns over was moved out; assign to it by its own name',
-                        );
-                    this.dropped(
-                        previous,
-                        n.loc,
-                        'This assignment drops what is left of the old value, so it cannot be linear',
-                    );
-                    this.builder.discards.push(this.builder.node(n));
-                    return tuple();
-                }
-                if (n.drops)
-                    this.dropped(
-                        previous,
-                        n.loc,
-                        '`=` drops the old value, so it cannot be linear; use `:=` and consume what it returns',
-                    );
-                return previous;
-            }
+            case 'assign':
+                return this.assign(n, env);
             case 'let':
                 return letBody(this, n, env, false, expected) as Ty;
             case 'fn':
@@ -2538,6 +2475,86 @@ export class Inferencer implements InferVisitContext {
             case 'try':
                 return tryBody(this, n, env, expected);
         }
+    }
+    /** `place := value`, or `place = value`, whose errors say which assignment they are about. */
+    private assign(n: Linear & { type: 'assign' }, env: Env): Ty {
+        const context = n.drops ?? '';
+        const inContext = <T>(work: () => T): T => {
+            try {
+                return work();
+            } catch (e) {
+                if (e instanceof TypeDiagnostic && !e.message.startsWith(context))
+                    e.message = context + e.message;
+                throw e;
+            }
+        };
+        const view = inContext(() => {
+            const view = this.lens(n.lens, env);
+            if (view.readOnly)
+                this.ownership.refuseWrite(view.readOnly, n.loc, 'write', lensName(n.lens));
+            this.requireReplaceable(view, n.loc, 'assign to it');
+            return view;
+        });
+        const states = view.targets.map((b) => this.ownership.revision(b));
+        // What is wrong within the value stands as it is.
+        const value = this.linear(
+            n.value,
+            env,
+            this.declaredPart(view.targets, n.lens) ?? view.read,
+        );
+        return inContext(() => {
+            this.requireOwned(
+                n.value,
+                n.value.loc,
+                context +
+                    'A plain (shared) value cannot be assigned into `mut` storage; `dup(x)` it first',
+            );
+            if (
+                n.lens.type !== 'id' &&
+                n.lens.type !== 'field' &&
+                n.lens.type !== 'tuple' &&
+                view.targets.some((b, i) => this.ownership.revision(b) !== states[i])
+            )
+                this.error(
+                    'alias-conflict',
+                    n.loc,
+                    'Assignment RHS changes the owner of an active computed lens',
+                );
+            const previous = view.read;
+            const target = n.lens.type === 'id' ? this.lookup(env, n.lens.text, n.loc) : undefined;
+            if (target && !target.path.length)
+                this.ownership.callsOnce.set(n, target.root.callsOnce);
+            this.matching(
+                () => ({ subject: 'the value assigned here', expected: 0, at: n.value }),
+                () => view.put(value),
+            );
+            if (target && !target.path.length)
+                target.root.callsOnce = this.ownership.callsOnce.get(n.value);
+            if (this.ownership.hasOpened(previous)) {
+                if (n.lens.type !== 'id' && n.lens.type !== 'field')
+                    this.error(
+                        'partial-assign',
+                        n.loc,
+                        'Part of what this assigns over was moved out; assign to it by its own name',
+                    );
+                this.dropped(
+                    previous,
+                    n.loc,
+                    context +
+                        'This assignment drops what is left of the old value, so it cannot be linear',
+                );
+                this.builder.discards.push(this.builder.node(n));
+                return tuple();
+            }
+            if (n.drops)
+                this.dropped(
+                    previous,
+                    n.loc,
+                    context +
+                        '`=` drops the old value, so it cannot be linear; use `:=` and consume what it returns',
+                );
+            return previous;
+        });
     }
     /**
      * In a group of several, the way to leave a row to be included once every body is
