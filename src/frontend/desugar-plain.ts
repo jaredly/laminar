@@ -226,19 +226,18 @@ export function desugarPlain(source: Linear): PlainResult {
             args: [{ type: 'lens', lens: { type: 'id', text: name, loc: at } }],
         });
         if (arg.type === 'id') {
-            if (scope.get(arg.text) === 'mut')
-                throw new TypeDiagnostic(
-                    'dup-of-owned',
-                    arg.loc,
-                    `${arg.text} is \`mut\`, so \`dup(${arg.text})\` would move it; write \`dup(~${arg.text})\` to copy it`,
-                );
             if (scope.get(arg.text) === 'plain') return borrow(arg.text, arg.loc);
         }
         const temporary = `$dup${fresh++}`;
+        const value = linear(arg, scope);
         return {
             type: 'let',
             pat: { type: 'id', text: temporary, loc },
-            value: linear(arg, scope),
+            // Reading a \`mut\` one would move it, unless it is a scalar: the checker says.
+            value:
+                arg.type === 'id' && scope.get(arg.text) === 'mut' && value.type === 'id'
+                    ? { ...value, dupOfOwned: arg.text }
+                    : value,
             body: borrow(temporary, loc),
             loc,
         };

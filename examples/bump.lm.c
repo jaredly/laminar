@@ -8,8 +8,8 @@ typedef struct Lens_List_Int Lens_List_Int;
 typedef struct Unit Unit;
 typedef struct List_Int List_Int;
 typedef struct Tuple_Int_List_Int Tuple_Int_List_Int;
-typedef Unit (*Func_List_Int_to_Unit_8c215f98a2)(void *, List_Int);
-struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_8c215f98a2 restore; void *context; };
+typedef Unit (*Func_List_Int_to_Unit_d0332d0351)(void *, List_Int);
+struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_d0332d0351 restore; void *context; };
 struct Unit { unsigned char inhabitant; };
 enum { List_Int_nil = 0, List_Int_cons = 1 };
 struct List_Int { uint32_t tag; union { Unit v0; Tuple_Int_List_Int *v1; } as; };
@@ -42,8 +42,8 @@ Unit bump(void *environment, Lens_List_Int xs) {
                 Tuple_Int_List_Int *v6 = v4.as.v1;
                 int64_t head = ((*v6)).item0;
                 (*v6).item0 = int_add(head, 1);
-                Lens_List_Int v15 = (Lens_List_Int){.read=&(*v6).item1};
-                xs = v15;
+                Lens_List_Int v17 = (Lens_List_Int){.read=&(*v6).item1};
+                xs = v17;
                 continue;
                 break;
             }

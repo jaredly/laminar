@@ -101,10 +101,11 @@ it('aligns annotated contracts with body types without leaking skolem variables'
 });
 
 it('records immutable move/write states and distinguishes empty storage from unit', () => {
-    const e = elaborate('{let mut x = ()\n x\n x := 2\n x}').results[0];
+    const e = elaborate('{let mut x = ()\n x\n x = 2\n x}').results[0];
     const x = named(e, 'x')[0];
     const events = e.transitions.filter((t) => t.before.place === x.place);
-    expect(events.map((t) => t.kind)).toEqual(['move', 'write', 'move']);
+    // The number that was written is copied by the last read, which changes nothing.
+    expect(events.map((t) => t.kind)).toEqual(['move', 'write']);
     expect(events[0].before).toMatchObject({ type: unit, empty: [] });
     expect(events[0].after).toMatchObject({ type: unit, empty: [[]] });
     expect(events[1].before.empty).toEqual([[]]);
@@ -118,7 +119,7 @@ it('retains alias paths, exclusive borrow scopes, and capture moves', () => {
     const e = elaborate(`{let mut x = (1, 2)
         {let (a, b) = ~x
             let mut f = fn (()) a
-            a := true
+            a = true
             f(())
         }
         x}`).results[0];
@@ -140,7 +141,7 @@ it('retains alias paths, exclusive borrow scopes, and capture moves', () => {
 });
 
 it('retains separate branch states and event spans before joining availability', () => {
-    const e = elaborate('{let mut x = 1\n match true {true -> {x\n ()}; false -> ()}\n ()}')
+    const e = elaborate('{let mut x = [1]\n match true {true -> {x\n ()}; false -> ()}\n ()}')
         .results[0];
     const x = named(e, 'x')[0],
         branch = e.branches[0];
@@ -167,7 +168,7 @@ it('produces deterministic metadata for the same compilation unit', () => {
 });
 
 it('validates serialized metadata and rejects broken cross-references and transition regions', () => {
-    const e = elaborate('{let mut x = 1\n x}').results[0];
+    const e = elaborate('{let mut x = [1]\n x}').results[0];
     const copy = JSON.parse(JSON.stringify(e)) as Elaboration;
     expect(() => verifyElaboration(copy)).not.toThrow();
     copy.uses[0].binding = 'missing';
@@ -179,7 +180,7 @@ it('validates serialized metadata and rejects broken cross-references and transi
 
 it('retains persistent alias endpoints and excludes uncaptured outer storage from function entries', () => {
     const e = elaborate(
-        '{let mut x = 1\n let mut untouched = true\n let y = ~x\n let mut f = fn (()) y\n y := 2\n f(())}',
+        '{let mut x = 1\n let mut untouched = true\n let y = ~x\n let mut f = fn (()) y\n y = 2\n f(())}',
     ).results[0];
     const ownerUse = e.uses.find(
         (u) => u.mode === 'lens' && e.bindings.find((b) => b.id === u.binding)?.name === 'x',

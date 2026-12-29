@@ -77,7 +77,7 @@ describe('printed types', () => {
         ['fn f(mut s) { s }', '(mut a) ={![]}> mut a'],
         ['fn f(g) { g("a") }', '((mut String) ={a, !e}> mut b) ={a, !e}> mut b'],
         ['fn f() { [:"a":] }', '() ={![]}> mut Vector(String)'],
-        ['fn f(mut ~x) {x := x + 1}', '(mut ~Int) ={![]}> mut ()'],
+        ['fn f(mut ~x) {x = x + 1}', '(mut ~Int) ={![]}> mut ()'],
         ['fn f(~x) { dup(~x) + 1 }', '(~Int) ={![]}> mut Int'],
         ['fn f(own ~x) ~x', '(own a/b!e) ={![]}> own a/b!e'],
         ['fn f(mut ~x) ~x', '(mut a/b) ={![]}> mut a/b![]'],

@@ -87,7 +87,7 @@ O.reveal(O.make())`,
         name: 'defaults are filled in dual mode too',
         source: `type P = {x: Int = 1, y: Int}
 { let mut p = P.{y: 2}
-  p.x := 9
+  p.x = 9
   (p.x, p.y) }`,
         expected: [9, 2],
     },

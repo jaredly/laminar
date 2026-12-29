@@ -765,6 +765,7 @@ function constrainModes(
                 a,
                 a.loc,
                 'A plain (shared) value cannot go where a `mut` one is expected; `dup(x)` it first',
+                param.value,
             );
     });
 }
@@ -1027,6 +1028,8 @@ function placeReceiverType(ctx: InferVisitContext, n: Linear | Lens, env: Env): 
     if (n.type === 'id') {
         const b = env.get(n.text);
         if (!b || b.scheme) return undefined;
+        const read = ctx.ownership.pendingAt(b);
+        if (read) return read.type;
         // What a consumed receiver names is not there to select a method on.
         if (!ctx.ownership.available(b))
             ctx.error(

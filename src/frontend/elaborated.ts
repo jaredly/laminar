@@ -112,6 +112,12 @@ export type Elaboration = {
     /** The `taken` copies that move what they name. */
     moves?: NodeId[];
     /**
+     * The names and fields read for a scalar value, which the place keeps. Every other value
+     * read moves. The checker says, since it decides per definition: a generic definition moves
+     * whatever it is instantiated at.
+     */
+    copies?: NodeId[];
+    /**
      * Defer mode: a function argument whose throws row exceeds the one its parameter states.
      * `node` is the argument. The cases in `actual` but not `expected` escape uncaught;
      * lowering wraps the value so the shared cases still pass through its typed channel.
@@ -164,7 +170,8 @@ export type Elaboration = {
         node: NodeId;
         fields: { name: string; type: SemanticType; value: LiteralValue }[];
     }[];
-    captures: { node: NodeId; from: BindingId; to: BindingId; type: SemanticType }[];
+    /** `copy` marks a scalar, which the closure captures a copy of. */
+    captures: { node: NodeId; from: BindingId; to: BindingId; type: SemanticType; copy?: true }[];
     /**
      * Bindings that give their owned lens away. `node` is the lens argument, or the closure
      * that captures it; `write` is then what the closure's body leaves in it. A temporary lens
@@ -332,13 +339,20 @@ export class ElaborationBuilder {
         node: NodeId;
         fields: { name: string; type: Ty; value: LiteralValue }[];
     }[] = [];
-    readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
+    readonly captures: {
+        node: NodeId;
+        from: BindingId;
+        to: BindingId;
+        type: Ty;
+        copy?: true;
+    }[] = [];
     readonly throwsCoercions: { node: NodeId; expected: Ty; actual: Ty }[] = [];
     readonly cancellations: { node: NodeId; presence: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty; effects?: number }[] = [];
     readonly discards: NodeId[] = [];
     readonly supplies = new Set<NodeId>();
     readonly moves = new Set<NodeId>();
+    readonly copies = new Set<NodeId>();
     readonly shared = new Set<PlaceId>();
     readonly traps: ElaboratedTrap[] = [];
     readonly transitions: {
@@ -348,6 +362,25 @@ export class ElaborationBuilder {
         before: RawState;
         after: RawState;
     }[] = [];
+    /** Take back transitions that turned out not to happen, keeping the regions right. */
+    dropTransitions(dropped: ReadonlySet<object>): void {
+        if (!dropped.size) return;
+        /** How many of the first `n` transitions are kept, for each `n`. */
+        const kept = [0];
+        for (const t of this.transitions) kept.push(kept.at(-1)! + (dropped.has(t) ? 0 : 1));
+        const region = ([start, end]: [number, number]): [number, number] => [
+            kept[start]!,
+            kept[end]!,
+        ];
+        for (const f of this.functions) f.transitions = region(f.transitions);
+        for (const b of this.branches)
+            for (const arm of b.arms) arm.transitions = region(arm.transitions);
+        this.transitions.splice(
+            0,
+            this.transitions.length,
+            ...this.transitions.filter((t) => !dropped.has(t)),
+        );
+    }
     readonly branches: {
         node: NodeId;
         input: RawState[];
@@ -668,6 +701,7 @@ export class ElaborationBuilder {
             })),
             ...(this.supplies.size ? { supplies: [...this.supplies] } : {}),
             ...(this.moves.size ? { moves: [...this.moves] } : {}),
+            ...(this.copies.size ? { copies: [...this.copies] } : {}),
             scopes: this.scopes.map((s) => ({ ...s, exit: s.exit.map(state) })),
             functions: this.functions.map(({ type: made, ...f }) => {
                 const own = made && type(made);

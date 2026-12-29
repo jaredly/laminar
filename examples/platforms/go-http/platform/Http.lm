@@ -74,7 +74,7 @@ impl Http {
 
     // `%` binds more loosely than `+` in Laminar, so every remainder below is parenthesized.
     fn put(at: Int, value: Int, mut ~out: mut ~Vector(U8)): () {
-        out[at] := U8.fromInteger(value)
+        out[at] = U8.fromInteger(value)
         ()
     }
 

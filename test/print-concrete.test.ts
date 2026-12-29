@@ -237,7 +237,7 @@ it('prints nested lens topology, loans, and deferred restoration cleanup', () =>
               }
               %7: L1 = scope {
                   bind _ = %3
-                  %8: L1 = move $x
+                  %8: L1 = scalar-read $x
                   return %8 : L1
               }
               return %7 : L1
@@ -284,7 +284,7 @@ it('prints captures and disposer contracts for affine closures', () => {
           callable1 : L4 env L0 {dispose wrap0}
       }
       fn lambda0((): L1) : abi1 env L3 captures (capture0 $x: L2) {
-          %0: L2 = move $x
+          %0: L2 = scalar-read $x
           return %0 : L2
           cleanup {drop $x}
       }
@@ -292,7 +292,7 @@ it('prints captures and disposer contracts for affine closures', () => {
           %0: L2 = 1
           %1: L2 = scope {
               bind $x = %0
-              %2: L2 = move $x
+              %2: L2 = scalar-read $x
               %3: L4 = make-callable callable0 {capture0 <- %2}
               %4: L2 = scope {
                   bind $f = %3
@@ -349,7 +349,7 @@ it('prints all concrete instructions: scalar', () => {
           %0: L2 = 1
           %1: L2 = scope {
               bind $x = %0
-              %2: L2 = move $x
+              %2: L2 = scalar-read $x
               %3: L2 = 2
               %4: L2 = native/+(%2, %3) via wrap2 : abi1
               return %4 : L2
@@ -553,7 +553,7 @@ it('prints all concrete instructions: narrow-contract', () => {
           callable1 : L3 env L0 {dispose wrap1}
       }
       fn id0($x: L2) : abi2 env L0 {
-          %0: L2 = move $x
+          %0: L2 = scalar-read $x
           return %0 : L2
           cleanup {drop $x}
       }
@@ -567,7 +567,7 @@ it('prints all concrete instructions: narrow-contract', () => {
     expect(JSON.stringify(p)).toBe(before);
 });
 it('prints all concrete instructions: thin-update', () => {
-    const p = compile('fn inc(mut ~x) {x := x + 1}\n{let mut x = 1\n inc(~x)\n x}'),
+    const p = compile('fn inc(mut ~x) {x = x + 1}\n{let mut x = 1\n inc(~x)\n x}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -575,7 +575,7 @@ it('prints all concrete instructions: thin-update', () => {
       toolchain clang "test" features ()
       entries (entry0)
       forward {
-          layouts (L0, L1, L2, L3, L4, L5)
+          layouts (L0, L1, L2, L3, L4)
           abis (abi0, abi1, abi2, abi3, abi4)
           code (inc0, entry0)
       }
@@ -588,12 +588,6 @@ it('prints all concrete instructions: thin-update', () => {
               dispose: code<abi0>
           }
           L4 = record thin {
-              read: ptr<L1>
-              replacement: ptr<L2>
-              restore: code<abi4>
-              context: ptr<void>
-          }
-          L5 = record thin {
               read: ptr<L2>
               restore: code<abi4>
               context: ptr<void>
@@ -602,7 +596,7 @@ it('prints all concrete instructions: thin-update', () => {
       abis {
           abi0 = (env: ptr<void>) -> L1
           abi1 = (env: ptr<void>, L2, L2) -> L2
-          abi2 = (env: ptr<void>, L5) -> L1
+          abi2 = (env: ptr<void>, L4) -> L1
           abi3 = (env: ptr<void>) -> L2
           abi4 = (env: ptr<void>, L2) -> L1
       }
@@ -620,25 +614,30 @@ it('prints all concrete instructions: thin-update', () => {
           callable2 : L3 env L0 {dispose wrap2}
           callable3 : L3 env L0 {dispose wrap0}
       }
-      fn inc0(lens $p0 $p0: L5) : abi2 env L0 {
+      fn inc0(lens $p0 $p0: L4) : abi2 env L0 {
           %0: L4 = acquire $p0
-          %1: L2 = move $p0
+          %1: L2 = scalar-read $p0
           %2: L2 = 1
           %3: L2 = native/+(%1, %2) via wrap4 : abi1
-          %4: L1 = swap(%0, %3)
-          return %4 : L1
+          %4: L2 = swap(%0, %3)
+          %5: L1 = scope {
+              bind _ = %4
+              %6: L1 = ()
+              return %6 : L1
+          }
+          return %5 : L1
           cleanup {restored $p0 : Int}
       }
       fn entry0() : abi3 env L1 {
           %0: L2 = 1
           %1: L2 = scope {
               bind $x = %0
-              %2: L5 = acquire $x
+              %2: L4 = acquire $x
               %3: L3 = make-callable callable0 {}
               %4: L1 = %3(%2) via wrap1 : abi2
               %5: L2 = scope {
                   bind _ = %4
-                  %6: L2 = move $x
+                  %6: L2 = scalar-read $x
                   return %6 : L2
               }
               return %5 : L2
@@ -651,8 +650,111 @@ it('prints all concrete instructions: thin-update', () => {
 });
 it('prints all concrete instructions: scattered-update', () => {
     const p = compile(
-            'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
+            'fn inc(mut ~(x, y)) {x = x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
         ),
+        before = JSON.stringify(p);
+    expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
+      "concrete-ir 1
+      target "i686-unknown-linux-gnu" 32bit little c11 native
+      toolchain clang "test" features ()
+      entries (entry0)
+      forward {
+          layouts (L0, L1, L3, L2, L4, L5, L6)
+          abis (abi0, abi1, abi2, abi3, abi4, abi5)
+          code (inc0, entry0)
+      }
+      layouts {
+          L0 = record environment
+          L1 = unit
+          L2 = i64
+          L3 = record {
+              item0: L2
+              item1: L2
+          }
+          L4 = record callable {
+              environment: ptr<void>
+              dispose: code<abi0>
+          }
+          L5 = record thin {
+              read: ptr<L2>
+              restore: code<abi5>
+              context: ptr<void>
+          }
+          L6 = record scattered {
+              item0: L5
+              item1: L5
+              restore: code<abi3>
+              context: ptr<void>
+          }
+      }
+      abis {
+          abi0 = (env: ptr<void>) -> L1
+          abi1 = (env: ptr<void>) -> L3
+          abi2 = (env: ptr<void>, L2, L2) -> L2
+          abi3 = (env: ptr<void>, L3) -> L1
+          abi4 = (env: ptr<void>, L6) -> L1
+          abi5 = (env: ptr<void>, L2) -> L1
+      }
+      wrappers {
+          wrap0 : abi0 env L0 = dispose () drop-captures-and-free
+          wrap1 : abi0 env L0 = dispose () drop-captures-and-free
+          wrap2 : abi0 env L0 = dispose () drop-captures-and-free
+          wrap3 : abi2 env L0 = native "native/+" no-environment
+          wrap4 : abi0 env L0 = dispose () drop-captures-and-free
+          wrap5 : abi4 env L0 = invoke inc0 transfer-captures-and-free
+      }
+      callables {
+          callable0 : L4 env L0 {dispose wrap4}
+          callable1 : L4 env L0 {dispose wrap2}
+          callable2 : L4 env L0 {dispose wrap0}
+          callable3 : L4 env L0 {dispose wrap1}
+      }
+      fn inc0(lens $p0 ($p0.0, $p0.1): L6) : abi4 env L0 {
+          %0: L5 = acquire $p0.0
+          %1: L2 = scalar-read $p0.0
+          %2: L2 = 1
+          %3: L2 = native/+(%1, %2) via wrap3 : abi2
+          %4: L2 = swap(%0, %3)
+          %5: L1 = scope {
+              bind _ = %4
+              %6: L1 = ()
+              return %6 : L1
+          }
+          return %5 : L1
+          cleanup {restored $p0 : (Int, Int)}
+      }
+      fn entry0() : abi1 env L1 {
+          %0: L2 = 1
+          %1: L3 = scope {
+              bind $a = %0
+              %2: L2 = 2
+              %3: L3 = scope {
+                  bind $b = %2
+                  %4: L5 = acquire $a
+                  %5: L5 = acquire $b
+                  %6: L6 = lens-tuple(%4, %5)
+                  %7: L4 = make-callable callable3 {}
+                  %8: L1 = %7(%6) via wrap5 : abi4
+                  %9: L3 = scope {
+                      bind _ = %8
+                      %10: L2 = scalar-read $a
+                      %11: L2 = scalar-read $b
+                      %12: L3 = (%10, %11)
+                      return %12 : L3
+                  }
+                  return %9 : L3
+                  cleanup {drop $b}
+              }
+              return %3 : L3
+              cleanup {drop $a}
+          }
+          return %1 : L3
+      }"
+    `);
+    expect(JSON.stringify(p)).toBe(before);
+});
+it('prints all concrete instructions: thin-pair-update', () => {
+    const p = compile('fn inc(mut ~(x, y)) {x = x + 1}\n{let mut x = (1, 2)\n inc(~x)\n x}'),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
       "concrete-ir 1
@@ -677,127 +779,17 @@ it('prints all concrete instructions: scattered-update', () => {
               dispose: code<abi0>
           }
           L5 = record thin {
-              read: ptr<L1>
-              replacement: ptr<L2>
-              restore: code<abi5>
-              context: ptr<void>
-          }
-          L6 = record thin {
               read: ptr<L2>
               restore: code<abi5>
               context: ptr<void>
           }
-          L7 = record scattered {
-              item0: L6
-              item1: L6
+          L6 = record scattered {
+              item0: L5
+              item1: L5
               restore: code<abi3>
               context: ptr<void>
           }
-      }
-      abis {
-          abi0 = (env: ptr<void>) -> L1
-          abi1 = (env: ptr<void>) -> L3
-          abi2 = (env: ptr<void>, L2, L2) -> L2
-          abi3 = (env: ptr<void>, L3) -> L1
-          abi4 = (env: ptr<void>, L7) -> L1
-          abi5 = (env: ptr<void>, L2) -> L1
-      }
-      wrappers {
-          wrap0 : abi0 env L0 = dispose () drop-captures-and-free
-          wrap1 : abi0 env L0 = dispose () drop-captures-and-free
-          wrap2 : abi0 env L0 = dispose () drop-captures-and-free
-          wrap3 : abi2 env L0 = native "native/+" no-environment
-          wrap4 : abi0 env L0 = dispose () drop-captures-and-free
-          wrap5 : abi4 env L0 = invoke inc0 transfer-captures-and-free
-      }
-      callables {
-          callable0 : L4 env L0 {dispose wrap4}
-          callable1 : L4 env L0 {dispose wrap2}
-          callable2 : L4 env L0 {dispose wrap0}
-          callable3 : L4 env L0 {dispose wrap1}
-      }
-      fn inc0(lens $p0 ($p0.0, $p0.1): L7) : abi4 env L0 {
-          %0: L5 = acquire $p0.0
-          %1: L2 = move $p0.0
-          %2: L2 = 1
-          %3: L2 = native/+(%1, %2) via wrap3 : abi2
-          %4: L1 = swap(%0, %3)
-          return %4 : L1
-          cleanup {restored $p0 : (Int, Int)}
-      }
-      fn entry0() : abi1 env L1 {
-          %0: L2 = 1
-          %1: L3 = scope {
-              bind $a = %0
-              %2: L2 = 2
-              %3: L3 = scope {
-                  bind $b = %2
-                  %4: L6 = acquire $a
-                  %5: L6 = acquire $b
-                  %6: L7 = lens-tuple(%4, %5)
-                  %7: L4 = make-callable callable3 {}
-                  %8: L1 = %7(%6) via wrap5 : abi4
-                  %9: L3 = scope {
-                      bind _ = %8
-                      %10: L2 = move $a
-                      %11: L2 = move $b
-                      %12: L3 = (%10, %11)
-                      return %12 : L3
-                  }
-                  return %9 : L3
-                  cleanup {drop $b}
-              }
-              return %3 : L3
-              cleanup {drop $a}
-          }
-          return %1 : L3
-      }"
-    `);
-    expect(JSON.stringify(p)).toBe(before);
-});
-it('prints all concrete instructions: thin-pair-update', () => {
-    const p = compile('fn inc(mut ~(x, y)) {x := x + 1}\n{let mut x = (1, 2)\n inc(~x)\n x}'),
-        before = JSON.stringify(p);
-    expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
-      "concrete-ir 1
-      target "i686-unknown-linux-gnu" 32bit little c11 native
-      toolchain clang "test" features ()
-      entries (entry0)
-      forward {
-          layouts (L0, L1, L3, L2, L4, L5, L6, L7, L8)
-          abis (abi0, abi1, abi2, abi3, abi4, abi5)
-          code (inc0, entry0)
-      }
-      layouts {
-          L0 = record environment
-          L1 = unit
-          L2 = i64
-          L3 = record {
-              item0: L2
-              item1: L2
-          }
-          L4 = record callable {
-              environment: ptr<void>
-              dispose: code<abi0>
-          }
-          L5 = record thin {
-              read: ptr<L1>
-              replacement: ptr<L2>
-              restore: code<abi5>
-              context: ptr<void>
-          }
-          L6 = record thin {
-              read: ptr<L2>
-              restore: code<abi5>
-              context: ptr<void>
-          }
-          L7 = record scattered {
-              item0: L6
-              item1: L6
-              restore: code<abi3>
-              context: ptr<void>
-          }
-          L8 = record thin {
+          L7 = record thin {
               read: ptr<L3>
               restore: code<abi3>
               context: ptr<void>
@@ -808,7 +800,7 @@ it('prints all concrete instructions: thin-pair-update', () => {
           abi1 = (env: ptr<void>) -> L3
           abi2 = (env: ptr<void>, L2, L2) -> L2
           abi3 = (env: ptr<void>, L3) -> L1
-          abi4 = (env: ptr<void>, L7) -> L1
+          abi4 = (env: ptr<void>, L6) -> L1
           abi5 = (env: ptr<void>, L2) -> L1
       }
       wrappers {
@@ -825,13 +817,18 @@ it('prints all concrete instructions: thin-pair-update', () => {
           callable2 : L4 env L0 {dispose wrap0}
           callable3 : L4 env L0 {dispose wrap1}
       }
-      fn inc0(lens $p0 ($p0.0, $p0.1): L7) : abi4 env L0 {
+      fn inc0(lens $p0 ($p0.0, $p0.1): L6) : abi4 env L0 {
           %0: L5 = acquire $p0.0
-          %1: L2 = move $p0.0
+          %1: L2 = scalar-read $p0.0
           %2: L2 = 1
           %3: L2 = native/+(%1, %2) via wrap3 : abi2
-          %4: L1 = swap(%0, %3)
-          return %4 : L1
+          %4: L2 = swap(%0, %3)
+          %5: L1 = scope {
+              bind _ = %4
+              %6: L1 = ()
+              return %6 : L1
+          }
+          return %5 : L1
           cleanup {restored $p0 : (Int, Int)}
       }
       fn entry0() : abi1 env L1 {
@@ -840,7 +837,7 @@ it('prints all concrete instructions: thin-pair-update', () => {
           %2: L3 = (%0, %1)
           %3: L3 = scope {
               bind $x = %2
-              %4: L8 = acquire $x
+              %4: L7 = acquire $x
               %5: L4 = make-callable callable3 {}
               %6: L1 = %5(%4) via wrap5 : abi4
               %7: L3 = scope {
@@ -881,7 +878,7 @@ it('prints all concrete instructions: branch', () => {
           %1: L1 = scope {
               bind $x = %0
               %2: L1 = scope {
-                  %3: L1 = move $x
+                  %3: L1 = scalar-read $x
                   return %3 : L1
               }
               return %2 : L1
@@ -940,11 +937,10 @@ it('prints all concrete instructions: recursion', () => {
               0 -> {
                   %2: L2 = 0
                   return %2 : L2
-                  cleanup {drop $n}
               }
               _ -> {
                   %3: L3 = make-callable callable0 {}
-                  %4: L2 = move $n
+                  %4: L2 = scalar-read $n
                   %5: L2 = 1
                   %6: L2 = native/-(%4, %5) via wrap3 : abi1
                   %7: L2 = %3(%6) via wrap4 : abi3
@@ -1002,7 +998,7 @@ it('prints all concrete instructions: type-changing-slot', () => {
               %4: L1 = swap(%2, %3)
               %5: L2 = scope {
                   bind _ = %4
-                  %6: L2 = move $x
+                  %6: L2 = scalar-read $x
                   return %6 : L2
               }
               return %5 : L2
@@ -1186,8 +1182,8 @@ it('prints all concrete instructions: nested-shape', () => {
                   %10: L6 = %9(%8) via wrap0 : abi4
                   %11: L3 = scope {
                       bind _ = %10
-                      %12: L1 = move $a
-                      %13: L2 = move $b
+                      %12: L1 = scalar-read $a
+                      %13: L2 = scalar-read $b
                       %14: L3 = (%12, %13)
                       return %14 : L3
                   }
@@ -1240,7 +1236,7 @@ it('prints all concrete instructions: closure', () => {
           callable1 : L4 env L0 {dispose wrap0}
       }
       fn lambda0((): L1) : abi1 env L3 captures (capture0 $x: L2) {
-          %0: L2 = move $x
+          %0: L2 = scalar-read $x
           return %0 : L2
           cleanup {drop $x}
       }
@@ -1248,7 +1244,7 @@ it('prints all concrete instructions: closure', () => {
           %0: L2 = 1
           %1: L2 = scope {
               bind $x = %0
-              %2: L2 = move $x
+              %2: L2 = scalar-read $x
               %3: L4 = make-callable callable0 {capture0 <- %2}
               %4: L2 = scope {
                   bind $f = %3
@@ -1268,7 +1264,7 @@ it('prints all concrete instructions: closure', () => {
 });
 it('prints all concrete instructions: capture-restore', () => {
     const p = compile(
-            '{let mut x = 1\n let mut f = {let y = ~x\n let mut f = fn (()) y\n y := 2\n f}\n (f(()), x)}',
+            '{let mut x = 1\n let mut f = {let y = ~x\n let mut f = fn (()) y\n y = 2\n f}\n (f(()), x)}',
         ),
         before = JSON.stringify(p);
     expect(printConcreteProgram(p)).toMatchInlineSnapshot(`
@@ -1277,7 +1273,7 @@ it('prints all concrete instructions: capture-restore', () => {
       toolchain clang "test" features ()
       entries (entry0)
       forward {
-          layouts (L0, L1, L3, L4, L2, L5, L6, L7)
+          layouts (L0, L1, L3, L4, L2, L5, L6)
           abis (abi0, abi1, abi2, abi3)
           code (lambda0, entry0)
       }
@@ -1291,17 +1287,11 @@ it('prints all concrete instructions: capture-restore', () => {
           }
           L4 = record environment {capture0: L2}
           L5 = record thin {
-              read: ptr<L1>
-              replacement: ptr<L2>
-              restore: code<abi3>
-              context: ptr<void>
-          }
-          L6 = record thin {
               read: ptr<L2>
               restore: code<abi3>
               context: ptr<void>
           }
-          L7 = record callable {
+          L6 = record callable {
               environment: ptr<void>
               dispose: code<abi0>
               invoke0: code<abi1>
@@ -1319,17 +1309,17 @@ it('prints all concrete instructions: capture-restore', () => {
           wrap2 : abi1 env L4 = invoke lambda0 transfer-captures-and-free
       }
       callables {
-          callable0 : L7 env L4 {
+          callable0 : L6 env L4 {
               dispose wrap1
               invoke0 = wrap2 : abi1
           }
-          callable1 : L7 env L0 {
+          callable1 : L6 env L0 {
               dispose wrap0
               invoke0 : abi1
           }
       }
       fn lambda0((): L1) : abi1 env L4 captures (capture0 $y: L2) {
-          %0: L2 = move $y
+          %0: L2 = scalar-read $y
           return %0 : L2
           cleanup {drop $y}
       }
@@ -1337,38 +1327,43 @@ it('prints all concrete instructions: capture-restore', () => {
           %0: L2 = 1
           %1: L3 = scope {
               bind $x = %0
-              %2: L6 = acquire $x
-              %3: L7 = scope {
+              %2: L5 = acquire $x
+              %3: L6 = scope {
                   borrow loan0 = %2
-                  %4: L2 = move $x@loan0
-                  %5: L7 = make-callable callable0 {capture0 <- %4}
-                  %6: L7 = scope {
+                  %4: L2 = scalar-read $x@loan0
+                  %5: L6 = make-callable callable0 {capture0 <- %4}
+                  %6: L6 = scope {
                       bind $f = %5
                       %7: L5 = acquire $x@loan0
                       %8: L2 = 2
-                      %9: L1 = swap(%7, %8)
-                      %10: L7 = scope {
+                      %9: L2 = swap(%7, %8)
+                      %10: L1 = scope {
                           bind _ = %9
-                          %11: L7 = move $f
-                          return %11 : L7
+                          %11: L1 = ()
+                          return %11 : L1
                       }
-                      return %10 : L7
+                      %12: L6 = scope {
+                          bind _ = %10
+                          %13: L6 = move $f
+                          return %13 : L6
+                      }
+                      return %12 : L6
                       cleanup {drop $f}
                   }
-                  return %6 : L7
+                  return %6 : L6
                   cleanup {release loan0}
               }
-              %12: L3 = scope {
+              %14: L3 = scope {
                   bind $f_1 = %3
-                  %13: L7 = move $f_1
-                  %14: L1 = ()
-                  %15: L2 = %13.invoke0(%14) : abi1
-                  %16: L2 = move $x
-                  %17: L3 = (%15, %16)
-                  return %17 : L3
+                  %15: L6 = move $f_1
+                  %16: L1 = ()
+                  %17: L2 = %15.invoke0(%16) : abi1
+                  %18: L2 = scalar-read $x
+                  %19: L3 = (%17, %18)
+                  return %19 : L3
                   cleanup {drop $f_1}
               }
-              return %12 : L3
+              return %14 : L3
               cleanup {drop $x}
           }
           return %1 : L3
@@ -1535,11 +1530,10 @@ it('prints stable aliases after a JSON round trip', () => {
               0 -> {
                   %2: L2 = 0
                   return %2 : L2
-                  cleanup {drop $n}
               }
               _ -> {
                   %3: L3 = make-callable callable0 {}
-                  %4: L2 = move $n
+                  %4: L2 = scalar-read $n
                   %5: L2 = 1
                   %6: L2 = native/-(%4, %5) via wrap3 : abi1
                   %7: L2 = %3(%6) via wrap4 : abi3
@@ -1596,8 +1590,8 @@ it('keeps shadowed and already suffixed source place names distinct', () => {
                   %4: L1 = 3
                   %5: L2 = scope {
                       bind $x_2 = %4
-                      %6: L1 = move $x_2
-                      %7: L1 = move $x_1
+                      %6: L1 = scalar-read $x_2
+                      %7: L1 = scalar-read $x_1
                       %8: L2 = (%6, %7)
                       return %8 : L2
                       cleanup {drop $x_2}

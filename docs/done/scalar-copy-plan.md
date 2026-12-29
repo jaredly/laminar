@@ -2,10 +2,10 @@
 
 Reading a number, a `Bool` or a `Char` copies it. The place keeps its value.
 
-Status: not started. Written 2026-12-28 against `6e6df003`.
-
-Depends on `=`, the assignment that drops the old value
-([PR #13](https://github.com/jaredly/laminar/pull/13), open when this was written).
+Status: done, all five phases, 2026-12-29. [How it was built](#how-it-was-built) is at the end.
+Written 2026-12-28 against `6e6df003`, before any of it was built, so the text above that section
+says what was planned. It depended on `=`, the assignment that drops the old value
+([PR #13](https://github.com/jaredly/laminar/pull/13)).
 
 ## Why
 
@@ -176,3 +176,20 @@ Report the error described under [Generic functions](#generic-functions).
 - Add tests that each of these is still refused: a generic value read twice; a type that turns out
   to be a vector, a `String` or linear; a branch that retypes a place another branch only read,
   in a `match`, a lens-valued `match` and a `catch`; a write to a captured binding.
+
+## How it was built
+
+All five phases are done. Where the build differs from, or adds to, the plan above:
+
+- `examples/flow.lm` needed `=` in `map` and `swapPair` as well as `inc`.
+- A shared scalar goes into `mut` storage inside a tuple or record too, as in `(score, 0)`. It is
+  then lowered as an owned copy, not a shared read.
+- A read of an unknown type counts as a move when asking whether a function parameter is called
+  exactly once, since what can be called is never a scalar.
+- The linear IR (`run`'s JS path) has no scalar read, so it is expanded back into a `dup` there.
+- The TypeScript backend keeps a place that is only copied out of as a plain variable.
+- Only using the result of `:=` on a generic place is an error. A generic place that was read and
+  then passed as a lens to a function that returns the old value, as in `swap(~n, 1)`, still sees
+  `()` where the annotated function would see the number.
+- A closure's kind is decided where it is made, so one that reads a binding whose type is not yet
+  known is still treated as holding state.

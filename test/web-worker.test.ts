@@ -38,7 +38,7 @@ it('starts the browser checker worker and inspects a program without native depe
     expect(responses).toHaveLength(2);
     expect(responses[1]).toMatchObject({ id: 2, kind: 'prepared' });
 
-    const source = 'fn twice(x) { x + x }';
+    const source = 'fn twice(x) { (x, x) }';
     const path = '/playground/pure/demo.lm';
     for (const pure of [false, true, false]) {
         worker.onmessage!({

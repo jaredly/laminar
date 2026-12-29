@@ -3,7 +3,9 @@ import {Num, checkedInt, scalarError, numInt, numFloat, numExact, numU8, wordBit
 
 const rt = createRuntime({ debug: false });
 function inc(x: Lens<number, number>): null {
-    x.replace(checkedInt(rt.move(x) + 1));
+    const tmp = rt.read(x);
+    const tmp_2 = checkedInt(tmp + 1);
+    x.replace(tmp_2);
     return null;
 }
 
@@ -19,7 +21,7 @@ function program(): number {
         },
     );
     inc(tmp);
-    return x;
+    return rt.scalarRead<number>(x);
 }
 
 export function disposalCount() {

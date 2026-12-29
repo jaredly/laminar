@@ -59,10 +59,10 @@ impl Probe {
 shared :: (Probe.Pt) => Probe.Pt
 fn shared(p) { Probe.echo(p) }
 moved :: (mut Probe.Bag) => mut Probe.Bag
-fn moved(mut b) { b.name := "moved"
+fn moved(mut b) { b.name = "moved"
  b }
 rename :: (mut ~Probe.Bag) => ()
-fn rename(mut ~b) { b.name := "lens"
+fn rename(mut ~b) { b.name = "lens"
  () }
 viaLens :: (Probe.Bag) => Probe.Bag
 fn viaLens(b) {

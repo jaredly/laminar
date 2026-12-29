@@ -17,7 +17,7 @@ fn rehash(i, mut ~old, mut ~next) {
         if status(i, ~old) == 1 {
             let k = slotKey(i, ~old)
             let at = find(k, ~next)
-            next[at] := (1, dup(k), dup(slotValue(i, ~old)))
+            next[at] = (1, dup(k), dup(slotValue(i, ~old)))
             ()
         } else { () }
         rehash(i + 1, ~old, ~next)
@@ -26,7 +26,7 @@ fn rehash(i, mut ~old, mut ~next) {
 fn grow(mut ~slots) {
     let mut next = Vector.array(Vector.size(~slots) * 2, (0, 0, 0))
     rehash(0, ~slots, ~next)
-    slots := next
+    slots = next
     ()
 }
 fn operate(code, mut ~slots, mut ~count) {
@@ -38,15 +38,15 @@ fn operate(code, mut ~slots, mut ~count) {
     let present = if at < 0 { false } else { status(at, ~slots) == 1 }
     if op == 0 {
         assert(at >= 0)
-        if present == false { count := dup(dup(~count) + 1)
+        if present == false { count = dup(dup(~count) + 1)
                               () } else { () }
-        slots[at] := (1, dup(key), dup(value))
+        slots[at] = (1, dup(key), dup(value))
         value
     } else if present == false { -1 } else {
         let old = slotValue(at, ~slots)
         if op == 2 {
-            slots[at] := (2, 0, 0)
-            count := dup(dup(~count) - 1)
+            slots[at] = (2, 0, 0)
+            count = dup(dup(~count) - 1)
             ()
         } else { () }
         old
@@ -54,7 +54,7 @@ fn operate(code, mut ~slots, mut ~count) {
 }
 fn trace(i, mut ~ops, mut ~out, mut ~slots, mut ~count) {
     if i == Vector.size(~ops) { () } else {
-        out[i] := dup(operate(dup(~ops[i]), ~slots, ~count))
+        out[i] = dup(operate(dup(~ops[i]), ~slots, ~count))
         trace(i + 1, ~ops, ~out, ~slots, ~count)
     }
 }

@@ -142,7 +142,7 @@ export interface InferVisitContext extends InferContext {
     /** Note that `node` uses `b`, as a value or as a lens. */
     use(node: object, b: Binding, mode: 'value' | 'lens'): void;
     /** Require that `value` is owned, saying `message` if it is a plain (shared) one. */
-    requireOwned(value: object, loc: number, message: string): void;
+    requireOwned(value: object, loc: number, message: string, type: Ty): void;
     /** A value of this type is discarded here. */
     dropped(type: Ty, loc: number, message: string): void;
     /** Refine `type`, a record or an unknown, until it shows a field `name`. */

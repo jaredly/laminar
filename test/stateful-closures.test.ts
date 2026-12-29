@@ -47,7 +47,7 @@ const maker = `fn mk() {
  fn () {
   let mut w = v
   let n = dup(~w[0])
-  w[0] := n + 1
+  w[0] = n + 1
   w
  }
 }

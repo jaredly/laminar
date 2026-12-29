@@ -84,7 +84,7 @@ test('reject invalid versions, mutable envelopes and malformed bodies', () => {
 });
 
 test('facts are computed once for a frozen body, and only ever from that body', () => {
-    const source = 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 2\ninc(~x)\nx}';
+    const source = 'fn inc(mut ~x) {x = x + 1}\n{let mut x = 2\ninc(~x)\nx}';
     const a = prepareProgram(checkSource(source));
     const b = prepareProgram(checkSource(source));
     const names = ['instructions', 'checked', 'storage', 'completions', 'blocks', 'uses'] as const;
@@ -258,7 +258,7 @@ test('cleanup bodies, captures, arm setup/restoration and unwind references are 
     for (const source of [
         '{let mut seen = 0\n {let f = ~{lens v <- 1\n seen := v}\n f := 4}\n seen}',
         '{let x = 3\nlet f = fn () x\n()}',
-        'fn bump(mut ~xs) {match ~xs {[] -> (); [h, ...t] -> {h := h + 1\nbump(~t)}}}\n{let mut x = [1, 2]\nbump(~x)\nx}',
+        'fn bump(mut ~xs) {match ~xs {[] -> (); [h, ...t] -> {h = h + 1\nbump(~t)}}}\n{let mut x = [1, 2]\nbump(~x)\nx}',
     ]) {
         const original = checkSource(source);
         const output = prepareProgram(original);

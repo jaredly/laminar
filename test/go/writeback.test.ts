@@ -139,7 +139,7 @@ for (const [name, source, expected, output] of [
     ],
     [
         'cleanup reads joined owner',
-        'fn update(mut flag, mut ~x) {let cleanup = ~{{lens finalFocus <- x\nx := finalFocus\n{try {print("${dup(~x)}")} catch {IoError(_) -> ()}}}}\n match flag {true -> {cleanup := 3\n ()}; false -> {cleanup := 5\n ()}}}\n{let mut x = 1\n update(true, ~x)\n x}',
+        'fn update(mut flag, mut ~x) {let cleanup = ~{{lens finalFocus <- x\nx = finalFocus\n{try {print("${dup(~x)}")} catch {IoError(_) -> ()}}}}\n match flag {true -> {cleanup := 3\n ()}; false -> {cleanup := 5\n ()}}}\n{let mut x = 1\n update(true, ~x)\n x}',
         3,
         '3\n',
     ],

@@ -40,12 +40,12 @@ fn unify(a: Ty, b: Ty, mut ~subst) {
 }
 fn bind(n, t: Ty, mut ~subst) {
     if occurs(n, t, ~subst) { throw Occurs } else {
-        subst[n] := Some(dup(t))
+        subst[n] = Some(dup(t))
         ()
     }
 }
 fn fresh(mut ~next) { let n = dup(~next)
-    next := n + 1
+    next = n + 1
     Ty.TVar(n) }
 fn infer(e: Expr, env: List(Ty), mut ~subst, mut ~next) { match e {
     Expr.Lit(_) -> Ty.TInt

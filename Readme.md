@@ -28,7 +28,7 @@ The bundled platform provides stdout only; use an explicit platform for other ho
 ## What it looks like
 
 ```
-fn inc(mut ~c) { c := c + 1 }
+fn inc(mut ~c) { c = c + 1 }
 fn first(mut ~(a, b)) { ~a }
 
 {

@@ -43,7 +43,7 @@ fn draw(~s: ~State): Int { dup(~s.n) + Vector.size(~s.v) + dup(~s.v[0]) }
 fn held(~s: ~State): Int { match ~s.load { Load.Full(v) -> dup(~v[0])
   Empty -> 0 } }
 fn both(~a: ~State, ~b: ~State): Int { 10 * draw(~a) + draw(~b) }
-fn step(mut ~s: mut ~State) { s.n := dup(~s.n) + 1
+fn step(mut ~s: mut ~State) { s.n = dup(~s.n) + 1
   s.v[0] := 7 }
 `;
 const made = `{n: 1, v: [:1, 2:], load: Load.Full([:3, 4:]), name: "hi"}`;
@@ -826,11 +826,11 @@ impl Lib {
 
 describe('pure mode', () => {
     it('keeps every binding lendable, and `~` writable', () => {
-        const source = `fn bump(~s) { s := s + 1 }
+        const source = `fn bump(~s) { s = s + 1 }
 { let s = 1
   bump(~s)
   { let a = ~s
-    a := a + 1 }
+    a = a + 1 }
   s }`;
         expect(executeTypedProgram(checkSource(source, { pure: true })) as unknown).toBe(3);
     });

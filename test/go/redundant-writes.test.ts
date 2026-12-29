@@ -87,7 +87,7 @@ for (const [name, source, expected, output] of [
     ],
     [
         'temporary cleanup',
-        '{let mut x = 1\n let mut old = dup(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}})\n (old, x)}',
+        '{let mut x = 1\n let mut old = dup(~{{lens finalFocus <- x\nx = finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}})\n (old, x)}',
         [1, 1],
         'cleanup\n',
     ],

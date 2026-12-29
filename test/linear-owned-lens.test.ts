@@ -64,7 +64,7 @@ const programs: Record<string, string> = {
 }`,
     'a lens moved into a function, which ends it': `{
     let c = ~connection(2)
-    c := dup(~c) + 10
+    c = dup(~c) + 10
     end(~c)
 }`,
     'a closure takes the lens, and so must be called': `{

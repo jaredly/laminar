@@ -103,8 +103,8 @@ fn outcome(i, mut ~nodes) {
 }
 { let mut empty = Vector.array(0, (0, -1, -1, 1))
   let mut two = Vector.array(2, (0, -1, -1, 1))
-  two[0] := (5, -1, -1, 1)
-  two[1] := (9, -1, -1, 1)
+  two[0] = (5, -1, -1, 1)
+  two[1] = (9, -1, -1, 1)
   (outcome(0, ~empty), outcome(-1, ~two), outcome(2, ~two), outcome(1, ~two)) }`;
 
 const errorFixture: Fixture = {
@@ -121,10 +121,10 @@ const siblingUpdate = `fn key(i, mut ~nodes) { let (k, _, _, _) = ~nodes[i]
 fn left(i, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
  dup(~l) }
 fn setLeft(i, v, mut ~nodes) { let (_, l, _, _) = ~nodes[i]
- l := dup(v)
+ l = dup(v)
  () }
 { let mut nodes = Vector.array(1, (0, -1, -1, 1))
-  nodes[0] := (5, -1, -1, 1)
+  nodes[0] = (5, -1, -1, 1)
   let firstLeft = left(0, ~nodes)
   let firstKey = key(0, ~nodes)
   setLeft(0, 7, ~nodes)
@@ -518,8 +518,8 @@ export function main() {
         {
             name: 'tail calls that swap two scalar lenses write each to its own local',
             source: `fn go(n, mut ~a, mut ~b) {
-  if n == 0 { () } else { a := a + 1
-   b := b * 2
+  if n == 0 { () } else { a = a + 1
+   b = b * 2
    go(n - 1, ~b, ~a) }
 }
 { let mut x = 1
@@ -531,7 +531,7 @@ export function main() {
         {
             name: 'tail calls that rotate three vector lenses write each to its own local',
             source: `fn go(n, mut ~a, mut ~b, mut ~c) {
-  if n == 0 { () } else { a[0] := n + 0
+  if n == 0 { () } else { a[0] = n + 0
    go(n - 1, ~b, ~c, ~a) }
 }
 { let mut x = Vector.array(1, 7)

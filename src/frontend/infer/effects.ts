@@ -20,9 +20,17 @@ import { Throws, type Later, type Sink, type ThrowSighting, type Variable } from
 import { EffectTrace, type FunctionValue } from '../../effect-sightings.ts';
 import { freshEffect } from '../../effects.ts';
 import { structuralEqual } from '../../structural-equal.ts';
-import { unwind, type Handler, type Hazard, type Pending } from '../../unwind.ts';
+import {
+    copiedType,
+    unwind,
+    type Handler,
+    type Hazard,
+    type Pending,
+    type State,
+} from '../../unwind.ts';
 import type { DiagnosticExplainer } from './explain.ts';
 import type { InferContext, InferOptions, Root, RootEnds } from './context.ts';
+import type { Copy } from './copies.ts';
 import { child, key } from '../../keys.ts';
 
 /**
@@ -170,13 +178,18 @@ export class EffectAndThrowChecker {
     /** End a lens, learning what that puts back where it left nothing. */
     watch(end: Pending<Root>, run: () => void): void {
         this.endPending(end);
+        // A place an undecided read may have emptied counts as empty here too.
+        const unfilled = (root: Root) => [
+            ...root.empty,
+            ...[...(root.pending?.values() ?? [])].map((e) => e.path),
+        ];
         const before = [...this.ends.places.keys()].map(
-            (root) => [root, root.empty.map((p) => [...p])] as const,
+            (root) => [root, unfilled(root).map((p) => [...p])] as const,
         );
         run();
         end.restores = before.flatMap(([root, empty]) =>
             empty
-                .filter((path) => !root.empty.some((p) => structuralEqual(p, path)))
+                .filter((path) => !unfilled(root).some((p) => structuralEqual(p, path)))
                 .map((path) => ({
                     root,
                     path,
@@ -213,6 +226,7 @@ export class EffectAndThrowChecker {
                 type: root.type,
                 empty: root.empty.map((p) => [...p]),
                 moved: root.moved,
+                pending: new Map(root.pending),
                 owned: !!root.ownedLens,
             })),
             temporaries: [...this.ends.temporaries],
@@ -228,6 +242,12 @@ export class EffectAndThrowChecker {
         };
         this.handlers.push(handler);
         return handler;
+    }
+    /** What `state` holds where every undecided read in it was a copy. */
+    copied(state: State, loc: number): Ty {
+        return copiedType(state, (type, path, value, empty) =>
+            this.ends.closeWrappers(this.ends.replaceAt(type, path, value, loc), empty, loc),
+        );
     }
     unwound(point: Handler<Root>['points'][number], handler: Handler<Root>) {
         const result = unwind(point, handler, {
@@ -263,6 +283,15 @@ export class EffectAndThrowChecker {
         const certain = (h: Hazard) =>
             h.kind === 'hole' ||
             (h.kind === 'lost' && isLinear(this.solver.resolve(h.type), this.host.declaredLinear));
+        // What depends on whether a read was a copy waits for that to be decided: see
+        // `judgeCopies`.
+        const undecided = (copies?: Copy[]) =>
+            !!copies?.some((copy) => !this.solver.copies(copy.type));
+        const waiting = (h: Hazard) =>
+            (h.kind === 'hole' && undecided(h.unless)) ||
+            (h.kind === 'retyped' && undecided(h.ifCopied));
+        this.waiting = this.hazards.filter(waiting).map((hazard) => ({ hazard, mentioned }));
+        this.hazards = this.hazards.filter((h) => !waiting(h) && !(h.kind === 'hole' && h.unless));
         for (const hazard of this.hazards.filter(certain)) this.forbidThrow(hazard, mentioned);
         for (const hazard of this.hazards.filter((h) => !certain(h))) {
             if (this.neverThrows(hazard.row)) continue;
@@ -277,27 +306,43 @@ export class EffectAndThrowChecker {
                             : 'To hold a linear value across it, write a signature in which it throws nothing, as in `={e, []}>`'
                     }`,
                 ]);
-            } else if (hazard.kind === 'retyped') {
-                const same = (a: Ty, b: Ty) =>
-                    structuralEqual(this.solver.resolve(a), this.solver.resolve(b));
-                if (same(hazard.found, hazard.expected)) continue;
-                // A row not yet known gives way before the types do: a lens that may change
-                // type stays able to, and what it is given has to throw nothing.
-                const row = this.solver.prune(hazard.row);
-                if (
-                    !this.listed(row).length &&
-                    this.silence(row, hazard.loc, mentioned, () => this.explain.describe(hazard))
-                )
-                    continue;
-                try {
-                    this.solver.unify(hazard.found, hazard.expected, hazard.loc);
-                } catch (e) {
-                    if (!(e instanceof TypeDiagnostic)) throw e;
-                    this.forbidThrow(hazard, mentioned);
-                }
-            }
+            } else if (hazard.kind === 'retyped') this.judgeRetyped(hazard, mentioned);
         }
         this.hazards = [];
+    }
+    private waiting: { hazard: Hazard; mentioned: ReadonlySet<number> }[] = [];
+    /** Refuse a throw that would leave empty what a read turned out to move. */
+    judgeCopies(): void {
+        for (const { hazard, mentioned } of this.waiting)
+            if (hazard.kind === 'hole' && hazard.unless!.some((copy) => !copy.copied))
+                this.forbidThrow(hazard, mentioned);
+            else if (hazard.kind === 'retyped' && hazard.ifCopied!.every((copy) => copy.copied))
+                this.judgeRetyped(hazard, mentioned);
+        this.waiting = [];
+    }
+    /** The throw at fault must never happen, unless the lens has the type expected of it. */
+    private judgeRetyped(
+        hazard: Hazard & { kind: 'retyped' },
+        mentioned: ReadonlySet<number>,
+    ): void {
+        if (this.neverThrows(hazard.row)) return;
+        const same = (a: Ty, b: Ty) =>
+            structuralEqual(this.solver.resolve(a), this.solver.resolve(b));
+        if (same(hazard.found, hazard.expected)) return;
+        // A row not yet known gives way before the types do: a lens that may change
+        // type stays able to, and what it is given has to throw nothing.
+        const row = this.solver.prune(hazard.row);
+        if (
+            !this.listed(row).length &&
+            this.silence(row, hazard.loc, mentioned, () => this.explain.describe(hazard))
+        )
+            return;
+        try {
+            this.solver.unify(hazard.found, hazard.expected, hazard.loc);
+        } catch (e) {
+            if (!(e instanceof TypeDiagnostic)) throw e;
+            this.forbidThrow(hazard, mentioned);
+        }
     }
     /** The throw at fault must be one that never happens. */
     private forbidThrow(hazard: Hazard, mentioned: ReadonlySet<number>): void {

@@ -209,7 +209,7 @@ describe('game-2d platform contract diagnostics', () => {
 
     it('rejects a step without a state lens parameter', () => {
         const text = emptyText.replace(
-            'fn step(mut ~state: mut ~State, _input: Input) {\n    state.ticks := state.ticks + 1\n    ()\n}',
+            'fn step(mut ~state: mut ~State, _input: Input) {\n    state.ticks = state.ticks + 1\n    ()\n}',
             'fn step(state: State, _input: Input) { () }',
         );
         expect(diagnostic('no-lens-step', text)).toContain('step');
@@ -287,7 +287,7 @@ describe('game-2d platform contract diagnostics', () => {
 
 const INPUT_STEP = `fn step(mut ~state: mut ~State, input: Input) {
     let advance = if input.quit { 3 } else if input.dt > 0.0 { 1 } else { 0 }
-    state.ticks := state.ticks + advance
+    state.ticks = state.ticks + advance
     ()
 }`;
 const inputApp = (step: string) => emptyText.replace(/^fn step\(.*?^}/ms, () => step);
@@ -348,27 +348,27 @@ fn init(): State {
 
 fn step(mut ~state: mut ~State, input: Input) {
     let {wheel, dt, time, width, height, mouseX, mouseY, quit} = input
-    state.heldA := Input.held(input, "a")
-    state.pressedA := Input.pressed(input, "a")
-    state.releasedA := Input.released(input, "a")
+    state.heldA = Input.held(input, "a")
+    state.pressedA = Input.pressed(input, "a")
+    state.releasedA = Input.released(input, "a")
     if Input.pressed(input, "a") {
-        state.presses := dup(~state.presses) + 1
+        state.presses = dup(~state.presses) + 1
         ()
     } else {
         ()
     }
-    state.mouseDown := Input.mouseHeld(input, "left")
-    state.mousePressed := Input.buttonPressed(input, "left")
-    state.mouseReleased := Input.buttonReleased(input, "left")
-    state.wheel := dup(wheel)
-    state.dt := dup(dt)
-    state.time := dup(time)
-    state.width := dup(width)
-    state.height := dup(height)
-    state.mouseX := dup(mouseX)
-    state.mouseY := dup(mouseY)
-    state.quit := dup(quit)
-    state.ticks := dup(~state.ticks) + 1
+    state.mouseDown = Input.mouseHeld(input, "left")
+    state.mousePressed = Input.buttonPressed(input, "left")
+    state.mouseReleased = Input.buttonReleased(input, "left")
+    state.wheel = dup(wheel)
+    state.dt = dup(dt)
+    state.time = dup(time)
+    state.width = dup(width)
+    state.height = dup(height)
+    state.mouseX = dup(mouseX)
+    state.mouseY = dup(mouseY)
+    state.quit = dup(quit)
+    state.ticks = dup(~state.ticks) + 1
     ()
 }
 
@@ -450,7 +450,7 @@ fn init(): State { State.{ticks: 0} }
 fn pow2(n: Int): Float { if n == 0 { 1.0 } else { pow2(n - 1) * 2.0 } }
 
 fn step(mut ~state: mut ~State, _input: Input) {
-    state.ticks := dup(~state.ticks) + 1
+    state.ticks = dup(~state.ticks) + 1
     ()
 }
 
@@ -489,7 +489,7 @@ fn init(): State { State.{ticks: 0} }
 
 fn step(mut ~state: mut ~State, _input: Input) {
     let bad = dup(~state.ticks) + "oops"
-    state.ticks := dup(~state.ticks) + 1
+    state.ticks = dup(~state.ticks) + 1
     ()
 }
 

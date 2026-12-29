@@ -66,7 +66,7 @@ top-level expressions altogether. See
 [Platforms and host operations](#platforms-and-host-operations) for the entry rules.
 
 ```laminar
-fn inc(mut ~x) { x := x + 1 }
+fn inc(mut ~x) { x = x + 1 }
 
 {
     let mut count = 4
@@ -177,8 +177,8 @@ naming the missing operand.
 
 Integer arithmetic wraps at its fixed width; integer division and remainder can raise
 `DivisionByZero`. String
-interpolation reads its inputs like any other value expression, so an owned `mut` value is consumed
-by it. Use `dup(~x)` to interpolate a copy and keep `x`. Interpolate
+interpolation reads its inputs like any other value expression, so an owned `mut` value that is not a
+[scalar](#scalars-are-copied) is consumed by it. Use `dup(~x)` to interpolate a copy and keep `x`. Interpolate
 supported display values such as scalars and strings; arbitrary containers and opaque values do
 not acquire a display conversion merely because the CLI can print a final result.
 
@@ -224,7 +224,8 @@ printing blindly into a signature.
 ## Ownership
 
 Laminar has one language. A binding is either **shared**, which is immutable and may be read
-again and again, or **owned**, which is declared `mut`, may be assigned, and is consumed by a read.
+again and again, or **owned**, which is declared `mut`, may be assigned, and is consumed by a read
+unless it is a [scalar](#scalars-are-copied).
 A lens borrows storage for the length of a call. The lens spellings are described once, in
 [Lens spellings](#lens-spellings).
 
@@ -237,17 +238,17 @@ A lens borrows storage for the length of a call. The lens spellings are describe
 
 ```laminar
 {
-    let mut n = 6
-    let doubled = dup(~n) + n
-    doubled
+    let mut v = [:6:]
+    let kept = dup(~v)
+    (kept, v)
 }
 ```
 
-Reading an owned value consumes it, whatever its type, so `n + n` on a `mut` binding is
-`use-after-move`. Copy it with `dup(~n)` or `!n`, which keep `n`; `!record.field` and
-`!vector[index]` copy places in the same way. A consumed place is empty until it is assigned
-again, so `n := 7` replenishes it. A plain `let a = n` moves an owned value into a shared binding,
-and `a` then cannot be assigned.
+Reading an owned value consumes it, so `(v, v)` on a `mut` vector is `use-after-move`. Copy it with
+`dup(~v)` or `!v`, which keep `v`; `!record.field` and `!vector[index]` copy places in the same way.
+A consumed place is empty until it is assigned again, so `v := [::]` replenishes it. A plain
+`let a = v` moves an owned value into a shared binding, and `a` then cannot be assigned.
+[Scalars](#scalars-are-copied) are the exception: reading one copies it.
 
 Shared values are copied with `dup(s)` or `dup(~s)`. `dup(ownedValue)` is rejected (`dup-of-owned`),
 because it would move the value being copied: write `dup(~ownedValue)` instead. A shared aggregate
@@ -268,7 +269,7 @@ fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {
-            head := head + 1
+            head = head + 1
             bump(~tail)
         }
     }
@@ -285,6 +286,33 @@ The result is `(6, 9, 6)`. Written function types mark owned positions with `mut
 position is shared, as in `(String) => String`, and `(mut String) => mut String` takes and returns
 owned values. A signature must agree with the parameters' ownership. A result can be published as
 shared by freezing an owned result; a shared result cannot be promised as owned.
+
+### Scalars are copied
+
+The scalars are `Int`, `Float`, `Bool`, `Char`, `U8`, `U32`, `U64`, and a type variable with a
+number bound (`Numeric`, `Ordered`, `Integer` or `Word`). `String`, nominal wrappers such as
+`type Id = Int`, linear types, tuples and records are not scalars.
+
+Reading a scalar by name or field copies it, and the place keeps its value. That holds through any
+lens, a read-only one included. A shared scalar may initialize `mut` storage without `dup`, and a
+closure that reads a `mut` scalar captures a copy.
+
+```laminar
+fn next(~state) { state.ticks + 1 }
+
+{
+    let mut state = {ticks: 1}
+    let tick = state.ticks
+    state.ticks = next(~state)
+    (tick, state.ticks + state.ticks)
+}
+```
+
+The result is `(1, 4)`. When the type of a place is not known where it is read, the checker decides
+after it has checked the whole definition: the read copied if the type turned out to be a scalar,
+and moved otherwise. A type that stays generic moves. So that an annotation never changes what a
+definition returns, using the result of `:=` on a generic place that was read is an error
+(`generic-old-value`): annotate the type, or write `=`.
 
 ### Linear resources
 
@@ -309,8 +337,8 @@ ownership explicit when a pattern extracts linear payloads.
 
 ### Linear resources and closures
 
-A closure captures values when it is created. A shared capture stays shared. An owned capture is
-moved into the closure, so a closure that captures a `mut` aggregate is
+A closure captures values when it is created. A shared capture stays shared. A scalar that the
+closure only reads is copied into it. Any other owned capture is moved into the closure, so a closure that captures a `mut` aggregate is
 called once.
 Borrowing an outer variable inside a closure is rejected, read-only lenses included; a closure
 cannot outlive or secretly retain someone else's borrowed storage. A closure may use `~s` of a
@@ -352,8 +380,8 @@ made from the old one is fine, as in `token = step(token)`, because nothing is l
 ### `:=` is a swap
 
 `place := value` installs a value and returns the previous contents of the place at the moment
-of the swap. If evaluating the right side already consumed those contents, the previous slot
-is empty and the result is unit.
+of the swap. Reading a scalar copies it, so `x := x + 3` returns the old `x`. If evaluating the
+right side moved the contents out, the previous slot is empty and the result is unit.
 
 ```laminar
 {
@@ -364,10 +392,9 @@ is empty and the result is unit.
 }
 ```
 
-The result is `(1, (), 5)`. The right side of `x := x + 3` reads `x`, which consumes the old
-value, so the swap returns unit. This explains why `fn inc(mut ~x) { x := x + 1 }` returns unit,
-whereas `fn take(mut ~x) { x := () }` returns the original value and changes the caller's storage
-to unit. A swap that does not read the old value first, such as `x := 2`, returns it.
+The result is `(1, 2, 5)`. So `fn inc(mut ~x) { x := x + 1 }` returns the old number, and
+`x = x + 1` is the form that returns unit. With an owned vector, `v := grow(v)` returns unit
+because `v` moved into the call, whereas `v := [::]` returns the original vector.
 
 Use `:=` where you want the old value, and `=` otherwise. `:=` is an expression: do not assume it
 returns unit.
@@ -406,7 +433,7 @@ through its parent. End a view's lifetime with a nested block before reading the
     let mut pair = (1, 2)
     {
         let left = ~fst(~pair)
-        left := 9
+        left = 9
         ()
     }
     pair
@@ -414,7 +441,8 @@ through its parent. End a view's lifetime with a nested block before reading the
 ```
 
 Every borrowed focus must be full when its lifetime ends, including on a checked throw.
-Reading an owned focus through a borrowed view consumes it; replenish it before scope exit. Raw returned
+Reading an owned focus that is not a scalar through a borrowed view consumes it; replenish it before
+scope exit. Raw returned
 lenses must be rooted in lens parameters, not in local variables that would disappear.
 
 Two arguments to one call cannot borrow overlapping storage. Different elements of one vector
@@ -465,8 +493,8 @@ fn draw(~state) {
 ```
 
 The result is `("ticks: 1", "ticks: 9")`. Reads through any lens are explicit. `dup(~x)` or `!x`
-copies the focus, scalars included. A bare `x` or `x.n` through a read-only lens would move the
-value out, so it is rejected (`readonly-lens-write`).
+copies the focus. A bare `x` or `x.n` that is a [scalar](#scalars-are-copied) copies it too; a bare
+read of anything else would move the value out, so it is rejected (`readonly-lens-write`).
 
 - **Weakening.** A writable lens may be passed to a read-only parameter, returned as `~A`, joined
   in a branch with a read-only one, or used as a function value of a read-only type. `draw(~state)`
@@ -498,12 +526,12 @@ A computed lens can expose a temporary value and run restoration code later:
 ```laminar
 fn shifted(mut ~x) ~{
     lens final <- x + 2
-    x := final - 2
+    x = final - 2
 }
 
 {
     let mut n = 1
-    shifted(~n) := 10
+    shifted(~n) = 10
     n
 }
 ```
@@ -748,7 +776,7 @@ failures are checked errors.
 try {
     let mut v = [:10, 20:]
     let first = dup(~v[0])
-    v[1] := first + 1
+    v[1] = first + 1
     (Vector.size(~v), v)
 } catch {
     _ -> (0, [::])
@@ -767,7 +795,7 @@ shared vector can be read through `~v[i]` or `dup(~v[i])`, but `v[i] := value` n
 ## Records
 
 Records are structural and independent of field order: `{x: 1, y: true}`. Project with `r.x`,
-lens with `~r.x`, and assign with `r.x := value`. Reading an owned field `r.x` consumes that field;
+lens with `~r.x`, and assign with `r.x := value`. Reading an owned field `r.x` that is not a scalar consumes that field;
 the rest of the record keeps its own availability. Patterns can rename fields (`{x: horizontal}`),
 ignore fields, or bind the rest (`{x, ...rest}`). Borrowed record patterns cannot bind `...rest`.
 
@@ -1136,24 +1164,24 @@ or checked errors, and stored function types also require explicit effects.
 
 Throws must preserve ownership obligations. All lenses ending on the way out must be full,
 and cleanup runs from inner scopes outward. No untransferred linear value may be left live.
-For an update involving a fallible function, compute from a copy before emptying the target:
+For an update involving a fallible function, a scalar target stays full, because reading it copies.
+Anything else moves into the call, so compute from a copy:
 
 ```laminar
-fn parse(mut n) { if dup(~n) < 0 { throw Negative(n) } else { n } }
+fn parse(mut v) { if Vector.size(~v) == 0 { throw Empty(0) } else { v } }
 fn update(mut ~x) {
     let mut next = parse(dup(~x))
-    x := next
-    ()
+    x = next
 }
 
 try {
-    let mut n = 3
-    update(~n)
-    n
+    let mut v = [:3:]
+    update(~v)
+    Vector.size(~v)
 } catch { _ -> 0 }
 ```
 
-`x := parse(x)` would leave `x` empty if `parse` threw. This is rejected even if some outer
+`x = parse(x)` would leave `x` empty if `parse` threw. This is rejected even if some outer
 caller catches the error. Cleanup bodies must not let checked errors escape, and neither may a task that is detached.
 Fatal runtime traps, including deferred type errors and unexpected host failures, are not
 catchable checked errors and do not promise Laminar cleanup. An uncaught error beyond a declared
@@ -1505,7 +1533,7 @@ different types. Linear constants are rejected.
 Tests are file-level items:
 
 ```laminar
-fn inc(mut ~x) { x := x + 1 }
+fn inc(mut ~x) { x = x + 1 }
 
 test "increments in place" {
     let mut n = 2
@@ -1514,8 +1542,8 @@ test "increments in place" {
 }
 
 rejects "use-after-move" {
-    let mut n = 2
-    (n, n)
+    let mut v = [:2:]
+    (v, v)
 }
 ```
 
@@ -1666,14 +1694,14 @@ are converted by a checked decimal-to-binary64 conversion; overflowing/non-finit
 ## Common mistakes
 
 - **Forgetting `mut`:** a shared binding cannot be assigned or lent to a writable lens, and a `mut`
-  binding is consumed by its first read. Declare storage you update `mut`, and copy with `dup(~x)`
-  when you need the value again.
+  binding that is not a scalar is consumed by its first read. Declare storage you update `mut`, and
+  copy with `dup(~x)` when you need the value again.
 - **Confusing copying forms:** `dup(~place)` / `!place` copies any place, shared or owned, through a
   lens; `dup(value)` copies a shared value without a lens, and `dup(ownedValue)` is rejected.
 - **Writing with a read-only lens:** `~x` only reads. Use `mut ~x` to write through a parameter, and
   `own ~x` when the callee ends the lens.
-- **Assuming `:=` returns unit:** it returns the old contents, which are unit when a read consumed
-  them first. Write `=` to assign without them.
+- **Assuming `:=` returns unit:** it returns the old contents, so `n := n + 1` is the old `n`. They
+  are unit only when the right side moved them out first. Write `=` to assign without them.
 - **Trying to put a lens in data:** a tuple, record or list cannot hold lenses. Make one lens on the larger
   thing, such as `~(a, b)` or `~[a, ...rest]`; see [How to think about lenses](#how-to-think-about-lenses).
 - **Keeping borrowed views live too long:** finish their nested block before accessing the owner.
@@ -1724,7 +1752,7 @@ and a function that only reads through a lens also takes `~`. Teaching examples 
 [`examples/pure/`](../examples/pure/).
 
 ```laminar
-fn inc(~x) { x := x + 1 }
+fn inc(~x) { x = x + 1 }
 
 {
     let count = 4

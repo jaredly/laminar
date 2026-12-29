@@ -21,6 +21,7 @@ import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
 import { NominalResolver } from './infer/nominal.ts';
 import { PlaceEnvironment } from './infer/places.ts';
+import type { Copy } from './infer/copies.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 import type { InferVisitContext } from './infer/visit/context.ts';
 import { alternativePatterns } from './infer/visit/alternatives.ts';
@@ -165,6 +166,42 @@ const irrefutable = (p: Pat): boolean =>
     (p.type === 'record' && p.fields.every((f) => irrefutable(f.pat))) ||
     // A wrapper has one shape.
     (p.type === 'constructor' && !!p.wrapper && p.args.every(irrefutable));
+/**
+ * The expressions in `tree` whose value is thrown away: a statement, and what a discarded block,
+ * branch or `try` gives.
+ */
+const discardedValues = (tree: unknown): WeakSet<object> => {
+    const found = new WeakSet<object>();
+    const pending: [node: unknown, discarded: boolean][] = [[tree, false]];
+    while (pending.length) {
+        const [node, discarded] = pending.pop()!;
+        if (!node || typeof node !== 'object') continue;
+        if (Array.isArray(node)) {
+            for (const each of node) pending.push([each, discarded]);
+            continue;
+        }
+        const n = node as any;
+        if (discarded) found.add(n);
+        for (const [key, child] of Object.entries(n)) {
+            if (n.type === 'let' && key === 'value') pending.push([child, n.pat.type === 'drop']);
+            // Nothing takes what the cleanup of a computed lens gives.
+            else if (n.type === 'aslens' && key === 'body') pending.push([child, true]);
+            else if (
+                key === 'body' &&
+                (n.type === 'let' || n.type === 'inject' || n.type === 'try')
+            )
+                pending.push([child, discarded]);
+            // The arms of a `match`, `if` or `catch`, which pass on what each arm gives.
+            else if (key === 'cases') pending.push([child, discarded]);
+            else if (key === 'body' && !n.type) pending.push([child, discarded]);
+            // Parentheses around one thing only group it.
+            else if (key === 'items' && n.type === 'tuple' && n.items.length === 1)
+                pending.push([child, discarded]);
+            else pending.push([child, false]);
+        }
+    }
+    return found;
+};
 /** Whether a written type lists needs anywhere. */
 /** The type a constant's signature states: the result of the arrow that stands for it. */
 const constantValueOf = (declaration: Decl): Type | undefined =>
@@ -819,11 +856,28 @@ export class Inferencer implements InferVisitContext {
         } catch (e) {
             if (e instanceof TypeDiagnostic) {
                 Inferencer.hintRecursion(group, e);
+                Inferencer.hintSwap(group, e);
                 e.regions = Inferencer.regionsFor(group, e);
             }
             throw e;
         }
     }
+    /**
+     * `:=` on a number gives back the old one, which a statement meant to give `()` is surprised
+     * by.
+     */
+    private static hintSwap(group: Group, e: TypeDiagnostic): void {
+        if (e.code !== 'type-mismatch' || !e.mismatch) return;
+        const { solver } = group;
+        const [a, b] = e.mismatch.leaf.map((t) => solver.prune(t));
+        const unit = (t: Ty) => t.tag === 'tuple' && !t.items.length;
+        const number = (t: Ty) => !!solver.copies(t);
+        if (!((unit(a!) && number(b!)) || (unit(b!) && number(a!)))) return;
+        if (group.members.some((m) => m.swapsNumber))
+            e.help.push('`:=` returns the old value; write `=` to drop it and give `()`');
+    }
+    /** Whether a `:=` here gives back a number. */
+    private swapsNumber = false;
     /**
      * A use of a member has the one type the member does, so a `catch` around it can leave
      * what it names among the errors the group throws.
@@ -1396,6 +1450,7 @@ export class Inferencer implements InferVisitContext {
         });
         for (const m of members) m.solveMethods(true);
         for (const m of members) m.settleConversions();
+        Inferencer.settleCopies(members);
         for (const m of members) m.findAbandoned();
         solver.settleOpenKinds();
         const signed = members.filter((_, i) => stated[i]!.declared);
@@ -1434,6 +1489,42 @@ export class Inferencer implements InferVisitContext {
             droppable: (lost) => Inferencer.droppable(group, lost),
         };
     }
+    /**
+     * Decide each read that was made before anything said what it read: a copy where either
+     * the value or what was left behind turned out to be a scalar, and a move otherwise.
+     */
+    private static settleCopies(members: readonly Inferencer[]): void {
+        for (let progress = true; progress;)
+            progress = members.map((m) => m.ownership.decideCopies()).includes(true);
+        for (const m of members) m.ownership.decideMoves();
+        for (const m of members) m.ownership.finishReads();
+        for (const m of members) m.effects.judgeCopies();
+        for (const m of members) m.requireDecidedOldValues();
+    }
+    /** The `:=`s whose result is used, of places that something had read. */
+    private oldValues: { copies: Copy[]; node: object & { loc: number } }[] = [];
+    /**
+     * A generic value moves, so what `:=` gives back after a read of one is `()`, where with the
+     * type written out it may be the old value. Using it is refused, so that writing a type never
+     * changes what a definition does.
+     */
+    private requireDecidedOldValues(): void {
+        for (const { copies, node } of this.oldValues)
+            for (const { type, copied } of copies) {
+                const tag = this.solver.prune(type).tag;
+                if (!copied && (tag === 'meta' || tag === 'rigid'))
+                    this.within(node, () =>
+                        this.error(
+                            'generic-old-value',
+                            node.loc,
+                            'This `:=` returns the old value of a place that was read, and the type is generic, so it cannot say whether the value is still there; write out the type, or write `=` if you do not need the old value',
+                        ),
+                    );
+            }
+        this.oldValues = [];
+    }
+    /** The expressions whose value is thrown away where it is made. */
+    private discarded?: WeakSet<object>;
     /**
      * Include each row that was left until now, until nothing new arrives. Rows stay
      * distinct: a body throws what its calls can, not what the whole group does.
@@ -2082,13 +2173,24 @@ export class Inferencer implements InferVisitContext {
      * `value` goes into owned storage: an undecided mode (a call whose callee is not known yet)
      * must turn out owned, and a shared one is an error.
      */
-    requireOwned(value: object, loc: number, message: string): void {
+    requireOwned(value: object, loc: number, message: string, type: Ty): void {
         const mode = this.ownership.modeOf(value);
         if (this.solver.modeOf(mode) === 'unknown') this.solver.unifyMode(mode, OWNED, loc);
-        if (this.solver.modeOf(mode) === 'shared') this.error('shared-into-mut', loc, message);
+        // A scalar is all there is to it, so a shared one is as good as an owned one.
+        if (this.solver.modeOf(mode) === 'shared')
+            this.ownership.requireScalar(type, loc, () =>
+                this.error('shared-into-mut', loc, message),
+            );
     }
     /** A value is shared when it is a plain read, or an aggregate or branch that holds one. */
-    private expressionMode(n: Linear): Ty {
+    private expressionMode(n: Linear, type?: Ty): Ty {
+        // A scalar that is read is a copy, so it belongs to whoever reads it.
+        const share = n.type === 'apply' && !!(n as { share?: boolean }).share;
+        if ((share || n.type === 'id') && type && this.solver.copies(type)) {
+            // What a plain name is read with is an `apply`, which lowering then makes a copy.
+            if (share) this.builder.copies.add(this.builder.node(n));
+            return OWNED;
+        }
         const join = (parts: object[]): Ty => {
             const modes = parts.map((p) => this.ownership.modeOf(p));
             if (modes.some((m) => this.solver.modeOf(m) === 'shared')) return SHARED;
@@ -2159,7 +2261,7 @@ export class Inferencer implements InferVisitContext {
                 this.ownership.callsOnce.set(n, this.ownership.callsOnce.get(n.body));
             if (n.type === 'tuple' && n.items.length === 1)
                 this.ownership.callsOnce.set(n, this.ownership.callsOnce.get(n.items[0]!));
-            const mode = this.expressionMode(n);
+            const mode = this.expressionMode(n, t);
             this.ownership.modes.set(n, mode);
             this.valueTypes.set(n, t);
             this.record(n, plain(t, mode));
@@ -2303,7 +2405,11 @@ export class Inferencer implements InferVisitContext {
                     n,
                     b.scheme?.callsOnce ?? (!b.path.length ? b.root.callsOnce : undefined),
                 );
-                if (!b.scheme) return this.ownership.consume(b, n.loc);
+                if (!b.scheme)
+                    // What is called is a function, which moves.
+                    return n === this.callee
+                        ? this.ownership.consume(b, n.loc)
+                        : this.readValue(n, b);
                 const instance = this.instantiate(n.text, b.scheme, n);
                 return n === this.callee || this.memberAt(n) ? instance : this.widen(instance);
             }
@@ -2452,7 +2558,7 @@ export class Inferencer implements InferVisitContext {
             case 'field': {
                 const b = this.fieldPlace(n, env);
                 this.use(n, b, 'value');
-                return this.ownership.consume(b, n.loc);
+                return this.readValue(n, b);
             }
             case 'index': {
                 const constant = constantUnder(n);
@@ -2489,6 +2595,24 @@ export class Inferencer implements InferVisitContext {
                 return tryBody(this, n, env, expected);
         }
     }
+    /** The name or field `n`, read for its value from `b`. */
+    private readValue(n: Linear & { loc: number }, b: Binding): Ty {
+        const copied = () => this.builder.copies.add(this.builder.node(n));
+        const owned = n.type === 'id' ? n.dupOfOwned : undefined;
+        return this.ownership.read(
+            b,
+            n.loc,
+            copied,
+            owned === undefined
+                ? undefined
+                : () =>
+                      this.error(
+                          'dup-of-owned',
+                          n.loc,
+                          `${owned} is \`mut\`, so \`dup(${owned})\` would move it; write \`dup(~${owned})\` to copy it`,
+                      ),
+        );
+    }
     /** `place := value`, or `place = value`, whose errors say which assignment they are about. */
     private assign(n: Linear & { type: 'assign' }, env: Env): Ty {
         const context = n.drops ?? '';
@@ -2521,6 +2645,7 @@ export class Inferencer implements InferVisitContext {
                 n.value.loc,
                 context +
                     'A plain (shared) value cannot be assigned into `mut` storage; `dup(x)` it first',
+                value,
             );
             if (
                 n.lens.type !== 'id' &&
@@ -2534,6 +2659,13 @@ export class Inferencer implements InferVisitContext {
                     'Assignment RHS changes the owner of an active computed lens',
                 );
             const previous = view.read;
+            if (!n.drops && this.solver.copies(previous)) this.swapsNumber = true;
+            if (!n.drops && !(this.discarded ??= discardedValues(this.ast)).has(n)) {
+                const copies = view.targets.flatMap((b) =>
+                    this.ownership.pendingWithin(b).map((e) => e.copy),
+                );
+                if (copies.length) this.oldValues.push({ copies, node: n });
+            }
             const target = n.lens.type === 'id' ? this.lookup(env, n.lens.text, n.loc) : undefined;
             if (target && !target.path.length)
                 this.ownership.callsOnce.set(n, target.root.callsOnce);
@@ -2954,6 +3086,8 @@ export class Inferencer implements InferVisitContext {
                 n.loc,
                 'Reusable definitions cannot be field-accessed',
             );
+        // A read may have emptied it, and nothing that is there has a field.
+        this.ownership.requireDecided(base, n.loc);
         const type = this.ownership.at(base.root.type, base.path, n.loc);
         const steps = this.fieldSteps(type, n.name, n.loc);
         const place: Binding = {
@@ -3555,6 +3689,17 @@ export class Inferencer implements InferVisitContext {
         this.trapped = beforeTrapped || (!finished.length && anyTrapped);
         this.ownership.restorePaths(roots, joined);
         roots.forEach((r, i) => {
+            // A path that keeps a lens another moved ends it, so it must be whole there.
+            if (moved[i])
+                for (const state of finished)
+                    for (const { copy } of state[i]!.pending?.values() ?? [])
+                        this.ownership.requireCopy(copy, () =>
+                            this.error(
+                                'unrestored-lens',
+                                n.loc,
+                                'An owned lens that one branch moves must hold a value in the others',
+                            ),
+                        );
             // Moved on one path is moved afterwards; the other paths end it at the branch edge.
             if (moved[i] && unrestorable[i])
                 this.error(

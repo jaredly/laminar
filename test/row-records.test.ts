@@ -277,7 +277,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'field lens on open records',
-        'fn inc(mut ~c) { c := c + 1 }\nfn bump(mut ~m) { inc(~m.count) }\n{\n let mut a = {count: 1, z: "z"}\n let mut b = {a: "a", count: 10}\n bump(~a)\n bump(~b)\n (a, b)\n}',
+        'fn inc(mut ~c) { c = c + 1 }\nfn bump(mut ~m) { inc(~m.count) }\n{\n let mut a = {count: 1, z: "z"}\n let mut b = {a: "a", count: 10}\n bump(~a)\n bump(~b)\n (a, b)\n}',
         [
             [2, 'z'],
             ['a', 11],
@@ -285,7 +285,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'subset lens pattern',
-        'fn inc(mut ~c) { c := c + 1 }\nfn bump(mut ~{count}) { inc(~count) }\n{\n let mut b = {a: "a", count: 10, z: true}\n bump(~b)\n b\n}',
+        'fn inc(mut ~c) { c = c + 1 }\nfn bump(mut ~{count}) { inc(~count) }\n{\n let mut b = {a: "a", count: 10, z: true}\n bump(~b)\n b\n}',
         ['a', 11, true],
     ],
     [
@@ -309,7 +309,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'borrowed constructor pattern with fields out of order',
-        'type Box = {a: Int, b: Int}\n{\n let mut v = Box.({b: 2, a: 1})\n match ~v {\n Box.({b, a}) -> {\n b := b + 10\n 0\n }\n }\n v\n}',
+        'type Box = {a: Int, b: Int}\n{\n let mut v = Box.({b: 2, a: 1})\n match ~v {\n Box.({b, a}) -> {\n b = b + 10\n 0\n }\n }\n v\n}',
         { kind: 'variant', name: 'Box', items: [[1, 12]] },
     ],
     [

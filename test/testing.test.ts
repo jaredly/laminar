@@ -151,7 +151,7 @@ test "b" {
 fn close(mut c) { match c { Conn.(_) -> () } }
 fn replace(mut ~x, f) {
     panic("first")
-    x := f(x)
+    x = f(x)
 }
 test "a" {
     let mut c = Conn.(1)
@@ -257,7 +257,8 @@ describe('rejects', () => {
         [
             'setup before the last item',
             `rejects "unrestored-lens-on-throw" {
-    fn update(mut ~x) { x := bad(x) }
+    fn first(mut a, mut b) { a }
+    fn update(mut ~x) { x = first(x, bad(0)) }
 }`,
         ],
         [

@@ -46,7 +46,7 @@ fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {
-            head := head + 1
+            head = head + 1
             bump(~tail)
         }
     }

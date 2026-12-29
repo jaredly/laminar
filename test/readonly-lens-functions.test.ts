@@ -31,7 +31,7 @@ function outcome(source: string, mode: 'dual' | 'pure' = 'dual') {
 
 /** A reader, a writer, and functions that give a lens. */
 const peek = 'fn peek(~n: ~Int) { dup(~n) }\n';
-const bump = 'fn bump(mut ~n: mut ~Int) { n := n + 1\n  dup(~n) }\n';
+const bump = 'fn bump(mut ~n: mut ~Int) { n = n + 1\n  dup(~n) }\n';
 const field = 'fn field(mut ~r: mut ~{a: Int}) { ~r.a }\n';
 const view = 'fn view(~r: ~{a: Int}) { ~r.a }\n';
 
@@ -403,13 +403,13 @@ fn f(mut ~a, k) { if k == 0 { a := 3 } else { f(~low(~a), k - 1) } }`,
         [
             'a member that only reads passing its lens to one that writes, first',
             `fn a(~n, k) { if k == 0 { 0 } else { b(~n, k - 1) } }
-fn b(mut ~m: mut ~Int, k) { m := 3
+fn b(mut ~m: mut ~Int, k) { m = 3
   a(~m, k) }`,
             access,
         ],
         [
             'a member that only reads passing its lens to one that writes, last',
-            `fn b(mut ~m: mut ~Int, k) { m := 3
+            `fn b(mut ~m: mut ~Int, k) { m = 3
   a(~m, k) }
 fn a(~n, k) { if k == 0 { 0 } else { b(~n, k - 1) } }`,
             access,
@@ -610,7 +610,7 @@ describe('functions of another module', () => {
 impl Lib {
   peek :: (~Int) ={![]}> Int
   fn peek(~n) { dup(~n) }
-  fn bump(mut ~n) { n := n + 1
+  fn bump(mut ~n) { n = n + 1
     dup(~n) }
   each :: ((mut ~Int) => Int, mut ~Int) => Int
   fn each(h, mut ~n) { h(~n) + h(~n) }

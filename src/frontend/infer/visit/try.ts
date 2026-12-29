@@ -155,6 +155,7 @@ function caughtState(
                         type: state.type,
                         empty: state.empty,
                         moved: state.moved,
+                        pending: state.pending,
                         revisions: new Map(root.revisions),
                     };
                 }),
@@ -172,6 +173,15 @@ function caughtState(
             const lens = roots[i]!.ownedLens;
             if (lens && after.moved && !states[i]!.moved)
                 ctx.effects.performsEnd(lens.effects, loc);
+            if (after.moved && !states[i]!.moved)
+                for (const { copy } of states[i]!.pending?.values() ?? [])
+                    ctx.ownership.requireCopy(copy, () =>
+                        ctx.error(
+                            'unrestored-lens',
+                            point.loc,
+                            'An owned lens that one branch moves must hold a value in the others',
+                        ),
+                    );
             if (after.moved && !states[i]!.moved && states[i]!.empty.length)
                 ctx.effects.hazards.push({
                     kind: 'hole',

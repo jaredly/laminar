@@ -12,9 +12,9 @@ import { buildAndRunGo } from '../src/backends/go/build.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { rootDefinition, rootType } from './root-identity.ts';
-const source = `fn step(mut ~(a, b)) {a := dup(~a) + 1
+const source = `fn step(mut ~(a, b)) {a = dup(~a) + 1
  ()}
-fn other(mut ~(a, b)) {b := dup(~b) + 2
+fn other(mut ~(a, b)) {b = dup(~b) + 2
  ()}
 {let mut p = (1, 2)
  let mut a = 3

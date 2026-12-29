@@ -28,7 +28,7 @@ it('consumes a mut binding on read, as in pure mode', () => {
 });
 
 it('borrows and assigns only mut bindings', () => {
-    const inc = 'fn inc(mut ~x) {x := x + 1}\n';
+    const inc = 'fn inc(mut ~x) {x = x + 1}\n';
     expect(code(`${inc}{let n = 1\n inc(~n)\n n}`)).toBe('plain-lens');
     expect(run(`${inc}{let mut n = 1\n inc(~n)\n n}`)).toBe(2);
     expect(code('{let n = 1\n n := 2\n n}')).toBe('plain-lens');
@@ -56,7 +56,7 @@ it('freezes a mut binding into a plain one by moving it', () => {
     // Taking one apart: plain parts by default, `mut` for the whole pattern keeps them owned.
     expect(run('{let mut m = (1, 2)\n let (a, b) = m\n (a, a, b)}')).toEqual([1, 1, 2]);
     expect(run('{let mut m = (1, 2)\n match m {\n mut (a, b) -> (b, a)\n }}')).toEqual([2, 1]);
-    expect(code('{let mut m = (1, 2)\n let mut (a, b) = m\n (a, a)}')).toBe('use-after-move');
+    expect(code('{let mut m = ([1], 2)\n let mut (a, b) = m\n (a, a)}')).toBe('use-after-move');
     // Going the other way takes a real copy.
     expect(run('{let p = (1, 2)\n let mut m = dup(p)\n (m, p)}')).toEqual([
         [1, 2],
@@ -92,7 +92,7 @@ it('runs a borrowed match over a mut owner', () => {
     match ~xs {
         [] -> ()
         [head, ...tail] -> {
-            head := head + 1
+            head = head + 1
             bump(~tail)
         }
     }

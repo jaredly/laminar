@@ -9,6 +9,7 @@ import {
     flow,
     fn,
     mapEffects,
+    endingAt,
     mapType,
     plain,
     record,
@@ -48,6 +49,7 @@ import {
 import { pathKey } from '../../keys.ts';
 import { wholeFlag } from './context.ts';
 import type { ImportTable } from './imports.ts';
+import type { Copies, Copy } from './copies.ts';
 
 /** What the places need of the body that is being checked. */
 export interface PlaceHost {
@@ -65,6 +67,19 @@ export interface PlaceHost {
 /** The part of the common once-called parameters of two states. */
 export const commonOnceParameters = (a: OnceParameters, b: OnceParameters): OnceParameters =>
     a && b && a.filter((i) => b.includes(i));
+
+const startsWith = (path: Step[], prefix: Step[]) =>
+    prefix.length <= path.length && prefix.every((step, i) => path[i] === step);
+
+/** The diagnostic `refuse` throws. */
+const caught = (refuse: () => never): TypeDiagnostic => {
+    try {
+        return refuse();
+    } catch (e) {
+        if (e instanceof TypeDiagnostic) return e;
+        throw e;
+    }
+};
 
 /**
  * The places a body reads, writes and moves out of: its bindings, the roots they stand on, and
@@ -88,6 +103,12 @@ export class PlaceEnvironment implements RootEnds {
     /** The root of each global, which no change may reach. */
     private readonly globalRoots = new WeakSet<Root>();
     private readonly solver: Solver;
+    /** Every read left to be decided, in the order they were made. */
+    private reads: Copy[] = [];
+    /** Recorded states that name places some read had left undecided. */
+    private snapshots: { state: RawState; pending: { path: Step[]; copy: Copy }[] }[] = [];
+    /** The moves recorded for undecided reads, which are not moves if they turn out copies. */
+    private readMoves: { transition: object; copy: Copy }[] = [];
     constructor(
         private readonly context: InferContext,
         private readonly builder: ElaborationBuilder,
@@ -145,12 +166,14 @@ export class PlaceEnvironment implements RootEnds {
     }
     /** What a path may change about a place that outlives it. */
     pathState(r: Root): PathState {
+        this.settleMoves(r);
         return {
             type: r.type,
             empty: [...r.empty],
             revisions: new Map(r.revisions),
             moved: r.moved,
             callsOnce: r.callsOnce,
+            pending: new Map(r.pending),
         };
     }
     restorePaths(roots: Root[], states: PathState[]): void {
@@ -162,6 +185,7 @@ export class PlaceEnvironment implements RootEnds {
             r.revisions = new Map(state.revisions);
             r.moved = state.moved;
             r.callsOnce = state.callsOnce;
+            r.pending = new Map(state.pending);
         });
     }
     /** The outermost scope of a body: no locals, and `values` as its globals. */
@@ -247,12 +271,27 @@ export class PlaceEnvironment implements RootEnds {
         this.builder.bindAgain(b.id!, node);
     }
     state(root: Root): RawState {
-        return {
+        this.settleMoves(root);
+        const state = {
             place: root.place!,
             type: root.type,
             empty: root.empty.map((p) => [...p]),
             borrows: [...new Set([...root.borrows].map((b) => b.id))],
         };
+        if (root.pending?.size) this.snapshots.push({ state, pending: [...root.pending.values()] });
+        return state;
+    }
+    /**
+     * Whether the whole of what `state` is of has been moved out, or read while untyped. What
+     * can be called is never a scalar, so wherever that matters the read turns out to be a move.
+     */
+    givenUp(state: RawState): boolean {
+        return (
+            state.empty.some((path) => !path.length) ||
+            this.snapshots.some(
+                (s) => s.state === state && s.pending.some(({ path }) => !path.length),
+            )
+        );
     }
     states(env: Env): RawState[] {
         return [
@@ -401,7 +440,41 @@ export class PlaceEnvironment implements RootEnds {
     }
     get(b: Binding, loc: number): Ty {
         this.accessible(b, loc);
+        this.requireUndecidedBelow(b, loc);
         return this.at(b.root.type, b.path, loc);
+    }
+    /**
+     * Nothing is inside a place a read may have emptied: a scalar has no parts, and anything
+     * else has moved.
+     */
+    private requireUndecidedBelow(b: Binding, loc: number): void {
+        if (this.pendingAbove(b).some((path) => path.length < b.path.length)) this.consumed(b, loc);
+    }
+    /** Refuse to go into a place a read may have emptied, to name a part of it. */
+    requireDecided(b: Binding, loc: number): void {
+        if (this.pendingAbove(b).length) this.consumed(b, loc);
+    }
+    /** The paths of the undecided reads of the place `b` names or one that holds it. */
+    private pendingAbove(b: Binding): Step[][] {
+        return [...(b.root.pending?.values() ?? [])]
+            .map((e) => e.path)
+            .filter((path) => startsWith(b.path, path));
+    }
+    private consumed(b: Binding, loc: number): never {
+        return this.context.error(
+            'use-after-move',
+            loc,
+            'Value has already been consumed',
+            this.movedAt(b.root, b.path),
+        );
+    }
+    /** The undecided read of exactly the place `b` names. */
+    pendingAt(b: Binding): Copy | undefined {
+        return b.root.pending?.get(pathKey(b.path))?.copy;
+    }
+    /** The undecided reads of the place `b` names and of its parts. */
+    pendingWithin(b: Binding): { path: Step[]; copy: Copy }[] {
+        return [...(b.root.pending?.values() ?? [])].filter((e) => startsWith(e.path, b.path));
     }
     at(type: Ty, path: Step[], loc: number): Ty {
         let t = type;
@@ -446,9 +519,9 @@ export class PlaceEnvironment implements RootEnds {
             count: (prior?.count ?? 0) + 1,
         });
         b.root.empty = b.root.empty.filter((path) => !this.overlaps(path, b.path));
+        for (const { path } of this.pendingWithin(b)) b.root.pending!.delete(pathKey(path));
         // While moving out, `vacate` has yet to say what is empty.
-        if (!vacating && b.path.includes(UNWRAP))
-            b.root.type = this.closeWrappers(b.root.type, b.root.empty, loc);
+        if (!vacating && b.path.includes(UNWRAP)) this.close(b.root, loc);
         if (record) this.transition('write', b, before);
     }
     /** The read-only place that any of `bindings` stands on, if one does. */
@@ -532,17 +605,200 @@ export class PlaceEnvironment implements RootEnds {
         if (b.root.readOnly && !this.focusing) this.refuseWrite(b.root.readOnly, loc, 'move');
         const flag = wholeFlag(b);
         if (flag) this.host.requireFlag(flag, loc, 'move it out');
+        this.requireFilled(b, loc, () => this.consumed(b, loc));
         const type = this.get(b, loc);
-        if (!this.available(b))
-            this.context.error(
-                'use-after-move',
-                loc,
-                'Value has already been consumed',
-                this.movedAt(b.root, b.path),
-            );
+        if (!this.available(b)) this.consumed(b, loc);
         // The match lends a shared owner without emptying it, so others can go on reading it.
         if (!(this.focusing && b.root.shared)) this.vacate(b, type, loc);
         return type;
+    }
+    /**
+     * A name or a field read for its value. A scalar is copied, so the place keeps it, and
+     * anything else moves. `onCopy` is called for a read that turns out to be a copy. `refuse`
+     * is given for a read that has to be one, and throws what to say where it is not.
+     */
+    read(b: Binding, loc: number, onCopy: () => void, refuse?: () => never): Ty {
+        // A match lends the owner it names, which is not a read of it.
+        if (this.focusing) return this.consume(b, loc);
+        this.settleMoves(b.root);
+        const held = this.pendingAt(b);
+        if (held) {
+            this.accessible(b, loc);
+            this.requireCopy(held, refuse ?? (() => this.consumed(b, loc)));
+            this.restore(b, loc);
+            held.onCopy.push(onCopy);
+            return held.type;
+        }
+        // Part of it is undecided, so it is a record or a tuple, which moves whole.
+        const whole = !this.pendingWithin(b).length && this.available(b);
+        const type = whole ? this.get(b, loc) : undefined;
+        const copies = type && this.solver.copies(type);
+        if (type && copies) {
+            onCopy();
+            return type;
+        }
+        if (!type || copies === false) {
+            if (refuse && type) refuse();
+            return this.consume(b, loc);
+        }
+        const copy: Copy = {
+            type,
+            left: type,
+            others: [],
+            group: [],
+            loc,
+            site: this.host.current(),
+            onCopy: [onCopy],
+        };
+        copy.group.push(copy);
+        this.reads.push(copy);
+        const { readOnly } = b.root;
+        if (refuse || readOnly) {
+            // Nothing is moved out of a read-only place, so this has to be a copy too.
+            this.requireCopy(copy, refuse ?? (() => this.refuseWrite(readOnly!, loc, 'move')));
+            return type;
+        }
+        const flag = wholeFlag(b);
+        if (flag) copy.onMove = () => this.host.requireFlag(flag, loc, 'move it out');
+        this.assertLocal(b.root);
+        const before = this.state(b.root);
+        copy.left = this.solver.fresh();
+        b.root.callsOnce = undefined;
+        b.root.type = this.replaceAt(b.root.type, b.path, copy.left, loc);
+        const key = pathKey(b.path);
+        const path = [...b.path];
+        (b.root.pending ??= new Map()).set(key, { path, copy });
+        (b.root.vacated ??= new Map()).set(key, { path, type });
+        if (this.solver.at)
+            (b.root.vacatedAt ??= new Map()).set(key, { path, spot: this.solver.at });
+        const recorded = this.builder.transitions.length;
+        this.transition('move', b, before);
+        const transition = this.builder.transitions[recorded];
+        if (transition) this.readMoves.push({ transition, copy });
+        return type;
+    }
+    /** Say where `error` is, which is found outside the check of the node it is about. */
+    private locate(error: TypeDiagnostic, node: object | undefined): void {
+        if (!node) return;
+        error.site ??= node;
+        endingAt(error, node);
+    }
+    /** A use that is only good if `copy` was one, which `refuse` otherwise speaks of. */
+    requireCopy(copy: Copy, refuse: () => never): void {
+        const refusal = caught(refuse);
+        this.locate(refusal, this.host.current());
+        if (this.solver.copies(copy.type) === false) throw refusal;
+        copy.refusal ??= refusal;
+        this.agree(copy, refusal);
+    }
+    /** Refuse a use of a value of `type` that is only good for a scalar, unless it is one. */
+    requireScalar(type: Ty, loc: number, refuse: () => never): void {
+        if (this.solver.copies(type)) return;
+        const copy: Copy = { type, left: type, others: [], group: [], loc, onCopy: [] };
+        copy.site = this.host.current();
+        copy.group.push(copy);
+        this.requireCopy(copy, refuse);
+        this.reads.push(copy);
+    }
+    /** What a copy makes true of every read decided with it. */
+    private agree(copy: Copy, refusal: TypeDiagnostic | undefined): void {
+        for (const one of copy.group) {
+            try {
+                this.solver.unify(one.left, one.type, one.loc);
+            } catch (e) {
+                if (!(e instanceof TypeDiagnostic)) throw e;
+                if (refusal) throw refusal;
+                this.locate(e, one.site);
+                // Something took what the place gave for what a move would have left.
+                e.help.push(
+                    'this read copies a scalar, so the place keeps it, and `:=` gives back the old value; write `=` to drop it and give `()`',
+                );
+                throw e;
+            }
+            try {
+                for (const other of one.others) this.solver.unify(other, one.type, one.loc);
+            } catch (e) {
+                this.explain.explainBranchStates(e);
+                if (e instanceof TypeDiagnostic)
+                    this.context.error(
+                        'branch-state',
+                        one.loc,
+                        `Branches leave incompatible binding types: ${e.message}`,
+                    );
+                throw e;
+            }
+        }
+    }
+    /** Close the wrappers of `root` that neither a move nor an undecided read holds open. */
+    private close(root: Root, loc: number): void {
+        const open = [...root.empty, ...[...(root.pending?.values() ?? [])].map((e) => e.path)];
+        root.type = this.closeWrappers(root.type, open, loc);
+    }
+    /** Forget that the reads within `b` were undecided, now that they must have been copies. */
+    private restore(b: Binding, loc: number): void {
+        for (const { path } of this.pendingWithin(b)) b.root.pending!.delete(pathKey(path));
+        if (b.path.includes(UNWRAP)) this.close(b.root, loc);
+    }
+    /** `b` must hold a whole value, so what was read from within it must have been copied. */
+    private requireFilled(b: Binding, loc: number, refuse: () => never): void {
+        this.requireUndecidedBelow(b, loc);
+        const within = this.pendingWithin(b);
+        if (!within.length) return;
+        for (const { copy } of within) this.requireCopy(copy, refuse);
+        this.restore(b, loc);
+    }
+    /**
+     * A read whose type has since turned out not to be a scalar was a move, and what looks at
+     * which places are empty has to see it: whether a function is called once, say.
+     */
+    private settleMoves(root: Root): void {
+        for (const [key, { path, copy }] of root.pending ?? []) {
+            if (copy.copied === true || copy.refusal) continue;
+            if (this.solver.copies(copy.type) !== false) continue;
+            this.solver.unify(copy.left, tuple(), copy.loc);
+            copy.copied = false;
+            root.empty.push(path);
+            root.pending!.delete(key);
+        }
+    }
+    /** Settle as copies what can only be copies, and say whether that settled anything. */
+    decideCopies(): boolean {
+        let progress = false;
+        for (const copy of this.reads) {
+            if (copy.copied !== undefined) continue;
+            const must = copy.group.some(
+                (c) => c.refusal || this.solver.copies(c.type) || this.solver.copies(c.left),
+            );
+            if (!must) continue;
+            this.agree(copy, copy.group.find((c) => c.refusal)?.refusal);
+            for (const one of copy.group) one.copied = true;
+            progress = true;
+        }
+        return progress;
+    }
+    /** Every read that nothing made a copy is a move. */
+    decideMoves(): void {
+        for (const copy of this.reads) {
+            if (copy.copied !== undefined) continue;
+            this.solver.unify(copy.left, tuple(), copy.loc);
+            copy.copied = false;
+        }
+    }
+    /** Make the elaboration say what was decided. */
+    finishReads(): void {
+        for (const copy of this.reads) {
+            if (copy.refusal && !this.solver.copies(copy.type)) throw copy.refusal;
+            if (copy.copied) for (const tell of copy.onCopy) tell();
+            else copy.onMove?.();
+        }
+        for (const { state, pending } of this.snapshots)
+            for (const { path, copy } of pending) if (!copy.copied) state.empty.push([...path]);
+        this.builder.dropTransitions(
+            new Set(this.readMoves.filter((m) => m.copy.copied).map((m) => m.transition)),
+        );
+        this.reads = [];
+        this.snapshots = [];
+        this.readMoves = [];
     }
     vacate(b: Binding, type: Ty, loc: number): void {
         if (b.root.readOnly && !this.focusing) this.refuseWrite(b.root.readOnly, loc, 'move');
@@ -558,6 +814,14 @@ export class PlaceEnvironment implements RootEnds {
     }
     restored(b: Binding, loc: number): void {
         this.accessible(b, loc);
+        this.requireFilled(b, loc, () =>
+            this.context.error(
+                'unrestored-lens',
+                loc,
+                'Lens must contain a value at the end of its lifetime',
+                this.movedAt(b.root, b.path),
+            ),
+        );
         if (!this.available(b))
             this.context.error(
                 'unrestored-lens',
@@ -575,6 +839,13 @@ export class PlaceEnvironment implements RootEnds {
     /** An owned lens takes its restore with it, so it must have a value to restore from. */
     movable(b: Binding, loc: number): void {
         this.accessible(b, loc);
+        this.requireFilled(b, loc, () =>
+            this.context.error(
+                'unrestored-lens',
+                loc,
+                'An owned lens must hold a value when it moves',
+            ),
+        );
         if (!this.available(b))
             this.context.error(
                 'unrestored-lens',
@@ -638,6 +909,8 @@ export class PlaceEnvironment implements RootEnds {
                 const after = next[i]!;
                 try {
                     const empty = [...before.empty, ...after.empty];
+                    const sides = [{ ...before }, { ...after }];
+                    const pending = this.joinPending(sides, empty, loc);
                     const erase = (type: Ty): Ty => {
                         const root: Root = {
                             type,
@@ -654,9 +927,10 @@ export class PlaceEnvironment implements RootEnds {
                         }
                         return root.type;
                     };
-                    const type = erase(before.type);
-                    this.solver.unify(type, erase(after.type), loc);
+                    const type = erase(sides[0]!.type);
+                    this.solver.unify(type, erase(sides[1]!.type), loc);
                     return {
+                        pending,
                         callsOnce: commonOnceParameters(before.callsOnce, after.callsOnce),
                         type,
                         empty,
@@ -675,6 +949,42 @@ export class PlaceEnvironment implements RootEnds {
                 }
             });
         }, states[0]!);
+    }
+    /**
+     * The reads left undecided where paths meet. A path that emptied a place settles that it is
+     * empty. One that did not read it keeps what a copy has to agree with. Changes the types of
+     * `sides` so that they hold the same at each such place, and adds to `empty` the places
+     * whose read is already known to have moved them.
+     */
+    joinPending(sides: { type: Ty; pending?: Copies }[], empty: Step[][], loc: number): Copies {
+        const joined: Copies = new Map();
+        for (const side of sides)
+            for (const [key, { path, copy }] of side.pending ?? []) {
+                if (this.solver.copies(copy.type) === false) empty.push(path);
+                if (empty.some((p) => this.overlaps(p, path))) {
+                    joined.delete(key);
+                    continue;
+                }
+                const held = joined.get(key)?.copy;
+                if (!held) joined.set(key, { path, copy });
+                else if (!held.group.includes(copy)) {
+                    const group = [...held.group, ...copy.group];
+                    for (const one of group) one.group = group;
+                    this.solver.unify(held.left, copy.left, loc);
+                }
+            }
+        for (const [key, { path, copy }] of joined) {
+            for (const side of sides) {
+                if (side.pending?.has(key)) continue;
+                const kept = this.partAt(side.type, path);
+                if (!kept || this.solver.prune(kept) === this.solver.prune(copy.left)) continue;
+                copy.others.push(kept);
+                side.type = this.replaceAt(side.type, path, copy.left, loc);
+            }
+            const required = copy.group.find((c) => c.refusal)?.refusal;
+            if (required) this.agree(copy, required);
+        }
+        return joined;
     }
     /**
      * A self-call sees only a type variable while the body is checked, and an unknown callee
