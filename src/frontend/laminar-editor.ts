@@ -99,6 +99,8 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     ['Pat__none', 'Pat__space_colon_tight'],
     ['Linear_constructor_expression', 'TightOperand_constructor_expression'],
     ['ConstrainedType_function_type', 'TypeTuple_tuple_type', 'Type_function_type'],
+    // A parameter of a function type and the parentheses around a type start alike, until `=>`.
+    ['TypeParam__space_colon_tight', 'TypeTuple_tuple_type'],
     ['Lens_match_expression', 'Linear_match_expression'],
     ['EffectfulName_type_identifier', 'EffectfulRun__all', 'Type_lens_type'],
     ['LensBlockFirst_let_statement', 'LinearLetStatement_let_statement'],

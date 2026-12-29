@@ -53,6 +53,8 @@ function omissions(written: Type, types: TypeDefinitions): string[] {
                 return named(t.name.text);
             case 'mut':
                 return walk(t.value, position, via, seen);
+            case 'borrows':
+                return walk(t.result, position, via, seen);
             case 'tuple':
                 return each(t.items);
             case 'record':

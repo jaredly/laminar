@@ -6,7 +6,6 @@ import {
     con,
     FIXED,
     FIXED_NAME,
-    fn,
     flow,
     freshEffect,
     kindRank,
@@ -17,6 +16,7 @@ import {
     OWNED_NAME,
     plain,
     presenceOf,
+    rebuildFn,
     READ_LENS_NAME,
     WRITE_LENS_NAME,
     record,
@@ -89,6 +89,7 @@ export {
     presenceOf,
     READ_LENS,
     reads,
+    rebuildFn,
     record,
     needs,
     REPLACEABLE,
@@ -218,14 +219,12 @@ export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
         case 'union':
             return union(mapType(t.row, replace));
         case 'fn':
-            return fn(
-                t.args.map((a) => mapFlow(a, (v) => mapType(v, replace))),
-                mapFlow(t.result, (v) => mapType(v, replace)),
-                t.capture,
-                t.needs && mapType(t.needs, replace),
-                t.throws && mapType(t.throws, replace),
-                t.effects,
-            );
+            return rebuildFn(t, {
+                args: t.args.map((a) => mapFlow(a, (v) => mapType(v, replace))),
+                result: mapFlow(t.result, (v) => mapType(v, replace)),
+                needs: t.needs && mapType(t.needs, replace),
+                throws: t.throws && mapType(t.throws, replace),
+            });
         case 'needs':
             return needs(
                 t.entries.map((e) => ({ ...e, type: mapType(e.type, replace) })),
@@ -1817,6 +1816,13 @@ export class Solver {
                           loc,
                           'One of these functions captured a `mut` value, so it is called only once, and the other can be called again. They cannot be mixed yet',
                       );
+            // Said before the positions, where a difference in the result's ownership follows.
+            if (String(a.released ?? []) !== String(b.released ?? []))
+                throw new TypeDiagnostic(
+                    'borrow-contract-mismatch',
+                    loc,
+                    'These functions keep different arguments borrowed while the lens they return is alive. Wrap one in a named function whose signature states the `borrows` contract that is expected',
+                );
             const [first, second] = [a, b];
             a.args.forEach((v, index) =>
                 this.unifyPosition(first, second, `parameter ${index + 1}`, loc, () =>

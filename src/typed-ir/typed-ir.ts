@@ -8,6 +8,7 @@ import {
     semanticNeeds,
     needsProperty,
     throwsProperty,
+    releasedProperty,
     type BindingRecord,
     type DefinitionId,
     type SemanticFlow,
@@ -626,6 +627,7 @@ export function mapSemantic(
                 ...(type.capture ? { capture: type.capture } : {}),
                 ...needsProperty(type.needs && mapSemantic(type.needs, variable)),
                 ...throwsProperty(type.throws && mapSemantic(type.throws, variable)),
+                ...releasedProperty(type.released),
                 ...(type.effects ? { effects: type.effects } : {}),
             };
         case 'needs':
@@ -706,6 +708,8 @@ export function typeKey(type: SemanticType): string {
                 child(positionKey(type.result)),
                 type.needs ? child(typeKey(type.needs)) : null,
                 type.throws ? child(typeKey(type.throws)) : null,
+                // Only where there is one, so that other identities are what they were.
+                ...(type.released ? [child(key('released', ...type.released))] : []),
             );
         case 'needs':
             return key(
@@ -768,7 +772,7 @@ export function ownershipKey(type: SemanticType): string {
         case 'union':
             return `|${ownershipKey(type.row)}`;
         case 'fn':
-            return `fn(${type.args.map(flows).join()})${flows(type.result)}${type.needs ? ownershipKey(type.needs) : ''}${type.throws ? `!${ownershipKey(type.throws)}` : ''}`;
+            return `fn(${type.args.map(flows).join()})${flows(type.result)}${type.needs ? ownershipKey(type.needs) : ''}${type.throws ? `!${ownershipKey(type.throws)}` : ''}${type.released ? `-${type.released.join()}` : ''}`;
         case 'needs':
             return `<${type.entries.map((e) => `${e.name}:${ownershipKey(e.type)}`).join()}${type.rest ? ownershipKey(type.rest) : ''}>`;
     }
@@ -782,6 +786,8 @@ export function ownershipKey(type: SemanticType): string {
  */
 export function ownershipFits(from: SemanticType, into: SemanticType): boolean {
     if (from.tag !== 'fn' || into.tag !== 'fn') return ownershipKey(from) === ownershipKey(into);
+    // What a lens result keeps borrowed converts neither way.
+    if (String(from.released ?? []) !== String(into.released ?? [])) return false;
     /** A lens given as `a` is taken as `b`: exactly, or to be read where it could be written. */
     const lens = (a: SemanticFlow, b: SemanticFlow) =>
         a.tag === 'flow' &&

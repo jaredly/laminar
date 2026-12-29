@@ -122,6 +122,9 @@ export function typeNames(type: Type, found: string[]): void {
         case 'mut':
             typeNames(type.value, found);
             return;
+        case 'borrows':
+            typeNames(type.result, found);
+            return;
         case 'tuple':
             type.items.forEach((v) => typeNames(v, found));
             return;

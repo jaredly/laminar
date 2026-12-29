@@ -4,8 +4,8 @@ import {
     NOWHERE,
     TypeDiagnostic,
     NO_THROWS,
+    rebuildFn,
     cancelledCase,
-    fn,
     mapType,
     namedCases,
     record,
@@ -596,14 +596,9 @@ export class EffectAndThrowChecker {
         if (waits) this.solver.unifyPresence(waits, may, loc);
         // Only `widen`'s own remainder may be closed here; nothing else can add to it.
         if (tail && !this.solver.closeRow(tail, loc)) return undefined;
-        const actualType = fn(
-            argument.args,
-            argument.result,
-            argument.capture,
-            argument.needs,
-            this.solver.prune(argument.throws ?? NO_THROWS),
-            argument.effects,
-        );
+        const actualType = rebuildFn(argument, {
+            throws: this.solver.prune(argument.throws ?? NO_THROWS),
+        });
         this.host.throwsCoercion(node, expected, actualType);
         return wanted;
     }

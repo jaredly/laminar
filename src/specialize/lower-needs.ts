@@ -85,8 +85,11 @@ function lowerType(t: SemanticType): SemanticType {
             if (t.needs?.tag === 'variable') return lowered;
             const entries = readable(t.needs);
             delete lowered.needs;
-            if (entries.length)
+            if (entries.length) {
                 lowered.args = [shared(lowerType(recordOf(entries))), ...lowered.args];
+                // The indices are of the arguments, which now start one later.
+                if (lowered.released) lowered.released = lowered.released.map((i) => i + 1);
+            }
             return lowered;
         }
     }

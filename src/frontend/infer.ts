@@ -122,6 +122,7 @@ import {
     type FlowTy,
     type Scheme,
     NO_THROWS,
+    rebuildFn,
 } from './types.ts';
 import {
     type Later,
@@ -2749,7 +2750,7 @@ export class Inferencer implements InferVisitContext {
                 );
             this.requireEntries(row.entries, loc);
         }
-        return fn(type.args, type.result, type.capture, undefined, type.throws, type.effects);
+        return rebuildFn(type, { needs: undefined });
     }
     /** The surrounding code must hold the first entry of each name, at these types. */
     private requireEntries(entries: Need[], loc: number): void {
@@ -2870,9 +2871,7 @@ export class Inferencer implements InferVisitContext {
         };
         const args = t.args.map((a) => position(a, true)),
             result = position(t.result, false);
-        return changed
-            ? this.solver.alike(fn(args, result, t.capture, t.needs, t.throws, t.effects), t)
-            : t;
+        return changed ? this.solver.alike(rebuildFn(t, { args, result }), t) : t;
     }
     /** What a conversion that happened requires of the values it passes. */
     private settleConversions(): void {

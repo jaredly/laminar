@@ -11,6 +11,7 @@ import {
     WRITE_LENS,
     CHANNEL,
     NO_THROWS,
+    rebuildFn,
     SHARED,
     TypeDiagnostic,
     con,
@@ -486,14 +487,7 @@ function deferNeeds(
             ctx.ambient = surrounding;
         }
     });
-    const supplied = fn(
-        actual.args,
-        actual.result,
-        actual.capture,
-        undefined,
-        actual.throws,
-        actual.effects,
-    );
+    const supplied = rebuildFn(actual, { needs: undefined });
     ctx.builder.supplies.add(ctx.builder.node(a));
     return supplied;
 }
@@ -553,6 +547,8 @@ function callType(
         needed,
         recursive && known.tag === 'fn' ? known.throws : thrown,
         performed,
+        // A callee that is not yet known keeps every argument, which fixes its contract.
+        known.tag === 'fn' ? known.released : undefined,
     ) as Ty & { tag: 'fn' };
     // A call says nothing about the kind of what it calls.
     if (known.tag === 'fn') ctx.solver.alike(used, known);
@@ -832,14 +828,9 @@ function forwardTo(
         node,
         capture: argument.capture,
     });
-    const passed = fn(
-        argument.args,
-        argument.result,
-        expected?.tag === 'fn' ? expected.capture : undefined,
-        argument.needs,
-        argument.throws,
-        argument.effects,
-    ) as Ty & { tag: 'fn' };
+    const passed = rebuildFn(argument, {
+        capture: expected?.tag === 'fn' ? expected.capture : undefined,
+    }) as Ty & { tag: 'fn' };
     if (expected?.tag !== 'fn') passed.unstated = true;
     return passed;
 }
@@ -890,9 +881,7 @@ function sent(ctx: InferVisitContext, value: Ty, expected: Ty | undefined): Ty {
     if (t.tag === 'fn') {
         if (t.open) return value;
         if (e?.tag === 'fn' && !e.open) return fitKind(ctx, t, e);
-        const copy = fn(t.args, t.result, 'linear', t.needs, t.throws, t.effects) as Ty & {
-            tag: 'fn';
-        };
+        const copy = rebuildFn(t, { capture: 'linear' }) as Ty & { tag: 'fn' };
         if (!e || e.tag !== 'fn') {
             ctx.solver.openKind(copy, kindRank(t.capture));
             return copy;
@@ -911,7 +900,7 @@ export function fitKind(ctx: InferVisitContext, value: Ty, expected: Ty | undefi
         e = expected && ctx.solver.prune(expected);
     if (t.tag === 'fn')
         return e?.tag === 'fn' && !t.open && !e.open && kindRank(t.capture) < kindRank(e.capture)
-            ? fn(t.args, t.result, e.capture, t.needs, t.throws, t.effects)
+            ? rebuildFn(t, { capture: e.capture })
             : value;
     return e ? withParts(ctx, value, e, (v, w) => fitKind(ctx, v, w)) : value;
 }
@@ -1007,8 +996,7 @@ export function argumentType(
     // Defer mode: the value may throw cases the parameter does not list.
     const coerced = ctx.effects.coercedThrows(argument, expected, node);
     const thrown = coerced ?? argument.throws;
-    const as = (capture: Capture | undefined) =>
-        fn(argument.args, argument.result, capture, argument.needs, thrown, argument.effects);
+    const as = (capture: Capture | undefined) => rebuildFn(argument, { capture, throws: thrown });
     if (expected.open) {
         expected.open.floor = Math.max(expected.open.floor, kindRank(argument.capture));
         return ctx.solver.alike(as(expected.capture), expected);

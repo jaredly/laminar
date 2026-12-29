@@ -1,7 +1,7 @@
 # Return borrow annotations
 
-Status: in progress. Stage 0 is complete (see [Decisions](#decisions)); the syntax below is not
-implemented. Where an earlier section and Decisions differ, Decisions wins.
+Status: in progress. Stages 0 and 1a are complete (see [Decisions](#decisions)): the syntax below is
+read and recorded, but a clause that releases a borrowed argument is refused. Where an earlier section and Decisions differ, Decisions wins.
 Signatures use the spellings from the [read-only lenses plan](../done/readonly-lenses-plan.md), which should
 land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
 
@@ -359,36 +359,31 @@ retain.
 
 Done: fixtures, prototype of the grammar, and the decisions above.
 
-### Stage 1a Parse and record the contract (complex)
+### Stage 1a Parse and record the contract (complex) - complete
 
-- `src/frontend/laminar.cst`, then `bun run laminar-parser`; check in both generated files.
-  - `TypeParam:Type @layout(value)`: `[":" label:id type:Type]`, else `type:Type`. Use it for the
-    argument list of every function-type rule: `Type`, `ConstrainedType`, `MethodConstraint` and
-    the function-typed `FnArg` rules. The value layout is needed so `:` splits first.
-  - `BorrowList`: `["[," ...id]`, `["[" id]`, `["["]`.
-  - In `Type`, before the last grouping rule: `[" " result:Type "borrows" list:BorrowList]` gives a
-    temporary node. `mutType` and `ownType` must push through it (`own ~A borrows []` reads as
-    `own (~A borrows [])`). The function-type rules move it from their body onto the `fn` node;
-    one that is anywhere else is a fault. `ConstrainedType` also needs
-    `[" " ann:Type "borrows" list "where" clause]`.
-- `src/frontend/ast.ts`: `fn` type gets optional `labels` and `borrows: {names, loc}`.
-- `src/frontend/infer/annotations.ts`: resolve names to `released`. `invalid-borrows` for an
-  unknown or repeated label, a label of a plain or `own ~` parameter, or a clause on a non-lens
-  result. `resultType`'s `borrows` becomes "some borrowed lens parameter is not released".
-  Until stage 2a, a non-empty `released` reports `unsupported-borrows`.
-- `Ty` `fn` in `src/frontend/types.ts` gets `released`. Every place that rebuilds a function type
-  must keep it: `fn()`, `mapType`, `mapEffects`, `unifyInner` (compare; new diagnostic
-  `borrow-contract-mismatch` suggesting a named wrapper), and each `fn(` call that rebuilds a type
-  in `infer.ts` (including `openOwnership`), `infer/visit/call.ts` (`deferNeeds`,
-  `callType`, `forwardTo`, `sent`, `fitKind`, `argumentType`), `infer/effects.ts`,
-  `infer/nominal.ts`. Prefer one helper that rebuilds from an original.
-- Semantic types: `src/frontend/elaborated.ts`, `src/core/ir-scheme.ts`, `src/core/semantic.ts`,
-  `src/typed-ir/typed-ir.ts` (`mapSemantic`, `typeKey`, `ownershipKey`, `ownershipFits`),
-  `src/lowering/erase-unions.ts`, `src/boundary/function-types.ts`, `transfer.ts`,
-  `fingerprint.ts`, and the `fn` rebuild at the end of `verify-ir.ts`. Check module interfaces and
-  `src/frontend/check-keyer.ts` carry it.
-- Tests: parser cases beside `test/function-type-syntax.test.ts`; diagnostics. Test metadata
-  plumbing below the `unsupported-borrows` gate with constructed types.
+As built:
+
+- `laminar.cst`: `TypeParam` (laid out as a value) is its own `{label?, type}` result, and every
+  function-type rule builds its node with `arrow(params, body, needs, loc)`. `BorrowList` and
+  `borrowing` make a temporary `{type: 'borrows'}` type that `arrow` consumes and `mutType` and
+  `ownType` push through.
+- `ast.ts`: the `fn` type has `labels?` and `borrows?`, as `TypeLabel`s rather than `Id`s so that
+  no walker takes them for type names. A `borrows` node left anywhere else is not a parser fault:
+  it is a `Type` variant that the checker refuses with `invalid-borrows`, at its own location.
+- `annotations.ts`: `releasedParameters` resolves the clause. `unsupported-borrows` is raised there
+  for a non-empty released set, after the other checks.
+- `Ty` and `SemanticType` `fn` have `released?`. `rebuildFn` (`core/semantic.ts`) makes a function
+  type from another and keeps it. `borrow-contract-mismatch` is compared before the positions,
+  since the result's ownership differs too. `callType` already copies `released` from a known
+  callee.
+- `lower-needs.ts` shifts the indices when needs become a first argument, so after
+  specialization they count that argument. `swap-key.ts` includes the set.
+- `boundary/transfer.ts`, `boundary/fingerprint.ts`, `erase-unions.ts` and the end of
+  `verify-ir.ts` need no change: they build new function types, or wire types, which cannot have a
+  lens result. `linear-ir/linear-types.ts` does drop the set; stage 2d handles it.
+- `borrow-contract-mismatch` is listed as unreachable in `test/diagnostics-coverage.test.ts`; stage
+  2a should remove the entry and add a program under `test/diagnostics/codes/`.
+- A mismatch message prints the two types without their clauses until stage 1b.
 
 ### Stage 1b Display the contract (simple, but touches many expectations)
 
@@ -423,6 +418,8 @@ signature shows its list.
 - `verify-ir.ts` as above. `src/typed-ir/lower-typed.ts` should need no new instruction.
 - `src/eval-typed.ts` `performCall`: split `borrowed` by `signature.released`; finish released at
   once after a normal return.
+- A definition's own function types are still built without `released` (`bindMembers` and
+  `seedShape`'s `fn(...)` call in `infer.ts`, `lambda.ts`, `seedOwnership` in `places.ts`).
 - Remove the checker's `unsupported-borrows` gate and add one in each lowering that is not done:
   TS, concrete (C, Go, Wasm), linear (`js`, `linear`) and Lean.
 - Tests: turn `test/return-borrows.test.ts` into reference tests of `source` against `feature`.

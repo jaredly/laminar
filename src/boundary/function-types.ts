@@ -225,6 +225,7 @@ export function boundaryTypeKey(type: SemanticType): string {
                 position(type.result),
                 type.needs ? child(boundaryTypeKey(type.needs)) : null,
                 type.throws ? child(boundaryTypeKey(type.throws)) : null,
+                ...(type.released ? [child(key('released', ...type.released))] : []),
             );
         default:
             return typeKey(type);

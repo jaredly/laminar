@@ -7,6 +7,7 @@ import {
     semanticUnion,
     serializedLensMode,
     throwsProperty,
+    releasedProperty,
     type Bound,
     type BindingId,
     type DefinitionId,
@@ -59,6 +60,7 @@ export {
     effectSealer,
     needsProperty,
     OPENED,
+    releasedProperty,
     schemeEffects,
     semanticNeeds,
     semanticRecord,
@@ -525,6 +527,7 @@ export class ElaborationBuilder {
                         ...(t.capture ? { capture: t.capture } : {}),
                         ...needsProperty(t.needs && type(t.needs)),
                         ...throwsProperty(t.throws && type(t.throws)),
+                        ...releasedProperty(t.released),
                     };
                     effects.mark(made, t.effects);
                     return made;

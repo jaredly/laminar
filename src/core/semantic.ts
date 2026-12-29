@@ -223,6 +223,8 @@ export type SemanticType =
           needs?: SemanticType;
           throws?: SemanticType;
           effects?: SemanticEffects;
+          /** See `Ty`; part of type identity. */
+          released?: number[];
       }
     /** A row of dependencies. A name may repeat; the first entry hides the later ones. */
     | { tag: 'needs'; entries: { name: string; type: SemanticType }[]; rest?: SemanticType };
@@ -319,6 +321,12 @@ export type Ty =
            * holds is in the solver's `effects` graph, or in the scheme that has this type.
            */
           effects: number;
+          /**
+           * The borrowed lens parameters that the lens result does not keep borrowed
+           * (docs/plans/return-borrow-annotations-plan.md), by sorted index; absent when it
+           * keeps them all.
+           */
+          released?: number[];
           /** Worked out from a call, so nothing yet says what kind of function it is. */
           unstated?: true;
           /** Carried by a channel with no stated kind: the whole item decides: see `OpenKind`. */
@@ -531,6 +539,9 @@ export const presenceOf = (row: Ty): Ty | undefined => {
 export const NO_THROWS: Ty = { tag: 'record', fields: [] };
 export const throwsNothing = (t: Ty | undefined): boolean =>
     !t || (t.tag === 'record' && !t.fields.length && !t.rest);
+/** `released` as a property of a function type, which it is absent from when empty. */
+export const releasedProperty = (released: readonly number[] | undefined) =>
+    released?.length ? { released: [...released] } : {};
 export const fn = (
     args: FlowTy[],
     result: FlowTy,
@@ -538,15 +549,30 @@ export const fn = (
     needed?: Ty,
     thrown?: Ty,
     effects: number = freshEffect(),
+    released?: readonly number[],
 ): Ty => ({
     tag: 'fn',
     args,
     result,
     effects,
+    ...releasedProperty(released),
     ...(capture ? { capture } : {}),
     ...(isNothing(needed) ? {} : { needs: needed }),
     ...(throwsNothing(thrown) ? {} : { throws: thrown }),
 });
+/**
+ * A function type made again from `original` with some parts replaced. What the checker decides
+ * later about a new type (`unstated`, `open`) is not carried; the rest of the contract is.
+ */
+export const rebuildFn = (
+    original: Ty & { tag: 'fn' },
+    changes: Partial<
+        Pick<Ty & { tag: 'fn' }, 'args' | 'result' | 'capture' | 'needs' | 'throws' | 'effects'>
+    >,
+): Ty => {
+    const t = { ...original, ...changes };
+    return fn(t.args, t.result, t.capture, t.needs, t.throws, t.effects, t.released);
+};
 /**
  * A scheme's body and the types of its method requirements as one type. A use supplies the
  * methods as it does its arguments, so they stand where parameters do.

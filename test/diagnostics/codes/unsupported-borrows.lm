@@ -1,0 +1,3 @@
+open :: (mut ~Int) => own ~Int borrows []
+fn open(mut ~db) ~db
+0

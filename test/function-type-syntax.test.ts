@@ -22,8 +22,18 @@ const show = (t: Type): string => {
             return `record[${t.fields.map((f) => `${f.name}: ${show(f.type)}`).join(', ')}]`;
         case 'union':
             return `union[${t.cases.map((c) => `${c.name}(${all(c.args)})`).join(', ')}]`;
-        case 'fn':
-            return `${t.kind ? `${t.kind} ` : ''}fn[${all(t.args)}]${t.needs ? `={${t.needs.length}}` : ''}[${show(t.body)}]`;
+        case 'borrows':
+            return `${show(t.result)} borrows[${t.names.map((n) => n.text).join(', ')}]`;
+        case 'fn': {
+            const args = t.args.map((a, i) => {
+                const label = t.labels?.[i];
+                return label ? `${label.text}: ${show(a)}` : show(a);
+            });
+            const borrows = t.borrows
+                ? ` borrows[${t.borrows.names.map((n) => n.text).join(', ')}]`
+                : '';
+            return `${t.kind ? `${t.kind} ` : ''}fn[${args.join(', ')}]${t.needs ? `={${t.needs.length}}` : ''}[${show(t.body)}]${borrows}`;
+        }
     }
 };
 
@@ -92,12 +102,52 @@ describe('written function types', () => {
         ['Vector(once () => a)', 'Vector[once fn[][a]]'],
         ['Chan(linear () => Float)', 'Chan[linear fn[][Float]]'],
         ['{f: once () => a, g: linear () => a}', 'record[f: once fn[][a], g: linear fn[][a]]'],
+        // Parameter labels, which come before `mut` and `own`.
+        ['(x: a, b) => c', 'fn[x: a, b][c]'],
+        ['(h: own ~a, c: mut ~b) => own ~a', 'fn[h: own-lens[a], c: mut-lens[b]][own-lens[a]]'],
+        ['(f: (y: a) => b) => c', 'fn[f: fn[y: a][b]][c]'],
+        ['{f: (x: a) => b}', 'record[f: fn[x: a][b]]'],
+        ['(x: a) ={}> b', 'fn[x: a]={0}[b]'],
+        // `borrows` clauses, which belong to the innermost arrow.
+        ['(x: mut ~a) => mut ~b borrows [x]', 'fn[x: mut-lens[a]][mut-lens[b]] borrows[x]'],
+        ['(mut ~a) => own ~b borrows []', 'fn[mut-lens[a]][own-lens[b]] borrows[]'],
+        ['(x: a, y: b) => ~c![] borrows [x, y]', 'fn[x: a, y: b][bare-lens[c]] borrows[x, y]'],
+        ['(a) => mut a/b borrows []', 'fn[a][mut-lens[a, b]] borrows[]'],
+        ['(a) => own Box(a)/=b borrows []', 'fn[a][own-lens[Box[a], b, fixed]] borrows[]'],
+        ['(a) => own ~((Int) => Int) borrows []', 'fn[a][own-lens[fn[Int][Int]]] borrows[]'],
+        ['(a) => own ~G.R![Io] borrows []', 'fn[a][own-lens[G.R]] borrows[]'],
+        ['(a) ={![]}> own ~b![] borrows []', 'fn[a]={1}[own-lens[b]] borrows[]'],
+        ['(a) => (b) => ~c borrows []', 'fn[a][fn[b][bare-lens[c]] borrows[]]'],
+        ['once (a) => own ~b borrows []', 'once fn[a][own-lens[b]] borrows[]'],
+        // The word is not reserved.
+        ['(borrows) => borrows', 'fn[borrows][borrows]'],
+        ['(borrows: a) => ~borrows', 'fn[borrows: a][bare-lens[borrows]]'],
     ])('parses %s', (written, expected) => {
         expect(parsed(written)).toEqual([expected, expected]);
     });
 
     it.each(['linear Float', 'once linear () => a'])('rejects %s', (written) => {
         for (const message of parsed(written)) expect(message).toContain('before a function type');
+    });
+
+    it('reads a `borrows` clause before `where`', () => {
+        const result = grammar.parse<FileItem>(
+            'FileItem',
+            readLines('f :: (x: a) => ~b borrows [x] where [a.show: (a) => String]').nodes[0]!,
+        );
+        const item = (result as { value: FileItem }).value;
+        expect(item.type === 'decl' && show(item.ann)).toBe('fn[x: a][bare-lens[b]] borrows[x]');
+        expect(item.type === 'decl' && item.constraints?.length).toBe(1);
+    });
+
+    it.each([
+        'fn ap(f: (x: mut ~a) => mut ~a borrows [x]) { f }',
+        'fn ap(mut f: (x: mut ~a) ={}> own ~a borrows []) { f }',
+    ])('annotates a parameter with a clause: %s', (source) => {
+        const result = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
+        const item = (result as { value: FileItem }).value;
+        const typ = item.type === 'fn' ? item.args[0]!.typ : undefined;
+        expect(typ?.type === 'fn' && !!typ.borrows).toBe(true);
     });
 
     it('takes a kind to mean the parameter is `mut`', () => {
