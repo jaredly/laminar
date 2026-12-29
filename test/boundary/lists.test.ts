@@ -296,18 +296,14 @@ fn main() { () }
         ).toEqual(['boundary/resource-placement']);
     });
 
-    it('leaves Option on a nominal diagnostic that no longer reads like any other nominal', () => {
-        const diagnostics = rejected({ a: fnType([], plain(con('Option', con('Int')))) });
-        expect(diagnostics.map((d) => [d.code, d.message])).toEqual([
-            [
-                'boundary/unsupported-nominal',
-                'result: Option is not transferable yet; it is handled separately from lists',
-            ],
-        ]);
-        // A list of Option reports Option at the element path.
-        expect(
-            rejected({ a: fnType([], plain(list(con('Option', con('Int'))))) })[0]!.message,
-        ).toStartWith('result[element]: Option is not transferable yet');
+    it('accepts Option as a list element (see options.test.ts)', () => {
+        expect(check({ a: fnType([], plain(list(con('Option', con('Int'))))) }).ok).toBe(true);
+        // A refused element still reports at the element path.
+        const diagnostics = rejected({
+            a: fnType([], plain(list({ tag: 'tuple', items: [con('Int'), con('Int')] }))),
+        });
+        expect(diagnostics[0]!.code).toBe('boundary/unsupported-tuple');
+        expect(diagnostics[0]!.message).toStartWith('result[element]:');
     });
 
     it('still rejects tuples and structural unions elements that are not closed', () => {

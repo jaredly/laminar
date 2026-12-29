@@ -159,7 +159,7 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | --- | --- | --- | --- | --- | --- |
 | Scalars, `String`, `Vector(U8)`, records, closed unions, nominal sums/records, recursive types, checked-error payloads | Yes | Yes | Yes | Yes | Playground hooks |
 | `List(t)` / `Vector(t)` crossing as sequences | Yes | Yes | Yes | Yes (list length uses arena, not stack) | Playground hooks |
-| `Option(t)` at a hosted signature | Only with ABI 3 (`boundary/unsupported-nominal`) | Only with ABI 3 | Yes (nominal-sum stop-gap) | No | — |
+| `Option(t)` at a hosted signature | Yes (a nominal sum) | Yes (a nominal sum) | Yes (a nominal sum) | Yes (a nominal sum) | — |
 | Host-boundary resources | Yes (ABI 2; handles under ABI 3) | Yes (ABI 2; handles under ABI 3, which an entry can borrow too) | Yes (ABI 2; handles under ABI 3) | No (ABI 2; `boundary/wasm-wire-resource`) | — |
 | ABI 3, values by reference ([guide](platform-author-guide.md#passing-values-by-reference-on-c-and-go-abi-3)) | Yes | Yes | Yes (`ts-node`, `ts-browser`) | No | — |
 | Lending data to `mut ~T` | Only with ABI 3 (`boundary/lens`) | Only with ABI 3 | Only with ABI 3 | No | — |

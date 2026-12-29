@@ -50,7 +50,7 @@ Part of the platform-unions set; see [`README.md`](../../tasks/README.md).
 The implementation plan is
 [`docs/plans/platform-unions-04-boundary-recursive-types.md`](../platform-unions-04-boundary-recursive-types.md).
 It records one finding: `Msg` and `Node(m)` are *nominal sums*, which the boundary still rejects, so the plan
-adds nominal-sum support as a prerequisite stage (and narrows [07](../../tasks/07-boundary-option.md)).
+adds nominal-sum support as a prerequisite stage (and narrows [07](07-boundary-option.md)).
 
 ## Done when
 
