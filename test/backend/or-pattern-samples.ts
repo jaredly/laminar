@@ -19,7 +19,11 @@ export const writtenOut = (source: string): string =>
 
 export type OrPatternSample = {
     name: string;
-    source: string;
+    /**
+     * The program with its marks, for `asOneArm` or `writtenOut`. It is not named `source` because it
+     * does not parse: test/ts/phase6-corpus.test.ts runs every sample here that has one as it is.
+     */
+    marked: string;
     expected: unknown;
     /** What it prints. */
     output?: string;
@@ -46,7 +50,7 @@ export const orPatternSamples: OrPatternSample[] = [
     // Matching a value.
     {
         name: 'each pattern reaches the one body with its own payload',
-        source: `fn f(v: [A(Int, String), B(String, Int), C]) { match v { «A(n, s) | B(s, n)» -> (n + 1, s);; C -> (0, "c") } }
+        marked: `fn f(v: [A(Int, String), B(String, Int), C]) { match v { «A(n, s) | B(s, n)» -> (n + 1, s);; C -> (0, "c") } }
 (f(A(1, "a")), f(B("b", 2)), f(C))`,
         expected: [
             [2, 'a'],
@@ -56,13 +60,13 @@ export const orPatternSamples: OrPatternSample[] = [
     },
     {
         name: 'patterns are tried in order, across arms too',
-        source: `fn f(v: [A(Int, Int), B(Int)]) { match v { A(1, _) -> -1; «A(2, x) | A(x, 2) | B(x)» -> x;; A(x, y) -> x * 100 + y } }
+        marked: `fn f(v: [A(Int, Int), B(Int)]) { match v { A(1, _) -> -1; «A(2, x) | A(x, 2) | B(x)» -> x;; A(x, y) -> x * 100 + y } }
 (f(A(1, 2)), f(A(2, 7)), f(A(7, 2)), f(A(2, 2)), f(B(5)), f(A(3, 4)))`,
         expected: [-1, 7, 7, 2, 5, 304],
     },
     {
         name: 'a pattern that fails on its last part leaves the value for the next',
-        source: `fn f(v: (String, Option<Int>, Int)) { match v { «(s, Some(n), 1) | (s, Some(_), n)» -> (s, n);; (s, None, n) -> (s, 0 - n) } }
+        marked: `fn f(v: (String, Option<Int>, Int)) { match v { «(s, Some(n), 1) | (s, Some(_), n)» -> (s, n);; (s, None, n) -> (s, 0 - n) } }
 (f(("a", Some(5), 1)), f(("b", Some(5), 2)), f(("c", None, 1)))`,
         expected: [
             ['a', 5],
@@ -72,7 +76,7 @@ export const orPatternSamples: OrPatternSample[] = [
     },
     {
         name: 'the body runs once',
-        source: `fn f(v: [A(Int), B(Int), C(Int)], mut ~count: mut ~Int) { match v { «A(x) | B(x) | C(x)» -> { count = !count + 1
+        marked: `fn f(v: [A(Int), B(Int), C(Int)], mut ~count: mut ~Int) { match v { «A(x) | B(x) | C(x)» -> { count = !count + 1
  x };; } }
 { let mut n = 0
  let a = f(A(1), ~n)
@@ -83,14 +87,14 @@ export const orPatternSamples: OrPatternSample[] = [
     },
     {
         name: 'nested, literal, list and record patterns',
-        source: `fn f(v) { match v { «[Some({a: x}), ..._] | [None, Some({a: x})]» -> x;; [] -> -1; _ -> -2 } }
+        marked: `fn f(v) { match v { «[Some({a: x}), ..._] | [None, Some({a: x})]» -> x;; [] -> -1; _ -> -2 } }
 fn lit(s) { match s { «"a" | "b" | ""» -> 1;; _ -> 0 } }
 (f([Some({a: 4}), None]), f([None, Some({a: 5})]), f([None]), f([]), lit("b"), lit("c"))`,
         expected: [4, 5, -2, -1, 1, 0],
     },
     {
         name: 'the other fields of a record',
-        source: `fn f(v: [A({x: Int, y: Int, z: Int}), B(Int, {y: Int, z: Int})]) { match v { «A({x, ...r}) | B(x, r)» -> (x, r.y, r.z);; } }
+        marked: `fn f(v: [A({x: Int, y: Int, z: Int}), B(Int, {y: Int, z: Int})]) { match v { «A({x, ...r}) | B(x, r)» -> (x, r.y, r.z);; } }
 (f(A({x: 1, y: 2, z: 3})), f(B(4, {y: 5, z: 6})))`,
         expected: [
             [1, 2, 3],
@@ -99,7 +103,7 @@ fn lit(s) { match s { «"a" | "b" | ""» -> 1;; _ -> 0 } }
     },
     {
         name: 'a linear part is consumed once, whichever pattern had it',
-        source:
+        marked:
             TOKEN +
             `fn f(mut v: [A(Token, Int), B(Int, Token)]) { match v { «mut A(x, _) | B(_, x)» -> finish(x);; } }
 (f(A(Token.(3), 0)), f(B(0, Token.(4))))`,
@@ -107,7 +111,7 @@ fn lit(s) { match s { «"a" | "b" | ""» -> 1;; _ -> 0 } }
     },
     {
         name: 'a part one pattern drops and another binds is disposed of once',
-        source:
+        marked:
             ONCE +
             `fn f(mut v: V) { match v { «mut A(_, g) | B(g)» -> g();; } }
 (f(V.A(make(1), make(2))), f(V.B(make(3))))`,
@@ -116,7 +120,7 @@ fn lit(s) { match s { «"a" | "b" | ""» -> 1;; _ -> 0 } }
     },
     {
         name: 'a part bound and not used is disposed of once',
-        source:
+        marked:
             ONCE +
             `fn f(mut v: V) { match v { «mut A(g, _) | B(g)» -> 1;; } }
 (f(V.A(make(1), make(2))), f(V.B(make(3))))`,
@@ -125,7 +129,7 @@ fn lit(s) { match s { «"a" | "b" | ""» -> 1;; _ -> 0 } }
     },
     {
         name: 'a throw from the body disposes of what the pattern bound, once',
-        source:
+        marked:
             ONCE +
             `fn f(mut v: V, stop: Bool) { match v { «mut A(_, g) | B(g)» -> { if stop { throw Stop } else { () }
  g() };; } }
@@ -136,7 +140,7 @@ fn h(mut v: V, stop) { try { f(v, stop) } catch { Stop -> -1 } }
     },
     {
         name: 'a closure passed over in a borrowed match is not disposed of',
-        source:
+        marked:
             ONCE +
             `type W = [L(once () ={![]}> Int, Int), R(Int, once () ={![]}> Int)]
 fn set(mut ~v: mut ~W) { match ~v { «L(_, n) | R(n, _)» -> { n = !n + 1 };; } }
@@ -151,7 +155,7 @@ fn end(mut v: W) { match v { «mut L(g, n) | R(n, g)» -> g() * 10 + n;; } }
     },
     {
         name: 'a recursive type, matched at two depths',
-        source: `type Tree = [Leaf(Int), Node(Tree, Tree)]
+        marked: `type Tree = [Leaf(Int), Node(Tree, Tree)]
 fn f(t: Tree) { match t { «Node(Leaf(a), _) | Node(_, Leaf(a)) | Leaf(a)» -> a;; Node(l, _) -> f(l) } }
 { let deep = Tree.Node(Tree.Leaf(1), Tree.Leaf(2))
  (f(deep), f(Tree.Node(deep, Tree.Leaf(3))), f(Tree.Node(deep, deep))) }`,
@@ -159,13 +163,13 @@ fn f(t: Tree) { match t { «Node(Leaf(a), _) | Node(_, Leaf(a)) | Leaf(a)» -> a
     },
     {
         name: 'a `...rest` arm takes what the patterns leave',
-        source: `fn f(v: [A(Int), B(Int), C(Int)]) { match v { «A(x) | B(x)» -> x;; ...r -> match r { C(n) -> n * 10 } } }
+        marked: `fn f(v: [A(Int), B(Int), C(Int)]) { match v { «A(x) | B(x)» -> x;; ...r -> match r { C(n) -> n * 10 } } }
 (f(A(1)), f(B(2)), f(C(3)))`,
         expected: [1, 2, 30],
     },
     {
         name: 'an arm that throws, beside one that does not',
-        source: `fn f(v: [A(Int), B(Int), C]) { match v { «A(x) | B(x)» -> if x > 1 { throw Big(x) } else { x };; C -> 0 } }
+        marked: `fn f(v: [A(Int), B(Int), C]) { match v { «A(x) | B(x)» -> if x > 1 { throw Big(x) } else { x };; C -> 0 } }
 fn h(v) { try { f(v) } catch { Big(n) -> n * 100 } }
 (h(A(1)), h(B(1)), h(A(2)), h(B(3)), h(C))`,
         expected: [1, 1, 200, 300, 0],
@@ -173,7 +177,7 @@ fn h(v) { try { f(v) } catch { Big(n) -> n * 100 } }
     // Catching.
     {
         name: 'a catch takes either case and throws the rest on',
-        source:
+        marked:
             THROWS +
             `fn f(n) { try { g(n) } catch { «A(x) | B(x)» -> x * 10;; } }
 fn h(n) { try { f(n) } catch { C(s) -> if s == "x" { -1 } else { -2 } } }
@@ -182,7 +186,7 @@ fn h(n) { try { f(n) } catch { C(s) -> if s == "x" { -1 } else { -2 } } }
     },
     {
         name: 'a catch throws on the part of a payload that no pattern takes',
-        source: `fn g(n) { if n == 0 { throw B(0) } else { throw A(n) } }
+        marked: `fn g(n) { if n == 0 { throw B(0) } else { throw A(n) } }
 fn f(n) { try { g(n) } catch { «A(1) | B(_)» -> 0;; } }
 fn h(n) { try { f(n) } catch { A(m) -> m * 10 } }
 (h(0), h(1), h(2))`,
@@ -190,7 +194,7 @@ fn h(n) { try { f(n) } catch { A(m) -> m * 10 } }
     },
     {
         name: 'a catch with `...rest` after part of a payload',
-        source:
+        marked:
             THROWS +
             `fn f(n) { try { g(n) } catch { «A(2) | B(_)» -> -1;; ...r -> match r { C(_) -> -2; A(x) -> x } } }
 (f(0), f(1), f(2), f(3))`,
@@ -198,7 +202,7 @@ fn h(n) { try { f(n) } catch { A(m) -> m * 10 } }
     },
     {
         name: 'a catch whose body throws leaves by the outer catch, once',
-        source:
+        marked:
             THROWS +
             `fn f(n, mut ~count: mut ~Int) { try { g(n) } catch { «A(x) | B(x)» -> { count = !count + 1
  throw D(x) };; C(_) -> 0 } }
@@ -213,7 +217,7 @@ fn h(n, mut ~count: mut ~Int) { try { f(n, ~count) } catch { D(x) -> x + 100 } }
     // Matching a lens.
     {
         name: 'each pattern writes back through its own constructor, in its own order',
-        source:
+        marked:
             PAIR +
             `fn set(mut ~v: mut ~T<Int, String>) { match ~v { «A(n, s) | B(s, _, n)» -> { n = !n + 10
  s = "x" };; C -> () } }
@@ -228,7 +232,7 @@ fn h(n, mut ~count: mut ~Int) { try { f(n, ~count) } catch { D(x) -> x + 100 } }
     },
     {
         name: 'what a pattern passes over stays, whichever it is',
-        source: `type T = [A(Int, String), B(String, (Int, Int), Int), C({x: Int, y: String, z: Int})]
+        marked: `type T = [A(Int, String), B(String, (Int, Int), Int), C({x: Int, y: String, z: Int})]
 fn set(mut ~v: mut ~T) { match ~v { «A(n, _) | B(_, (_, n), _) | C({x: _, y: _, z: n})» -> { n = 9 };; } }
 { let mut a = T.A(1, "a")
  let mut b = T.B("b", (2, 3), 4)
@@ -241,7 +245,7 @@ fn set(mut ~v: mut ~T) { match ~v { «A(n, _) | B(_, (_, n), _) | C({x: _, y: _,
     },
     {
         name: 'patterns that bind nothing leave it all',
-        source: `type T = [A(Int, String), B(String), C]
+        marked: `type T = [A(Int, String), B(String), C]
 fn seen(mut ~v: mut ~T) { match ~v { «A(1, _) | B(_)» -> 1;; A(_, _) -> 2; C -> 3 } }
 { let mut a = T.A(1, "a")
  let mut b = T.B("b")
@@ -252,7 +256,7 @@ fn seen(mut ~v: mut ~T) { match ~v { «A(1, _) | B(_)» -> 1;; A(_, _) -> 2; C -
     },
     {
         name: 'a literal that failed changes nothing, and one that matched stays',
-        source: `type T = [A(Int, Int), B(Int)]
+        marked: `type T = [A(Int, Int), B(Int)]
 fn set(mut ~v: mut ~T) { match ~v { «A(1, n) | A(n, 1) | B(n)» -> { n = !n * 2 };; A(_, _) -> () } }
 { let mut a = T.A(1, 5)
  let mut b = T.A(5, 1)
@@ -275,7 +279,7 @@ fn set(mut ~v: mut ~T) { match ~v { «A(1, n) | A(n, 1) | B(n)» -> { n = !n * 2
     },
     {
         name: 'a linear part passed over is still there to consume',
-        source:
+        marked:
             TOKEN +
             `type linear T = [A(Token, Int), B(Int, Token)]
 fn set(mut ~v: mut ~T) { match ~v { «A(_, x) | B(x, _)» -> { x = 3 };; } }
@@ -289,7 +293,7 @@ fn end(mut v: T) { match v { «mut A(t, n) | B(n, t)» -> finish(t) * 10 + n;; }
     },
     {
         name: 'a part whose type changes, beside one passed over',
-        source: `type T<a, b> = [A(a, b), B(b, a)]
+        marked: `type T<a, b> = [A(a, b), B(b, a)]
 { let mut v = T.A(1, true)
  let mut w = T.B(false, 2)
  match ~v { «A(x, _) | B(_, x)» -> { let _ = x := "s"
@@ -301,7 +305,7 @@ fn end(mut v: T) { match v { «mut A(t, n) | B(n, t)» -> finish(t) * 10 + n;; }
     },
     {
         name: 'a throw from the body puts back what matched first',
-        source:
+        marked:
             PAIR +
             `fn set(mut ~v: mut ~T<Int, String>) { match ~v { «A(n, s) | B(s, _, n)» -> { n = !n + 10
  s = "x"
@@ -323,7 +327,7 @@ fn h(mut ~v: mut ~T<Int, String>) { try { set(~v)
     },
     {
         name: 'a borrowed match nested in another',
-        source: `type T = [A(Option<Int>, String), B(String, Option<Int>)]
+        marked: `type T = [A(Option<Int>, String), B(String, Option<Int>)]
 fn set(mut ~v: mut ~T) { match ~v { «A(o, _) | B(_, o)» -> match ~o { Some(n) -> { n = !n + 1 }; None -> () };; } }
 { let mut a = T.A(Some(1), "a")
  let mut b = T.B("b", None)
@@ -334,7 +338,7 @@ fn set(mut ~v: mut ~T) { match ~v { «A(o, _) | B(_, o)» -> match ~o { Some(n) 
     },
     {
         name: 'only reading what a lens lends',
-        source: `type T = [A(Int, String), B(String, Int)]
+        marked: `type T = [A(Int, String), B(String, Int)]
 fn get(~v: ~T) { match ~v { «A(n, _) | B(_, n)» -> !n + 1;; } }
 { let a = T.A(1, "a")
  let b = T.B("b", 2)
@@ -343,7 +347,7 @@ fn get(~v: ~T) { match ~v { «A(n, _) | B(_, n)» -> !n + 1;; } }
     },
     {
         name: 'a match that gives a lens',
-        source: `type T = [A(Int, Int), B(Int), C(Int)]
+        marked: `type T = [A(Int, Int), B(Int), C(Int)]
 fn at(mut ~v: mut ~T) ~{ match ~v { «A(_, x) | B(x)» -> x;; C(y) -> y } }
 { let mut a = T.A(1, 2)
  let mut b = T.B(3)
@@ -354,7 +358,7 @@ fn at(mut ~v: mut ~T) ~{ match ~v { «A(_, x) | B(x)» -> x;; C(y) -> y } }
     },
     {
         name: 'a value match that gives a lens',
-        source: `fn pick(b: [A, B, C], mut ~x: mut ~Int, mut ~y: mut ~Int) ~{ match b { «A | B» -> x;; C -> y } }
+        marked: `fn pick(b: [A, B, C], mut ~x: mut ~Int, mut ~y: mut ~Int) ~{ match b { «A | B» -> x;; C -> y } }
 { let mut x = 0
  let mut y = 0
  pick(A, ~x, ~y) = 1
@@ -365,7 +369,7 @@ fn at(mut ~v: mut ~T) ~{ match ~v { «A(_, x) | B(x)» -> x;; C(y) -> y } }
     },
     {
         name: 'a recursive part replaced, through a wrapper in one pattern only',
-        source: `type L = [Nil, Cons(Int, L), Wrap(Box)]
+        marked: `type L = [Nil, Cons(Int, L), Wrap(Box)]
 type Box = [Box(L)]
 fn cut(mut ~v: mut ~L) { match ~v { «Cons(_, r) | Wrap(Box(r))» -> { r = Nil };; Nil -> () } }
 { let mut a = L.Cons(1, L.Cons(2, L.Nil))
@@ -380,7 +384,7 @@ fn cut(mut ~v: mut ~L) { match ~v { «Cons(_, r) | Wrap(Box(r))» -> { r = Nil }
     },
     {
         name: 'the elements of lists of two lengths',
-        source: `fn bump(mut ~v: mut ~List<Int>) { match ~v { «[x] | [_, x, ..._]» -> { x = !x + 1 };; [] -> () } }
+        marked: `fn bump(mut ~v: mut ~List<Int>) { match ~v { «[x] | [_, x, ..._]» -> { x = !x + 1 };; [] -> () } }
 { let mut a = [1]
  let mut b = [1, 2, 3]
  let mut c = []
@@ -392,7 +396,7 @@ fn cut(mut ~v: mut ~L) { match ~v { «Cons(_, r) | Wrap(Box(r))» -> { r = Nil }
     },
     {
         name: 'a method of a `where` clause, called from the one body',
-        source: `type Name = String
+        marked: `type Name = String
 impl Name { fn show(Name.(text)) { text } }
 type Id = Int
 impl Id { fn show(Id.(n)) { if n == 1 { "one" } else { "many" } } }
@@ -404,7 +408,7 @@ fn render(v) { match v { «A(x) | B(x, _)» -> x.show();; } }
     // What a target that shares the body, or repeats it for each pattern, could get wrong.
     {
         name: 'what the body does is done once, in order, whichever pattern matched',
-        source: `fn say(s) { try { print(s) } catch { IoError(_) -> () } }
+        marked: `fn say(s) { try { print(s) } catch { IoError(_) -> () } }
 fn f(v: [A(String, Int), B(Int, String)]) { match v { «A(s, n) | B(n, s)» -> { say(s)
  say("\${n}")
  n };; } }
@@ -414,13 +418,13 @@ fn f(v: [A(String, Int), B(Int, String)]) { match v { «A(s, n) | B(n, s)» -> {
     },
     {
         name: 'a call in tail position from the one body',
-        source: `fn go(v: [A(Int, Int), B(Int, Int), Done(Int)]) { match v { «A(n, sum) | B(sum, n)» -> if n == 0 { go(Done(sum)) } else if n > 7 { go(B(sum + 1, n - 1)) } else { go(A(n - 1, sum + 2)) };; Done(x) -> x } }
+        marked: `fn go(v: [A(Int, Int), B(Int, Int), Done(Int)]) { match v { «A(n, sum) | B(sum, n)» -> if n == 0 { go(Done(sum)) } else if n > 7 { go(B(sum + 1, n - 1)) } else { go(A(n - 1, sum + 2)) };; Done(x) -> x } }
 go(A(5000, 0))`,
         expected: 5007,
     },
     {
         name: 'boxed parts taken apart and built again, some shared',
-        source: `type Tree = [Leaf(Int, String), Bud(String, Int), Node(Tree, Tree), Edge(Tree, Int, Tree)]
+        marked: `type Tree = [Leaf(Int, String), Bud(String, Int), Node(Tree, Tree), Edge(Tree, Int, Tree)]
 fn up(t: Tree) { match t { «Leaf(n, s) | Bud(s, n)» -> Tree.Leaf(n + 1, s);; «Node(a, b) | Edge(b, _, a)» -> Tree.Node(up(a), up(b));; } }
 fn sum(t: Tree) { match t { «Leaf(n, _) | Bud(_, n)» -> n;; «Node(a, b) | Edge(a, _, b)» -> sum(a) * 2 + sum(b);; } }
 { let t = Tree.Edge(Tree.Bud("b", 1), 9, Tree.Node(Tree.Leaf(2, "l"), Tree.Bud("c", 5)))
@@ -430,7 +434,7 @@ fn sum(t: Tree) { match t { «Leaf(n, _) | Bud(_, n)» -> n;; «Node(a, b) | Edg
     },
     {
         name: 'a pattern that takes everything, after one that does not',
-        source: `fn f(v: (Int, Int)) { match v { «(1, n) | (n, _)» -> n;; } }
+        marked: `fn f(v: (Int, Int)) { match v { «(1, n) | (n, _)» -> n;; } }
 fn g(v: (Int, Int)) { match v { «(1, n) | (n, _)» -> 0;; } }
 fn pair(a, b) { (a, b) }
 (f((1, 5)), f((3, 6)), g(pair(1, 2)))`,
@@ -438,7 +442,7 @@ fn pair(a, b) { (a, b) }
     },
     {
         name: 'numbers, booleans and strings with one body',
-        source: `fn f(n: Int) { match n { «1 | 3» -> "odd";; «0 | 2» -> "even";; _ -> "big" } }
+        marked: `fn f(n: Int) { match n { «1 | 3» -> "odd";; «0 | 2» -> "even";; _ -> "big" } }
 fn either(x: Bool, y: Bool) { match (x, y) { «(true, _) | (_, true)» -> true;; _ -> false } }
 fn all(x: Bool) { match x { «true | false» -> 1;; } }
 fn word(s: String, o: Option<Int>) { match (s, o) { «("x", Some(n)) | (_, Some(n))» -> n;; «("y", None) | ("z", _)» -> -1;; _ -> -2 } }
@@ -447,7 +451,7 @@ fn word(s: String, o: Option<Int>) { match (s, o) { «("x", Some(n)) | (_, Some(
     },
     {
         name: 'functions made in the body of a borrowed match',
-        source: `type T = [A(Int, String), B(String, Int)]
+        marked: `type T = [A(Int, String), B(String, Int)]
 fn set(mut ~v: mut ~T, k: Int) { match ~v { «A(n, s) | B(s, n)» -> { let add = fn (x) { x + k }
  let twice = fn (x) { let inner = fn (y) { y * 2 + k }
  inner(add(x)) }
@@ -464,7 +468,7 @@ fn set(mut ~v: mut ~T, k: Int) { match ~v { «A(n, s) | B(s, n)» -> { let add =
     {
         name: 'a borrowed match with several patterns in the body of another',
         nested: true,
-        source: `type P = [X(Int), Y(Int, Int)]
+        marked: `type P = [X(Int), Y(Int, Int)]
 type T = [A(P, P), B(Int, P)]
 fn set(mut ~v: mut ~T) { match ~v { «A(p, _) | B(_, p)» -> { let k = 10
  match ~p { X(n) | Y(_, n) -> { n = !n + k } } };; } }
@@ -481,7 +485,7 @@ fn set(mut ~v: mut ~T) { match ~v { «A(p, _) | B(_, p)» -> { let k = 10
     {
         name: 'a match of a value with several patterns in the body of a borrowed one',
         nested: true,
-        source: `type T = [A(Int, String), B(String, Int)]
+        marked: `type T = [A(Int, String), B(String, Int)]
 fn set(mut ~v: mut ~T, by: [Add({n: Int, s: String}), Put(Int, {s: String}), Keep]) { match ~v { «A(n, s) | B(s, n)» -> { match by { Add({n: k, ...r}) | Put(k, r) -> { n = !n + k
  s = "\${r.s}" }; Keep -> () } };; } }
 { let mut a = T.A(1, "a")
@@ -495,7 +499,7 @@ fn set(mut ~v: mut ~T, by: [Add({n: Int, s: String}), Put(Int, {s: String}), Kee
     },
     {
         name: 'a list of lenses, each through one of four patterns',
-        source: `type T = [A(Int, Int), B(Int), C(Int, Int)]
+        marked: `type T = [A(Int, Int), B(Int), C(Int, Int)]
 fn at(mut ~v: mut ~T) ~{ match ~v { «A(_, x) | B(x) | C(x, 3) | C(3, x)» -> x;; C(y, _) -> y } }
 fn each(mut ~l: mut ~List<T>) { match ~l { [x, ...r] -> { let old = at(~x) := 100
  at(~x) = old + 200
@@ -513,7 +517,7 @@ fn each(mut ~l: mut ~List<T>) { match ~l { [x, ...r] -> { let old = at(~x) := 10
     },
     {
         name: 'the other fields of a record, and a part bound by the same name',
-        source: `fn f(v: [A({x: Int, y: String, z: Int}, Int), B(Int, {y: String, z: Int}), C]) { match v { «A({x: 1, ...r}, n) | A({x: n, ...r}, _) | B(n, r)» -> { let k = fn () { (r.y, r.z, n) }
+        marked: `fn f(v: [A({x: Int, y: String, z: Int}, Int), B(Int, {y: String, z: Int}), C]) { match v { «A({x: 1, ...r}, n) | A({x: n, ...r}, _) | B(n, r)» -> { let k = fn () { (r.y, r.z, n) }
  k() };; C -> ("c", 0, 0) } }
 (f(A({x: 1, y: "p", z: 2}, 9)), f(A({x: 5, y: "q", z: 3}, 9)), f(B(4, {y: "r", z: 6})), f(C))`,
         expected: [

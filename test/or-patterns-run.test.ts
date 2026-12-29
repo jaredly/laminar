@@ -1,5 +1,5 @@
 /**
- * What an arm with several patterns does when run (docs/plans/catch-or-patterns-plan.md):
+ * What an arm with several patterns does when run (docs/done/catch-or-patterns-plan.md):
  * the reference evaluator, the typed IR it runs, and the targets, which are held to the same results.
  * `bun run test:native` and `bun run test:go` run the samples there, and test/ts/or-patterns.test.ts
  * on generated TypeScript.
@@ -63,10 +63,10 @@ const grouped = (program: TypedProgram): Match[] => {
 };
 
 describe('an arm with several patterns does what an arm for each does', () => {
-    for (const { name, source, expected, disposed = 0, output = '', nested } of orPatternSamples)
+    for (const { name, marked, expected, disposed = 0, output = '', nested } of orPatternSamples)
         it(name, () => {
-            const one = asOneArm(source),
-                each = writtenOut(source);
+            const one = asOneArm(marked),
+                each = writtenOut(marked);
             expect(grouped(checkSource(one)).length).toBeGreaterThan(0);
             if (!nested) expect(grouped(checkSource(each))).toEqual([]);
             expect({ from: 'one arm', ...run(one) }).toEqual({
@@ -272,12 +272,12 @@ describe('an arm with several patterns does the same when compiled', () => {
     ]);
     for (const backend of backends) {
         const run = backendAvailable(backend) ? it : it.skip;
-        for (const { name, source, expected, output } of orPatternSamples) {
-            const one = asOneArm(source);
+        for (const { name, marked, expected, output } of orPatternSamples) {
+            const one = asOneArm(marked);
             // What this target cannot do of a sample, it cannot do with an arm for each either.
             const refused = backend === 'linear' && linearRejection(one);
             run(`${backend}: ${name}`, async () => {
-                if (refused) expect(linearRejection(writtenOut(source))).toBe(refused);
+                if (refused) expect(linearRejection(writtenOut(marked))).toBe(refused);
                 else await expectRun(backend, one, { expected, output });
             });
         }
@@ -301,10 +301,10 @@ go(${n}, 0)`;
         async () => {
             const owned = orPatternSamples.filter((s) => s.disposed !== undefined);
             expect(owned.length).toBeGreaterThan(3);
-            for (const { source } of owned) {
+            for (const { marked } of owned) {
                 const [one, each] = [
-                    await resourceMetrics(asOneArm(source)),
-                    await resourceMetrics(writtenOut(source)),
+                    await resourceMetrics(asOneArm(marked)),
+                    await resourceMetrics(writtenOut(marked)),
                 ];
                 expect(one.metrics.allocations).toBeGreaterThan(0);
                 expect(one.metrics.liveBlocks).toBe(0);
@@ -430,8 +430,8 @@ describe('an arm with several patterns written out as an arm for each', () => {
         expect(program).toEqual(before);
     });
     it('gives each copy names of its own, for functions that it makes too', () => {
-        const { source } = orPatternSamples.find((s) => s.name.startsWith('functions made in'))!;
-        const program = checkSource(asOneArm(source));
+        const { marked } = orPatternSamples.find((s) => s.name.startsWith('functions made in'))!;
+        const program = checkSource(asOneArm(marked));
         const [before, after] = [program, prepareProgram(program, { optimize: false }).body].map(
             (p) => p.units.map((u) => u.functions.map((f) => f.id)),
         );

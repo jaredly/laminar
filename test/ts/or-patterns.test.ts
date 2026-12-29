@@ -10,7 +10,7 @@ setDefaultTimeout(180_000);
 
 it('does what the reference does for an arm with several patterns', () => {
     gate(
-        orPatternSamples.map(({ name, source }) => ({ name, source: asOneArm(source) })),
+        orPatternSamples.map(({ name, marked }) => ({ name, source: asOneArm(marked) })),
         'or_patterns',
     );
 });

@@ -14,8 +14,7 @@ impl Driver {
             setup()
             true
         } catch {
-            Constraint(m) -> failed("setup failed: ${m}")
-            Failed(m) -> failed("setup failed: ${m}")
+            Constraint(m) | Failed(m) -> failed("setup failed: ${m}")
         }
     }
 

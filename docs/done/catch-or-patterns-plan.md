@@ -1,6 +1,6 @@
 # Or-patterns in match and catch arms
 
-Implements [or-patterns in match and catch arms](../tasks/catch-or-patterns.md).
+Status: complete, 2026-12-29. Implements [or-patterns in match and catch arms](../tasks/catch-or-patterns.md).
 
 ## Design decisions
 
@@ -189,7 +189,7 @@ Decisions made:
   [ts/or-patterns.test.ts](../../test/ts/or-patterns.test.ts) on TypeScript. It also checks how many
   copies of a body each target emits.
 
-## Phase 5 — Docs and go-chat adoption (simple)
+## Phase 5 — Docs and go-chat adoption (simple) — complete
 
 - Update the [guide](../language-guide.md) and [cheatsheet](../language-cheatsheet.md) with match
   and catch examples, binding agreement, and the rules for nesting and `...rest`.
