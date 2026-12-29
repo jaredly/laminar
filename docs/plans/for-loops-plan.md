@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phase 1 is built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 and 2 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -445,7 +445,7 @@ built-in loop.
   `infixOf` in [`laminar-helpers.ts`](../../src/frontend/laminar-helpers.ts). A `for` header has to
   give its source to `infixOf` too, as `if` does with its condition.
 
-### Phase 2 — `for` syntax (simple)
+### Phase 2 — `for` syntax (simple) ✅
 
 - Add the four headers, with tree-sitter labels, and a `for` node to
   [`ast.ts`](../../src/frontend/ast.ts) and its walkers.
@@ -454,6 +454,17 @@ built-in loop.
 - The checker reports `for` as unsupported for now.
 - Tests: each header parses, with patterns and with calls and field reads as the source; `for` as
   a name is rejected; `~x` with a source that is not a lens is rejected; formatting round-trips.
+- As built: the node is `{type: 'for', pat, mut?, source, body}`. `source` is a lens exactly when
+  `pat` is one, and `mut` is set for both `mut` headers. The parser refuses a `~` on one side alone,
+  in either direction. An empty body is `()`, and a body may end with `place = value`.
+- The formatter needed no change, since it works on tokens and has no grammar.
+- The checker reports `unsupported-for`, so no loop reaches a backend and no target needs its own
+  diagnostic yet. The first phase that lets one through has to add them.
+- The passes that switch over every expression had to take the node now: `captures.ts`,
+  `desugar-plain.ts`, `impls.ts`, `pure.ts` and `literal-data.ts` handle its scope and the mode of its
+  binding, which is that of a parameter. In pure syntax `~x` is therefore `mut ~x`. Phase 6 still has
+  to handle the pattern forms in `normalize-borrowed.ts`, and types for the binding in
+  `language-service/inlay-hints.ts`.
 
 ### Phase 3 — `where` clauses with a `mut` receiver (simple)
 

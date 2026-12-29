@@ -3,7 +3,7 @@
 
 @config {
     defaultLayout: statement
-    reserved: [import inject async let lens mut linear not if else ~ <- = := case :: => _ @ alias]
+    reserved: [import inject async let lens mut linear not if else for ~ <- = := case :: => _ @ alias]
 }
 
 function sourceName(token: { text: string; loc: number; end?: number }) {
@@ -724,7 +724,7 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target
 }
 
-import {droppingAssign, standaloneAssignments, partition, ifExpr, infixOf, negate, tightRange, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements} from "./laminar-helpers.ts"
+import {droppingAssign, standaloneAssignments, partition, ifExpr, forExpr, forLens, infixOf, negate, tightRange, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements} from "./laminar-helpers.ts"
 import type {BlockStatement, LensBlockStatement} from "./laminar-helpers.ts"
 
 // A binding statement, as the first item of a block that `FileItem` itself cannot read.
@@ -813,6 +813,12 @@ Linear {
     // `if cond { yes } else { no }` is a match on the Bool; each condition may be an infix
     // expression and each branch a braced block. `else if` chains, and `else` may be left out.
     @if_expression [" " "if" ...parts:**IfPart] -> ifExpr(parts, node.loc)
+    // The binding is written like a parameter and the source like an argument. `parts` ends with the
+    // body, as those of an `if` do, so that the source may be an infix expression such as `0..n - 1`.
+    @for_expression [" " "for" pat:Pat "in" ...parts:**IfPart] -> forExpr({pat}, parts, node.loc)
+    @for_expression [" " "for" "mut" pat:Pat "in" ...parts:**IfPart] -> forExpr({pat, mut: true}, parts, node.loc)
+    @for_expression [" " "for" pat:Pat "in" ["" "~" ...lens:*Lens] body:BraceBlock] -> forLens({pat}, lens, body, node.loc)
+    @for_expression [" " "for" "mut" pat:Pat "in" ["" "~" ...lens:*Lens] body:BraceBlock] -> forLens({pat, mut: true}, lens, body, node.loc)
     [" " one:Linear] -> one
 }
 

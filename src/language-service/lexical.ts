@@ -121,7 +121,7 @@ export function lexicalBindings(item: TopItem, span: Span): LexicalBinding[] {
                         scope: { start: value.loc ?? scope.start, end: scope.end },
                     });
             }
-        } else if (node.type === undefined && node.pat)
+        } else if ((node.type === undefined || node.type === 'for') && node.pat)
             patternBindings(node.pat as Pat, scope, result);
     });
     return result;

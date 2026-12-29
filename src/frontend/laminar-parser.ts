@@ -86,6 +86,7 @@ export const grammar = new Grammar(
             'not',
             'if',
             'else',
+            'for',
             '~',
             '<-',
             '=',
@@ -3076,6 +3077,8 @@ import {
     standaloneAssignments,
     partition,
     ifExpr,
+    forExpr,
+    forLens,
     infixOf,
     negate,
     tightRange,
@@ -3624,6 +3627,52 @@ grammar.add('Linear', [
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
     // Linear:43
+    option(
+        list(' ', lit('for'), b('pat', 'Pat'), lit('in'), rest('parts', 'IfPart', true)),
+        ({ pat, parts, node }: { pat: Pat; parts: IfPart[]; node: Node }): Linear =>
+            forExpr({ pat }, parts, node.loc),
+    ),
+    // Linear:44
+    option(
+        list(
+            ' ',
+            lit('for'),
+            lit('mut'),
+            b('pat', 'Pat'),
+            lit('in'),
+            rest('parts', 'IfPart', true),
+        ),
+        ({ pat, parts, node }: { pat: Pat; parts: IfPart[]; node: Node }): Linear =>
+            forExpr({ pat, mut: true }, parts, node.loc),
+    ),
+    // Linear:45
+    option(
+        list(
+            ' ',
+            lit('for'),
+            b('pat', 'Pat'),
+            lit('in'),
+            list('', lit('~'), rest('lens', 'Lens', false)),
+            b('body', 'BraceBlock'),
+        ),
+        ({ pat, lens, body, node }: { pat: Pat; lens: Lens; body: Linear; node: Node }): Linear =>
+            forLens({ pat }, lens, body, node.loc),
+    ),
+    // Linear:46
+    option(
+        list(
+            ' ',
+            lit('for'),
+            lit('mut'),
+            b('pat', 'Pat'),
+            lit('in'),
+            list('', lit('~'), rest('lens', 'Lens', false)),
+            b('body', 'BraceBlock'),
+        ),
+        ({ pat, lens, body, node }: { pat: Pat; lens: Lens; body: Linear; node: Node }): Linear =>
+            forLens({ pat, mut: true }, lens, body, node.loc),
+    ),
+    // Linear:47
     option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
 ]);
 

@@ -337,7 +337,7 @@ export const infixOf = (written: IfPart[], loc: Linear['loc']): Linear => {
         const again = end.find(isDots);
         if (again) chained(again);
         if (!start.length) fault('Expected an operand before an operator', parts[dots]);
-        if (!end.length) fault('Expected an operand after an operator', parts[dots]);
+        if (!end.length) unfinished(parts[dots]!);
         return range(infixOf(start, loc), infixOf(end, end[0]!.loc));
     }
     type Stretch = { negate: boolean; first?: Linear; rights: { op: Op; right: Linear }[] };
@@ -433,6 +433,28 @@ const unit = (loc: Linear['loc']): Linear => ({ type: 'tuple', items: [], loc })
 /** `{}` is the empty record as a value, and does nothing as a block. */
 const blockValue = ({ value }: Block, loc: Linear['loc']): Linear =>
     value.type === 'record' && !value.fields.length ? unit(loc) : value;
+
+type Binding = { pat: Pat; mut?: true };
+/** `for x in source { body }`, from the binding and what follows `in`. */
+export const forExpr = (binding: Binding, parts: IfPart[], loc: number): Linear => {
+    const body = parts.at(-1);
+    if (!body || !isBlock(body)) fault('`for` needs a `{...}` block after its source');
+    if (parts.length < 2) fault('`for` needs a source between `in` and its block', body);
+    const source = infixOf(parts.slice(0, -1), parts[0]!.loc);
+    if (binding.pat.type === 'lens')
+        fault('`for` with a `~` binding borrows its source, which needs a `~` too', {
+            loc: source.loc ?? parts[0]!.loc,
+            ...endOf(parts.at(-2)),
+        });
+    return { type: 'for', ...binding, source, body: blockValue(body, loc), loc };
+};
+/** `for ~x in ~source { body }`. */
+export const forLens = (binding: Binding, lens: Lens, block: Linear, loc: number): Linear => {
+    if (binding.pat.type !== 'lens')
+        fault('`for` over a `~` source needs a `~` binding', binding.pat);
+    const body = blockValue({ kind: 'value', value: block, braced: true, loc: block.loc! }, loc);
+    return { type: 'for', ...binding, source: { type: 'lens', lens }, body, loc };
+};
 
 /**
  * Short `try e` is the explicit `try { Ok(e) } catch { mut error -> Err(error) }`: one arm

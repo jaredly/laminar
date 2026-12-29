@@ -466,6 +466,11 @@ export type Linear =
           openRange?: true;
       }
     | { type: 'case'; value: Term; matchType?: Id; cases: LinearCase[]; loc: Loc }
+    /**
+     * `for pat in source { body }`, with the binding of a parameter: `mut` and a `lens` pattern
+     * mean what they do there. The pattern is a lens exactly when the source is.
+     */
+    | { type: 'for'; pat: Pat; mut?: true; source: Term; body: Linear; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
     /**
@@ -537,6 +542,10 @@ export const free = (expr: Term | Lens): string[] => {
             const bound = names(expr.pat);
             const two = free(expr.body);
             return one.concat(two.filter((t) => !one.includes(t) && !bound.includes(t)));
+        }
+        case 'for': {
+            const bound = names(expr.pat);
+            return free(expr.source).concat(free(expr.body).filter((t) => !bound.includes(t)));
         }
         case 'case': {
             const res = free(expr.value);
@@ -632,6 +641,10 @@ export const getFree = (
             getFree(bound.union(new Set(lbound)), expr.body, ref, deref);
             return;
         }
+        case 'for':
+            getFree(bound, expr.source, ref, deref);
+            getFree(bound.union(new Set(names(expr.pat))), expr.body, ref, deref);
+            return;
         case 'case': {
             getFree(bound, expr.value, ref, deref);
             expr.cases.forEach((kase) => {
@@ -763,10 +776,10 @@ export type LensPart = { loc: Loc; end?: Loc } & (
     | { kind: 'args'; args: Lens[] }
 );
 
-/** A token of an `if` condition, its branches, or an infix run: keywords, operators and operands. */
+/** A token of an `if` or a `for` after its `in`, or of an infix run: keywords, operators and operands. */
 export type IfPart = { loc: Loc; end?: Loc } & (
     | { kind: 'else' | 'not' | 'if' }
     | { kind: 'op'; op: Op }
-    /** `braced` is written as a `{...}`, which an `if` takes as a branch block. */
+    /** `braced` is written as a `{...}`, which an `if` or a `for` takes as a block. */
     | { kind: 'value'; value: Linear; braced?: boolean }
 );

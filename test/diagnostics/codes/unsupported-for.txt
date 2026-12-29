@@ -1,0 +1,5 @@
+type error [unsupported-for]: `for` loops are not supported yet
+  --> codes/unsupported-for.lm:3:5
+    |
+  3 |     for x in xs {
+    |     ^^^^^^^^^^^^^

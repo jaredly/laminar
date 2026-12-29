@@ -1327,6 +1327,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: Schemes): IRUnit 
             case 'vector':
             case 'index':
                 return fail('Vector syntax is expanded before lowering', n);
+            case 'for':
+                return fail('The checker refuses every `for` loop', n);
             case 'case': {
                 if (n.value.type === 'lens')
                     return fail('Lens cases have not been semantically checked', n);

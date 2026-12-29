@@ -185,7 +185,13 @@ export const laminarEditor: EditorMetadata = {
     queries: {
         // A `let` is a sibling of the statements after it, so its scope is the block around it (the
         // rest of the block sees it, and so does a use before it; see locals.scm in the plan).
-        scopes: ['block', 'function_declaration', 'function_expression', 'match_arm'],
+        scopes: [
+            'block',
+            'function_declaration',
+            'function_expression',
+            'for_expression',
+            'match_arm',
+        ],
         localName: 'lower_identifier',
         // A pattern binds its names at its top, in a tuple or list (`items`), or in the arguments of
         // a constructor (`args`). Deeper nesting is not read.
@@ -202,6 +208,9 @@ export const laminarEditor: EditorMetadata = {
             { rule: 'LensStatement', when: 'let', path: 'pat' },
             { rule: 'LensStatement', when: 'let', path: 'pat.items' },
             { rule: 'LensStatement', when: 'let', path: 'pat.args' },
+            { rule: 'Linear', when: 'for', path: 'pat' },
+            { rule: 'Linear', when: 'for', path: 'pat.items' },
+            { rule: 'Linear', when: 'for', path: 'pat.args' },
             { rule: 'LinearCase', path: 'pat' },
             { rule: 'LinearCase', path: 'pat.items' },
             { rule: 'LinearCase', path: 'pat.args' },

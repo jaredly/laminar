@@ -1,0 +1,7 @@
+fn total(xs) {
+    let mut sum = 0
+    for x in xs {
+        sum = dup(~sum) + x
+    }
+    sum
+}

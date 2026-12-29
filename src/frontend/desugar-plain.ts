@@ -187,6 +187,16 @@ export function desugarPlain(source: Linear): PlainResult {
                     body: linear(n.body, letScope(n, scope)),
                 };
             }
+            case 'for':
+                // The binding is that of a parameter: `~x` and `mut x` are `mut`, and `x` is plain.
+                return {
+                    ...n,
+                    source: term(n.source, scope),
+                    body: linear(
+                        n.body,
+                        bind(scope, n.pat, n.mut || n.pat.type === 'lens' ? 'mut' : 'plain'),
+                    ),
+                };
             case 'case':
                 return {
                     ...n,

@@ -2470,6 +2470,8 @@ export class Inferencer implements InferVisitContext {
                 return lambda(this, n, env, expected);
             case 'case':
                 return caseBody(this, n, env, expected);
+            case 'for':
+                return this.error('unsupported-for', n.loc, '`for` loops are not supported yet');
             case 'throw':
                 return throwValue(this, n, env);
             case 'try':

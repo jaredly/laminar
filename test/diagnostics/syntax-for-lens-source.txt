@@ -1,0 +1,6 @@
+parse error [syntax]: `for` with a `~` binding borrows its source, which needs a `~` too
+  --> syntax-for-lens-source.lm:2:19
+    |
+  2 |     for mut ~x in xs { x = 0 }
+    |                   ^^
+  = help: write `for x in source { ... }`, or `for ~x in ~source { ... }` to borrow

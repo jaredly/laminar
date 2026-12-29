@@ -100,6 +100,10 @@ export function captureUses(
             case 'let':
                 linear(n.body, letScope(n, scope));
                 return;
+            case 'for':
+                term(n.source, scope);
+                linear(n.body, bind(scope, n.pat));
+                return;
             case 'case':
                 term(n.value, scope);
                 n.cases.forEach((c) => linear(c.body, bind(scope, c.pat)));
