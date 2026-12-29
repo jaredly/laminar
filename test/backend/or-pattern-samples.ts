@@ -528,4 +528,30 @@ fn each(mut ~l: mut ~List<T>) { match ~l { [x, ...r] -> { let old = at(~x) := 10
         ],
         disposed: 3,
     },
+    // Scalars are copied as they are read (docs/done/scalar-copy-plan.md).
+    {
+        name: 'a scalar read from a borrowed part is a copy, whichever pattern matched',
+        marked: `type T = [A(Int, Int), B(Bool, Int), C]
+fn set(mut ~v: mut ~T) { match ~v { «A(n, _) | B(_, n)» -> { let before = n
+ n = n + 10
+ (before, n, before) };; C -> (0, 0, 0) } }
+{ let mut a = T.A(1, 2)
+ let mut b = T.B(true, 3)
+ let x = set(~a)
+ let y = set(~b)
+ (x, y, a, b) }`,
+        expected: [[1, 11, 1], [3, 13, 3], variant('A', 11, 2), variant('B', true, 13)],
+    },
+    {
+        name: 'a scalar bound by either pattern of a value arm is read more than once',
+        marked: `fn f(v: [A(Int, Int), B(Int), C]) { match v { «A(n, _) | B(n)» -> { let k = fn () { n + n }
+ (n, n, k(), n) };; C -> (0, 0, 0, 0) } }
+(f(A(2, 9)), f(B(3)), f(C))`,
+        expected: [
+            [2, 2, 4, 2],
+            [3, 3, 6, 3],
+            [0, 0, 0, 0],
+        ],
+        disposed: 2,
+    },
 ];
