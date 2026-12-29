@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'bun:test';
-import { compileTs } from '../src/compiler.ts';
 import { checkedEntry } from '../src/entry-boundary.ts';
 import { compileLeanSource } from '../src/compiler-core.ts';
 import { executeTypedProgram, startTypedProgram } from '../src/eval-typed.ts';
@@ -7,7 +6,7 @@ import { definedFunction, nestedBlocks } from '../src/typed-ir/typed-ir.ts';
 import type { IRBlock, IRUnit, Instruction, TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { expectRun, runsAsync, selectedBackends } from './backend/backends.ts';
-import { checkSource, compileLinear, compileWasmSource } from './backend/checked-source.ts';
+import { checkSource, compileWasmSource } from './backend/checked-source.ts';
 import {
     builtInLoopSamples,
     cancelledBuiltInLoop,
@@ -18,9 +17,9 @@ import {
 // Phases 7 and 8 of docs/plans/for-loops-plan.md. C and Go are in for-loop-native-go.test.ts.
 for (const sample of builtInLoopSamples)
     it(`reference: ${sample.name}`, () => expectRun('reference', sample.source, sample));
-// The `linear` backend has no read-only lenses, and every walker takes one.
+// TypeScript and JavaScript are in for-loop-ts-js.test.ts.
 for (const backend of new Set(['reference', ...selectedBackends(), 'wasm'] as const)) {
-    if (backend === 'linear') continue;
+    if (backend === 'linear' || backend === 'ts') continue;
     for (const sample of walkerSamples)
         it(`${backend}: ${sample.name}`, () => expectRun(backend, sample.source, sample), 60_000);
     if (runsAsync(backend))
@@ -188,24 +187,15 @@ describe('a target that has no `loop` yet', () => {
     const says = (target: string) =>
         `unsupported-for: The ${target} target does not support \`for\` over a built-in source yet`;
     it('says so, by its name', () => {
-        expect(refused(() => compileTs(checkSource(direct)))).toBe(says('TypeScript'));
         expect(refused(() => compileWasmSource(direct))).toBe(says('direct Wasm'));
-        expect(refused(() => compileLinear(direct))).toBe(says('JavaScript'));
         expect(refused(() => compileLeanSource(direct.split('\n')[0]!, 'f'))).toBe(says('Lean'));
     });
     it('says so of every loop over a built-in source, direct or not', () => {
         for (const { name, source: written } of builtInLoopSamples) {
-            const source = checkedEntry(written);
-            for (const [target, compile] of [
-                ['TypeScript', () => compileTs(checkSource(source))],
-                ['direct Wasm', () => compileWasmSource(source)],
-                // It has no read-only lenses, and may meet one before a loop.
-                ['JavaScript', () => compileLinear(source)],
-            ] as const) {
-                const said = refused(compile);
-                if (target === 'JavaScript') expect([name, said]).not.toEqual([name, 'accepted']);
-                else expect([name, said]).toEqual([name, says(target)]);
-            }
+            expect([name, refused(() => compileWasmSource(checkedEntry(written)))]).toEqual([
+                name,
+                says('direct Wasm'),
+            ]);
         }
     });
     it('still runs a constant that a loop computes', async () => {

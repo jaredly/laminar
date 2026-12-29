@@ -808,14 +808,12 @@ for (const backend of new Set([
         await expectRun(backend, lensWriters, { expected: '116 new' });
         await expectRun(backend, writingWalk, { expected: 123567 });
     }, 120_000);
-    // The linear backend has no read-only lenses yet.
-    if (backend !== 'linear')
-        it(`reads through a constrained lens receiver on ${backend}`, async () => {
-            await expectRun(backend, lensReaders, {
-                expected: [3, 33, 3, 4, 13, 4, 8, 'text', 3, 40],
-            });
-            await expectRun(backend, readingWalk, { expected: 123 });
-        }, 120_000);
+    it(`reads through a constrained lens receiver on ${backend}`, async () => {
+        await expectRun(backend, lensReaders, {
+            expected: [3, 33, 3, 4, 13, 4, 8, 'text', 3, 40],
+        });
+        await expectRun(backend, readingWalk, { expected: 123 });
+    }, 120_000);
 }
 
 it('executes evidence effect widening, shared effects rows, mutual recursion and value uses', () => {

@@ -1499,6 +1499,19 @@ export function createRuntime(options: RuntimeOptions = {}) {
             v.append(value);
             return v;
         },
+        /** Turns round a vector that nothing else holds. */
+        reverse: <T>(v: Vector<T>): Vector<T> => {
+            v.items.reverse();
+            return v;
+        },
+        /** Takes the last element of the vector, which has one. */
+        pop: <T>(parent: Lens<Vector<T>>): T => {
+            const v = parentVector(parent);
+            const last = v.items.at(-1);
+            if (last === undefined) return trap('empty-vector');
+            v.items.length--;
+            return checkFull(last);
+        },
         write,
         getInput: (suspending ? getInputTask : getInputSync) as unknown as (
             prompt: string,

@@ -332,13 +332,17 @@ const results: [string, string, unknown][] = [
     ],
     ['writing loops', `${tree}${change}{ let mut t = ${nodes}\n change(~t) }`, 36],
 ];
-for (const backend of new Set(['reference', 'ts', 'wasm', ...selectedBackends()] as const))
-    // The linear backend has no read-only lenses yet, and `view` is one.
-    if (backend !== 'linear')
-        it(`runs each use with what it carries on ${backend}`, async () => {
-            for (const [, source, expected] of results)
-                await expectRun(backend, source, { expected: expected as never });
-        }, 120_000);
+for (const backend of new Set([
+    'reference',
+    'linear',
+    'ts',
+    'wasm',
+    ...selectedBackends(),
+] as const))
+    it(`runs each use with what it carries on ${backend}`, async () => {
+        for (const [, source, expected] of results)
+            await expectRun(backend, source, { expected: expected as never });
+    }, 120_000);
 
 /** Every use of a global in a unit, and what it is given. */
 const instances = (unit: IRUnit): Instance[] => {

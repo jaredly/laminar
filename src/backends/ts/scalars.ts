@@ -147,6 +147,8 @@ export function scalarLowering(
         else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (n === '[::]') e = 'new Vector([])';
         else if (n === '[:push:]') e = `rt.push(${a},${b})`;
+        else if (n === '[:reverse:]') e = `rt.reverse(${a})`;
+        else if (n === '[:pop:]') e = `rt.pop(${a})`;
         else if (n === 'array') e = `rt.array(${a},${b})`;
         else if (n === 'size')
             e = exact ? `BigInt(rt.read(${a}).items.length)` : `rt.read(${a}).items.length`;

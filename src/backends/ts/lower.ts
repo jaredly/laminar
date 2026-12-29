@@ -1,5 +1,4 @@
 import { verifyIR } from '@/src/verification.ts';
-import { refuseLoops, targetNames } from '@/src/backend/loops.ts';
 import { prepareProgram } from '@/src/optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '@/src/optimized-ir/verify.ts';
 import type { OptimizedProgram } from '@/src/optimized-ir/optimized-ir.ts';
@@ -40,7 +39,6 @@ const tsKind: EmitKind<Omit<TsLowered, 'optimized'>> = {
 
 function emitOptimizedTs(optimized: OptimizedProgram, options: TsOptions): TsLowered {
     if (verifyIR) verifyOptimizedProgram(optimized);
-    refuseLoops(optimized.body.units, targetNames.esnext);
     const m = prepareModule(optimized, options);
     const exported = lowerExports(m);
     const definitions = lowerDefinitions(m);

@@ -1530,7 +1530,13 @@ export function lowerTypedUnit(
                 const item = emit(
                     body,
                     n,
-                    { op: 'native', instance: index, args: [at.id, whole.id], uncaught: true },
+                    {
+                        op: 'native',
+                        instance: index,
+                        args: [at.id, whole.id],
+                        uncaught: true,
+                        throwsNothing: true,
+                    },
                     index.type.result,
                 );
                 if (lent) lendOn(body, item);

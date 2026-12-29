@@ -396,7 +396,8 @@ export function compileLinearWithDiagnostics(
 
 /** Lower a named root directly from checked IR, preserving structural recursion for Lean. */
 function compileLinearDefinition(program: TypedProgram, root: string): LinearProgram {
-    const linear = lowerLinearProgram(program, root);
+    // Only a loop has canonical reads this early.
+    const linear = lowerLinearProgram(expandNativeProgram(program), root);
     verifyLinearProgram(linear, { typed: true });
     return linear;
 }

@@ -657,6 +657,8 @@ export const runtimeImportErrors = (definition: string): readonly RuntimeErrorNa
 const tsImports = new Set([
     '[::]',
     '[:push:]',
+    '[:reverse:]',
+    '[:pop:]',
     'array',
     'size',
     '[]',

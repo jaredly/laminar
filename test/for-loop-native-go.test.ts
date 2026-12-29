@@ -36,7 +36,7 @@ go(
 describe('a million passes', () => {
     const native = executionEnabled('native') ? it : it.skip;
     for (const { name, source, expected } of [
-        ...longLoops,
+        ...longLoops(1_000_000),
         ...lastCallWalks(1_000_000),
         ...chainWalks(1_000_000),
     ]) {
@@ -76,7 +76,7 @@ for (const [name, target, opening] of targets)
         const emit = (source: string) => compileSource(source, { target }).code;
         const loops = (text: string) => text.split(opening).length - 1;
         it('keeps a self call in a loop a call, and jumps for the one after it', () => {
-            const [walk] = bodiesOf(emit(longLoops[1]!.source), 'walk(');
+            const [walk] = bodiesOf(emit(longLoops(1)[1]!.source), 'walk(');
             expect(loops(walk!)).toBe(2);
             expect(walk!.match(/\bcontinue\b/g)).toHaveLength(1);
             expect(walk!.match(/\bwalk\(/g)).toHaveLength(2);

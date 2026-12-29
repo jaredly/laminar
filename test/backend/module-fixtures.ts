@@ -21,7 +21,7 @@ export const moduleSamples: {
     expected: unknown;
     /** Equivalent qualification, checked for identical direct targets and execution. */
     qualifiedSource?: string;
-    linearError?: 'dependencies' | 'the native `assertEqual`' | 'read-only lenses';
+    linearError?: 'dependencies' | 'the native `assertEqual`';
     compiledExpected?: unknown;
 }[] = [
     {
@@ -442,7 +442,6 @@ impl Pair {
 import Pair
 Middle.pass(Pair.make(1, 2))`,
     expected: [30, '1;2;'],
-    linearError: 'read-only lenses',
 });
 moduleSamples.push({
     name: 'where lens receiver borrows a linear opaque resource',

@@ -78,6 +78,32 @@ export type Expr = { type?: LinearType } & (
     /** Consumes the callee and the arguments. */
     | { op: 'call'; callee: Var; args: Var[] }
     | { op: 'match'; value: Var; arms: Arm[] }
+    /**
+     * `(seen, value)`: the value as it is, and again for something that only reads it. Nothing
+     * writes the value while `seen` is used, and nothing of `seen` is kept, so it need not be a copy.
+     */
+    | { op: 'view'; value: Var }
+    /**
+     * Runs `body` until it gives `false`. `params` hold `initial` in the first pass and what a pass
+     * gave in the next. The body names nothing else from outside, since that would be used twice.
+     *
+     * A pass gives `again` and the next `params`, and the loop gives the last ones, both as a
+     * function gives several values. With `throws`, each is an outcome. What a pass gives as `Raised`
+     * leaves the loop as it is.
+     */
+    | {
+          op: 'loop';
+          initial: Var[];
+          params: Var[];
+          body: Block;
+          throws?: true;
+          /**
+           * A pass for each element of `list`, which it gets as `element`. A pass gives its element
+           * back, after `again` or the error, and the loop gives the list of them ahead of the last
+           * `params`, or after the error. With `reads`, neither is given back.
+           */
+          each?: { list: Var; element: Var; reads?: true };
+      }
 );
 export type Pattern =
     | { kind: 'bind'; var: Var }
@@ -147,9 +173,32 @@ export function operands(expr: Expr): Var[] {
             return [expr.callee, ...expr.args];
         case 'use':
         case 'match':
+        case 'view':
             return [expr.value];
+        case 'loop':
+            return [...(expr.each ? [expr.each.list] : []), ...expr.initial];
     }
 }
+
+/** The blocks in an expression, each with what is bound for it alone. */
+export function innerBlocks(expr: Expr): { own: Var[]; body: Block }[] {
+    switch (expr.op) {
+        case 'lambda':
+            return [{ own: expr.params, body: expr.body }];
+        case 'loop':
+            return [{ own: loopParams(expr), body: expr.body }];
+        case 'match':
+            return expr.arms.map((arm) => ({ own: patternVars(arm.pattern), body: arm.body }));
+        default:
+            return [];
+    }
+}
+
+/** What each pass of a loop is given: the element, and then the parameters. */
+export const loopParams = (loop: Expr & { op: 'loop' }): Var[] => [
+    ...(loop.each ? [loop.each.element] : []),
+    ...loop.params,
+];
 
 /** Calls `use` for every place a variable is named other than where it is bound. */
 export function forEachUse(block: Block, use: (v: Var) => void): void {
@@ -157,8 +206,7 @@ export function forEachUse(block: Block, use: (v: Var) => void): void {
         if (s.op === 'drop') use(s.value);
         else {
             operands(s.value).forEach(use);
-            if (s.value.op === 'lambda') forEachUse(s.value.body, use);
-            if (s.value.op === 'match') s.value.arms.forEach((a) => forEachUse(a.body, use));
+            innerBlocks(s.value).forEach(({ body }) => forEachUse(body, use));
         }
     use(block.result);
 }
@@ -167,12 +215,10 @@ export function forEachUse(block: Block, use: (v: Var) => void): void {
 export function boundVars(block: Block): Var[] {
     return block.statements.flatMap((s) => {
         if (s.op === 'drop') return [];
-        const nested =
-            s.value.op === 'lambda'
-                ? [...s.value.params, ...boundVars(s.value.body)]
-                : s.value.op === 'match'
-                  ? s.value.arms.flatMap((a) => [...patternVars(a.pattern), ...boundVars(a.body)])
-                  : [];
+        const nested = innerBlocks(s.value).flatMap(({ own, body }) => [
+            ...own,
+            ...boundVars(body),
+        ]);
         return [...patternVars(s.pattern), ...nested];
     });
 }

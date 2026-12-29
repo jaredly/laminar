@@ -1356,8 +1356,8 @@ fn job(ready, t: Tree) {
     output: 'close 1 pass\nafter\n',
 };
 
-/** Built-in loops of a length that no recursion on the stack would reach. */
-export const longLoops = [
+/** Built-in loops of `n` passes, for a length that no recursion on the stack would reach. */
+export const longLoops = (n: number) => [
     {
         // The three shapes that kept a recursive pass from being a loop in C.
         name: 'a lens on a nominal record, a written `mut ~Int`, and a record copied out',
@@ -1371,13 +1371,13 @@ fn shift(mut ~rock: mut ~Rock, mut ~sum: mut ~Int, ~rocks: ~Vector(Rock)) {
     for ~r in ~rocks { sum := dup(~sum) + dup(~r.x) }
 }
 {
-    let rocks = Vector.array(1000000, Rock.{x: 2, y: 3})
+    let rocks = Vector.array(${n}, Rock.{x: 2, y: 3})
     let mut rock = Rock.{x: 1, y: 0}
     let mut sum = 0
     shift(~rock, ~sum, ~rocks)
     (dup(~rock.x), sum)
 }`,
-        expected: [2000001, 5000000],
+        expected: [2 * n + 1, 5 * n],
     },
     {
         name: 'a function that ends by calling itself, after a loop that calls it too',
@@ -1388,7 +1388,7 @@ fn shift(mut ~rock: mut ~Rock, mut ~sum: mut ~Int, ~rocks: ~Vector(Rock)) {
         walk(n - 1, next)
     }
 }
-walk(1000000, 0)`,
-        expected: 1000000,
+walk(${n}, 0)`,
+        expected: n,
     },
 ];

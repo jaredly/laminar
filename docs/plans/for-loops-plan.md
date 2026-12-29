@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 10 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 11 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -396,8 +396,8 @@ there for that reason, not because of the loop.
   inferred clause asks for a source that may be replaced whole, which a slice may not be.
 - A type that wants both lens forms writes `walk` and `walkMut` with the same body. [Lens mode
   polymorphism](../tasks/lens-mode-polymorphism.md) would let one function serve both.
-- The `linear` backend for the `js` target does not support read-only lenses yet. `view` is one, so
-  until it does, that target rejects every loop over a user type.
+- On JavaScript a loop over a user type takes stack for each element, since that target has neither
+  copies of walkers nor calls that are jumps.
 
 ## What was checked
 
@@ -752,12 +752,42 @@ Phase 10.
 - [`for-loop-native-go.test.ts`](../../test/for-loop-native-go.test.ts) has the tests. The long ones
   are compiled without either optimizer. The samples run under the sanitizers on the native lane.
 
-### Phase 11 — TypeScript and JavaScript (complex)
+### Phase 11 — TypeScript and JavaScript (complex) ✅
 
 - Emit `for (;;)` from the TypeScript backend, including in generator functions that wait inside a
   body, and carry the instruction through `linear-ir/` for the `js` target.
 - Add read-only lenses to the `linear` backend, which user walkers need.
 - Tests: the shared corpus and the async cases.
+- As built: `lowerLoop`, in [`ts/lower/branches.ts`](../../src/backends/ts/lower/branches.ts), prints
+  the body inside a `for (;;)` of the function it is in. A generator therefore waits in a pass as
+  anywhere else. The places of a pass are variables of the function, as those of any block are, and
+  need nothing more: no lens or closure that is made in a pass reads one after it. With `each`, a
+  variable goes along the cells of the list, and each element is lent in its cell. A lens made of
+  others, `~[a, ...l]`, lends its own. A hot session has its safe point in each pass.
+- TypeScript has no copies of walkers and needs none. Its calls of a function by itself that come last
+  were jumps already, with what is left to do after them kept in a list on the heap. The walks of
+  Phase 10 run over 1,000,000 elements.
+- The linear IR has two new expressions. A `loop` hands on, from pass to pass, the places from outside
+  that a pass uses, and may go over a list, so nothing takes a list apart. That is the form Phase 13
+  needs. A `view` gives a value to something that only reads it, and copies nothing. See
+  [Linear IR](../linear-ir.md#loops).
+- A `~x` parameter is passed and given back as a `mut ~x` one is. The two need one convention, since a
+  member that takes `~` fits a clause that lends `mut ~`. The caller drops what comes back where the
+  storage is not its own.
+- `v[i]` in a loop over a vector has an error in its type that it cannot throw. `throwsNothing` in the
+  typed IR says so of that call, as `uncaught` alone also means an error that ends the program. Only
+  linear lowering reads it.
+- JavaScript runs every sample but the one with a dependency, which that target does not have. A loop
+  over a built-in source makes 1,000,000 passes. A walk of a user type takes stack for each element:
+  the walks of the samples reach 4,000 elements, and some overflow at 8,000. Making a last call a jump was
+  tried, and helps none of them: a walker still has its own copy of `visit`, or the lens it was
+  given, to drop or give back after the call. A shared walker also copies the rest of what it walks at
+  each step there, as every read of a shared value does.
+- `for mut x` over a list copies the rest of the list in each pass on JavaScript, where a list is an
+  array.
+- Lean refuses a `loop` in its emitter now, and not in the lowering that it shares with JavaScript.
+  `lower-linear.ts` therefore no longer reaches up to `backend/loops.ts`. Read-only lenses reach Lean
+  as well, where a `view` is the value itself.
 
 ### Phase 12 — Direct Wasm (complex)
 

@@ -1,15 +1,17 @@
 import { BackendDiagnostic } from '../../core/errors.ts';
 import { constructorDefinition } from '../../definition-names.ts';
 import { decodeDeclarationIdentity, decodeDefinitionIdentity } from '../../frontend/identity.ts';
-import type {
-    Block,
-    Expr,
-    LinearProgram,
-    LinearType,
-    Literal,
-    Pattern,
-    Var,
+import {
+    innerBlocks,
+    type Block,
+    type Expr,
+    type LinearProgram,
+    type LinearType,
+    type Literal,
+    type Pattern,
+    type Var,
 } from '../../linear-ir/linear-ir.ts';
+import { refuseLoop } from '../../backend/loops.ts';
 import { linearConstructorFields, linearTogether } from '../../linear-ir/linear-types.ts';
 
 function unsupported(message: string, origin: string): never {
@@ -461,12 +463,13 @@ class FunctionBody {
             // A copy duplicates an immutable Lean value. Alias its two results so Lean still
             // sees the original constructor field when it checks a recursive call.
             if (
-                value.op === 'call' &&
-                this.read(value.callee, values, at) === dup &&
+                (value.op === 'view' ||
+                    (value.op === 'call' && this.read(value.callee, values, at) === dup)) &&
                 pattern.kind === 'tuple' &&
                 pattern.items.every((item) => item.kind === 'bind')
             ) {
-                const copied = this.read(value.args[0]!, values, at);
+                const from = value.op === 'view' ? value.value : value.args[0]!;
+                const copied = this.read(from, values, at);
                 for (const item of pattern.items) this.bind(item.var, values, copied);
                 continue;
             }
@@ -637,6 +640,10 @@ class FunctionBody {
                 const body = this.block(expr.body, inner, origin, expr.type.result);
                 return `fun ${params.length ? params.join(' ') : `(_ : ${unit})`} =>\n${indent(body)}`;
             }
+            case 'view': {
+                const seen = read(expr.value);
+                return widen(tuple([seen, seen]));
+            }
             case 'match': {
                 if (!expr.arms.length) return unsupported('an empty match', origin);
                 const cases = expr.arms.map((arm) => {
@@ -664,5 +671,16 @@ export function emitLean(
     definition: string,
     origin: string,
 ): string {
+    for (const fn of program.functions) refuseLoops(fn.body, fn.origin ?? origin);
     return new Extraction(program, sourceId, origin).emit(definition);
+}
+
+/** Phase 13 of docs/plans/for-loops-plan.md emits them. */
+function refuseLoops(block: Block, origin: string): void {
+    for (const statement of block.statements) {
+        if (statement.op !== 'let') continue;
+        const at = statement.origin ?? origin;
+        if (statement.value.op === 'loop') refuseLoop('Lean', at);
+        innerBlocks(statement.value).forEach(({ body }) => refuseLoops(body, at));
+    }
 }

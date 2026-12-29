@@ -183,6 +183,8 @@ export type Instruction =
           unwind?: UnwindStep[];
           /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
           uncaught?: true;
+          /** The compiler has seen that this call throws nothing. Such a call is also `uncaught`. */
+          throwsNothing?: true;
       })
     | (Output & { op: 'move'; slot: SlotRef })
     | (Output & { op: 'acquire'; slot: SlotRef })
@@ -259,6 +261,8 @@ export type Instruction =
           unwind?: UnwindStep[];
           /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
           uncaught?: true;
+          /** The compiler has seen that this call throws nothing. Such a call is also `uncaught`. */
+          throwsNothing?: true;
       })
     /**
      * Stop fatally with a stable diagnostic. `out` is only the block's nominal result: it has
