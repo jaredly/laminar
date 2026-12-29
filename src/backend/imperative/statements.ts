@@ -48,7 +48,13 @@ export type Switch = {
 /** A target-specific nested scope (a loop, a closure) that passes treat as opaque. */
 export type Block = { head: Expr; body: Statement[] };
 export type Statement =
-    Expr | Statement[] | LocalDeclaration | LocalAssignment | IfChain | Switch | Block;
+    | Expr
+    | Statement[]
+    | LocalDeclaration
+    | LocalAssignment
+    | IfChain
+    | Switch
+    | Block;
 export type Single = Exclude<Statement, Statement[]>;
 
 export const isLocal = (s: Statement): s is LocalDeclaration | LocalAssignment =>

@@ -310,6 +310,14 @@ function capture(
                         values.push(child.value);
                         i++;
                     } else if (pat.type === 'many-items') {
+                        // As the matcher does: a group with patterns after it ends where its
+                        // first item does not match.
+                        if (
+                            n < pats.length - 1 &&
+                            pat.items.length &&
+                            !pattern(pat.items[0], entryOf(view, i), depth + 1).complete
+                        )
+                            break;
                         const stop = Math.min(i + pat.items.length, hi);
                         const window = entriesOf(view, i, stop);
                         const child = sequence(pat.items, view, i, stop, depth + 1, window);

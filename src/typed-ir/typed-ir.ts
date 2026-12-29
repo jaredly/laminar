@@ -104,7 +104,8 @@ export type IRPattern = { type: SemanticType } & (
  * the arm's view instead: see `FocusArm`. Only an arm has several patterns, never a part of one.
  */
 export type IRArmPattern =
-    IRPattern | { kind: 'or'; type: SemanticType; alternatives: IRPattern[] };
+    | IRPattern
+    | { kind: 'or'; type: SemanticType; alternatives: IRPattern[] };
 /** The patterns of an arm, in the order they are tried. */
 export const armPatterns = (p: IRArmPattern): readonly IRPattern[] =>
     p.kind === 'or' ? p.alternatives : [p];

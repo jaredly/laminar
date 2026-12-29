@@ -414,7 +414,8 @@ export class Locals {
                     if (s.kind === 'local' && substitutions.has(s.name)) return [];
                     return [
                         { ...s, value: s.value === undefined ? undefined : render(s.value) } as
-                            LocalDeclaration | LocalAssignment,
+                            | LocalDeclaration
+                            | LocalAssignment,
                     ];
                 }
                 return [mapScope(s, render, rewritten)];
