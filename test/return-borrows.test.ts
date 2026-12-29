@@ -1,15 +1,22 @@
 /**
  * Return borrow clauses: see `docs/plans/return-borrow-annotations-plan.md`. The checker, the IR
- * verifier, the reference evaluator and the TypeScript, C, Go and Wasm backends end a released
- * argument as the call returns; the linear backend refuses such a call until it does. Each fixture
+ * verifier, the reference evaluator and the TypeScript, C, Go, Wasm and linear backends end a
+ * released argument as the call returns; only Lean extraction refuses a releasing function. Each fixture
  * is checked as written, and without its clause, which shows that it is the clause that makes
  * the difference.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { checkSource, compileLinear, firstCode, startsTasks } from './backend/checked-source.ts';
+import { checkSource, firstCode, startsTasks } from './backend/checked-source.ts';
 import { backendAvailable, canonical, runsAsync } from './backend/backends.ts';
 import { checkedEntry, returned } from './backend/checked-entry.ts';
-import { compileProgram, compileWasmProgram } from '../src/compiler-core.ts';
+import {
+    compileLeanSource,
+    compileLinearProgram,
+    compileProgram,
+    compileWasmProgram,
+} from '../src/compiler-core.ts';
+import { runJs } from '../src/backends/js/emit.ts';
+import { verifyLinearProgram } from '../src/linear-ir/verify-linear.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
@@ -682,6 +689,112 @@ fn pick(mut ~a, mut ~b) ~{
   record("\${dup(~a)} \${dup(~b)}") }`,
         ['restore a ("y1", "set")', '("y1", "set") y1', 'restore b y1', '("z", "v") y1'],
     ],
+    [
+        'released fields, elements and match lenses',
+        `logged :: (String, mut ~String) => mut ~String
+fn logged(name, mut ~x) ~{
+    lens v <- x
+    record("restore \${name} \${dup(~v)}")
+    x := v
+}
+two :: (a: mut ~String, b: mut ~String) => mut ~String borrows [b]
+fn two(mut ~a, mut ~b) ~{
+    let _ = a := "\${dup(~a)}*"
+    b
+}
+show :: (String, String, String) => ()
+fn show(a, b, c) { record("\${a} \${b} \${c}") }
+go :: (mut ~{x: String, y: String}, mut ~Vector(String), Int) => ()
+fn go(mut ~r, mut ~v, k) {
+    {
+        let m = ~two(~r.x, ~r.y)
+        let _ = r.x := "\${dup(~r.x)}x"
+        show(dup(~r.x), dup(~m), "f")
+    }
+    record("\${dup(~r.x)} \${dup(~r.y)}")
+    {
+        let i = dup(~k)
+        let m = ~two(~v[i], ~r.y)
+        let _ = v[0] := "\${dup(~v[0])}v"
+        show(dup(~v[0]), dup(~v[1]), dup(~m))
+    }
+    record("\${dup(~v[0])} \${dup(~v[1])}")
+    {
+        let m = ~two(~{match dup(~k) { 1 -> logged("one", ~r.x); _ -> logged("other", ~r.x) }}, ~logged("y", ~r.y))
+        let _ = r.x := "\${dup(~r.x)}m"
+        show(dup(~r.x), dup(~m), "m")
+    }
+    record("\${dup(~r.x)} \${dup(~r.y)}")
+    {
+        let _ = two(~logged("s", ~r.x), ~r.y) := "assigned"
+        show(dup(~r.x), dup(~r.y), "a")
+    }
+}
+fn main() {
+    let mut r = {x: "x\${1}", y: "y\${2}"}
+    let mut v = [:"v\${0}", "w\${1}":]
+    go(~r, ~v, 1)
+    record("\${dup(~r.x)} \${dup(~r.y)} \${dup(~v[0])}")
+}
+try { main() } catch { IndexOutOfBounds(_) -> record("oob") }`,
+        [
+            'x1*x y2 f',
+            'x1*x y2',
+            'v0v w1* y2',
+            'v0v w1*',
+            'restore one x1*x*',
+            'x1*x*m y2 m',
+            'restore y y2',
+            'x1*x*m y2',
+            'restore s x1*x*m*',
+            'x1*x*m* assigned a',
+            'x1*x*m* assigned v0v',
+        ],
+    ],
+    [
+        'shared values read around calls that write them as they return',
+        `type L = [Nil, Cons(String, L)]
+
+len :: (L) => Int
+fn len(l) { match l { L.Nil -> 0; L.Cons(_, t) -> 1 + len(t) } }
+grow :: (x: mut ~L, y: mut ~Int) => mut ~Int borrows [y]
+fn grow(mut ~x, mut ~y) ~{
+    let _ = x := L.Cons("g", dup(~x))
+    y
+}
+two :: (L, Int, L) => ()
+fn two(a, n, b) { record("\${len(a)} \${n} \${len(b)}") }
+keep :: (L) => L
+fn keep(a) { a }
+fn go(mut ~l, mut ~n) {
+    two(dup(~l), dup(~grow(~l, ~n)), dup(~l))
+    let before = keep(dup(~l))
+    two(before, dup(~grow(~l, ~n)), before)
+    let x = keep(dup(~l))
+    match x {
+        L.Cons(h, t) -> {
+            let m = ~grow(~l, ~n)
+            record("\${h} \${len(t)} \${len(dup(~l))} \${dup(~m)}")
+        }
+        L.Nil -> record("nil")
+    }
+    match dup(~l) {
+        L.Cons(h, t) -> {
+            let g = ~grow(~l, ~n)
+            record("\${h} \${len(t)} \${len(dup(~l))} \${dup(~g)}")
+        }
+        L.Nil -> record("nil")
+    }
+}
+fn main() {
+    let mut l = L.Cons("a\${1}", L.Nil)
+    let mut n = 1
+    go(~l, ~n)
+    record("\${len(dup(~l))}")
+}
+main()`,
+        ['1 1 2', '2 1 2', 'g 2 4 1', 'g 3 5 1', '5'],
+    ],
 ];
 
 /** A program that calls a releasing function of another module, and gives [3, 101, 102]. */
@@ -994,17 +1107,37 @@ describe.each(['native', 'go', 'wasm'] as const)('return borrows on the %s backe
         });
 });
 
-describe('backends that do not release yet', () => {
-    const source = prints + returnBorrowFixtures[0]!.source.slice(prints.length);
+/** The linear IR, printed as JavaScript: as the program is lowered, and optimized first. */
+describe('return borrows on the linear backend', () => {
+    const programs = [
+        ...returnBorrowFixtures.flatMap(({ name, source, feature }) =>
+            'output' in feature ? [[name, source] as const] : [],
+        ),
+        ...completions.map(([name, source]) => [name, prints + source] as const),
+        // Linear does not run tasks.
+    ].filter(([, source]) => !startsTasks(source));
+    const serviceBindings = internalOutputBindings();
 
-    it('linear refuses the call', () => {
-        let code: unknown;
-        try {
-            compileLinear(source, { serviceBindings: internalOutputBindings() });
-        } catch (error) {
-            const e = error as { code?: string; diagnostics?: { code: string }[] };
-            code = e.code ?? e.diagnostics?.[0]?.code;
+    it.each(programs)('prints what the reference does: %s', (_, written) => {
+        const source = checkedEntry(written);
+        const program = checkSource(source, { serviceBindings });
+        const { output } = referenceRun(program);
+        for (const optimize of [false, true]) {
+            const linear = compileLinearProgram(program, source, { optimization: { optimize } });
+            verifyLinearProgram(linear, { typed: true });
+            let got = '';
+            expect(runJs(linear, { stdout: (text) => (got += text) })).toEqual(returned(null));
+            expect(got).toBe(output);
         }
-        expect(code).toBe('unsupported-borrows');
+    });
+
+    it('keeps the contract of an imported function', () => {
+        expect(runJs(compileLinearProgram(importing(), '')) as unknown).toEqual([3, 101, 102]);
+    });
+
+    it('is still refused by Lean extraction', () => {
+        expect(() => compileLeanSource(prints + producer, 'open', { serviceBindings })).toThrow(
+            expect.objectContaining({ code: 'unsupported-borrows' }),
+        );
     });
 });

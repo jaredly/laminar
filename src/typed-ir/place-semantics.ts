@@ -189,17 +189,11 @@ export function borrowedCompletionOrder<T>(argumentsInSourceOrder: readonly T[])
 }
 
 /**
- * Refuse a program that calls a function whose lens result releases an argument, for a lowering
- * that would keep every argument borrowed until the result ends: see
- * docs/plans/return-borrow-annotations-plan.md. Retaining it would run cleanups in another
- * order than the program's, and end a lens twice where the caller uses the argument again.
+ * Refuse a program with a function whose lens result releases an argument, or a call of one, for
+ * a target that has not been shown to handle it: see
+ * docs/plans/return-borrow-annotations-plan.md.
  */
-export function refuseReleasedArguments(
-    program: TypedProgram,
-    backend: string,
-    /** Also refuse such a function that nothing calls, for a lowering that cannot take its body. */
-    definitions = false,
-): void {
+export function refuseReleasedArguments(program: TypedProgram, backend: string): void {
     const refuse = (origin: string): never => {
         throw new BackendDiagnostic(
             'unsupported-borrows',
@@ -225,7 +219,7 @@ export function refuseReleasedArguments(
         visit(unit.entry);
         for (const f of unit.functions) {
             visit(f.body);
-            if (definitions && f.type.released) refuse(f.origin);
+            if (f.type.released) refuse(f.origin);
         }
     }
 }

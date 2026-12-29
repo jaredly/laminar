@@ -1,8 +1,8 @@
 # Return borrow annotations
 
-Status: in progress. Stages 0, 1a, 1b, 2a, 2b and 2c are complete (see [Decisions](#decisions)): the
-reference evaluator and the TypeScript, C, Go and Wasm backends release arguments, and the linear
-path (with Lean and `js`) still refuses a clause that releases one. Where an earlier section and Decisions differ, Decisions wins.
+Status: in progress. Stages 0, 1a, 1b and 2a to 2d are complete (see [Decisions](#decisions)): the
+reference evaluator and the TypeScript, C, Go, Wasm and linear (`js`) backends release arguments.
+Only Lean extraction still refuses a releasing function. Where an earlier section and Decisions differ, Decisions wins.
 Signatures use the spellings from the [read-only lenses plan](../done/readonly-lenses-plan.md), which should
 land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
 
@@ -493,7 +493,7 @@ As built:
 - `test/return-borrows.test.ts` runs every accepted fixture and completion case on C (ASan and
   UBSan, then `-O2`), Go and Wasm, with and without IR optimization. Only Go runs the task case.
 
-### Stage 2d Linear path and optimizer audit (complex)
+### Stage 2d Linear path and optimizer audit (complex) - complete
 
 - `src/linear-ir/`: a lens-returning signature gives `[focus, back]` and `back` returns all
   arguments. Released finals must instead be returned with `[focus, back]`
@@ -501,6 +501,21 @@ As built:
   `lower-linear.ts`, `verify-linear*.ts`). Lean may stay refused.
 - `src/optimized-ir/provenance.ts` and the passes that read its facts: a call may now restore
   released places at return. Run fixtures optimized, on all backends.
+
+As built:
+
+- The linear shape of a releasing function is `(focus, back, z', ...)`, where `z'` are the released
+  parameters' final values and `back` returns only the retained ones (`lowerLinearSignature`). The
+  callee reads the released places before it makes `back`, and the caller puts them back right
+  after the call, last argument first. A function that may throw wraps the whole in `Ok`, and
+  `Raised` still carries every lens parameter. The linear verifiers and backends needed no change.
+- Lean extraction keeps `refuseReleasedArguments`: its output for such a function has not been
+  checked with Lean.
+- The optimizer needed no change. The facts in `provenance.ts` and `focus.ts` still count a
+  released argument among what a returned lens or a throw may run, which only over-approximates.
+  `borrow.ts`, `last-use.ts` and `handed.ts` exclude a place that is lent anywhere it could be
+  written, whenever the lens ends. Programs that read, match and pass on a released place (also
+  with dependencies and tasks) agree with the reference on all backends, optimized and not.
 
 Exit condition for stage 2: independent and selectively borrowing producers work through direct
 and indirect calls on every path; dishonest annotations and malformed IR cannot release a live

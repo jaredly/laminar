@@ -210,6 +210,7 @@ is printed, only when the lens leaves its function body or joins the lenses of o
 | `dup(~x)` | a native with a lens parameter: `let (r, x1) = dup(x)` |
 | function returning a lens | returns `(focus, back)`; `back(new)` returns the lens parameters' final values: `()` for none, the value for one, a tuple for several |
 | call of one | `let (t, !back) = f(...)`, and `let (x1, ...) = back(new)` where the lens is put back |
+| lens result with a `borrows` clause that releases | returns `(focus, back, z', ...)`: the released parameters' final values, which the caller puts back as the call returns; `back` returns only the retained ones |
 | `let y = ~f(~x)` | `y` is the focus until its scope ends, which calls `back` |
 | `lens p <- e` | the focus is `e`; the put-back binds the final value to `p` and runs the cleanup |
 | `match ~x {...}` | matches `x`'s value; each arm builds it again from what the arm leaves |

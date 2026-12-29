@@ -22,6 +22,7 @@ import { CompileError, programSource, type SourceOptions } from './frontend.ts';
 import { splitOptions, type SplitOptions } from './check-options.ts';
 import { backendError } from './frontend/unit-check.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
+import { refuseReleasedArguments } from './typed-ir/place-semantics.ts';
 import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
 import type { LinearProgram } from './linear-ir/linear-ir.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
@@ -404,6 +405,7 @@ export function compileLinearWithDiagnostics(
 
 /** Lower a named root directly from checked IR, preserving structural recursion for Lean. */
 function compileLinearDefinition(program: TypedProgram, root: string): LinearProgram {
+    refuseReleasedArguments(program, 'Lean');
     const linear = lowerLinearProgram(program, root);
     verifyLinearProgram(linear, { typed: true });
     return linear;
