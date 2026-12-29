@@ -76,6 +76,12 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
         return result;
     };
 
+    /** A console failure of the host, as the string that the program's `IoError` holds. */
+    const consoleFailure = (error: unknown): number => {
+        if (error instanceof BackendDiagnostic) throw error;
+        return formatted(error instanceof Error ? error.message : String(error));
+    };
+
     // The result channel: output between the brackets is the value, everything else is stdout.
     // Nothing is committed until `result_end`, so a trap mid-print leaves no partial value.
     let sink = host.write,
@@ -122,9 +128,26 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
     try {
         instance = new WebAssembly.Instance(module, {
             laminar: {
-                read_line: () => formatted(host.stdin?.() ?? ''),
+                // An end of input is the empty line. A failure is its message, with the low bit.
+                read_line: () => {
+                    let line: string;
+                    try {
+                        line = host.stdin?.() ?? '';
+                    } catch (error) {
+                        return consoleFailure(error) | 1;
+                    }
+                    return formatted(line);
+                },
                 ...numeric,
-                write_string: (p: number, n: number) => sink(string(p, n)),
+                write_string: (p: number, n: number, newline: number) => {
+                    const text = string(p, n) + (newline ? '\n' : '');
+                    try {
+                        sink(text);
+                    } catch (error) {
+                        return consoleFailure(error);
+                    }
+                    return 0;
+                },
                 string_equal: (p: number, n: number, q: number, m: number) =>
                     Number(string(p, n) === string(q, m)),
                 format_number: (n: number) => formatted(String(n)),

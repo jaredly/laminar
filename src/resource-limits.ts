@@ -21,3 +21,7 @@ export const isHostOutOfMemory = (error: unknown): boolean =>
     error instanceof RangeError && hostExhaustion.test(error.message);
 
 export const arrayResourceMessage = 'array exceeds the supported collection size';
+
+/** What a compiled C program says, and its status, when its stack is exhausted. */
+export const stackExhaustionMessage = 'laminar: stack exhaustion: recursion is too deep';
+export const stackExhaustionExitStatus = 71;

@@ -316,7 +316,7 @@ export function startModule(
             { name: 'print_word', params: ['i64', 'i32'], results: [] },
             { name: 'print_char', params: ['i32'], results: [] },
             { name: 'print_string', params: ['i32', 'i32'], results: [] },
-            { name: 'write_string', params: ['i32', 'i32'], results: [] },
+            { name: 'write_string', params: ['i32', 'i32', 'i32'], results: ['i32'] },
             { name: 'string_equal', params: ['i32', 'i32', 'i32', 'i32'], results: ['i32'] },
             { name: 'format_number', params: ['f64'], results: ['i32'] },
             { name: 'format_int', params: ['i64'], results: ['i32'] },

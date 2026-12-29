@@ -294,3 +294,16 @@ names remain. Wasm trap 1 now reports out of memory.
 Open exceptions, recorded in the ledger: the default TypeScript profile's `int-range` trap (needs
 an owner decision), no message for C stack exhaustion, direct Wasm console failures not raising
 `IoError`, and boundary transfer limits.
+
+## Console failures in direct Wasm, and C stack exhaustion
+
+- The direct Wasm `write_string` import now takes a newline flag and returns zero or the host's
+  failure message; `read_line` returns the line, or the message with the low bit set. The `run.ts`
+  runner catches its host's exceptions there, and passes `BackendDiagnostic`s on. An end of input
+  stays the empty line.
+- Standalone C executables link `stack-guard.c`, a second translation unit, so its POSIX headers
+  take no names from the program. It runs on an alternate stack, claims only a fault about the
+  stack limit below `main`'s start, keeps a handler that is already there (sanitizers), prints
+  `laminar: stack exhaustion: recursion is too deep` and exits 71. Libraries and hosted builds do
+  not link it.
+- Updated the direct Wasm golden hashes and cost baselines.

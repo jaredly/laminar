@@ -31,7 +31,7 @@ Dispositions:
 | `v[i]`, `swapElements`, `slice` out of bounds | checked |
 | `array` with a negative or unrepresentable length | checked (`InvalidArrayLength`, `ResourceLimit`) |
 | `panic`, `assert`, `assertEqual` | checked |
-| `print`, `write`, `getInput` failure (reference, C, Go, TS, linear JS `print`/`write`) | checked (`IoError`) |
+| `print`, `write`, `getInput` failure (reference, C, Go, TS, direct Wasm runner, linear JS `print`/`write`) | checked (`IoError`) |
 | File, network and random operations | checked: platform operations, whose hosts raise the declared errors |
 | Incomplete match or pattern | static (E) |
 | Replacing a fixed lens or a slice view | static (F) |
@@ -54,7 +54,7 @@ Dispositions:
 | `lower/errors.ts`: an error reaches the entry boundary (`exit(1)`) | tool: the test runner's report. Strict checking gives ordinary entries an empty row |
 | `lower/runtime.ts`: `laminar_trap` | tool: deferred type errors only |
 | `boundary-marshal.ts`, `boundary-bindings.ts`: `lm_boundary_fail`, with `abort` when there is no frame to return to | external: the host broke the boundary contract, or a boundary allocation or transfer limit was hit |
-| Stack exhaustion (no site) | external: **the process dies by signal with no message** |
+| Stack exhaustion (`stack-guard.ts`) | external: standalone executables say so and exit 71; see the open exceptions for hosts and libraries |
 
 ## Go (`src/backends/go/`)
 
@@ -90,9 +90,11 @@ Natives raise their checked errors in `lower/natives.ts`.
 | 9 | value deeper than the wire depth cap | external: transfer limit, reported as `invalid-value` |
 | 10+ | deferred type errors | tool |
 
-Stack exhaustion is external, as the engine's `RangeError`. A failing host import (`print`,
-`write`, `getInput`) surfaces as a host failure, not as `IoError`: an open gap of the direct
-`run` host.
+Stack exhaustion is external, as the engine's `RangeError`. A failing `print`, `write` or
+`getInput` under the `run.ts` runner is checked (`IoError`); an end of input is an empty line.
+The generated platform loader has no console to fail: it discards `print` and `write`, and
+platform targets refuse `getInput`. If a target with `stdin` ever reaches that loader, a throwing
+`options.stdin` would surface as a host failure.
 
 ## TypeScript and linear JavaScript
 
@@ -131,8 +133,10 @@ The Lean backend emits proofs input, not a running program, and refuses a reacha
    throws row, so it cannot become a checked error without changing every numeric signature. The
    choice (make exact integers the default, or accept and document the profile's limit) needs the
    owner's decision.
-2. **Exhaustion messages.** Compiled C reports memory exhaustion but not stack exhaustion, which
-   unbounded non-tail recursion reaches.
-3. **Direct Wasm console failures** do not become `IoError`.
-4. **Transfer limits.** A valid program can pass a value too deep or too large for a host
+2. **Stack exhaustion messages in C outside standalone executables.** `build`, `run`, `test` and
+   the REPL link `stack-guard.c` beside the program, which reports exhaustion of the main stack
+   on Unix. Still silent: platform builds with a host's own `main`, libraries, hot-reload hosts
+   (all leave process signals to the host), C from `laminar emit` built by hand, threads other
+   than the main one, and an unlimited stack limit.
+3. **Transfer limits.** A valid program can pass a value too deep or too large for a host
    boundary. This fails the call through the boundary's own failure contract.

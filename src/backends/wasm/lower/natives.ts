@@ -670,8 +670,34 @@ function random({ b, a, x, box, checked }: NativeCall): I {
     return box(op('i64.extend_i32_u', op('i32.rem_u', global('rng'), op('i32.wrap_i64', x))));
 }
 
-/** Reads a line of standard input into a string, after the prompt that the string holds. */
-function getInput({ low, b, a }: NativeCall): I {
+/** The `IoError` for a failed console operation, whose message the host has put in a string. */
+function ioError(
+    { low, b, name, checked }: NativeCall,
+    condition: I,
+    message: I,
+    resource: string,
+) {
+    checked(condition, 'IoError', () =>
+        b.words([message, text(low, b, name), text(low, b, resource)]),
+    );
+}
+
+/**
+ * Writes a string on standard output, with a newline if `newline`. The host gives zero, or the
+ * message of its failure.
+ */
+function writeOutput(n: NativeCall, newline: boolean): void {
+    const { b, a } = n;
+    const failure = b.save(call('write_string', load(a), load(a, 4), i32(newline ? 1 : 0)));
+    ioError(n, failure, failure, 'stdout');
+}
+
+/**
+ * Reads a line of standard input into a string, after the prompt that the string holds. The host
+ * gives the line, or the message of its failure with the low bit set; pointers are aligned.
+ */
+function getInput(n: NativeCall): I {
+    const { low, b } = n;
     if (!low.module.imports.some((i) => i.name === 'read_line'))
         low.module.imports.push({
             module: 'laminar',
@@ -679,16 +705,16 @@ function getInput({ low, b, a }: NativeCall): I {
             params: [],
             results: ['i32'],
         });
-    b.emit(call('write_string', load(a), load(a, 4)));
-    return call('read_line');
+    writeOutput(n, false);
+    const line = b.save(call('read_line'));
+    ioError(n, op('i32.and', line, i32(1)), op('i32.sub', line, i32(1)), 'stdin');
+    return line;
 }
 
 /** `print` and `write`: a string on standard output, with a newline only for `print`. */
 function output(n: NativeCall, newline: boolean): I {
-    const { b, kind, a, name } = n;
-    if (kind !== 'string') unsupported(`${name} requires String`);
-    b.emit(call('write_string', load(a), load(a, 4)));
-    if (newline) b.emit(call('putchar', i32(10)));
+    if (n.kind !== 'string') unsupported(`${n.name} requires String`);
+    writeOutput(n, newline);
     return unit;
 }
 
