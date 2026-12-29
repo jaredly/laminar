@@ -88,7 +88,12 @@ export function selectTestsSplit(
 export function selectTests(source: string, filter = '', options: TestOptions = {}) {
     const split = splitOptions(options, 'test checking');
     const { source: identity, linkStart, dependencies } = options;
-    return selectTestsSplit(source, split, { source: identity, linkStart, filter, dependencies });
+    return selectTestsSplit(source, split, {
+        source: identity,
+        linkStart,
+        filter,
+        dependencies,
+    });
 }
 
 /** A `rejects` block is settled already. */
@@ -142,10 +147,6 @@ export function runTests(source: string, options: TestOptions = {}): TestReport[
 export function runOnReference(source: string, test: CheckedTest, host: TestHost): TestReport {
     const { name, location, program } = test;
     const sourceMap = test.sources ?? source;
-    const attribution = (error: CompileError) => {
-        const id = error.diagnostics[0]?.primary?.sourceId;
-        return id && error.sources ? { source: error.sources.get(id) } : {};
-    };
     let output = '',
         raisedAt: string | undefined;
     try {
@@ -159,23 +160,7 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
             },
         });
         const outcome = testResult(result);
-        if (outcome.failure && raisedAt) {
-            const diagnostic = backendError(
-                new BackendDiagnostic(outcome.failure.code, outcome.failure.message, raisedAt),
-                sourceMap,
-                program,
-            );
-            const attributed = attribution(diagnostic);
-            Object.assign(outcome.failure, {
-                ...attributed,
-                location: diagnostic.location,
-                ...marked(
-                    // A graph names the source of each mark; it has no one text of its own.
-                    attributed.source?.text ?? diagnostic.source,
-                    diagnostic.diagnostics[0]!,
-                ),
-            });
-        }
+        if (outcome.failure && raisedAt) locateRaise(outcome.failure, raisedAt, sourceMap, program);
         return { name, location, source: test.source, output, ...outcome };
     } catch (error) {
         // A deferred type error is reported where its cause is, not where it was reached.
@@ -208,6 +193,36 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
             },
         };
     }
+}
+
+/** The source file that `error` is in, where it has more than one. */
+const attribution = (error: CompileError) => {
+    const id = error.diagnostics[0]?.primary?.sourceId;
+    return id && error.sources ? { source: error.sources.get(id) } : {};
+};
+
+/** Says where `failure` was raised: at the origin `raisedAt` of `program`. */
+export function locateRaise(
+    failure: TestFailure,
+    raisedAt: string,
+    sourceMap: NonNullable<CheckedTest['sources']> | string,
+    program: CheckedTest['program'],
+): void {
+    const diagnostic = backendError(
+        new BackendDiagnostic(failure.code, failure.message, raisedAt),
+        sourceMap,
+        program,
+    );
+    const attributed = attribution(diagnostic);
+    Object.assign(failure, {
+        ...attributed,
+        location: diagnostic.location,
+        ...marked(
+            // A graph names the source of each mark; it has no one text of its own.
+            attributed.source?.text ?? diagnostic.source,
+            diagnostic.diagnostics[0]!,
+        ),
+    });
 }
 
 /** The failure of a test that reached a deferred type error, if its source is at hand. */
@@ -293,7 +308,9 @@ export function formatReports(reports: readonly TestReport[], file: string): str
         if (!failure) continue;
         const at = failure.location ?? location;
         lines.push(
-            `  ${failure.source?.path ?? source?.path ?? file}:${at.line}:${at.column}: ${failure.code}: ${indent(failure.message)}`,
+            `  ${failure.source?.path ?? source?.path ?? file}:${at.line}:${
+                at.column
+            }: ${failure.code}: ${indent(failure.message)}`,
         );
         if (failure.excerpt) lines.push(...failure.excerpt.map((line) => `  ${line}`));
         if (output) lines.push('  output:', `    ${indent(output.replace(/\n$/, ''), '    ')}`);

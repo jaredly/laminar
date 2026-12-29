@@ -408,7 +408,7 @@ point (`1`, not `1.0`) when `assertEqual` is inside a function generic in that t
 pins this (`tsPinnedDifferences`); closing it needs run-time type descriptions passed to generic
 functions, as numeric dictionaries are.
 
-### B. Compiled assertion and error locations (complex)
+### B. Compiled assertion and error locations (complex) — done
 
 The reference test report points at the `throw` or native call that raised; a compiled report
 points at the test. **Decision:** test builds only (the runner-boundary dispatch) record an origin
@@ -418,6 +418,11 @@ builds emit nothing extra.
 
 **Done when:** `test/testing-execution.test.ts` compares failure locations between the reference,
 native and Go, including a rethrow, an error from a called function, and a native used as a value.
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-b--compiled-error-locations)). No ID
+table was needed: the program holds the origin itself and prints it on stderr. In Go, where tasks
+run in parallel and share the record, a failing test with a task that raises at the same moment can
+be reported at the task's location.
 
 ### C. Guards and dead helpers (complex)
 

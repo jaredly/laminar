@@ -11,7 +11,7 @@ import type { Statement } from '../syntax.ts';
 import { adapt } from './adapters.ts';
 import { cText } from './code.ts';
 import { isDirect } from './equality.ts';
-import { leave } from './errors.ts';
+import { leave, raisedHere } from './errors.ts';
 import { unsupported } from './layouts.ts';
 import { closureLens, runtimeLens } from './lenses.ts';
 import type { CLowering } from './module.ts';
@@ -238,11 +238,27 @@ function failureEdge(
     const { cc } = f.low.code;
     // A name of its own: the local passes see only what it calls.
     const raised = cText`raised${f.low.registry.nextRaised()}`;
+    // A native may be called as a value: it fails where it is invoked. A callee that throws
+    // records its own origin over this one.
+    if (i.op === 'invoke') raisedHere(f, i.origin, body);
     body.push(cc`${f.low.names.returns(abi)} ${raised} = ${call};`);
     const failure: Statement[] = [];
-    body.push({ head: cText`if (__builtin_expect(${raised}.failed, 0))`, body: failure });
+    body.push({
+        head: cText`if (__builtin_expect(${raised}.failed, 0))`,
+        body: failure,
+    });
     // The callee left its lenses as a return would, so what follows
     // a return follows here too.
-    leave(f, cText`${raised}.as.error`, abi.error!, i.unwind ?? [], failure, finish, !!i.uncaught);
+    leave(
+        f,
+        cText`${raised}.as.error`,
+        abi.error!,
+        i.unwind ?? [],
+        failure,
+        finish,
+        !!i.uncaught,
+        // A native that waits lets other tasks run, so its own origin is recorded once it fails.
+        i.op === 'native' ? i.origin : undefined,
+    );
     return cc`${raised}.as.ok`;
 }

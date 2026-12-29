@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'bun:test';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { detectTarget } from '../src/backend/host.ts';
+import { MemoryModuleHost } from '../src/modules.ts';
 import { runCompiledTests as baseRunCompiledTests } from '../src/compiled-test-runner.ts';
 import { runTests as baseRunTests, type TestReport } from '../src/test-runner.ts';
 import { needsInternalOutput } from './backend/internal-output.ts';
@@ -104,12 +105,122 @@ rejects "type-mismatch" { { 1 + "a" } }
 test "checked error" { throw Bad(3) }
 test "still runs" { () }`;
 
+/** One test for each way that an error gets its location. */
+const located = `fn check(n) { if n > 0 { throw Positive(n) } else { n } }
+fn passes(n) { check(n) + 1 }
+fn divide(n) { 10 / n }
+fn apply(f) { f(false) }
+fn compare(f) { f(1, 2) }
+fn explode(f) { f("boom") }
+fn caught() { try { divide(0) } catch { DivisionByZero -> 0 } }
+// Its cleanup raises and catches errors of its own, while another is in flight.
+fn noisy(x) ~{
+    lens v <- x
+    let _ = try { check(1) } catch { Positive(_) -> 0 }
+    let _ = try { divide(0) } catch { DivisionByZero -> 0 }
+    let _ = try {
+        apply(assert)
+        0
+    } catch { AssertionFailed(_) -> 0 }
+    ()
+}
+fn rest(n) {
+    try {
+        if n > 0 { throw A(n) } else { throw B(n) }
+    } catch {
+        A(_) -> ()
+    }
+}
+test "assert" {
+    assert(true)
+    assert(false)
+}
+test "assertEqual" {
+    assertEqual(1, 1)
+    assertEqual(1, 2)
+}
+test "panic" {
+    let _ = caught()
+    panic("no")
+}
+test "throw" {
+    let x = 1
+    throw Bad(x)
+}
+test "rethrow" {
+    try {
+        let _ = check(1)
+        ()
+    } catch {
+        Positive(n) -> throw Again(n)
+    }
+}
+test "uncovered rethrow" { rest(0) }
+test "called function" {
+    let _ = passes(0)
+    let _ = passes(2)
+    ()
+}
+test "native in a function" {
+        let _ = divide(0)
+        ()
+    }
+test "native as a value" { apply(assert) }
+test "comparison as a value" { compare(assertEqual) }
+test "panic as a value" {
+    let _ = explode(panic)
+    ()
+}
+test "cleanups after a throw" {
+    let n = ~noisy(1)
+    throw Late(dup(~n))
+}
+test "cleanups after a call" {
+    let n = ~noisy(1)
+    let _ = passes(dup(~n))
+    ()
+}
+test "cleanups after a native" {
+    let n = ~noisy(1)
+    assert(dup(~n) > 1)
+}
+test "cleanups after a native as a value" {
+    let _n = ~noisy(1)
+    apply(assert)
+}
+test "caught, then another" {
+    let _ = try { check(1) } catch { Positive(_) -> 0 }
+    let _ = caught()
+    assert(1 > 2)
+}`;
+
+/** A root and a dependency, each of which raises in a test of the root. */
+const modules = {
+    '/app/main.lm': `import Lib
+test "in the dependency" {
+    let _ = Lib.low(0)
+    ()
+}
+test "in the root" {
+    let _ = Lib.low(1)
+    panic("here")
+}`,
+    '/app/Lib.lm': `// Some lines, so that offsets differ.
+type Lib = []
+impl Lib {
+    fn low(n) { if n < 1 { throw Low(n) } else { n } }
+}`,
+};
+
 const summary = (reports: TestReport[]) =>
     reports.map(({ name, output, failure }) => ({
         name,
         failure: failure && {
             code: failure.code,
             message: failure.message,
+            location: failure.location,
+            excerpt: failure.excerpt,
+            file: failure.source?.path,
         },
         output: failure ? output : '',
     }));
@@ -135,6 +246,30 @@ for (const backend of selectedBackends()) {
             () => expect(summary(run(failing))).toEqual(summary(runTests(failing))),
             120_000,
         );
+
+        test('locates failures as the reference evaluator does', () => {
+            const expected = summary(runTests(located));
+            for (const { failure } of expected) expect(failure?.excerpt).toBeDefined();
+            expect(summary(run(located))).toEqual(expected);
+        }, 120_000);
+
+        test('locates failures in the file that raised them', () => {
+            const text = modules['/app/main.lm'];
+            const options = {
+                host: new MemoryModuleHost(modules),
+                source: { id: '/app/main.lm', path: '/app/main.lm' },
+            };
+            const expected = summary(runTests(text, options));
+            expect(expected.map((r) => r.failure?.file)).toEqual(['/app/Lib.lm', '/app/main.lm']);
+            expect(
+                summary(
+                    runCompiledTests(text, {
+                        ...options,
+                        target: detectTarget(backend),
+                    }),
+                ),
+            ).toEqual(expected);
+        }, 120_000);
 
         test('stops a test that runs too long', () => {
             // Not recursion that clang can see never ends, which it refuses to build.

@@ -265,3 +265,17 @@ The overall no-language-traps migration is incomplete.
   nominal handle through root private exports", fails with and without this change. Wasm
   interpolation quotes strings inside tuples as JSON, not as source, and the platform loader
   writes non-finite and negative-zero Floats as JSON objects.
+
+## Phase B — compiled error locations
+
+- The compiled test runner builds with `recordRaises`. The C and Go programs then keep the origin
+  of the error in flight in one global and print it on stderr after each test's result; the runner
+  locates it as the reference does (`locateRaise`). Other builds emit what they did before.
+- A `throw` and a failing native record after their unwind. An `invoke` also records before the
+  call, since its callee may be a native; a callee that throws records over it. A failed `invoke`
+  keeps the origin across its unwind, whose cleanups may raise and catch errors of their own.
+- Test builds do not forward a caught error past the handler's `throw`, so that a rethrow records.
+- Known limit: Go tasks run in parallel and share the global, so a task that raises while a
+  failing test is unwinding can give the location. C has no tasks.
+- `test/testing-execution.test.ts` now compares locations, excerpts and file names between the
+  reference, native and Go, including across two modules.

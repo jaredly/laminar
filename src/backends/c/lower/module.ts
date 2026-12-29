@@ -37,6 +37,8 @@ export type COptions = {
     exports?: readonly CExport[];
     optimize?: boolean;
     dispatch?: boolean;
+    /** A test build: keeps where the last error was raised, and `main` prints it. */
+    recordRaises?: boolean;
     /** Stage-2 synchronous host boundary: generated wire marshalling and entry guards. */
     boundary?: CBoundaryOptions;
     /** A host boundary that passes the program's own values (ABI 3). Never with `boundary`. */
@@ -59,6 +61,8 @@ export type CLowering = {
     readonly registry: Registry;
     /** Whether the unit counts what it does (`COptions.counters`). */
     readonly counters: boolean;
+    /** The global of `COptions.recordRaises`, which holds an origin. */
+    readonly raisedAt?: string;
     /** What a host compiles against, if values cross to it unchanged. */
     readonly published?: Published;
     /** What such a host does for the program, by the identity of the operation. */
@@ -99,6 +103,7 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
         code: new Code(names, layouts),
         registry: new Registry(names, imports),
         counters: !!options.counters,
+        ...(options.recordRaises ? { raisedAt: names.package.unique('lm_raised_at') } : {}),
         ...(published
             ? {
                   published,
