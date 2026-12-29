@@ -4,7 +4,15 @@ import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { copyRead } from './copies.ts';
 import type { Operands } from './operands.ts';
-import { fresh, onDemand, type CallInstruction, type FunctionState, type Lens } from './state.ts';
+import {
+    declare,
+    defer,
+    fresh,
+    onDemand,
+    type CallInstruction,
+    type FunctionState,
+    type Lens,
+} from './state.ts';
 import { read } from './storage.ts';
 import { swapElements, vectorAt, vectorSlice, vectorUnsliced, writeBytes } from './vectors.ts';
 
@@ -39,6 +47,7 @@ const always: ReadonlyMap<string, (call: LensCall) => void> = new Map([
     ['dup', lowerDup],
     ['size', lowerSize],
     ['fst', lowerFst],
+    ['[:pop:]', lowerPop],
 ]);
 const unchecked: ReadonlyMap<string, (call: LensCall) => void> = new Map([
     ['swapElements', lowerSwapElements],
@@ -85,6 +94,23 @@ function lowerSize(call: LensCall): void {
             at.push(f.locals.declaration(name, type, length, { pure: true }));
         }),
     );
+    lens.finish(body);
+}
+
+/** `[:pop:]`, which leaves the focused vector one shorter. Its caller knows that it is not empty. */
+function lowerPop(call: LensCall): void {
+    const { f, i, body, name } = call;
+    const { low, storage } = f;
+    const { go } = low.code;
+    const { lens, vector, source } = vectorLens(call, 0);
+    const whole = declare(f, vector, source(), body);
+    const last = go`${whole}[len(${whole})-1]`;
+    f.values.set(
+        i.out.id,
+        defer(f, i.out.layout, () => last, body, name, { pure: true }).expression,
+    );
+    const rest = () => go`${whole}[:len(${whole})-1]`;
+    storage.put(lens.view, defer(f, vector, rest, body, fresh(f), { pure: true }));
     lens.finish(body);
 }
 

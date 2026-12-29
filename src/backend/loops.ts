@@ -9,7 +9,7 @@ export const targetNames: Record<TargetConfig['abi'], string> = {
     wasm: 'direct Wasm',
 };
 
-/** For a target that has no `loop` yet (docs/plans/for-loops-plan.md, Phases 10 to 13). */
+/** For a target that has no `loop` yet (docs/plans/for-loops-plan.md, Phases 11 to 13). */
 export function refuseLoop(target: string, origin?: string): never {
     throw new BackendDiagnostic(
         'unsupported-for',

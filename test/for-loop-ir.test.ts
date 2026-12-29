@@ -1,6 +1,6 @@
 /**
- * What the shared passes make of a `loop` (docs/plans/for-loops-plan.md, Phase 9). No target runs
- * one yet, so the reference evaluator runs what each target will lower, and every verifier reads it.
+ * What the shared passes make of a `loop` (docs/plans/for-loops-plan.md, Phase 9). The reference
+ * evaluator runs what each target will lower, and every verifier reads it.
  */
 import { describe, expect, it } from 'bun:test';
 import { concreteBlocks, type ConcreteBlock } from '../src/concrete-ir/concrete-ir.ts';

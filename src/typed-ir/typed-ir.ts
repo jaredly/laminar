@@ -421,6 +421,8 @@ export type IRFunction = {
      * `src/optimized-ir/handed.ts` decides, in specialized programs. Absent when there are none.
      */
     handed?: number[];
+    /** The body of a loop over a user type, whose closure is `visit` in the call of a walker. */
+    loop?: true;
     body: IRBlock;
 };
 /** The function that a definition makes, which a `global` of it stands for. */

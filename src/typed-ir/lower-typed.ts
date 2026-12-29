@@ -1280,6 +1280,7 @@ export function lowerTypedUnit(
                 ...(n.pat.type === 'lens' ? [] : [{ pattern: element }]),
                 ...lensParameters.map((p) => ({ pattern: p.pattern, lensPlace: p.place })),
             ],
+            loop: true,
             body,
         });
         const callee = emit(outside, n, { op: 'global', instance: walker }, irPlain(contract));

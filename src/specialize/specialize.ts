@@ -4,6 +4,7 @@ import { pruneDeadCode } from '../ir-unwind.ts';
 import { moveLastUses } from '../optimized-ir/last-use.ts';
 import { borrowProgramMatches, borrowSharedParameters } from '../optimized-ir/borrow.ts';
 import { handParameters } from '../optimized-ir/handed.ts';
+import { freeBeforeTailCalls } from '../optimized-ir/tail-ownership.ts';
 import { canonicalizeCopyReads } from '../optimized-ir/copy-read.ts';
 import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
@@ -37,6 +38,7 @@ import {
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { eraseRecordForms } from '../lowering/erase-records.ts';
 import { UnionEraser } from '../lowering/erase-unions.ts';
+import { specializeWalkers } from './walkers.ts';
 import { lowerImportNeeds, lowerNeeds } from './lower-needs.ts';
 import { constructorDefinition, isConstructor } from '../definition-names.ts';
 
@@ -459,25 +461,32 @@ export function specializeOptimizedProgram(
     const program: TypedProgram = eraseRecordForms(unions.program(lowered));
     // Substitution can prove scalar copies that were unknown for generic T. Reuse
     // the semantic recognizers before deriving instance-local representations.
-    if (optimized.passesEnabled) {
+    const loops = program.units.some((u) => u.functions.some((f) => f.loop));
+    if (optimized.passesEnabled || loops) {
         canonicalizeCopyReads(program);
         canonicalizeNativeCalls(program);
     }
-    const apart: ReadonlySet<Instruction> =
+    const made = new Map([...cache.values()].map((i) => [i.id, i]));
+    // Not an optimization: without it a long walk overflows the stack.
+    const walkers = specializeWalkers(program, new Set(rootIds), made);
+    const apart = new Set<Instruction>(
         optimized.passesEnabled && !options.lendsAlways
             ? handParameters(program, new Set(rootIds))
-            : new Set();
+            : [],
+    );
+    freeBeforeTailCalls(program, walkers).forEach((match) => apart.add(match));
     // Not an optimization: this is how functions are called from here on.
     borrowSharedParameters(program);
-    if (optimized.passesEnabled) {
-        borrowProgramMatches(program, apart);
-        moveLastUses(program);
-    }
+    const settled = optimized.passesEnabled
+        ? program
+        : { ...program, units: program.units.filter((u) => walkers.has(u.id)) };
+    borrowProgramMatches(settled, apart);
+    moveLastUses(settled);
     // Self recursion is visible before verification of a unit; dependencies precede consumers.
     if (verifyIR) verifyTypedProgram(program);
     const instances = eraseRecords(
         unions.types(
-            [...cache.values()]
+            [...made.values()]
                 .sort((a, b) => a.id.localeCompare(b.id))
                 .map((i) => ({
                     ...i,

@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 9 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 10 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -707,7 +707,7 @@ Phase 10.
 - Not covered here: the helpers in `src/backend/` that walk concrete blocks one instruction at a
   time, such as `indexOutputs` in `lowering-frame.ts`, which has to record `each.element`.
 
-### Phase 10 — C and Go (complex)
+### Phase 10 — C and Go (complex) ✅
 
 - Emit a structured loop, with drops and lens restores inside each pass, on both normal and error
   exits.
@@ -718,6 +718,39 @@ Phase 10.
   call must not take its jump.
 - Tests: the shapes under "Why", written as `for`, run over 1,000,000 elements at `-O0`; a user
   walker that recurses 1,000,000 times in last position; the owned-value cases with `--sanitize`.
+- As built: [`loop-storage.ts`](../../src/backend/imperative/loop-storage.ts) gives everything that a
+  pass may change a home for the length of the loop: where it already has an address, that, and a
+  local otherwise. Each target emits `for (;;)` around it. What a pass leaves is read first and then
+  written to the homes, together. A throw leaves from inside, so it needs nothing of its own. With
+  `each`, a local goes along the cells of the list, and an element is lent where it is in its cell.
+- `[:reverse:]` turns a vector round in place, and `[:pop:]` makes it one shorter.
+- [`specialize/walkers.ts`](../../src/specialize/walkers.ts) copies walkers in the specialized program,
+  before calls lend anything, so it is not particular to C and Go. The body of a loop, which lowering
+  marks with `IRFunction.loop`, becomes a definition of its own that takes what it captured as
+  parameters. The copy of the walker takes those in place of `visit` and hands them on. No closure is
+  made. A function that a walker passes `visit` to is copied too, so this reaches through wrappers and
+  helpers. A walker that does anything else with `visit`, such as to keep it in a list, is called as it
+  was, with a closure, and so is one in the same recursion group as the loop. Such a walk may still use
+  stack for each element.
+- That does not make every last call a jump. A walker that builds what it passes itself, as a counter
+  does, left that value for its caller to drop after the call. So
+  [`tail-ownership.ts`](../../src/optimized-ir/tail-ownership.ts) has the copy own such a parameter,
+  and drop what it holds before it calls itself. Only copies of walkers get this. Other functions
+  that call themselves are as they were.
+- `laminar run` and `build` do not optimize unless asked to. The copies are made and settled in either
+  case, since a long walk depends on them.
+- In C, a call that was lent a field of a nominal record took the record apart in the bookkeeping, and
+  the walk by index over such a record was then no jump. `passAddress`, in
+  [`c/lower/adapters.ts`](../../src/backends/c/lower/adapters.ts), now puts back only what differs.
+  This is so of every function, not only of walkers.
+- The shared tail call pass needed no change: it does not look inside a loop, and its own jump is
+  always outside of one.
+- A walker whose last call is given a lens on a local of its own still uses stack in C, by the rule
+  that such a call stays a call. So does one with a value that it still has a lens of.
+- Direct Wasm runs the copies as well. A walk that makes text for each of 1,000,000 elements still
+  traps there; whether that is stack or arena was not looked into.
+- [`for-loop-native-go.test.ts`](../../test/for-loop-native-go.test.ts) has the tests. The long ones
+  are compiled without either optimizer. The samples run under the sanitizers on the native lane.
 
 ### Phase 11 — TypeScript and JavaScript (complex)
 

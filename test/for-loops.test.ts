@@ -7,14 +7,7 @@ import { definedFunction, nestedBlocks } from '../src/typed-ir/typed-ir.ts';
 import type { IRBlock, IRUnit, Instruction, TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { expectRun, runsAsync, selectedBackends } from './backend/backends.ts';
-import {
-    checkSource,
-    compileLinear,
-    compileSource,
-    compileWasmSource,
-} from './backend/checked-source.ts';
-import { cTestTarget } from './backend/test-target.ts';
-import { goTarget } from '../src/backend/target.ts';
+import { checkSource, compileLinear, compileWasmSource } from './backend/checked-source.ts';
 import {
     builtInLoopSamples,
     cancelledBuiltInLoop,
@@ -22,7 +15,7 @@ import {
     walkerSamples,
 } from './backend/for-loop-samples.ts';
 
-// Phases 7 and 8 of docs/plans/for-loops-plan.md.
+// Phases 7 and 8 of docs/plans/for-loops-plan.md. C and Go are in for-loop-native-go.test.ts.
 for (const sample of builtInLoopSamples)
     it(`reference: ${sample.name}`, () => expectRun('reference', sample.source, sample));
 // The `linear` backend has no read-only lenses, and every walker takes one.
@@ -195,12 +188,6 @@ describe('a target that has no `loop` yet', () => {
     const says = (target: string) =>
         `unsupported-for: The ${target} target does not support \`for\` over a built-in source yet`;
     it('says so, by its name', () => {
-        expect(refused(() => compileSource(direct, { target: cTestTarget() }))).toBe(says('C'));
-        expect(
-            refused(() =>
-                compileSource(direct, { target: goTarget('go version go1.25.0 linux/amd64') }),
-            ),
-        ).toBe(says('Go'));
         expect(refused(() => compileTs(checkSource(direct)))).toBe(says('TypeScript'));
         expect(refused(() => compileWasmSource(direct))).toBe(says('direct Wasm'));
         expect(refused(() => compileLinear(direct))).toBe(says('JavaScript'));
@@ -210,7 +197,6 @@ describe('a target that has no `loop` yet', () => {
         for (const { name, source: written } of builtInLoopSamples) {
             const source = checkedEntry(written);
             for (const [target, compile] of [
-                ['C', () => compileSource(source, { target: cTestTarget() })],
                 ['TypeScript', () => compileTs(checkSource(source))],
                 ['direct Wasm', () => compileWasmSource(source)],
                 // It has no read-only lenses, and may meet one before a loop.

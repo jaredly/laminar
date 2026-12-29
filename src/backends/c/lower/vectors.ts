@@ -96,6 +96,31 @@ export function vectorPush(low: CLowering, id: string): string {
     );
 }
 
+/** `[:reverse:]` consumes the vector and turns it round where it is. */
+export function vectorReverse(low: CLowering, id: string): string {
+    const { element } = low.layouts;
+    const { type } = low.names;
+    const { cc } = low.code;
+    return low.registry.vectorHelper(
+        'reverse',
+        id,
+        () => type(id),
+        () => cText`${type(id)} value`,
+        (body) =>
+            body.push(
+                {
+                    head: 'for (size_t i = 0, j = value.length; i + 1 < j; i++)',
+                    body: [
+                        cc`${type(element(id))} held = value.elements[i];`,
+                        'value.elements[i] = value.elements[--j];',
+                        'value.elements[j] = held;',
+                    ],
+                },
+                'return value;',
+            ),
+    );
+}
+
 /** `array(n, init)`: n deep copies of init; the last element takes init itself. */
 export function vectorArray(low: CLowering, id: string): string {
     const { element } = low.layouts;

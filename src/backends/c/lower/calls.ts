@@ -17,7 +17,7 @@ import { closureLens, runtimeLens } from './lenses.ts';
 import type { CLowering } from './module.ts';
 import { simpleNative } from './natives.ts';
 import { duplicate, shareValue } from './ownership.ts';
-import { declare, value, type FunctionState, type Of } from './state.ts';
+import { cell, declare, fresh, value, type FunctionState, type Of } from './state.ts';
 import { read } from './storage.ts';
 import { takesEnvironment, wrapperFunction } from './wrappers.ts';
 
@@ -52,7 +52,9 @@ export function lowerCall(
     const call =
         native === 'dup' || native === 'size'
             ? lensNative(f, i, native, finishes)
-            : callWith(f, i, w, abi, lowerArguments(f, i, abi, isLens, finishes, body));
+            : native === '[:pop:]'
+              ? popElement(f, i, finishes, body)
+              : callWith(f, i, w, abi, lowerArguments(f, i, abi, isLens, finishes, body));
     // Lenses end like nested scopes, the last argument first.
     const finish: Completion = (body) =>
         borrowedCompletionOrder(finishes).forEach((one) => one(body));
@@ -120,6 +122,31 @@ function lensNative(
     const source = read(low, contents, layout);
     const copy = i.share ? shareValue : duplicate;
     return { expr: copy(low, source, layout), pure: false, effect: false };
+}
+
+/** `[:pop:]`, which leaves the focused vector one shorter. Its caller knows that it is not empty. */
+function popElement(
+    f: FunctionState,
+    i: CallInstruction,
+    finishes: Completion[],
+    body: Statement[],
+): Call {
+    const { low, storage } = f;
+    const lens = f.lenses.get(i.args[0]!)!;
+    finishes.push(lens.finish);
+    const id = low.layouts.endpoint(f.outputLayouts.get(i.args[0]!)!, 'read');
+    const contents = read(low, storage.get(lens.view), id);
+    const vector = cell(f, fresh(f), low.names.type(id), contents, body);
+    storage.put(lens.view, { expression: vector, layout: id });
+    const { cc, dot } = low.code;
+    const length = dot(vector, 'length');
+    body.push(cc`${length}--;`);
+    const taken = cc`${dot(vector, 'elements')}[${length}]`;
+    return {
+        expr: declare(f, i.out.layout, taken, body, fresh(f), { pure: true }),
+        pure: true,
+        effect: false,
+    };
 }
 
 function lowerArguments(

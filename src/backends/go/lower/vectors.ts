@@ -41,6 +41,21 @@ export function swapElements(low: GoLowering, id: string): string {
     }));
 }
 
+/** `[:reverse:]` consumes the vector and turns it round where it is. */
+export function vectorReverse(low: GoLowering, id: string): string {
+    const { type } = low.names;
+    return low.registry.vectorHelper('reverse', id, (name) => ({
+        signature: goText`func ${name}(value ${type(id)}) ${type(id)}`,
+        body: [
+            {
+                head: 'for i, j := 0, len(value)-1; i < j; i, j = i+1, j-1',
+                body: ['value[i], value[j] = value[j], value[i]'],
+            },
+            'return value',
+        ],
+    }));
+}
+
 /** `writeBytes(path, ~bytes)` only reads the vector. */
 export function writeBytes(low: GoLowering, id: string): string {
     const { type } = low.names;

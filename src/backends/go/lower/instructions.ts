@@ -1,11 +1,10 @@
-import { refuseLoop, targetNames } from '@/src/backend/loops.ts';
 import type { Lowerable } from '@/src/backend/lens-forward.ts';
 import { takesName } from '@/src/backend/local-names.ts';
 import { blockCleanup, borrowLoan, finishedLens, giveLens } from '@/src/backend/lowering-frame.ts';
 import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
 import { expression as code, type Expression } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
-import { lowerScope, lowerThrow, lowerTry } from './branches.ts';
+import { lowerLoop, lowerScope, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
 import { lowerCase } from './cases.ts';
 import { lowerMakeCallable } from './closures.ts';
@@ -134,7 +133,7 @@ function lowerInstruction(
         case 'swap':
             return lowerSwap(f, i, body, name, operands);
         case 'loop':
-            return refuseLoop(targetNames.go, i.origin);
+            return lowerLoop(f, i, body, lowerBlock);
         case 'scope':
             return lowerScope(f, i, body, lowerBlock);
         case 'aslens':

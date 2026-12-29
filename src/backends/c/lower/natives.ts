@@ -8,7 +8,7 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import { equalValues, isDirect } from './equality.ts';
 import { unsupported } from './layouts.ts';
 import { drop } from './ownership.ts';
-import { vectorArray, vectorPush } from './vectors.ts';
+import { vectorArray, vectorPush, vectorReverse } from './vectors.ts';
 import type { CLowering } from './module.ts';
 
 /** `charList` consumes a string and builds its code points as a list, last first. */
@@ -348,6 +348,7 @@ export function simpleNative(
     if (op === 'heapsize') return constant(0n);
     if (op === '[::]') return zero(result);
     if (op === '[:push:]') return cc`${vectorPush(low, result)}(${args[0]}, ${args[1]})`;
+    if (op === '[:reverse:]') return cc`${vectorReverse(low, result)}(${args[0]})`;
     if (op === 'array') return cc`${vectorArray(low, result)}(${args[0]}, ${args[1]})`;
     if (op === 'random')
         return cc`${unionHelper(
