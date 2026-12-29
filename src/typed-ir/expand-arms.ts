@@ -216,6 +216,7 @@ function definitions(unit: IRUnit, blocks: IRBlock[], arm?: Arm) {
             else if (i.op === 'borrow') loans.add(i.loan);
             else if (i.op === 'aslens') places.add(i.backing);
             else if (i.op === 'try') values.add(i.caught.id);
+            else if (i.op === 'loop' && i.each) values.add(i.each.element.id);
             else if (i.op === 'case' || i.op === 'case-focus') i.cases.forEach(opened);
             else if (i.op === 'closure' && !functions.has(i.function)) {
                 functions.add(i.function);
@@ -403,6 +404,15 @@ class Copy {
             case 'try':
                 next.caught = { ...next.caught, id: this.value(next.caught.id) };
                 next.handler = this.block(next.handler);
+                break;
+            case 'loop':
+                if (next.each) {
+                    const { list, element } = next.each;
+                    next.each = {
+                        list: this.value(list),
+                        element: { ...element, id: this.value(element.id) },
+                    };
+                }
                 break;
             case 'closure':
                 next.function = this.names.functions.get(next.function) ?? next.function;

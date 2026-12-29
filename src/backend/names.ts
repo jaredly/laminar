@@ -153,7 +153,9 @@ export function functionNames(
             .find((u) => u.id === c.unit)!
             .functions.find((f) => f.id === c.function);
     const parameterName = (c: ConcreteCode, n: number) => {
-        const arg = fn(c)!.type.args[n]!;
+        const arg = fn(c)!.type.args[n];
+        // Copies of a walker take what their loops captured, so they may differ in how many.
+        if (!arg) return '';
         if (arg.tag === 'plain') return semanticName(arg.value);
         const read = semanticName(arg.read),
             write = semanticName(arg.write);

@@ -433,7 +433,7 @@ const internalModule = (source: string): WasmModule => {
     const module = lowerWasm(compile(source).concrete(), memory);
     if (!module.functions.some((fn) => fn.name === reborrowTargetName))
         module.functions.push(reborrowTarget());
-    ensureRuntimeFunctions(module, ['lens_get', 'lens_set']);
+    ensureRuntimeFunctions(module, ['lens_get', 'lens_set', 'lens_place']);
     for (const name of [reborrowTargetName, 'lens_get', 'lens_set'] as const)
         module.exports.push({ name, kind: 'function', value: name });
     return module;

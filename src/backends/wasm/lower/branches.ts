@@ -6,10 +6,19 @@ import {
     type IRArmPattern,
     type IRPattern,
 } from '@/src/typed-ir/typed-ir.ts';
-import { global, globalSet, op } from '../runtime.ts';
+import { global, globalSet, listStepName, op } from '../runtime.ts';
 import { call, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
-import { isWasmScalarKind, layout, literalScalar, scalarType, unit } from './module.ts';
+import {
+    isWasmScalarKind,
+    layout,
+    literalScalar,
+    scalarType,
+    tag,
+    unit,
+    unsupported,
+} from './module.ts';
 import { onePattern } from '@/src/typed-ir/expand-arms.ts';
+import { passIsDiscarded, rewindArena } from './arena.ts';
 import { bind, bindLowered, condition, endpoint, focus } from './patterns.ts';
 import {
     boxedValue,
@@ -20,6 +29,7 @@ import {
     readScalar,
     saveValue,
     scalarValue,
+    unitValue,
     value,
     valueFromPointer,
     type FunctionState,
@@ -202,6 +212,50 @@ export function lowerCase(
     return join
         ? scalarValue(i.out.layout, join.type, get(joined))
         : valueFromPointer(low, i.out, get(joined));
+}
+
+/**
+ * A `loop`, whose body runs once and then again for as long as it gives `true`. All passes share the
+ * locals of the function. What a pass leaves for the next is in the cells of the places around the
+ * loop, or in the locals of scalar ones, so nothing is handed on at the jump. A throw leaves from
+ * inside, as from any block.
+ */
+export function lowerLoop(
+    f: FunctionState,
+    i: Extract<ConcreteInstruction, { op: 'loop' }>,
+    lowerBlock: LowerBlock,
+): LoweredValue {
+    const { b, low } = f;
+    const label = `for${b.fn.locals.length}`,
+        end = `${label}end`;
+    const cursor =
+        i.each && b.save(b.words([lensOf(value(f, i.each.list), 'list lens').pointer, i32(0)]));
+    const outside = f.places;
+    const pass = b.into(() =>
+        f.withArms([i.body], (body) => {
+            // Each loop has its own mark, since one may be in a pass of another.
+            const mark = passIsDiscarded(f, i) ? b.local() : undefined;
+            if (mark !== undefined) b.emit(set(mark, global('heap')));
+            if (i.each) {
+                const { id, layout } = i.each.element;
+                const element = b.save(call(listStepName, cursor!, i32(tag(low, 'cons'))));
+                b.emit(ins('br_if', [op('i32.eqz', element)], end));
+                f.types.set(id, layout);
+                f.lensValues.add(id);
+                f.values.set(id, lensValue(element));
+            }
+            const got = lowerBlock(f, body);
+            for (const [place, lens] of outside)
+                if (f.places.get(place) !== lens) unsupported(`A pass moves the place ${place}`);
+            if (body.diverges) return;
+            const again = b.save(readScalar(f, got, 'loop condition'));
+            if (mark !== undefined) rewindArena(f, mark);
+            b.emit(ins('br_if', [again], label));
+        }),
+    );
+    const loop: I = { op: 'loop', immediate: label, args: [], then: pass };
+    b.emit(i.each ? { op: 'block', immediate: end, args: [], then: [loop] } : loop);
+    return unitValue();
 }
 
 export function lowerTry(

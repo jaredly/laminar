@@ -179,6 +179,9 @@ export function letBody(
         const { root } = sub.get(p.text)!;
         root.callsOnce = ctx.ownership.callsOnce.get(n.value);
         if (n.evaluated) root.mode = ctx.ownership.modeOf(n.value);
+        // The copy of a plain binding that a closure captured, under its own name again.
+        if (n.value.type === 'id' && n.value.text.startsWith('$plain'))
+            ctx.ownership.plain.add(root);
     }
     // First-class functions are affine monotypes; only top-level definitions are reusable schemes.
     const close = () => {

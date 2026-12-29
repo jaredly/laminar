@@ -1,4 +1,4 @@
-import type { Lens, Linear, Term } from '../../ast.ts';
+import { receiverPlace, type Lens, type Linear, type Term } from '../../ast.ts';
 import type { Capture } from '../../constraints.ts';
 import { freshEffect } from '../../../effects.ts';
 import type { FunctionValue } from '../../../effect-sightings.ts';
@@ -186,19 +186,30 @@ function selectMethod(
     args: readonly Term[];
     /** A receiver whose type is known only once it is inferred, so after lens setup. */
     pending?: Linear;
+    /** Whether the callee takes a lens on the receiver. */
+    lens?: boolean;
 } {
+    let lens = false;
     let node = n.fn;
     let args: readonly Term[] = n.args;
     let pending: Linear | undefined;
     const candidate = n.method && n.fn.type === 'field' ? n.fn : undefined;
     if (candidate) {
-        const placeType = placeReceiverType(ctx, candidate.target, env);
+        const place = receiverPlace(n);
+        const placeType = place && placeReceiverType(ctx, place, env);
         if (placeType !== undefined) {
             const { name, loc } = n.method!;
             const owner = nominalOwner(ctx, placeType);
-            const required = ctx.constrainedCallee(placeType, name, loc, env);
+            const required = ctx.constrainedCallee(placeType, name, loc, env, place);
             if (required) {
-                node = required;
+                node = required.callee;
+                lens = required.lens;
+                args = [
+                    required.lens ? { type: 'lens', lens: place! } : candidate.target,
+                    ...n.args,
+                ];
+            } else if (n.method!.copied) {
+                pending = candidate.target;
                 args = [candidate.target, ...n.args];
             } else if (owner !== undefined) {
                 const qualified = `${owner}.${n.method!.name}`;
@@ -215,7 +226,7 @@ function selectMethod(
             args = [candidate.target, ...n.args];
         }
     }
-    return { node, args, pending };
+    return { node, args, pending, lens };
 }
 
 /**
@@ -255,7 +266,7 @@ function chooseCallee(
     ctx: InferVisitContext,
     n: Application,
     env: Env,
-    selected: { node: Linear; pending?: Linear },
+    selected: { node: Linear; pending?: Linear; lens?: boolean },
 ): { node: Linear; receiver?: Ty } {
     let node = selected.node;
     let receiver: Ty | undefined;
@@ -265,12 +276,22 @@ function chooseCallee(
         const owner = nominalOwner(ctx, receiver);
         const required = ctx.constrainedCallee(receiver, name, loc, env);
         if (!required && owner === undefined) methodReceiver(ctx, receiver, name, loc);
-        node = required ?? methodCallee(ctx, owner!, name, loc, env);
+        if (required?.lens) {
+            const error = new TypeDiagnostic(
+                'method-receiver',
+                loc,
+                `\`.${name}\` takes a lens on its receiver, so the receiver must be a variable or a field of one`,
+            );
+            error.help.push('bind the receiver to a name first, and call the method on that');
+            throw error;
+        }
+        node = required?.callee ?? methodCallee(ctx, owner!, name, loc, env);
     }
     if (node !== n.fn)
         ctx.builder.methodCalls.push({
             node: ctx.builder.node(n),
             callee: ctx.builder.node(node),
+            ...(selected.lens ? { lens: true as const } : {}),
         });
     ctx.callee = node;
     return { node, receiver };

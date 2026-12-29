@@ -1,0 +1,6 @@
+parse error [syntax]: `for` needs a `{...}` block after its source
+  --> syntax-for-without-block.lm:2:15
+    |
+  2 |     for ~x in ~xs
+    |               ^^^
+  = help: write `for x in source { ... }`, or `for ~x in ~source { ... }` to borrow

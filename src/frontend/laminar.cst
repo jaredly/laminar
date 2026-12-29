@@ -3,7 +3,7 @@
 
 @config {
     defaultLayout: statement
-    reserved: [import inject async let lens mut linear not if else ~ <- = := case :: => _ @ alias]
+    reserved: [import inject async let lens mut linear not if else for ~ <- = := case :: => _ @ alias]
 }
 
 function sourceName(token: { text: string; loc: number; end?: number }) {
@@ -764,7 +764,7 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target
 }
 
-import {droppingAssign, standaloneAssignments, partition, ifExpr, infixOf, negate, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements, armPat} from "./laminar-helpers.ts"
+import {droppingAssign, standaloneAssignments, partition, ifExpr, forExpr, forLens, infixOf, negate, tightRange, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements, armPat} from "./laminar-helpers.ts"
 import type {BlockStatement, LensBlockStatement} from "./laminar-helpers.ts"
 
 // A binding statement, as the first item of a block that `FileItem` itself cannot read.
@@ -809,6 +809,9 @@ Linear {
     {type: "lens", lens: handleLensOps({...target, sourceName: sourceName(target)}, ops, node.loc)}
     ], loc: node.loc})
 
+    // `!n..end`: the start of a range can be a copy, and what follows the `..` is any operand.
+    @range_expression ["" "!" target:id ...suffixes:**LinearOps] -> copyRange({...target, sourceName: sourceName(target)}, suffixes, node.loc)
+
     @string ["\"" text:chars] -> ({type: "string", head: text.text, interp: [], loc: node.loc})
     // `#name` reads an entry of what the function needs.
     @need_expression ["" "#" name:id ...suffixes:**LinearOps] -> handleSuffixes({type: "need", name: name.text, loc: node.loc}, suffixes)
@@ -850,6 +853,12 @@ Linear {
     // `if cond { yes } else { no }` is a match on the Bool; each condition may be an infix
     // expression and each branch a braced block. `else if` chains, and `else` may be left out.
     @if_expression [" " "if" ...parts:**IfPart] -> ifExpr(parts, node.loc)
+    // The binding is written like a parameter and the source like an argument. `parts` ends with the
+    // body, as those of an `if` do, so that the source may be an infix expression such as `0..n - 1`.
+    @for_expression [" " "for" pat:Pat "in" ...parts:**IfPart] -> forExpr({pat}, parts, node.loc)
+    @for_expression [" " "for" "mut" pat:Pat "in" ...parts:**IfPart] -> forExpr({pat, mut: true}, parts, node.loc)
+    @for_expression [" " "for" pat:Pat "in" ["" "~" ...lens:*Lens] body:BraceBlock] -> forLens({pat}, lens, body, node.loc)
+    @for_expression [" " "for" "mut" pat:Pat "in" ["" "~" ...lens:*Lens] body:BraceBlock] -> forLens({pat, mut: true}, lens, body, node.loc)
     [" " one:Linear] -> one
 }
 
@@ -881,6 +890,8 @@ TightOperand {
     @copy_expression ["" "!" target:id ...ops:**LensOp] -> ({type: "apply", fn: {type: "id", text: "dup", invented: true, loc: node.loc} as Id, args: [
     {type: "lens", lens: handleLensOps({...target, sourceName: sourceName(target)}, ops, node.loc)}
     ], loc: node.loc})
+
+    @range_expression ["" "!" target:id ...suffixes:**LinearOps] -> copyRange({...target, sourceName: sourceName(target)}, suffixes, node.loc)
 
     @string ["\"" text:chars] -> ({type: "string", head: text.text, interp: [], loc: node.loc})
     @need_expression ["" "#" name:id ...suffixes:**LinearOps] -> handleSuffixes({type: "need", name: name.text, loc: node.loc}, suffixes)
@@ -916,9 +927,24 @@ LinearOps {
     @record_arguments ["" ["{," first:SoleRecordItem ...items:RecordItem]] -> ({type: "braced", value: erecord([first, ...items], node.loc), loc: node.loc})
     @record_arguments ["" ["{" one:SoleRecordItem]] -> ({type: "braced", value: erecord([one], node.loc), loc: node.loc})
     ["" "."] -> ({type: "dot", loc: node.loc})
+    // The end of `start..end`, whose own suffixes follow. Operators are read greedily, so in
+    // `0.. -1` the end comes after a gap.
+    @range_end ["" ".." to:Linear] -> ({type: "range", to, loc: node.loc})
+    ["" ".."] -> ({type: "range", loc: node.loc})
     // `not` remains reserved as an operator, but is also the builtin Bool member.
     ["" "not"] -> ({type: "name", text: "not", loc: node.loc})
     ["" name:id] -> ({type: "name", text: name.text, loc: node.loc})
+}
+
+// `!place..end`, from what follows the `!`.
+function copyRange(target: Lens, suffixes: LinearOps[], loc: number): Linear {
+    const dots = suffixes.findIndex((s) => s.type === "range")
+    const place = suffixes.slice(0, dots)
+    if (dots === -1 || place.some((s) => s.type === "apply" || s.type === "braced")) fault("`!` copies a place, such as `!n`, `!r.x` or `!v[i]`")
+    const copy: Linear = {type: "apply", fn: {type: "id", text: "dup", invented: true, loc} as Id, args: [
+        {type: "lens", lens: handleLensOps(target, place as LensOp[], loc)}
+    ], loc}
+    return handleSuffixes(copy, suffixes.slice(dots))
 }
 
 function isTypeHead(head: { type: string; of?: unknown; args?: unknown[] }): boolean {
@@ -943,6 +969,7 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
     for (let i = 0; i < suffixes.length; i++) {
         const suffix = suffixes[i]
         switch (suffix.type) {
+            case "range": return tightRange(head, suffix.to && handleSuffixes(suffix.to, suffixes.slice(i + 1)))
             case "index": head = {type: "index", index: suffix.index, target: head,loc:head.loc, ...endOf(suffix)}; continue
             case "apply": {
                 const method = methodCandidate(head)
@@ -957,6 +984,12 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                     continue
                 }
                 if (name?.type !== "name") break
+                // The bounds of `0.5..1.5` are read piece by piece, which a lone float is not.
+                if (head.type === "number" && head.int !== undefined && /^[0-9]+$/.test(name.text)) {
+                    head = {type: "number", value: +(head.int + "." + name.text), loc: head.loc, ...endOf(name)}
+                    i++
+                    continue
+                }
                 if (isTypeName(head as any, name)) {
                     head = {...qualified(head as any, name.text), ...endOf(name)}
                     i++

@@ -51,7 +51,7 @@ function foldLinear(
     if (!last) fault('a block needs an expression');
     if (last.kind !== 'expression')
         fault('a block must end with an expression', { loc: last.loc, end: last.end });
-    if (items.length === 1) return last.value;
+    if (items.length === 1) return enclosed(last.value);
     let body: Linear = last.value;
     for (let i = items.length - 2; i >= 0; i--) {
         const at = items[i]!;
@@ -205,15 +205,86 @@ export const branch = (cond: Linear, yes: Linear, no: Linear, loc: Linear['loc']
     loc,
 });
 
-const negated = (digits: string) => (digits.startsWith('-') ? digits.slice(1) : `-${digits}`);
+const negatedDigits = (digits: string) => (digits.startsWith('-') ? digits.slice(1) : `-${digits}`);
+
+type Bounds = { start: Linear; end?: Linear };
+/** The bounds of a `start..end` with nothing around it, which an operator beside it joins. */
+const openBounds = (value: Linear): Bounds | undefined => {
+    if (value.type !== 'constructor' || !value.openRange) return undefined;
+    const [bounds] = value.args;
+    if (bounds?.type !== 'record') return undefined;
+    return { start: bounds.fields[0]!.value, end: bounds.fields[1]?.value };
+};
+/** What braces hold, which no operator outside them reaches into. */
+const enclosed = (value: Linear): Linear => {
+    if (value.type !== 'constructor' || !value.openRange) return value;
+    return openBounds(value)?.end ? { ...value, openRange: undefined } : unfinished(value);
+};
+const unfinished = (at: { loc: number; end?: number }): never =>
+    fault('`..` needs the end of the range after it', at);
+
+/** `start..end`, which is `Range.{start: start, end: end}`. A `start..` waits for its end. */
+const range = (start: Linear, end?: Linear): Linear => {
+    const loc = start.loc;
+    return {
+        type: 'constructor',
+        name: 'Range',
+        of: { type: 'id', text: 'Range', invented: true, loc },
+        wrapper: true,
+        openRange: true,
+        args: [
+            {
+                type: 'record',
+                fields: [
+                    { name: 'start', value: start, loc: start.loc },
+                    ...(end ? [{ name: 'end', value: end, loc: end.loc }] : []),
+                ],
+                loc,
+                ...endOf(end),
+            },
+        ],
+        loc,
+        ...endOf(end),
+    };
+};
+const chained = (at: { loc: number; end?: number }): never =>
+    fault('`..` cannot follow another `..`: a range has one start and one end', at);
+/** `start..end` written with no gap inside it, or `start..` before one. */
+export const tightRange = (start: Linear, end?: Linear): Linear =>
+    end && openBounds(end) ? chained(end) : range(start, end);
+
+/**
+ * The parts of an infix expression with the bounds of each `start..end` beside the operators
+ * that join them, so that `0..n - 1` reads as `0`, `..`, `n`, `-`, `1`.
+ */
+const spreadRanges = (parts: IfPart[]): IfPart[] =>
+    parts.flatMap((part): IfPart[] => {
+        const { loc } = part;
+        const dots: IfPart = { kind: 'op', op: { type: 'op', text: '..', loc }, loc };
+        const bounds = part.kind === 'value' && openBounds(part.value);
+        if (!bounds) return [part];
+        const value = (value: Linear): IfPart => ({
+            kind: 'value',
+            value,
+            loc: value.loc,
+            ...endOf(value),
+        });
+        return [value(bounds.start), dots, ...(bounds.end ? [value(bounds.end)] : [])];
+    });
+const isDots = (part: IfPart) => part.kind === 'op' && part.op.text === '..';
 
 /** `-x`: a literal negates in place; anything else is the `~-` native. */
-export const negate = (arg: Linear, loc: Linear['loc']): Linear =>
+export const negate = (arg: Linear, loc: Linear['loc']): Linear => {
+    // `-a..b` starts at `-a`.
+    const bounds = openBounds(arg);
+    return bounds ? range(negated(bounds.start, loc), bounds.end) : negated(arg, loc);
+};
+const negated = (arg: Linear, loc: Linear['loc']): Linear =>
     arg.type === 'number'
         ? {
               ...arg,
               value: -arg.value,
-              ...(arg.int === undefined ? {} : { int: negated(arg.int) }),
+              ...(arg.int === undefined ? {} : { int: negatedDigits(arg.int) }),
               loc,
           }
         : { type: 'apply', fn: { type: 'id', text: '~-', loc }, args: [arg], loc };
@@ -241,7 +312,17 @@ const dataToExpr = (data: Data<Linear> | Linear): Linear => {
 // This is probably the same algorithm as the simple precedence parser
 // https://en.wikipedia.org/wiki/Simple_precedence_parser
 export const partition = (left: Linear, rights: { op: Op; right: Linear }[]): Linear => {
-    // console.log(left, rights);
+    if (openBounds(left) || rights.some(({ op, right }) => op.text === '..' || openBounds(right)))
+        return infixOf(
+            [
+                { kind: 'value', value: left, loc: left.loc },
+                ...rights.flatMap(({ op, right }): IfPart[] => [
+                    { kind: 'op', op, loc: op.loc },
+                    { kind: 'value', value: right, loc: right.loc },
+                ]),
+            ],
+            left.loc,
+        );
     let data: Data<Linear> | Linear = left;
     rights.forEach(({ op, right }) => {
         data = add(data, op, right);
@@ -252,9 +333,20 @@ export const partition = (left: Linear, rights: { op: Op; right: Linear }[]): Li
 /**
  * An infix expression whose tokens may include `not`, which negates up to the next `&&` or `||`
  * (so `not a == b && c` is `(not (a == b)) && c`, as in Python). Each such stretch becomes one
- * operand of the logical operators.
+ * operand of the logical operators. `..` binds more loosely than all of them.
  */
-export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
+export const infixOf = (written: IfPart[], loc: Linear['loc']): Linear => {
+    const parts = spreadRanges(written);
+    const dots = parts.findIndex(isDots);
+    if (dots !== -1) {
+        const start = parts.slice(0, dots),
+            end = parts.slice(dots + 1);
+        const again = end.find(isDots);
+        if (again) chained(again);
+        if (!start.length) fault('Expected an operand before an operator', parts[dots]);
+        if (!end.length) unfinished(parts[dots]!);
+        return range(infixOf(start, loc), infixOf(end, end[0]!.loc));
+    }
     type Stretch = { negate: boolean; first?: Linear; rights: { op: Op; right: Linear }[] };
     const operands: { op?: Op; stretch: Stretch }[] = [];
     let current: Stretch = { negate: false, rights: [] };
@@ -348,6 +440,28 @@ const unit = (loc: Linear['loc']): Linear => ({ type: 'tuple', items: [], loc })
 /** `{}` is the empty record as a value, and does nothing as a block. */
 const blockValue = ({ value }: Block, loc: Linear['loc']): Linear =>
     value.type === 'record' && !value.fields.length ? unit(loc) : value;
+
+type Binding = { pat: Pat; mut?: true };
+/** `for x in source { body }`, from the binding and what follows `in`. */
+export const forExpr = (binding: Binding, parts: IfPart[], loc: number): Linear => {
+    const body = parts.at(-1);
+    if (!body || !isBlock(body)) fault('`for` needs a `{...}` block after its source');
+    if (parts.length < 2) fault('`for` needs a source between `in` and its block', body);
+    const source = infixOf(parts.slice(0, -1), parts[0]!.loc);
+    if (binding.pat.type === 'lens')
+        fault('`for` with a `~` binding borrows its source, which needs a `~` too', {
+            loc: source.loc ?? parts[0]!.loc,
+            ...endOf(parts.at(-2)),
+        });
+    return { type: 'for', ...binding, source, body: blockValue(body, loc), loc };
+};
+/** `for ~x in ~source { body }`. */
+export const forLens = (binding: Binding, lens: Lens, block: Linear, loc: number): Linear => {
+    if (binding.pat.type !== 'lens')
+        fault('`for` over a `~` source needs a `~` binding', binding.pat);
+    const body = blockValue({ kind: 'value', value: block, braced: true, loc: block.loc! }, loc);
+    return { type: 'for', ...binding, source: { type: 'lens', lens }, body, loc };
+};
 
 /**
  * Short `try e` is the explicit `try { Ok(e) } catch { mut error -> Err(error) }`: one arm
@@ -462,6 +576,7 @@ export function standaloneAssignments<T>(item: T): T {
             continue;
         }
         const n = node as any;
+        if (n.openRange && !openBounds(n)?.end) unfinished(n);
         if (n.type === 'let' && n.value?.type === 'assign' && n.value.drops) {
             if (!statement)
                 fault(

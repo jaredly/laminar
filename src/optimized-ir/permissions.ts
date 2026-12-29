@@ -117,10 +117,11 @@ function analyzeRoot(
     const release = new Set<string>(fn?.captures.map((c) => c.place));
     const debug = new Set(release);
     const barriers = new Set(release);
-    const bindings = new Set<string>();
+    /** Each binding, with the innermost loop body that it is in. */
+    const bindings = new Map<string, IRBlock | undefined>();
     fn?.parameters.forEach((p) => {
         if (p.lensPlace) barriers.add(p.lensPlace);
-        else if (p.pattern.kind === 'bind') bindings.add(p.pattern.slot.place);
+        else if (p.pattern.kind === 'bind') bindings.set(p.pattern.slot.place, undefined);
     });
     const observeCleanup = (steps: readonly Cleanup[]) => {
         cleanupSlots(steps).forEach((s) => {
@@ -139,11 +140,12 @@ function analyzeRoot(
     // Places a number is copied out of, and those anything else is done with.
     const copiedOut = new Set<string>(),
         otherwiseUsed = new Set<string>();
-    const scan = (b: IRBlock, deferred = false) => {
+    const scan = (b: IRBlock, deferred = false, loop?: IRBlock) => {
         observeCleanup(b.cleanup);
         for (const i of b.instructions) {
             if (i.op === 'move') moves.push(i);
-            if (i.op === 'bind' && i.pattern.kind === 'bind') bindings.add(i.pattern.slot.place);
+            if (i.op === 'bind' && i.pattern.kind === 'bind')
+                bindings.set(i.pattern.slot.place, loop);
             for (const s of instructionSlots(i)) {
                 release.add(s.place);
                 debug.add(s.place);
@@ -173,13 +175,15 @@ function analyzeRoot(
                     observeCleanup(arm.setup ?? []);
                     observeCleanup(arm.restored ?? []);
                 }
-            nestedBlocks(i).forEach((n) => scan(n, deferred || i.op === 'aslens'));
+            nestedBlocks(i).forEach((n) =>
+                scan(n, deferred || i.op === 'aslens', i.op === 'loop' ? n : loop),
+            );
         }
     };
     scan(root);
     for (const place of acquired) if (!typed.has(place)) barriers.add(place);
     const terminal: (Instruction & { op: 'move' })[] = [];
-    const walk = (b: IRBlock, after: ReadonlySet<string>): Set<string> => {
+    const walk = (b: IRBlock, after: ReadonlySet<string>, loop?: IRBlock): Set<string> => {
         const live = new Set(after);
         // Debug cleanup remains observable; release-only drop/restored observations
         // do not require retaining an empty cell. End/release are barriers above.
@@ -188,11 +192,13 @@ function analyzeRoot(
                 for (const step of i.unwind ?? [])
                     if ('slot' in step && step.kind === 'end') live.add(step.slot.place);
             if (i.op === 'try') {
-                const handler = walk(i.handler, live);
-                walk(i.body, new Set([...live, ...handler])).forEach((p) => live.add(p));
+                const handler = walk(i.handler, live, loop);
+                walk(i.body, new Set([...live, ...handler]), loop).forEach((p) => live.add(p));
                 handler.forEach((p) => live.add(p));
             } else {
-                const branches = nestedBlocks(i).map((n) => walk(n, new Set(live)));
+                const branches = nestedBlocks(i).map((n) =>
+                    walk(n, new Set(live), i.op === 'loop' ? n : loop),
+                );
                 branches.forEach((branch) => branch.forEach((p) => live.add(p)));
             }
             if (
@@ -200,6 +206,8 @@ function analyzeRoot(
                 !live.has(i.slot.place) &&
                 !barriers.has(i.slot.place) &&
                 bindings.has(i.slot.place) &&
+                // What is bound outside a loop is there for its next pass.
+                bindings.get(i.slot.place) === loop &&
                 !hasRelease
             )
                 terminal.push(i);

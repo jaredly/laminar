@@ -1,0 +1,7 @@
+fn shout(mut name: String) {
+    let mut last = ""
+    for i in 0..3 {
+        last = name
+    }
+    last
+}

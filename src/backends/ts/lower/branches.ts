@@ -1,5 +1,10 @@
 import { onePattern } from '@/src/typed-ir/expand-arms.ts';
-import { armPatterns, focusViewType, type FocusArm } from '@/src/typed-ir/typed-ir.ts';
+import {
+    armPatterns,
+    focusViewType,
+    type FocusArm,
+    type Instruction,
+} from '@/src/typed-ir/typed-ir.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
 import type { FocusFact } from '@/src/optimized-ir/focus.ts';
 import { matchStatements } from '../control.ts';
@@ -8,6 +13,7 @@ import { focusBacking } from '../views.ts';
 import {
     assigned,
     blockText,
+    callbackExit,
     crossing,
     done,
     finished,
@@ -21,6 +27,7 @@ import {
 } from './block.ts';
 import type { FunctionState } from './function.ts';
 import { partAt } from './endings.ts';
+import { fail } from './module.ts';
 import { bindAny, rebuild, test, view } from './patterns.ts';
 import { actions, closeFn, finishView, member, targetText, unwindActions } from './places.ts';
 import { effectiveUnwind } from './plan.ts';
@@ -45,6 +52,59 @@ export function returnScope(b: BlockState, i: Of<'scope'>, lowerBlock: LowerBloc
     const completion = { kind: tail ? ('delegate' as const) : ('return' as const) };
     b.emit(blockText(lowerBlock(b.f, i.body, { tail, after: crossing(b), completion })));
     return finished(printed(b.text()));
+}
+
+/** A `for (;;)` that runs its body again for as long as the body gives `true`. */
+export function lowerLoop(b: BlockState, i: Of<'loop'>, lowerBlock: LowerBlock): Outcome {
+    const { f } = b;
+    const { js, hot } = f.m;
+    const next = i.each && listWalk(b, i.each);
+    // The answer has a variable only where a pass has to choose one.
+    const { instructions, result, diverges } = i.body;
+    const answered = !diverges && !isTrue(instructions.at(-1), result);
+    const again = answered ? f.fresh(`${i.out.id}/again`, 'again') : undefined;
+    const completion = again
+        ? { kind: 'assign' as const, target: again }
+        : { kind: 'discard' as const };
+    const body = blockText(lowerBlock(f, i.body, { ...callbackExit, completion }));
+    b.emit(
+        [
+            // A hot session has to reach a safe point in a long loop, as it does in a long recursion.
+            `for (;;) {${hot ? '__lm_step();' : ''}\n`,
+            next?.start ?? '',
+            again ? `let ${again}${js ? '' : ': boolean'};\n` : '',
+            body,
+            again ? `if (!${again}) break;\n` : '',
+            diverges ? '' : (next?.advance ?? ''),
+            '}\n',
+        ].join(''),
+    );
+    return { kind: 'value', value: { kind: 'literal', value: null }, inline: true };
+}
+
+const isTrue = (i: Instruction | undefined, id: string): boolean =>
+    i?.op === 'constant' && i.out.id === id && i.value === true;
+
+/**
+ * A pointer along the cells of the list that `list` is a lens on. A pass starts by lending the
+ * element where it is, in its cell, and ends by going on to the next one.
+ */
+function listWalk(b: BlockState, { list, element }: NonNullable<Of<'loop'>['each']>) {
+    const { f } = b;
+    const { flow, type, js, typeArgs, cast } = f.m;
+    const lens = f.plan.values.get(list)!;
+    const t = element.type;
+    if (lens.tag !== 'flow' || t.tag !== 'flow') return fail('A loop over what is no lens');
+    const whole = type(lens.read);
+    const rest = f.fresh(`${element.id}/rest`, 'rest');
+    // Not `targetText`, whose stand-in for a lens made of others takes no write to the element itself.
+    const first = cast(`rt.target(${f.name(list)})`, whole);
+    b.emit(`let ${rest}${js ? '' : `: ${whole}`} = ${first};\n`);
+    const item = `rt.slot${typeArgs([type(t.read), type(t.write)])}(${rest}.items,0)`;
+    return {
+        start: `if (${rest}.tag !== 'cons') break;\nconst ${f.name(element.id)}${js ? '' : `: ${flow(t)}`} = ${item};\n`,
+        advance: `${rest} = ${rest}.items[1];\n`,
+    };
 }
 
 export function lowerTry(b: BlockState, i: Of<'try'>, lowerBlock: LowerBlock): Outcome {

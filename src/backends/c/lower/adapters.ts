@@ -1,3 +1,4 @@
+import { structuralEqual } from '@/src/structural-equal.ts';
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
 import type { Completion } from '@/src/backend/lens-forward.ts';
 import { homogeneous, sameStorage } from '@/src/backend/lens-focus.ts';
@@ -73,7 +74,9 @@ function passAddress(
     return {
         expression: declare(f, id, f.low.code.cc`(${type(id)}){.read=${live.address}}`, body),
         finish: (body) => {
-            if (!lens.readOnly) storage.put(lens.view, live);
+            // Putting back what is there would take the place apart, and then it is written whole.
+            if (!lens.readOnly && !structuralEqual(storage.get(lens.view), live))
+                storage.put(lens.view, live);
             lens.finish(body);
         },
     };

@@ -293,6 +293,48 @@ const outputOf = (source: string) =>
 /** Programs, and the lines that they print. */
 const completions: [string, string, string[]][] = [
     [
+        'a released input reused in each pass of a loop',
+        `${producer}{ let mut db = 1
+  for i in 0..3 {
+    let h = ~open(~db)
+    db := dup(~db) + i
+    record("\${dup(~db)} \${dup(~h)}") } }`,
+        [
+            'open 1',
+            '1 101',
+            'close 101',
+            'open 1',
+            '2 101',
+            'close 101',
+            'open 2',
+            '4 102',
+            'close 102',
+        ],
+    ],
+    [
+        'a released element of a lens loop',
+        `${producer}{ let mut xs = [:1, 2:]
+  for mut ~x in ~xs {
+    let h = ~open(~x)
+    x := dup(~x) * 10
+    record("\${dup(~x)} \${dup(~h)}") } }`,
+        ['open 1', '10 101', 'close 101', 'open 2', '20 102', 'close 102'],
+    ],
+    [
+        'a loop over a lens that released its input',
+        `copy :: (xs: mut ~Vector(Int)) => own ~Vector(Int) borrows []
+fn copy(mut ~xs) ~{
+    lens v <- dup(~xs)
+    record("copy ended")
+}
+{ let mut xs = [:1, 2:]
+  for ~x in ~copy(~xs) {
+    xs := [:9:]
+    record("\${x}") }
+  record("\${Vector.size(~xs)}") }`,
+        ['1', '2', 'copy ended', '1'],
+    ],
+    [
         'recursion',
         `walk :: (x: mut ~Int, y: mut ~Int, Int) => mut ~Int borrows [y]
 fn walk(mut ~x, mut ~y, n) ~{match n {0 -> y; _ -> walk(~x, ~y, n - 1)}}
@@ -869,6 +911,13 @@ fn f(mut ~x, mut ~y) ${body}
         ['a borrow within a cleanup', '~{\n lens v <- 0\n let n = ~x\n n := v\n }'],
         ['a lens scoped in a \`let\`', '~{let m = ~{\n lens v <- 0\n x := v\n }\n y}'],
         ['a match on the value', '~{match dup(~x) {1 -> x; _ -> y}}'],
+        ['a cleanup that loops', '~{\n lens v <- 0\n for i in 0..2 { x := v + i }\n }'],
+        [
+            'a cleanup that walks the input',
+            '~{\n lens v <- 0\n for mut ~e in ~x { bump(~e) }\n }',
+            'mut ~Int',
+            'Vector(Int)',
+        ],
         ['a matched lens', '~{match ~x {n -> y}}'],
         ['a name of the matched lens', '~{match ~x {n -> n}}'],
         [

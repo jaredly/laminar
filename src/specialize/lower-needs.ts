@@ -426,7 +426,8 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                         const value = supplyRecord(out, i.origin, ambient, wanted);
                         out.push({ ...i, args: [value, ...i.args] });
                     }
-                } else if (i.op === 'scope') out.push({ ...i, body: block(i.body, ambient) });
+                } else if (i.op === 'scope' || i.op === 'loop')
+                    out.push({ ...i, body: block(i.body, ambient) });
                 else if (i.op === 'try')
                     out.push({
                         ...i,

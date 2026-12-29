@@ -1,7 +1,7 @@
 // The compiler-supplied bundled member definitions, checked once with the ordinary front end.
 //
 // Bundled sources are not loaded through a module host. Each is checked under its stable identity
-// (`laminar:list`, `laminar:char`), its schemes become builtin member bindings for every unit, and
+// (`laminar:list`, `laminar:char`, `laminar:walkers`), its schemes become builtin member bindings for every unit, and
 // its lowered definitions join a program only when a unit refers to one of them.
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { canonicalElaboration } from './frontend/canonical-elaboration.ts';
@@ -20,6 +20,12 @@ import {
     charModuleId,
     charModulePath,
 } from './frontend/char-library.ts';
+import {
+    walkerLibrarySource,
+    walkerMemberSpellings,
+    walkerModuleId,
+    walkerModulePath,
+} from './frontend/walker-library.ts';
 import { parseSource } from './parse.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { analyzeUnit } from './frontend/unit-check.ts';
@@ -64,6 +70,12 @@ const librarySources: readonly BundledLibrarySource[] = [
         path: charModulePath,
         source: charLibrarySource,
         spellings: charMemberSpellings,
+    },
+    {
+        id: walkerModuleId,
+        path: walkerModulePath,
+        source: walkerLibrarySource,
+        spellings: walkerMemberSpellings,
     },
 ];
 

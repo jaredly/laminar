@@ -113,6 +113,11 @@ export const laminarConflicts: readonly (readonly string[])[] = [
     ['EffectfulContinuation__tight', 'TypePart_one__none'],
     ['EffectfulAfterDotted_statement', 'TypePart_one__none'],
     ['EffectfulSegmentName_type_segment', 'TypePart_type_segment'],
+    // A `..` has the end of its range right after it, or after a gap.
+    ['LinearOps_one__none', 'LinearOps_range_end'],
+    // `!a.b[i]` is a copy, and also the start of the range `!a.b[i]..n` until its `..` is missing.
+    ['LensOp_one__none', 'LinearOps_one__none'],
+    ['LinearOps_subscript', 'Term__all'],
 ];
 
 /**
@@ -149,6 +154,11 @@ export const laminarPriorities: Readonly<Record<string, number>> = {
     // The strict matcher tries the long `try e catch { ... }` before the short `try e`. When both
     // can read the same text (for example `try [] catch {}`), tree-sitter must take the long form.
     'Linear#try_expression': 100,
+    // `!a.b` is a copy; only one that a `..` follows is the start of a range.
+    'Linear#copy_expression': 100,
+    'TightOperand#copy_expression': 100,
+    // What follows a `..` with no gap is the end of the range, not another suffix.
+    'LinearOps#range_end': 1000,
 };
 
 /**
@@ -177,7 +187,13 @@ export const laminarEditor: EditorMetadata = {
     queries: {
         // A `let` is a sibling of the statements after it, so its scope is the block around it (the
         // rest of the block sees it, and so does a use before it; see locals.scm in the plan).
-        scopes: ['block', 'function_declaration', 'function_expression', 'match_arm'],
+        scopes: [
+            'block',
+            'function_declaration',
+            'function_expression',
+            'for_expression',
+            'match_arm',
+        ],
         localName: 'lower_identifier',
         // A pattern binds its names at its top, in a tuple or list (`items`), or in the arguments of
         // a constructor (`args`). Deeper nesting is not read.
@@ -194,6 +210,9 @@ export const laminarEditor: EditorMetadata = {
             { rule: 'LensStatement', when: 'let', path: 'pat' },
             { rule: 'LensStatement', when: 'let', path: 'pat.items' },
             { rule: 'LensStatement', when: 'let', path: 'pat.args' },
+            { rule: 'Linear', when: 'for', path: 'pat' },
+            { rule: 'Linear', when: 'for', path: 'pat.items' },
+            { rule: 'Linear', when: 'for', path: 'pat.args' },
             { rule: 'LinearCase', path: 'pat' },
             { rule: 'LinearCase', path: 'pat.items' },
             { rule: 'LinearCase', path: 'pat.args' },

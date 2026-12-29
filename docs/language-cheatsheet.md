@@ -19,7 +19,8 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 ## Syntax
 
 - `.lm`; `// comment`, `/* comment */`; newline-separated block items.
-- Block result = final expression; no `return`, `for`, `while`, or JS arrow lambdas.
+- Block result = final expression; no `return`, `while`, `break`, `continue`, or JS arrow lambdas.
+  `for` is a loop over a source, below.
 - A binary expression may break after a trailing operator (`a ||` newline `b`) or before an
   unambiguous leading operator (`a` newline `|| b`); blank lines/comments do not end it. A
   line-leading `-` or `not` is a new statement; a trailing `-` continues.
@@ -32,7 +33,10 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 - Top-level functions/constant schemes instantiate per use. Local stored values/functions are
   monomorphic. A local function that captures only shared values can be called repeatedly.
 - Recursive groups are monomorphic internally. Source `where` clauses
-  state methods only: `f :: (a) => b where [a.get : (a) => b]`.
+  state methods only: `f :: (a) => b where [a.get : (a) => b]`. The receiver is `a`,
+  `mut a`, `~a` or `mut ~a`; `x.get()` lends `x` to a lens receiver.
+  In a clause for `walkShared`, `walkOwned`, `walk` or `walkMut`, `mut ~env, ~view` after the
+  receiver are picked by each call. Only `for` has its clause inferred.
 - Destructuring: `match v { mut Tag(x) -> ... }` keeps payloads owned; ordinary arms share.
 
 ## Ownership: shared and owned
@@ -126,6 +130,8 @@ into tasks.
 | Opaque | `type opaque T = ...`; representation private to file; `derive eq` in own impl for equality |
 | Conditional | `if c { a } else { b }`; `else if` chains; `else`/`else if` same-line after `}` or next line; NO `then` |
 | No else | `if c { ... }` requires unit/nonreturning branch |
+| Loop | `for x in xs {}`, `for mut x in xs {}`, `for ~x in ~xs {}`, `for mut ~x in ~xs {}`; type `()` |
+| Range | `start..end`: `Int`s up to, not including, `end`; type `Range`; `0..n - 1` = `0..(n - 1)`; `0.. -1` needs the space |
 | Match | `match v { A(x) -> expr; B -> expr }`; newline arms also supported |
 | Several patterns, one arm | `A(x) \| B(_, x) -> body`, in `match` and `catch`; tried left to right |
 | Catch-all | `_ -> body` drops; `other -> other` retains whole type |
@@ -144,10 +150,28 @@ arguments unchanged. Bare tags/records become nominal only with already-known ex
 qualify to avoid order dependence. Existing structural variables never auto-wrap. Prelude
 `Some`/`None` default to `Option`; other bare tags are structural. Typos can create new tags.
 
+## Loops
+
+- Sources: `Vector`, `List` (all four headers), `Range` (no `~`), a slice (`~` only), or a type with a walker. The
+  binding is any irrefutable pattern: `for (k, v) in pairs`, `for _ in 0..n`.
+- `for x in xs` CONSUMES a `mut xs`; use `for ~x in ~xs` or `for x in dup(~xs)`. `for mut x` needs an owned
+  source. Write through elements with `for mut ~x in ~xs { x = x * 2 }`. A lens loop borrows a `mut` source: do not
+  name it in the body.
+- The body may read and assign outer `mut` bindings: `for x in xs { sum = sum + x }`. An outer value it moves
+  must be put back before the pass ends (`loop-state`). The body's value is dropped.
+- Loop to a live count: `for mut ~x in ~Vector.slice(0, count, ~xs)`, or `for i in 0..count { f(~xs[i]) }`.
+- Early exit, two sources in step, removing while walking: write a recursive function.
+- Own type: `impl T` members `walkShared(t, ...)`, `walkOwned(mut t, ...)`, `walk(~t, ...)`,
+  `walkMut(mut ~t, ...)`, one for each header in order. Each then takes `mut ~env, ~view, visit`, calls
+  `visit(element, ~env, ~view)` for each element, and passes `~env, ~view, visit` on when it recurses.
+- `fn total(c) { ... for x in c ... }` is generic with no clause. With a signature, write the clause that
+  `missing-constraint` prints.
+- Over an own type, `acc = f(acc, x)` where `f` can throw is `unrestored-lens-on-throw`.
+
 ## Operators and builtins
 
 - Arithmetic `+ - * / %`, unary `-`; equality `== !=`; order `< <= > >=`; boolean `not && ||`.
-- `&&` / `||` short-circuit. Low → high: `||`, `&&`, equality, order, `%`, `+ -`, `* /`.
+- `&&` / `||` short-circuit. Low → high: `..`, `||`, `&&`, equality, order, `%`, `+ -`, `* /`.
   `%` binds LESS tightly than `+`. Parenthesize. `not a == b` = `not (a == b)`.
 - Bit ops: `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `bitShiftLeft/Right`, `bitRotateLeft/Right`.
 - `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(i, j, ~v)`,

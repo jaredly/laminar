@@ -99,6 +99,8 @@ export class PlaceEnvironment implements RootEnds {
     /** What a task captured, as it knows it, and calls once on every path. */
     readonly calledCaptures = new Set<string>();
     readonly callsOnce = new WeakMap<object, OnceParameters>();
+    /** The places of plain bindings, whose values are shared. */
+    readonly plain = new WeakSet<Root>();
     /** The root of each global, which no change may reach. */
     private readonly globalRoots = new WeakSet<Root>();
     private readonly solver: Solver;
@@ -143,8 +145,7 @@ export class PlaceEnvironment implements RootEnds {
             for (const [key, revision] of state) {
                 const held = joined.get(key);
                 if (!held) joined.set(key, revision);
-                else if (revision.count > held.count)
-                    joined.set(key, { path: held.path, count: revision.count });
+                else if (revision.count > held.count) joined.set(key, revision);
             }
         return joined;
     }
@@ -244,6 +245,8 @@ export class PlaceEnvironment implements RootEnds {
                 'linear-plain',
                 `${name} holds a linear value, so it must be declared \`mut\``,
             ]);
+        if (loc !== undefined && this.context.options.plainBinders?.has(loc))
+            this.plain.add(b.root);
         // A temporary lens's backing is its cleanup's, not a scope's.
         if (kind !== 'global' && name !== '$temporary' && !this.places.has(b.root))
             this.places.set(b.root, {
@@ -414,7 +417,10 @@ export class PlaceEnvironment implements RootEnds {
             ...p.items.map((v, i) => (i === step ? this.replaceAt(v, rest, value, loc) : v)),
         );
     }
+    /** Told of each place that the body of a loop reads, writes or lends. */
+    watcher?: (b: Binding) => void;
     accessible(b: Binding, loc: number): void {
+        this.watcher?.(b);
         if (b.root.moved)
             this.context.error(
                 'use-after-move',
@@ -516,6 +522,7 @@ export class PlaceEnvironment implements RootEnds {
         b.root.revisions.set(revisionPath, {
             path: prior?.path ?? [...b.path],
             count: (prior?.count ?? 0) + 1,
+            at: this.solver.at,
         });
         b.root.empty = b.root.empty.filter((path) => !this.overlaps(path, b.path));
         for (const { path } of this.pendingWithin(b)) b.root.pending!.delete(pathKey(path));
@@ -729,7 +736,7 @@ export class PlaceEnvironment implements RootEnds {
         }
     }
     /** Close the wrappers of `root` that neither a move nor an undecided read holds open. */
-    private close(root: Root, loc: number): void {
+    private close(root: Pick<Root, 'type' | 'empty' | 'pending'>, loc: number): void {
         const open = [...root.empty, ...[...(root.pending?.values() ?? [])].map((e) => e.path)];
         root.type = this.closeWrappers(root.type, open, loc);
     }
@@ -738,8 +745,19 @@ export class PlaceEnvironment implements RootEnds {
         for (const { path } of this.pendingWithin(b)) b.root.pending!.delete(pathKey(path));
         if (b.path.includes(UNWRAP)) this.close(b.root, loc);
     }
+    /** The undecided read of exactly `path`, in `state`. */
+    undecidedAt(state: PathState, path: Step[]): Copy | undefined {
+        return state.pending?.get(pathKey(path))?.copy;
+    }
+    /** The undecided read of `path` in `state` must have been a copy, as `requireCopy` has it. */
+    requireCopyIn(state: PathState, path: Step[], loc: number, refuse: () => never): void {
+        const key = pathKey(path);
+        this.requireCopy(state.pending!.get(key)!.copy, refuse);
+        state.pending!.delete(key);
+        if (path.includes(UNWRAP)) this.close(state, loc);
+    }
     /** `b` must hold a whole value, so what was read from within it must have been copied. */
-    private requireFilled(b: Binding, loc: number, refuse: () => never): void {
+    requireFilled(b: Binding, loc: number, refuse: () => never): void {
         this.requireUndecidedBelow(b, loc);
         const within = this.pendingWithin(b);
         if (!within.length) return;
@@ -750,7 +768,7 @@ export class PlaceEnvironment implements RootEnds {
      * A read whose type has since turned out not to be a scalar was a move, and what looks at
      * which places are empty has to see it: whether a function is called once, say.
      */
-    private settleMoves(root: Root): void {
+    settleMoves(root: Pick<Root, 'empty' | 'pending'>): void {
         for (const [key, { path, copy }] of root.pending ?? []) {
             if (copy.copied === true || copy.refusal) continue;
             if (this.solver.copies(copy.type) !== false) continue;
@@ -902,7 +920,12 @@ export class PlaceEnvironment implements RootEnds {
      * One state for the places `roots` after any of several paths, each given as how they
      * leave them. A place a path emptied is empty, and what the others kept there is dropped.
      */
-    joinStates(states: PathState[][], loc: number): PathState[] {
+    joinStates(
+        states: PathState[][],
+        loc: number,
+        /** Says that two types of one place differ, where the paths are not those of a branch. */
+        mismatch?: (error: TypeDiagnostic) => never,
+    ): PathState[] {
         return states.slice(1).reduce((joined, next) => {
             return joined.map((before, i) => {
                 const after = next[i]!;
@@ -937,6 +960,7 @@ export class PlaceEnvironment implements RootEnds {
                         moved: before.moved || after.moved,
                     };
                 } catch (e) {
+                    if (mismatch && e instanceof TypeDiagnostic) mismatch(e);
                     this.explain.explainBranchStates(e);
                     if (e instanceof TypeDiagnostic)
                         this.context.error(

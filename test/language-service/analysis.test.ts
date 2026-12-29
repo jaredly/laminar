@@ -614,6 +614,23 @@ test('offers checked inlay hints for bindings and selected call parameters', () 
     ).toBe(true);
 });
 
+test('shows the type of what a loop binds', () => {
+    const text = [
+        'fn f(names: List(String), mut ~counts: mut ~Vector(Int)) {',
+        '    for name in names { name }',
+        '    for ~count in ~counts { dup(~count) }',
+        '    for (a, b) in [] { a }',
+        '}',
+    ].join('\n');
+    const analysis = standalone(text);
+    expect(analysis.diagnostics).toEqual([]);
+    const at = (needle: string) => text.indexOf(needle) + needle.length;
+    expect(inlayHints(analysis, analysis.units[0]!).filter((h) => h.kind === 'type')).toEqual([
+        { offset: at('for name'), label: ': String', kind: 'type' },
+        { offset: at('for ~count'), label: ': Int', kind: 'type' },
+    ]);
+});
+
 test('keeps inlay hints out of unchecked regions and incomplete calls, and shares parameter names across modules', () => {
     const text = [
         'fn two(first, second) { (first, second) }',

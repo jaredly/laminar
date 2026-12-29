@@ -49,6 +49,7 @@ export function readOnlyLenses(
     const step = (i: Instruction): void => {
         if (i.op === 'case-focus' && lenses.has(i.value))
             i.cases.forEach((c) => places.add(c.place));
+        if (i.op === 'loop' && i.each && lenses.has(i.each.list)) lenses.add(i.each.element.id);
         nestedBlocks(i).forEach(visit);
         if (i.op === 'bind') return;
         if (i.op === 'borrow') {

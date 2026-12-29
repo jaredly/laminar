@@ -164,6 +164,8 @@ export type Instance = {
     /** A clause callee, resolved by specialization using the enclosing evidence. */
     constraint?: number;
     evidence?: Instance[];
+    /** Of evidence only: the variables it binds, which each use of the method fills in. */
+    each?: string[];
     definition: DefinitionId;
     arguments: { parameter: string; type: SemanticType }[];
     type: SemanticType;
@@ -241,6 +243,8 @@ export type Instruction =
           unwind?: UnwindStep[];
           /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
           uncaught?: true;
+          /** The compiler has seen that this call throws nothing. Such a call is also `uncaught`. */
+          throwsNothing?: true;
       })
     | (Output & { op: 'move'; slot: SlotRef })
     | (Output & { op: 'acquire'; slot: SlotRef })
@@ -317,6 +321,8 @@ export type Instruction =
           unwind?: UnwindStep[];
           /** This call cannot be caught: no enclosing `try` names its cases. It reports and aborts. */
           uncaught?: true;
+          /** The compiler has seen that this call throws nothing. Such a call is also `uncaught`. */
+          throwsNothing?: true;
       })
     /**
      * Stop fatally with a stable diagnostic. `out` is only the block's nominal result: it has
@@ -345,6 +351,15 @@ export type Instruction =
       })
     | (Output & { op: 'closure'; function: string; captures: { place: string; value: ValueId }[] })
     | (Output & { op: 'scope'; body: IRBlock })
+    /**
+     * Run `body` again and again until it gives `false`, then give unit. Each run finds and leaves
+     * the places and loans around it the same. A throw leaves the loop.
+     *
+     * With `each`, a run is given as `element` a lens on the next element of the list that the
+     * lens `list` is of, and there is none after the last. The run borrows it and ends that loan.
+     * No other instruction can move a lens along a list from one run to the next.
+     */
+    | (Output & { op: 'loop'; body: IRBlock; each?: { list: ValueId; element: IRValue } })
     | (Output & {
           op: 'case';
           value: ValueId;
@@ -460,6 +475,7 @@ export const focusViewType = (p: IRArmPattern): SemanticType => {
 export function nestedBlocks(i: Instruction): IRBlock[] {
     switch (i.op) {
         case 'scope':
+        case 'loop':
         case 'inject':
             return [i.body];
         case 'aslens':
@@ -491,6 +507,8 @@ export type IRFunction = {
      * `src/optimized-ir/handed.ts` decides, in specialized programs. Absent when there are none.
      */
     handed?: number[];
+    /** The body of a loop over a user type, whose closure is `visit` in the call of a walker. */
+    loop?: true;
     body: IRBlock;
 };
 /** The function that a definition makes, which a `global` of it stands for. */

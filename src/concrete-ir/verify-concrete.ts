@@ -36,6 +36,7 @@ import {
     borrowedParameters,
     lentArguments,
     releasingCalls,
+    scalarCopyType,
 } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
@@ -735,10 +736,15 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             );
         // Storage class: a value is shared when its type says so (a plain read, or an aggregate of one).
         const shared = new Set<string>();
+        // A scalar is all there is to it, so a shared one may be written into owned storage. The
+        // checker makes it an owned copy instead where it knows the type at the read.
+        const scalars = new Set<string>();
         const collect = (b: IRBlock): void => {
             for (const i of b.instructions) {
-                if ('out' in i && i.out.type.tag === 'plain' && i.out.type.mode === 'shared')
+                if ('out' in i && i.out.type.tag === 'plain' && i.out.type.mode === 'shared') {
                     shared.add(i.out.id);
+                    if (scalarCopyType(i.out.type.value)) scalars.add(i.out.id);
+                }
                 nestedBlocks(i).forEach(collect);
             }
         };
@@ -773,7 +779,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 // Shared memory is read-only: nothing writes it or aliases it from owned storage.
                 if (i.op === 'call' && i.share && !shared.has(i.out.id))
                     fail('A shared read must produce a shared value');
-                if (i.op === 'swap' && shared.has(i.value))
+                if (i.op === 'swap' && shared.has(i.value) && !scalars.has(i.value))
                     fail('A shared value cannot be written into owned storage');
                 if (
                     (i.op === 'tuple' || i.op === 'construct') &&
@@ -798,6 +804,29 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     if (o.op !== 'scope') return fail('Scope operation changed');
                     eq(o.origin, i.origin, 'Scope origin changed');
                     if ('retainedStorage' in o) fail('Unexpected retained storage contract');
+                    walk(i.body, o.body, storage(reps.get(i.out.id)!));
+                } else if (i.op === 'loop') {
+                    if (o.op !== 'loop') return fail('Loop operation changed');
+                    eq(
+                        { ...o, out: undefined, body: undefined },
+                        {
+                            ...i,
+                            out: undefined,
+                            body: undefined,
+                            ...(i.each
+                                ? {
+                                      each: {
+                                          list: i.each.list,
+                                          element: {
+                                              ...i.each.element,
+                                              layout: storage(reps.get(i.each.element.id)!),
+                                          },
+                                      },
+                                  }
+                                : {}),
+                        },
+                        'Loop contract changed',
+                    );
                     walk(i.body, o.body, storage(reps.get(i.out.id)!));
                 } else if (i.op === 'try') {
                     if (o.op !== 'try') return fail('`try` operation changed');

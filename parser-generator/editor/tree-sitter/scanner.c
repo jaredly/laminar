@@ -295,7 +295,7 @@ static bool peek_else(TSLexer *lexer) {
 // `trailingBinaryOperators` in parser-generator/line-continuation.ts.
 static bool is_trailing_op(const char *text) {
     static const char *const ops[] = {
-        "||", "&&", "==", "!=", "<", ">", "<=", ">=", "%", "+", "-", "*", "/",
+        "..", "||", "&&", "==", "!=", "<", ">", "<=", ">=", "%", "+", "-", "*", "/",
     };
     for (unsigned i = 0; i < sizeof(ops) / sizeof(ops[0]); i++)
         if (strcmp(text, ops[i]) == 0) return true;

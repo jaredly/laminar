@@ -1,0 +1,99 @@
+===
+a range with arithmetic
+===
+for i in 0..n - 1 { visit(i) }
+---
+(source_file
+  (for_expression
+    pat: (lower_identifier "i")
+    parts: (postfix_expression
+      target: (decimal "0")
+      suffixes: (range_end
+        to: (lower_identifier "n")))
+    parts: (operator "-")
+    parts: (decimal "1")
+    parts: (block
+      items: (postfix_expression
+        target: (lower_identifier "visit")
+        suffixes: (arguments
+          args: (lower_identifier "i"))))))
+
+===
+a moved field with a pattern
+===
+for mut (key, value) in state.entries {
+    key
+}
+---
+(source_file
+  (for_expression
+    pat: (tuple_pattern
+      items: (lower_identifier "key")
+      items: (lower_identifier "value"))
+    parts: (postfix_expression
+      target: (lower_identifier "state")
+      suffixes: "."
+      suffixes: (lower_identifier "entries"))
+    parts: (block
+      items: (lower_identifier "key"))))
+
+===
+a lens on each element
+===
+for ~x in ~values[0].items { x }
+---
+(source_file
+  (for_expression
+    pat: (lens_pattern
+      inner: (lower_identifier "x"))
+    lens: (postfix_expression
+      target: (lower_identifier "values")
+      ops: (subscript
+        index: (decimal "0"))
+      ops: "."
+      ops: (lower_identifier "items"))
+    body: (block
+      items: (lower_identifier "x"))))
+
+===
+a writable lens over a call
+===
+for mut ~rock in ~Vector.slice(0, count, ~rocks) {
+    rock = 1
+}
+---
+(source_file
+  (for_expression
+    pat: (lens_pattern
+      inner: (lower_identifier "rock"))
+    lens: (call_expression
+      of: (upper_identifier "Vector")
+      name: (lower_identifier "slice")
+      args: (decimal "0")
+      args: (lower_identifier "count")
+      args: (lens_expression
+        lens: (lower_identifier "rocks")))
+    body: (block
+      items: (assignment_expression
+        lens: (lower_identifier "rock")
+        value: (decimal "1")))))
+
+===
+an empty body in a block
+===
+fn f(xs) {
+    for _ in xs {}
+    1
+}
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "xs"))
+    body: (block
+      items: (for_expression
+        pat: (wildcard_pattern "_")
+        parts: (lower_identifier "xs")
+        parts: (record_expression "{}"))
+      items: (decimal "1"))))

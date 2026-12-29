@@ -2,7 +2,7 @@ import { closedShape } from '../display-shape.ts';
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import { cancelledIn } from './cancellation.ts';
-import { CANCELLED } from '../core/semantic.ts';
+import { CANCELLED, eachParameter, receiverType } from '../core/semantic.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { child, key, pathKey, structureKey } from '../keys.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
@@ -717,7 +717,7 @@ export function verifyTypedProgram(
             )
                 fail('Invalid row constraint');
         const methodKeys = new Set<string>();
-        for (const c of scheme.constraints ?? []) {
+        for (const [index, c] of (scheme.constraints ?? []).entries()) {
             const key = `${typeKey(c.receiver)}.${c.member}`;
             if (!c.member || methodKeys.has(key)) fail('Invalid or duplicate method constraint');
             methodKeys.add(key);
@@ -727,13 +727,24 @@ export function verifyTypedProgram(
                 c.receiver.tag !== 'variable' ||
                 !allowed.has(c.receiver.id) ||
                 c.type.tag !== 'fn' ||
-                c.type.args[0]?.tag !== 'plain'
+                !c.type.args[0]
             )
-                fail('Invalid method constraint');
-            if (c.type.tag === 'fn' && c.type.args[0]?.tag === 'plain')
-                eq(c.receiver, c.type.args[0].value);
+                return fail('Invalid method constraint');
+            const receiver = c.type.args[0];
+            eq(c.receiver, receiverType(receiver));
+            if (receiver.tag === 'flow') {
+                if (receiver.lensMode === 'own') fail('Invalid method constraint');
+                eq(c.receiver, receiver.write);
+            }
+            const each = new Set(c.each);
+            if (
+                (c.each && !c.each.length) ||
+                c.each?.some((id, k) => id !== eachParameter(definition, index, k))
+            )
+                fail('Invalid variables that uses of a method pick');
             mapSemantic(c.type, (id) => {
-                if (!allowed.has(id)) fail('Unbound variable in method constraint');
+                if (!allowed.has(id) && !each.has(id))
+                    fail('Unbound variable in method constraint');
                 return undefined;
             });
         }
@@ -1250,6 +1261,7 @@ export function verifyTypedProgram(
                             b.instructions.forEach((v) => {
                                 if ('out' in v) emitted.delete(v.out.id);
                                 if (v.op === 'try') emitted.delete(v.caught.id);
+                                if (v.op === 'loop' && v.each) emitted.delete(v.each.element.id);
                                 nestedBlocks(v).forEach(again);
                             });
                         if (replayed.has(c.cleanup)) again(c.cleanup);
@@ -1503,6 +1515,8 @@ export function verifyTypedProgram(
             if (s.slots.has(place)) fail('Place allocated twice');
             s.slots.set(place, { type, empty: [], version: new Map() });
         };
+        /** The variables bound by the evidence being verified, which stand for any type. */
+        const picked = new Set<string>();
         /** A generic that can only be instantiated at a number, which is a scalar. */
         const numberVariable = (type: SemanticType): boolean =>
             type.tag === 'variable' &&
@@ -1520,6 +1534,7 @@ export function verifyTypedProgram(
                 !remaining ||
                 remaining.some((id) => {
                     const parameter = u.signature.quantified.indexOf(id);
+                    if (picked.has(id)) fail(`Method evidence works only for ${predicate} types`);
                     return (
                         parameter >= 0 &&
                         !u.signature.bounds?.some(
@@ -1534,10 +1549,20 @@ export function verifyTypedProgram(
             if (i.constraint !== undefined) {
                 const c =
                     Number.isSafeInteger(i.constraint) && u.signature.constraints?.[i.constraint];
-                if (!c || i.constraint < 0 || i.arguments.length || i.evidence?.length)
+                const each = (c && c.each) || [];
+                if (
+                    !c ||
+                    i.constraint < 0 ||
+                    i.arguments.length !== each.length ||
+                    each.some((id, k) => i.arguments[k]!.parameter !== id) ||
+                    i.evidence?.length
+                )
                     return fail('Invalid forwarded method constraint');
-                eq(c.type, i.type);
-                return c.type;
+                // Any instance of what the clause states, in the variables that a use picks.
+                const args = new Map(i.arguments.map((a) => [a.parameter, a.type]));
+                const type = mapSemantic(c.type, (id) => args.get(id));
+                eq(type, i.type);
+                return type;
             }
             uses.add(i.definition);
             if (
@@ -1560,8 +1585,29 @@ export function verifyTypedProgram(
                 fail('Wrong method evidence count');
             const evidence: SemanticType[] = [];
             for (const [index, c] of (scheme.constraints ?? []).entries()) {
-                const actual = instantiate(i.evidence![index]!);
-                const required = mapSemantic(c.type, (id) => args.get(id));
+                const given = i.evidence![index]!;
+                const each = new Map(c.each?.map((id, k) => [id, given.each?.[k]] as const) ?? []);
+                const names = new Set(given.each);
+                if (
+                    names.size !== each.size ||
+                    names.size !== (given.each?.length ?? 0) ||
+                    given.each?.some((id) => picked.has(id) || u.signature.quantified.includes(id))
+                )
+                    fail('Method evidence binds the wrong variables');
+                for (const type of [i.type, ...i.arguments.map((a) => a.type)])
+                    mapSemantic(type, (id) => {
+                        if (names.has(id)) fail('A variable of method evidence escapes it');
+                        return undefined;
+                    });
+                names.forEach((id) => picked.add(id));
+                const actual = instantiate(given);
+                names.forEach((id) => picked.delete(id));
+                const required = mapSemantic(c.type, (id) => {
+                    const name = each.get(id);
+                    return name === undefined
+                        ? args.get(id)
+                        : { tag: 'variable', id: name, rigid: false };
+                });
                 if (actual.tag !== 'fn' || required.tag !== 'fn')
                     return fail('Method evidence must be a function');
                 if (
@@ -2503,6 +2549,7 @@ export function verifyTypedProgram(
                                             refs.push(part.source.slot);
                                 } else if (
                                     instruction.op === 'scope' ||
+                                    instruction.op === 'loop' ||
                                     instruction.op === 'inject'
                                 )
                                     scan(instruction.body);
@@ -2591,6 +2638,58 @@ export function verifyTypedProgram(
                         result = verifyBlock(i.body, s);
                         if (!i.body.diverges) feq(result.type, i.out.type);
                         break;
+                    case 'loop': {
+                        feq(i.out.type, irPlain(irUnit()), i.origin);
+                        const list = i.each && take(s, i.each.list);
+                        const pass = clone(s);
+                        // The first pass may rely only on the facts available on every pass.
+                        forgetFacts(pass);
+                        if (i.each) {
+                            const { element } = i.each;
+                            const whole = cap(list!);
+                            const { type } = list!;
+                            if (type.tag !== 'flow' || whole.kind !== 'place')
+                                return fail('A loop goes over a list in a place', i.origin);
+                            eq(read(s, whole), type.read);
+                            if (!full(s, whole.slot)) fail('Use after move', i.origin);
+                            if (emitted.has(element.id))
+                                fail('Duplicate temporary identity', i.origin);
+                            emitted.add(element.id);
+                            if (element.type.tag !== 'flow')
+                                return fail('A loop gives a lens on each element', i.origin);
+                            const { read: held, write: left } = element.type;
+                            eq(type.read, irCon('List', held), i.origin);
+                            eq(type.write, irCon('List', left), i.origin);
+                            // Ending it puts it back in the list, as ending `v[i]` does in `v`.
+                            pass.values.set(element.id, {
+                                type: element.type,
+                                cap: {
+                                    kind: 'call',
+                                    read: held,
+                                    write: left,
+                                    effects: [{ cap: whole, type: type.write }],
+                                    guards: [
+                                        {
+                                            place: whole.slot.place,
+                                            path: [...whole.slot.path],
+                                            version: revision(
+                                                access(pass, whole.slot).version,
+                                                whole.slot.path,
+                                            ),
+                                        },
+                                    ],
+                                },
+                            });
+                        }
+                        const again = verifyBlock(i.body, pass);
+                        if (!i.body.diverges) {
+                            eq(plain(again), irCon('Bool'), i.origin);
+                            agree(s, [pass], [...s.slots.keys()]);
+                            if ([...s.loans].some(([id, loan]) => pass.loans.get(id) !== loan))
+                                fail('A loop pass replaces a loan from outside it', i.origin);
+                        }
+                        break;
+                    }
                     case 'trap': {
                         const d = i.diagnostic;
                         if (

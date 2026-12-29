@@ -361,6 +361,8 @@ export type LinearOps = { loc: Loc; end?: Loc } & (
     | { type: 'braced'; value: Linear }
     // `r.x` lexes as `r`, `.`, `x`; handleSuffixes pairs a dot with the name after it.
     | { type: 'dot' }
+    /** `..to`, or `..` alone where the end of the range follows a gap. */
+    | { type: 'range'; to?: Linear }
     | { type: 'name'; text: string }
 );
 
@@ -402,7 +404,29 @@ export type MethodCandidate = {
     name: string;
     loc: Loc;
     resolved?: string;
+    /**
+     * Set by the binding-mode desugar where the receiver is a `dup` of a shared place. A method
+     * that takes its receiver as a lens is given one on that place, and nothing is copied.
+     */
+    copied?: true;
 };
+
+/**
+ * The place that the receiver of a dot call names, as the lens a method with a lens receiver
+ * takes: a variable or a field path, or what the binding-mode desugar copied from a shared one.
+ */
+export function receiverPlace(n: (Linear | Lens) & { type: 'apply' }): Lens | undefined {
+    if (!n.method || n.fn.type !== 'field') return undefined;
+    let place: Linear | Lens = n.fn.target;
+    if (n.method.copied) {
+        const copied = place.type === 'apply' ? place.args[0] : undefined;
+        if (copied?.type !== 'lens') return undefined;
+        place = copied.lens;
+    }
+    let root = place;
+    while (root.type === 'field') root = root.target;
+    return root.type === 'id' ? (place as Lens) : undefined;
+}
 
 export type Linear =
     | Id
@@ -485,7 +509,11 @@ export type Linear =
     | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
     /** A record built from spreads and field operations, applied left to right. */
     | { type: 'update'; items: RecordItem[]; loc: Loc }
-    /** `spread` marks the list written `[a, ...rest]`. */
+    /**
+     * `spread` marks the list written `[a, ...rest]`. `openRange` marks a `start..end` with no
+     * parentheses or braces around it, whose bounds an operator beside it still joins. One that
+     * is a `start..` has no `end` field yet, and never leaves the parser.
+     */
     | {
           type: 'constructor';
           name: string;
@@ -494,8 +522,14 @@ export type Linear =
           args: Linear[];
           loc: Loc;
           spread?: true;
+          openRange?: true;
       }
     | { type: 'case'; value: Term; matchType?: Id; cases: LinearCase[]; loc: Loc }
+    /**
+     * `for pat in source { body }`, with the binding of a parameter: `mut` and a `lens` pattern
+     * mean what they do there. The pattern is a lens exactly when the source is.
+     */
+    | { type: 'for'; pat: Pat; mut?: true; source: Term; body: Linear; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
     /**
@@ -570,6 +604,10 @@ export const free = (expr: Term | Lens): string[] => {
             const bound = names(expr.pat);
             const two = free(expr.body);
             return one.concat(two.filter((t) => !one.includes(t) && !bound.includes(t)));
+        }
+        case 'for': {
+            const bound = names(expr.pat);
+            return free(expr.source).concat(free(expr.body).filter((t) => !bound.includes(t)));
         }
         case 'case': {
             const res = free(expr.value);
@@ -665,6 +703,10 @@ export const getFree = (
             getFree(bound.union(new Set(lbound)), expr.body, ref, deref);
             return;
         }
+        case 'for':
+            getFree(bound, expr.source, ref, deref);
+            getFree(bound.union(new Set(names(expr.pat))), expr.body, ref, deref);
+            return;
         case 'case': {
             getFree(bound, expr.value, ref, deref);
             expr.cases.forEach((kase) => {
@@ -796,10 +838,10 @@ export type LensPart = { loc: Loc; end?: Loc } & (
     | { kind: 'args'; args: Lens[] }
 );
 
-/** A token of an `if` condition, its branches, or an infix run: keywords, operators and operands. */
+/** A token of an `if` or a `for` after its `in`, or of an infix run: keywords, operators and operands. */
 export type IfPart = { loc: Loc; end?: Loc } & (
     | { kind: 'else' | 'not' | 'if' }
     | { kind: 'op'; op: Op }
-    /** `braced` is written as a `{...}`, which an `if` takes as a branch block. */
+    /** `braced` is written as a `{...}`, which an `if` or a `for` takes as a block. */
     | { kind: 'value'; value: Linear; braced?: boolean }
 );

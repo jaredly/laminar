@@ -47,6 +47,8 @@ which traps if the pattern does not match, or `drop x`.
 | `lambda` | A function value, which moves its free variables in. |
 | `call` | Consumes the callee and the arguments. |
 | `match` | Runs the first arm whose pattern matches. With none, it traps. |
+| `view` | The value twice: once for something that only reads it, and once to keep. |
+| `loop` | Runs a block until it gives `false`. See [Loops](#loops). |
 
 There are no wildcard patterns. A record pattern without `rest` matches only a record with
 exactly the fields it names, so no pattern discards anything but a literal it has matched.
@@ -60,7 +62,8 @@ again. A record is not a tuple, and a record with no fields is not unit.
 A variable has an `id`, unique within one top-level function or unit entry (lambdas
 included), a `hint` the printer names it after, and an optional `must` mark. The mark that
 counts is the one where the variable is bound. `dup` is an ordinary native, and the only way
-to copy.
+to copy. A `view` copies nothing: nothing writes the value while what it gave is in use, and
+nothing of that is kept.
 
 The lowered types describe the runtime values after borrow and error lowering.
 Functions and referenced natives carry signatures. Expressions and variables carry
@@ -89,6 +92,10 @@ discards written out.
 7. A `lambda` that captures a `must` variable must itself be bound to a `must` variable or be
    the result of its block, directly or in tuples and `Ok`s. An `Ok` counts as a tuple does,
    since it is how a function that may throw returns what it returns.
+
+8. The body of a `loop` names only its element and parameters and what it binds itself. It runs
+   more than once, so anything else would be used more than once.
+9. A `must` variable cannot be given to `view`.
 
 It also checks that:
 
@@ -197,6 +204,13 @@ It takes nothing when it is made, so `x := x + 1` reads `x` before the swap does
 reads its lens arguments after everything else, and puts their final values back from its
 result, the last argument first, as nested scopes end. Aliases made by `let y = ~x` or
 `let (a, b) = ~p` are paths into the owner, and need no code.
+
+**Read-only lenses.** A `~x` parameter is passed and returned as a `mut ~x` one is, so a function
+that takes either is called the same way. What a read-only lens is of may be read by others while it
+is in use, so where that can happen the lens gets a `view` of it, and what is put back is dropped.
+That is so of a computed loan, of a call that gives a lens, of a `match`, and of two arguments that
+are of one place. A borrowed match through a read-only lens takes its view apart and builds nothing
+again.
 
 Straight-line code needs no closure. The put-back becomes a `lambda`, called `back` in what
 is printed, only when the lens leaves its function body or joins the lenses of other arms.
@@ -414,6 +428,31 @@ the `Raised` arm of a `match` on that. A `try` whose body cannot throw is its bo
 **A function's lens result** may be given by a `match`, and then each arm ends the function,
 with its own `Ok(focus, back)` or `Raised`.
 
+### Loops
+
+A `loop` in the typed IR becomes a `loop` here, whose passes hand on what is in the places from
+outside that they use. Each leaf of such a place is a parameter. A place that no pass uses is not
+named, since every path leaves in it the parameter that the pass was given.
+
+```
+let (l1, n1) = loop (x in l, n1 = n) {
+    let (r, x1) = dup(x)
+    let n2 = r * 2
+    drop n1
+    (true, x1, n2)
+}
+```
+
+A pass gives whether to go on, then the next value of each parameter, and the loop gives the last
+values. With `x in l` there is a pass for each element of the list `l`. A pass gives its element
+back, and the loop gives the list of them first. `x seen in l` is a loop that only reads, which
+gives neither back.
+
+Where a pass may throw, it gives `Ok` of that, or `Raised` of the error, of its element, and of the
+places it used. The second ends the loop, which gives the same with the list in place of the
+element. A `match` on the outcome follows, as after a `match` that may throw. What every path out of
+the loop has to undo is undone there, once.
+
 ### Rows that throw nothing
 
 The lowering runs on the generic program, where a row variable can stand for what a function
@@ -446,19 +485,18 @@ in a `lambda` that calls it and gives `Ok`.
 
 The full-program Linear IR and JavaScript targets support constants, string
 literals and interpolation, tuples, records and record updates, constructors, moves (of fields and through wrappers too), bindings and patterns, `swap`,
-borrowed lens parameters, direct calls and recursion, owned and borrowed `match`, every
-kind of lens above (lens results, computed loans, lens-valued scopes and matches,
+`for` loops, borrowed and read-only lens parameters, direct calls and recursion, owned and borrowed
+`match`, every kind of lens above (lens results, computed loans, lens-valued scopes and matches,
 constructor lenses and temporary lenses), closures and named local functions, calls of any
 function value, owned lenses (in the typed IR; see above), and these natives: the scalar ones
 (`scalarNativeNames` in [`runtime-values.ts`](../src/runtime-values.ts)), `dup`, `charList`,
 `stringCharCount`, `stringByteCount`, `stringSplit`, `stringJoin`, `stringStripPrefix`,
 `panic`, `assert`, `print`, `write`, `fst`, and the vector ones: `[::]`, `[:push:]`, `[]`,
-`array`, `size`, `swapElements` and `slice`. Also `throw` and `try`, and so every error
+`array`, `size`, `swapElements` and `slice`, with `[:reverse:]` and `[:pop:]`, which only loops use. Also `throw` and `try`, and so every error
 that these natives throw.
 
 Anything else raises `unsupported-linear`, naming the construct. Nothing falls back to another
-evaluator. Read-only lenses outside copying and indexing, dependencies, and tasks
-and channels are left out. Also not supported are every other native (`heapsize`, those that
+evaluator. Dependencies, and tasks and channels, are left out. Also not supported are every other native (`heapsize`, those that
 read input, `random`, files and the network), the early access described under joined
 lenses, a `try` that gives a lens, a `match` of a value of no cases, and widening what a
 function with lenses throws. No program in the tests reaches the last three; the checker
@@ -472,7 +510,8 @@ These targets lower every definition, so one that the entry never calls can stil
 lambda is an arrow function, a tuple is an array and unit is `null`, a record is the array of
 its fields in name order with the names kept beside it, `match` is a chain of `if`s ending in
 a trap, and `drop` emits nothing. A pattern that does not match traps.
-`emit --target js` gives a module whose default export takes the runtime.
+A `loop` is a `for (;;)`, which goes over a list by index and writes each element where it is. A
+`view` is the value itself. `emit --target js` gives a module whose default export takes the runtime.
 
 [`runtime.ts`](../src/backends/js/runtime.ts) implements the natives in the same calling
 convention: one with a lens parameter returns its result and then what the lens holds in the
@@ -488,7 +527,9 @@ writes into the whole. Values are the reference evaluator's, and what they mean 
 [`runtime-values.ts`](../src/runtime-values.ts): records, equality, construction, results,
 interpolation, `charList`, the text natives and the scalar natives. Deep recursion uses the
 JavaScript stack;
-no corpus sample that lowers exceeds it.
+no corpus sample that lowers exceeds it. No call is a jump, not even a last one, so a `for` over a
+type of the user takes stack for each element. The walks in the tests reach 4,000 elements,
+and some overflow at 8,000.
 
 ## Lean
 
@@ -507,11 +548,27 @@ contents. Single-constructor nominal patterns can destructure values in bindings
 
 The subset includes ordinary shared reads, direct mutable borrows, pure put-back
 functions from returned lenses, and closed checked errors.
-The `dup` native maps to copying an immutable Lean value. The emitter keeps
+The `dup` native and `view` map to copying an immutable Lean value. The emitter keeps
 matches and their constructor fields visible to Lean's structural recursion check.
 Each error outcome carries the corresponding Linear IR payload. The emitted
 matches restore final lens values before running the handler, in the order
 specified under [Errors](#errors).
+
+A `loop` becomes a definition beside the function, named after it (`«f$loop1»`), that takes what a
+pass is given and calls itself with what the pass gives the next. One over a list matches the list
+and goes on with its tail. A loop that gives the elements back puts each on the list that the rest
+of the passes give. Where the body calls the function that it is in, the two are `mutual`. A loop
+over a `Range` or a `Vector` is refused by the type, `Int` or `Vector`, which the target does not
+have.
+
+Lean accepts a recursive definition as it is where each call is given something matched out of one
+parameter. [`recursion.ts`](../src/backends/lean/recursion.ts) looks for such a parameter. Without
+one, the definition gives an `Option`, in which `none` stands for a call that never ends, and has
+`partial_fixpoint`. So does whatever calls it, without `partial_fixpoint` unless it needs that
+itself. This is so of every recursive function, not only of walkers. It includes one that takes from
+one list or the other in turn, as a merge does, which Lean may accept as it is. A function value
+whose call may not end is refused, since its type does not say so. That includes the body of a loop
+over a user type that calls such a function.
 
 The [example workflow](../examples/lean-checker/README.md) regenerates the modules
 and checks the proofs with the pinned Lean toolchain. The
