@@ -24,14 +24,14 @@ guards the target is failing.
 
 Probed with small programs on 2026-12-29 (at `6d4df626`), with Lean 4.19.0.
 
-| Source | Result |
-| --- | --- |
-| `Int`, `Float`, `U8`, `U32`, `U64`, `Char`, and their literals and operators | rejected |
-| `==` on a sum type such as `type T = [A, B]` | rejected: native `==` |
-| `"v: ${a}"` | rejected: operation `string` |
-| `match a { "x" -> … }` | rejected: string literal patterns |
-| `Vector(t)` | rejected |
-| mutually recursive functions or types | rejected |
+| Source                                                                                           | Result                                                                           |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `Int`, `Float`, `U8`, `U32`, `U64`, `Char`, and their literals and operators                     | rejected                                                                         |
+| `==` on a sum type such as `type T = [A, B]`                                                     | rejected: native `==`                                                            |
+| `"v: ${a}"`                                                                                      | rejected: operation `string`                                                     |
+| `match a { "x" -> … }`                                                                           | rejected: string literal patterns                                                |
+| `Vector(t)`                                                                                      | rejected                                                                         |
+| mutually recursive functions or types                                                            | rejected                                                                         |
 | recursion that is not structural, e.g. `fn f(a: Bool): Bool { if a { f(false) } else { true } }` | emits, then Lean fails with `fail to show termination`, with no Laminar location |
 
 The last row and mutual recursion matter less than numbers, but numbers make them matter more:
@@ -92,6 +92,7 @@ proofs, so say in the docs that nothing can be proved about float results.
    overflow. Recommend `Int64`. The default `ts` target traps outside ±(2^53 − 1), so a proof does
    not cover that target's behavior there ([related task](ts-int-range-trap.md)). Document that.
 2. **Upgrade the toolchain first?** Recommend yes. In 4.19.0:
+
    - `#eval (-9223372036854775808 : Int64) / (-1)` kills `lean` with `SIGFPE`. A theorem about it
      still checks with `decide`, so the fault is in evaluation, but it blocks differential tests at
      that edge.
