@@ -178,13 +178,6 @@ const readText = (path: string, what: string, source?: SourceUnit): string => {
     }
 };
 
-/**
- * The fixed coordinator-assigned path of the generated bindings file, for every profile. It is
- * reserved (like the Go module's `laminar_generated/`), so an authored declaration can neither
- * name nor supply it; a collision with a derived host file fails the generic path policy.
- */
-export const GENERATED_BINDINGS_PATH = 'laminar_generated/bindings.json';
-
 /** Coordinator-assigned directory of generated configuration/schema modules. */
 export const GENERATED_SCHEMA_DIRECTORY = 'laminar_generated/schema';
 
@@ -721,8 +714,7 @@ function attachAssembly(
     const { profile } = adapter;
     const inputs = materializer ?? diskInputMaterializer(packageRoot);
     // The adapter's assembly declaration decides the host files, with defaults for the fields it
-    // omits; the coordinator assigns the generated bindings file a fixed path outside any
-    // author-controlled tree.
+    // omits. Boundary emission creates the canonical bindings alongside the generated program.
     const declaration = defaultAssemblyDeclaration({
         profile,
         abiVersion: adapter.abiVersion,
@@ -736,7 +728,6 @@ function attachAssembly(
             root: packageRoot,
             profile,
             declaration,
-            bindings: GENERATED_BINDINGS_PATH,
         },
         profile,
     );
@@ -747,18 +738,10 @@ function attachAssembly(
             section.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
     const files = deriveAssemblyFiles(packageRoot, section.value, inputs);
-    // The bindings file is generated from the checked operation and entry IDs, never authored.
-    const bindingFile = prepared.spec.bindings;
-    if (bindingFile?.kind === 'parsed')
-        files.push({
-            path: GENERATED_BINDINGS_PATH,
-            bytes: new TextEncoder().encode(JSON.stringify(bindingFile.file)),
-        });
     prepared.spec.assembly = {
         root: packageRoot,
         profile,
         declaration,
-        bindings: GENERATED_BINDINGS_PATH,
         files,
     };
 
