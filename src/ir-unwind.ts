@@ -9,13 +9,13 @@ import type {
     Cleanup,
     IRBlock,
     IRFunction,
-    IRPattern,
+    IRArmPattern,
     Instruction,
     SlotRef,
     UnwindStep,
     ValueId,
 } from './typed-ir/typed-ir.ts';
-import { nestedBlocks, subpatterns } from './typed-ir/typed-ir.ts';
+import { armPatterns, nestedBlocks, patternBinders } from './typed-ir/typed-ir.ts';
 import type { SemanticFlow } from './frontend/elaborated.ts';
 
 /** Whether control never gets past `i`. */
@@ -137,16 +137,10 @@ function operands(i: Instruction): ValueId[] {
     }
 }
 
-const places = (p: IRPattern): string[] =>
-    p.kind === 'bind'
-        ? [p.slot.place]
-        : p.kind === 'others'
-          ? places(p.inner)
-          : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
-            ? p.items.flatMap(places)
-            : p.kind === 'record'
-              ? subpatterns(p).flatMap(places)
-              : [];
+const places = (p: IRArmPattern): string[] =>
+    armPatterns(p)
+        .flatMap(patternBinders)
+        .map((b) => b.slot.place);
 
 /** Something a scope holds, which leaving it has to deal with. */
 type Owed =

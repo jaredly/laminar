@@ -10,6 +10,7 @@
 import type { SemanticType } from '../core/semantic.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
 import { lowerImportNeeds } from '../specialize/lower-needs.ts';
+import { onePattern } from '../typed-ir/one-pattern.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import type {
     Cleanup,
@@ -378,7 +379,7 @@ export class UnionEraser {
             unit: IRUnit,
         ): (Instruction & { op: 'case' })['cases'] =>
             i.cases.flatMap((arm) => {
-                const p = arm.pattern;
+                const p = onePattern(arm.pattern, i.origin);
                 const body = block(arm.body, unit);
                 if (p.kind !== 'others') return [{ ...arm, pattern: pattern(p, i.origin), body }];
                 const inner = pattern(p.inner, i.origin);
@@ -418,8 +419,8 @@ export class UnionEraser {
                     ...i,
                     cases: i.cases.map((arm) => ({
                         ...arm,
-                        pattern: pattern(arm.pattern, i.origin),
-                        written: pattern(arm.written, i.origin),
+                        pattern: pattern(onePattern(arm.pattern, i.origin), i.origin),
+                        written: pattern(onePattern(arm.written, i.origin), i.origin),
                         body: block(arm.body, unit),
                     })),
                 };

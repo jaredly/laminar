@@ -8,7 +8,8 @@ import { documentSnapshot } from '../src/language-service/documents.ts';
 import { lexicalBindings } from '../src/language-service/lexical.ts';
 import { renameAt } from '../src/language-service/queries.ts';
 import { parseSource } from '../src/parse.ts';
-import { checkSource, CompileError } from './backend/checked-source.ts';
+import { checkSource } from './backend/checked-source.ts';
+import { asOneArm, writtenOut } from './backend/or-pattern-samples.ts';
 
 type Arm = { pat: ArmPat; body: unknown; mut?: boolean; focus?: { written: ArmPat } };
 
@@ -182,18 +183,6 @@ const checked = (source: string): [string, number, string][] => {
     return diagnostics.map((d) => [d.code, d.primary?.span.start ?? -1, d.message]);
 };
 
-/** The arms of a source with `«A | B» -> body;;` written as an arm for each pattern. */
-const writtenOut = (source: string) =>
-    source.replace(
-        /«(mut )?(.*?)» -> ([^]*?);;/g,
-        (_, mut = '', pats, body) =>
-            (pats as string)
-                .split(' | ')
-                .map((pat) => `${mut}${pat} -> ${body}`)
-                .join('; ') + ';',
-    );
-const asOneArm = (source: string) => source.replace(/«|»/g, '').replaceAll(';;', ';');
-
 describe('checking an arm with alternatives', () => {
     // An arm of alternatives that all bind the same names at the same types, and that are all of
     // use, is accepted when, and only when, the arms it stands for are. Each of these is checked
@@ -269,6 +258,8 @@ describe('checking an arm with alternatives', () => {
             expect(writtenOut(source)).not.toContain('«');
             expect({ source, found: checked(writtenOut(source)) }).toEqual({ source, found: [] });
             expect({ source, found: checked(asOneArm(source)) }).toEqual({ source, found: [] });
+            // Its typed IR is made and verified; `or-patterns-run.test.ts` runs some.
+            checkSource(asOneArm(source));
         });
 
     const refused: Record<string, [source: string, code: string, apart?: string]> = {
@@ -570,25 +561,4 @@ test('a name of several patterns is one symbol, renamed everywhere', () => {
     expect(() => renameAt(other, other.units[0]!, short.indexOf('m + 1'), 'held', 1)).toThrow(
         'safely',
     );
-});
-
-// Phase 3 of docs/plans/catch-or-patterns-plan.md replaces this with what they do when run.
-test('until alternatives are lowered, a program that has them does not compile', () => {
-    for (const source of [
-        'fn f(v: [A(Int), B(Int)]) { match v { A(x) | B(x) -> x } }',
-        THROWS + 'fn f(n) { try g(n) catch { A(x) | B(x) -> x } }',
-        'fn f(mut ~v: mut ~[A(Int), B(Int)]) { match ~v { A(x) | B(x) -> { x = 1 } } }',
-        'fn f(mut ~v: mut ~[A(Int), B(Int)]) ~{ match ~v { A(x) | B(x) -> x } }',
-    ]) {
-        let error: unknown;
-        try {
-            checkSource(source);
-        } catch (caught) {
-            error = caught;
-        }
-        expect(error).toBeInstanceOf(CompileError);
-        expect((error as CompileError).diagnostics.map((d) => [d.stage, d.code])).toEqual([
-            ['backend', 'typed-lowering'],
-        ]);
-    }
 });

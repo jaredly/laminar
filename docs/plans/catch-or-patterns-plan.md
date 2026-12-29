@@ -111,7 +111,7 @@ Decisions made:
   `armPattern`, phase 3 has to change what looks at an arm's `pat.type`, such as the search for a
   catch-all in `tryCatch` and `declaration`, which finds a binding by its first binder only.
 
-## Phase 3 — Typed IR and reference execution (complex)
+## Phase 3 — Typed IR and reference execution (complex) — complete
 
 - In [typed lowering](../../src/typed-ir/lower-typed.ts), give `case` and `case-focus` a way to
   associate ordered alternatives with one body and its canonical places. Lower catch alternatives
@@ -124,6 +124,34 @@ Decisions made:
   test without moving or lending, then perform the selected alternative's bindings and execute
   the body once. Add execution cases that expose double evaluation, double cleanup, failed-test
   mutation, and restoration through the wrong constructor.
+
+Decisions made:
+
+- An arm of `case` or `case-focus` has an `IRArmPattern`: an `IRPattern`, or
+  `{kind: "or", type, alternatives}`. `IRPattern` does not include `or`, so the type checker finds
+  every place that has yet to handle one, and they cannot nest. `armPatterns` and `mapArmPattern` in
+  [typed IR](../../src/typed-ir/typed-ir.ts) read either form. The arm has one `body`, `setup` and
+  `restored`, and a scope drops each bound place once, whichever pattern set it.
+- In a value or catch arm, each pattern binds the places of the first, with no path. The verifier
+  checks each against the matched type, and that they bind the same places at the same types.
+- In a borrowed arm, the patterns of `pattern` and `written` keep their binders, unlike those of an
+  arm with one pattern. Each binds a slot of the arm's one view: `place` itself if there is one name,
+  or else `place` at position `i`. This is the only mapping from a pattern to the view, whose type
+  `focusViewType` gives. A `_` is not in the view and has one type before and after. `written` has
+  the same shape and slots in the same order, and the pattern that matched is the one to put back
+  through.
+- The evaluator tests every pattern before it binds or lends anything. To end a borrowed arm it
+  builds the owner from what matched, with the parts of the view in their places, so what the
+  pattern passed over goes back as it was.
+- `optimizeTypedProgram`, which every compiled target starts with, refuses an arm with several
+  patterns (`unsupported-or-pattern`, from [one-pattern.ts](../../src/typed-ir/one-pattern.ts)). Each
+  later pass that takes one pattern asks for it with `onePattern`, which refuses too. Phase 4 removes
+  both, and the calls of `onePattern` are the list of what it has to change. Concrete IR still types
+  an arm's pattern as one, so widening that type lists the same for the C, Go and Wasm emitters.
+- Record erasure needs more than a pattern at a time: for `{x, ...r}` it makes places for the other
+  fields and starts the body by building `r` from them, which must work for every pattern of the arm.
+- The programs in [or-pattern-samples.ts](../../test/backend/or-pattern-samples.ts) run as written,
+  and with an arm written out for each pattern, to the same result.
 
 ## Phase 4 — Backend lowering and parity (complex)
 

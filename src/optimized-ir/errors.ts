@@ -4,6 +4,7 @@ import type { Obligations } from './focus.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import { structuralEqual } from '../structural-equal.ts';
+import { onePattern } from '../typed-ir/one-pattern.ts';
 import {
     nestedBlocks,
     type Instruction,
@@ -332,7 +333,7 @@ export function forwardingErrorRoutes(
                     const arm =
                         v &&
                         i.cases.find((a) => {
-                            const p = a.pattern;
+                            const p = onePattern(a.pattern);
                             return (
                                 p.kind === 'bind' ||
                                 (p.kind === 'others' &&
@@ -348,7 +349,7 @@ export function forwardingErrorRoutes(
                         !arm ||
                         arm.setup?.length ||
                         arm.restored?.length ||
-                        !bind(arm.pattern, v)
+                        !bind(onePattern(arm.pattern), v)
                     ) {
                         failed = true;
                         break;

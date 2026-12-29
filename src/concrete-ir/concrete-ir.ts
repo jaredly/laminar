@@ -177,7 +177,9 @@ export type ConcreteInstruction =
           origin: string;
           /** The owner's lens. */
           value: string;
-          cases: (Omit<FocusArm, 'body'> & {
+          cases: (Omit<FocusArm, 'body' | 'pattern' | 'written'> & {
+              pattern: IRPattern;
+              written: IRPattern;
               body: ConcreteBlock;
               /**
                * `in-place`: every field keeps its layout, so the view may be the owner's own

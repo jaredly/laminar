@@ -6,6 +6,7 @@
 import { semanticRecord, type SemanticType, type Step } from '../core/semantic.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
 import { child, key, pathKey } from '../keys.ts';
+import { onePattern } from '../typed-ir/one-pattern.ts';
 import {
     eraseRecords,
     irPlain,
@@ -267,8 +268,8 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                         ...i,
                         cases: i.cases.map((arm) => ({
                             ...arm,
-                            pattern: pattern(arm.pattern, i.origin).pattern,
-                            written: pattern(arm.written, i.origin).pattern,
+                            pattern: pattern(onePattern(arm.pattern, i.origin), i.origin).pattern,
+                            written: pattern(onePattern(arm.written, i.origin), i.origin).pattern,
                             body: block(arm.body),
                         })),
                     });
@@ -276,7 +277,7 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                     instructions.push({
                         ...i,
                         cases: i.cases.map((arm) => {
-                            const erased = pattern(arm.pattern, i.origin);
+                            const erased = pattern(onePattern(arm.pattern, i.origin), i.origin);
                             return {
                                 ...arm,
                                 pattern: erased.pattern,

@@ -3,6 +3,7 @@ import {
     borrowedParameters,
     scalarCopyType,
 } from '../typed-ir/place-semantics.ts';
+import { onePattern } from '../typed-ir/one-pattern.ts';
 import {
     nestedBlocks,
     type Cleanup,
@@ -154,7 +155,7 @@ function borrowMatches(
             return undefined;
         const bound = new Set<string>();
         if (
-            !match.cases.every((arm) => namesParts(arm.pattern, bound)) ||
+            !match.cases.every((arm) => namesParts(onePattern(arm.pattern), bound)) ||
             !match.cases.every(
                 (arm) => !edges(arm).length && onlyReads(arm.body, bound, shared, slot.place),
             )

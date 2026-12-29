@@ -1,5 +1,6 @@
 import type { SemanticType } from '../frontend/elaborated.ts';
 import { borrowedArguments, copiesFreely } from '../typed-ir/place-semantics.ts';
+import { onePattern } from '../typed-ir/one-pattern.ts';
 import {
     definedFunction,
     nestedBlocks,
@@ -93,7 +94,9 @@ class Body {
             if (i.op === 'call') this.calls.push(i);
             if ('out' in i) this.made.set(i.out.id, i);
             if (i.op === 'bind' || i.op === 'case')
-                for (const pattern of i.op === 'bind' ? [i.pattern] : i.cases.map((c) => c.pattern))
+                for (const pattern of i.op === 'bind'
+                    ? [i.pattern]
+                    : i.cases.map((c) => onePattern(c.pattern)))
                     typedPlaces(pattern).forEach(({ place }) => this.binders.set(place, i));
             for (const id of operands(i)) this.consumers.set(id, i);
             for (const nested of nestedBlocks(i)) {
@@ -209,11 +212,11 @@ class Body {
                 (arm) =>
                     !arm.setup?.length &&
                     !arm.restored?.length &&
-                    namesParts(arm.pattern, new Set()),
+                    namesParts(onePattern(arm.pattern), new Set()),
             ) &&
             arms.some((arm) => this.rebuilds(arm.body, type)) &&
             arms.every((arm) =>
-                typedPlaces(arm.pattern).every(
+                typedPlaces(onePattern(arm.pattern)).every(
                     (part) => copiesFreely(part.type) || this.fate(arm.body, part.place) === 'kept',
                 ),
             );

@@ -1,5 +1,6 @@
 import { verifyIR } from '../verification.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
+import { requireOnePattern } from '../typed-ir/one-pattern.ts';
 import type { IRUnit, TypedProgram } from '../typed-ir/typed-ir.ts';
 import type { OptimizationMemo } from '../cache-types.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir.ts';
@@ -14,6 +15,7 @@ import { verifyOptimizedProgram } from './verify.ts';
  * each read that unit alone (see `src/unit-cache.ts`), then frozen whole.
  */
 function optimizeUnit(unit: IRUnit, passes: boolean): IRUnit {
+    requireOnePattern(unit);
     const clone = clonePlain(unit);
     if (passes) {
         // Alias cleanup must precede recognizers so newly direct operations are
