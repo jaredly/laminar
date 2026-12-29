@@ -436,7 +436,9 @@ caller reaches. Bring every ledger row to a disposition, including the `pending`
 **Done when:** no ledger row is `pending`, and each guard class states why checked source cannot
 reach it.
 
-### D. Documentation (simple)
+### D. Documentation (simple) — done
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-d--documentation)).
 
 Replace the old trap contract in the language guide and cheatsheet, backend contract and feature
 matrix, optimized and linear IR notes, TS and Wasm backend docs, and any open plan that still

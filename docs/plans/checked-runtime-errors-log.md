@@ -307,3 +307,22 @@ an owner decision), no message for C stack exhaustion, direct Wasm console failu
   `laminar: stack exhaustion: recursion is too deep` and exits 71. Libraries and hosted builds do
   not link it.
 - Updated the direct Wasm golden hashes and cost baselines.
+
+## Phase D — documentation
+
+- The [language guide](../language-guide.md#runtime-failures) has one section stating the end claim:
+  domain failures are checked errors with labels and payloads from `src/runtime-errors.ts`, and
+  the exceptions match the ledger (host memory, stack exhaustion, default `ts` `Int` range, transfer
+  limits). The cheatsheet, feature matrix and TypeScript backend doc link to it.
+- Checked against the compiler: `Float` `/` and `%` declare `DivisionByZero` (the conservative
+  typing from phase 3), and a `Float` division by zero still yields infinity. The guide says so.
+  The default `ts` target stops with `LaminarTrap: Int exceeds the safe range; use exact integers`
+  for an empty throws row, exit 70, while the reference target wraps.
+- Reviewed and left unchanged: the `trap` IR notes in the optimized and linear IR docs, the Wasm
+  backend doc (its traps are the fatal `trap` and the arena limit), the host-boundary and platform
+  docs, the hot-reload note, and the dependent-types plan, which already has no trap effect.
+- Not changed: `docs/done/` history. The phase D list names the backend contract, which lives there
+  and was left as written. Its resource-limit section already states the memory-exhaustion decision.
+- Not verified: the native-backend section of the platform guide, under tea-ui, says host stdout and
+  read failures are fatal (exit 70) on every adapter. It describes that platform's adapters, so it
+  was left as written. It should be checked against the platform's declared operations.

@@ -61,7 +61,7 @@ explain the non-obvious cells.
 | Owned lens parameters (`own ~x`) | Yes | Partial¹⁰ | Yes | Yes | Yes | Yes |
 | Returned lenses, lens-valued matches/scopes, manual restoration (`lens`, `aslens`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Checked errors (`throw`, `try`/`catch`, throws rows) | Yes | Yes | Yes | Yes | Yes | Yes |
-| Fatal traps (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |
+| Domain failures as checked errors (`panic`, `assert`, arithmetic/conversion/bounds checks) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Channels, sleep (`chanNew`, `chanSend`, `chanRecv`, `sleep`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
 | Tasks (`async`, `Task`) | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
 | Task groups (`Task.all`, `Task.race`) and lists of tasks | Yes | No¹¹ | Yes¹² | No¹³ | Yes¹⁴ | No¹⁵ |
@@ -78,9 +78,11 @@ explain the non-obvious cells.
 
 ### Footnotes
 
-1. Default TypeScript `Int` is a checked `number` that traps outside ±(2⁵³ − 1); use
-   `--ints exact` or `// laminar: ints default|exact` for wrapping `bigint`. `U64` is always
-   `bigint`. The two modes apply to the whole program.
+1. Default TypeScript `Int` is a checked `number`. Outside ±(2⁵³ − 1) it stops with a `LaminarTrap`
+   (`int-range`) instead of wrapping. This is a current limitation; see
+   [Runtime failures](language-guide.md#runtime-failures). Use `--ints exact` or
+   `// laminar: ints default|exact` for 64-bit `bigint`. `U64` is always `bigint`. The two modes
+   apply to the whole program.
 2. Direct Wasm uses a bounded arena (`maxMemoryPages`, default 16 MiB) reclaimed at entry end;
    a deep or allocation-heavy run can exhaust it. There is no GC and no tail-call arena reclaim
    (see [Wasm limits](wasm-backend.md#allocation-and-limits)).
