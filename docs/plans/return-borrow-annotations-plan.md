@@ -1,6 +1,7 @@
 # Return borrow annotations
 
-Status: draft. This proposes language and compiler work; the syntax below is not implemented.
+Status: in progress. Stage 0 is complete (see [Decisions](#decisions)); the syntax below is not
+implemented. Where an earlier section and Decisions differ, Decisions wins.
 Signatures use the spellings from the [read-only lenses plan](../done/readonly-lenses-plan.md), which should
 land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
 
@@ -193,8 +194,9 @@ fn prepare(mut ~db, sql) ~{
 holds that statement, and finalization needs only the statement. Public callers use
 `let s = ~Stmt.prepare(~db, sql)` and need no separate `scoped` call.
 
-Rename the manifest operation binding to `Stmt.prepareRaw`, retaining the existing host symbols
-and wire signature. Migrate low-level misuse fixtures to the raw name deliberately. Existing
+Host symbols are derived from Laminar names (`src/platform/foreign-names.ts`); the sqlite manifest
+has no per-operation bindings or overrides. So renaming the operation renames the host functions
+(`stmt_prepare_raw` in C, `stmtPrepareRaw` in TypeScript). The wire signature is unchanged. Migrate low-level misuse fixtures to the raw name deliberately. Existing
 module-level visibility means the raw member remains accessible; hiding it is separate work.
 Keep `Db.withSecond` and transaction error policies unchanged: a cleanup still cannot throw.
 
@@ -205,7 +207,7 @@ The change extends existing machinery rather than only the parser:
 | Area | Current behavior and required work |
 | --- | --- |
 | `src/frontend/ast.ts` and frontend grammar | Function types have positional `Type[]` arguments and no return-borrow clause. Add clause locations and optional parameter labels; regenerate the parser through the repository script. |
-| `src/frontend/infer.ts` | `resultOwnership` classifies a result from the presence of borrowed parameters; `resultType` enforces that rule. `call` retains all borrowed arguments in result targets/provenance and delays their restoration. Replace those decisions with the effective return contract and validate the producer body. Include recursive ownership seeding. |
+| `src/frontend/infer/` | `resultOwnership` (`places.ts`) classifies a result from the presence of borrowed parameters; `resultType` (`annotations.ts`) enforces that rule. `call` (`visit/call.ts`) retains all borrowed arguments in result targets/provenance and delays their restoration. Replace those decisions with the effective return contract and validate the producer body. Include recursive ownership seeding. |
 | `src/frontend/types.ts` | Carry the relationship in function types, comparison, copying and schemes. Extend `printType` to display the canonical clause. Audit all reconstruction of function types so metadata is preserved. |
 | `src/frontend/elaborated.ts` and `src/typed-ir/typed-ir.ts` | Preserve the relationship in checked semantic types and their mapping, equality and serialization. |
 | `src/typed-ir/verify-ir.ts` | `verifyCall` currently holds all borrowed-argument restorations in a computed result. Verify the release/retention split independently, and check function bodies against the contract. Forged metadata must fail verification. |
@@ -214,52 +216,269 @@ The change extends existing machinery rather than only the parser:
 | `src/frontend.ts` | Displayed signatures use `printType` and abbreviate effect/error spans. Keep return borrowing visible in both full and abbreviated forms. |
 | Module interfaces and build keys | Preserve canonical indices across module boundaries; fingerprint the contract wherever changing it affects checking or emitted completion behavior. Parameter-label renaming must not change semantic identity. |
 
+## Decisions
+
+Recorded in stage 0. The fixtures are `test/backend/return-borrow-samples.ts`;
+`test/return-borrows.test.ts` checks each one with its clause stripped (16 passing) and lists the
+feature behavior as `it.todo`.
+
+### Fixtures, permissions and traces
+
+Each output line is one `record` call. "Today" is the same program without labels and clauses.
+
+| Fixture | Signature | Caller permissions | Completion trace or diagnostic | Today |
+| --- | --- | --- | --- | --- |
+| Independent resource lens | `open :: (db: mut ~Int) => own ~Int borrows []` | `db` is readable and writable while results live; two results coexist | `open 1`, `open 2`, `db 3 a 101 b 102`, `close 102`, `close 101` | `use-while-borrowed` |
+| True projection | `second :: (pair: mut ~(Int, Int)) => mut ~Int borrows [pair]` | `pair` is blocked until the result ends, free after | `p (1, 7)`; reading `p` early is `use-while-borrowed` | same |
+| Projection claiming independence | `... => own ~Int borrows []` | none | `unlisted-borrow` | accepted as `mut ~Int` |
+| Cleanup captures an input | `tracked :: (log: mut ~Int) => mut ~Int borrows [log]` | `log` is blocked while the result lives | `held 5`, `cleanup`, `log 5`; with `borrows []` it is `unlisted-borrow` | same |
+| Cleanup inside a tuple of lenses | `both :: (log: mut ~Int, other: mut ~Int) => mut ~(Int, Int) borrows [other]` | none | `unlisted-borrow` for `log` | accepted |
+| Two inputs, one retained | `session :: (config: mut ~Int, count: mut ~Int) => mut ~Int borrows [count]` | `config` free, `count` blocked | `config 2 s 1`, `session done`, `count 1` | `use-while-borrowed` |
+| Owned-lens transfer | `adopt :: (handle: own ~Int, config: mut ~Int) => own ~Int borrows []` | `h` moves in; `config` free; the result can move to `consume(own ~h)` | `config 1`, `consume 7`, `made closed`, `after 2`; listing `handle` is `invalid-borrows` | `use-while-borrowed` |
+| Indirect call | `use :: ((mut ~Int) => own ~Int borrows [], mut ~Int) => ()` | inside `use`, `db` is free while `make(~db)` lives | `open 1`, `db 9 s 101`, `close 101` | `use-while-borrowed` |
+| Incompatible callback | parameter `(mut ~Int) => mut ~Int`, given `open` | none | `borrow-contract-mismatch` | accepted |
+| Wrapper for a callback | `held :: (mut ~Int) => mut ~Int` with `fn held(mut ~db) ~open(~db)` | retains `db`, though `open` would not | `open 1`, `s 101`, `close 101` | same |
+| Type-changing computed input | `retype :: (slot: mut Int/String) => own ~Int borrows []`, called as `retype(~logged("d", ~d))` | `d` is a `String` and free while the result lives | `restore d was 1`, `d was 1 s 1`, `made closed` | `use-while-borrowed` |
+| Mixed computed inputs | `mix :: (a: mut ~Int, b: mut ~Int, c: mut ~Int) => mut ~Int borrows [b]` | `a` and `c` free, `b` blocked | `restore c 3`, `restore a 1`, `held 2`, `restore b 2`, `done` | `held 2`, `restore c 3`, `restore b 2`, `restore a 1`, `done` |
+
+Completion order: at a successful yield, unlisted arguments complete last-first; listed ones
+complete last-first when the result ends. On a checked throw before the yield, every argument
+completes last-first and then the caller unwinds, as today.
+
+### Spelling
+
+- The clause is `borrows [a, b]` or `borrows []`, after the lens result and its `!` suffix and
+  before `where`. It needs a space before `[`. It binds to the innermost arrow. `borrows` is
+  contextual: `=> borrows` and `~borrows` stay ordinary names.
+- Parameter labels are `name: Type` in the argument list of a written function type, before any
+  `mut` or `own`: `(handle: own ~Int, config: mut ~Int)`. Positional references (`borrows [1]`)
+  are rejected.
+- Both forms were prototyped in `laminar.cst` with the real generator (then reverted) and parse
+  with `A/B`, `~((Int) => Int)`, `![...]`, dotted names, record fields, nested arrows and `where`.
+  Today they are all syntax errors, so no existing program changes meaning.
+- `mut ~Int/String` does not parse today; a type-changing lens is written `mut Int/String`.
+- The clause is read only in written function types (signatures, aliases, parameter annotations,
+  `where` method types), not in the inline result annotation of `fn` (`fn f(x): ~A`), which is one
+  unspaced atom. A `fn` expression has a reduced contract only through the `::` signature of its
+  definition; every other lambda retains all. The wrapper for a mismatch is a named definition
+  with a signature.
+- Printed types always show the clause on a lens result. Labels are printed only for listed
+  parameters and are always `argN` (1-based position), e.g.
+  `(arg1: mut ~a, mut ~b) ={![]}> mut ~a![] borrows [arg1]`. Source labels are not kept in types,
+  so renaming them cannot affect equality, fingerprints or output.
+
+Ownership stays explicit: `own` is required exactly when the effective list is empty, so
+`=> own ~T` without a clause on a function with borrowed parameters is still
+`lens-ownership-mismatch`.
+
+### Representation: the released set
+
+A function type stores `released?: number[]`, not the retained list: the sorted indices of the
+borrowed lens parameters (`mut ~` or `~`) that the result does **not** retain. It is absent when
+empty.
+
+- Omission and a clause listing everything are the same value, absent. Old programs' types, keys
+  and behavior do not change, and no list has to be built while lens modes are still unknown.
+- Retained = borrowed lens parameters minus `released`. A lens result is owned exactly when that
+  is empty.
+- Two function types match only if `released` is equal. It is part of `typeKey`, `ownershipKey`
+  and `ownershipFits`. There is no conversion.
+- A call of a callee whose type is not yet known retains everything, which fixes that type's
+  contract. So a signature's parameter types that carry `released` must be unified before the
+  body is checked.
+
+Concrete contracts therefore work with the existing higher-order uses: the lens-returning
+callbacks in `test/readonly-lens-functions.test.ts` and `test/shared-lenses.test.ts` omit clauses
+on both sides, so both retain all, and no program under `examples/` takes such a callback. The one cost is that an independent producer needs a named
+wrapper to be passed where a callback omits the clause. No automatic precise inference and no
+variance.
+
+### How a body proves its bound
+
+No fixpoint over recursion groups is needed: a definition's contract is syntactic (its signature,
+else "all"), so self and mutual calls use it as an assumption while each body is checked against
+it.
+
+Relevant facts about today's checker (`src/frontend/infer/`):
+
+- Values read from a lens parameter are copies, `dup`s or moves (a move must be refilled, and
+  moving out of a `~` parameter is refused). Only *places* keep a live dependency: the parameter,
+  aliases of it, match bindings and lenses built on those. Closures cannot capture borrowed lenses.
+- `View.targets` / `View.provenance` (`context.ts`) are used by `checkLensBody`
+  (`visit/lambda.ts`) for `escaping-lens`, following `Root.owners`. They are **not** enough here:
+  a computed lens (`aslens` in `infer.ts`) has `targets = [temporary, ...free names of the
+  cleanup]` but `provenance = []`, so a tuple or constructor containing one forgets the cleanup;
+  and a `let m = ~...` scope inside a lens body defers `m`'s restoration to the result's end
+  without listing it in either.
+
+So add `View.holds: Binding[]`, "every binding that ending this lens may touch" (default
+`targets`), and `Root.holds` for computed-lens and case-focus roots:
+
+| Lens form | `holds` |
+| --- | --- |
+| name or field | its binding |
+| tuple, constructor | union of the parts' `holds` |
+| call | union of `holds` of the retained lens arguments only |
+| computed (`lens x <- ...`) | `targets` (temporary and cleanup's free names) |
+| `let m = ~a` scope | body's plus `a`'s binding |
+| `let m = ~<computed>` scope | body's plus the value view's |
+| plain `let` scope | body's |
+| `case` | union of the arms' plus the matched lens's |
+
+`checkLensBody` closes `view.holds` over `Root.owners` and `Root.holds`. If it reaches the root of
+a lens parameter whose index is in `released`, report `unlisted-borrow` at the clause, with the
+use as a related place. `own ~` parameters are never in the list. An unreached parameter is not
+touched by the deferred part, so the existing end-of-body restoration checks already hold at the
+yield.
+
+### Semantic IR and verifier
+
+- `SemanticType` `fn` gains the same `released?: number[]`. No new instruction: `call` reads it
+  from the callee's type, and release is purely a caller-side action. Callee code and ABI are
+  unchanged.
+- `verifyCall` (`verify-ir.ts`): after building the unwind state (all arguments restored), apply
+  the released lens arguments last-first at once, and put only retained ones in the `call`
+  capability's `effects` and `guards`. A result with none retained then has no targets, which is
+  what `give` already requires of a movable lens.
+- Body check, independent of the checker's `holds`: after checking that released parameters are
+  full and hold their `write` type, mark their places gone while running `apply` on the result
+  capability. Any deferred restoration or cleanup that reaches one fails. Forged `released`
+  metadata is therefore rejected.
+
+### Runtime and backends
+
+All paths release the same way: after a successful return, finish unlisted arguments
+last-first, then wrap the result so that only listed ones finish with it. A throw is unchanged.
+A call with work after it is not a tail call. See stage 2 for each path. A path that has not been
+done must refuse a call whose callee has `released` (`unsupported-borrows`), never silently
+retain.
+
 ## Implementation stages
 
-### Stage 0 Prove the model and settle the spelling
+### Stage 0 Prove the model and settle the spelling (complex) - complete
 
-Write small acceptance/rejection fixtures before changing the SQLite API. Cover an independent
-resource lens, a true projection, a cleanup that captures an input, two inputs with one retained,
-an owned-lens transfer, an indirect call and a type-changing computed input.
-Trace when each input restores and when each cleanup runs. Decide how the body proves its
-declared dependency bound and how semantic IR represents the split. Confirm that concrete
-higher-order contracts and the compatibility default are workable. Settle named labels and the
-`borrows` clause with copyable displayed examples. Record decisions here before implementation.
+Done: fixtures, prototype of the grammar, and the decisions above.
 
-Exit condition: each fixture has an agreed signature, caller permissions and completion trace.
+### Stage 1a Parse and record the contract (complex)
 
-### Stage 1 Represent and display the contract
+- `src/frontend/laminar.cst`, then `bun run laminar-parser`; check in both generated files.
+  - `TypeParam:Type @layout(value)`: `[":" label:id type:Type]`, else `type:Type`. Use it for the
+    argument list of every function-type rule: `Type`, `ConstrainedType`, `MethodConstraint` and
+    the function-typed `FnArg` rules. The value layout is needed so `:` splits first.
+  - `BorrowList`: `["[," ...id]`, `["[" id]`, `["["]`.
+  - In `Type`, before the last grouping rule: `[" " result:Type "borrows" list:BorrowList]` gives a
+    temporary node. `mutType` and `ownType` must push through it (`own ~A borrows []` reads as
+    `own (~A borrows [])`). The function-type rules move it from their body onto the `fn` node;
+    one that is anywhere else is a fault. `ConstrainedType` also needs
+    `[" " ann:Type "borrows" list "where" clause]`.
+- `src/frontend/ast.ts`: `fn` type gets optional `labels` and `borrows: {names, loc}`.
+- `src/frontend/infer/annotations.ts`: resolve names to `released`. `invalid-borrows` for an
+  unknown or repeated label, a label of a plain or `own ~` parameter, or a clause on a non-lens
+  result. `resultType`'s `borrows` becomes "some borrowed lens parameter is not released".
+  Until stage 2a, a non-empty `released` reports `unsupported-borrows`.
+- `Ty` `fn` in `src/frontend/types.ts` gets `released`. Every place that rebuilds a function type
+  must keep it: `fn()`, `mapType`, `mapEffects`, `unifyInner` (compare; new diagnostic
+  `borrow-contract-mismatch` suggesting a named wrapper), and each `fn(` call that rebuilds a type
+  in `infer.ts` (including `openOwnership`), `infer/visit/call.ts` (`deferNeeds`,
+  `callType`, `forwardTo`, `sent`, `fitKind`, `argumentType`), `infer/effects.ts`,
+  `infer/nominal.ts`. Prefer one helper that rebuilds from an original.
+- Semantic types: `src/frontend/elaborated.ts`, `src/core/ir-scheme.ts`, `src/core/semantic.ts`,
+  `src/typed-ir/typed-ir.ts` (`mapSemantic`, `typeKey`, `ownershipKey`, `ownershipFits`),
+  `src/lowering/erase-unions.ts`, `src/boundary/function-types.ts`, `transfer.ts`,
+  `fingerprint.ts`, and the `fn` rebuild at the end of `verify-ir.ts`. Check module interfaces and
+  `src/frontend/check-keyer.ts` carry it.
+- Tests: parser cases beside `test/function-type-syntax.test.ts`; diagnostics. Test metadata
+  plumbing below the `unsupported-borrows` gate with constructed types.
 
-Implement grammar, AST, canonical function-type metadata, module transport and signature printing.
-Normalize omitted clauses to the existing all-inputs behavior. Preserve metadata through all type
-transformations and published-signature suggestions. Add parser/printer round trips, nested-arrow
-label scoping and semantic equality tests. Reject reduced clauses as not yet supported until the
-checker and execution paths enforce them; parsing an annotation must not grant new permissions.
+### Stage 1b Display the contract (simple, but touches many expectations)
 
-Exit condition: old programs retain their behavior, and every displayed lens-return signature
-shows its effective borrow list without introducing spurious type differences from label names.
+- `printType` (`src/frontend/types.ts`): for a lens result, append `borrows [...]` after the
+  result's `!` suffix and label the listed parameters `argN`. Retained = `flow` parameters whose
+  `lensMode` is not `own`, minus `released`. Check the spans used by `printSchemeSpans` and
+  `src/frontend.ts` abbreviation.
+- `src/published.ts` `writable`: a result is owned when nothing is retained, not when there is no
+  borrowed parameter.
+- Update expected strings and snapshots (for example `test/dual-lens-syntax.test.ts`,
+  `test/replaceable-flag.test.ts`, `test/async.test.ts`; search tests for printed lens results).
+  Add a print, reparse, recheck round trip.
 
-### Stage 2 Check reduced contracts and enforce completion
+Exit condition for stage 1: old programs behave as before and every displayed lens-return
+signature shows its list.
 
-Implement body dependency validation, call-site target/provenance selection, ownership decisions,
-and restoration timing. Update checked semantic IR, its independent verifier, the reference
-evaluator and native/TypeScript lowerings together. Keep the feature unavailable on any execution
-path that has not implemented the same contract. Audit cleanup effects, checked unwinding,
-temporary arguments, debug checks, optimized calls, tail calls and transferred owned lenses.
+### Stage 2a Checker, verifier and reference evaluator (complex)
 
-Exit condition: independent and selectively borrowing producers work through direct and indirect
-calls; dishonest annotations and malformed IR cannot release a live dependency early.
+- `infer/places.ts`: `resultOwnership` and `seedOwnership` take `released` from the stated
+  signature (`host.statedResult` needs to expose it). `infer/visit/lambda.ts`: the root
+  definition's function type carries it (other lambdas do not), and `checkLensBody` does the
+  `holds` check.
+- `infer/context.ts`, `infer.ts` (`lensInner`, `aslens`), `visit/let.ts` (`letBody`,
+  `sharedAlias`, `computedAlias`), `visit/case.ts`: maintain `holds` as tabled above.
+- `visit/call.ts`: `callType` copies `released` from a known callee into `used`. `settleLenses`
+  splits borrowed arguments by index; released ones are restored right after the `throwPoint`,
+  so their cleanup effects and type changes happen at the call; `lensView` gets targets,
+  provenance, `holds` and `restore` from the retained ones only.
+- `infer.ts`: unify a signature's parameter types before the body when any nested arrow has
+  `released` (see `restateParameter` in `lambda.ts`, whose test is syntactic and misses aliases:
+  test the resolved type).
+- `verify-ir.ts` as above. `src/typed-ir/lower-typed.ts` should need no new instruction.
+- `src/eval-typed.ts` `performCall`: split `borrowed` by `signature.released`; finish released at
+  once after a normal return.
+- Remove the checker's `unsupported-borrows` gate and add one in each lowering that is not done:
+  TS, concrete (C, Go, Wasm), linear (`js`, `linear`) and Lean.
+- Tests: turn `test/return-borrows.test.ts` into reference tests of `source` against `feature`.
+  Add recursion, method call, module import, throw before yield (all restored), a branch over two
+  inputs, a `let`-scoped computed lens, and forged-IR rejection.
 
-### Stage 3 Migrate SQLite and document the rule
+### Stage 2b TypeScript backend (complex)
 
-Replace raw acquisition with `prepareRaw`, make `prepare` the independent producer, update manifest
-keys, and migrate SQLite and SQLite REPL examples and shared modules. Adapt low-level fixtures
-without weakening their misuse assertions. Update the author guide and add the new rule beside
-the existing lens ownership documentation, clearly superseding the old all-inputs restriction.
+`src/backends/ts/lower/calls.ts` (`finishArguments`, `guardedLens`, `returnSelfCall`),
+`lower/endings.ts`, `lower/places.ts`, `lower/function.ts` (`pending`/`settle`: released finishes
+of a self tail call belong to `prepare`, which runs at return). `finishArguments` must split its
+list into "now" and "with the result". Run the fixtures on `ts`, debug and not.
 
-The old phase-6 compiler cannot parse this new annotation. Preserve the declaration/adaptor
-extensibility proof using a compatible fixture or explicitly version its compiler baseline;
-do not simply remove the historical gate or claim the old compiler supports the new syntax.
+### Stage 2c C, Go and direct Wasm (complex)
+
+`releasedArguments(type)` belongs in `src/typed-ir/place-semantics.ts`. Layouts erase semantic
+types, so put `released` on the concrete call instruction: `src/concrete-ir/lower-concrete.ts`,
+`concrete-ir.ts`, `verify-concrete.ts`, `print-concrete.ts`. Then:
+
+- C `src/backends/c/lower/calls.ts`: `finishes` needs argument indices; emit released ones after
+  the failure edge and give `runtimeLens` and `forwarded.rest` only the retained ones. Check
+  `lower/lenses.ts` forwarding and `tail-calls.ts`.
+- Go `src/backends/go/lower/calls.ts` (and `adapters.ts`): the same split.
+- Wasm `src/backends/wasm/lower/calls.ts`: `finishAll` released adapters at once; `defer` and its
+  consumed set cover only retained ones.
+- Audit `src/specialize/lens-specialization.ts`, `src/backend/lens-forward.ts` and `handed`
+  paths for anything assuming that a lens result keeps all its arguments.
+
+### Stage 2d Linear path and optimizer audit (complex)
+
+- `src/linear-ir/`: a lens-returning signature gives `[focus, back]` and `back` returns all
+  arguments. Released finals must instead be returned with `[focus, back]`
+  (`lowerLinearSignature` in `linear-types.ts`, the callee's lens tail and the call in
+  `lower-linear.ts`, `verify-linear*.ts`). Lean may stay refused.
+- `src/optimized-ir/provenance.ts` and the passes that read its facts: a call may now restore
+  released places at return. Run fixtures optimized, on all backends.
+
+Exit condition for stage 2: independent and selectively borrowing producers work through direct
+and indirect calls on every path; dishonest annotations and malformed IR cannot release a live
+dependency early.
+
+### Stage 3 Migrate SQLite and document the rule (simple)
+
+- In both `examples/platforms/sqlite/platform/Stmt.lm` and `sqlite-repl/platform/Stmt.lm`: rename
+  `hosted prepare` to `prepareRaw`, replace `scoped` with the `prepare` producer shown above.
+  Rename the host functions in `host/c/sqlite_part.c` (and its `host->stmt_prepare` slot) and
+  `host/ts/sqlite_part.ts`.
+- Migrate `Query.lm` in both platforms, `sqlite/apps/`, `sqlite/leaky/`, `sqlite-repl/apps/`, both
+  Readmes where they show code, and the snippets and binding names in
+  `test/platforms/phase6-sqlite*.test.ts` and `web-sqlite.test.ts`. Raw misuse fixtures use
+  `prepareRaw`, keeping their expected diagnostics. `phase6-stage0` has its own spike platform.
+- Regenerate `web/bundled-platform-files.ts` with `scripts/bundle-playground-platforms.ts`.
+- Docs: `docs/language-guide.md`, `docs/language-cheatsheet.md`, `docs/platform-author-guide.md`.
+- There is no historical "phase-6 compiler" gate to preserve: the extensibility tests run the
+  current compiler on declaration and host edits only.
+- Move this plan to `docs/done/`.
 
 Exit condition: the public example uses `~Stmt.prepare` directly, its output is unchanged, and the
 signature alone explains why the database remains available.
