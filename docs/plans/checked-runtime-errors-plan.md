@@ -1,6 +1,7 @@
 # Plan: replace runtime traps with checked exceptions
 
-Status: phases 1–6 implemented; phases 7–8 remain; see [implementation log](checked-runtime-errors-log.md). Written 2026-11-30 after inspecting the runtime import registry,
+Status: phases 1–6 implemented; what is left of 7–8 is listed under
+[Completion phases](#completion-phases); see [implementation log](checked-runtime-errors-log.md). Written 2026-11-30 after inspecting the runtime import registry,
 typed evaluator, C/Go lowering (and the since-removed Zig backend), exception rules, and test runners. The phase gates below govern the migration; incomplete work is tracked explicitly.
 
 ## Goal
@@ -375,3 +376,62 @@ catchability, cleanup, or backend agreement.
 
 Completion is demonstrated by caught typed errors and continued execution after
 the handler, not merely a nonzero exit or a matching failure message.
+
+## Completion phases
+
+Written 2026-12-29. Main is green in CI, so the corpus migration of phase 7 is done: the failing
+lists in the log are history. These are the gaps left.
+
+### A. Compiled assertion values (complex)
+
+C, Go and direct Wasm raise `assertEqual failed` alone. They must raise the same
+`AssertionFailed` payload as the reference evaluator, byte for byte, for every type `assertEqual`
+accepts: records with field names, tuples, lists, vectors, variants (also recursive and nominal),
+chars, words, Floats (`1.0`, `-0.0`, `NaN`), quoted strings and opaque markers. The payload is a
+source-observable value, so the runner cannot render it after the fact.
+
+**Decision:** the specializer derives a serializable *display shape* from each `assertEqual`
+instance's operand type, before record erasure removes field names, and carries it to the
+backends beside the layout. Each backend generates render helpers from (layout, shape), as it
+generates equality helpers from layouts. The shape is reporting metadata: it never changes a
+layout, a type key of a value, or comparison, but natives that differ only in shape must not be
+merged. A renderer written once in IR was rejected: it would need string, loop and float
+formatting operations built by hand, several of which can throw. Code is generated only for
+programs that call `assertEqual`.
+
+**Done when:** the nine `assert-equal` entries of `pinnedVectorDifferences` are deleted, vectors
+cover records and recursive types, and `test/testing-execution.test.ts` compares whole messages.
+
+### B. Compiled assertion and error locations (complex)
+
+The reference test report points at the `throw` or native call that raised; a compiled report
+points at the test. **Decision:** test builds only (the runner-boundary dispatch) record an origin
+ID where an error is first raised (a `throw`, or a failing native at its invoke), never on
+propagation, and the runner maps it to a location with the typed program it already holds. Other
+builds emit nothing extra.
+
+**Done when:** `test/testing-execution.test.ts` compares failure locations between the reference,
+native and Go, including a rethrow, an error from a called function, and a native used as a value.
+
+### C. Guards and dead helpers (complex)
+
+Classify every remaining `abort()`, Go `panic` and Wasm trap in the backends as unreachable
+invariant guard, checked path or external execution failure. Delete raw host helper paths that no
+caller reaches. Bring every ledger row to a disposition, including the `pending` ones.
+
+**Done when:** no ledger row is `pending`, and each guard class states why checked source cannot
+reach it.
+
+### D. Documentation (simple)
+
+Replace the old trap contract in the language guide and cheatsheet, backend contract and feature
+matrix, optimized and linear IR notes, TS and Wasm backend docs, and any open plan that still
+proposes a trap effect. Deferred type errors and the `trap` IR instruction stay. State the end
+claim, with its host-memory exception.
+
+**Done when:** no current doc describes a domain failure as fatal or uncatchable.
+
+### E. Final verification
+
+Run the backend tiers, record exact counts in the log, check CI on the pushed branch, and move the
+plan, log, ledger and handoff to `docs/done/`, fixing links.
