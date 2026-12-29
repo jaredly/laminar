@@ -4,7 +4,7 @@
  */
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { emitCBoundarySource } from '@/src/backends/c/boundary.ts';
@@ -230,10 +230,12 @@ execute(
         const emitted = emitCBoundarySource(valid.value, { counters: true });
         const root = mkdtempSync(join(tmpdir(), 'laminar-counters-'));
         try {
-            writeFileSync(join(root, 'bindings.h'), emitted.header);
-            writeFileSync(join(root, 'bindings_internal.h'), emitted.internalHeader);
-            writeFileSync(join(root, 'bindings.c'), emitted.bindings);
-            writeFileSync(join(root, 'program.c'), emitted.program);
+            const generated = join(root, 'laminar_generated');
+            mkdirSync(generated);
+            writeFileSync(join(generated, 'bindings.h'), emitted.header);
+            writeFileSync(join(generated, 'bindings_internal.h'), emitted.internalHeader);
+            writeFileSync(join(generated, 'bindings.c'), emitted.bindings);
+            writeFileSync(join(generated, 'program.c'), emitted.program);
             writeFileSync(join(root, 'host.c'), C_HOST);
             const run = (command: string, args: string[]) => {
                 const out = spawnSync(command, args, { cwd: root, encoding: 'utf8' });
@@ -242,7 +244,13 @@ execute(
             };
             const [pooled, separate] = [1, 0].map((on) => {
                 const flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1'];
-                const files = ['program.c', 'bindings.c', 'host.c', '-I.', '-lm'];
+                const files = [
+                    'laminar_generated/program.c',
+                    'laminar_generated/bindings.c',
+                    'host.c',
+                    '-Ilaminar_generated',
+                    '-lm',
+                ];
                 run('clang', [...flags, `-DLM_POOLED=${on}`, ...files, '-o', `program${on}`]);
                 const out = run(`./program${on}`, []);
                 expect(out.stdout).toBe('OK\n');
