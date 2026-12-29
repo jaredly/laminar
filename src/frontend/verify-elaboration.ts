@@ -133,6 +133,9 @@ export function verifyElaboration(e: Elaboration): void {
         }
         path(b.path);
         type(b.initialType);
+        if (b.kind === 'global' && b.access !== 'shared') fail('A definition is not shared');
+        if (b.kind === 'alias' && (b.access === 'shared' || b.access === 'mut'))
+            fail('An alias is not a lens');
         b.alternatives?.forEach((id) => {
             node(id);
             const found = e.nodes.find((n) => n.id === id)!;

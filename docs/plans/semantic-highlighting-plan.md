@@ -74,7 +74,7 @@ parameter color (`#e4c79b`) applies only until semantic results arrive.
 
 ## Phases
 
-### 1. Record binding access in the checker (complex)
+### 1. Record binding access in the checker (complex) — done
 
 - Add `access` to `BindingRecord` (`src/frontend/elaborated.ts`) and fill it for locals,
   parameters, pattern names, aliases and captures.

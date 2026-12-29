@@ -1104,7 +1104,7 @@ export class Checker {
                 normalizeNeeds(ast),
                 new Set([...this.natives.get(NATIVE_DUP)!, ...this.natives.get(NATIVE_SIZE)!]),
             );
-            const { ast: rewritten, plainBinders } = desugarPlain(ast);
+            const { ast: rewritten, plainBinders, mutBinders } = desugarPlain(ast);
             const inferencer = new Inferencer(
                 group,
                 { id },
@@ -1113,6 +1113,7 @@ export class Checker {
                     selected: this.platformSelected,
                     aliasDefinitions: this.implementationTypes,
                     plainBinders,
+                    mutBinders,
                     declaredNames: this.declaredNames,
                     definitions: this.definitionIds,
                     recovery: this.recovery,

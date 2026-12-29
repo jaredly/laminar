@@ -67,6 +67,13 @@ export {
     UNWRAP,
 } from '../core/semantic.ts';
 
+/**
+ * What a name gives access to. `shared` and `mut` are values the name holds: only a `mut` one
+ * can be written. The rest are lenses: `lens` is read-only, `mut-lens` is writable, and
+ * `own-lens` is the whole of an owned lens, whose holder ends it (even once it has moved on).
+ */
+export type BindingAccess = 'shared' | 'mut' | 'lens' | 'mut-lens' | 'own-lens';
+
 export type BindingRecord = {
     /** Declaring source spelling, separate from canonical module identity. */
     displayName?: string;
@@ -83,6 +90,7 @@ export type BindingRecord = {
     path: Step[];
     kind: 'global' | 'local' | 'alias' | 'capture' | 'projection';
     borrow?: string;
+    access: BindingAccess;
     initialType: SemanticType;
 };
 type ElaboratedNode = {
@@ -312,7 +320,11 @@ export class ElaborationBuilder {
     private nextPlace = 0;
     private nextBinding = 0;
     private nextBorrow = 0;
-    readonly bindings: (Omit<BindingRecord, 'initialType'> & { initialType: Ty })[] = [];
+    /** `access` is asked for by `finish`, since a name's place can still change until then. */
+    readonly bindings: (Omit<BindingRecord, 'initialType' | 'access'> & {
+        initialType: Ty;
+        access: () => BindingAccess;
+    })[] = [];
     readonly uses: Elaboration['uses'] = [];
     readonly methodCalls: { node: NodeId; callee: NodeId }[] = [];
     readonly borrows: Elaboration['borrows'] = [];
@@ -629,7 +641,11 @@ export class ElaborationBuilder {
             declaration: undefined,
             root: this.node(source),
             nodes: this.nodes.map((n) => ({ ...n, type: n.type ? flow(n.type) : undefined })),
-            bindings: this.bindings.map((b) => ({ ...b, initialType: type(b.initialType) })),
+            bindings: this.bindings.map((b) => ({
+                ...b,
+                access: b.access(),
+                initialType: type(b.initialType),
+            })),
             uses: this.uses,
             ...(this.methodCalls.length ? { methodCalls: this.methodCalls } : {}),
             borrows: this.borrows,

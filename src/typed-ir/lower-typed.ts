@@ -228,6 +228,7 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
                 place: `${id}/p0`,
                 path: [],
                 kind: 'global',
+                access: 'shared',
                 initialType: type,
             },
         ],
