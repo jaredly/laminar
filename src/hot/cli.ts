@@ -19,13 +19,16 @@ import type {
 import { describeCellChanges, placeDocumentOutcome, type DocumentCell } from '../document-cells.ts';
 import type { HotDisagreement, HotStatus } from './protocol.ts';
 import { createHotSession } from './session.ts';
-import type { HotDocumentLoader } from './session-core.ts';
+import type { HotDocumentLoader, HotSession, HotSessionCoreOptions } from './session-core.ts';
+import { continuationPrompt, readReplCell } from '../repl-input.ts';
 
 /** Where the loop gets the document and its watched file. */
 export type HotCliHost = {
     loadDocument: HotDocumentLoader;
     makeCellChecker?: (source: string, path?: string) => ReplChecker | undefined;
     foreign?: ReadonlyMap<string, ForeignOperation>;
+    /** Make the session for another engine than the reference evaluator, which is the default. */
+    createSession?: (options: HotSessionCoreOptions) => HotSession;
     /** Current text of the watched file. Called at safe points. */
     readSource(): string;
     /** A change token (mtime or a version number); equal tokens mean no re-read. */
@@ -73,6 +76,8 @@ export type HotCliOptions = {
      */
     link?: HotReplLink;
     repl: boolean;
+    /** Keep the prompt after the program ends, for `laminar repl`; needs `repl`. */
+    stayOpen?: boolean;
     hotReload: boolean; // implied by repl
     now?: () => number;
     /** Minimum real-time gap between file checks; default 250 ms. 0 checks every safe point. */
@@ -215,14 +220,19 @@ export function runHotCli(options: HotCliOptions): number {
     const now = options.now ?? Date.now;
     const interval = options.reloadIntervalMs ?? 250;
 
-    const session = createHotSession({
+    const core: HotSessionCoreOptions = {
         loadDocument: options.host.loadDocument,
         ...(options.host.makeCellChecker ? { makeCellChecker: options.host.makeCellChecker } : {}),
-        ...(options.host.foreign ? { foreign: options.host.foreign } : {}),
         stdout: write,
-        ...(options.pollEvery !== undefined ? { pollEvery: options.pollEvery } : {}),
         ...(options.limits ? { limits: options.limits } : {}),
-    });
+    };
+    const session =
+        options.host.createSession?.(core) ??
+        createHotSession({
+            ...core,
+            ...(options.host.foreign ? { foreign: options.host.foreign } : {}),
+            ...(options.pollEvery !== undefined ? { pollEvery: options.pollEvery } : {}),
+        });
 
     const started = session.start(options.source, options.path);
     if (!started.ok) {
@@ -328,6 +338,7 @@ export function runHotCli(options: HotCliOptions): number {
         say('  :reload   re-read the source file and hot-swap it');
         say('  :status   show the session status');
         say('  :quit     exit (also :q)');
+        say('A cell goes on until it is complete; a blank line submits it as it is.');
     };
 
     const handleCommand = (line: string): 'quit' | 'restarted' | undefined => {
@@ -400,10 +411,19 @@ export function runHotCli(options: HotCliOptions): number {
         }
     };
 
+    /** One cell from this terminal, over as many lines as it takes; `first` is one already read. */
+    const readCell = (first?: string): string | undefined =>
+        readReplCell(
+            () => options.input.line(),
+            () => write(continuationPrompt),
+            first,
+        );
+
     const promptLoop = (): number => {
         for (;;) {
             if (!link) write('hot> ');
-            const line = link ? link.line() : options.input.line();
+            // A linked client sends whole cells.
+            const line = link ? link.line() : readCell();
             if (line === undefined) return 0;
             const trimmed = line.trim();
             if (!trimmed) continue;
@@ -486,7 +506,7 @@ export function runHotCli(options: HotCliOptions): number {
                         if (command === 'quit') return 0;
                         if (command === 'restarted') step = session.advance();
                     } else {
-                        submitCell(line);
+                        submitCell(readCell(line)!);
                     }
                     // A command or cell is a safe point; the program still waits.
                     continue;
@@ -520,7 +540,7 @@ export function runHotCli(options: HotCliOptions): number {
                         if (command === 'quit') return 0;
                         if (command === 'restarted') step = session.advance();
                     } else {
-                        submitCell(line);
+                        submitCell(readCell(line)!);
                     }
                     // A command or cell is a safe point; wait for the next frame.
                     continue;
@@ -546,14 +566,14 @@ export function runHotCli(options: HotCliOptions): number {
                 typeof value === 'number' || typeof value === 'bigint' ? Number(value) : NaN;
             if (Number.isFinite(status)) {
                 sayEnd(`exit status ${status}`);
-                return status;
+                return options.stayOpen ? promptLoop() || status : status;
             }
-            return 0;
+            return options.stayOpen ? promptLoop() : 0;
         }
 
         if (step.kind === 'error') {
             oopsEnd(`runtime error: ${step.message}`);
-            return 1;
+            return options.stayOpen ? promptLoop() || 1 : 1;
         }
 
         // No entry to run: the REPL is the whole session in repl mode.

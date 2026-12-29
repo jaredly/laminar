@@ -5,6 +5,7 @@
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
+import { continuationPrompt, replCellBuffer } from '../../src/repl-input.ts';
 import {
     encodeMessage,
     messageReader,
@@ -56,15 +57,24 @@ export function runReplClient(path: string): Promise<number> {
                 prompt();
             };
 
+            /** A cell is sent once it is complete, as one message. */
+            const cell = replCellBuffer();
             terminal.on('line', (text) => {
-                send({ kind: asking ? 'answer' : 'line', text });
-                asking = false;
-                terminal.setPrompt('hot> ');
+                if (asking) {
+                    send({ kind: 'answer', text });
+                    asking = false;
+                } else {
+                    const complete = cell.push(text);
+                    if (complete !== undefined) send({ kind: 'line', text: complete });
+                }
+                terminal.setPrompt(cell.pending ? continuationPrompt : 'hot> ');
                 prompt();
             });
             terminal.on('SIGINT', () => terminal.close());
             terminal.on('close', () => {
                 if (done) return;
+                const rest = cell.flush();
+                if (rest !== undefined) send({ kind: 'line', text: rest });
                 farewell = 'detached; the program is still running';
                 // Piped input ends at once: stay for the output of the lines it held.
                 if (interactive) socket.end();

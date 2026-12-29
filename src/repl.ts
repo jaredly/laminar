@@ -612,7 +612,8 @@ function show(value: unknown, type: SemanticType | undefined, depth: number, d: 
     const name = conName(type);
     switch (typeof value) {
         case 'bigint':
-            return value.toString();
+            // A compiled engine reports a large whole `Float` as its digits.
+            return name === 'Float' ? floatText(Number(value)) : value.toString();
         case 'number':
             return name === 'Float' || (name === undefined && !Number.isInteger(value))
                 ? floatText(value)

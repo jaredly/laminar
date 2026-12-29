@@ -16,7 +16,7 @@ Run a document with an entry. The program keeps one worker and one runtime: prom
 it, and editing the source hot-swaps it. **Direct Wasm** has no hot reload; an edit shows a note
 and only Run restarts the program (see the [support matrix](#backend-support) below).
 
-**CLI.** Two `run` flags:
+**CLI.** Two `run` flags, and a `repl` command ([below](#laminar-repl)):
 
 ```sh
 bun cli/laminar.ts run game.lm --hot-reload   # watch the file and swap, no prompt
@@ -25,22 +25,53 @@ bun cli/laminar.ts run game.lm --hot-reload --target native   # compiled C, no R
 bun cli/laminar.ts run game.lm --hot-reload --target go       # compiled Go, no REPL
 ```
 
-`--hot-reload` runs in process with the reference evaluator by default. It also takes
-`--target native` (C) or `--target go`, which run a compiled program; see
-[compiled programs](#compiled-programs). `--repl` implies `--hot-reload` and needs the reference
-target; a compiled target is refused with the reason. Headerless programs
+`--hot-reload` runs in process with the reference evaluator by default, or with compiled TypeScript
+with `--target ts`. It also takes `--target native` (C) or `--target go`, which run a compiled
+program; see [compiled programs](#compiled-programs). `--repl` implies `--hot-reload` and needs the
+reference or TypeScript target; a compiled target is refused with the reason. Headerless programs
 and `app { pf: platform "laminar:default" }` use the bundled host; `local:demo-io` (the browser
 platform's file and console operations on Node) and `local:text-game` (a frame loop on the timed
-terminal reader) are also available. For the reference target, other explicit platforms are refused
+terminal reader) are also available. For the in-process targets, other explicit platforms are refused
 because no Node host exists for them (for example `demo-net`). Compiled runs take any platform.
 When a text game asks for a frame, the CLI waits on the
 terminal for that frame's window (or for a key when `fps = 0`) and repaints one complete frame in
 place; editing `display` or `fps` applies on the next frame without restarting the game. A game
 owns the terminal, so its REPL runs [in another one](#a-repl-in-its-own-terminal).
 Hot mode always uses the platform the program's own header selects; the `--platform` compiler
-parameter is refused by hot mode. The REPL accepts
-multiline cells (a blank line submits an incomplete multi-line cell); `:help`, `:reload`, `:status`
-and `:quit` are available, and `:reload` re-reads the entry file immediately.
+parameter is refused by hot mode. A cell goes on over further lines, shown with `...>`, while a
+bracket, string, comment or operator is open, or it ends in a signature; a blank line submits it as
+it is. `:help`, `:reload`, `:status` and `:quit` are available, and `:reload` re-reads the entry file
+immediately.
+
+With `--target ts` the engine is the playground's TypeScript one. It asks for a restart when any
+definition is changed in type or removed, live or not, and it has no poll yields: a swap or a cell
+waits until the program next asks its host for something.
+
+### `laminar repl`
+
+```sh
+bun cli/laminar.ts repl                            # a prompt with no program
+bun cli/laminar.ts repl app.lm                     # run --repl, staying open after the program ends
+bun cli/laminar.ts repl app.lm --target go         # cells over app.lm's declarations, in Go
+```
+
+`--target` takes `reference` (the default), `ts`, `wasm`, `native` (or `c`) and `go`. `reference`
+and `ts` can attach to a running program. With `wasm`, `native` or `go`, or with no file, each cell
+is compiled and run from scratch on top of the declarations accepted so far, and a file's program is
+not run. With no file a cell sees the default platform, so `Console` works on every engine. C needs
+`clang` on the PATH, and Go needs `go`.
+
+| Engine | Attaches to a program | Platform hosts (`demo-io`, `text-game`) | A cell that never ends stops after |
+| --- | --- | --- | --- |
+| `reference` | yes | yes | 1,000,000 evaluator steps |
+| `ts` | yes | yes | 1,000,000 calls and loop turns |
+| `wasm` | no | no | 10 seconds (20 in the playground) |
+| `native` | no | no | 10 seconds |
+| `go` | no | no | 10 seconds |
+
+The engines answer the same cells the same way (`test/repl-engines.test.ts`), except that `ts`
+refuses integers past 2^53 (its default integers are doubles), and only `reference` and `ts` can
+show a function value.
 
 ### A REPL in its own terminal
 
@@ -193,16 +224,16 @@ generations are kept, for a page that is one build behind.
 | Backend | Playground | CLI |
 | --- | --- | --- |
 | Reference interpreter | hot swap and live REPL | `--hot-reload` / `--repl` (in process) |
-| Compiled TypeScript | hot swap and live REPL | not supported by `--hot-reload`; see the browser page below |
+| Compiled TypeScript | hot swap and live REPL | `--hot-reload` / `--repl` with `--target ts` (in process) |
 | Compiled TypeScript in a browser page (`ts-browser`) | not applicable: the playground has its own worker | `laminar dev` swaps a build the page can keep, and reloads otherwise |
-| Direct Wasm | no hot reload: the edit shows the explicit note, Run restarts | not hot-reloadable |
+| Direct Wasm | no hot reload: the edit shows the explicit note, Run restarts | not hot-reloadable; `laminar repl` cells |
 | Direct Wasm in a browser page (`wasm-direct-browser`) | not applicable | not served by `laminar dev`, which builds `ts-browser` only |
-| Native C | not in-browser | `--hot-reload --target native`; no REPL |
-| Go | not in-browser | `--hot-reload --target go`; no REPL |
+| Native C | not in-browser | `--hot-reload --target native`; `laminar repl` cells, not attached |
+| Go | not in-browser | `--hot-reload --target go`; `laminar repl` cells, not attached |
 
 Native C and Go are supported from the CLI. Each edit is compiled as a new version and loaded into
 the running program; see [compiled programs](#compiled-programs). A compiled program has no
-in-process evaluator, so `--repl` needs the reference target. Direct Wasm is not supported in this
+in-process evaluator, so `--repl` needs the reference or TypeScript target. Direct Wasm is not supported in this
 landing; asking it to swap reports that it cannot, and never silently restarts the program.
 
 ## Compiled programs
@@ -360,7 +391,7 @@ layouts, so an edit that changes one asks for a restart. All other edits swap, a
 - The CLI watches the **entry file** with mtime polling (checked at safe points, throttled to about
   250 ms). Imported modules are re-read when a load or swap happens, but editing a dependency alone
   does not trigger a reload.
-- A program has no step limit in hot mode; only a prompt cell does.
+- A program has no step limit, in hot mode or a plain `run`; only a prompt cell does.
 - A busy loop has no host request to pause on; hot mode inserts poll yields (every 1,000 evaluator
   steps by default), so a swap applies at the next yield.
 - `demo-net` and other compiled-only platforms have no Node host, so a reference CLI run and
@@ -372,5 +403,5 @@ layouts, so an edit that changes one asks for a restart. All other edits swap, a
 
 ## Next steps
 
-[Hot reload next steps](tasks/hot-reload-next-steps.md) lists what remains: `--repl` on compiled
-targets, TypeScript hot reload in the CLI, and Wasm.
+[Hot reload next steps](tasks/hot-reload-next-steps.md) lists what remains: `--repl` attached to a
+compiled program, and Wasm hot reload.

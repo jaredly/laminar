@@ -30,7 +30,7 @@ describe('hot reload CLI flags', () => {
             '--repl runs the program in this process, so it needs --target reference',
         ],
         ['--repl', 'go', '--repl runs the program in this process, so it needs --target reference'],
-        ['--hot-reload', 'wasm', '--hot-reload takes --target reference, native or go, not wasm'],
+        ['--hot-reload', 'wasm', '--hot-reload takes --target reference, ts, native or go, not wasm'],
     ])('refuses %s with --target %s', (flag, target, message) => {
         const result = laminar(['run', example, '--pure', flag, '--target', target]);
         expect(result.status).toBe(1);
@@ -64,6 +64,73 @@ describe('hot reload CLI flags', () => {
         expect(result.stdout).toContain('42 : Int');
     });
 
+    it('takes a cell over several lines', () => {
+        const file = join(directory, 'multi.lm');
+        writeFileSync(file, 'fn f(n) { n + 1 }\n');
+        const input = 'fn g(n) {\n    f(n) * 2\n}\ng(20)\n:quit\n';
+        const result = laminar(['run', file, '--repl'], input);
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('42 : Int');
+    });
+
+    it.each(['reference', 'ts'])(
+        'keeps the prompt of `repl <file>` after the program ends on %s',
+        (target) => {
+            const file = join(directory, `ends-${target}.lm`);
+            writeFileSync(
+                file,
+                'fn double(n) { n * 2 }\nfn main() {\n    try Console.print("ran") catch { _ -> () }\n}\n',
+            );
+            const result = laminar(['repl', file, '--target', target], 'double(21)\n');
+            expect(result.status).toBe(0);
+            expect(result.stdout).toContain('ran\n');
+            expect(result.stdout).toContain('42 : Int');
+        },
+    );
+
+    it('runs cells over a file without its program on an engine that cannot attach', () => {
+        const file = join(directory, 'cells-only.lm');
+        writeFileSync(
+            file,
+            'fn double(n) { n * 2 }\nfn main() {\n    try Console.print("ran") catch { _ -> () }\n}\n',
+        );
+        const result = laminar(['repl', file, '--target', 'wasm'], 'double(21)\n');
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('the program is not run');
+        expect(result.stdout).not.toContain('ran\n');
+        expect(result.stdout).toContain('42 : Int');
+    });
+
+    it('opens a prompt with no file', () => {
+        const result = laminar(['repl'], 'const a = 40\na + 2\n:quit\n');
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('42 : Int');
+    });
+
+    it.each(['reference', 'ts'])(
+        'hot-runs a demo-io application with its host on %s, naming the real file in errors',
+        (target) => {
+            const workspace = join(directory, `demo-io-${target}`);
+            cpSync(join(root, 'examples/platforms/demo-io'), join(workspace, 'platforms/demo-io'), {
+                recursive: true,
+            });
+            const file = join(workspace, 'app.lm');
+            const app = (body: string) =>
+                'app { pf: platform "./platforms/demo-io" }\n' +
+                'import pf.Console\n' +
+                `fn main() { ${body} }\n`;
+            writeFileSync(file, app('Console.print("hello from demo-io")'));
+            const result = laminar(['run', file, '--hot-reload', '--target', target]);
+            expect(result.stderr).toBe('');
+            expect(result.status).toBe(0);
+            expect(result.stdout).toContain('hello from demo-io');
+
+            writeFileSync(file, app('Console.print(1 + "a")'));
+            const bad = laminar(['run', file, '--repl', '--target', target], '');
+            expect(bad.stderr).not.toContain('/playground/');
+        },
+    );
+
     it('hot-runs a demo-io application through the disk mount and foreign host', () => {
         const workspace = join(directory, 'demo-io-app');
         cpSync(join(root, 'examples/platforms/demo-io'), join(workspace, 'platforms/demo-io'), {
@@ -83,9 +150,9 @@ describe('hot reload CLI flags', () => {
     });
 
     // The game needs a terminal, and the REPL a second process, so this runs both for real.
-    it.skipIf(process.platform === 'win32')(
-        'runs a text game and its REPL in separate terminals',
-        async () => {
+    it.skipIf(process.platform === 'win32').each(['reference', 'ts'])(
+        'runs a text game and its REPL in separate terminals on %s',
+        async (target) => {
             let screen = '';
             const game = Bun.spawn(
                 [
@@ -94,6 +161,8 @@ describe('hot reload CLI flags', () => {
                     'run',
                     join(root, 'examples/platforms/text-game/apps/smoke.lm'),
                     '--repl',
+                    '--target',
+                    target,
                 ],
                 {
                     cwd: root,

@@ -1,23 +1,20 @@
 // Runs one REPL operation per worker. Output is streamed in bounded chunks; platform events and
 // suspensions share the operation ID so the client can drop stale messages after Stop.
 import './bundled-platform-files.ts';
-import { BackendDiagnostic } from '../src/backend/target.ts';
 import { createBrowserHostAdapter, type BrowserHostAdapter } from '../src/browser-host-adapter.ts';
 import { CompileError } from '../src/frontend.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
-import { LaminarTrap } from '../src/backends/ts/runtime.ts';
 import { runWasmStatus, runWasmValue, type WasmValue } from '../src/backends/wasm/run.ts';
 import { startTypedProgram } from '../src/eval-typed.ts';
 import type { HostRequest } from '../src/eval-tasks.ts';
 import {
-    defaultReplLimits,
     formatReplValue,
     prepareReplCell,
     type ReplHosted,
-    type ReplPreparedExpression,
     type ReplOutcome,
 } from '../src/repl.ts';
+import { referenceEngine, tsEngine, wasmEngine } from '../src/repl-engines.ts';
 import type { SemanticType } from '../src/frontend/elaborated.ts';
 import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import {
@@ -402,103 +399,10 @@ function startTs(
     };
 }
 
-function runTsCell(state: RunState, prepared: ReplPreparedExpression) {
-    state.cell = { finish: prepared.finish, fault: prepared.fault };
-    try {
-        const { execution, decode } = startTs(
-            prepared.program,
-            prepared.hosted,
-            (text) => emit(state, text),
-            state.adapter,
-        );
-        state.execution = execution;
-        state.cell = {
-            finish: (value) => prepared.finish(decode(value).decoded),
-            fault: (error) =>
-                prepared.fault(
-                    error instanceof LaminarTrap
-                        ? new BackendDiagnostic(error.code, error.message, undefined, error.source)
-                        : error,
-                ),
-        };
-    } catch (error) {
-        completeError(state, compileRefusal(error, 'ts', prepared));
-        return;
-    }
-    advance(state);
-}
+const webEngines = { reference: referenceEngine, ts: tsEngine, wasm: wasmEngine() };
 
 const wasmUnavailable =
     'Direct Wasm needs WebAssembly, which this browser does not provide. Choose Reference to run this cell.';
-
-/**
- * Run a checked prompt expression on the direct Wasm emitter. Only the checked prompt root is
- * compiled, in single-value mode, so a document's own entry never runs again and its stdout
- * never repeats. Every definition stays available to the root. The decoded value goes through the
- * same finisher the reference engine uses, and every failure is one terminal outcome, so the
- * session ledger stays as it was. Input is never answered with EOF.
- */
-function runWasmCell(state: RunState, prepared: ReplPreparedExpression) {
-    state.cell = { finish: prepared.finish, fault: prepared.fault };
-    let bytes;
-    try {
-        bytes = compileWebWasm(
-            // A hosted platform does not refuse the whole cell: only the prompt root is lowered,
-            // and an operation it reaches that has no adapter fails the lowering itself.
-            { program: prepared.program, sources: prepared.sources },
-            'value',
-            { optimizationMemo: playgroundSession.optimization },
-        ).bytes;
-    } catch (error) {
-        completeError(state, compileRefusal(error, 'wasm', prepared));
-        return;
-    }
-    try {
-        const { value } = runWasmValue(bytes, {
-            stdin: () => {
-                throw new Error(
-                    'Direct Wasm cannot read input yet. Choose Reference to run this cell.',
-                );
-            },
-            stdout: (text: string) => emit(state, text),
-        });
-        completeValue(state, value);
-    } catch (error) {
-        // Output written before a trap is real and has already streamed.
-        completeError(state, error);
-    }
-}
-
-/**
- * A refusal to compile says what to do next, and a hosted platform names the adapter that is
- * missing. The backend's own code and message are kept.
- */
-function compileRefusal(
-    error: unknown,
-    engine: 'ts' | 'wasm',
-    prepared: ReplPreparedExpression,
-): unknown {
-    if (error instanceof BackendDiagnostic)
-        error = new CompileError('backend', error.code, error.message);
-    if (!(error instanceof CompileError)) return error;
-    const label = engine === 'ts' ? 'TypeScript' : 'Direct Wasm';
-    const notes = [
-        `${label} could not compile this cell; choose Reference to run it`,
-        ...(engine === 'wasm' && prepared.hosted?.operations.length
-            ? [
-                  `the \`${prepared.hosted.platform}\` platform's hosted operations have no direct Wasm adapter yet`,
-              ]
-            : []),
-    ];
-    return new CompileError(error.stage, error.code, error.message, error.location, {
-        diagnostics: error.diagnostics.map((one, index) =>
-            index === 0 ? { ...one, help: [...one.help, ...notes] } : one,
-        ),
-        ...(error.source !== undefined && { source: error.source }),
-        ...(error.sources && { sources: error.sources }),
-        omitted: error.omitted,
-    });
-}
 
 function startCell(request: ReplCellRequest) {
     const state: RunState = {
@@ -535,22 +439,28 @@ function startCell(request: ReplCellRequest) {
     try {
         selectHost(state, request, prepared.hosted, prepared.program);
         active = state;
-        if (request.engine === 'ts') runTsCell(state, prepared);
-        else if (request.engine === 'wasm') {
-            if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
-                endRun(state);
-                send({ kind: 'failed', operation: request.operation, message: wasmUnavailable });
-                return;
-            }
-            runWasmCell(state, prepared);
-        } else {
-            state.execution = startTypedProgram(prepared.program, {
-                stdout: (text) => emit(state, text),
-                foreign: state.adapter?.foreign,
-                maxSteps: defaultReplLimits.maxSteps,
-            });
-            advance(state);
+        if (
+            request.engine === 'wasm' &&
+            (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function')
+        ) {
+            endRun(state);
+            send({ kind: 'failed', operation: request.operation, message: wasmUnavailable });
+            return;
         }
+        const started = webEngines[request.engine].start(prepared, {
+            stdout: (text) => emit(state, text),
+            foreign: state.adapter?.foreign,
+            hostOperations: state.adapter?.hostOperations,
+            optimizationMemo: playgroundSession.optimization,
+        });
+        if (started.kind === 'done') {
+            endRun(state);
+            send({ kind: 'cell-complete', operation: state.operation, outcome: started.outcome });
+            return;
+        }
+        state.cell = { finish: started.finish, fault: started.fault };
+        state.execution = started.execution;
+        advance(state);
     } catch (error) {
         completeError(state, error);
     }
