@@ -495,7 +495,10 @@ const observedFiles = (reads: ReadObserver): PlatformFiles => ({
 
 /** `deriveAssemblyFiles` asks for a tree, or for the kind of a file that it then reads. */
 function observedMaterializer(root: string, reads: ReadObserver): InputMaterializer {
-    const disk = diskInputMaterializer(root, (name) => isGeneratedPath(name) || reads.ignores(name));
+    const disk = diskInputMaterializer(
+        root,
+        (name) => isGeneratedPath(name) || reads.ignores(name),
+    );
     return {
         ...disk,
         kind: (path) => (reads.file(resolve(root, path)), disk.kind(path)),
