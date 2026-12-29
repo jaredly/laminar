@@ -106,6 +106,8 @@ export type Instance = {
     /** A clause callee, resolved by specialization using the enclosing evidence. */
     constraint?: number;
     evidence?: Instance[];
+    /** Of evidence only: the variables it binds, which each use of the method fills in. */
+    each?: string[];
     definition: DefinitionId;
     arguments: { parameter: string; type: SemanticType }[];
     type: SemanticType;

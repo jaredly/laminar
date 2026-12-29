@@ -21,7 +21,7 @@ export const moduleSamples: {
     expected: unknown;
     /** Equivalent qualification, checked for identical direct targets and execution. */
     qualifiedSource?: string;
-    linearError?: 'dependencies' | 'the native `assertEqual`';
+    linearError?: 'dependencies' | 'the native `assertEqual`' | 'read-only lenses';
     compiledExpected?: unknown;
 }[] = [
     {
@@ -410,6 +410,39 @@ import Resource
  let mut result = Finish.forward(resource)
  result }`,
     expected: 5,
+});
+moduleSamples.push({
+    name: 'where walker picks what each loop carries across modules',
+    files: {
+        '/app/Loops.lm': `type Loops = []
+impl Loops {
+ both :: (c) => (Int, String) where [c.walkShared : (c, mut ~env, ~view, (Int, mut ~env, ~view) => mut ()) => mut ()]
+ fn both(c) { let mut sum = 0
+  let by = 10
+  c.walkShared(~sum, ~by, fn (x, mut ~sum, ~by) { sum = dup(~sum) + x * dup(~by) })
+  let mut text = ""
+  let nothing = ()
+  c.walkShared(~text, ~nothing, fn (x, mut ~text, ~nothing) { text = "\${dup(~text)}\${x};" })
+  (sum, text) }
+}`,
+        '/app/Middle.lm': `import Loops
+type Middle = []
+impl Middle {
+ pass :: (d) => (Int, String) where [d.walkShared : (d, mut ~e, ~v, (Int, mut ~e, ~v) => mut ()) => mut ()]
+ fn pass(c) Loops.both(c)
+}`,
+        '/app/Pair.lm': `type opaque Pair = (Int, Int)
+impl Pair {
+ fn make(a, b) Pair.((a, b))
+ fn walkShared(Pair.((a, b)), mut ~env, ~view, visit) { visit(a, ~env, ~view)
+  visit(b, ~env, ~view) }
+}`,
+    },
+    source: `import Middle
+import Pair
+Middle.pass(Pair.make(1, 2))`,
+    expected: [30, '1;2;'],
+    linearError: 'read-only lenses',
 });
 moduleSamples.push({
     name: 'where lens receiver borrows a linear opaque resource',

@@ -34,6 +34,8 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 - Recursive groups are monomorphic internally. Source `where` clauses
   state methods only: `f :: (a) => b where [a.get : (a) => b]`. The receiver is `a`,
   `mut a`, `~a` or `mut ~a`; `x.get()` lends `x` to a lens receiver.
+  In a clause for `walkShared`, `walkOwned`, `walk` or `walkMut`, `mut ~env, ~view` after the
+  receiver are picked by each call.
 - Destructuring: `match v { mut Tag(x) -> ... }` keeps payloads owned; ordinary arms share.
 
 ## Ownership: shared and owned

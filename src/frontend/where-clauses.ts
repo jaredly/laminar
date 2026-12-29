@@ -9,16 +9,20 @@ export const lensMembers = (declaration: Decl | undefined): ReadonlySet<string> 
         ),
     );
 
-/** Validate source shape separately from the constraint solver. */
-export function validateWhereClause(ast: Linear, declaration: Decl): void {
-    if (!declaration.constraints) return;
-    const fail = (loc: number, message: string): never => {
-        throw new TypeDiagnostic('invalid-where-clause', loc, message);
-    };
-    if (ast.type !== 'fn' || !ast.name || ast.constant || declaration.ann.type !== 'fn')
-        fail(declaration.loc, 'A where clause belongs only on the signature of a named function');
-    const available = new Set<string>();
-    const rows = new Set<string>();
+/**
+ * The member that walks a type for each header of a `for`, by how the header binds an element
+ * (docs/plans/for-loops-plan.md, Walkers).
+ */
+export const walkers = {
+    shared: 'walkShared',
+    owned: 'walkOwned',
+    read: 'walk',
+    write: 'walkMut',
+} as const;
+const walkerNames: ReadonlySet<string> = new Set(Object.values(walkers));
+
+/** Collect the type variables that `type` names, and its row variables apart from them. */
+function typeVariables(type: Type, into: Set<string>, rows: Set<string>): void {
     const variables = (type: Type, into: Set<string>): void => {
         if (type.type === 'id') {
             if (/^[a-z_]/.test(type.text)) into.add(type.text);
@@ -47,6 +51,48 @@ export function validateWhereClause(ast: Linear, declaration: Decl): void {
             });
         }
     };
+    variables(type, into);
+}
+
+/**
+ * For each constraint, the variables that every use of the method picks anew: those that a walker
+ * takes `env` and `view` as (`mut ~env`, `~view`). A variable that the signature or another
+ * constraint also speaks of is not one, since the caller picks what it stands for.
+ */
+export function pickedByUses(declaration: Decl): ReadonlySet<string>[] {
+    const constraints = declaration.constraints ?? [];
+    const candidates = constraints.map(({ member, ann }) => {
+        const found = new Set<string>();
+        if (!walkerNames.has(member.text) || ann.type !== 'fn') return found;
+        for (const arg of ann.args.slice(1, 3))
+            if (arg.type === 'lens' && arg.access !== 'own' && !arg.right)
+                if (arg.left.type === 'id' && /^[a-z_]/.test(arg.left.text))
+                    found.add(arg.left.text);
+        return found;
+    });
+    const elsewhere = new Set<string>();
+    typeVariables(declaration.ann, elsewhere, elsewhere);
+    constraints.forEach(({ receiver, ann }, i) => {
+        const mentioned = new Set<string>();
+        typeVariables(ann, mentioned, mentioned);
+        // A constraint does not say what its own receiver is, so something else has to.
+        if (receiver.type === 'id') mentioned.delete(receiver.text);
+        for (const name of mentioned) if (!candidates[i]!.has(name)) elsewhere.add(name);
+    });
+    return candidates.map((names) => new Set([...names].filter((name) => !elsewhere.has(name))));
+}
+
+/** Validate source shape separately from the constraint solver. */
+export function validateWhereClause(ast: Linear, declaration: Decl): void {
+    if (!declaration.constraints) return;
+    const fail = (loc: number, message: string): never => {
+        throw new TypeDiagnostic('invalid-where-clause', loc, message);
+    };
+    if (ast.type !== 'fn' || !ast.name || ast.constant || declaration.ann.type !== 'fn')
+        fail(declaration.loc, 'A where clause belongs only on the signature of a named function');
+    const available = new Set<string>();
+    const rows = new Set<string>();
+    const variables = (type: Type, into: Set<string>) => typeVariables(type, into, rows);
     // Only parameters and the result introduce receiver variables. Needs rows still
     // participate in kind checking, but cannot introduce a receiver on their own.
     variables(declaration.ann, new Set());
@@ -55,7 +101,8 @@ export function validateWhereClause(ast: Linear, declaration: Decl): void {
         variables(declaration.ann.body, available);
     }
     const seen = new Set<string>();
-    for (const constraint of declaration.constraints) {
+    const picked = pickedByUses(declaration);
+    for (const [index, constraint] of declaration.constraints.entries()) {
         const receiver = constraint.receiver;
         const name = receiver.type === 'id' ? receiver.text : '';
         if (!name || !/^[a-z_]/.test(name) || !available.has(name) || rows.has(name))
@@ -84,6 +131,9 @@ export function validateWhereClause(ast: Linear, declaration: Decl): void {
                     'The first parameter must be the receiver variable, passed plainly or as `mut`, `~` or `mut ~`',
                 );
         }
-        variables(type, available);
+        const mentioned = new Set<string>();
+        variables(type, mentioned);
+        // What each use picks is known to no other constraint.
+        for (const name of mentioned) if (!picked[index]!.has(name)) available.add(name);
     }
 }

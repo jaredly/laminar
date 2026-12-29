@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 4 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 5 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -102,14 +102,17 @@ names and types, one for each header:
 
 ```laminar
 // for x
-c.walkShared : (c, mut ~env, ~view, (x, mut ~env, ~view) ={e, !f}> ()) ={e, !f}> ()
+c.walkShared : (c, mut ~env, ~view, (x, mut ~env, ~view) ={e, !f}> mut ()) ={e, !f}> mut ()
 // for mut x
-c.walkOwned  : (mut c, mut ~env, ~view, (mut x, mut ~env, ~view) ={e, !f}> ()) ={e, !f}> ()
+c.walkOwned  : (mut c, mut ~env, ~view, (mut x, mut ~env, ~view) ={e, !f}> mut ()) ={e, !f}> mut ()
 // for ~x
-c.walk       : (~c, mut ~env, ~view, (~x, mut ~env, ~view) ={e, !f}> ()) ={e, !f}> ()
+c.walk       : (~c, mut ~env, ~view, (~x, mut ~env, ~view) ={e, !f}> mut ()) ={e, !f}> mut ()
 // for mut ~x
-c.walkMut    : (mut ~c, mut ~env, ~view, (mut ~x, mut ~env, ~view) ={e, !f}> ()) ={e, !f}> ()
+c.walkMut    : (mut ~c, mut ~env, ~view, (mut ~x, mut ~env, ~view) ={e, !f}> mut ()) ={e, !f}> mut ()
 ```
+
+Both results are `mut ()`, which is what a walker with no signature has. One that writes its
+signature has to write `mut ()` too.
 
 A walker is an ordinary function that goes through the structure and calls `visit` with each
 element. It keeps its place on the stack, so a tree needs nothing more than a list does, and it can
@@ -473,8 +476,8 @@ built-in loop.
   verifier and evidence already carried an owned first parameter. A member that shares its receiver
   fits a `mut` clause, and one that takes it `mut` does not fit a plain clause.
 - A clause for `walkOwned` has to write `mut ()` for what `visit` and the walker return, as the
-  `total` example does, not the `()` shown under [Walkers](#walkers): the inferred type of a walker
-  has `mut ()`, and a callback's result must match in who owns it.
+  `total` example does: the inferred type of a walker has `mut ()`, and a callback's result must
+  match in who owns it.
 - `x.m()` on a shared `x` copies it when `m` takes its receiver `mut`, as it does for a known type.
   Phase 6 therefore cannot get `shared-into-mut` for the source of a move loop from a dot call; it
   has to pass the source as an ordinary argument.
@@ -499,7 +502,7 @@ built-in loop.
   refused in a clause.
 - `missing-constraint` suggests `~a` or `mut ~a` when the receiver is such a parameter.
 
-### Phase 5 — Walker requirements in `where` clauses (complex)
+### Phase 5 — Walker requirements in `where` clauses (complex) ✅
 
 - In a requirement for `walkShared`, `walkOwned`, `walk` or `walkMut`, make the types of `env` and
   `view` fresh at each use.
@@ -509,6 +512,28 @@ built-in loop.
 - Fix the checker crash when a clause with `env` variables is refused.
 - Tests: two loops over one type variable that carry different things, and a member that is not
   generic in `env`.
+- As built: a clause binds these variables itself. `MethodRequirement.each`, in
+  [`core/semantic.ts`](../../src/core/semantic.ts), lists them, and the function's scheme does not
+  quantify them. A use in the body gets fresh ones, and a member has to fit with an arbitrary type
+  for each. The member is still chosen once, and its evidence binds the same variables, so the
+  function has one instance however many loops it has. Each use fills them in when evidence is
+  resolved.
+- `pickedByUses`, in [`where-clauses.ts`](../../src/frontend/where-clauses.ts), says which variables
+  these are: those written as the whole of `mut ~env` or `~view` in a clause for a walker. One that
+  the signature or another clause also mentions stays the caller's. `e` and `!f` are always the
+  caller's. `walkers`, beside it, has the member for each header.
+- A member that needs something of `env` or `view`, such as to copy one, is `unsatisfied-method`, as
+  is one that is not generic in them.
+- The crash was not particular to `env`: any clause type that the body narrowed was explained as a
+  parameter of the function. It is now reported at the clause, with both types.
+- The plan had `()` for the results of `visit` and the walker. The text changed and not the checker:
+  letting an owned result stand for a shared one, or the reverse, is a rule for all function values.
+- A walker in the same recursion group as the function that loops over its type is refused, with a
+  message that says so, because a member of a group has one type within it. A walker that calls a
+  generic function on its own type meets this.
+- A closure does not take the types of its parameters from the clause, so a dot call on the element
+  inside one fails where the element's type is a variable. Phase 6 checks the body as a loop body,
+  and has to give the binding its type first.
 
 ### Phase 6 — Checking `for` (complex)
 

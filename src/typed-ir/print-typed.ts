@@ -205,6 +205,7 @@ export function ltyped(program: TypedProgram): Node {
                       ]
                     : []),
                 ...(i.evidence?.length ? [words('evidence', tuple(i.evidence.map(instance)))] : []),
+                ...(i.each?.length ? [words('each', tuple(i.each.map(parameter)))] : []),
             );
         const cleanup = (c: Cleanup): Node =>
             c.kind === 'release'
@@ -465,7 +466,13 @@ export function ltyped(program: TypedProgram): Node {
                               sig.constraints.map((c) =>
                                   typed(
                                       words(semantic(c.receiver), '.', c.member),
-                                      semantic(c.type),
+                                      c.each?.length
+                                          ? words(
+                                                'each',
+                                                tuple(c.each.map(parameter)),
+                                                semantic(c.type),
+                                            )
+                                          : semantic(c.type),
                                   ),
                               ),
                           ),

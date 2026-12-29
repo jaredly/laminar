@@ -1,4 +1,5 @@
 import {
+    eachParameter,
     effectSealer,
     needsProperty,
     schemeEffects,
@@ -29,14 +30,19 @@ import { structuralEqual } from '../structural-equal.ts';
 import { type FlowTy, type Scheme, type Solver, type Ty } from './types.ts';
 
 /** Compile-time member selection, or a forwarded clause of the enclosing definition. */
-export type MethodEvidence<T> = {
+export type MethodEvidence<T, V = string> = {
     definition: string;
     arguments: { parameter: string; type: T }[];
     type: T;
     /** Which method of the enclosing definition's `where` clause this passes on. */
     constraint?: number;
     /** What the member's own clause is given. */
-    evidence?: MethodEvidence<T>[];
+    evidence?: MethodEvidence<T, V>[];
+    /**
+     * Variables that everything above may mention and each use of the method fills in: what a
+     * requirement with `each` is given (see `MethodRequirement`).
+     */
+    each?: V[];
     /** A member of the recursion group, whose arguments are known once it is finished. */
     recursive?: true;
 };
@@ -229,7 +235,12 @@ export type Elaboration = {
     traps?: ElaboratedTrap[];
     signature: {
         quantified: TypeVariableId[];
-        constraints?: { receiver: SemanticType; member: string; type: SemanticType }[];
+        constraints?: {
+            receiver: SemanticType;
+            member: string;
+            type: SemanticType;
+            each?: TypeVariableId[];
+        }[];
         bounds?: Bound[];
         callsOnce?: readonly number[];
         rows?: RowConstraint[];
@@ -320,7 +331,7 @@ export class ElaborationBuilder {
         type: Ty;
         arguments: { parameter: TypeVariableId; type: Ty }[];
         constraint?: number;
-        evidence?: MethodEvidence<Ty>[];
+        evidence?: MethodEvidence<Ty, number>[];
         /** A use within the recursion group, whose arguments `finish` is given. */
         recursive?: true;
     }[] = [];
@@ -468,12 +479,27 @@ export class ElaborationBuilder {
                     return convert(t);
             }
         };
+        // The variables a clause binds, and those of the evidence given to one.
+        const bound = new Map<number, string>(
+            scheme.constraints?.flatMap(({ each = [] }, i) =>
+                each.map((id, k) => [id, eachParameter(this.context.id, i, k)] as const),
+            ),
+        );
+        const bind = (i: MethodEvidence<Ty, number>): void => {
+            i.each?.forEach((id) => bound.set(id, `${this.context.id}/r${id}`));
+            i.evidence?.forEach(bind);
+        };
+        for (const i of this.instantiations) i.evidence?.forEach(bind);
         const convert = (t: Ty): SemanticType => {
             switch (t.tag) {
                 case 'meta':
                     return { tag: 'variable', id: variable(t.id), rigid: false };
                 case 'rigid':
-                    return { tag: 'variable', id: `${this.context.id}/r${t.id}`, rigid: true };
+                    return {
+                        tag: 'variable',
+                        id: bound.get(t.id) ?? `${this.context.id}/r${t.id}`,
+                        rigid: !bound.has(t.id),
+                    };
                 case 'con':
                     return { ...t, args: t.args.map(type) };
                 case 'tuple':
@@ -568,7 +594,7 @@ export class ElaborationBuilder {
             return found.tag === 'tuple' ? [] : [{ node, presence: found }];
         });
         cancellations.forEach((c) => scan(c.presence));
-        const evidence = (i: MethodEvidence<Ty>): MethodEvidence<SemanticType> => ({
+        const evidence = (i: MethodEvidence<Ty, number>): MethodEvidence<SemanticType> => ({
             definition: i.definition,
             type: type(i.type),
             ...(i.constraint !== undefined ? { constraint: i.constraint } : {}),
@@ -577,6 +603,7 @@ export class ElaborationBuilder {
                 type: i.recursive ? convert(a.type) : type(a.type),
             })),
             ...(i.evidence ? { evidence: i.evidence.map(evidence) } : {}),
+            ...(i.each ? { each: i.each.map((id) => bound.get(id)!) } : {}),
         });
         const result: Elaboration = {
             schemaVersion: 1,
@@ -676,10 +703,11 @@ export class ElaborationBuilder {
                 quantified,
                 ...(scheme.constraints
                     ? {
-                          constraints: scheme.constraints.map((c) => ({
+                          constraints: scheme.constraints.map(({ each, ...c }) => ({
                               ...c,
                               receiver: type(c.receiver),
                               type: type(c.type),
+                              ...(each ? { each: each.map((id) => bound.get(id)!) } : {}),
                           })),
                       }
                     : {}),

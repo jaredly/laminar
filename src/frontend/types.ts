@@ -537,6 +537,12 @@ export class Solver {
                 throw new TypeDiagnostic(code, loc, message);
             }
             for (const variable of remaining) {
+                if (this.arbitrary.has(variable))
+                    throw new TypeDiagnostic(
+                        'unsatisfied-method',
+                        loc,
+                        `A method that this gives to a \`where\` clause works only for types that are ${predicate}, where the clause lets each use pick any type`,
+                    );
                 const parameter = scheme.quantified.indexOf(variable);
                 if (parameter >= 0 && diagnostic?.[0] === 'linear-live-at-throw')
                     held.add(parameter);
@@ -650,8 +656,16 @@ export class Solver {
     fresh(): Ty {
         return { tag: 'meta', id: this.next++ };
     }
-    rigid(): Ty {
+    rigid(): Ty & { tag: 'rigid' } {
         return { tag: 'rigid', id: this.next++ };
+    }
+    /** Rigid variables that stand for any type at all, so nothing can be asked of them. */
+    private readonly arbitrary = new Set<number>();
+    /** A variable for a type that a member is given and has to accept, whatever it is. */
+    anyType(): Ty & { tag: 'rigid' } {
+        const made = this.rigid();
+        this.arbitrary.add(made.id);
+        return made;
     }
     /**
      * `value` is carried by a channel (docs/concurrency.md). A channel's type says what kind of
@@ -1906,6 +1920,8 @@ export function printType(
             .map((r) => scheme!.quantified[r.parameter]!),
     );
     const mentioned = withMethods(t, constraints);
+    /** Variables that a clause binds are its own to name, so they print as any other does. */
+    const picked = new Set(constraints?.flatMap((c) => c.each ?? []));
     const shown = new Map<number, Set<string>>();
     /** Only a scheme says what its arrows do; a type still being inferred prints without. */
     const effects =
@@ -2011,7 +2027,7 @@ export function printType(
                         String.fromCharCode(97 + (n % 26)) + (n >= 26 ? Math.floor(n / 26) : ''),
                     );
                 }
-                const name = (t.tag === 'rigid' ? "'" : '') + names.get(t.id);
+                const name = (t.tag === 'rigid' && !picked.has(t.id) ? "'" : '') + names.get(t.id);
                 if (asRest || !rows.has(t.id)) return name;
                 return unionRows.has(t.id) ? `[...${name}]` : `{...${name}}`;
             }

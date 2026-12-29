@@ -1,7 +1,7 @@
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import { cancelledIn } from './cancellation.ts';
-import { CANCELLED, receiverType } from '../core/semantic.ts';
+import { CANCELLED, eachParameter, receiverType } from '../core/semantic.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { child, key, pathKey, structureKey } from '../keys.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
@@ -692,7 +692,7 @@ export function verifyTypedProgram(
             )
                 fail('Invalid row constraint');
         const methodKeys = new Set<string>();
-        for (const c of scheme.constraints ?? []) {
+        for (const [index, c] of (scheme.constraints ?? []).entries()) {
             const key = `${typeKey(c.receiver)}.${c.member}`;
             if (!c.member || methodKeys.has(key)) fail('Invalid or duplicate method constraint');
             methodKeys.add(key);
@@ -711,8 +711,15 @@ export function verifyTypedProgram(
                 if (receiver.lensMode === 'own') fail('Invalid method constraint');
                 eq(c.receiver, receiver.write);
             }
+            const each = new Set(c.each);
+            if (
+                (c.each && !c.each.length) ||
+                c.each?.some((id, k) => id !== eachParameter(definition, index, k))
+            )
+                fail('Invalid variables that uses of a method pick');
             mapSemantic(c.type, (id) => {
-                if (!allowed.has(id)) fail('Unbound variable in method constraint');
+                if (!allowed.has(id) && !each.has(id))
+                    fail('Unbound variable in method constraint');
                 return undefined;
             });
         }
@@ -1480,12 +1487,15 @@ export function verifyTypedProgram(
             if (s.slots.has(place)) fail('Place allocated twice');
             s.slots.set(place, { type, empty: [], version: new Map() });
         };
+        /** The variables bound by the evidence being verified, which stand for any type. */
+        const picked = new Set<string>();
         const requireBound = (predicate: Predicate, type: SemanticType) => {
             const remaining = requirements(predicate, type, nominal, (name) => linear.has(name));
             if (
                 !remaining ||
                 remaining.some((id) => {
                     const parameter = u.signature.quantified.indexOf(id);
+                    if (picked.has(id)) fail(`Method evidence works only for ${predicate} types`);
                     return (
                         parameter >= 0 &&
                         !u.signature.bounds?.some(
@@ -1500,10 +1510,20 @@ export function verifyTypedProgram(
             if (i.constraint !== undefined) {
                 const c =
                     Number.isSafeInteger(i.constraint) && u.signature.constraints?.[i.constraint];
-                if (!c || i.constraint < 0 || i.arguments.length || i.evidence?.length)
+                const each = (c && c.each) || [];
+                if (
+                    !c ||
+                    i.constraint < 0 ||
+                    i.arguments.length !== each.length ||
+                    each.some((id, k) => i.arguments[k]!.parameter !== id) ||
+                    i.evidence?.length
+                )
                     return fail('Invalid forwarded method constraint');
-                eq(c.type, i.type);
-                return c.type;
+                // Any instance of what the clause states, in the variables that a use picks.
+                const args = new Map(i.arguments.map((a) => [a.parameter, a.type]));
+                const type = mapSemantic(c.type, (id) => args.get(id));
+                eq(type, i.type);
+                return type;
             }
             uses.add(i.definition);
             const scheme =
@@ -1521,8 +1541,29 @@ export function verifyTypedProgram(
                 fail('Wrong method evidence count');
             const evidence: SemanticType[] = [];
             for (const [index, c] of (scheme.constraints ?? []).entries()) {
-                const actual = instantiate(i.evidence![index]!);
-                const required = mapSemantic(c.type, (id) => args.get(id));
+                const given = i.evidence![index]!;
+                const each = new Map(c.each?.map((id, k) => [id, given.each?.[k]] as const) ?? []);
+                const names = new Set(given.each);
+                if (
+                    names.size !== each.size ||
+                    names.size !== (given.each?.length ?? 0) ||
+                    given.each?.some((id) => picked.has(id) || u.signature.quantified.includes(id))
+                )
+                    fail('Method evidence binds the wrong variables');
+                for (const type of [i.type, ...i.arguments.map((a) => a.type)])
+                    mapSemantic(type, (id) => {
+                        if (names.has(id)) fail('A variable of method evidence escapes it');
+                        return undefined;
+                    });
+                names.forEach((id) => picked.add(id));
+                const actual = instantiate(given);
+                names.forEach((id) => picked.delete(id));
+                const required = mapSemantic(c.type, (id) => {
+                    const name = each.get(id);
+                    return name === undefined
+                        ? args.get(id)
+                        : { tag: 'variable', id: name, rigid: false };
+                });
                 if (actual.tag !== 'fn' || required.tag !== 'fn')
                     return fail('Method evidence must be a function');
                 if (

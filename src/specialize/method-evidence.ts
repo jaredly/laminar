@@ -32,13 +32,43 @@ const maxInstances = 4096;
 
 const unitType: SemanticType = { tag: 'tuple', items: [] };
 
-/** `i`, and the evidence in it, with each type replaced. */
-const mapInstance = (i: Instance, type: (t: SemanticType) => SemanticType): Instance => ({
-    ...i,
-    type: type(i.type),
-    arguments: i.arguments.map((a) => ({ ...a, type: type(a.type) })),
-    ...(i.evidence ? { evidence: i.evidence.map((e) => mapInstance(e, type)) } : {}),
-});
+/**
+ * `i`, and the evidence in it, with each free variable that `variable` answers for replaced. What
+ * evidence binds (`Instance.each`) is left alone.
+ */
+const mapInstance = (
+    i: Instance,
+    variable: (id: string) => SemanticType | undefined,
+    bound: ReadonlySet<string> = new Set(),
+): Instance => {
+    const within = i.each ? new Set([...bound, ...i.each]) : bound;
+    const type = (t: SemanticType) =>
+        mapSemantic(t, (id) => (within.has(id) ? undefined : variable(id)));
+    return {
+        ...i,
+        type: type(i.type),
+        arguments: i.arguments.map((a) => ({ ...a, type: type(a.type) })),
+        ...(i.evidence
+            ? { evidence: i.evidence.map((e) => mapInstance(e, variable, within)) }
+            : {}),
+    };
+};
+/** `i` with what it binds named by where it is bound, so that only the names may not differ. */
+const canonical = (i: Instance, depth = 0): Instance => {
+    const names = i.each?.map((_, k) => `$each${depth}.${k}`);
+    const { each: _, ...open } = i;
+    const named = names
+        ? mapInstance(open, (id) => {
+              const k = i.each!.indexOf(id);
+              return k < 0 ? undefined : { tag: 'variable', id: names[k]!, rigid: false };
+          })
+        : i;
+    return {
+        ...named,
+        ...(names ? { each: names } : {}),
+        ...(named.evidence ? { evidence: named.evidence.map((e) => canonical(e, depth + 1)) } : {}),
+    };
+};
 
 /** `program` without `where` clauses, or `program` itself if it has none. */
 export function resolveMethodEvidence<P extends TypedProgram>(
@@ -105,18 +135,16 @@ export function resolveMethodEvidence<P extends TypedProgram>(
     const instantiate = (use: Instance): Instance => {
         // Generic code that uses the definition leaves the instance generic in its variables.
         const variables = new Map<string, SemanticType>();
-        mapInstance(use, (t) =>
-            mapSemantic(t, (id) => {
-                if (!variables.has(id)) variables.set(id, { tag: 'variable', id, rigid: false });
-                return undefined;
-            }),
-        );
+        mapInstance(use, (id) => {
+            if (!variables.has(id)) variables.set(id, { tag: 'variable', id, rigid: false });
+            return undefined;
+        });
         const ids = [...variables.keys()];
         const renamed = (prefix: string) => {
             const names = new Map<string, SemanticType>(
                 ids.map((id, n) => [id, { tag: 'variable', id: `${prefix}${n}`, rigid: false }]),
             );
-            return (t: SemanticType) => mapSemantic(t, (id) => names.get(id));
+            return (id: string) => names.get(id);
         };
         const identity = (i: Instance): string =>
             key(
@@ -124,8 +152,9 @@ export function resolveMethodEvidence<P extends TypedProgram>(
                 i.definition,
                 child(key('arguments', ...i.arguments.map((a) => child(typeKey(a.type))))),
                 child(key('evidence', ...(i.evidence ?? []).map((e) => child(identity(e))))),
+                String(i.each?.length ?? 0),
             );
-        const instanceKey = identity(mapInstance(use, renamed('$')));
+        const instanceKey = identity(canonical(mapInstance(use, renamed('$'))));
         let definition = made.get(instanceKey);
         if (definition === undefined) {
             if (made.size >= maxInstances)
@@ -165,17 +194,25 @@ export function resolveMethodEvidence<P extends TypedProgram>(
         const substitute = (t: SemanticType) => mapSemantic(t, (id) => given.get(id));
         const evidence = use.evidence ?? [];
         const select = (i: Instance): Instance => {
+            const type = substitute(i.type);
+            const filled = i.arguments.map((a) => ({ ...a, type: substitute(a.type) }));
             if (i.constraint === undefined)
                 return {
                     ...i,
-                    type: substitute(i.type),
-                    arguments: i.arguments.map((a) => ({ ...a, type: substitute(a.type) })),
+                    type,
+                    arguments: filled,
                     ...(i.evidence ? { evidence: i.evidence.map(select) } : {}),
                 };
             const selected = evidence[i.constraint];
-            if (!selected)
+            if (!selected || (selected.each?.length ?? 0) !== filled.length)
                 throw new BackendDiagnostic('invalid-specialization', 'Missing method evidence');
-            return selected;
+            // The member at what this use picks. Evidence that passes a method on binds, in
+            // turn, what the uses it is given to pick.
+            const { each = [], ...open } = selected;
+            return {
+                ...mapInstance(open, (id) => filled[each.indexOf(id)]?.type),
+                ...(i.each ? { each: i.each } : {}),
+            };
         };
         const {
             bounds: _bounds,

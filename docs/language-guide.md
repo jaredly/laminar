@@ -932,6 +932,28 @@ fn twice(mut ~x) {
 
 A method that takes `~` fits a clause that says `mut ~`, but not the other way round.
 
+The caller decides what each type variable of a clause stands for, so a method has the same type at
+every call in the body. The members `walkShared`, `walkOwned`, `walk` and `walkMut` differ. They call
+a function on each element, and hand it two lenses on what it uses from outside. Where a clause
+writes these, its second and third parameters, as `mut ~env` and `~view`, each call picks its own:
+
+```laminar
+summary :: (c) => (Int, String) where [
+    c.walkShared : (c, mut ~env, ~view, (Int, mut ~env, ~view) => mut ()) => mut ()
+]
+fn summary(c) {
+    let mut sum = 0
+    let nothing = ()
+    c.walkShared(~sum, ~nothing, fn (x, mut ~sum, ~nothing) { sum = dup(~sum) + x })
+    let mut text = ""
+    c.walkShared(~text, ~sum, fn (x, mut ~text, ~sum) { text = "${dup(~text)}${x}/${dup(~sum)} " })
+    (sum, text)
+}
+```
+
+The member must then accept any type for both. A variable that the signature or another clause also
+mentions is the caller's as usual.
+
 A bare `=>` in a clause lets the method throw, need and perform nothing. To let it, share
 variables with the function's own arrow: in
 `(a) ={e, !f}> () where [a.visit : (a) ={e, !f}> ()]`, `e` is what `visit` throws and needs and

@@ -236,7 +236,9 @@ export function verifyElaboration(e: Elaboration): void {
             'instantiation parameter',
         );
         i.arguments.forEach((a) => {
-            if (!a.parameter.startsWith(`${i.definition}/q`))
+            const owner =
+                i.constraint === undefined ? `${i.definition}/q` : `${e.id}/c${i.constraint}.`;
+            if (!a.parameter.startsWith(owner))
                 fail('Instantiation names a parameter from another definition', i.node);
             type(a.type);
         });

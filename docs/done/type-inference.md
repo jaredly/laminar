@@ -75,6 +75,10 @@ concrete or applied receivers cannot be constrained. Other parameters and result
 
 A variable occurring only on a clause's right side is determined by the selected member: above,
 `Box(Int).get` can determine `item` as `Int`. Chained clauses can then require a method on `item`.
+In a clause for `walkShared`, `walkOwned`, `walk` or `walkMut`, a variable written as the whole of
+the second or third parameter (`mut ~env`, `~view`) and mentioned nowhere outside that clause or
+another walker's `env` and `view` is picked anew by each use. The clause binds it, and a member must
+be generic in it.
 An unresolved receiver reports `ambiguous-constraint`; a missing or non-fitting concrete member
 reports `unsatisfied-method`, with both types when they do not fit. A rigid receiver's missing
 body clause reports `missing-constraint`. Invalid clause shapes report `invalid-where-clause`.
