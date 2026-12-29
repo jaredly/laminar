@@ -1,17 +1,24 @@
 /**
- * Return borrow clauses: see `docs/plans/return-borrow-annotations-plan.md`. Clauses are read and
- * recorded on function types, but one that releases an argument is refused until stage 2a. Each
- * fixture is also checked without its clause, so that it fails for the lack of the feature and for
- * no other reason. Stage 2 replaces these with tests of `source` against `feature`.
+ * Return borrow clauses: see `docs/plans/return-borrow-annotations-plan.md`. The checker, the IR
+ * verifier and the reference evaluator end a released argument as the call returns; the other
+ * backends refuse such a call until they do. Each fixture is checked as written, and without its
+ * clause, which shows that it is the clause that makes the difference.
  */
 import { describe, expect, it } from 'bun:test';
-import { checkSource, firstCode } from './backend/checked-source.ts';
+import {
+    checkSource,
+    compileLinear,
+    compileWasmSource,
+    firstCode,
+} from './backend/checked-source.ts';
 import { internalOutputBindings } from './backend/internal-output.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { returnBorrowFixtures, withoutBorrows } from './backend/return-borrow-samples.ts';
+import { lowerTs } from '../src/backends/ts/lower.ts';
 import { boundaryTypeKey } from '../src/boundary/function-types.ts';
 import { importScheme } from '../src/core/ir-scheme.ts';
 import { freshEffect } from '../src/effects.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
 import {
     con,
     flow,
@@ -28,6 +35,8 @@ import {
     WRITE_LENS,
     type Ty,
 } from '../src/frontend/types.ts';
+import { checkProgram, MemoryModuleHost } from './module-check.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { interfaceFingerprint } from '../src/runtime/fingerprint.ts';
 import { lowerImportNeeds } from '../src/specialize/lower-needs.ts';
 import {
@@ -53,32 +62,17 @@ describe('return borrow fixtures, without their clauses', () => {
         });
 });
 
-/** The fixtures whose clauses list every borrowed parameter, or are wrong. */
-const handled = new Set([
-    'a true projection keeps its input',
-    'a true projection blocks its input while it lives',
-    'a cleanup that captures an input keeps it',
-    'a moved owned parameter cannot be listed',
-]);
-
 describe('return borrow fixtures, as written', () => {
     for (const { name, source, feature } of returnBorrowFixtures)
-        if (handled.has(name))
-            it(name, () => {
-                if ('rejects' in feature) expect(firstCode(source)).toBe(feature.rejects);
-                else {
-                    const checked = checkSource(source, {
-                        serviceBindings: internalOutputBindings(),
-                    });
-                    expect(referenceRun(checked).output).toBe(feature.output);
-                }
-            });
-        else {
-            it(`is refused for now: ${name}`, () => {
-                expect(firstCode(source)).toBe('unsupported-borrows');
-            });
-            it.todo(name);
-        }
+        it(name, () => {
+            if ('rejects' in feature) expect(firstCode(source)).toBe(feature.rejects);
+            else {
+                const checked = checkSource(source, {
+                    serviceBindings: internalOutputBindings(),
+                });
+                expect(referenceRun(checked).output).toBe(feature.output);
+            }
+        });
 });
 
 /** The first diagnostic of a program that only declares a signature of `written`. */
@@ -99,8 +93,6 @@ describe('return borrow clauses', () => {
         ['(mut ~Int) => mut ~Int borrows []', 'lens-ownership-mismatch'],
         ['(mut ~Int) => own ~Int', 'lens-ownership-mismatch'],
         ['(x: mut ~Int) => own ~Int borrows [x]', 'lens-ownership-mismatch'],
-        ['(mut ~Int) => own ~Int borrows []', 'unsupported-borrows'],
-        ['(x: mut ~Int, y: mut ~Int) => mut ~Int borrows [y]', 'unsupported-borrows'],
     ])('refuses %s', (written, code) => {
         expect(declared(written)).toBe(code);
     });
@@ -111,6 +103,8 @@ describe('return borrow clauses', () => {
         '() => own ~Int borrows []',
         '(x: own ~Int) => own ~Int borrows []',
         '(count: Int) => Int',
+        '(mut ~Int) => own ~Int borrows []',
+        '(x: mut ~Int, y: mut ~Int) => mut ~Int borrows [y]',
     ])('accepts %s', (written) => {
         expect(declared(written)).toBe('accepted');
     });
@@ -237,8 +231,398 @@ describe('printing the contract of a function type', () => {
         }
     });
 
-    it('refuses to recheck a released contract until it is implemented', () => {
+    it('reads a released contract back', () => {
         const released = fn([borrowed], owned, undefined, undefined, undefined, undefined, [0]);
-        expect(declared(printType(released))).toBe('unsupported-borrows');
+        expect(declared(printType(released))).toBe('accepted');
+    });
+});
+
+const prints = `fn record(text) {try {print(text)} catch {IoError(_) -> ()}}
+`;
+/** An input read only to set the lens up, with a cleanup that shows when the lens ends. */
+const producer = `open :: (db: mut ~Int) => own ~Int borrows []
+fn open(mut ~db) ~{
+    let n = dup(~db)
+    record("open \${dup(~n)}")
+    {
+        lens stmt <- n + 100
+        record("close \${dup(~stmt)}")
+    }
+}
+`;
+/** A computed argument, whose cleanup shows when the argument is restored. */
+const logged = `fn logged(name, mut ~x) ~{
+    lens v <- x
+    record("restore \${name} \${dup(~v)}")
+    x := v
+}
+`;
+const mix = `mix :: (a: mut ~Int, b: mut ~Int, c: mut ~Int) => mut ~Int borrows [b]
+fn mix(mut ~a, mut ~b, mut ~c) ~b
+`;
+
+/** `producer` with a cleanup that says nothing. */
+const quiet = `open :: (db: mut ~Int) => own ~Int borrows []
+fn open(mut ~db) ~{
+    let n = dup(~db)
+    {
+        lens stmt <- n + 100
+        ()
+    }
+}
+`;
+
+const outputOf = (source: string) =>
+    referenceRun(
+        checkSource(prints + source, { serviceBindings: internalOutputBindings() }),
+    ).output.split('\n');
+
+describe('completing released arguments', () => {
+    it.each([
+        [
+            'recursion',
+            `walk :: (x: mut ~Int, y: mut ~Int, Int) => mut ~Int borrows [y]
+fn walk(mut ~x, mut ~y, n) ~{match n {0 -> y; _ -> walk(~x, ~y, n - 1)}}
+{ let mut a = 1
+  let mut b = 2
+  { let s = ~walk(~a, ~b, 3)
+    a := 5
+    record("\${dup(~a)} \${dup(~s)}") } }`,
+            ['5 2'],
+        ],
+        [
+            'mutual recursion',
+            `${producer}even :: (x: mut ~Int, Int) => own ~Int borrows []
+fn even(mut ~x, n) ~{match n {0 -> open(~x); _ -> odd(~x, n - 1)}}
+odd :: (x: mut ~Int, Int) => own ~Int borrows []
+fn odd(mut ~x, n) ~even(~x, n)
+{ let mut a = 1
+  { let s = ~even(~a, 3)
+    a := 5
+    record("\${dup(~a)} \${dup(~s)}") } }`,
+            ['open 1', '5 101', 'close 101'],
+        ],
+        [
+            'a method, directly and through a where clause',
+            `type Box = Int
+impl Box {
+    rel :: (Box, x: mut ~Int) => own ~Int borrows []
+    fn rel(Box.(k), mut ~x) ~{
+        let n = dup(~x)
+        {
+            lens v <- n + k
+            ()
+        }
+    }
+}
+use :: (a, mut ~Int) => () where [a.rel : (a, x: mut ~Int) => own ~Int borrows []]
+fn use(k, mut ~x) {
+    let s = ~k.rel(~x)
+    x := 9
+    record("\${dup(~x)} \${dup(~s)}")
+}
+{ let mut d = 1
+  let k = Box.(100)
+  { let s = ~k.rel(~d)
+    d := 2
+    record("\${dup(~d)} \${dup(~s)}") }
+  use(Box.(200), ~d) }`,
+            ['2 101', '9 202'],
+        ],
+        [
+            'a contract written as an alias, on a definition and a callback',
+            `${producer}alias Producer = (db: mut ~Int) => own ~Int borrows []
+made :: Producer
+fn made(mut ~db) ~open(~db)
+use :: ((Producer, Int), mut ~Int) => ()
+fn use(pair, mut ~db) {
+    let (make, _) = pair
+    let s = ~make(~db)
+    db := 9
+    record("\${dup(~db)} \${dup(~s)}")
+}
+{ let mut d = 1
+  use((made, 0), ~d) }`,
+            ['open 1', '9 101', 'close 101'],
+        ],
+        [
+            'a released owned lens stays owned by the caller',
+            `${producer}fn consume(own ~h) {record("consume \${dup(~h)}")}
+{ let mut d = 1
+  let h = ~open(~d)
+  { let s = ~open(~h)
+    consume(~h)
+    record("s \${dup(~s)}") } }`,
+            ['open 1', 'open 101', 'consume 101', 'close 101', 's 201', 'close 201'],
+        ],
+        [
+            'a released temporary owned lens ends at the call',
+            `${producer}{ let mut d = 1
+  { let s = ~open(~open(~d))
+    d := 7
+    record("\${dup(~d)} \${dup(~s)}") } }`,
+            ['open 1', 'open 101', 'close 101', '7 201', 'close 201'],
+        ],
+        [
+            'computed and case arguments before and after a retained one',
+            `${logged}${mix}{ let mut a = 1
+  let mut b = 2
+  let mut c = 3
+  { let m = ~mix(~{let t = ~a
+      logged("a", ~t)}, ~{match dup(~b) {2 -> logged("b", ~b); _ -> b}}, ~logged("c", ~c))
+    a := 10
+    c := 30
+    record("held \${dup(~a)} \${dup(~c)} \${dup(~m)}") }
+  record("\${dup(~a)} \${dup(~b)} \${dup(~c)}") }`,
+            ['restore c 3', 'restore a 1', 'held 10 30 2', 'restore b 2', '10 2 30'],
+        ],
+        [
+            'a released tuple argument',
+            `${logged}second :: (a: mut ~(Int, Int), b: mut ~Int) => mut ~Int borrows [b]
+fn second(mut ~a, mut ~b) ~b
+{ let mut a = 1
+  let mut c = 3
+  let mut b = 2
+  { let m = ~second(~(a, logged("c", ~c)), ~b)
+    a := 10
+    c := 30
+    record("\${dup(~a)} \${dup(~c)} \${dup(~m)}") } }`,
+            ['restore c 3', '10 30 2'],
+        ],
+        [
+            'a throw before the yield restores every argument',
+            `${logged}alias Err = [Bad]
+fn refuse(n) { if n > 0 { throw Bad } else { () } }
+t :: (a: mut ~Int, b: mut ~Int, c: mut ~Int) ={Err}> mut ~Int borrows [b]
+fn t(mut ~a, mut ~b, mut ~c) ~{
+    let _ = refuse(dup(~a))
+    b
+}
+fn main() {
+    let mut a = 1
+    let mut b = 2
+    let mut c = 3
+    try {
+        let m = ~t(~logged("a", ~a), ~logged("b", ~b), ~logged("c", ~c))
+        record("got \${dup(~m)}")
+    } catch {
+        Bad -> record("caught")
+    }
+    record("\${dup(~a)} \${dup(~b)} \${dup(~c)}")
+}
+main()`,
+            ['restore c 3', 'restore b 2', 'restore a 1', 'caught', '1 2 3'],
+        ],
+    ])('%s', (_, source, expected) => {
+        expect(outputOf(source)).toEqual([...expected, '']);
+    });
+
+    it('keeps the contract of an imported function', () => {
+        const files = {
+            '/app/Lib.lm': `type Lib = [Lib]
+impl Lib {
+  open :: (db: mut ~Int) => own ~Int borrows []
+  fn open(mut ~db) ~{
+    let n = dup(~db)
+    { lens v <- n + 100
+      () }
+  }
+}
+`,
+        };
+        const program = checkProgram(
+            {
+                id: '/app/main.lm',
+                path: '/app/main.lm',
+                text: `import Lib
+{ let mut d = 1
+  let a = ~Lib.open(~d)
+  d := 2
+  let b = ~Lib.open(~d)
+  d := 3
+  (dup(~d), dup(~a), dup(~b)) }`,
+            },
+            { host: new MemoryModuleHost(files) },
+        );
+        expect(executeTypedProgram(program) as unknown).toEqual([3, 101, 102]);
+    });
+});
+
+/** Ways a body might hide that its result still needs `x`, which the clause leaves out. */
+describe('a dishonest clause', () => {
+    const helpers = `fn id(mut ~n) ~n
+fn second(mut ~n, mut ~m) ~m
+fn bump(mut ~n) {n := dup(~n) + 1}
+`;
+    const claim = (body: string, result = 'mut ~Int', x = 'Int') =>
+        firstCode(`${helpers}f :: (x: mut ~${x}, y: mut ~Int) => ${result} borrows [y]
+fn f(mut ~x, mut ~y) ${body}
+0`);
+
+    it.each<[string, string, string?, string?]>([
+        ['the input itself', '~x'],
+        ['an alias', '~{let m = ~x\n m}'],
+        ['a borrow nothing uses', '~{let m = ~x\n y}'],
+        ['a borrow of an alias', '~{let m = ~x\n let n = ~m\n y}'],
+        ['a tuple', '~(x, y)', 'mut ~(Int, Int)'],
+        ['a constructor', '~Some(x)', 'mut ~Option(Int)'],
+        ['a field', '~x.a', 'mut ~Int', '{a: Int}'],
+        ['a record pattern', '~{let {a} = ~x\n a}', 'mut ~Int', '{a: Int}'],
+        ['a tuple pattern', '~{let (p, q) = ~x\n y}', 'mut ~Int', '(Int, Int)'],
+        ['an index', '~x[0]', 'mut ~Int', 'Vector(Int)'],
+        ['a forwarded lens', '~id(~x)'],
+        ['a retained argument of a call', '~second(~y, ~x)'],
+        ['a computed argument of a call', '~id(~{\n lens v <- 0\n x := v\n })'],
+        ['a cleanup that writes', '~{\n lens v <- 0\n x := v\n }'],
+        ['a cleanup that reads', '~{\n lens v <- 0\n let _ = "\${dup(~x)}"\n ()\n }'],
+        ['a cleanup that calls', '~{\n lens v <- 0\n bump(~x)\n }'],
+        ['a cleanup of an alias', '~{let n = ~x\n {\n lens v <- 0\n n := v\n }}'],
+        ['a borrow within a cleanup', '~{\n lens v <- 0\n let n = ~x\n n := v\n }'],
+        ['a lens scoped in a \`let\`', '~{let m = ~{\n lens v <- 0\n x := v\n }\n y}'],
+        ['a match on the value', '~{match dup(~x) {1 -> x; _ -> y}}'],
+        ['a matched lens', '~{match ~x {n -> y}}'],
+        ['a name of the matched lens', '~{match ~x {n -> n}}'],
+        [
+            'a lens matched over a cleanup',
+            '~{match ~{\n lens v <- (1, 2)\n x := v\n } {(a, b) -> y}}',
+        ],
+        ['one arm of a lens', '~{match dup(~y) {2 -> {\n lens v <- 0\n x := v\n }; _ -> y}}'],
+        ['a borrow in one arm', '~{match dup(~y) {2 -> {let m = ~x\n y}; _ -> y}}'],
+        ['a self-call with the inputs swapped', '~{match dup(~y) {2 -> f(~y, ~x); _ -> y}}'],
+    ])('is refused through %s', (...row) => {
+        // Bun passes `done` after a short row, so only the strings are the row's.
+        const [, body, result, x] = row.filter((v) => typeof v === 'string');
+        expect(claim(body!, result, x)).toBe('unlisted-borrow');
+    });
+
+    it.each([
+        ['a copy taken during setup', '~{\n let n = dup(~x)\n {\n lens v <- n\n y := v\n }\n }'],
+        ['a call that releases it', '~{\n lens v <- id_(~x)\n y := v\n }'],
+    ])('is not one that only needs %s', (_, body) => {
+        expect(
+            firstCode(`fn id_(mut ~n) {dup(~n)}
+f :: (x: mut ~Int, y: mut ~Int) => mut ~Int borrows [y]
+fn f(mut ~x, mut ~y) ${body}
+0`),
+        ).toBe('accepted');
+    });
+
+    it.each([
+        ['a read-only input', 'f :: (x: ~Int) => own ~Int borrows []\nfn f(~x) ~x'],
+        [
+            'a lens built with an owned one',
+            'f :: (h: own ~Int, x: mut ~Int) => own ~(Int, Int) borrows []\nfn f(own ~h, mut ~x) ~(h, x)',
+        ],
+        [
+            'a mutual recursion',
+            `even :: (x: mut ~Int, y: mut ~Int, Int) => mut ~Int borrows [y]
+fn even(mut ~x, mut ~y, n) ~{match n {0 -> y; _ -> odd(~y, ~x, n - 1)}}
+odd :: (x: mut ~Int, y: mut ~Int, Int) => mut ~Int borrows [y]
+fn odd(mut ~x, mut ~y, n) ~even(~x, ~y, n)`,
+        ],
+    ])('is refused for %s', (_, source) => {
+        expect(firstCode(`${source}\n0`)).toBe('unlisted-borrow');
+    });
+
+    it('cannot be carried by a callback or a method with another contract', () => {
+        expect(
+            firstCode(`held :: (mut ~Int) => mut ~Int
+fn held(mut ~db) ~db
+use :: ((db: mut ~Int) => own ~Int borrows []) => ()
+fn use(f) ()
+use(held)`),
+        ).toBe('borrow-contract-mismatch');
+        expect(
+            firstCode(`type Box = Int
+impl Box {
+    fn rel(Box.(k), mut ~x) ~x
+}
+use :: (a, mut ~Int) => () where [a.rel : (a, x: mut ~Int) => own ~Int borrows []]
+fn use(k, mut ~x) {
+    let s = ~k.rel(~x)
+    ()
+}
+{ let mut d = 1
+  use(Box.(1), ~d) }`),
+        ).toBe('unsatisfied-method');
+    });
+});
+
+describe('forged contracts', () => {
+    /** \`value\` with the released set of every function type replaced. */
+    const forge = <T>(value: T, released: number[]): T => {
+        const copy = structuredClone(value);
+        const seen = new Set<object>();
+        const visit = (node: unknown) => {
+            if (!node || typeof node !== 'object' || seen.has(node)) return;
+            seen.add(node);
+            const fn = node as { tag?: string; released?: number[] };
+            if (fn.tag === 'fn' && fn.released) fn.released = [...released];
+            for (const child of node instanceof Map ? node.values() : Object.values(node))
+                visit(child);
+        };
+        visit(copy);
+        return copy;
+    };
+
+    it.each([
+        ['its focus', '~x'],
+        ['its cleanup', '~{\n lens v <- 0\n x := v\n }'],
+        ['a borrow it closes', '~{let m = ~x\n y}'],
+        ['a lens it scopes', '~{let m = ~{\n lens v <- 0\n x := v\n }\n y}'],
+        ['one arm', '~{match dup(~y) {2 -> x; _ -> y}}'],
+    ])('are rejected where the result needs a released input for %s', (_, body) => {
+        // Honest with \`y\` released; then said to release \`x\`, which the body keeps.
+        const retained = body.includes('~y') || /\by\b/.test(body) ? '[x, y]' : '[x]';
+        const honest =
+            checkSource(`f :: (x: mut ~Int, y: mut ~Int, z: mut ~Int) => mut ~Int borrows ${retained}
+fn f(mut ~x, mut ~y, mut ~z) ${body}
+0`);
+        verifyTypedProgram(structuredClone(honest));
+        expect(() => verifyTypedProgram(forge(honest, [0]))).toThrow(
+            /releases|while exclusively borrowed/,
+        );
+    });
+
+    it('are rejected where a call keeps what it says it releases', () => {
+        const program = checkSource(`${quiet}{ let mut d = 1
+  let s = ~open(~d)
+  d := 2
+  dup(~s) }`);
+        verifyTypedProgram(structuredClone(program));
+        const broken = structuredClone(program);
+        const entry = broken.units.find((u) => !u.definition)!;
+        const strip = (node: unknown) => {
+            if (!node || typeof node !== 'object') return;
+            delete (node as { released?: unknown }).released;
+            Object.values(node).forEach(strip);
+        };
+        strip(entry);
+        expect(() => verifyTypedProgram(broken)).toThrow();
+    });
+
+    it('are rejected where they name what cannot be released', () => {
+        const program = checkSource(`${quiet}0`);
+        expect(() => verifyTypedProgram(forge(program, [1]))).toThrow('Released arguments');
+    });
+});
+
+describe('backends that do not release yet', () => {
+    const source = prints + returnBorrowFixtures[0]!.source.slice(prints.length);
+    const options = () => ({ serviceBindings: internalOutputBindings() });
+
+    it.each<[string, () => unknown]>([
+        ['TypeScript', () => lowerTs(checkSource(source, options()))],
+        ['concrete', () => compileWasmSource(source, options())],
+        ['linear', () => compileLinear(source, options())],
+    ])('%s refuses the call', (_, compile) => {
+        let code: unknown;
+        try {
+            compile();
+        } catch (error) {
+            const e = error as { code?: string; diagnostics?: { code: string }[] };
+            code = e.code ?? e.diagnostics?.[0]?.code;
+        }
+        expect(code).toBe('unsupported-borrows');
     });
 });

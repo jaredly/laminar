@@ -1,6 +1,6 @@
 # Return borrow annotations
 
-Status: in progress. Stages 0, 1a and 1b are complete (see [Decisions](#decisions)): the syntax below is
+Status: in progress. Stages 0, 1a, 1b and 2a are complete (see [Decisions](#decisions)): the syntax below is
 read and recorded, but a clause that releases a borrowed argument is refused. Where an earlier section and Decisions differ, Decisions wins.
 Signatures use the spellings from the [read-only lenses plan](../done/readonly-lenses-plan.md), which should
 land first: `~T` is a read-only borrow, `mut ~T` a writable borrow and `own ~T` an owned lens.
@@ -400,7 +400,7 @@ As built:
 Exit condition for stage 1: old programs behave as before and every displayed lens-return
 signature shows its list.
 
-### Stage 2a Checker, verifier and reference evaluator (complex)
+### Stage 2a Checker, verifier and reference evaluator (complex) - complete
 
 - `infer/places.ts`: `resultOwnership` and `seedOwnership` take `released` from the stated
   signature (`host.statedResult` needs to expose it). `infer/visit/lambda.ts`: the root
@@ -425,6 +425,26 @@ signature shows its list.
 - Tests: turn `test/return-borrows.test.ts` into reference tests of `source` against `feature`.
   Add recursion, method call, module import, throw before yield (all restored), a branch over two
   inputs, a `let`-scoped computed lens, and forged-IR rejection.
+
+As built, where it differs from or adds to the list above:
+
+- A dishonest clause is `unlisted-borrow`, reported at the clause and, as a related location,
+  where the returned lens uses the parameter. It is checked before the access mismatch.
+- The host's `statedResult` became `statedSignature`, the definition's whole stated type.
+- `lambda.ts` unifies a signature's parameter types before the body when the resolved type has
+  `released` anywhere in it.
+- `lower-typed.ts` does need a change: it registers no `restored` cleanup for a released
+  parameter. The verifier requires each released parameter to be full, with its write type, at
+  the yield, and then refuses every later access to it. So a backend finds no restoration of a
+  released parameter in the callee's cleanup.
+- Gates are `refuseReleasedArguments` (`place-semantics.ts`), called by `lowerOptimizedTs`,
+  `compileOptimizedConcreteProgram` and `lowerLinearProgram` (which covers Lean and `js`). The
+  linear gate also refuses a releasing function that nothing calls, because that lowering cannot
+  take its body. A stage removes its gate when it is done.
+- A function value whose type is not yet known where it is called (an unannotated callback
+  parameter) is taken to retain everything, so a releasing function is then refused there
+  (`borrow-contract-mismatch` or `use-while-borrowed`). Annotating the parameter fixes it. An
+  unsigned wrapper of a releasing function retains its own parameters.
 
 ### Stage 2b TypeScript backend (complex)
 

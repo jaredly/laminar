@@ -15,7 +15,7 @@ import type {
     View,
 } from './infer/context.ts';
 import { SchemeImports, type Published } from './infer/imports.ts';
-import { wholeFlag, dependencyRoot, listed, nodeId, resultOf } from './infer/context.ts';
+import { wholeFlag, dependencyRoot, holdsOf, listed, nodeId, resultOf } from './infer/context.ts';
 import { AnnotationResolver } from './infer/annotations.ts';
 import { IntegerLiterals } from './infer/literals.ts';
 import { EffectAndThrowChecker } from './infer/effects.ts';
@@ -358,7 +358,7 @@ export class Inferencer implements InferVisitContext {
         this.ownership = new PlaceEnvironment(this, this.builder, this.explain, {
             current: () => this.current,
             sharedPattern: () => this.sharedPattern,
-            statedResult: (n) => (n === this.rootFunction ? this.signature?.result : undefined),
+            statedSignature: (n) => (n === this.rootFunction ? this.signature : undefined),
             nominalRecord: (name) => this.nominal.nominalRecord(name),
             requireFlag: (flag, loc, what) => this.requireFlag(flag, loc, what),
         });
@@ -1332,7 +1332,15 @@ export class Inferencer implements InferVisitContext {
                 : plain(this.solver.fresh(), this.solver.freshMode());
         this.expect(
             this.monotype,
-            fn(args, result, undefined, this.limit?.type ?? this.solver.fresh(), this.selfThrows),
+            fn(
+                args,
+                result,
+                undefined,
+                this.limit?.type ?? this.solver.fresh(),
+                this.selfThrows,
+                undefined,
+                this.signature?.released,
+            ),
             n.loc,
             () => ({ subject: `\`${n.name}\``, expected: 0 }),
         );
@@ -3167,6 +3175,7 @@ export class Inferencer implements InferVisitContext {
                 return v.empty;
             },
             targets: v.targets,
+            holds: v.holds,
             provenance: v.provenance,
             put: (t) => {
                 this.record(n, flow(v.read, write, v.replaceable));
@@ -3228,6 +3237,7 @@ export class Inferencer implements InferVisitContext {
                         return views.flatMap((v, i) => (v.empty ?? []).map((p) => [i, ...p]));
                     },
                     targets,
+                    holds: views.flatMap(holdsOf),
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     readOnly: readOnlyPart(views),
                     parts: views.map((view, i) => ({ source: n.items[i]!, view })),
@@ -3269,6 +3279,7 @@ export class Inferencer implements InferVisitContext {
                         return views.flatMap((v, i) => (v.empty ?? []).map((p) => [i, ...p]));
                     },
                     targets,
+                    holds: views.flatMap(holdsOf),
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     readOnly: readOnlyPart(views),
                     // The cases of a structural union are not all known here, so it is

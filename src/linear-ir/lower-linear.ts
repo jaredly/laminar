@@ -93,6 +93,7 @@ import {
     partAt,
     placeShape,
     directLens,
+    refuseReleasedArguments,
 } from '../typed-ir/place-semantics.ts';
 import { constructorKeyOf, nativeName } from '../definition-names.ts';
 import { annotateLinearTypes } from './annotate-linear-types.ts';
@@ -3054,6 +3055,7 @@ function endsInTrap(block: IRBlock): boolean {
 }
 
 export function lowerLinearProgram(typed: TypedProgram, root?: string): LinearProgram {
+    refuseReleasedArguments(typed, 'linear', true);
     // A scalar is read into a copy, which this has as the call of `dup` that it is.
     const program = expandReads(typed);
     const constant = program.units.find((unit) => unit.constant);

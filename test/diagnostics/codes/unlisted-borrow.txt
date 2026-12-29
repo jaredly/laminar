@@ -1,0 +1,7 @@
+type error [unlisted-borrow]: The returned lens still needs `x`, which the `borrows` clause leaves out; list it, or return a lens that does not use it, its restoration and cleanup included
+  --> codes/unlisted-borrow.lm:1:40
+    |
+  1 | f :: (x: mut ~Int, y: mut ~Int) => mut ~Int borrows [y]
+    |                                        ^
+  2 | fn f(mut ~x, mut ~y) ~x
+    |                       - the returned lens uses it here

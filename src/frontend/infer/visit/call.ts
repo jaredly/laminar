@@ -29,6 +29,7 @@ import {
 } from '../../types.ts';
 import {
     dependencyRoot,
+    holdsOf,
     type Binding,
     type Env,
     type LensArgument,
@@ -146,7 +147,12 @@ export function call(ctx: InferVisitContext, n: Application, env: Env, lensResul
     ctx.solveMethods();
     recordEffects(ctx, site, callee, resolved, outcome, passedTypes);
     recordThrows(ctx, site, callee, resolved, outcome, passedTypes);
-    const { what, borrowed, restore } = settleLenses(ctx, site, outcome);
+    const { what, borrowed, restore, release } = settleLenses(
+        ctx,
+        site,
+        outcome,
+        outcome.used.released,
+    );
     constrainModes(ctx, site, resolved, outcome, args);
     if (!lensResult) {
         restore();
@@ -161,6 +167,8 @@ export function call(ctx: InferVisitContext, n: Application, env: Env, lensResul
     }
     // A callee that throws gives no lens, so what it borrows is still to be put back.
     ctx.effects.throwPoint(outcome.thrown, n.loc, what);
+    // The result does not keep these borrowed: they end here, before anyone has it.
+    release();
     return lensView(ctx, site, resolved, outcome, borrowed, restore);
 }
 
@@ -691,13 +699,15 @@ function recordThrows(
 
 /**
  * Lenses the callee says nothing of are borrowed. A moved lens is the callee's now; the others
- * end like nested scopes, the last one set up restored first.
+ * end like nested scopes, the last one set up restored first. Those in `released` end when the
+ * call returns; the others, which `borrowed` is, end with a lens result.
  */
 function settleLenses(
     ctx: InferVisitContext,
     site: Site,
     outcome: Outcome,
-): { what: string; borrowed: LensArgument[]; restore: () => void } {
+    released: readonly number[] | undefined,
+): { what: string; borrowed: LensArgument[]; restore: () => void; release: () => void } {
     const { n, node, lenses, lensResult } = site;
     const what = node.type === 'id' || node.type === 'op' ? `\`${node.text}\`` : 'this call';
     // A callee that says nothing borrows, and may write. A read-only lens has said that it
@@ -705,30 +715,31 @@ function settleLenses(
     for (const { lensMode } of lenses.values())
         if (ctx.solver.lensMode(lensMode) === 'unknown')
             ctx.solver.unify(lensMode, WRITE_LENS, n.loc);
-    const borrowed: LensArgument[] = [];
-    for (const argument of lenses.values())
+    const borrowed: LensArgument[] = [],
+        early: LensArgument[] = [];
+    for (const [index, argument] of lenses)
         if (ctx.solver.lensMode(argument.lensMode) === 'own') {
             outcome.moved.push(argument.effects);
             ctx.effects.watch(argument.end, () => moveLens(ctx, n, argument));
-        } else borrowed.push(argument);
+        } else (released?.includes(index) ? early : borrowed).push(argument);
     if (lensResult && ctx.solver.lensMode(outcome.resultLensMode) === 'unknown') {
         const mode = calledResultMode(
-            borrowed.map((l) => l.lensMode),
+            [...borrowed, ...early].map((l) => l.lensMode),
             ctx.solver,
         );
         ctx.solver.unify(outcome.resultLensMode, mode, n.loc);
         if (ctx.solver.lensMode(mode) === 'read') ctx.solver.readOnlyFlow(outcome, n.loc);
     }
     // Lenses end like nested scopes: the last one set up is restored first.
-    const restore = () =>
-        [...borrowed]
+    const ending = (ended: LensArgument[]) => () =>
+        [...ended]
             .reverse()
             .forEach((l) =>
                 ctx.effects.watch(l.end, () =>
                     ctx.effects.endLens(l.effects, () => l.view.put(l.replacement), n.loc),
                 ),
             );
-    return { what, borrowed, restore };
+    return { what, borrowed, restore: ending(borrowed), release: ending(early) };
 }
 
 /** The mode of the result, and what the modes of the arguments say of what they go to. */
@@ -783,6 +794,7 @@ function lensView(
     return {
         read: outcome.read,
         targets: borrowed.flatMap((l) => l.view.targets),
+        holds: borrowed.flatMap((l) => holdsOf(l.view)),
         provenance: borrowed.flatMap((l) => l.view.provenance ?? l.view.targets),
         replaceable: outcome.replaceable,
         lensMode: outcome.resultLensMode,

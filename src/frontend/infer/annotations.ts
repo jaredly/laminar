@@ -221,13 +221,6 @@ export class AnnotationResolver {
                 const result = this.resultType(t, args, released, vars, closed);
                 const capture: Capture | undefined =
                     t.kind === 'once' ? 'state' : t.kind ? 'linear' : undefined;
-                // Until the checker and the backends end a released argument at the return.
-                if (released.length)
-                    this.context.error(
-                        'unsupported-borrows',
-                        t.borrows!.loc,
-                        'A `borrows` clause that leaves out a borrowed lens parameter is not supported yet; list every one, or remove the clause',
-                    );
                 return plain(fn(args, result, capture, needed, thrown, effects, released));
             }
         }

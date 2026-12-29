@@ -49,6 +49,7 @@ import {
     borrowedArguments,
     borrowedParameters,
     lentArguments,
+    refuseReleasedArguments,
 } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import { boundaryFunctions } from '../representations/boundary-functions.ts';
@@ -842,6 +843,7 @@ export function compileOptimizedConcreteProgram(
     options: ConcreteCompileOptions = {},
 ): ConcreteProgram {
     if (verifyIR) verifyOptimizedProgram(optimized);
+    refuseReleasedArguments(optimized.body, 'concrete (C, Go and Wasm)');
     const semantic = specializeOptimizedProgram(optimized, target, roots, {
         maxInstances: options.maxInstances,
         lendsAlways: options.lendsAlways,

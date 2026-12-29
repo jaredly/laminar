@@ -14,7 +14,6 @@ import {
     plain,
     record,
     tuple,
-    type FlowTy,
     type RecordTy,
     type Scheme,
     type Solver,
@@ -59,7 +58,7 @@ export interface PlaceHost {
     sharedPattern(): boolean;
     nominalRecord(name: string): NominalDefinition | undefined;
     /** The result that the signature of the definition being checked states, if `n` is it. */
-    statedResult(n: object): FlowTy | undefined;
+    statedSignature(n: object): (Ty & { tag: 'fn' }) | undefined;
     /** The whole value of a lens may be replaced: say so, or why not. */
     requireFlag(flag: Ty | undefined, loc: number, what: string): void;
 }
@@ -1007,18 +1006,24 @@ export class PlaceEnvironment implements RootEnds {
                 undefined,
                 limit ?? this.solver.fresh(),
                 selfThrows,
+                undefined,
+                this.host.statedSignature(n)?.released,
             ),
             n.loc,
         );
     }
     /**
-     * A lens a function returns is owned exactly when the function borrows no lens. A borrowed
-     * one is as the function says, in its result annotation or its signature.
+     * A lens a function returns is owned exactly when it keeps no lens borrowed: none that the
+     * function borrows, less those its signature releases. A borrowed one is as the function
+     * says, in its result annotation or its signature.
      */
     resultOwnership(n: Linear & { type: 'fn' }): Ty {
-        const borrowed = n.args.filter((a) => a.pat.type === 'lens' && a.lensMode !== 'own');
+        const released = this.host.statedSignature(n)?.released;
+        const borrowed = n.args.filter(
+            (a, i) => a.pat.type === 'lens' && a.lensMode !== 'own' && !released?.includes(i),
+        );
         if (!borrowed.length) return OWN_LENS;
-        const signature = this.host.statedResult(n);
+        const signature = this.host.statedSignature(n)?.result;
         const stated =
             n.ann?.type === 'lens'
                 ? annotatedLensMode(n.ann.access)

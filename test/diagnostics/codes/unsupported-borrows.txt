@@ -1,5 +1,0 @@
-type error [unsupported-borrows]: A `borrows` clause that leaves out a borrowed lens parameter is not supported yet; list every one, or remove the clause
-  --> codes/unsupported-borrows.lm:1:27
-    |
-  1 | open :: (mut ~Int) => own ~Int borrows []
-    |                           ^

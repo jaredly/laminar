@@ -93,6 +93,11 @@ type Slot = {
      * not its scope's to dispose.
      */
     borrowed?: true;
+    /**
+     * A lens parameter that the function's lens result does not keep borrowed, once it is
+     * returned: the caller has it again, so ending the result may not touch it.
+     */
+    released?: true;
 };
 /** What a `borrow-read` reads, which stays as it is while `bound`, what a match named of it, lives. */
 type Borrow = { slot: SlotRef; bound: string[] };
@@ -521,6 +526,20 @@ export function verifyTypedProgram(
                 if (t.effects) validEffects(t.effects);
                 t.args.forEach(validFlow);
                 validFlow(t.result);
+                if (t.released !== undefined) {
+                    if (!t.released.length || t.result.tag !== 'flow')
+                        fail('Only a lens result releases arguments, and the set is not empty');
+                    t.released.forEach((index, n) => {
+                        const argument = t.args[index];
+                        if (
+                            !Number.isSafeInteger(index) ||
+                            (n && t.released![n - 1]! >= index) ||
+                            argument?.tag !== 'flow' ||
+                            argument.lensMode === 'own'
+                        )
+                            fail('Released arguments must be sorted borrowed lens positions');
+                    });
+                }
                 if (t.needs) validType(t.needs);
                 if (t.throws) validType(t.throws);
                 return;
@@ -991,6 +1010,8 @@ export function verifyTypedProgram(
             if (r.path.some((p) => typeof p !== 'string' && (!Number.isSafeInteger(p) || p < 0)))
                 fail('Invalid slot path');
             const slot = s.slots.get(r.place) ?? fail(`Unknown or retired place ${r.place}`);
+            if (slot.released)
+                fail(`A lens result depends on a parameter that it releases: ${r.place}`);
             const permits = new Set<string>();
             let id = r.permit;
             while (id) {
@@ -1759,7 +1780,7 @@ export function verifyTypedProgram(
             const borrows = new Set(lends);
             supplies(ambient, f.needs, origin);
             performs(f.effects, origin);
-            const effects: { cap: Cap; type: SemanticType }[] = [];
+            const effects: { cap: Cap; type: SemanticType; index: number }[] = [];
             const lent: SlotRef[] = [];
             args.forEach((id, index) => {
                 const v = take(s, id, borrows.has(index));
@@ -1793,7 +1814,7 @@ export function verifyTypedProgram(
                         // The callee now ends it, so this path is done with it.
                         const write = v.type.write;
                         performedBy(parameter.effects, () => apply(s, c, write));
-                    } else effects.push({ cap: c, type: v.type.write });
+                    } else effects.push({ cap: c, type: v.type.write, index });
                 }
             });
             fits(f.result, out);
@@ -1814,14 +1835,21 @@ export function verifyTypedProgram(
                 leave(left, unwind!, f.throws, origin, uncaught);
             }
             if (f.result.tag === 'plain') restore(s);
-            else
+            else {
+                const released = (e: { index: number }) => !!f.released?.includes(e.index);
+                // What the result does not keep borrowed ends now, the last argument first.
+                effects
+                    .filter(released)
+                    .reverse()
+                    .forEach((e) => apply(s, e.cap, e.type));
+                const kept = effects.filter((e) => !released(e));
                 return {
                     kind: 'call',
                     read: f.result.read,
                     write: f.result.write,
-                    effects,
+                    effects: kept,
                     ends: f.result.effects,
-                    guards: effects
+                    guards: kept
                         .flatMap((e) => targets(e.cap))
                         .map((r) => ({
                             place: r.place,
@@ -1829,6 +1857,7 @@ export function verifyTypedProgram(
                             version: revision(access(s, r).version, r.path),
                         })),
                 };
+            }
             return undefined;
         };
         /** What the block being verified needs: its function's row, plus what it injected. */
@@ -2896,6 +2925,19 @@ export function verifyTypedProgram(
                     return loan ? escapes(state, loan[1].cap) : !lensPlaces.has(c.slot.place);
                 };
                 if (escapes(state, c)) fail('Lens return escapes owned local storage', f.origin);
+                // The caller has each released parameter again from here, so it is as the
+                // caller expects it now, and nothing below may reach it. This is checked
+                // apart from whatever the checker found that the result holds.
+                for (const n of f.type.released ?? []) {
+                    const p = f.parameters[n]!,
+                        argument = f.type.args[n]!;
+                    if (!p.lensPlace || argument.tag !== 'flow')
+                        return fail('A released parameter is not a lens', f.origin);
+                    const slot = { place: p.lensPlace, path: [] };
+                    if (!full(state, slot)) fail('Lens parameter was not restored', f.origin);
+                    eq(focus(state, slot), argument.write, f.origin);
+                    state.slots.get(p.lensPlace)!.released = true;
+                }
                 eq(read(state, c), result.type.read);
                 // Ending what is returned is its holder's doing, not this function's.
                 const write = result.type.write,
@@ -2907,6 +2949,7 @@ export function verifyTypedProgram(
             if (state.held.size) fail('An owned lens was neither ended nor moved', f.origin);
             f.parameters.forEach((p, n) => {
                 const declared = f.type.args[n];
+                if (state.slots.get(p.lensPlace ?? '')?.released) return;
                 if (p.lensPlace && !(declared.tag === 'flow' && declared.lensMode === 'own')) {
                     if (!full(state, { place: p.lensPlace, path: [] }))
                         fail('Lens parameter was not restored');
