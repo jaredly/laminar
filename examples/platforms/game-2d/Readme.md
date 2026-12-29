@@ -1,10 +1,10 @@
 # game-2d
 
-The `local:game-2d` platform gives an application one fixed window, shape and text drawing through
-hosted `Draw` calls, per-frame mouse and keyboard `Input`, and a host-owned frame loop. State lives in the
-host, which lends its variable to the program for each frame (boundary ABI 3). `step` updates it in place through a lens, and `draw` and `done` look at it
-through a read-only one. The first adapter is `c-native`, backed by SDL2 through a pkg-config module. The
-contract is library-neutral, so Go and browser adapters can follow without changing applications.
+The `local:game-2d` platform gives an application one fixed-size screen, shape and text drawing
+through hosted `Draw` calls, and per-frame mouse and keyboard `Input`. Each frame, `step` updates
+state in place through a lens, while `draw` and `done` read it through a read-only lens. The native
+adapter keeps state in its SDL2 host (boundary ABI 3). The web editor runs the same applications
+in a canvas preview.
 
 - Plan: [A 2D game platform (C first)](../../../docs/done/2d-game-platform.md)
 - Author guide: [A 2D game platform (C first)](../../../docs/platform-author-guide.md#a-2d-game-platform-c-first)
@@ -105,6 +105,14 @@ The next frame uses the edit, and the state stays. The host keeps the program's 
 changes its fields asks for a restart. So does one of the platform's files. `width`, `height`, `title` and `fps` are read once,
 when the game starts. See [hot reload](../../../docs/hot-reload.md#hosts-that-hold-the-programs-values).
 
+## Web editor
+
+Start the playground with `bun run web`, select `platforms/game-2d/apps/pong.lm` from the
+example picker, and press **Run** with the TypeScript or Reference interpreter backend. The
+**2D game** pane displays the canvas. Click it or use **Focus game** to send it keyboard input.
+**Close game** delivers `quit` to the application, which draws its final frame before exiting.
+At `fps = 0`, the browser advances the game on each available animation frame.
+
 ## FPS debug overlay
 
 Set `LAMINAR_GAME2D_DEBUG=1` (any non-empty value except `0`) to draw a small host-side overlay in
@@ -189,7 +197,7 @@ Other limits and deferrals:
 - Outline strokes are 1 logical pixel; circle segment counts derive from the radius and are clamped
   to 12..256.
 - Text is a single embedded 8x8 bitmap font; polygons beyond triangles, images/sprites, audio,
-  retained values for C/Go, and the Go, `ts-browser` and `wasm-direct-browser` adapters are
+  retained values for C/Go, and standalone Go, TypeScript browser and direct Wasm adapters are
   follow-ups.
 
 ## Headless scripted mode
@@ -241,6 +249,7 @@ host init, usage or script error.
 | `platform/Driver.lm` | `Config`, and `start` and `step`, which draw a frame and say whether it is the last. |
 | `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep` wrappers. |
 | `platform/platform.json` | Inventory, entries, `linkImports`, one `c-native` adapter (ABI 3, executable, repeatable, `pkgConfig: ["sdl2"]`). |
+| `platform/host/browser/` | Web editor host, canvas rendering and input. |
 | `platform/host/c/main.c` | SDL2 host (window, events, frame loop, draw ops) and headless scripted mode. |
 | `apps/pong.lm` | The example game. |
 | `apps/empty.lm` | Minimal smoke app. |

@@ -114,6 +114,26 @@ static void log_entry_prefix(host_state *host, const char *op, int skipped) {
         } \
     } while (0)
 
+/* The ABI requires every callback. The SDL loop uses the three native entries. */
+static const lm_failure browser_only = {
+    "host-fault", "browser frame operations require the web editor"
+};
+
+static lm_status configure_browser(
+    void *context, lm_Driver_Config config, lm_driver_configure_browser_outcome *out
+) {
+    (void)context;
+    (void)config;
+    out->as.failure = browser_only;
+    return LM_STATUS_FATAL;
+}
+
+static lm_status next_browser_frame(void *context, lm_driver_next_browser_frame_outcome *out) {
+    (void)context;
+    out->as.failure = browser_only;
+    return LM_STATUS_FATAL;
+}
+
 static SDL_Color to_sdl_color(lm_Draw_Color color) {
     SDL_Color out;
     out.r = *lm_Draw_Color_at_r(&color);
@@ -1342,6 +1362,8 @@ int main(int argc, char **argv) {
     host_table.draw_line = draw_line;
     host_table.draw_triangle = draw_triangle;
     host_table.draw_text = draw_text;
+    host_table.driver_configure_browser = configure_browser;
+    host_table.driver_next_browser_frame = next_browser_frame;
 
     lm_failure create_failure = {0};
     if (lm_create(&host_table, &instance, &create_failure) != LM_STATUS_OK) {

@@ -5,6 +5,11 @@ import Input
 // it.
 type Driver = []
 impl Driver {
+    // The playground suspends between frames so the canvas can supply input.
+    effect Browser
+    hosted configureBrowser :: (Config) ={!Browser}> ()
+    hosted nextBrowserFrame :: () ={!Browser}> Input
+
     type Config = {width: U32, height: U32, title: String, fps: U32}
 
     fn start(
