@@ -84,7 +84,8 @@ export function walkSyntax(
     } else if (node && typeof node === 'object') {
         const tree = node as Tree;
         visit(tree, parent, key);
-        for (const [key, child] of Object.entries(tree)) walkSyntax(child, visit, tree, key);
+        // `for in`, not `Object.entries`: an editor walks every node, and this allocates nothing.
+        for (const key in tree) walkSyntax(tree[key], visit, tree, key);
     }
 }
 

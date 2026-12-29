@@ -107,10 +107,17 @@ export function checkSource(source: string, options: SourceOptions = {}): TypedP
  * As {@link checkSource}, with a summary of each top-level item's inferred type and position.
  * The items are the root file's own; a module host's imports contribute none.
  */
-export function checkSourceWithItems(
+export function checkSourceWithItems(source: string, options: SourceOptions = {}) {
+    const { checked: _, ...result } = checkSourceWithGraph(source, options);
+    return result;
+}
+
+/** As {@link checkSourceWithItems}, keeping the checked graph for editor queries. */
+export function checkSourceWithGraph(
     source: string,
     options: SourceOptions = {},
 ): {
+    checked: CheckedProgram;
     program: TypedProgram;
     items: TopLevelItem[];
     throwProvenance: ThrowProvenanceGraph;
@@ -122,6 +129,7 @@ export function checkSourceWithItems(
     // A single file is the one-unit graph: a host, a source root and imports are only more units.
     const checked = analyzeProgram(programSource(source, options), split);
     return {
+        checked,
         program: lowerCheckedProgram(checked),
         ...summarize(checked, source),
         diagnostics: checked.diagnostics,

@@ -111,7 +111,7 @@ prints, a function that waits, and a recursive group.
 - Update the legend expectations in `test/lsp/`, and list the modifiers in
   `docs/language-server.md`.
 
-### 4. Send highlights from the playground worker (complex)
+### 4. Send highlights from the playground worker (complex) — done
 
 - Have `checkDocumentSource` (`src/document-checker.ts`) return the checked module graph, and the
   insertion where a platform appended source, in the shape `sourceIndex` takes.

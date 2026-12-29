@@ -62,6 +62,8 @@ export type Occurrence = Readonly<{
     access?: BindingAccess;
     /** From the type the name has here, so uses of one function can differ. */
     purity?: Purity;
+    /** The name stands for a value, not for a type or a constructor. */
+    value?: true;
 }>;
 
 export type VisibleName = Readonly<{
@@ -71,9 +73,18 @@ export type VisibleName = Readonly<{
     namespace: 'value' | 'type';
 }>;
 
-type Source = { source: SourceUnit; parse: ParseReport; insertion?: Insertion; generated?: true };
+/** An authored file to index, and how the checker's copy of it differs. */
+export type IndexedSource = {
+    source: SourceUnit;
+    parse: ParseReport;
+    insertion?: Insertion;
+    generated?: true;
+};
 
-const displayName = (name: string): string =>
+/** What the index reads of a check: a whole checked program has it, and so does a partial one. */
+export type IndexedProgram = Pick<EditorProgram, 'graph' | 'analyses' | 'scopes'>;
+
+export const displayName = (name: string): string =>
     decodeDeclarationIdentity(name)?.path.join('.') ?? name;
 
 /** Parameter names for callsite hints, when every parameter is written as a plain identifier. */
@@ -87,7 +98,12 @@ function simpleParameters(args: readonly FnArg[] | undefined): readonly string[]
     return names;
 }
 
-export function sourceIndex(sources: readonly Source[], checked?: EditorProgram) {
+export function sourceIndex(
+    sources: readonly IndexedSource[],
+    checked?: IndexedProgram,
+    /** Leave out what only reading needs: documentation, uses of types and printed use types. */
+    { namesOnly = false }: { namesOnly?: boolean } = {},
+) {
     const declarations: Declaration[] = [];
     const occurrences: Occurrence[] = [];
     const visible: VisibleName[] = [];
@@ -109,6 +125,13 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
             unit.executable.map((definition) => [definition.id, definition] as const),
         ),
     );
+    /** A constant is checked as the function that computes it, but its name is the value. */
+    const definedType = (id: string | undefined, type: SemanticType): SemanticType => {
+        const source = id === undefined ? undefined : definitions.get(id)?.source;
+        return source?.type === 'fn' && source.constant && type.tag === 'fn'
+            ? valueType(type.result)
+            : type;
+    };
     const checkedTypes = new Set(
         [...(checked?.analyses.values() ?? [])].flatMap((unit) =>
             [...unit.interface.types.keys()].filter((name) => !unit.poisoned.has(name)),
@@ -169,7 +192,7 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
             if (item.kind === 'valid')
                 for (const binding of lexicalBindings(item.value, item.span))
                     bindingsInSyntax.set(`${source.id}/${binding.selection.start}`, binding);
-        const docs = indexDocComments(source.text, parse);
+        const docs = namesOnly ? undefined : indexDocComments(source.text, parse);
         const visit = (item: TopItem, span: Span, prefix: readonly string[]): void => {
             const identity = (name: string) => declarationIdentity(source.id, [...prefix, name]);
             let isChecked = false;
@@ -222,7 +245,9 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                 const type =
                     scheme && printType(scheme.body, scheme, undefined, undefined, displayName);
                 const semanticType =
-                    definition && isElaboration(definition) ? definition.signature.type : undefined;
+                    definition && isElaboration(definition)
+                        ? definedType(value, definition.signature.type)
+                        : undefined;
                 const backing =
                     item.type === 'nominal'
                         ? item.backing
@@ -258,7 +283,7 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                         (name === 'main' && module?.headers.length)) && {
                         external: true,
                     }),
-                    documentation: docs.byStart.get(item.loc)?.text,
+                    documentation: docs?.byStart.get(item.loc)?.text,
                 });
             };
             switch (item.type) {
@@ -322,7 +347,7 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                 }
             }
             if (item.type === 'impl') typeOccurrence(item.name.text, item.name.loc, prefix);
-            if (!isChecked || item.type === 'impl') return;
+            if (namesOnly || !isChecked || item.type === 'impl') return;
             const annotation = (node: unknown) =>
                 walkSyntax(node, (part, _parent, key) => {
                     if (
@@ -415,6 +440,7 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                         semanticType: binding.initialType,
                         access: indexed.access,
                         purity: indexed.purity,
+                        value: true,
                     });
             }
             const instances = new Map(
@@ -507,18 +533,19 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                                   (left, right) => right.selection.start - left.selection.start,
                               )[0]
                         : undefined;
-                const semanticType = flow && valueType(flow);
+                const semanticType = flow && definedType(binding.definition, valueType(flow));
                 occurrences.push({
                     sourceId,
                     span,
                     target: binding.definition ?? lexical?.id ?? binding.id,
-                    type: flow && printSemanticFlow(flow, displayName),
+                    type: namesOnly || !flow ? undefined : printSemanticFlow(flow, displayName),
                     semanticType,
                     // A capture is followed to the variable it was taken from.
                     ...(binding.kind !== 'global' && {
                         access: (authoredBindings.get(binding.id) ?? lexical ?? binding).access,
                     }),
                     purity: purityOf(semanticType),
+                    value: true,
                 });
             }
         }

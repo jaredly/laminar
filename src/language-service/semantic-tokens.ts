@@ -84,7 +84,7 @@ function declarationType(declaration: Declaration): TokenType {
 }
 
 /** Mutable, lens and owned modifiers of a variable's binding access. Shared adds none. */
-function accessModifiers(access: Declaration['access']): Modifier[] {
+export function accessModifiers(access: Declaration['access']): Modifier[] {
     switch (access) {
         case 'mut':
             return ['mutable'];
@@ -101,7 +101,7 @@ function accessModifiers(access: Declaration['access']): Modifier[] {
 }
 
 /** Effect and throw modifiers of calling a function, judged at the place they are given. */
-function purityModifiers(purity: Declaration['purity']): Modifier[] {
+export function purityModifiers(purity: Declaration['purity']): Modifier[] {
     const modifiers: Modifier[] = [];
     if (purity && purity.effectNames.length > 0) modifiers.push('effectful');
     if (purity && purity.errorNames.length > 0) modifiers.push('throwing');
