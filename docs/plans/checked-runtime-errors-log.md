@@ -248,3 +248,20 @@ Phase 7: finish checking the corpus, and compiled assertion diagnostics. Phase 8
 classify the remaining C/Go invariant guards, update the remaining trap wording
 in the language, dependent-type and backend plan docs, and reconcile the ledger.
 The overall no-language-traps migration is incomplete.
+
+## Phase A — compiled assertion values
+
+- `src/display-shape.ts` derives a display shape from each specialized `assertEqual` instance's
+  operand type and pairs it with the layout (`displayPlan`). C, Go and direct Wasm generate
+  render helpers from that plan. The shape is part of a native member's identity, so natives that
+  differ only in it are not merged, and the IR verifiers check it against the operand layouts.
+- The pinned compiled differences and the compiled expectation in the module fixtures are gone.
+  Runtime vectors cover records, recursive and nominal types, lists, words, escapes, opaque
+  markers, generic helpers and the native as a value.
+- The generic TS target now writes lists as `[a, b]` and keeps the point of Floats in nominal
+  payloads. Inside a generic function it still cannot; see the plan. `js`/`linear` and Lean do
+  not implement `assertEqual`.
+- Seen and left alone: `test/module-backends.test.ts`, "native host consumes an imported generic
+  nominal handle through root private exports", fails with and without this change. Wasm
+  interpolation quotes strings inside tuples as JSON, not as source, and the platform loader
+  writes non-finite and negative-zero Floats as JSON objects.

@@ -1,6 +1,7 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import { CANCELLED } from '@/src/core/semantic.ts';
 import type { ConcreteABI } from '@/src/concrete-ir/concrete-ir.ts';
+import type { DisplayShape } from '@/src/display-shape.ts';
 import type { Statement } from '../syntax.ts';
 import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
@@ -12,6 +13,8 @@ export type NativeFunction = {
     readonly op: string;
     readonly abi: ConcreteABI;
     readonly body: Statement[];
+    /** On `assertEqual`: how a failure spells its operands. */
+    readonly display?: DisplayShape;
 };
 
 /** Throws the reserved case: the task is cancelled, and is to unwind. */

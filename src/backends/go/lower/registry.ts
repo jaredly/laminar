@@ -60,6 +60,13 @@ export class Registry {
     ): void => {
         this.declarations.push(new Declaration(name, text, dependencies));
     };
+    private readonly shapes = new Map<string, number>();
+    /** A number for each display shape, which names the helpers that render by it. */
+    readonly shapeNumber = (key: string): number => {
+        const found = this.shapes.get(key) ?? this.shapes.size;
+        this.shapes.set(key, found);
+        return found;
+    };
     /** Add a generated function. What its text mentions belongs to it, not to whoever asked for it. */
     readonly addHelper = (
         name: string,

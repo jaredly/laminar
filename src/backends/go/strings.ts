@@ -25,6 +25,35 @@ export function goStringRuntime(): GoFunction[] {
             ],
         },
         {
+            // A Char as source writes it.
+            signature: 'func displayChar(c rune) string',
+            body: [
+                'out := string(c)',
+                ...[
+                    ["'", "\\'"] as const,
+                    ...sourceEscapes.filter(([key]) => key.length === 1),
+                ].map(([key, escaped]) => ({
+                    head: `if c == ${key.charCodeAt(0)}`,
+                    body: [`out = ${goBytes(escaped)}`],
+                })),
+                `return "'" + out + "'"`,
+            ],
+        },
+        {
+            // A Float as source writes it: an integral one keeps its point.
+            signature: 'func displayFloat(x float64) string',
+            uses: ['formatNumber', importNode('math')],
+            body: [
+                { head: 'if x == 0 && math.Signbit(x)', body: ['return "-0.0"'] },
+                'text := formatNumber(x)',
+                {
+                    head: 'if x == math.Trunc(x) && math.Abs(x) < 1e21',
+                    body: ['return text + ".0"'],
+                },
+                'return text',
+            ],
+        },
+        {
             // ECMAScript Number::toString over the shortest round-tripping digits.
             signature: 'func formatNumber(x float64) string',
             uses: [importNode('math'), importNode('strconv')],

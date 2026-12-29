@@ -3,6 +3,8 @@ import {
     maxCollectionBytes,
     maxCollectionLength,
 } from '@/src/resource-limits.ts';
+import { assertEqualText, type DisplayShape } from '@/src/display-shape.ts';
+import { appendLiteral, finishText, renderer } from './render.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { importName, requireImport, type RuntimeImport } from '@/src/runtime-imports.ts';
 import {
@@ -17,7 +19,7 @@ import {
     type Instruction as I,
     type ValueType,
 } from '../syntax.ts';
-import { add, at, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
+import { add, at, drop, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
 import { Builder, blockLoop, each, eachCons } from './builder.ts';
 import { endpoint } from './patterns.ts';
 import {
@@ -65,6 +67,8 @@ export type NativeCall = {
     readonly box: (value: I, type?: ValueType) => I;
     /** Raises `error` with the payload that `payload` builds, when `condition` holds. */
     readonly checked: (condition: I, error: string, payload: () => I) => void;
+    /** On `assertEqual`: how a failure spells its operands. */
+    readonly display?: DisplayShape;
 };
 
 /**
@@ -186,6 +190,7 @@ export function lowerNative(
     args: I[],
     argLayouts: string[],
     result: string,
+    display?: DisplayShape,
 ): I {
     const resolved = resolveNative(low, definition);
     const rawNative = resolveRawNative(low, definition, argLayouts, result);
@@ -226,6 +231,7 @@ export function lowerNative(
         name: resolved.name,
         args,
         argLayouts,
+        ...(display ? { display } : {}),
         result,
         kind,
         t,
@@ -989,9 +995,16 @@ function equalValues({ low, argLayouts, a, c }: NativeCall): I {
 }
 
 function assertEqual(n: NativeCall): I {
-    const { low, b, checked } = n;
+    const { low, b, a, c, argLayouts, display, checked } = n;
+    const shape = display ?? unsupported('assertEqual without the shape of its operands');
     const eq = equalValues(n);
-    checked(op('i32.eqz', eq), 'AssertionFailed', () => text(low, b, 'assertEqual failed'));
+    checked(op('i32.eqz', eq), 'AssertionFailed', () => {
+        appendLiteral(low, b, assertEqualText.actual);
+        b.emit(drop(call(renderer(low, shape, argLayouts[0]!), a)));
+        appendLiteral(low, b, assertEqualText.expected);
+        b.emit(drop(call(renderer(low, shape, argLayouts[1]!), c)));
+        return b.save(finishText(low));
+    });
     return unit;
 }
 

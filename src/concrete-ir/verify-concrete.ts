@@ -1,3 +1,4 @@
+import { checkDisplayShape, displayKey } from '../display-shape.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
@@ -24,6 +25,7 @@ import {
 import {
     backingKey,
     memberKey,
+    nativeMember,
     representationKey,
     thinShapeKey,
 } from '../representations/representation-key.ts';
@@ -396,10 +398,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             for (const i of body.instructions) {
                 if (i.op === 'native') {
                     discover({ kind: 'callable', type: typeKey(i.instance.type) });
-                    discoverMember(
-                        { kind: 'native', definition: i.instance.definition },
-                        typeKey(i.instance.type),
-                    );
+                    discoverMember(nativeMember(i.instance), typeKey(i.instance.type));
                 } else if (i.op === 'call') {
                     const callee = values.get(i.callee)!,
                         call = calls.get(i.out.id)!;
@@ -464,6 +463,22 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         return t && data(t);
     };
     /** Checks one wrapper of record `c` for `contract`, including its sources. */
+    /** `assertEqual` alone has a display shape, its member's, which must fit its operands. */
+    function checkDisplay(
+        c: CallableLayout,
+        w: Extract<ConcreteWrapper, { kind: 'native' }>,
+        contract: EntryContract,
+    ): void {
+        const shape = c.descriptor.kind === 'native' ? c.descriptor.display : undefined;
+        if (
+            (w.definition === nativeDefinition('assertEqual')) !== !!w.display ||
+            (w.display && displayKey(w.display)) !== (shape && displayKey(shape))
+        )
+            fail('Native display shape mismatch');
+        if (w.display)
+            for (const argument of contract.arguments)
+                checkDisplayShape((id) => ls.get(id)!, w.display, storage(argument));
+    }
     function checkEntry(c: CallableLayout, w: ConcreteWrapper, contract: EntryContract): void {
         const k = groupKeyOf(c);
         const expectedABI = aid(
@@ -590,6 +605,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 w.ownership !== 'no-environment'
             )
                 fail('Native/host wrapper contract mismatch');
+            if (w.kind === 'native') checkDisplay(c, w, contract);
         } else fail('Invocation uses a disposer');
     }
     for (const c of cs.values()) {
@@ -868,7 +884,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                                       function: entry.function,
                                       captures: [],
                                   }
-                                : { kind: 'native', definition: i.instance.definition };
+                                : nativeMember(i.instance);
                     }
                     const type = typeKey(i.out.type.value);
                     discoverMember(member, type);
@@ -887,10 +903,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 } else if (i.op === 'native') {
                     if (o.op !== 'native') return fail('Native was not concretized');
                     const contract = calls.get(i.out.id)!;
-                    const member = memberRecord(
-                        { kind: 'native', definition: i.instance.definition },
-                        typeKey(i.instance.type),
-                    );
+                    const member = memberRecord(nativeMember(i.instance), typeKey(i.instance.type));
                     const expectedABI = aid(
                         contract.arguments.map(storage),
                         storage(contract.result),

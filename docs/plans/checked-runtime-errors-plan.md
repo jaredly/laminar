@@ -382,7 +382,7 @@ the handler, not merely a nonzero exit or a matching failure message.
 Written 2026-12-29. Main is green in CI, so the corpus migration of phase 7 is done: the failing
 lists in the log are history. These are the gaps left.
 
-### A. Compiled assertion values (complex)
+### A. Compiled assertion values (complex) — done
 
 C, Go and direct Wasm raise `assertEqual failed` alone. They must raise the same
 `AssertionFailed` payload as the reference evaluator, byte for byte, for every type `assertEqual`
@@ -401,6 +401,12 @@ programs that call `assertEqual`.
 
 **Done when:** the nine `assert-equal` entries of `pinnedVectorDifferences` are deleted, vectors
 cover records and recursive types, and `test/testing-execution.test.ts` compares whole messages.
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-a--compiled-assertion-values)). The
+generic TypeScript target is not specialized, so it still writes an integral Float without its
+point (`1`, not `1.0`) when `assertEqual` is inside a function generic in that type. One vector
+pins this (`tsPinnedDifferences`); closing it needs run-time type descriptions passed to generic
+functions, as numeric dictionaries are.
 
 ### B. Compiled assertion and error locations (complex)
 

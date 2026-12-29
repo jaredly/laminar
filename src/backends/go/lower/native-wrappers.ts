@@ -5,9 +5,11 @@ import {
     maxCollectionBytes,
     maxCollectionLength,
 } from '@/src/resource-limits.ts';
+import { assertEqualText } from '@/src/display-shape.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
+import { goBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { equalValues } from './equality.ts';
@@ -17,6 +19,7 @@ import type { GoLowering } from './module.ts';
 import { failure, recordPayload, type NativeFunction } from './native-failures.ts';
 import { simpleNative } from './natives.ts';
 import { duplicate } from './ownership.ts';
+import { appendText, render } from './render.ts';
 import { accept, closeHandle, listen, recv, send } from './socket-natives.ts';
 import { readLens } from './storage.ts';
 import {
@@ -52,7 +55,7 @@ export function addNativeWrapper(
             runtimeDefinition(program.semantic.program, w.definition),
             'go',
         ).name;
-        const n: NativeFunction = { low, op, abi, body };
+        const n: NativeFunction = { low, op, abi, body, display: w.display };
         const effect = abi.error ? effects.get(op) : undefined;
         if (effect) effect(n);
         else {
@@ -96,15 +99,25 @@ function assert(n: NativeFunction): void {
 }
 
 function assertEqual(n: NativeFunction): void {
-    const { low, abi, body } = n;
+    const { low, abi, body, display } = n;
     const { go, returning, zero } = low.code;
-    check(
-        n,
-        goText`!${equalValues(low, 'arg0', 'arg1', abi.arguments[0]!)}`,
-        'AssertionFailed',
-        '"assertEqual failed"',
+    const shape = display ?? unsupported('assertEqual without the shape of its operands');
+    const shown = (k: number) => render(low, shape, '&message', goText`arg${k}`, abi.arguments[k]!);
+    const text = (value: string) => appendText(low, '(&message)', goBytes(value));
+    body.push(
+        {
+            head: goText`if !${equalValues(low, 'arg0', 'arg1', abi.arguments[0]!)}`,
+            body: [
+                'message := []byte{}',
+                text(assertEqualText.actual),
+                ...shown(0),
+                text(assertEqualText.expected),
+                ...shown(1),
+                ...failure(n, 'AssertionFailed', 'string(message)'),
+            ],
+        },
+        go`return ${returning(abi, zero(abi.result))}`,
     );
-    body.push(go`return ${returning(abi, zero(abi.result))}`);
 }
 
 /** Throws the error `label` where `condition` holds. */

@@ -1,3 +1,4 @@
+import { displayChar, displayFloat, displayValue } from '@/src/frontend/display.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { parseRun } from '@/src/backend/protocol.ts';
 import { encodeNumber } from '@/src/typed-ir/typed-ir.ts';
@@ -97,6 +98,7 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
         if (size + n > limit) throw tooLarge();
         return JSON.stringify(string(p, n));
     };
+    const shown: string[] = [];
     const tagged = (kind: string, value: string) => `{"$":"${kind}","v":"${value}"}`;
     const float = (n: number) => tagged('f', Object.is(n, -0) ? '-0' : String(n));
     const numeric = host.result
@@ -129,6 +131,15 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
                 format_word: (n: bigint) => formatted(String(BigInt.asUintN(64, n))),
                 format_char: (n: number) => formatted(String.fromCodePoint(n)),
                 quote_string: (p: number, n: number) => formatted(JSON.stringify(string(p, n))),
+                // An assertion's operands, spelled as the reference evaluator spells them.
+                display_text: (p: number, n: number) => void shown.push(string(p, n)),
+                display_quoted: (p: number, n: number) =>
+                    void shown.push(displayValue(string(p, n), true)),
+                display_char: (n: number) => void shown.push(displayChar(String.fromCodePoint(n))),
+                display_float: (n: number) => void shown.push(displayFloat(n)),
+                display_int: (n: bigint) => void shown.push(String(n)),
+                display_word: (n: bigint) => void shown.push(String(BigInt.asUintN(64, n))),
+                display_finish: () => formatted(shown.splice(0).join('')),
                 remainder: (a: number, b: number) => a % b,
                 putchar: (n: number) => sink(String.fromCodePoint(n)),
                 trap: (code: number) => {

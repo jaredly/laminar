@@ -1,3 +1,4 @@
+import type { DisplayShape } from '../display-shape.ts';
 import type { IRScheme } from '../core/ir-scheme.ts';
 import type { WordType } from '../scalars.ts';
 import { lensFits } from '../core/semantic.ts';
@@ -109,6 +110,8 @@ export type Instance = {
     definition: DefinitionId;
     arguments: { parameter: string; type: SemanticType }[];
     type: SemanticType;
+    /** On a specialized `assertEqual`: how a failure spells its operands. */
+    display?: DisplayShape;
 };
 export type IRValue = { id: ValueId; type: SemanticFlow };
 export type RecordPart =

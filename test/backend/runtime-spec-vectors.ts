@@ -12,7 +12,6 @@ import { compileConcreteProgram } from '@/src/concrete-ir/lower-concrete.ts';
 import { emitWasm } from '@/src/backends/wasm/emit.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
 import { wasmTarget } from '@/src/backend/target.ts';
-import { typedProgram } from './typed-program.ts';
 import { runtimeHelpers, type HelperVector } from '@/src/backend/runtime-spec.ts';
 import type { RuntimeErrorName } from '@/src/runtime-errors.ts';
 
@@ -26,36 +25,19 @@ export type PinnedDifference = {
     readonly payload: readonly unknown[];
 };
 
-const assertionMessageOnly =
-    'native, Go and Wasm raise `assertEqual failed` alone; the reference also gives the actual and expected operands, which the compiled targets do not build.';
-
 /**
- * Vectors that the compiled targets (native C, Go and direct Wasm) pin to a different outcome,
- * keyed `helper / vector name`. Each is a genuine target difference, not a wrong vector, so the
- * vector is kept as written. Wasm matches the same nine, which `test/wasm/runtime-spec.test.ts`
- * checks.
+ * Vectors that a target pins to a different outcome, keyed `helper / vector name`. Each is a
+ * genuine target difference, not a wrong vector, so the vector is kept as written. These are
+ * the generic TS target's: it is not specialized, so inside a generic function it cannot tell
+ * an integral Float from an Int. Native C, Go and Wasm pin nothing.
  */
-export const pinnedVectorDifferences: Readonly<Record<string, PinnedDifference>> =
-    Object.fromEntries(
-        [
-            'assert-equal / strings are quoted',
-            'assert-equal / an integral Float keeps its point',
-            'assert-equal / a fractional Float and a Float from an Int literal',
-            'assert-equal / negative zero',
-            'assert-equal / NaN',
-            'assert-equal / characters',
-            'assert-equal / tuples',
-            'assert-equal / variants',
-            'assert-equal / vectors',
-        ].map((name) => [
-            name,
-            {
-                reason: assertionMessageOnly,
-                error: 'AssertionFailed',
-                payload: ['assertEqual failed'],
-            },
-        ]),
-    );
+export const tsPinnedDifferences: Readonly<Record<string, PinnedDifference>> = {
+    'assert-equal / a generic helper at a Float': {
+        reason: 'a generic function writes an integral Float without its point',
+        error: 'AssertionFailed',
+        payload: ['assertEqual failed\n  actual:   (1, 1)\n  expected: (2, 1)'],
+    },
+};
 
 /** Every vector of the shared runtime helper table, with its lane-independent name. */
 export const runtimeVectors = runtimeHelpers.flatMap((spec) =>
@@ -128,7 +110,7 @@ export async function runVectorOn(
     const source = checkedEntry(vector.source);
     const bindings = internalOutputBindings();
     if (backend === 'wasm') {
-        const program = typedProgram(source, { serviceBindings: bindings });
+        const program = checkSource(source, { serviceBindings: bindings });
         const bytes = emitWasm(
             compileConcreteProgram(program, wasmTarget(), [
                 { unit: program.units.at(-1)!.id, arguments: [] },

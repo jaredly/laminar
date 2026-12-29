@@ -109,9 +109,7 @@ const summary = (reports: TestReport[]) =>
         name,
         failure: failure && {
             code: failure.code,
-            // The reference report also displays the assertion operands.
-            message:
-                failure.code === 'assert-equal' ? failure.message.split('\n')[0] : failure.message,
+            message: failure.message,
         },
         output: failure ? output : '',
     }));
