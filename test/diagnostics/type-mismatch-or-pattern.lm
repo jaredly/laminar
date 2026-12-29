@@ -1,0 +1,5 @@
+fn size(shape: [Square(Int), Named(String)]) {
+    match shape {
+        Square(side) | Named(side) -> side
+    }
+}

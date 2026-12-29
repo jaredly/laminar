@@ -62,7 +62,7 @@ Decisions made:
   the first to run them. If it reports a new conflict, see
   [the workflow](../tree-sitter-workflow.md#a-new-conflict).
 
-## Phase 2 — Bindings, ownership, and coverage (complex)
+## Phase 2 — Bindings, ownership, and coverage (complex) — complete
 
 - In [arm inference](../../src/frontend/infer.ts) and the [match](../../src/frontend/infer/visit/case.ts)
   and [try](../../src/frontend/infer/visit/try.ts) visitors, check each alternative against
@@ -84,6 +84,32 @@ Decisions made:
   each path can provide the agreed binding modes and restore its own focus after the shared body.
   Add focused frontend tests for structural and nominal unions, a shared binding with reordered
   projections, mismatched names/types/modes, missing cases, and residual throws and `...rest`.
+
+Decisions made:
+
+- The names of an arm are declared once, by its first pattern. `BindingRecord.alternatives` lists the
+  binder of the same name in each later pattern, in the order of the patterns, and the body, its
+  scope and its branch are recorded once, on those bindings. An `or` pattern has the type of what is
+  matched. `verifyElaboration` checks that each pattern binds the same names at the same types.
+- Names must be the same in every pattern (`or-pattern-names`), and so must their types, by
+  unification before the body is checked (`type-mismatch`, at the later binder). Modes cannot differ:
+  `mut` is the whole arm's, and all names of a borrowed match are lenses. The one difference left is
+  whether a part is on the owner's spine, which a lens built from constructors has fixed. A name
+  that is so in any of the patterns is as fixed as the spine in all.
+- A borrowed arm still has one loan, on `focus.written`. Its view is what its one name is bound to,
+  or else a tuple of what its names are, in the order of the first pattern. What a pattern passes
+  over with `_` is not in that view, unlike that of an arm with one pattern, since each pattern
+  passes over something else. The checker rebuilds the owner through each pattern, records on each
+  part of `focus.written` the type it leaves, and requires these to be the same.
+- `coversPattern` in [pattern coverage](../../src/pattern-coverage.ts) says whether some rows match all
+  that a pattern does. A pattern that adds nothing to those before it in its arm is a
+  `repeated-pattern`, which includes one they only cover between them. An arm all of whose patterns
+  the arms before it cover is an `unreachable-arm`. Only an arm with several patterns is held to
+  either: the checker accepts a redundant arm with one pattern, such as a last `_`, as it always
+  has. A pattern of a type without values is not reported.
+- Lowering still refuses an `or` pattern, with `typed-lowering`, so no target runs one yet. Besides
+  `armPattern`, phase 3 has to change what looks at an arm's `pat.type`, such as the search for a
+  catch-all in `tryCatch` and `declaration`, which finds a binding by its first binder only.
 
 ## Phase 3 — Typed IR and reference execution (complex)
 

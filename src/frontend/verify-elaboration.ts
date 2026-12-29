@@ -133,7 +133,19 @@ export function verifyElaboration(e: Elaboration): void {
         }
         path(b.path);
         type(b.initialType);
+        b.alternatives?.forEach((id) => {
+            node(id);
+            const found = e.nodes.find((n) => n.id === id)!;
+            if (found.kind !== 'id' || found.type?.tag !== 'plain')
+                fail('A pattern binds a name with something else', id);
+            else if (!structuralEqual(found.type.value, b.initialType))
+                fail('Patterns of an arm bind a name at different types', id);
+        });
     });
+    unique(
+        e.bindings.flatMap((b) => b.alternatives ?? []),
+        'later binder',
+    );
     e.borrows.forEach((b) => {
         node(b.node);
         path(b.path);
@@ -176,6 +188,41 @@ export function verifyElaboration(e: Elaboration): void {
                 fail('Missing focus loan', id);
             if (e.nodes.find((n) => n.id === written)?.type?.tag !== 'plain')
                 fail('Missing focus written type', id);
+            for (const { nodeId } of arm.focus.written.alternatives ?? [])
+                if (e.nodes.find((n) => n.id === nodeId)?.type?.tag !== 'plain')
+                    fail('Missing focus written type of a pattern', id);
+        }
+    }
+    // The patterns of an arm bind the same names, declared in the first and bound again by each
+    // of the others, in order.
+    const binders = (pat: unknown): string[] => {
+        if (!pat || typeof pat !== 'object') return [];
+        const p = pat as { type?: string; nodeId?: string; args?: unknown[] };
+        if (p.type === 'id') return [p.nodeId!];
+        const { args, items, fields, rest, inner } = pat as Record<string, any>;
+        return [
+            ...(args ?? []),
+            ...(items ?? []),
+            ...(fields ?? []).map((f: { pat: unknown }) => f.pat),
+            rest,
+            inner,
+        ].flatMap(binders);
+    };
+    for (const [id, source] of snapshotNodes) {
+        if (source.type !== 'case' && source.type !== 'try') continue;
+        for (const { pat } of source.cases) {
+            if (pat.type !== 'or') continue;
+            const [first, ...others] = pat.alternatives.map(binders) as string[][];
+            const declared = first!.map((d) => e.bindings.find((b) => b.declaration === d));
+            // Nothing is declared where recovery put a trap in place of the match.
+            if (!e.branches.some((b) => b.node === id)) continue;
+            others.forEach((bound, i) => {
+                if (
+                    bound.length !== declared.length ||
+                    !declared.every((b) => bound.includes(b?.alternatives?.[i] ?? ''))
+                )
+                    fail('The patterns of an arm bind different names', id);
+            });
         }
     }
     const temporaryLenses = e.temporaryLenses ?? [];

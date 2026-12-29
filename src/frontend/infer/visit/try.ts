@@ -1,10 +1,9 @@
-import type { Linear } from '../../ast.ts';
+import { alternatives, type Linear } from '../../ast.ts';
 import { overlapping, type Handler } from '../../../unwind.ts';
 import type { Sink } from '../../../throws.ts';
 import { either, type Hint } from '../../hints.ts';
 import { CANCELLED, printType, union, type Ty } from '../../types.ts';
 import type { Env, PathState, Root } from '../context.ts';
-import { singlePatterns } from './alternatives.ts';
 import type { InferVisitContext } from './context.ts';
 
 export function throwValue(ctx: InferVisitContext, n: Linear & { type: 'throw' }, env: Env): Ty {
@@ -44,7 +43,8 @@ export function tryBody(
     env: Env,
     expected?: Hint,
 ): Ty {
-    const cases = singlePatterns(ctx, n.cases);
+    const { cases } = n;
+    const patterns = cases.flatMap((arm) => alternatives(arm.pat));
     const surrounding = ctx.sink,
         thrown: Sink = { ...ctx.effects.throws.sink(), caught: true, aside: {} },
         result = ctx.solver.fresh(),
@@ -68,7 +68,7 @@ export function tryBody(
                     if (!ctx.trapped) ctx.solver.unify(result, found, n.body.loc);
                     const callee = ctx.recursiveUses[uses];
                     if (callee)
-                        for (const { pat } of cases)
+                        for (const pat of patterns)
                             if (pat.type === 'constructor' && !ctx.group.caught.has(pat.name))
                                 ctx.group.caught.set(pat.name, {
                                     caller: ctx.selfName!,
@@ -79,7 +79,7 @@ export function tryBody(
                     ctx.effects.handlers.pop();
                 }
                 // Arms may then name cases that nothing left in the body throws.
-                if (ctx.trapped) ctx.effects.includeNamed(thrown, cases);
+                if (ctx.trapped) ctx.effects.includeNamed(thrown, patterns);
                 unfinished = ctx.trapped;
                 ctx.effects.settleTry(thrown, n.task);
                 found = caughtState(ctx, handler, roots, found, n.loc);
@@ -89,7 +89,9 @@ export function tryBody(
             node: arm.body,
             start: () => found,
             run: () => {
-                if (!unfinished) ctx.effects.requireCatchable(arm.pat, thrown);
+                if (!unfinished)
+                    for (const pat of alternatives(arm.pat))
+                        ctx.effects.requireCatchable(pat, thrown);
                 const sub = env.child();
                 ctx.armPattern(cases, at, caught, sub);
                 const wanted = either(ctx.solver, expected, result);
@@ -110,11 +112,8 @@ export function tryBody(
         })),
     ]);
     // A catch is never closed: what its arms do not match is thrown on.
-    ctx.nominal.closeMatch(
-        cases.map((arm) => arm.pat),
-        n.loc,
-        true,
-    );
+    ctx.nominal.closeMatch(patterns, n.loc, true);
+    ctx.nominal.requireUseful(cases, caught);
     // What is thrown on leaves from the state the arms start in.
     const after = roots.map((r) => ctx.ownership.pathState(r));
     const joined = ctx.builder.branches.at(-1)!;
@@ -128,12 +127,7 @@ export function tryBody(
             node: ctx.builder.node(n),
             presence: thrown.aside!.cancelled,
         });
-    ctx.effects.rethrow(
-        n,
-        cases.map((arm) => arm.pat),
-        thrown,
-        surrounding,
-    );
+    ctx.effects.rethrow(n, patterns, thrown, surrounding);
     ctx.ownership.restorePaths(roots, after);
     return result;
 }

@@ -1,5 +1,10 @@
 import { explainMismatch, type Reason, type Spot } from '../mismatch.ts';
-import { coversPatterns, coveredConstructors } from '../../pattern-coverage.ts';
+import {
+    coversPattern,
+    coversPatterns,
+    coveredConstructors,
+    type CoveragePattern,
+} from '../../pattern-coverage.ts';
 import { sourceDomain, sourcePattern } from '../../lowering/pattern-coverage.ts';
 import { caseHints, known as knownHint, payloadMatcher, type Hint } from '../hints.ts';
 import { isBuiltinTypeName } from '../type-names.ts';
@@ -9,7 +14,8 @@ import { constructorKey, typeOf, tagOf, decodeDeclarationIdentity } from '../ide
 import { isLinear } from '../linear.ts';
 import { nonLiteral, type LiteralValue } from '../literal-data.ts';
 import { vectorImports } from '../normalize-vectors.ts';
-import type { Id, Linear, Pat, Term, Type, TypeDecl } from '../ast.ts';
+import { alternatives } from '../ast.ts';
+import type { ArmPat, Id, Linear, Pat, Term, Type, TypeDecl } from '../ast.ts';
 import type { NominalDefinition } from '../nominal.ts';
 import {
     TypeDiagnostic,
@@ -1162,6 +1168,38 @@ export class NominalResolver implements TypeScope {
                     loc,
                     'These patterns do not cover every value; add a catch-all or use an irrefutable binding',
                 );
+        });
+    }
+    /**
+     * Refuse a pattern among several of an arm that matches nothing its earlier ones do not, and
+     * such an arm that nothing reaches, its patterns all being covered by the arms before it. One
+     * that is covered while others of its arm are not is fine.
+     */
+    requireUseful(arms: readonly { pat: ArmPat }[], type: Ty): void {
+        if (!arms.some((arm) => arm.pat.type === 'or')) return;
+        this.host.defer(() => {
+            const domain = sourceDomain(type, (t) => this.solver.resolve(t), this.declared);
+            const before: CoveragePattern[] = [];
+            for (const { pat } of arms) {
+                const own = alternatives(pat).map(sourcePattern);
+                if (pat.type === 'or') {
+                    own.forEach((p, i) => {
+                        if (coversPattern(domain, own.slice(0, i), p))
+                            this.context.error(
+                                'repeated-pattern',
+                                pat.alternatives[i]!.loc,
+                                'The patterns before this one in its arm already match everything it does',
+                            );
+                    });
+                    if (own.every((p) => coversPattern(domain, before, p)))
+                        this.context.error(
+                            'unreachable-arm',
+                            pat.loc,
+                            'Nothing reaches this arm: the arms before it already match everything its patterns do',
+                        );
+                }
+                before.push(...own);
+            }
         });
     }
     coveredCases(type: Ty, patterns: Pat[]): Set<string> {

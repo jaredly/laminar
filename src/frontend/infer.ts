@@ -23,6 +23,7 @@ import { NominalResolver } from './infer/nominal.ts';
 import { PlaceEnvironment } from './infer/places.ts';
 import { DiagnosticExplainer, constantUnder } from './infer/explain.ts';
 import type { InferVisitContext } from './infer/visit/context.ts';
+import { alternativePatterns } from './infer/visit/alternatives.ts';
 import { caseBody, lensCase } from './infer/visit/case.ts';
 import { lambda } from './infer/visit/lambda.ts';
 import { alias, letBody } from './infer/visit/let.ts';
@@ -86,7 +87,17 @@ import {
 import type { LiteralValue } from './literal-data.ts';
 import { methodTargetFromScheme } from './methods.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
-import { free, names, type Linear, type Lens, type Pat, type Type, type Decl } from './ast.ts';
+import {
+    alternatives,
+    free,
+    names,
+    type ArmPat,
+    type Linear,
+    type Lens,
+    type Pat,
+    type Type,
+    type Decl,
+} from './ast.ts';
 import {
     CANCELLED,
     Solver,
@@ -561,6 +572,7 @@ export class Inferencer implements InferVisitContext {
     sharedPattern = false;
     /** Set while matching the pattern of a focus arm, whose names are bound to its view. */
     matchingFocus = false;
+    matchingLater = false;
     /** The expression being called, which is not used as a value of its own. */
     callee?: object;
     /** The row of dependencies the code being checked may use. */
@@ -1851,7 +1863,7 @@ export class Inferencer implements InferVisitContext {
         this.record(p, plain(type));
         switch (p.type) {
             case 'id': {
-                if (this.matchingFocus) return;
+                if (this.matchingFocus || this.matchingLater) return;
                 if (seen.has(p.text))
                     this.error(
                         'duplicate-pattern',
@@ -1996,8 +2008,9 @@ export class Inferencer implements InferVisitContext {
         this.solver.require('Droppable', type, loc, ['linear-unconsumed', message]);
     }
     /** The pattern of arm `at` of a match on a value of type `scrutinee`. */
-    armPattern(arms: { pat: Pat }[], at: number, scrutinee: Ty, env: Env): void {
+    armPattern(arms: { pat: ArmPat }[], at: number, scrutinee: Ty, env: Env): void {
         const pat = arms[at]!.pat;
+        if (pat.type === 'or') return alternativePatterns(this, pat, scrutinee, env);
         if (pat.type !== 'others') return this.pattern(pat, scrutinee, env);
         if (at !== arms.length - 1)
             this.error('invalid-rest', pat.loc, 'A `...rest` arm must be the last one');
@@ -2008,7 +2021,7 @@ export class Inferencer implements InferVisitContext {
         // A case is handled if an arm takes it whatever it holds.
         const handled = this.nominal.coveredCases(
             scrutinee,
-            arms.slice(0, at).map((arm) => arm.pat),
+            arms.slice(0, at).flatMap((arm) => alternatives(arm.pat)),
         );
         this.pattern(pat.inner, this.otherCases(scrutinee, handled, pat.loc), env);
     }
@@ -3476,7 +3489,7 @@ export class Inferencer implements InferVisitContext {
         };
     }
     /** An arm is the scope of what its pattern binds. */
-    bindingScope(arm: { pat: Pat; body: Linear }, sub: Env): void {
+    bindingScope(arm: { pat: ArmPat; body: Linear }, sub: Env): void {
         const bound = names(arm.pat).map((name) => sub.get(name)!);
         if (bound.length)
             this.builder.scopes.push({

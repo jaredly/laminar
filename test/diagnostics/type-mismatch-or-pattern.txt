@@ -1,0 +1,6 @@
+type error [type-mismatch]: `side` is `String` in this pattern, but `Int` in the first pattern of the arm
+  --> type-mismatch-or-pattern.lm:3:30
+    |
+  3 |         Square(side) | Named(side) -> side
+    |                              ^^^^ `String`
+    |                ---- `side` is first bound here

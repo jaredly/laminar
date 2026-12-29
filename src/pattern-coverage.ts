@@ -66,6 +66,69 @@ export function coversMatrix(domains: CoverageDomain[], matrix: CoveragePattern[
     return walk(domains, matrix);
 }
 
+/**
+ * Whether `rows` between them match everything that `pattern` does, so that it is of no use after
+ * them. False where that is not certain. It only looks as deep as the patterns go, so a recursive
+ * type is no trouble. A type without values covers nothing here: that it has none may be news to
+ * whoever wrote the pattern.
+ */
+export function coversPattern(
+    domain: CoverageDomain,
+    rows: CoveragePattern[],
+    pattern: CoveragePattern,
+): boolean {
+    let fuel = 10000;
+    const unknown: CoverageDomain = { key: '$unknown' };
+    const walk = (
+        columns: CoverageDomain[],
+        rows: CoveragePattern[][],
+        target: CoveragePattern[],
+    ): boolean => {
+        if (--fuel < 0 || !rows.length) return false;
+        if (rows.some((row) => row.every((p) => p === null))) return true;
+        const [head, ...rest] = target as [CoveragePattern, ...CoveragePattern[]];
+        /** What is left to cover once the first column is known to be `made`. */
+        const under = (made: CoverageConstructor): boolean => {
+            const parts = (p: CoveragePattern): CoveragePattern[] | undefined => {
+                if (p === null) return made.args.map(() => null);
+                if (p.tag !== made.tag) return undefined;
+                const args = p.fields
+                    ? made.fields?.map((name) => p.fields![name] ?? null)
+                    : (p.args ?? []);
+                return args?.length === made.args.length ? args : undefined;
+            };
+            const wanted = parts(head);
+            if (!wanted) return false;
+            return walk(
+                [...made.args, ...columns.slice(1)],
+                rows.flatMap((row) => {
+                    const args = parts(row[0]!);
+                    return args ? [[...args, ...row.slice(1)]] : [];
+                }),
+                [...wanted, ...rest],
+            );
+        };
+        const made = columns[0]!.constructors?.() ?? [];
+        if (head !== null) {
+            const own = made.find((c) => c.tag === head.tag);
+            if (own) return under(own);
+            // A literal, or a case of a type that is not known.
+            if (!head.fields)
+                return under({ tag: head.tag, args: (head.args ?? []).map(() => unknown) });
+        } else if (rows.some((row) => row[0] !== null) && made.length) return made.every(under);
+        return walk(
+            columns.slice(1),
+            rows.filter((row) => row[0] === null).map((row) => row.slice(1)),
+            rest,
+        );
+    };
+    return walk(
+        [domain],
+        rows.map((p) => [p]),
+        [pattern],
+    );
+}
+
 /** Constructors whose payloads are collectively covered; used for catch residuals. */
 export function coveredConstructors(
     domain: CoverageDomain,
