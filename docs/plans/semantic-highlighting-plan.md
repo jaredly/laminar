@@ -87,7 +87,7 @@ Tests, one per row: `let`, `let mut`, plain and `mut` parameters; `~x`, `mut ~x`
 parameters; `let v = ~place` of shared and of `mut` storage; `let f = ~open()`; names from
 `match ~v` and `let (a, b) = ~pair`; a closure capture; an owned lens that has moved.
 
-### 2. Compute access and purity in the source index (complex)
+### 2. Compute access and purity in the source index (complex) — done
 
 - In `src/language-service/source-index.ts`, give declarations and occurrences `access` and
   `purity`, where `purity` is `{ effectNames: string[], errorNames: string[] }`. Put the

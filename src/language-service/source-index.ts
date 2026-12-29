@@ -4,7 +4,7 @@ import { constructorDefinition, constructorKeyOf } from '../definition-names.ts'
 import type { Diagnostic, DiagnosticFixEdit, Span } from '../diagnostics.ts';
 import { isTypeDecl, type FnArg, type TopItem, type WrittenName } from '../frontend/ast.ts';
 import { indexDocComments } from '../frontend/doc-comments.ts';
-import { isElaboration } from '../frontend/elaborated.ts';
+import { isElaboration, type BindingAccess } from '../frontend/elaborated.ts';
 import {
     declarationIdentity,
     decodeDeclarationIdentity,
@@ -20,6 +20,7 @@ import type { SourceUnit } from '../sources.ts';
 import { printSemanticFlow, printSemanticType } from '../typed-ir/print-typed.ts';
 import { codeTokens, lexicalBindings, walkSyntax, type LexicalBinding } from './lexical.ts';
 import { authoredSpan, tokenSpan, type Insertion } from './provenance.ts';
+import { purityOf, type Purity } from './purity.ts';
 
 export type Declaration = Readonly<{
     id: string;
@@ -35,6 +36,10 @@ export type Declaration = Readonly<{
     /** An associated authored signature names the same symbol as its implementation. */
     target?: string;
     semanticType?: SemanticType;
+    /** What a checked local variable gives access to. Globals are not variables. */
+    access?: BindingAccess;
+    /** Present where the name is known to hold a function. */
+    purity?: Purity;
     fields?: readonly string[];
     /** Simple written parameter names, in order, when every parameter is a plain name. */
     parameters?: readonly string[];
@@ -53,6 +58,10 @@ export type Occurrence = Readonly<{
     target: string;
     type?: string;
     semanticType?: SemanticType;
+    /** The access of the local variable named here. */
+    access?: BindingAccess;
+    /** From the type the name has here, so uses of one function can differ. */
+    purity?: Purity;
 }>;
 
 export type VisibleName = Readonly<{
@@ -236,7 +245,8 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                     type,
                     trust,
                     ...(paired && { target: value }),
-                    ...(semanticType && isChecked && { semanticType }),
+                    ...(semanticType &&
+                        isChecked && { semanticType, purity: purityOf(semanticType) }),
                     ...(isTypeDecl(item) && item.opaque && { opaque: true }),
                     ...(backing?.type === 'record' && {
                         fields: backing.fields.map((field) => field.name),
@@ -386,6 +396,8 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                     span: selection,
                     trust: 'checked',
                     semanticType: binding.initialType,
+                    access: binding.access,
+                    purity: purityOf(binding.initialType),
                     selection,
                     type: printSemanticFlow(
                         { tag: 'plain', value: binding.initialType },
@@ -401,6 +413,8 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                         target: binding.id,
                         type: indexed.type,
                         semanticType: binding.initialType,
+                        access: indexed.access,
+                        purity: indexed.purity,
                     });
             }
             const instances = new Map(
@@ -441,12 +455,28 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                         semanticType: instance.type,
                     });
             }
+            // The member name of a dot call has no written name of its own.
+            const methods = new Set(elaboration.methodCalls?.map(({ callee }) => callee));
+            const memberSpan = (loc: number): Span | undefined => {
+                const mapped = authoredSpan(
+                    { start: loc, end: loc },
+                    unit.source.text.length,
+                    unit.insertion,
+                );
+                if (!mapped) return undefined;
+                const { tokens, indexes } = authoredTokens.get(sourceId)!;
+                const token = tokens[indexes.get(mapped.start) ?? -1];
+                return token && { start: token.start, end: token.end };
+            };
             for (const use of elaboration.uses) {
                 const node = nodes.get(use.node);
                 // A field projection carries the enclosing binding's identity. Only actual
                 // identifier nodes (including resolved qualified values) name that binding.
                 if (node?.kind !== 'id') continue;
-                const span = spanOf(node.sourceName);
+                const span =
+                    methods.has(node.id) && node.loc !== undefined
+                        ? memberSpan(node.loc)
+                        : spanOf(node.sourceName);
                 if (!span) continue;
                 let id = use.binding;
                 while (captures.has(id)) id = captures.get(id)!;
@@ -477,12 +507,18 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                                   (left, right) => right.selection.start - left.selection.start,
                               )[0]
                         : undefined;
+                const semanticType = flow && valueType(flow);
                 occurrences.push({
                     sourceId,
                     span,
                     target: binding.definition ?? lexical?.id ?? binding.id,
                     type: flow && printSemanticFlow(flow, displayName),
-                    semanticType: flow && valueType(flow),
+                    semanticType,
+                    // A capture is followed to the variable it was taken from.
+                    ...(binding.kind !== 'global' && {
+                        access: (authoredBindings.get(binding.id) ?? lexical ?? binding).access,
+                    }),
+                    purity: purityOf(semanticType),
                 });
             }
         }
