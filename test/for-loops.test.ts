@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { checkedEntry } from '../src/entry-boundary.ts';
 import { compileLeanSource } from '../src/compiler-core.ts';
 import { executeTypedProgram, startTypedProgram } from '../src/eval-typed.ts';
 import { definedFunction, nestedBlocks } from '../src/typed-ir/typed-ir.ts';
 import type { IRBlock, IRUnit, Instruction, TypedProgram } from '../src/typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { expectRun, runsAsync, selectedBackends } from './backend/backends.ts';
-import { checkSource, compileWasmSource } from './backend/checked-source.ts';
+import { checkSource } from './backend/checked-source.ts';
 import {
     builtInLoopSamples,
     cancelledBuiltInLoop,
@@ -14,7 +13,8 @@ import {
     walkerSamples,
 } from './backend/for-loop-samples.ts';
 
-// Phases 7 and 8 of docs/plans/for-loops-plan.md. C and Go are in for-loop-native-go.test.ts.
+// Phases 7 and 8 of docs/plans/for-loops-plan.md. C and Go are in for-loop-native-go.test.ts, and
+// direct Wasm in wasm/for-loops.test.ts.
 for (const sample of builtInLoopSamples)
     it(`reference: ${sample.name}`, () => expectRun('reference', sample.source, sample));
 // TypeScript and JavaScript are in for-loop-ts-js.test.ts.
@@ -187,16 +187,7 @@ describe('a target that has no `loop` yet', () => {
     const says = (target: string) =>
         `unsupported-for: The ${target} target does not support \`for\` over a built-in source yet`;
     it('says so, by its name', () => {
-        expect(refused(() => compileWasmSource(direct))).toBe(says('direct Wasm'));
         expect(refused(() => compileLeanSource(direct.split('\n')[0]!, 'f'))).toBe(says('Lean'));
-    });
-    it('says so of every loop over a built-in source, direct or not', () => {
-        for (const { name, source: written } of builtInLoopSamples) {
-            expect([name, refused(() => compileWasmSource(checkedEntry(written)))]).toEqual([
-                name,
-                says('direct Wasm'),
-            ]);
-        }
     });
     it('still runs a constant that a loop computes', async () => {
         const source = `const last = { let mut n = 0

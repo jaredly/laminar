@@ -480,6 +480,7 @@
     "test/wasm/direct-access.test.ts": 8477,
     "test/wasm/engine.test.ts": 476,
     "test/wasm/execute.test.ts": 5550,
+    "test/wasm/for-loops.test.ts": 54000,
     "test/wasm/natives.test.ts": 114,
     "test/wasm/pending-error.test.ts": 2485,
     "test/wasm/platform-compound.test.ts": 25720,

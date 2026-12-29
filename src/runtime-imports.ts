@@ -397,7 +397,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         },
         arguments: ['owned'],
         result: 'owned',
-        backends: ['reference', 'c', 'go'],
+        backends: all,
         semantics: 'Consumes a vector and gives it back with its elements in the opposite order',
     },
     {
@@ -409,7 +409,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         },
         arguments: ['lens'],
         result: 'owned',
-        backends: ['reference', 'c', 'go'],
+        backends: all,
         semantics:
             'Takes the last element out of the focused vector, which has to have one: the compiler checks before it calls this',
     },
@@ -714,6 +714,8 @@ const tsImports = new Set([
 ]);
 /** Direct Wasm owns these implementations; synchronous input requires a Node host. */
 const wasmImports = new Set([
+    '[:reverse:]',
+    '[:pop:]',
     'getInput',
     '+',
     '-',

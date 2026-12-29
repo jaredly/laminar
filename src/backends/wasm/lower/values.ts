@@ -242,8 +242,36 @@ const displayShape = (
     );
 };
 
+/**
+ * Whether dropping a value of layout `id` does nothing: it can hold no closure or lens, so it has no
+ * code to run, and dropping frees no storage here. A type that holds itself is assumed to be free of
+ * them until something else in it is not. A disposer for one would recurse as deep as its data is.
+ */
+function dropsNothing(low: WasmLowering, id: string, assumed = new Set<string>()): boolean {
+    if (assumed.has(id)) return true;
+    assumed.add(id);
+    if (lensLayout(low, id) || callableRecord(low, id)) return false;
+    const free = (one: string): boolean => dropsNothing(low, one, assumed);
+    const l = layout(low, id);
+    if (l.kind === 'record') return children(low, id).every(free);
+    if (l.kind === 'union') return l.fields.every((f) => free(variantLayout(low, id, f.name)));
+    return l.kind !== 'vector' || free(element(low, id));
+}
+
+const noDisposal = key('noop');
+const plainData = new WeakMap<WasmLowering, Map<string, boolean>>();
+/** `dropsNothing`, asked once for each layout. */
+function needsNoDisposal(low: WasmLowering, id: string): boolean {
+    let known = plainData.get(low);
+    if (!known) plainData.set(low, (known = new Map()));
+    let answer = known.get(id);
+    if (answer === undefined) known.set(id, (answer = dropsNothing(low, id)));
+    return answer;
+}
+
 const disposerShape = (low: WasmLowering, id: string, active = new Set<string>()): string => {
     if (lensLayout(low, id)) return key('lens');
+    if (needsNoDisposal(low, id)) return noDisposal;
     const l = layout(low, id);
     return shapeVisit(`dispose:${id}`, active, key('cycle', 'dispose', id), () => {
         if (l.kind === 'record') {
@@ -622,6 +650,10 @@ export function disposer(low: WasmLowering, id: string): string {
         l = layout(low, id),
         p = get('p0');
     low.module.functions.push(fn);
+    if (key === noDisposal) {
+        b.emit(i32(0));
+        return name;
+    }
     if (lensLayout(low, id)) b.finish(p);
     else if (l.kind === 'record') disposeRecord(low, b, id, p);
     else if (consList(low, id)) disposeList(low, b, p, consList(low, id)!);

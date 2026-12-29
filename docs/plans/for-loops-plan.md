@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 11 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 12 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -797,13 +797,41 @@ Phase 10.
   `lower-linear.ts` therefore no longer reaches up to `backend/loops.ts`. Read-only lenses reach Lean
   as well, where a `view` is the value itself.
 
-### Phase 12 — Direct Wasm (complex)
+### Phase 12 — Direct Wasm (complex) ✅
 
 - Emit `loop` and `br_if`, and run user walkers through the same specialization.
 - Nothing is freed on this target, so a loop that allocates each pass grows the arena. Rewind it
   per pass where the [checkpoint rules](../wasm-backend.md#arena-checkpoints-for-proven-discard-calls)
   prove that nothing survives.
 - Tests: the shared corpus, and a long scalar loop whose arena use does not grow.
+- As built: `lowerLoop`, in [`wasm/lower/branches.ts`](../../src/backends/wasm/lower/branches.ts), emits
+  a `loop` that `br_if` runs again. Nothing is handed on at the jump: a place from outside is in its
+  cell, or in a local if it is a scalar one. With `each`, the helper `list_step` goes along the cells of
+  the list and lends each element in its cell, and a lens made of others lends its own.
+- A code that has a loop keeps a scalar place in a local even if it writes it, which no other code
+  does. A loop's own counter is such a place. In a cell, each write would leave a new box that nothing
+  could give back.
+- `passIsDiscarded`, in [`wasm/lower/arena.ts`](../../src/backends/wasm/lower/arena.ts), says whether a
+  pass may be rewound: where it writes nothing into what was there before it, as the effects that the
+  checkpoints use have it. A pass with a `try`, a `throw` or a lens with a cleanup in it, or that calls
+  through a function value, is not rewound. Passes that add up, build text or lists, or call functions
+  that do, use the same storage however many there are, and so do those over a vector. Without the
+  optimizer, one that writes the elements of a vector does not, as each write leaves a box there.
+- Loops over user types use the copies of walkers that C and Go do, and needed nothing more here. The
+  walks of Phase 10 by index, with text and over two lists run over 1,000,000 elements. It was the
+  arena that stopped the one with text, not the stack: it takes about 14,000 pages, or 0.9 GB, where a
+  program has 256 unless it asks for more. A walk is a call that jumps, not a `loop`, so nothing of it
+  is given back.
+- Two things that were there before stopped a walk by lens down a list or tree of the user. Each step
+  projected from the lens of the last, and a read of one part of a tuple lens read every part, so the
+  time and storage doubled at each level: 14 elements were too many. A projection is now the place it
+  names. Dropping such a value also took stack for each level. A drop of what holds no closure or lens
+  now does nothing, since it freed nothing.
+- `chainWalks` runs over 100,000 elements, and needs more than the 2 GiB that a program can ask for at
+  1,000,000. A value of the user that holds itself is still copied by a function that calls itself, so
+  without the optimizer, which removes most copies, the second of them overflows the stack at 10,000.
+- [`test/wasm/for-loops.test.ts`](../../test/wasm/for-loops.test.ts) runs the samples in a build that
+  overwrites what it gives back. Only Lean refuses a `loop` now.
 
 ### Phase 13 — Lean (complex)
 
