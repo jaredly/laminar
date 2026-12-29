@@ -1,12 +1,12 @@
 # Plan: reuse a platform’s operations module
 
-Status: proposed. Replaces step 3 in the [compound platforms spike](../spikes/compound-platforms.md#suggested-order)
-and supersedes the [platform parts proposal](platform-parts-plan.md).
+Status: implemented. Replaces step 3 in the [compound platforms spike](../spikes/compound-platforms.md#suggested-order)
+and supersedes the [platform parts proposal](../plans/platform-parts-plan.md).
 
 ## Goal
 
 Let a composite use the entire operations module of a single-purpose platform. The
-[composition plan](../done/platform-composition-plan.md) already lets a composite select another
+[composition plan](platform-composition-plan.md) already lets a composite select another
 platform’s Laminar modules. Today the composite still has to supply their host implementations.
 Use the adapter’s existing `assembly.operations` module as the unit of host reuse.
 
@@ -41,7 +41,7 @@ Its ts-node adapter opts in by the same alias:
 The REPL host can import the ordinary exports through a generated module:
 
 ```ts
-import { destroy, entryEnd, lend, openDatabase, unlend } from '../../laminar_generated/operations/sql.js';
+import { destroy, entryEnd, lend, openDatabase, unlend } from './laminar_generated/operations/sql.js';
 ```
 
 The REPL still opens the connection, lends it for each request, invokes `platformHandle`, and calls
@@ -75,7 +75,7 @@ still controls which effects the application can perform.
 
 ## Implementation phases
 
-### Phase 1. Resolve whole-adapter reuse (complex)
+### Phase 1. Resolve whole-adapter reuse (complete)
 
 - Parse `reuseOperations` in `src/platform/manifest.ts`. Resolve each alias against the selected
   platform’s `uses` entries and derive the operation mapping in `src/platform/bindings.ts`.
@@ -87,7 +87,7 @@ still controls which effects the application can perform.
 - Test an unknown or duplicate alias, missing modules, a private hosted operation, a provider with
   `uses` or runtime services, and unsupported profiles or mismatched ABIs.
 
-### Phase 2. Assemble the TypeScript operations (complex)
+### Phase 2. Assemble the TypeScript operations (complete)
 
 - Use the existing TypeScript assembly module as the source root. Stage its source files, excluding
   the provider’s declared entry and compiler-generated files, under an alias-specific directory in
@@ -107,7 +107,7 @@ still controls which effects the application can perform.
   change after editing provider code. Verify that the provider’s own entry never runs in the
   composite and that builds without `reuseOperations` produce the same output as before.
 
-### Phase 3. Put SQLite behind a database-only platform (complex)
+### Phase 3. Put SQLite behind a database-only platform (complete)
 
 - Add `examples/platforms/sqlite-core/platform` as the single owner of the five database modules and
   their ts-node implementations. Give it a minimal standalone entry with a database-only contract
@@ -122,7 +122,7 @@ still controls which effects the application can perform.
   exit codes. Exercise stale and wrong-kind handles, failed entry cleanup, and the REPL’s refusal
   of application `Db.open` in strict checking and before the request body runs in default mode.
 
-### Phase 4. Document the authoring pattern (simple)
+### Phase 4. Document the authoring pattern (complete)
 
 - Show `reuseOperations` in the platform author guide. Explain how to keep a provider’s hosted API
   focused and how a composite writes its own driver around it. Refresh the SQLite READMEs and the

@@ -9,7 +9,7 @@ a `Vector(Row)`.
 
 | Directory | Contents |
 | --- | --- |
-| `platform/` | The package: `Sql`, `Db`, `Stmt`, `Value`, `Query`, `Console` (public), `Diag` (bound, not exposed), `Driver`, and both adapters, each split into a part and a shell (below) |
+| `platform/` | The CLI contract, `Console`, `Diag`, `Driver`, both adapters, and the public database modules selected from [`sqlite-core`](../sqlite-core/Readme.md) |
 | `apps/` | The proof applications and conformance corpus programs (`notes`, `bank`, ...) |
 | `leaky/` | Malformed programs the checker must reject, and two accepted controls |
 | `tools/` | `vendor-sqlite.ts`, which derives the vendored SQLite sources from the pinned original |
@@ -31,29 +31,28 @@ vendored, built or tested in the environment this stage ran in, so it is not adv
 else is advertised that CI does not run: no Windows, no browser, no URI database names
 (`file:...`), no loadable extensions, no read-only open mode.
 
-## Host layout: part and shell
+## Host layout
 
-Each adapter is split in two. The part holds the SQLite operations and the lifecycle; the shell holds
-startup, the console, the leak report and the exit status.
+The ts-node adapter selects the `sql` alias in `reuseOperations`. SQLite operations and lifecycle
+helpers come from [`sqlite-core`](../sqlite-core/Readme.md). `host/ts/host.ts` implements console
+output and diagnostics, and `host/ts/driver.ts` handles startup, entry cleanup and exit status.
 
-| Files | Role |
-| --- | --- |
-| `host/c/sqlite_part.c`, `sqlite_part.h`, `sqlite_part_internal.h`; `host/ts/sqlite_part.ts` | The part: the operations of `Db` and `Stmt` except `open` and `close`, lending, and the lifecycle (`entry_end`, `destroy`). Byte-identical with `sqlite-repl`. |
-| `host/c/sqlite_open.c`, `sqlite_open.h`; `host/ts/sqlite_open.ts` | `Db.open` and `Db.close`. Only this platform includes them. |
-| `host/c/main.c`; `host/ts/host.ts`, `driver.ts` | The shell: `Console`, `Diag`, the run, the `leaks:` line and the exit status. |
+The C adapter binds its local `sqlite_part.c` and `sqlite_open.c` implementations to the `sql_`
+fields in the composite's generated table. The vendored amalgamation builds with the CLI host.
+`host/c/main.c` handles startup, diagnostics and shutdown.
 
-The shell creates the part, binds it, runs the program once, calls `entry_end` (which reclaims what
-the run left open and returns the counts), prints `fatal:` and then `leaks:` on stderr, and destroys the
-part. The part is shared with `sqlite-repl` as a copy, and a test keeps the two byte-identical.
+Both drivers run the program once, reclaim what it left open, report failures and leaks, and
+dispose of the remaining database state.
 
 ## Contract
 
 ```text
 platform "local:sqlite"
+uses { sql: "../../sqlite-core/platform" [Sql, Db, Stmt, Value, Query] }
 requires {
     main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 }
-exposes [Sql, Db, Stmt, Value, Query, Console, Driver]
+exposes [sql.Sql, sql.Db, sql.Stmt, sql.Value, sql.Query, Console, Driver]
 ```
 
 The driver opens the database named by the first command-line argument (`:memory:` when there is
@@ -122,7 +121,7 @@ anything that mentions both resources lives in `Stmt` or `Query`.
   (below). Tests compare the case and the stable start of the message.
 
 The statement state machine and the strict column reads are the same on both adapters (see
-`Stmt.lm` and the head of `host/c/sqlite_part.c`).
+`sqlite-core/platform/Stmt.lm` and the head of `host/c/sqlite_part.c`).
 
 ## Transactions
 
@@ -168,18 +167,13 @@ differs by adapter, by design.
 
 ## A product with a host-owned database
 
-[`../sqlite-repl`](../sqlite-repl/Readme.md) (stage 4) is the same SQL layer with the database owned by
-the embedding host, lent to a repeatedly entered `handle` as a borrowed handle. It shares the SQL modules,
-the SQLite part (`host/c/sqlite_part.*`, `host/ts/sqlite_part.ts`) and the vendored sources with this
-platform byte for byte. Its shells differ: it has no `sqlite_open` files and its own `main.c` and driver.
+[`sqlite-repl`](../sqlite-repl/Readme.md) owns a database for an entire session and lends it to
+each `handle` call. Both products use the same database modules and ts-node host implementation
+from `sqlite-core`. The C adapters use the same vendored SQLite and supply their binding tables
+locally.
 
 ## Extending it
 
-`Db.busyTimeout` is the proof that an operation can be added to this platform by declarations and
-adapter edits alone: one `hosted` line in `Db.lm`, a function in each adapter's part
-(`host/c/sqlite_part.c`, `host/ts/sqlite_part.ts`), and no change to the manifest, the contract, the
-driver, the shell, the entry wrapper or the compiler. The test applies exactly those edits to a copy of
-the platform, checks the diff shape, and builds and runs the result. See
-[Stage 3 findings](../../../docs/done/platforms-plan-phase6.md#stage-3-findings).
-Because the part is shared, `sqlite-repl` needs the same edited copy to stay byte-identical; it does not
-bind the new operation.
+Declare new database operations in the appropriate `sqlite-core` module and implement them in its
+ts-node operations module. For the C adapters, update each composite's implementation and binding
+table. The `Db.busyTimeout` extension test exercises this workflow.

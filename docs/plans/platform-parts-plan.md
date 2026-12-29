@@ -1,6 +1,6 @@
 # Plan: reuse a platform's host files (compound platforms, step 3)
 
-Status: proposed, 2026-12-24. Step 3 of the [compound platforms spike](../spikes/compound-platforms.md#suggested-order),
+Status: superseded by [operations module reuse](../done/platform-host-reuse-plan.md). Step 3 of the [compound platforms spike](../spikes/compound-platforms.md#suggested-order),
 after [platform composition](../done/platform-composition-plan.md).
 
 ## Goal

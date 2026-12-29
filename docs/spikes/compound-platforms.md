@@ -207,6 +207,9 @@ transaction, is a decision and not something to generate.
 
 ### The host side
 
+Step 3 implemented [whole operations module reuse for ts-node](../done/platform-host-reuse-plan.md).
+The original design below records the wider proposal across backends.
+
 Each adapter gets a `part` section listing the host files that implement its operations, separate from the
 `assembly` that contains `main`. The same package then works alone or as a dependency.
 
@@ -230,9 +233,9 @@ that call a server library exported by the HTTP part. What joining means per bac
 | C | generate the `lm_host` table | it has a single `context` pointer for all operations; each part needs its own |
 | Go | generate a struct embedding each part's host | `go-http` is `package main`, bindings are imported by module path, and dependencies in several `go.mod` files must merge |
 
-The proposed [module-local generated files](../plans/platform-module-local-generated.md) plan helps with part of the Go
-problem. TypeScript does not need it: generated re-exports let a part's files keep their imports (tried, see the
-[step 3 plan](../plans/platform-parts-plan.md)).
+The [module-local generated files](../done/platform-module-local-generated.md) layout anchors the
+TypeScript forwarding modules, so providers keep their existing imports. Native host reuse is a
+later step.
 
 ### Rules to settle
 
@@ -275,20 +278,18 @@ It is only worth considering once several composites turn out to have the same d
    any syntax exists.
 2. **Done: Laminar-side composition** ([plan](../done/platform-composition-plan.md)). `uses`, qualified
    `exposes`, per-package identity and multiple owners. Useful for checking on its own.
-3. **Host-side composition, ts-node first** (complex, [plan](../plans/platform-parts-plan.md)). `part`, staging and the
-   generated operations module. `sqlite-repl` becomes the first composite that uses it.
+3. **Done: host-side composition on ts-node** ([plan](../done/platform-host-reuse-plan.md)). `sqlite` and
+   `sqlite-repl` reuse the operations module of the database-only `sqlite-core` platform.
 4. **HTTP shell for ts-node, then `web-sqlite`** (simple). The first point where your example runs for real.
 5. **C** (complex): per-part contexts. **Go** (complex): module merging. Do these when a composite needs them.
 
-Step 1 is worth doing even if the rest never happens: it turns two diverging host forks into identical
-files that a test keeps in step. It cannot remove the second copy, because a package may not read files
-outside its own root. Step 2 let a composite use a dependency's modules but not its host files, so that takes
-step 3.
+The SQLite composites now share their Laminar modules and ts-node operations. The hand-written C
+adapters still carry local host files, including the vendored SQLite source.
 
 ## Decisions
 
-- **Settled: dependencies are whole platforms**, with an optional `part` section, so `sqlite` stays runnable
-  alone.
+- **Settled for ts-node: dependencies are whole platforms.** Each provider can run alone and the
+  consumer opts in to its ordinary operations module.
 - **Settled: each part puts its errors under one case** instead of qualifying error names in the language.
 - **Open: is ts-node the right first backend for `web-sqlite`?** If you want Go in production, the
   missing SQLite Go adapter is a bigger job than composition.
