@@ -91,7 +91,7 @@ then write the findings to `docs/plans/platform-unions-07-boundary-option.log.md
 If any layout or emitter difference appears, revise this plan before stage 1; do not add an
 `Option` branch in an emitter as a shortcut.
 
-## Stage 1: shared boundary and validation (simple)
+## Stage 1: shared boundary and validation (simple) — complete
 
 - Remove `TransferPolicy.allowOption`, the early `Option` rejection in `resolveValue`, and the
   `allowOption` assignment in `validateBoundary`. Delete the "handled separately from lists"

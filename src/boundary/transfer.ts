@@ -46,12 +46,6 @@ export type TransferPolicy = {
     /** Internal gate: accept declared nominal sums (see `BoundarySpec.allowNominalSums`). */
     allowNominalSums?: boolean;
     /**
-     * Let the prelude `Option` cross as the nominal sum `[None, Some(t)]` (public form `{tag: 'None'}`
-     * and `{tag: 'Some', items: [value]}`). The reference interface and the TypeScript profiles
-     * allow it; the copying C, Go and Wasm boundaries keep refusing it (task 07).
-     */
-    allowOption?: boolean;
-    /**
      * The reference interface (ABI 3): runtime values cross unchanged, so the validator admits what
      * the structural wire format cannot express (non-empty tuples, `Vector(t)` as its own
      * container, declared opaque nominals, functions) and keeps a value's container and nominal
@@ -560,11 +554,6 @@ function resolveValue(
                 )
                     return builder.scalar('bytes');
             }
-            if (name === 'Option' && !policy.allowOption)
-                return fail(
-                    'boundary/unsupported-nominal',
-                    'Option is not transferable yet; it is handled separately from lists',
-                );
             if (name === 'Vector' || name === 'List') {
                 if (type.args.length !== 1)
                     return fail(
