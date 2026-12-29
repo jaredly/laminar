@@ -253,14 +253,18 @@ test('incoming lens ABI stays empty after overflow without finishing its owner',
         const build = buildTsPackage({
             packageName: 'move-trap-owner',
             moduleSource:
-                compileTs(checkSource('fn inc(mut ~x) {x = x + 1}\n{let mut x = 0\ninc(~x)\nx}'), {
-                    debug,
-                }).code + '\nexport {inc};',
+                compileTs(
+                    checkSource(
+                        'fn inc(mut ~x) {let mut (n, label) = x\nx = (n + 1, label)}\n{let mut x = (0, "a")\ninc(~x)\nx}',
+                    ),
+                    { debug },
+                ).code + '\nexport {inc};',
             consumerSource: `import { inc, EMPTY, LaminarTrap } from 'move-trap-owner';
 import type { Lens, Empty } from 'move-trap-owner';
-let value: number | Empty = Number.MAX_SAFE_INTEGER;
+type Pair = [number, string];
+let value: Pair | Empty = [Number.MAX_SAFE_INTEGER, 'a'];
 let finishes = 0;
-const incoming: Lens<number, number> = {
+const incoming: Lens<Pair, Pair> = {
     peek: () => value,
     replace(next) { const old = value; value = next; return old; },
     finish() { finishes++; },

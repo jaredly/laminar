@@ -6159,10 +6159,10 @@
                 ["raise", "module/source/definition/%40source%40numberOrZero/n2"],
                 ["raise", "module/source/definition/%40source%40numberOrZero/n2"],
                 ["stdout", "not a number: x\n"],
-                ["raise", "module/source/definition/%40source%40record/n29"],
+                ["raise", "module/source/definition/%40source%40record/n35"],
                 ["raise", "module/source/definition/%40source%40log/n9"],
-                ["raise", "module/source/definition/%40source%40record/n29"],
-                ["raise", "module/source/definition/%40source%40record/n29"],
+                ["raise", "module/source/definition/%40source%40record/n35"],
+                ["raise", "module/source/definition/%40source%40record/n35"],
                 ["raise", "module/source/definition/%40source%40attempt/n2"],
                 ["raise", "module/source/definition/%40source%40attempt/n2"]
             ]
