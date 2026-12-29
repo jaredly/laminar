@@ -7,6 +7,7 @@ import type {
     ConcreteInstruction,
     ConcreteField,
 } from './concrete-ir.ts';
+import { armPatterns } from '../typed-ir/typed-ir.ts';
 import type { IRPattern, SlotRef, Cleanup, EncodedLiteral } from '../typed-ir/typed-ir.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
 
@@ -436,7 +437,9 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                         braces(
                             i.cases.map((c) =>
                                 words(
-                                    pattern(c.pattern),
+                                    ...armPatterns(c.pattern).flatMap((p, n) =>
+                                        n ? [l.i('|'), pattern(p)] : [pattern(p)],
+                                    ),
                                     '->',
                                     ...(c.setup?.length
                                         ? [words('setup', braces(c.setup.map(cleanup)))]

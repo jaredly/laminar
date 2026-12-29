@@ -1,0 +1,6 @@
+fn size(shape: [Square(Int), Circle(Int), Point]) {
+    match shape {
+        Square(side) | Circle(radius) -> 1
+        Point -> 0
+    }
+}

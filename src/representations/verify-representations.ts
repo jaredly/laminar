@@ -6,6 +6,7 @@ import { structuralEqual } from '../structural-equal.ts';
 import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import {
+    armPatterns,
     typeKey,
     irPlain,
     focusViewType,
@@ -616,7 +617,8 @@ export function verifyRepresentations(
                         s.knownPlaces.clear();
                         const results = i.cases.map((arm) => {
                             if (!('place' in arm)) {
-                                bind(arm.pattern, get(s, i.value), s);
+                                for (const p of armPatterns(arm.pattern))
+                                    bind(p, get(s, i.value), s);
                                 return block(arm.body, clone(s));
                             }
                             const state = clone(s);

@@ -1,7 +1,8 @@
 # Or-patterns in match and catch arms
 
-Status: open. From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
-(item 11); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
+Status: done. A `match` or `catch` arm takes several patterns, as in `A(x) | B(x) -> body`, on every target; see
+[the guide](../language-guide.md#several-patterns-in-one-arm). From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar)
+(item 9); listed in the [standard-library plan](../done/standard-library-from-go-chat.md).
 
 ## Problem
 
@@ -71,4 +72,4 @@ arm pattern grammar).
   every backend that runs match tests.
 - Existing `try`/`catch` behaviour, including `...rest` and short `try`, is unchanged.
 
-[Implementation plan](../plans/catch-or-patterns-plan.md)
+[Implementation plan](../done/catch-or-patterns-plan.md)

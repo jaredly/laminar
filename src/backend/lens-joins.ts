@@ -1,4 +1,9 @@
-import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
+import {
+    armPatterns,
+    patternBinders,
+    type IRArmPattern,
+    type IRPattern,
+} from '@/src/typed-ir/typed-ir.ts';
 import type { Statement } from '@/src/backend/imperative/statements.ts';
 import type { Cell, Data, Storage, View } from '@/src/backend/storage.ts';
 import { structuralEqual } from '@/src/structural-equal.ts';
@@ -136,3 +141,51 @@ export const joinData = <L extends { layout: string; heap?: boolean }>(
 /** Whether a pattern matches every value of its type, so no test is needed. */
 export const irrefutable = (p: IRPattern): boolean =>
     p.kind === 'bind' || p.kind === 'drop' || (p.kind === 'tuple' && p.items.every(irrefutable));
+/** Whether an arm matches every value of its type, which one of its patterns then does. */
+export const catchesAll = (p: IRArmPattern): boolean => armPatterns(p).some(irrefutable);
+
+/**
+ * Binds the places of an arm with several patterns, of which one is known to match, before its one
+ * body. `bind` puts what a pattern names in `places`, with statements for that pattern alone.
+ * `join` gives each place one storage after them, and `select` runs those of the first that
+ * matches, given patterns the last of which takes whatever the others do not.
+ */
+export function bindAny<L extends object>(
+    state: { storage: Storage<L>; places: Map<string, View<L>> },
+    patterns: readonly IRPattern[],
+    into: Statement[],
+    target: {
+        bind: (p: IRPattern, body: Statement[]) => void;
+        nothing: () => Data<L>;
+        join: (
+            paths: { nested: Statement[]; state: Map<Cell<L>, Data<L>> }[],
+            cells: Map<Cell<L>, Data<L>>,
+            declarations: Statement[],
+        ) => void;
+        select: (patterns: IRPattern[], bodies: Statement[][], into: Statement[]) => void;
+    },
+): void {
+    const { storage, places } = state;
+    const cells = new Map(
+        patternBinders(patterns[0]!).map((b) => [b.slot.place, { data: target.nothing() }]),
+    );
+    const paths = patterns.map((p) => {
+        const nested: Statement[] = [];
+        target.bind(p, nested);
+        const held = [...cells].map(([place, cell]): [Cell<L>, Data<L>] => [
+            cell,
+            storage.get(places.get(place)!),
+        ]);
+        return { nested, state: new Map(held) };
+    });
+    target.join(paths, new Map([...cells.values()].map((cell) => [cell, cell.data])), into);
+    cells.forEach(({ data }, place) => places.set(place, storage.own(data)));
+    const rest: IRPattern = { kind: 'drop', type: patterns[0]!.type };
+    const chosen: Statement[] = [];
+    into.push(chosen);
+    target.select(
+        [...patterns.slice(0, -1), rest],
+        paths.map((path) => path.nested),
+        chosen,
+    );
+}

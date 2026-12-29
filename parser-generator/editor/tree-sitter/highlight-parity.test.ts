@@ -111,6 +111,14 @@ describe('what the editor shows', () => {
         expect(of('operator')).toEqual(['~', '~', '!', '.']);
     });
 
+    test('the `|` between the patterns of an arm is an operator, and what is bound a name', () => {
+        const found = roles('fn f(x) { match x { mut Some(a) | Other(a) | true -> a; b -> 0 } }');
+        const of = (role: HighlightRole) => found.filter((r) => r[1] === role).map((r) => r[0]);
+        expect(of('operator')).toEqual(['|', '|', '->', '->']);
+        expect(of('keyword')).toEqual(['fn', 'match', 'mut', 'true']);
+        expect(of('identifier')).toEqual(['x', 'Some', 'a', 'Other', 'a', 'a', 'b']);
+    });
+
     test('booleans are keywords in every position', () => {
         for (const text of [
             'fn f(true, x) { 1 }',

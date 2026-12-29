@@ -4,6 +4,7 @@ import {
     scalarCopyType,
 } from '../typed-ir/place-semantics.ts';
 import {
+    armPatterns,
     nestedBlocks,
     type Cleanup,
     type Instruction,
@@ -154,7 +155,9 @@ function borrowMatches(
             return undefined;
         const bound = new Set<string>();
         if (
-            !match.cases.every((arm) => namesParts(arm.pattern, bound)) ||
+            !match.cases.every((arm) =>
+                armPatterns(arm.pattern).every((p) => namesParts(p, bound)),
+            ) ||
             !match.cases.every(
                 (arm) => !edges(arm).length && onlyReads(arm.body, bound, shared, slot.place),
             )

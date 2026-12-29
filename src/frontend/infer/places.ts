@@ -265,6 +265,11 @@ export class PlaceEnvironment implements RootEnds {
             initialType,
         });
     }
+    /** `node`, in a later pattern of an arm, binds what `b` is, declared in the first one. */
+    declareAgain(b: Binding, node: object): void {
+        this.bindings.set(node, b);
+        this.builder.bindAgain(b.id!, node);
+    }
     state(root: Root): RawState {
         this.settleMoves(root);
         const state = {

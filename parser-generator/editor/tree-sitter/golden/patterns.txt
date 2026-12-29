@@ -93,3 +93,32 @@ match x {Id.(a) -> a; Id.{b} -> b; A.B.(c) -> c}
         parts: (wrapper_arguments
           args: (lower_identifier "c")))
       body: (lower_identifier "c"))))
+
+===
+arms with alternatives, which are more patterns of the arm
+===
+match x {
+    A(y) | B.C(y) -> y
+    mut D | [z] | (_, 1) -> 1
+}
+---
+(source_file
+  (match_expression
+    value: (lower_identifier "x")
+    cases: (match_arm
+      pat: (constructor_pattern
+        name: (upper_identifier "A")
+        args: (lower_identifier "y"))
+      pat: (constructor_pattern
+        of: (upper_identifier "B")
+        name: (upper_identifier "C")
+        args: (lower_identifier "y"))
+      body: (lower_identifier "y"))
+    cases: (match_arm
+      pat: (upper_identifier "D")
+      pat: (list_pattern
+        items: (lower_identifier "z"))
+      pat: (tuple_pattern
+        items: (wildcard_pattern "_")
+        items: (decimal "1"))
+      body: (decimal "1"))))

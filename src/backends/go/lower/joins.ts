@@ -23,6 +23,8 @@ export const joinPaths = (
     /** What the paths agree on that is kept as it is. */
     keep: JoinKeep,
     group?: JoinGroup,
+    /** Called when something first reads a variable, before the paths set it. */
+    demanded: () => void = () => {},
 ): void =>
     joinData(f.storage, paths, before, {
         keep,
@@ -31,7 +33,17 @@ export const joinPaths = (
                 ? 'Branch owner storage requires an adapter'
                 : 'Storage version join requires an adapter',
         unsupported,
-        phi: (layout, inputs) => phi(f, layout, () => inputs, declarations, group),
+        phi: (layout, inputs) =>
+            phi(
+                f,
+                layout,
+                () => {
+                    demanded();
+                    return inputs;
+                },
+                declarations,
+                group,
+            ),
     });
 
 /**

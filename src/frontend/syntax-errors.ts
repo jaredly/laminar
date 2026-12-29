@@ -217,18 +217,111 @@ const foreign: Record<string, string> = {
     for: 'there are no loops: write a function that calls itself',
 };
 
+/** Whether `path[i + 1]` is a block of arms in `path[i]`; undefined if it is no block at all. */
+function holdsArms(path: Part[], i: number, v: Source): boolean | undefined {
+    const parts = v.words(path[i]!);
+    // The arms are a block that follows the word, and perhaps the value matched.
+    const block = path[i + 1]!;
+    if (!v.isWrapper(block, '{')) return undefined;
+    const at = parts.findIndex((p) => same(p, block));
+    return parts
+        .slice(0, Math.max(at, 0))
+        .some((p) => ['match', 'catch'].includes(v.text(p) ?? ''));
+}
+
 /** Whether the parts around the one at fault make it an arm of a `match` or a `catch`. */
 function isArm(path: Part[], v: Source): boolean {
     for (let i = path.length - 2; i >= 0; i--) {
-        const parts = v.words(path[i]!);
-        // The arms are a block that follows the word, and perhaps the value matched.
-        const block = path[i + 1]!;
-        if (!v.isWrapper(block, '{')) continue;
-        const at = parts.findIndex((p) => same(p, block));
-        if (at < 0) return false;
-        return parts.slice(0, at).some((p) => ['match', 'catch'].includes(v.text(p) ?? ''));
+        const arms = holdsArms(path, i, v);
+        if (arms !== undefined) return arms;
     }
     return false;
+}
+
+/** What is wrong with the patterns of an arm that the part at fault is in, if it is a `|`. */
+function armAlternatives(path: Part[], v: Source): Explanation | undefined {
+    for (let i = path.length - 2; i >= 0; i--) {
+        if (!holdsArms(path, i, v)) continue;
+        const contents = path[i + 2];
+        // Several arms are a list around the one at fault.
+        const listed = contents && ['\n', ';'].includes(v.kind(contents) ?? '');
+        const arm = listed ? path[i + 3] : contents;
+        const found = arm && alternativesOf(arm, v);
+        if (found) return found;
+    }
+    return undefined;
+}
+
+const nestedBar = '`|` only goes between the whole patterns of a `match` or `catch` arm';
+
+/** What is wrong with how `arm` lists its patterns, if it lists several or tries to. */
+function alternativesOf(arm: Part, v: Source): Explanation | undefined {
+    const all = v.words(arm),
+        arrow = all.findIndex((p) => v.text(p) === '->'),
+        words = arrow < 0 ? all : all.slice(0, arrow);
+    const isBar = (part: Part | undefined) => v.text(part) === '|';
+    const example = 'write the patterns on one line, as in `A(x) | B(x) -> body`';
+    const several = words.some(isBar);
+    for (const [i, part] of words.entries()) {
+        // With no `->`, this may be the operator of a body.
+        if (arrow >= 0 && v.text(part) === '||')
+            return {
+                message: 'the patterns of an arm are separated by a single `|`',
+                at: v.span(part),
+                label: 'write `|`',
+            };
+        if (isBar(part)) {
+            const before = words[i - 1],
+                after = words[i + 1];
+            const missing =
+                !before || v.text(before) === 'mut'
+                    ? 'before'
+                    : !after || isBar(after)
+                      ? 'after'
+                      : undefined;
+            if (missing)
+                return {
+                    message: `a pattern is missing ${missing} this \`|\``,
+                    at: v.span(part),
+                    help: [example],
+                };
+            continue;
+        }
+        if (several && v.firstWord(part) === '...')
+            return {
+                message: '`...` cannot be one of several patterns of an arm',
+                at: v.span(part),
+                help: ['give `...rest` an arm of its own, after the others'],
+            };
+        if (several && i > 0 && v.text(part) === 'mut')
+            return {
+                message: '`mut` goes before the first pattern of an arm',
+                at: v.span(part),
+                help: ['write `mut A(x) | B(x) -> body`; it applies to every pattern of the arm'],
+            };
+        const nested = v.operator(part, '|');
+        if (!nested) continue;
+        if (v.kind(part) === '' && v.inside(part).some(isBar))
+            return {
+                message: 'the `|` between two patterns has a space on each side',
+                at: v.span(nested),
+                help: ['write `A(x) | B(x) -> body`'],
+            };
+        return {
+            message: nestedBar,
+            at: v.span(nested),
+            help: ['write each pattern out, as in `Some(A(x)) | Some(B(x)) -> body`'],
+        };
+    }
+    // `A | B body`, or nothing after the patterns at all.
+    if (!several || arrow >= 0) return undefined;
+    const extra = words.find((part, i) => i > 1 && !isBar(part) && !isBar(words[i - 1]));
+    const end = v.span(words.at(-1)!).end;
+    return {
+        message: 'expected `->` after the patterns of this arm',
+        at: extra ? v.span(extra) : { start: end, end: end + 1 },
+        label: 'expected `->`',
+    };
 }
 
 /** The words that an item may start with, where an expression does not. */
@@ -457,6 +550,8 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
                 help: ['in a block, write `let name = value`'],
             };
     }
+    const alternatives = armAlternatives(path, v);
+    if (alternatives) return alternatives;
     if (isArm(path, v) && !v.operator(part, '->'))
         return {
             message: 'expected `->` after the pattern of this arm',
@@ -574,8 +669,11 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
         return { message: fault.reason, at, help };
     }
 
+    const meant = intended(trace.evidence.refused(part, trace.layout)),
+        bar = meant === 'pattern' && v.operator(part, '|');
+    if (bar) return { message: nestedBar, at: v.span(bar) };
     return {
-        message: `this is not a complete ${intended(trace.evidence.refused(part, trace.layout))}`,
+        message: `this is not a complete ${meant}`,
         at: v.span(part),
     };
 }

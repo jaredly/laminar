@@ -789,7 +789,7 @@ class Lowering {
         const parts: Part[] = [];
         let star = -1;
         let terminal = false;
-        for (const item of pat.items) {
+        for (const [at, item] of pat.items.entries()) {
             if (terminal)
                 return this.unsupported('an item after a spread that takes every remaining entry');
             switch (item.type) {
@@ -837,7 +837,7 @@ class Lowering {
                     if (star >= 0) return this.unsupported('two repeated items in one list');
                     if (!item.items.length) return this.unsupported('a repeated group of no items');
                     star = parts.length;
-                    terminal = true;
+                    terminal = at === pat.items.length - 1;
                     let form: Form | null = null;
                     if (item.items.length === 1 || sep) {
                         try {
@@ -854,6 +854,7 @@ class Lowering {
                         form,
                         entries: item.items.length,
                         min: 0,
+                        // The matcher asks for the items after a group, unlike those after a `many`.
                         terminal: true,
                     });
                     break;

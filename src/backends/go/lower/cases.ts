@@ -1,7 +1,7 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { ForwardPlan } from '@/src/backend/lens-forward.ts';
-import { forgetEnded } from '@/src/backend/lens-joins.ts';
-import type { Cleanup } from '@/src/typed-ir/typed-ir.ts';
+import { bindAny, forgetEnded } from '@/src/backend/lens-joins.ts';
+import { armPatterns, type Cleanup } from '@/src/typed-ir/typed-ir.ts';
 import type { Cell, Data, Leaf } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import type { JoinGroup } from '../writeback.ts';
@@ -61,10 +61,24 @@ const enterArm = (
     arm: Arm,
     subject: Subject,
     nested: Statement[],
-): void =>
-    'place' in arm
-        ? enterFocus(f, i.value, arm, subject.data, nested)
-        : bind(f, arm.pattern, subject.data, nested);
+): void => {
+    if ('place' in arm) return enterFocus(f, i.value, arm, subject.data, nested);
+    if (arm.pattern.kind !== 'or') return bind(f, arm.pattern, subject.data, nested);
+    // Binding has no effects here, so there is only something to select once a place is read.
+    let demanded = (): void => {};
+    bindAny(f, armPatterns(arm.pattern), nested, {
+        bind: (p, body) => bind(f, p, subject.data, body),
+        nothing: () => nothing(f.low),
+        join: (paths, cells, declarations) =>
+            joinPaths(f, paths, cells, declarations, 'versions', undefined, () => demanded()),
+        select: (patterns, bodies, into) => {
+            demanded = () => {
+                demanded = () => {};
+                emitMatch(f, patterns, bodies, subject.data, subject.layout, into);
+            };
+        },
+    });
+};
 
 /** A case whose arms give a value. */
 function lowerValueCase(
