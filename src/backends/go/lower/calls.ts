@@ -43,7 +43,7 @@ export function lowerCall(
     if (w?.kind === 'native' && isUnobserved(low.layouts, w))
         return lowerUnobserved(f, i, w, body, name, operands, inline);
     const abi = low.layouts.abi(i.abi);
-    if (lowerLensNative(f, i, nativeCallOperation(i, w)?.name, abi, body, name, operands)) return;
+    if (lowerLensNative(f, i, nativeCallOperation(i, w)?.name, body, name, operands)) return;
     const isLens = layout(id).fields.some((field) => field.name === 'restore');
     /** What ends each lens that the call was lent. */
     const finishes: Completion[] = [];

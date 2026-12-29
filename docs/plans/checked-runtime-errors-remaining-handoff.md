@@ -141,16 +141,8 @@ Rules for migration (from the plan, unchanged):
 
 - Confirmed gone from `src`/`test`: `trapLine`, `TrapCode`, `runTrap`, and the
   `laminar trap [...]` stderr parser.
-- Still to classify in the ledger (`docs/plans/checked-runtime-errors-ledger.md`):
-  - C `abort()` in `src/backends/c/numbers.ts` (lines around 30, 67, 72, 134,
-    160). These sit behind checked wrappers; confirm they are unreachable from
-    checked source, then mark them as invariant guards.
-  - C/Go invariant guards in `src/backends/c/lower.ts` and
-    `src/backends/go/lower.ts` (`panic("unreachable")`, unmatched-case guards,
-    tag-mismatch guards). Verify each is unreachable or record it.
-  - Go `panic("not a channel handle")` at about lines 1121 and 1133: confirm that
-    the forged-handle paths are checked.
-- Delete dead raw host helper paths once their last caller is gone.
+- Invariant guards are classified and dead raw host paths deleted (phase C of the plan; see the
+  [ledger](checked-runtime-errors-ledger.md)).
 - Update the docs: the backend contract, the language docs (`docs/type-inference.md`
   errors section), and `dependent-types.md` (supersede the separate trap effect with
   checked errors and future proof-based elimination). Mark completed historical

@@ -424,7 +424,10 @@ table was needed: the program holds the origin itself and prints it on stderr. I
 run in parallel and share the record, a failing test with a task that raises at the same moment can
 be reported at the task's location.
 
-### C. Guards and dead helpers (complex)
+### C. Guards and dead helpers (complex) — done
+
+**Done** (see the [log](checked-runtime-errors-log.md#phase-c--guards-and-dead-helpers)). The
+[ledger](checked-runtime-errors-ledger.md) lists four open exceptions to the end claim.
 
 Classify every remaining `abort()`, Go `panic` and Wasm trap in the backends as unreachable
 invariant guard, checked path or external execution failure. Delete raw host helper paths that no

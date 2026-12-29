@@ -1,4 +1,5 @@
 import { displayChar, displayFloat, displayValue } from '@/src/frontend/display.ts';
+import { outOfMemoryPrefix } from '@/src/resource-limits.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { parseRun } from '@/src/backend/protocol.ts';
 import { encodeNumber } from '@/src/typed-ir/typed-ir.ts';
@@ -169,7 +170,7 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
         const diagnostic = trapCode === undefined ? undefined : diagnostics[trapCode - 10];
         throw new BackendDiagnostic(
             'wasm-runtime',
-            `${String(error)}${trapCode === undefined ? '' : ` (Laminar trap ${trapCode})`}${diagnostic ? `: ${diagnostic.code}: ${diagnostic.message}` : ''}`,
+            `${String(error)}${trapCode === undefined ? '' : ` (Laminar trap ${trapCode})`}${trapCode === 1 ? `: ${outOfMemoryPrefix}a heap allocation` : ''}${diagnostic ? `: ${diagnostic.code}: ${diagnostic.message}` : ''}`,
             undefined,
             diagnostic?.source,
         );

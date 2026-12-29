@@ -13,14 +13,13 @@ import { goBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { equalValues } from './equality.ts';
-import { readBytes, waitKey, writeContents, writeOutput } from './io-natives.ts';
+import { writeOutput } from './io-natives.ts';
 import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 import { failure, recordPayload, type NativeFunction } from './native-failures.ts';
 import { simpleNative } from './natives.ts';
 import { duplicate } from './ownership.ts';
 import { appendText, render } from './render.ts';
-import { accept, closeHandle, listen, recv, send } from './socket-natives.ts';
 import { readLens } from './storage.ts';
 import {
     chanRecv,
@@ -30,7 +29,7 @@ import {
     taskWait,
     taskWaitAll,
 } from './task-natives.ts';
-import { swapElements, vectorSlice, writeBytes } from './vectors.ts';
+import { swapElements, vectorSlice } from './vectors.ts';
 
 /** A native as a function of its ABI's arguments, which checks for the errors it can throw. */
 export function addNativeWrapper(
@@ -72,21 +71,12 @@ const effects: ReadonlyMap<string, (n: NativeFunction) => void> = new Map([
     ['print', writeOutput],
     ['write', writeOutput],
     ['getInput', writeOutput],
-    ['waitKey', waitKey],
     ['sleep', sleep],
     ['chanSend', chanSend],
     ['chanSendLinear', chanSendLinear],
     ['chanRecv', chanRecv],
     ['taskWait', taskWait],
     ['taskWaitAll', taskWaitAll],
-    ['readBytes', readBytes],
-    ['writeFile', writeContents],
-    ['writeBytes', writeContents],
-    ['listen', listen],
-    ['accept', accept],
-    ['recv', recv],
-    ['send', send],
-    ['closeHandle', closeHandle],
     ['panic', (n) => void n.body.push(...failure(n, 'Panic', 'arg0'))],
     ['assert', assert],
     ['assertEqual', assertEqual],
@@ -160,8 +150,6 @@ function checkArguments(n: NativeFunction): void {
                 'IntConversion',
                 'arg0',
             );
-        case 'random':
-            return check(n, 'arg0 < 1 || arg0 >= 4294967296', 'InvalidRandomBound', 'arg0');
     }
 }
 
@@ -234,11 +222,6 @@ function nativeResult(n: NativeFunction): Expr | undefined {
         case 'swapElements': {
             const { vector, source } = vectorArgument(n, 2);
             body.push(go`${swapElements(low, vector)}(${source}, arg0, arg1)`);
-            return zero(abi.result);
-        }
-        case 'writeBytes': {
-            const { vector, source } = vectorArgument(n, 1);
-            body.push(go`${writeBytes(low, vector)}(arg0, ${source})`);
             return zero(abi.result);
         }
         case 'size':

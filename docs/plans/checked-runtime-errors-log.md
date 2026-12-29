@@ -279,3 +279,18 @@ The overall no-language-traps migration is incomplete.
   failing test is unwinding can give the location. C has no tasks.
 - `test/testing-execution.test.ts` now compares locations, excerpts and file names between the
   reference, native and Go, including across two modules.
+
+## Phase C — guards and dead helpers
+
+The ledger was rewritten by class of site, with no pending rows. No source program reached a C, Go,
+reference or Wasm invariant guard. Attempts to replace a fixed slice view through larger lenses and
+indirect calls are now regression tests in `test/checked-vectors.test.ts`.
+
+Deleted: the Go raw host paths (sockets, files, `random`, `waitKey`, unchecked vector lens natives),
+the C `random`, `waitKey` and file paths with their POSIX headers and reserved names, and the linear
+JS `getInput` and `writeFile` natives. The dead reference, TypeScript and Wasm cases for the same
+names remain. Wasm trap 1 now reports out of memory.
+
+Open exceptions, recorded in the ledger: the default TypeScript profile's `int-range` trap (needs
+an owner decision), no message for C stack exhaustion, direct Wasm console failures not raising
+`IoError`, and boundary transfer limits.

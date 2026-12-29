@@ -1234,9 +1234,6 @@ async function main(argv: string[]): Promise<number> {
             if (args.command === 'run') {
                 runJs(program, {
                     stdout: (text) => process.stdout.write(text),
-                    writeFile(fname, text) {
-                        writeFileSync(fname, text);
-                    },
                 });
                 return 0;
             }

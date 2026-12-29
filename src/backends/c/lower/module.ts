@@ -11,14 +11,13 @@ import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import { definitionOrigin } from '@/src/typed-ir/typed-ir.ts';
 import { verifyIR } from '@/src/verification.ts';
-import { importReserved } from '../names.ts';
 import { Code } from './code.ts';
 import { hotReserved } from './hot.ts';
 import { Layouts } from './layouts.ts';
 import { Names } from './names.ts';
 import { publish, type Published } from './published.ts';
 import { Registry } from './registry.ts';
-import { isNative, withoutNativePrefix } from '@/src/definition-names.ts';
+import { isNative } from '@/src/definition-names.ts';
 
 /** A host export: the program entry at `entry` becomes the public C function `symbol`. */
 export type CExport = { symbol: string; entry: number };
@@ -93,7 +92,6 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
             ...(options.exports ?? options.boundary?.exports ?? []).map((e) => e.symbol),
             ...(options.reference?.entries ?? []).map((e) => e.symbol),
             ...(options.hot ? hotReserved : []),
-            ...imports.flatMap((d) => importReserved[withoutNativePrefix(d)] ?? []),
         ],
         published,
     );

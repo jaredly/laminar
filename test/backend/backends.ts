@@ -18,7 +18,6 @@ import {
 } from './checked-source.ts';
 import { runJs } from '@/src/backends/js/emit.ts';
 import { runWasm } from '@/src/backends/wasm/run.ts';
-import { writeFileSync } from 'node:fs';
 import { internalOutputBindings } from './internal-output.ts';
 
 /**
@@ -233,18 +232,9 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         return;
     }
     if (name === 'linear') {
-        const lines = (e.stdin ?? '').split('\n');
-        let next = 0;
         let written = '';
         const result = runJs(compileLinear(source, { serviceBindings: bindings }), {
             stdout: (text) => (written += text),
-            getInput(prompt) {
-                written += prompt;
-                return lines[next++] ?? '';
-            },
-            writeFile(fname, text) {
-                writeFileSync(fname, text);
-            },
         });
         const actual = JSON.stringify(normalize(result));
         if (actual !== JSON.stringify(expected))

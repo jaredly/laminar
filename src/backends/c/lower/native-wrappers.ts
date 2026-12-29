@@ -13,7 +13,7 @@ import { isIntegerStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
 import { cText } from './code.ts';
 import { equalValues } from './equality.ts';
-import { readBytes, waitKey, writeBytes, writeFile, writeOutput } from './io-natives.ts';
+import { writeOutput } from './io-natives.ts';
 import { unsupported } from './layouts.ts';
 import type { CLowering } from './module.ts';
 import { failure, newString, recordPayload, type NativeFunction } from './native-failures.ts';
@@ -61,10 +61,6 @@ const effects: ReadonlyMap<string, (n: NativeFunction) => void> = new Map([
     ['print', writeOutput],
     ['write', writeOutput],
     ['getInput', writeOutput],
-    ['waitKey', waitKey],
-    ['readBytes', readBytes],
-    ['writeFile', writeFile],
-    ['writeBytes', writeBytes],
     ['panic', (n) => void n.body.push(...failure(n, 'Panic', 'arg0'))],
     ['assert', assert],
     ['assertEqual', assertEqual],
@@ -141,13 +137,6 @@ function checkArguments(n: NativeFunction): void {
                 n,
                 '!(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0)',
                 'IntConversion',
-                'arg0',
-            );
-        case 'random':
-            return check(
-                n,
-                'arg0 < 1 || arg0 >= INT64_C(4294967296)',
-                'InvalidRandomBound',
                 'arg0',
             );
     }

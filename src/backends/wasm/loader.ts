@@ -1027,6 +1027,7 @@ ${
             const message =
                 String(error) +
                 (trapCode === undefined ? '' : ' (Laminar trap ' + trapCode + ')') +
+                (trapCode === 1 ? ': laminar: out of memory during a heap allocation' : '') +
                 (diagnostic ? ': ' + diagnostic.code + ': ' + diagnostic.message : '');
             return makeError('fatal', message, {
                 trapCode: trapCode,

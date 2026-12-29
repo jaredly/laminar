@@ -4,14 +4,7 @@ import type { Names } from './names.ts';
 import { markUnusedParameters } from './unused.ts';
 import { nativeName } from '@/src/definition-names.ts';
 
-export type UnionHelperKind =
-    | 'drop'
-    | 'dup'
-    | 'share'
-    | 'print'
-    | 'char_list'
-    | 'rewrap'
-    | 'host_random';
+export type UnionHelperKind = 'drop' | 'dup' | 'share' | 'print' | 'char_list' | 'rewrap';
 
 /**
  * What the translation unit is made of so far. The order of `declarations`, `auxTypes` and
