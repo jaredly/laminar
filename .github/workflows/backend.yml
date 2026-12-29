@@ -1,5 +1,13 @@
 name: Compiler backends
-on: [push, pull_request]
+# A change that touches only Markdown files runs nothing. A pull request is judged by its whole diff,
+# so one that also changes anything else still runs every job, whatever its latest commit holds.
+# The link check (test/docs-links.test.ts) and the documentation examples (test/impl.test.ts) read
+# Markdown, so a broken one shows up on the next change that runs.
+on:
+  push:
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
 # No job runs longer than 15 minutes. A job that comes near that gets another shard: the matrix below
 # splits its files, balanced by the durations in test/ci-timings.json. Every shard reads that same
 # committed file, so together they run each file once. To measure it again, run a tier with

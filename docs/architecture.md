@@ -99,6 +99,10 @@ reference evaluator and, separately, the value-passing `linear` backend
 cases and tracks unsupported cases in a rejection snapshot, independently of
 `LAMINAR_BACKENDS`.
 
+[CI](../.github/workflows/backend.yml) does not run for a change that touches only Markdown files.
+After editing docs, `bun test ./test/docs-links.test.ts` checks their links, and
+`bun test ./test/impl.test.ts -t 'examples in the documentation'` runs the examples read from them.
+
 In [CI](../.github/workflows/backend.yml) no job may run longer than 15 minutes.
 The regression, TypeScript, native and Go jobs are split into shards, balanced by
 the per-file durations in `test/ci-timings.json`. When a job comes near the limit,
