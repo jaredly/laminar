@@ -60,7 +60,7 @@ owner (not an optional callback) hold cleanup, and measure before adding a depen
 Still open from the old [language wishlist](https://github.com/jaredly/laminar/blob/declarative-ui/docs/plans/language-wishlist.md):
 
 - `List` has no `map`, `filter` or `append`, and `String` has only `charList`. Every example rewrites them.
-- [Cost accounting](../plans/allocation-counters-plan.md) has not started.
+- [Cost accounting](../done/allocation-counters-plan.md) has not started.
 - `tea-ui` has no commands, subscriptions or cancellation.
 - Its `Node` has five cases, with no keys, attributes or text input.
 

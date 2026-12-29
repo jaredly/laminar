@@ -12,6 +12,7 @@ import {
 import { defaultAssemblyDrivers, defaultBoundaryTargets } from '@/src/boundary-targets.ts';
 import { buildRich } from './rich.ts';
 import { goNativeTarget } from './helpers.ts';
+import { withoutContentHashes } from './stable-snapshot.ts';
 const roots: string[] = [];
 afterEach(() => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -91,7 +92,7 @@ describe('version-1 host binding and artifact contract snapshots', () => {
                 },
             };
             expect(parseArtifactDescription(built).ok).toBe(true);
-            expect({
+            const contract = {
                 declaration,
                 bindings: JSON.parse(bindings),
                 facade: emitted.files.find((f) =>
@@ -100,7 +101,8 @@ describe('version-1 host binding and artifact contract snapshots', () => {
                 recipe: emitted.recipe,
                 emitted: result.value.description,
                 built,
-            }).toMatchSnapshot();
+            };
+            expect(withoutContentHashes(contract)).toMatchSnapshot();
         });
 });
 

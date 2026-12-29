@@ -230,7 +230,7 @@ that call a server library exported by the HTTP part. What joining means per bac
 | C | generate the `lm_host` table | it has a single `context` pointer for all operations; each part needs its own |
 | Go | generate a struct embedding each part's host | `go-http` is `package main`, bindings are imported by module path, and dependencies in several `go.mod` files must merge |
 
-The proposed [module-local generated files](../plans/platform-module-local-generated.md) plan helps with part of the Go
+The proposed [module-local generated files](../done/platform-module-local-generated.md) plan helps with part of the Go
 problem. TypeScript does not need it: generated re-exports let a part's files keep their imports (tried, see the
 [step 3 plan](../plans/platform-parts-plan.md)).
 
