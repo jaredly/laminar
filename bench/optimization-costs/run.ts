@@ -11,10 +11,10 @@ import { cpus, platform, arch, release } from 'node:os';
 import { join, resolve } from 'node:path';
 import { detectTarget } from '@/src/backend/host.ts';
 import { parseRun } from '@/src/backend/protocol.ts';
+import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { emitC } from '@/src/backends/c/emit.ts';
 import { writeStackGuard } from '@/src/backends/c/stack-guard.ts';
 import { checkSource, compileSource } from '@/test/backend/checked-source.ts';
-import { referenceRun } from '@/test/backend/reference-run.ts';
 import { resourceMetrics, type ResourceMetrics } from '@/test/backend/resource-metrics.ts';
 import { workloads } from './workloads.ts';
 
@@ -83,7 +83,8 @@ const jobs: Job[] = [];
 for (const { name, what, n, rounds: full, source: program } of workloads) {
     const rounds = quick ? Math.max(1, Math.floor(full / 100)) : full;
     const source = program(n, rounds);
-    const checksum = referenceRun(checkSource(source)).result;
+    // The workloads take more steps than the evaluator allows by default.
+    const checksum = executeTypedProgram(checkSource(source), { maxSteps: 1e9 });
     if (typeof checksum !== 'number' || !Number.isSafeInteger(checksum))
         throw Error(`${name}: the reference gave ${String(checksum)}`);
     for (const optimize of [false, true]) {
