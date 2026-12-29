@@ -4,7 +4,7 @@
 // policy for embedded native and node products, and a ts-node re-entry guard.
 //
 //   1. layout and contract     toolchain-free: adapters, product and entry policy, exposure, the
-//                              files shared byte for byte with `sqlite`, the manifest rules,
+//                              reused database operations, the manifest rules,
 //                              and what the compiler rejects
 //   2. execution               C and ts-node, ordinary+strict and optimized+deferred, one table
 //                              of request scripts: state persisting between entries, failing
@@ -52,6 +52,8 @@ const repoRoot = realpathSync(join(import.meta.dir, '../..'));
 const examples = join(repoRoot, 'examples/platforms');
 const replRoot = join(examples, 'sqlite-repl');
 const platformDir = join(replRoot, 'platform');
+const coreDir = join(examples, 'sqlite-core/platform');
+const coreFile = (path: string) => join('../../sqlite-core/platform', path);
 const appsDir = join(replRoot, 'apps');
 
 const roots: string[] = [];
@@ -137,7 +139,9 @@ type Workspace = { root: string; platform: string; app: (name: string, text: str
 
 function workspace(options: { vendor?: boolean; manifest?: (json: any) => void } = {}): Workspace {
     const root = tmp('laminar-phase6-repl-ws-');
-    const platform = join(root, 'platform');
+    const platform = join(root, 'sqlite-repl/platform');
+    const apps = join(root, 'sqlite-repl/apps');
+    cpSync(coreDir, join(platform, coreFile('.')), { recursive: true });
     cpSync(platformDir, platform, {
         recursive: true,
         filter: (source) =>
@@ -149,26 +153,35 @@ function workspace(options: { vendor?: boolean; manifest?: (json: any) => void }
         options.manifest(json);
         writeFileSync(path, JSON.stringify(json, null, 4));
     }
-    mkdirSync(join(root, 'apps'));
+    mkdirSync(apps);
     return {
         root,
         platform,
         app: (name, text) => {
-            const file = join(root, 'apps', `${name}.lm`);
+            const file = join(apps, `${name}.lm`);
             writeFileSync(file, text);
             return file;
         },
     };
 }
 
-const HEADER = `app { pf: platform "../platform" }
+const IMPORTS = `app { pf: platform "../platform" }
 import pf.Db
 import pf.Log
 import pf.Sql
 import pf.Stmt
 import pf.Query
-
+`;
+const HEADER = `${IMPORTS}
 handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
+`;
+
+const OPEN_ATTEMPT = `${IMPORTS}fn handle(mut ~db, request) {
+    Log.line("request body started")
+    let mut other = Db.open(":memory:")
+    Db.close(other)
+    request
+}
 `;
 
 // ---------------------------------------------------------------------------------------------
@@ -190,56 +203,32 @@ describe('the sqlite-repl platform: layout and contract', () => {
         expect(manifest.entries).toEqual(['platformHandle']);
     });
 
-    it('binds no operation that opens or closes a database', () => {
-        for (const adapter of Object.values(manifest.adapters))
-            expect(adapter).not.toHaveProperty('operations');
-        // The part's host-side functions are exported beside the operations: none has the name of an
-        // operation, and the file with the hosted `Db.open` and `Db.close` is not part of this
-        // platform.
-        const part = readFileSync(join(platformDir, 'host/ts/sqlite_part.ts'), 'utf8');
-        const operations = declaredOperations(platformDir);
-        const symbols = operations.map((name) => foreignName(name, 'ts-node'));
-        for (const symbol of ['connect', 'openDatabase', 'closeDatabase', 'destroy', 'entryEnd']) {
-            expect(part).toMatch(new RegExp(`^export (function|const) ${symbol}\\b`, 'm'));
-            expect(symbols).not.toContain(symbol);
-        }
-        expect(operations.filter((name) => /\.(open|close)$/.test(name))).toEqual([]);
-        for (const file of ['c/sqlite_open.c', 'c/sqlite_open.h', 'ts/sqlite_open.ts'])
-            expect(existsSync(join(platformDir, 'host', file))).toBe(false);
-        expect(readFileSync(join(platformDir, 'Db.lm'), 'utf8')).not.toMatch(
-            /hosted (open|close)\b/,
-        );
-    });
-
-    it('binds every operation and entry in both adapters (stage-0 finding F5)', () => {
-        const read = (path: string) => readFileSync(join(platformDir, path), 'utf8');
-        // `host.ts` re-exports the part, so a symbol must be defined in exactly one of the two.
-        const ts = ['host/ts/host.ts', 'host/ts/sqlite_part.ts'].map(read);
-        expect(ts[0]).toContain("export * from './sqlite_part.js';");
-        const driver = read('host/ts/driver.ts');
+    it('reuses the whole ts-node operations module and supplies matching C bindings', () => {
+        expect(manifest.adapters['ts-node'].reuseOperations).toEqual(['sql']);
+        expect(manifest.adapters['c-native']).not.toHaveProperty('reuseOperations');
+        const local = declaredOperations(platformDir);
+        const reused = declaredOperations(coreDir);
+        expect(local).toEqual(['Log.line']);
+        expect(reused).toContain('Db.open');
+        expect(reused).toContain('Db.close');
         const c: string[] = manifest.adapters['c-native'].assembly.sources
             .filter((path: string) => !path.endsWith('sqlite_amalgamation.c'))
-            .map(read);
-        expect(c.length).toBe(2);
-        // The names come from the declarations: `Module.name` in each module file.
-        const operations = declaredOperations(platformDir);
-        expect(operations.length).toBe(23);
-        for (const name of operations) {
-            const tsSymbol = foreignName(name, 'ts-node')!;
-            const definition = new RegExp(`^export (function|const) ${tsSymbol}\\b`, 'm');
-            expect([tsSymbol, ts.filter((text) => definition.test(text)).length]).toEqual([
-                tsSymbol,
-                1,
-            ]);
-            // One source defines the C symbol, and the same source puts it in the host table (as
-            // an initializer in the shell, by assignment in the part's bind function).
-            const symbol = foreignName(name, 'c-native')!;
-            const defining = c.filter((text) => text.includes(`static lm_status ${symbol}(`));
-            expect([symbol, defining.length]).toEqual([symbol, 1]);
-            expect(defining[0]).toMatch(new RegExp(`(\\.|->)${symbol} = ${symbol}\\b`));
+            .map((path: string) => readFileSync(join(platformDir, path), 'utf8'));
+        for (const operation of [...local, ...reused]) {
+            const implementation = foreignName(operation, 'c-native')!;
+            const binding = reused.includes(operation) ? `sql_${implementation}` : implementation;
+            const defining = c.filter((text) =>
+                text.includes(`static lm_status ${implementation}(`),
+            );
+            expect([binding, defining.length]).toEqual([binding, 1]);
+            expect(defining[0]).toMatch(new RegExp(`(\\.|->)${binding} = ${implementation}\\b`));
         }
+        const driver = readFileSync(join(platformDir, 'host/ts/driver.ts'), 'utf8');
+        expect(driver).toContain("from './laminar_generated/operations/sql.js'");
         expect(driver).toContain('platformHandle(handle, request)');
-        expect(read('host/c/main.c')).toContain('platform_handle(r->instance');
+        expect(readFileSync(join(platformDir, 'host/c/main.c'), 'utf8')).toContain(
+            'platform_handle(r->instance',
+        );
     });
 
     it('rejects --target go with the adapter list, before any toolchain probe', () => {
@@ -280,27 +269,39 @@ describe('the sqlite-repl platform: layout and contract', () => {
         expect(codeOf(join(appsDir, 'trap.lm'), 'ts', { typeErrors: 'strict' })).not.toBe('ok');
     });
 
-    it('shares its SQL modules, SQLite part and vendored sources byte for byte with the sqlite platform', () => {
-        const shared = [
+    it('owns the request and log modules alongside the reused database modules', () => {
+        expect(manifest.modules).toEqual(['Log', 'Driver']);
+        expect(resolved['ts-node']!.assembly.operations).toBe('host.ts');
+        for (const file of [
             'Sql.lm',
-            'Value.lm',
+            'Db.lm',
             'Stmt.lm',
+            'Value.lm',
             'Query.lm',
-            'host/c/sqlite_part.h',
-            'host/c/sqlite_part_internal.h',
-            'host/c/sqlite_part.c',
             'host/ts/sqlite_part.ts',
-            'host/c/sqlite_amalgamation.c',
-            'host/c/vendor/sqlite3.c',
-            'host/c/vendor/sqlite3.h',
-            'host/c/vendor/Readme.md',
+            'host/ts/sqlite_open.ts',
+        ]) {
+            expect(existsSync(join(coreDir, file))).toBe(true);
+            expect(existsSync(join(platformDir, file))).toBe(false);
+        }
+    });
+
+    it('keeps its C SQLite implementation and vendored sources in sync with the CLI', () => {
+        const files = [
+            'sqlite_part.h',
+            'sqlite_part_internal.h',
+            'sqlite_part.c',
+            'sqlite_open.c',
+            'sqlite_open.h',
+            'sqlite_amalgamation.c',
+            'vendor/sqlite3.c',
+            'vendor/sqlite3.h',
+            'vendor/Readme.md',
         ];
-        for (const file of shared)
-            expect(
-                readFileSync(join(platformDir, file)).equals(
-                    readFileSync(join(examples, 'sqlite/platform', file)),
-                ),
-            ).toBe(true);
+        for (const file of files)
+            expect(readFileSync(join(platformDir, 'host/c', file))).toEqual(
+                readFileSync(join(examples, 'sqlite/platform/host/c', file)),
+            );
     });
 
     describe('the entry policy is validated against the product', () => {
@@ -357,16 +358,26 @@ describe('the sqlite-repl platform: layout and contract', () => {
             return codeOf(w.app(name, `${HEADER}${text}`), 'ts');
         };
 
-        it('has no way to open or close a database', () => {
-            expect(
-                attempt(
-                    'open',
-                    'fn handle(mut ~db, request) { let mut other = Db.open(":memory:")\n request }\n',
-                ),
-            ).toBe('unknown-member');
-            expect(
-                attempt('close', 'fn handle(mut ~db, request) { Db.close(db)\n request }\n'),
-            ).toBe('unknown-member');
+        it('rejects !Sql.Open under strict checking on both adapters', () => {
+            const w = workspace();
+            const file = w.app('open', OPEN_ATTEMPT);
+            for (const target of targets) expect(codeOf(file, target)).toBe('undeclared-effect');
+        });
+
+        it('refuses to build a handler with !Sql.Open with deferred errors', () => {
+            const w = workspace();
+            const file = w.app('open', OPEN_ATTEMPT);
+            for (const target of targets) {
+                const reported: string[] = [];
+                const extra = {
+                    typeErrors: 'defer' as const,
+                    onTypeErrors: (errors) => {
+                        for (const diagnostic of errors.diagnostics) reported.push(diagnostic.code);
+                    },
+                } satisfies Partial<PlatformProjectRequest>;
+                expect(codeOf(file, target, extra)).toBe('platform/missing-entry');
+                expect(reported).toContain('undeclared-effect');
+            }
         });
 
         it('cannot keep the borrow in a closure, duplicate it or hand it back', () => {
@@ -781,7 +792,7 @@ function dishonestFinalize(w: Workspace, how: 'forgets' | 'fails'): void {
     );
     edit(
         w,
-        'host/ts/sqlite_part.ts',
+        coreFile('host/ts/sqlite_part.ts'),
         "    if (!s) return fatal('finalize: stale statement handle');\n    release(s);\n",
         `    if (!s) return fatal('finalize: stale statement handle');\n${how === 'forgets' ? '' : "    fatal('finalize: broken');\n"}`,
     );

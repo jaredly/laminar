@@ -4,7 +4,7 @@
 // that otherwise succeeded left a database or statement open. A leak is reported as
 // `leaks: db=N stmt=M` on stderr and the leaked objects are then reclaimed.
 import { platformRun } from './laminar_generated/program.js';
-import { destroy, entryEnd, loadSqlite } from './host.js';
+import { destroy, entryEnd, loadSqlite } from './laminar_generated/operations/sql.js';
 
 declare const process: {
     argv: readonly string[];

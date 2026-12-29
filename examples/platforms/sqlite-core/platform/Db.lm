@@ -1,7 +1,6 @@
-// The database connection. `Db` is a linear opaque resource: an application can only obtain one
-// as the borrowed `mut ~Db` its `main` receives (the driver opens it, lends it and closes it), so
-// application code cannot store, duplicate or release it. Statements live in `Stmt`.
-//
+// The database connection is a linear opaque resource. A platform may lend a connection to an
+// application. A contract granting !Sql.Open also lets an application open and close its own
+// connections. Statements live in `Stmt`.
 // Layout rule (stage-0 finding V1): a module may publish only the resource named like itself, so
 // anything that mentions both `Db` and `Stmt` is declared in `Stmt` or `Query`.
 //
@@ -64,7 +63,7 @@ impl Db {
     // nest as savepoints, so an inner failure the caller catches undoes only the inner work.
     //
     // A deferred type error, a host failure or a host exception is not a checked error: it runs no
-    // cleanup, the run ends as an unexpected failure and the host rolls back when it closes.
+    // cleanup. The host cleans up the connection when the entry fails.
     transaction :: (mut ~Db, (mut ~Db) ={Error, [...x], !e}> a) ={Error, [...x], ![Sql.Write, ...e]}> a
     fn transaction(mut ~db, body) {
         exec(~db, "SAVEPOINT lm_tx")

@@ -1,0 +1,11 @@
+{
+    "schemaVersion": 2,
+    "id": "local:sqlite-core",
+    "modules": ["Sql", "Db", "Stmt", "Value", "Query"],
+    "entries": ["platformRun"],
+    "adapters": {
+        "ts-node": {
+            "abiVersion": 2
+        }
+    }
+}

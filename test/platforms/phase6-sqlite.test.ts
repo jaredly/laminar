@@ -60,6 +60,9 @@ import { ORIGINAL, rewrite } from '@/examples/platforms/sqlite/tools/vendor-sqli
 setDefaultTimeout(900_000);
 
 const platformDir = join(SQLITE_ROOT, 'platform');
+const coreRoot = join(SQLITE_ROOT, '../sqlite-core');
+const coreDir = join(coreRoot, 'platform');
+const coreFile = (path: string) => join('../../sqlite-core/platform', path);
 const appsDir = join(SQLITE_ROOT, 'apps');
 const leakyDir = join(SQLITE_ROOT, 'leaky');
 
@@ -187,18 +190,20 @@ type Workspace = { root: string; platform: string; app: (name: string, text: str
 
 function workspace(options: { vendor?: boolean } = {}): Workspace {
     const root = tmp('laminar-phase6-sqlite-ws-');
-    const platform = join(root, 'platform');
+    const platform = join(root, 'sqlite/platform');
+    const apps = join(root, 'sqlite/apps');
+    cpSync(coreDir, join(platform, coreFile('.')), { recursive: true });
     cpSync(platformDir, platform, {
         recursive: true,
         filter: (source) =>
             options.vendor !== false || !source.endsWith(join('host', 'c', 'vendor')),
     });
-    mkdirSync(join(root, 'apps'));
+    mkdirSync(apps);
     return {
         root,
         platform,
         app: (name, text) => {
-            const file = join(root, 'apps', `${name}.lm`);
+            const file = join(apps, `${name}.lm`);
             writeFileSync(file, text);
             return file;
         },
@@ -293,31 +298,30 @@ describe('contract and layout', () => {
     });
 
     it('binds every operation on both adapters and implements each one', () => {
-        // The names come from the declarations: `Module.name` in each module file.
-        const operations = declaredOperations(platformDir);
-        expect(operations).toHaveLength(26);
-        expect(adapterManifest('c-native')).not.toHaveProperty('operations');
-        expect(adapterManifest('ts-node')).not.toHaveProperty('operations');
+        const local = declaredOperations(platformDir);
+        const reused = declaredOperations(coreDir);
+        expect(local.sort()).toEqual(['Console.line', 'Diag.error']);
+        expect(reused).toHaveLength(24);
+        expect(adapterManifest('c-native')).not.toHaveProperty('reuseOperations');
+        expect(adapterManifest('ts-node').reuseOperations).toEqual(['sql']);
         const sources: string[] = adapterManifest('c-native').assembly.sources;
         const c = sources.map((path) => readFileSync(join(platformDir, path), 'utf8'));
-        // The ts-node operations are in three files. `host.ts` re-exports the other two, so a
-        // symbol must be defined in exactly one of the three.
-        const ts = ['host.ts', 'sqlite_part.ts', 'sqlite_open.ts'].map((name) =>
-            readFileSync(join(platformDir, 'host/ts', name), 'utf8'),
+        const localHost = readFileSync(join(platformDir, 'host/ts/host.ts'), 'utf8');
+        const coreHosts = ['sqlite_part.ts', 'sqlite_open.ts'].map((name) =>
+            readFileSync(join(coreDir, 'host/ts', name), 'utf8'),
         );
-        expect(ts[0]).toContain("export * from './sqlite_part.js';");
-        expect(ts[0]).toContain("export * from './sqlite_open.js';");
-        for (const operation of operations) {
-            // C: one source defines the symbol, and the same source puts it in the host table (as
-            // an initializer in the shell, by assignment in a part's bind function).
-            // ts-node: a missing export is reported only at the first entry call, so it is checked
-            // here.
-            const symbol = foreignName(operation, 'c-native')!;
-            const defining = c.filter((text) => text.includes(`static lm_status ${symbol}(`));
-            expect([symbol, defining.length]).toEqual([symbol, 1]);
-            expect(defining[0]).toMatch(new RegExp(`(\\.|->)${symbol} = ${symbol}\\b`));
+        for (const operation of [...local, ...reused]) {
+            const usesCore = reused.includes(operation);
+            const implementation = foreignName(operation, 'c-native')!;
+            const binding = usesCore ? `sql_${implementation}` : implementation;
+            const defining = c.filter((text) =>
+                text.includes(`static lm_status ${implementation}(`),
+            );
+            expect([binding, defining.length]).toEqual([binding, 1]);
+            expect(defining[0]).toMatch(new RegExp(`(\\.|->)${binding} = ${implementation}\\b`));
             const tsSymbol = foreignName(operation, 'ts-node')!;
             const definition = new RegExp(`export (function|const) ${tsSymbol}\\b`);
+            const ts = usesCore ? coreHosts : [localHost];
             expect([tsSymbol, ts.filter((text) => definition.test(text)).length]).toEqual([
                 tsSymbol,
                 1,
@@ -325,9 +329,17 @@ describe('contract and layout', () => {
         }
     });
 
+    it.skipIf(!available.ts)('runs the database-only platform on ts-node', () => {
+        const file = join(coreRoot, 'apps/smoke.lm');
+        const artifact = build(file, 'ts', MODES[0]!);
+        expect(runBuilt(artifact)).toEqual({ status: 0, stdout: '', stderr: '' });
+    });
+
     it('exposes the public modules and keeps Diag private', () => {
         const contract = readFileSync(join(platformDir, 'platform.lm'), 'utf8');
-        expect(contract).toContain('exposes [Sql, Db, Stmt, Value, Query, Console, Driver]');
+        expect(contract).toContain(
+            'exposes [sql.Sql, sql.Db, sql.Stmt, sql.Value, sql.Query, Console, Driver]',
+        );
         expect(manifest.modules).toContain('Diag');
         expect(contract).not.toContain('Diag');
     });
@@ -625,13 +637,13 @@ describe('a transaction abandoned by an uncatchable failure', () => {
 function addUnsafeOperations(w: Workspace): void {
     edit(
         w,
-        'Stmt.lm',
+        coreFile('Stmt.lm'),
         '    hosted finalize       :: (mut Stmt)                => ()\n',
         '    hosted finalize       :: (mut Stmt)                => ()\n    hosted release        :: (mut ~Stmt)                   => ()\n',
     );
     edit(
         w,
-        'Db.lm',
+        coreFile('Db.lm'),
         '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n',
         '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n    hosted shut           :: (mut ~Db)         ={Error, !Sql.Open}> ()\n',
     );
@@ -639,7 +651,7 @@ function addUnsafeOperations(w: Workspace): void {
         w,
         'host/c/sqlite_part.c',
         '/* ---- lifecycle',
-        `static lm_status stmt_release(void *ctx, uint64_t h, lm_stmt_release_outcome *out) {
+        `static lm_status stmt_release(void *ctx, uint64_t h, lm_sql_stmt_release_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return FATAL(ctx, out, "stale-handle", "release: stale statement handle");
@@ -652,15 +664,15 @@ function addUnsafeOperations(w: Workspace): void {
     edit(
         w,
         'host/c/sqlite_part.c',
-        '    host->stmt_finalize = stmt_finalize;\n',
-        '    host->stmt_finalize = stmt_finalize;\n    host->stmt_release = stmt_release;\n',
+        '    host->sql_stmt_finalize = stmt_finalize;\n',
+        '    host->sql_stmt_finalize = stmt_finalize;\n    host->sql_stmt_release = stmt_release;\n',
     );
     edit(
         w,
         'host/c/sqlite_open.c',
         '/* ---- binding',
-        `static lm_status db_shut(void *ctx, uint64_t h, lm_db_shut_outcome *out) {
-    lm_db_close_outcome closed;
+        `static lm_status db_shut(void *ctx, uint64_t h, lm_sql_db_shut_outcome *out) {
+    lm_sql_db_close_outcome closed;
     db_close(ctx, h, &closed);
     BEGIN(out);
     out->status = closed.status;
@@ -674,12 +686,12 @@ function addUnsafeOperations(w: Workspace): void {
     edit(
         w,
         'host/c/sqlite_open.c',
-        '    host->db_close = db_close;\n',
-        '    host->db_close = db_close;\n    host->db_shut = db_shut;\n',
+        '    host->sql_db_close = db_close;\n',
+        '    host->sql_db_close = db_close;\n    host->sql_db_shut = db_shut;\n',
     );
     edit(
         w,
-        'host/ts/sqlite_part.ts',
+        coreFile('host/ts/sqlite_part.ts'),
         'export function stmtFinalize(',
         `export function stmtRelease(handle: bigint): null {
     const s = findStmt(handle);
@@ -692,7 +704,7 @@ export function stmtFinalize(`,
     );
     edit(
         w,
-        'host/ts/sqlite_open.ts',
+        coreFile('host/ts/sqlite_open.ts'),
         'export function dbClose(',
         'export const dbShut = (handle: bigint): null => dbClose(handle);\n\nexport function dbClose(',
     );
@@ -708,7 +720,7 @@ function forgetStatementRelease(w: Workspace): void {
     );
     edit(
         w,
-        'host/ts/sqlite_part.ts',
+        coreFile('host/ts/sqlite_part.ts'),
         "    if (!s) return fatal('finalize: stale statement handle');\n    release(s);",
         "    if (!s) return fatal('finalize: stale statement handle');",
     );
@@ -723,7 +735,7 @@ function forgetDatabaseClose(w: Workspace): void {
     );
     edit(
         w,
-        'host/ts/sqlite_part.ts',
+        coreFile('host/ts/sqlite_part.ts'),
         '    slot.live = false;\n    try {\n        slot.db.close();\n    } catch {\n        // already unusable; the handle is released either way\n    }\n',
         '',
     );
@@ -1056,7 +1068,7 @@ describe('what invalidates a build', () => {
             (w) =>
                 edit(
                     w,
-                    'host/ts/sqlite_part.ts',
+                    coreFile('host/ts/sqlite_part.ts'),
                     'const TAG = 1n << 63n;',
                     '// edited\nconst TAG = 1n << 63n;',
                 ),
@@ -1068,7 +1080,7 @@ describe('what invalidates a build', () => {
             (w) =>
                 edit(
                     w,
-                    'host/ts/sqlite_open.ts',
+                    coreFile('host/ts/sqlite_open.ts'),
                     'export function dbOpen(',
                     '// edited\nexport function dbOpen(',
                 ),
@@ -1090,15 +1102,23 @@ describe('what invalidates a build', () => {
             const after = emitKey(file, target);
             expect(after.key).not.toBe(before.key);
             // Only the edited file's hash moves; the Laminar output is unchanged.
-            expect(after.files.get(path)).toBeDefined();
-            expect(after.files.get(path)).not.toBe(before.files.get(path));
+            const edited = after.files.has(path)
+                ? path
+                : [...after.files.keys()].find((file) => file.endsWith(`/${path}`));
+            expect(edited).toBeDefined();
+            expect(after.files.get(edited!)).not.toBe(before.files.get(edited!));
             for (const [other, hash] of before.files)
-                if (other !== path && !other.endsWith('recipe.json'))
+                if (other !== edited && !other.endsWith('recipe.json'))
                     expect([other, after.files.get(other)]).toEqual([other, hash]);
         });
 
     const moduleCases: [string, string, string, string][] = [
-        ['a platform module (Db.transaction)', 'Db.lm', '"SAVEPOINT lm_tx"', '"SAVEPOINT lm_tx2"'],
+        [
+            'a platform module (Db.transaction)',
+            coreFile('Db.lm'),
+            '"SAVEPOINT lm_tx"',
+            '"SAVEPOINT lm_tx2"',
+        ],
         ['the driver (an exit status text)', 'Driver.lm', 'database is locked', 'database is busy'],
         ['the entry wrapper', 'entry.lm', 'Driver.run(main, target)', 'Driver.run(main, target)\n'],
     ];
@@ -1120,7 +1140,7 @@ describe('what invalidates a build', () => {
                 if (path !== 'entry.lm')
                     expect(after.files.get(program)).not.toBe(before.files.get(program));
                 for (const [other, hash] of before.files)
-                    if (/^host\/(host|ts)\//.test(other))
+                    if (other.startsWith('host/') && !other.includes('/laminar_generated/'))
                         expect([other, after.files.get(other)]).toEqual([other, hash]);
             });
 
@@ -1160,7 +1180,7 @@ describe('what invalidates a build', () => {
 function addBusyTimeout(w: Workspace): void {
     edit(
         w,
-        'Db.lm',
+        coreFile('Db.lm'),
         '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n',
         '    hosted liveStatements :: (mut ~Db)         ={!Sql.Read}> Int\n    // Waits up to `milliseconds` for a lock before reporting `Busy`; 0 reports it at once.\n    hosted busyTimeout    :: (mut ~Db, Int)    ={Error, !Sql.Write}> ()\n',
     );
@@ -1168,7 +1188,7 @@ function addBusyTimeout(w: Workspace): void {
         w,
         'host/c/sqlite_part.c',
         '/* ---- Stmt ---',
-        `static lm_status db_busy_timeout(void *ctx, uint64_t h, int64_t ms, lm_db_busy_timeout_outcome *out) {
+        `static lm_status db_busy_timeout(void *ctx, uint64_t h, int64_t ms, lm_sql_db_busy_timeout_outcome *out) {
     BEGIN(out);
     db_slot *d = find_db(ctx, h, NULL);
     if (!d) return MISUSE(out, "stale database handle");
@@ -1183,12 +1203,12 @@ function addBusyTimeout(w: Workspace): void {
     edit(
         w,
         'host/c/sqlite_part.c',
-        '    host->db_live_statements = db_live_statements;\n',
-        '    host->db_live_statements = db_live_statements;\n    host->db_busy_timeout = db_busy_timeout;\n',
+        '    host->sql_db_live_statements = db_live_statements;\n',
+        '    host->sql_db_live_statements = db_live_statements;\n    host->sql_db_busy_timeout = db_busy_timeout;\n',
     );
     edit(
         w,
-        'host/ts/sqlite_part.ts',
+        coreFile('host/ts/sqlite_part.ts'),
         '// ---- Stmt ---',
         `export function dbBusyTimeout(handle: bigint, milliseconds: number): null {
     const found = findDb(handle);
@@ -1259,16 +1279,17 @@ describe('adding Db.busyTimeout needs declaration and host edits only', () => {
                 const path = join(prefix, name);
                 return statSync(join(dir, path)).isDirectory() ? files(dir, path) : [path];
             });
-        const names = files(before.platform);
-        expect(files(after.platform)).toEqual(names);
+        const names = files(before.root);
+        expect(files(after.root)).toEqual(names);
         const changed = names.filter(
             (path) =>
-                !readFileSync(join(before.platform, path)).equals(
-                    readFileSync(join(after.platform, path)),
-                ),
+                !readFileSync(join(before.root, path)).equals(readFileSync(join(after.root, path))),
         );
-        // The contract, the driver, the entry wrapper and every other module are untouched.
-        expect(changed.sort()).toEqual(['Db.lm', 'host/c/sqlite_part.c', 'host/ts/sqlite_part.ts']);
+        expect(changed.sort()).toEqual([
+            'sqlite-core/platform/Db.lm',
+            'sqlite-core/platform/host/ts/sqlite_part.ts',
+            'sqlite/platform/host/c/sqlite_part.c',
+        ]);
     });
 
     it('checks and emits with the extension and is an unknown member without it', () => {
