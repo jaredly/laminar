@@ -39,7 +39,7 @@ bun run laminar test main.lm --type-errors strict
 ```
 
 `check` always rejects type errors. By default, `run`, `build`, `emit`, and `test` report type
-errors but defer them to fatal runtime traps if the invalid code is reached. Therefore a
+errors but defer them to a fatal `trap` if the invalid code is reached. Therefore a
 successful run alone does **not** prove a program type checks. Use `check` and strict execution
 while developing.
 
@@ -1106,8 +1106,8 @@ try {
 
 `x = parse(x)` would leave `x` empty if `parse` threw. This is rejected even if some outer
 caller catches the error. Cleanup bodies must not let checked errors escape, and neither may a task that is detached.
-Fatal runtime traps, including deferred type errors and unexpected host failures, are not
-catchable checked errors and do not promise Laminar cleanup. An uncaught error beyond a declared
+Traps are not catchable checked errors and do not promise Laminar cleanup; [Runtime
+failures](#runtime-failures) lists which failures are traps. An uncaught error beyond a declared
 row in defer mode is likewise not caught by `try`, but it is a reported abort rather than a trap.
 
 Short `try` turns escaping checked errors into an ordinary value. `try e` evaluates `e` and
@@ -1157,6 +1157,61 @@ A Result union is a value and cannot carry a lens or borrowed focus, so short `t
 lens-returning or borrowed result is rejected by the ordinary mode rules. Short `try` catches
 checked errors only: needs and effects remain in the surrounding type, and effects and fatal
 traps are not caught, exactly as for `try/catch`.
+
+### Runtime failures
+
+Domain failures are checked errors. A program that checks has each one in the throws row of the
+function that can raise it, and `try`/`catch` handles it with the same ownership and cleanup rules
+as `throw`:
+
+```laminar
+fn safeQuotient(a, b): Int {
+    try { a / b } catch { DivisionByZero -> 0 }
+}
+```
+
+The built-in labels are below. Each label has one payload type in every throws row.
+
+| Label | Raised by |
+| --- | --- |
+| `DivisionByZero` | `/` and `%` |
+| `NegativeShift(Int)` | `bitShiftLeft` and `bitShiftRight` with a negative count |
+| `IntConversion(Float)` | `Float.round`, `Float.floor`, `Float.ceil` and `Float.trunc` when the result is not an Int |
+| `InvalidCharCode(Int)` | `Char.fromCode` for a value that is not a Unicode scalar value |
+| `InvalidArrayLength(Int)` | `Vector.array` with a negative length |
+| `ResourceLimit(String)` | `Vector.array` with a length the backend cannot represent, raised before allocating |
+| `IndexOutOfBounds({index: Int, length: Int})` | `v[i]` and `Vector.swapElements` |
+| `InvalidSlice({start: Int, end: Int, length: Int})` | `Vector.slice` |
+| `Panic(String)` | `panic`, which always raises it |
+| `AssertionFailed(String)` | `assert` and `assertEqual` |
+| `IoError({operation: String, resource: String, message: String})` | Console output on the default platform, such as `Console.print` and `Console.write` |
+
+`/` and `%` declare `DivisionByZero` for Float too, although Float division by zero produces an
+infinity or NaN and raises nothing. A Float division therefore needs a handler, or its function
+must declare the error, even though it never fails.
+
+A program that checks has its domain failures in its throws rows, and can catch them. These are
+the exceptions:
+
+- **Host memory exhaustion** in an implicit allocation aborts the program with a message. The
+  standalone C executable names the operation and exits with status 71. Representation limits, such
+  as `ResourceLimit`, are raised as checked errors before anything is allocated.
+- **Stack exhaustion** from deep recursion is fatal. Standalone C executables print
+  `laminar: stack exhaustion: recursion is too deep` and exit with status 71. Other hosts and
+  builds do what their runtime does: Go, TypeScript and direct Wasm report the runtime's own
+  error. Some C builds stay silent: platform builds with the host's own `main`, C libraries,
+  hot-reload hosts, C that `laminar emit` writes for a hand-built program, threads other than the
+  main thread, and an unlimited stack limit.
+- **Default `ts` integers.** The default TypeScript target keeps `Int` within ±(2^53 − 1). A result
+  outside that range stops the program with `LaminarTrap: Int exceeds the safe range; use exact
+  integers`, even when the throws row is empty. This is a current limitation and an open design
+  question, not the intended behavior. Exact integers (`--ints exact`) are 64-bit and wrap.
+- **Host-boundary transfer limits.** A value too deep or too large to cross a host boundary fails
+  that host call under the boundary's failure contract. No `catch` sees it.
+
+These remain traps: deferred type errors under `--type-errors defer`, the `trap` instruction,
+host-boundary contract violations, and internal compiler invariant failures. A trap is never
+caught by `try`, and it runs no Laminar cleanup.
 
 ### Effects
 

@@ -18,42 +18,12 @@ export function vectorSlice(low: GoLowering, id: string): string {
     }));
 }
 
-/** Traps unless a slice focus ends holding the view it began with. */
-export function vectorUnsliced(low: GoLowering, id: string): string {
-    const { type } = low.names;
-    return low.registry.vectorHelper('unsliced', id, (name) => ({
-        signature: goText`func ${name}(view ${type(id)}, original ${type(id)})`,
-        body: [
-            {
-                head: 'if len(view) != len(original) || cap(view) != len(view) || (len(view) > 0 && &view[0] != &original[0])',
-                body: ['panic("a slice view was replaced or resized")'],
-            },
-        ],
-    }));
-}
-
 /** `swapElements(i, j, ~v)`: moves two elements, writing through the shared array. */
 export function swapElements(low: GoLowering, id: string): string {
     const { type } = low.names;
     return low.registry.vectorHelper('swap', id, (name) => ({
         signature: goText`func ${name}(value ${type(id)}, i int64, j int64)`,
         body: ['value[i], value[j] = value[j], value[i]'],
-    }));
-}
-
-/** `writeBytes(path, ~bytes)` only reads the vector. */
-export function writeBytes(low: GoLowering, id: string): string {
-    const { type } = low.names;
-    low.registry.hostImports.add('os');
-    return low.registry.vectorHelper('write_bytes', id, (name) => ({
-        signature: goText`func ${name}(path string, value ${type(id)})`,
-        uses: [importNode('os')],
-        body: [
-            {
-                head: 'if err := os.WriteFile(path, value, 0o644); err != nil',
-                body: ['panic(err)'],
-            },
-        ],
     }));
 }
 
@@ -82,22 +52,6 @@ export function vectorArray(low: GoLowering, id: string): string {
                 ],
             },
             'return out',
-        ],
-    }));
-}
-
-/** Address of element `index`, trapping unless it is an integer in range. */
-export function vectorAt(low: GoLowering, id: string): string {
-    const { element } = low.layouts;
-    const { type } = low.names;
-    return low.registry.vectorHelper('at', id, (name) => ({
-        signature: goText`func ${name}(value ${type(id)}, index int64) *${type(element(id))}`,
-        body: [
-            {
-                head: 'if index < 0 || index >= int64(len(value))',
-                body: ['panic("vector index out of bounds")'],
-            },
-            'return &value[int(index)]',
         ],
     }));
 }

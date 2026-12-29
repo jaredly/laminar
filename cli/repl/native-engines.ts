@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { detectTarget, type TargetName } from '../../src/backend/host.ts';
+import { writeStackGuard } from '@/src/backends/c/stack-guard.ts';
 import { BackendDiagnostic, type TargetConfig } from '../../src/backend/target.ts';
 import type { WasmValue } from '../../src/backends/wasm/run.ts';
 import { compileProgram } from '../../src/compiler-core.ts';
@@ -74,7 +75,10 @@ type Toolchain = {
 const toolchains: Record<TargetName, Toolchain> = {
     native: {
         file: 'cell.c',
-        build: () => ['clang', ['-std=c11', '-O0', 'cell.c', '-o', 'program', '-lm']],
+        build: () => [
+            'clang',
+            ['-std=c11', '-O0', 'cell.c', 'stack-guard.c', '-o', 'program', '-lm'],
+        ],
     },
     go: { file: 'cell.go', build: () => ['go', ['build', '-o', 'program', 'cell.go']] },
 };
@@ -98,6 +102,7 @@ export function compiledEngine(name: TargetName, timeLimitMs = cellTimeLimitMs):
                 });
                 directory = mkdtempSync(join(tmpdir(), 'laminar-repl-cell-'));
                 writeFileSync(join(directory, file), code);
+                if (name === 'native') writeStackGuard(directory);
                 const [command, args] = build(target);
                 const built = spawnSync(command, args, {
                     cwd: directory,

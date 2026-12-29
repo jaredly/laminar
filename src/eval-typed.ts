@@ -14,7 +14,8 @@ import {
     isHostOutOfMemory,
     outOfMemoryPrefix,
 } from './resource-limits.ts';
-import { displayChar, displayValue } from './frontend/display.ts';
+import { assertEqualText } from './display-shape.ts';
+import { displayChar, displayFloat, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
 import {
@@ -351,8 +352,7 @@ const describe = (v: Data): string => {
         if (v.kind === 'char') return displayChar(String.fromCodePoint(v.code));
         if (v.kind === 'word') return String(v.value);
     }
-    if (typeof v === 'number' && Number.isInteger(v))
-        return Object.is(v, -0) ? '-0.0' : /e/.test(String(v)) ? String(v) : `${v}.0`;
+    if (typeof v === 'number') return displayFloat(v);
     return displayValue(v, true);
 };
 const position = (v: Data[], step: Step): number =>
@@ -1271,7 +1271,10 @@ function* runTypedProgram(
             const same = equal(first, second);
             const message = same
                 ? ''
-                : `assertEqual failed\n  actual:   ${describe(first)}\n  expected: ${describe(second)}`;
+                : assertEqualText.actual +
+                  describe(first) +
+                  assertEqualText.expected +
+                  describe(second);
             dispose(first);
             dispose(second);
             return same ? { value: null } : raised('AssertionFailed', [message]);

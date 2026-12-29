@@ -1,4 +1,5 @@
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { stackGuardFingerprint, writeStackGuard } from './stack-guard.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -72,7 +73,8 @@ export const buildAndRun = async (source: string, options: BuildOptions): Promis
 export async function runC(source: string, options: BuildOptions): Promise<CRun> {
     const directory = await mkdtemp(join(tmpdir(), 'laminar-c-'));
     const input = join(directory, 'program.c'),
-        output = join(directory, 'program');
+        output = join(directory, 'program'),
+        guard = writeStackGuard(directory);
     const args = [
         '-std=c11',
         '-Wall',
@@ -81,6 +83,7 @@ export async function runC(source: string, options: BuildOptions): Promise<CRun>
         '-pedantic',
         options.optimize ? '-O2' : '-O0',
         input,
+        guard,
         '-o',
         output,
         '-lm',
@@ -146,7 +149,15 @@ export async function runC(source: string, options: BuildOptions): Promise<CRun>
             language: 'c',
             target: options.target,
             compiler: options.compiler,
-            flags: args.map((a) => (a === input ? '<input>' : a === output ? '<output>' : a)),
+            flags: args.map((a) =>
+                a === input
+                    ? '<input>'
+                    : a === guard
+                      ? stackGuardFingerprint
+                      : a === output
+                        ? '<output>'
+                        : a,
+            ),
             env: buildEnv,
             output,
         },

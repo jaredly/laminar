@@ -22,7 +22,6 @@ export const moduleSamples: {
     /** Equivalent qualification, checked for identical direct targets and execution. */
     qualifiedSource?: string;
     linearError?: 'dependencies' | 'the native `assertEqual`';
-    compiledExpected?: unknown;
 }[] = [
     {
         name: 'generic recursion, nested records/unions and equal basenames',
@@ -193,7 +192,6 @@ import Helper
 (Helper.compare(Token.make("${opaqueSentinel}"), Token.make("different")),
 try { throw Wrapped(Token.make("${opaqueSentinel}")) } catch { Wrapped(t) -> [t] })`,
         expected: ['assertEqual failed\n  actual:   <Token>\n  expected: <Token>', ['<Token>']],
-        compiledExpected: ['assertEqual failed', ['<Token>']],
     },
     {
         name: 'linear opaque resource whole borrowing, transfer and close',

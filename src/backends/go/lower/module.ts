@@ -34,6 +34,8 @@ export type GoReferenceOptions = {
 
 export type GoOptions = {
     dispatch?: boolean;
+    /** A test build: keeps where the last error was raised, and `main` prints it. */
+    recordRaises?: boolean;
     /** Stage-2 synchronous host boundary: conversions, host calls and entry run functions. */
     boundary?: GoBoundaryOptions;
     /** A host boundary that passes the program's own values (ABI 3). Never with `boundary`. */
@@ -54,6 +56,8 @@ export type GoLowering = {
     readonly registry: Registry;
     /** The version being emitted of a program that can be replaced while it runs. */
     readonly hot?: GoHot;
+    /** The variable of `GoOptions.recordRaises`, which holds an origin. */
+    readonly raisedAt?: string;
     /** What a host shares with the program, if values cross to it unchanged. */
     readonly reference?: GoReference;
 };
@@ -68,7 +72,7 @@ export type GoReference = {
 /** The file before anything is declared. Refuses imports that Go does not have. */
 export function startModule(
     program: ConcreteProgram,
-    { boundary, hot, reference }: GoOptions = {},
+    { boundary, hot, reference, recordRaises }: GoOptions = {},
 ): GoLowering {
     if (verifyIR) verifyConcreteProgram(program);
     // Every import reaching Go must be registered, implemented and available on the target.
@@ -98,6 +102,7 @@ export function startModule(
         code: new Code(names, layouts),
         registry: new Registry(names, imports),
         ...(started ? { hot: started } : {}),
+        ...(recordRaises ? { raisedAt: names.package.unique('lmRaisedAt') } : {}),
         ...(published && {
             reference: {
                 published,

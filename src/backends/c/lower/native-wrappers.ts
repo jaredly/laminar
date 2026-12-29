@@ -6,17 +6,19 @@ import {
     maxCollectionBytes,
     maxCollectionLength,
 } from '@/src/resource-limits.ts';
+import { assertEqualText } from '@/src/display-shape.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
 import { cText } from './code.ts';
 import { equalValues } from './equality.ts';
-import { readBytes, waitKey, writeBytes, writeFile, writeOutput } from './io-natives.ts';
+import { writeOutput } from './io-natives.ts';
 import { unsupported } from './layouts.ts';
 import type { CLowering } from './module.ts';
 import { failure, newString, recordPayload, type NativeFunction } from './native-failures.ts';
 import { simpleNative } from './natives.ts';
+import { appendLiteral, render } from './render.ts';
 import { drop, duplicate } from './ownership.ts';
 import { readLens } from './storage.ts';
 import { swapElements, vectorAt, vectorSlice } from './vectors.ts';
@@ -42,7 +44,7 @@ export function addNativeWrapper(
         ];
         const definition = runtimeDefinition(program.semantic.program, w.definition);
         const { name: op } = requireImport(definition, 'c');
-        const n: NativeFunction = { low, op, name, abi, body };
+        const n: NativeFunction = { low, op, name, abi, body, display: w.display };
         const effect = abi.error ? effects.get(op) : undefined;
         if (effect) effect(n);
         else {
@@ -59,10 +61,6 @@ const effects: ReadonlyMap<string, (n: NativeFunction) => void> = new Map([
     ['print', writeOutput],
     ['write', writeOutput],
     ['getInput', writeOutput],
-    ['waitKey', waitKey],
-    ['readBytes', readBytes],
-    ['writeFile', writeFile],
-    ['writeBytes', writeBytes],
     ['panic', (n) => void n.body.push(...failure(n, 'Panic', 'arg0'))],
     ['assert', assert],
     ['assertEqual', assertEqual],
@@ -75,17 +73,26 @@ function assert(n: NativeFunction): void {
 }
 
 function assertEqual(n: NativeFunction): void {
-    const { low, abi, body } = n;
+    const { low, abi, body, display } = n;
     const { cc, returning, zero } = low.code;
-    const bad = failure(n, 'AssertionFailed', newString(low, 'assertEqual failed'));
+    const shape = display ?? unsupported('assertEqual without the shape of its operands');
     const dropped: Statement[] = [];
     abi.arguments.forEach((id, k) =>
         drop(low, { expression: cText`arg${k}`, layout: id }, dropped),
     );
+    const shown = (k: number) => render(low, shape, '&message', cText`arg${k}`, abi.arguments[k]!);
     body.push(
         {
             head: cc`if (!${equalValues(low, 'arg0', 'arg1', abi.arguments[0]!)})`,
-            body: [...dropped, ...bad],
+            body: [
+                'string_builder message = {0};',
+                appendLiteral(low, '&message', assertEqualText.actual),
+                ...shown(0),
+                appendLiteral(low, '&message', assertEqualText.expected),
+                ...shown(1),
+                ...dropped,
+                ...failure(n, 'AssertionFailed', cc`${low.names.use('builder_finish')}(&message)`),
+            ],
         },
         ...dropped,
         cc`return ${returning(abi, zero(abi.result))};`,
@@ -130,13 +137,6 @@ function checkArguments(n: NativeFunction): void {
                 n,
                 '!(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0)',
                 'IntConversion',
-                'arg0',
-            );
-        case 'random':
-            return check(
-                n,
-                'arg0 < 1 || arg0 >= INT64_C(4294967296)',
-                'InvalidRandomBound',
                 'arg0',
             );
     }

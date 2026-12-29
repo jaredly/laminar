@@ -11,14 +11,13 @@ import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { verifyConcreteProgram } from '@/src/concrete-ir/verify-concrete.ts';
 import { definitionOrigin } from '@/src/typed-ir/typed-ir.ts';
 import { verifyIR } from '@/src/verification.ts';
-import { importReserved } from '../names.ts';
 import { Code } from './code.ts';
 import { hotReserved } from './hot.ts';
 import { Layouts } from './layouts.ts';
 import { Names } from './names.ts';
 import { publish, type Published } from './published.ts';
 import { Registry } from './registry.ts';
-import { isNative, withoutNativePrefix } from '@/src/definition-names.ts';
+import { isNative } from '@/src/definition-names.ts';
 
 /** A host export: the program entry at `entry` becomes the public C function `symbol`. */
 export type CExport = { symbol: string; entry: number };
@@ -37,6 +36,8 @@ export type COptions = {
     exports?: readonly CExport[];
     optimize?: boolean;
     dispatch?: boolean;
+    /** A test build: keeps where the last error was raised, and `main` prints it. */
+    recordRaises?: boolean;
     /** Stage-2 synchronous host boundary: generated wire marshalling and entry guards. */
     boundary?: CBoundaryOptions;
     /** A host boundary that passes the program's own values (ABI 3). Never with `boundary`. */
@@ -59,6 +60,8 @@ export type CLowering = {
     readonly registry: Registry;
     /** Whether the unit counts what it does (`COptions.counters`). */
     readonly counters: boolean;
+    /** The global of `COptions.recordRaises`, which holds an origin. */
+    readonly raisedAt?: string;
     /** What a host compiles against, if values cross to it unchanged. */
     readonly published?: Published;
     /** What such a host does for the program, by the identity of the operation. */
@@ -89,7 +92,6 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
             ...(options.exports ?? options.boundary?.exports ?? []).map((e) => e.symbol),
             ...(options.reference?.entries ?? []).map((e) => e.symbol),
             ...(options.hot ? hotReserved : []),
-            ...imports.flatMap((d) => importReserved[withoutNativePrefix(d)] ?? []),
         ],
         published,
     );
@@ -99,6 +101,7 @@ export function startModule(program: ConcreteProgram, options: COptions): CLower
         code: new Code(names, layouts),
         registry: new Registry(names, imports),
         counters: !!options.counters,
+        ...(options.recordRaises ? { raisedAt: names.package.unique('lm_raised_at') } : {}),
         ...(published
             ? {
                   published,

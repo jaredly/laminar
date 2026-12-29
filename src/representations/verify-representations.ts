@@ -23,6 +23,7 @@ import {
     lensSumKey,
     lensTupleKey,
     memberKey,
+    nativeMember,
     representationKey,
     representationVariantKey,
     thinShapeKey,
@@ -664,7 +665,7 @@ export function verifyRepresentations(
                                     function: entry.function,
                                     captures: [],
                                 };
-                            } else member = { kind: 'native', definition: i.instance.definition };
+                            } else member = nativeMember(i.instance);
                         }
                         fitMember(member, i.out.type.value);
                         s.known.set(i.out.id, member);
@@ -700,7 +701,7 @@ export function verifyRepresentations(
                         const members = membersOf(calleeValue.type);
                         const known =
                             (i.op === 'native'
-                                ? { kind: 'native' as const, definition: i.instance.definition }
+                                ? nativeMember(i.instance)
                                 : s.known.get(i.callee)) ??
                             (members.length === 1 &&
                             members[0]!.kind === 'native' &&

@@ -200,7 +200,9 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - All exiting lenses must be full; no live untransferred linear values on throw. Never empty a
   lens before a fallible call: use `let mut next = parse(dup(~x))` then `x := next` (`parse`
   takes `mut n`, so its result is owned).
-- No escaping checked errors in a cleanup or a detached task. Fatal traps are NOT catchable.
+- No escaping checked errors in a cleanup or a detached task. Traps are NOT catchable. Domain
+  failures (division, indexing, conversion, `panic`, `assert`, console output) are checked errors;
+  see [Runtime failures](language-guide.md#runtime-failures) for the labels and the exceptions.
 - Arrow entries: `={log: (String) => (), [Bad(Int)], !Sleep}> Result`.
   Record entries = dependencies; union entries = throws; `!` entries = effects.
 - Ordinary definition `=>` infers. `={}>` = no needs/throws (effects still inferred).

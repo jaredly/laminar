@@ -1,3 +1,4 @@
+import { closedShape } from '../display-shape.ts';
 import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import { cancelledIn } from './cancellation.ts';
@@ -1514,6 +1515,11 @@ export function verifyTypedProgram(
                 return c.type;
             }
             uses.add(i.definition);
+            if (
+                i.display &&
+                (i.definition !== nativeDefinition('assertEqual') || !closedShape(i.display))
+            )
+                fail(`Malformed display shape on ${i.definition}`);
             const scheme =
                 definitions.get(i.definition) ?? fail(`Unknown definition ${i.definition}`);
             const args = new Map(i.arguments.map((a) => [a.parameter, a.type]));

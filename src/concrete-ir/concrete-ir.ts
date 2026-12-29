@@ -1,3 +1,4 @@
+import type { DisplayShape } from '../display-shape.ts';
 import { type ScalarStorage } from '../scalars.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
@@ -68,7 +69,13 @@ export type ConcreteWrapper = {
     environment: string;
 } & (
     | { kind: 'invoke'; code: string; ownership: 'transfer-captures-and-free' }
-    | { kind: 'native'; definition: string; ownership: 'no-environment' }
+    | {
+          kind: 'native';
+          definition: string;
+          /** On `assertEqual`: how a failure spells its operands. */
+          display?: DisplayShape;
+          ownership: 'no-environment';
+      }
     /**
      * A hosted operation supplied by the foreign host (stage 2 of the host-bindings plan). It
      * has no Laminar body and no runtime import: `definition` is the stable operation identity

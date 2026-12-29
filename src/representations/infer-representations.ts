@@ -1,3 +1,4 @@
+import type { DisplayShape } from '../display-shape.ts';
 import { verifyIR } from '../verification.ts';
 import {
     deriveNominalLayoutDefinitions,
@@ -30,6 +31,7 @@ import {
     dispatchKey,
     functionIdentityKey,
     memberKey,
+    nativeMember,
     representationKey,
     representationVariantKey,
 } from './representation-key.ts';
@@ -59,7 +61,8 @@ export type ValueRepresentation =
  * (type-determined) capture representations, or a native intrinsic. */
 export type CallableMember =
     | { kind: 'closure'; unit: string; function: string; captures: ValueRepresentation[] }
-    | { kind: 'native'; definition: string };
+    /** `display` sets apart uses of `assertEqual` that would spell their operands differently. */
+    | { kind: 'native'; definition: string; display?: DisplayShape };
 /** A call target: known code, or every member of the callee's type. */
 type Callee = CallableMember | { kind: 'dispatch'; type: string; options: CallableMember[] };
 export type RepresentationVariant = {
@@ -670,7 +673,7 @@ export function inferRepresentations(
                         };
                     else {
                         const target = definitions.get(i.instance.definition);
-                        if (!target) member = { kind: 'native', definition: i.instance.definition };
+                        if (!target) member = nativeMember(i.instance);
                         else {
                             const closure = target.entry.instructions[0];
                             if (closure?.op !== 'closure' || closure.captures.length)
@@ -690,10 +693,7 @@ export function inferRepresentations(
                 }
                 case 'native': {
                     s.knownPlaces.clear();
-                    const callee: CallableMember = {
-                        kind: 'native',
-                        definition: i.instance.definition,
-                    };
+                    const callee = nativeMember(i.instance);
                     const args = i.args.map((id) => get(s, id));
                     const called = invoke(callee, args, chain, i.out.type);
                     out = called.result;

@@ -4,5 +4,10 @@ import { printC } from './syntax.ts';
 export { lowerC, printC };
 export const emitC = (
     program: ConcreteProgram,
-    options: { optimize?: boolean; dispatch?: boolean; counters?: boolean } = {},
+    options: {
+        optimize?: boolean;
+        dispatch?: boolean;
+        counters?: boolean;
+        recordRaises?: boolean;
+    } = {},
 ): string => printC(lowerC(program, options));

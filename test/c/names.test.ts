@@ -2,7 +2,7 @@ import { expect, it } from 'bun:test';
 import { compileSource } from '../backend/checked-source.ts';
 import { cTestTarget } from '@/test/backend/test-target.ts';
 import { unionTagNames } from '@/src/backend/type-names.ts';
-import { CNames, importReserved } from '@/src/backends/c/names.ts';
+import { CNames } from '@/src/backends/c/names.ts';
 import { expectRun, executionEnabled } from '../backend/backends.ts';
 
 const compile = (source: string) => compileSource(source, { target: cTestTarget('test') });
@@ -113,12 +113,4 @@ it('allocates constructor constants in the reserved package namespace', () => {
     const tags = unionTagNames(concrete, new Map([[union.id, 'List_Float']]), allocator);
     expect(tags.get(union.id)).toEqual(['List_Float_nil', 'List_Float_cons_2']);
     expect(allocator.source('List_Float_cons_2')).toBe('List_Float_cons_2_2');
-});
-
-it('reserves the POSIX names an import needs only when the program calls it', () => {
-    // No source-visible import needs these headers after the ambient globals moved to
-    // platforms. The table still protects names for platform operations that lower to the
-    // same native, such as demo-io's `Random.below` -> `native/random`.
-    expect(new CNames().source('time')).toBe('time');
-    expect(new CNames(importReserved.random).source('time')).toBe('time_2');
 });
