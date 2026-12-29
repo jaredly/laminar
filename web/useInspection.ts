@@ -30,8 +30,8 @@ export function useInspection(
         pending: true,
     });
     const [highlights, setHighlights] = React.useState<SourceHighlights>();
-    // Those of another example say nothing about this one.
-    React.useEffect(() => setHighlights(undefined), [example]);
+    // Those of another example or syntax say nothing about this one.
+    React.useEffect(() => setHighlights(undefined), [example, pure]);
     React.useEffect(() => {
         let active = true;
         const publish = (result?: Inspection) => {
