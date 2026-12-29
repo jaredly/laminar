@@ -69,7 +69,7 @@ gets an `Option`-specific wire shape, plan node, emitter branch or converter.
   `test/boundary/retained-values.test.ts` and `test/platforms/phase6-tea-ui.test.ts` already use
   the chosen public form. Guide rows: `docs/platform-author-guide.md` lines 113, 504, 524, 1007.
 
-## Stage 0: audit the generic path (simple)
+## Stage 0: audit the generic path (simple) — complete
 
 Before deleting the gate, confirm there is no hidden `Option`-specific path in the lower levels,
 then write the findings to `docs/plans/platform-unions-07-boundary-option.log.md`:
