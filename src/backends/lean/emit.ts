@@ -353,8 +353,9 @@ class Extraction {
         if (type?.tag === 'outcome' && constructor.outcome) {
             const fields = type[constructor.outcome];
             if (!fields) return unsupported('an unreachable outcome constructor', origin);
+            const payload = items(fields);
             return application(`${qualified(outcomeName(type))}.${constructor.outcome}`, [
-                tuple(items(fields)),
+                payload.length === 1 ? atom(payload[0]!) : tuple(payload),
             ]);
         }
         const fields =
