@@ -7,7 +7,9 @@
 // recursive sum (`Node(Msg)`, tea-ui's shape), depth at and over the cap, a cyclic host object,
 // aliasing, shared substructure, malformed input in both directions, a recursive value in a
 // checked-error payload, staging for Node and browsers, the emitted declarations, and that the C
-// and Go profiles still refuse a recursive boundary.
+// and Go profiles accept a recursive boundary too. `Option(t)` is an ordinary nominal sum here, not
+// a special case: its public TypeScript form and the copy, depth and malformed-input rules for it
+// are covered in ts-options.test.ts.
 import { afterAll, describe, expect, it } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

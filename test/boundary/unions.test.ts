@@ -271,7 +271,7 @@ impl Host {
                 [],
                 plain(
                     union({
-                        Found: [con('String'), con('Option', con('Int'))],
+                        Found: [con('String'), { tag: 'tuple', items: [con('Int'), con('Int')] }],
                         Both: [con('Char')],
                         Fine: [con('U8')],
                     }),
@@ -284,8 +284,8 @@ impl Host {
                 'result.case "Both".payload 0: Char is not in the version-1 transfer subset',
             ],
             [
-                'boundary/unsupported-nominal',
-                'result.case "Found".payload 1: Option is not transferable yet; it is handled separately from lists',
+                'boundary/unsupported-tuple',
+                'result.case "Found".payload 1: tuples are not transferable; use a closed record',
             ],
         ]);
     });
@@ -309,11 +309,6 @@ impl Host {
         expect(recursive.ok).toBe(false);
         if (!recursive.ok)
             expect(recursive.diagnostics.map((d) => d.code)).toContain('boundary/recursive-type');
-        expect(
-            rejected({ a: fnType([], plain(union({ P: [con('Option', con('String'))] }))) }).map(
-                (d) => d.code,
-            ),
-        ).toEqual(['boundary/unsupported-nominal']);
     });
 
     it('does not accept a union where a resource may appear or a function field', () => {

@@ -362,9 +362,6 @@ export function validateBoundary(
         // profiles that convert through C: stage 7, Go: stage 8). An explicit `false` restores the
         // old rejection (tests of the gate).
         allowNominalSums: spec.allowNominalSums ?? true,
-        // By reference, `Option` is one more value of the program. The TypeScript copies carry it
-        // as a nominal sum too; the converters of the other profiles wait for task 07.
-        allowOption: referenceInterface || isTsProfile(spec.profile),
         reference: referenceInterface,
     };
 

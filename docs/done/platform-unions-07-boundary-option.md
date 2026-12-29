@@ -1,8 +1,8 @@
 # Platform unions 07: `Option(t)` across the boundary
 
-Implementation plan for [task 07](../tasks/07-boundary-option.md), following the landed plans for
-[02](../done/platform-unions-02-boundary-payload-unions.md), [03](../done/platform-unions-03-boundary-lists.md) and
-[04](../done/platform-unions-04-boundary-recursive-types.md).
+Implementation plan for [task 07](tasks/07-boundary-option.md), following the landed plans for
+[02](platform-unions-02-boundary-payload-unions.md), [03](platform-unions-03-boundary-lists.md) and
+[04](platform-unions-04-boundary-recursive-types.md).
 
 ## Outcome
 
@@ -69,10 +69,10 @@ gets an `Option`-specific wire shape, plan node, emitter branch or converter.
   `test/boundary/retained-values.test.ts` and `test/platforms/phase6-tea-ui.test.ts` already use
   the chosen public form. Guide rows: `docs/platform-author-guide.md` lines 113, 504, 524, 1007.
 
-## Stage 0: audit the generic path (simple)
+## Stage 0: audit the generic path (simple) — complete
 
 Before deleting the gate, confirm there is no hidden `Option`-specific path in the lower levels,
-then write the findings to `docs/plans/platform-unions-07-boundary-option.log.md`:
+then write the findings to `docs/done/platform-unions-07-boundary-option.log.md`:
 
 1. Temporarily bypass the `Option` rejection and emit and run an `Option(String)` boundary on
    `ts-node`, `c-native`, `go-native` and `wasm-direct-node`. Direct Wasm has
@@ -91,7 +91,7 @@ then write the findings to `docs/plans/platform-unions-07-boundary-option.log.md
 If any layout or emitter difference appears, revise this plan before stage 1; do not add an
 `Option` branch in an emitter as a shortcut.
 
-## Stage 1: shared boundary and validation (simple)
+## Stage 1: shared boundary and validation (simple) — complete
 
 - Remove `TransferPolicy.allowOption`, the early `Option` rejection in `resolveValue`, and the
   `allowOption` assignment in `validateBoundary`. Delete the "handled separately from lists"
@@ -111,7 +111,7 @@ If any layout or emitter difference appears, revise this plan before stage 1; do
 Targeted checks: `bun test test/boundary/options.test.ts test/boundary/nominal-sums.test.ts
 test/boundary/contracts.test.ts test/boundary/fingerprint.test.ts test/boundary/emit.test.ts`.
 
-## Stage 2: TypeScript confirmation (simple)
+## Stage 2: TypeScript confirmation (simple) — complete
 
 The TS stop-gap is now the ordinary path. Add TypeScript runtime and declaration coverage in
 `test/boundary/ts-options.test.ts` (extending the `ts-recursive` harness):
@@ -128,7 +128,7 @@ The TS stop-gap is now the ordinary path. Add TypeScript runtime and declaration
 Targeted checks: `bun test test/boundary/ts-options.test.ts test/boundary/ts-recursive.test.ts
 test/platforms/phase6-tea-ui.test.ts`.
 
-## Stage 3: C conversion coverage (simple)
+## Stage 3: C conversion coverage (simple) — complete
 
 Expect no converter change: the nominal-sum C path already handles `Option`'s boxed union layout.
 If stage 0 found a real gap, fix the shared nominal-sum conversion rather than branching on the
@@ -144,7 +144,7 @@ ASan/UBSan with optimization off and on:
 
 Targeted checks: `bun test test/boundary/c-options.test.ts` (both optimization settings).
 
-## Stage 4: Go conversion coverage (simple)
+## Stage 4: Go conversion coverage (simple) — complete
 
 Expect no converter change; any gap belongs in the shared nominal-sum Go conversion. Add
 `test/boundary/go-options.test.ts` running a real Go host:
@@ -157,13 +157,13 @@ Expect no converter change; any gap belongs in the shared nominal-sum Go convers
 
 Targeted checks: `bun test test/boundary/go-options.test.ts`.
 
-## Stage 4b: direct Wasm conversion coverage (simple)
+## Stage 4b: direct Wasm conversion coverage (simple) — complete
 
 Expect no bridge change if stage 0 found none. Add the same round trips, depth cap and invalid-value
 cases for `wasm-direct-node`, following `test/boundary/recursive-conformance-direct-host.ts`.
 `wasm-direct-browser` uses the same bridge and loader, so one browser smoke case is enough.
 
-## Stage 5: conformance on all six profiles (simple)
+## Stage 5: conformance on all six profiles (simple) — complete
 
 Add `test/boundary/option-conformance.test.ts` with a shared corpus and per-profile hosts,
 mirroring `recursive-conformance` and `list-conformance`. Native and Node profiles execute it,
@@ -180,7 +180,7 @@ Also move the `Option` probes in `test/platforms/phase6-stage0.test.ts` and
 Targeted checks: `bun test test/boundary/option-conformance.test.ts
 test/platforms/phase6-stage0.test.ts test/platforms/phase6-extensibility.test.ts`.
 
-## Stage 6: documentation and completion (simple)
+## Stage 6: documentation and completion (simple) — complete
 
 - `docs/platform-author-guide.md`: the table row at line 113 becomes accepted on all profiles; the
   "what still needs compiler work" row at line 504 is removed or becomes supported; update the

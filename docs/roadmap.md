@@ -58,7 +58,6 @@ duplicate logs/handoffs are not separate tasks.
 
 - [x] [Module-local generated files for platform hosts](done/platform-module-local-generated.md) — Completed phases 1–5. TS, direct Wasm, C and Go hosts each own a `laminar_generated/` directory, and `bun run platforms:generate` refreshes the example mirrors.
 
-- [ ] [Platform unions 07: `Option(t)` across the boundary](plans/platform-unions-07-boundary-option.md) — Open follow-up to [03](done/platform-unions-03-boundary-lists.md) and [04](done/platform-unions-04-boundary-recursive-types.md): remove the TypeScript `Option` stop-gap and let `Option(t)` cross on all six profiles through the ordinary nominal-sum machinery, with conformance tests and guide updates. Task: [07](tasks/07-boundary-option.md).
 
 - [ ] [Return borrow annotations](plans/return-borrow-annotations-plan.md) — Draft stages 0–3: syntax and inference for lens returns that state which inputs stay borrowed, checking reduced contracts and enforcing completion, then migrating SQLite. The syntax is not implemented. **Depends on:** read-only lenses for its spellings.
 
@@ -106,8 +105,9 @@ duplicate logs/handoffs are not separate tasks.
 
 - [ ] [Generators](tasks/generators.md) — Pull values from straight-line producer code, as an owned lens. Open questions to settle before a plan. **Depends on:** [async calls and tasks](done/async-plan.md), phases 1–5.
 
-- [ ] [Compatibility fixes](tasks/compat-fixes.md) — Function kinds on Wasm, tasks on C and Wasm, wider hot reload and `Option` at the boundary.
+- [ ] [Compatibility fixes](tasks/compat-fixes.md) — Function kinds on Wasm, tasks on C and Wasm, wider hot reload.
 
 ## Completed
 
 - [x] [Checked runtime errors](done/checked-runtime-errors-plan.md) — Domain failures are checked errors on every target. Follow-up: [default `ts` integer range](tasks/ts-int-range-trap.md).
+- [x] [Platform unions 07: `Option(t)` across the boundary](done/platform-unions-07-boundary-option.md) — `Option(t)` crosses on all six profiles through the ordinary nominal-sum machinery, under ABI 1, 2 and 3; the TypeScript stop-gap is removed. Task: [07](done/tasks/07-boundary-option.md).

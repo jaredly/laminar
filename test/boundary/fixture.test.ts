@@ -438,7 +438,6 @@ fn main() { () }
                 { tag: 'record', fields: [{ name: 'f', type: fnType([], plain(con('Int'))) }] },
                 'boundary/function-field',
             ],
-            ['option', con('Option', con('Int')), 'boundary/unsupported-nominal'],
             ['channel', con('Chan', con('Int')), 'boundary/resource'],
             [
                 'variable',
