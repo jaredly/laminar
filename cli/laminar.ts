@@ -185,10 +185,7 @@ function prepareCommandOf(file: string, target: string): string {
 }
 
 /** The target of a hot run. `reference` and `ts` run in this process and can take a prompt. */
-function hotReloadTarget(
-    given = 'reference',
-    repl: boolean,
-): 'reference' | 'ts' | 'native' | 'go' {
+function hotReloadTarget(given = 'reference', repl: boolean): 'reference' | 'ts' | 'native' | 'go' {
     const target = given === 'c' ? 'native' : given;
     if (repl && target !== 'reference' && target !== 'ts')
         throw new CompileError(

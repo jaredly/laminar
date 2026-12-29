@@ -111,10 +111,7 @@ function mountInventory(root: string, virtualRoot: string): Record<string, strin
 }
 
 /** The document's authored diagnostics, rendered the way the web checker renders them. */
-export function renderDiagnostics(
-    source: string,
-    checked: CheckedDocument,
-): string {
+export function renderDiagnostics(source: string, checked: CheckedDocument): string {
     try {
         const sources = checked.sources;
         const error =
@@ -229,10 +226,7 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
         process.stdout.write(`\x1b[H\x1b[2J${text}`);
     };
 
-    const selectForeign = (
-        platform: string,
-        checked: CheckedDocument,
-    ): void => {
+    const selectForeign = (platform: string, checked: CheckedDocument): void => {
         const operations = checked.hosted?.operations;
         // The same host keeps its random stream across a swap; its file store lives in `files`.
         // A contract edit that adds or removes an operation does rebuild it, because the map is

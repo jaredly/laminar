@@ -147,10 +147,7 @@ const documentHasEntry = (items: readonly DocumentItem[]) =>
     );
 
 /** Render a checked source's diagnostics when it reports them instead of throwing. */
-function renderDiagnostics(
-    source: string,
-    checked: CheckedDocument,
-): string {
+function renderDiagnostics(source: string, checked: CheckedDocument): string {
     try {
         const sources = checked.sources;
         const error =

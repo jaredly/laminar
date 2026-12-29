@@ -17,7 +17,9 @@ const write = (text: string): void => {
 try {
     const { value } = runWasmValue(new Uint8Array(readFileSync(0)), {
         stdin: () => {
-            throw new Error('Direct Wasm cannot read input yet. Choose Reference to run this cell.');
+            throw new Error(
+                'Direct Wasm cannot read input yet. Choose Reference to run this cell.',
+            );
         },
         stdout: write,
     });
