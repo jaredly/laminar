@@ -759,6 +759,29 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     eq(o.origin, i.origin, 'Scope origin changed');
                     if ('retainedStorage' in o) fail('Unexpected retained storage contract');
                     walk(i.body, o.body, storage(reps.get(i.out.id)!));
+                } else if (i.op === 'loop') {
+                    if (o.op !== 'loop') return fail('Loop operation changed');
+                    eq(
+                        { ...o, out: undefined, body: undefined },
+                        {
+                            ...i,
+                            out: undefined,
+                            body: undefined,
+                            ...(i.each
+                                ? {
+                                      each: {
+                                          list: i.each.list,
+                                          element: {
+                                              ...i.each.element,
+                                              layout: storage(reps.get(i.each.element.id)!),
+                                          },
+                                      },
+                                  }
+                                : {}),
+                        },
+                        'Loop contract changed',
+                    );
+                    walk(i.body, o.body, storage(reps.get(i.out.id)!));
                 } else if (i.op === 'try') {
                     if (o.op !== 'try') return fail('`try` operation changed');
                     eq(

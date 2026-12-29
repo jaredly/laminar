@@ -1,3 +1,4 @@
+import { refuseLoops, targetNames } from '@/src/backend/loops.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { addBoundaryExport, startMarshalling } from './boundary-marshal.ts';
 import { constantLoader, declareConstants } from './lower/constants.ts';
@@ -29,6 +30,7 @@ import type { TranslationUnit } from './syntax.ts';
  * boundary has no `main` either.
  */
 export function lowerC(program: ConcreteProgram, options: COptions = {}): TranslationUnit {
+    refuseLoops(program.semantic.program.units, targetNames.c11);
     const low = startModule(program, options);
     const strings = program.layouts.some((l) => l.kind === 'string')
         ? stringRuntime(low.counters)

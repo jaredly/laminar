@@ -408,7 +408,8 @@ export class UnionEraser {
                 };
             }
             if (i.op === 'bind') return { ...i, pattern: pattern(i.pattern, i.origin) };
-            if (i.op === 'scope' || i.op === 'inject') return { ...i, body: block(i.body, unit) };
+            if (i.op === 'scope' || i.op === 'loop' || i.op === 'inject')
+                return { ...i, body: block(i.body, unit) };
             if (i.op === 'try')
                 return { ...i, body: block(i.body, unit), handler: block(i.handler, unit) };
             if (i.op === 'aslens') return { ...i, cleanup: block(i.cleanup, unit) };

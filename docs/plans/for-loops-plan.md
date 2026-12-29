@@ -5,7 +5,7 @@ takes part by writing a walker, a function that calls `visit` on each element. A
 a `Range` value. A loop over a built-in source lowers to a plain counted or pointer loop on every
 target.
 
-Status: phases 1 to 8 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
+Status: phases 1 to 9 are built. Written 2026-12-28 against `9f063b6f`, rewritten 2026-12-29 against
 `383548d3` around walkers.
 
 ## Why
@@ -674,7 +674,7 @@ Phase 10.
   list or vector is, except that a write to an element of a vector copies the vector there, and that
   taking a list apart copies the rest of it, as both did before.
 
-### Phase 9 — Optimized and concrete IR (complex)
+### Phase 9 — Optimized and concrete IR (complex) ✅
 
 - Audit every pass that assumes a block runs at most once. A place bound outside a loop is never
   at its last use inside it: `last-use.ts` is the first to change. Also check `borrow.ts`,
@@ -687,6 +687,25 @@ Phase 10.
   `loop`. Nothing runs what they make of one yet, so they are not known to be right.
 - Tests: strings, lists and owned records read inside a loop and used after it; verification with
   `LAMINAR_VERIFY_IR=1`.
+- As built: four analyses had to know that a block runs again. `last-use.ts` moves nothing in a loop
+  that is bound outside it. `handed.ts` does not hand over a parameter whose last reader is a loop.
+  `permissions.ts` counts no move in a loop as the last one of a place from outside. `focus.ts`
+  forgets, as a loop begins, which version of a place a lens was made at. `borrow.ts`,
+  `provenance.ts`, `expand.ts`, `simplify.ts`, `copy-read.ts`, `native.ts` and the verifier needed no
+  change.
+- In the concrete IR `loop` has a body and `each: {list, element}`, where `element` has a layout.
+  `element` is always one thin lens, as `v[i]` is, and so is `list`, since a list holds itself and no
+  lens on one is scattered. `verify-representations.ts` checks both. The layout of a body is that of
+  the `Bool`, or of the loop's own `()` where the body always throws.
+- The refusal is at the start of `lowerC`, `lowerGo` and `lowerWasm`, before they ask for the
+  natives, and TypeScript still refuses as it starts to emit. A phase for a target removes its own
+  line.
+- [`for-loop-ir.test.ts`](../../test/for-loop-ir.test.ts) runs the specialized form of each sample in
+  the reference evaluator and gives the concrete form to its verifier. That finds a value used after
+  it moved, but not a leak or a double free, which need a target. `ownedLoopSamples` are for that,
+  and Phase 10 should run them with `--sanitize`.
+- Not covered here: the helpers in `src/backend/` that walk concrete blocks one instruction at a
+  time, such as `indexOutputs` in `lowering-frame.ts`, which has to record `each.element`.
 
 ### Phase 10 — C and Go (complex)
 

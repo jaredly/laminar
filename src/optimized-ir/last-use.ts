@@ -88,7 +88,8 @@ export function readPlaces(unit: IRUnit, root: IRBlock, f?: IRFunction): Readonl
 /**
  * The reads in `root` that take a reference to one of `places` that nothing reads afterwards.
  * No place is moved while a value or binding borrowed from it lives, nor in a `try` that it is
- * outside of: whether it still held its value would depend on what threw.
+ * outside of: whether it still held its value would depend on what threw. Nor is one in a loop
+ * that it is outside of.
  */
 function lastReads(root: IRBlock, places: ReadonlySet<string>): ReadonlySet<Instruction> {
     const last = new Set<Instruction>();
@@ -127,7 +128,8 @@ function lastReads(root: IRBlock, places: ReadonlySet<string>): ReadonlySet<Inst
             const kept = nested.length ? new Set([...after, ...read]) : after;
             for (const inner of nested) {
                 let fixed = kept;
-                if (i.op === 'try') {
+                // The next pass of a loop reads what this one does.
+                if (i.op === 'try' || i.op === 'loop') {
                     const own = new Set(boundIn(inner));
                     fixed = new Set([...places].filter((place) => !own.has(place)));
                 }

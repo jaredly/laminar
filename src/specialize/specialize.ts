@@ -1,4 +1,3 @@
-import { refuseLoops, targetNames } from '../backend/loops.ts';
 import { reachableArms } from '../typed-ir/cancellation.ts';
 import { verifyIR } from '../verification.ts';
 import { pruneDeadCode } from '../ir-unwind.ts';
@@ -433,7 +432,6 @@ export function specializeOptimizedProgram(
         return record;
     };
     const rootIds = roots.map((r) => request(r.unit, r.arguments, [], true).id);
-    refuseLoops(emitted, targetNames[config.abi]);
     const implicitImports = implicitConstructors(emitted, input.imports);
     // Opaque capability checks still need the complete nominal graph after specialization.
     // Keep its compiler-only constructors, including unused cases and hidden dependencies.

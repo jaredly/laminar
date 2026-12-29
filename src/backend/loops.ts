@@ -9,7 +9,7 @@ export const targetNames: Record<TargetConfig['abi'], string> = {
     wasm: 'direct Wasm',
 };
 
-/** For a target that has no `loop` yet (docs/plans/for-loops-plan.md, Phases 9 to 13). */
+/** For a target that has no `loop` yet (docs/plans/for-loops-plan.md, Phases 10 to 13). */
 export function refuseLoop(target: string, origin?: string): never {
     throw new BackendDiagnostic(
         'unsupported-for',
@@ -18,7 +18,7 @@ export function refuseLoop(target: string, origin?: string): never {
     );
 }
 
-/** Refuse the first `loop` in `units`, before a pass that knows nothing of loops sees it. */
+/** Refuse the first `loop` in `units`, before a target lowers anything. */
 export function refuseLoops(units: readonly IRUnit[], target: string): void {
     const visit = (block: IRBlock): void => {
         for (const i of block.instructions) {

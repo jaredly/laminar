@@ -1,3 +1,4 @@
+import { refuseLoops, targetNames } from '@/src/backend/loops.ts';
 import type { ConcreteProgram } from '@/src/concrete-ir/concrete-ir.ts';
 import { boundaryProgram, startMarshalling } from './boundary-marshal.ts';
 import { declareDiagnostics, declareTypes } from './lower/declarations.ts';
@@ -12,6 +13,7 @@ import type { GoFile } from './syntax.ts';
 
 /** Lower ConcreteProgram to Go syntax tree. */
 export function lowerGo(program: ConcreteProgram, options: GoOptions = {}): GoFile {
+    refuseLoops(program.semantic.program.units, targetNames.go);
     const low = startModule(program, options);
     const { helpers } = low.registry;
     // The order of these steps is the order of what they declare.

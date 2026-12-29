@@ -136,6 +136,8 @@ class Body {
             if (!inner.length) continue;
             const fate = join(inner.map((nested) => this.fate(nested, place)));
             if (fate === 'unread') continue;
+            // The next pass of a loop needs what this one reads, and there may be no pass.
+            if (i.op === 'loop') return 'lost';
             // Whether a `try` that takes a value still holds it would depend on what threw. Nor
             // can the arms of a match take the whole while they use its parts.
             return fate !== 'gone' && (i.op === 'try' || used.length) ? 'lost' : fate;

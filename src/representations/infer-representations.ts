@@ -5,7 +5,6 @@ import {
 } from '../concrete-ir/layout-definitions.ts';
 import { stableHash } from '../stable-hash.ts';
 import { freezeTree, type SemanticFlow, type SemanticType } from '../frontend/elaborated.ts';
-import { refuseLoop, targetNames } from '../backend/loops.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import { LayoutTable, type Layout, type LayoutId } from '../concrete-ir/layouts.ts';
 import {
@@ -752,8 +751,27 @@ export function inferRepresentations(
                     callBack(i.out.id, direct, args, record.calls, chain);
                     break;
                 }
-                case 'loop':
-                    return refuseLoop(targetNames[source.target.abi], i.origin);
+                case 'loop': {
+                    if (i.out.type.tag !== 'plain') return fail('A loop produced a lens');
+                    // An earlier pass may have put another function in a place.
+                    s.knownPlaces.clear();
+                    const pass = clone(s);
+                    if (i.each) {
+                        const { list, element } = i.each;
+                        shape(get(s, list));
+                        if (element.type.tag !== 'flow') return fail('A loop lends data');
+                        // Each element is lent where it is, as the native index does.
+                        const lent: ValueRepresentation = {
+                            kind: 'lens',
+                            shape: reps.thin(element.type.read, element.type.write),
+                        };
+                        pass.values.set(element.id, lent);
+                        record.values.push({ value: element.id, representation: lent });
+                    }
+                    block(unit, i.body, pass, record, chain, escaping);
+                    out = typeRep(i.out.type.value);
+                    break;
+                }
                 case 'scope': {
                     s.knownPlaces.clear();
                     const nested = clone(s);

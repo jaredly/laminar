@@ -412,8 +412,126 @@ fn g(own ~h, t: Tree) { for x in t { h = dup(~h) + x } }
     },
 ];
 
+const texts = `fn text(n: Int) { "s\${n}" }
+fn all(xs: List(String)) { match xs { [] -> ""
+  [x, ...r] -> "\${x};\${all(r)}" } }
+`;
+
+/**
+ * Values that hold memory of their own, which passes read, keep and share. A pass that takes one
+ * from outside the loop, or a drop too few or too many, shows here under a sanitizer.
+ */
+export const ownedLoopSamples = [
+    {
+        name: 'text, lists and records from outside, read in each pass and after the loop',
+        source: `${texts}type Card = {title: String}
+{
+    let word = text(1)
+    let words = [text(2), text(3)]
+    let card = Card.{title: text(4)}
+    let loopOnly = text(5)
+    let mut seen = ""
+    for i in 0..3 {
+        let local = "\${loopOnly}\${i}"
+        let kept = [word, loopOnly, card.title, local]
+        let _ = (words, card)
+        let last = [local]
+        seen = "\${dup(~seen)}\${all(kept)}\${all(last)}"
+    }
+    (word, words, card.title, seen)
+}`,
+        expected: ['s1', ['s2', 's3'], 's4', 's1;s5;s4;s50;s50;s1;s5;s4;s51;s51;s1;s5;s4;s52;s52;'],
+    },
+    {
+        name: 'a parameter that passes keep, where there may be no pass',
+        source: `${texts}fn f(s: String, n: Int) { let mut o = ""
+  for i in 0..n { let k = [s, "x"]
+    o = "\${dup(~o)}\${all(k)}" }
+  o }
+fn after(s: String, c: List(Int)) { for x in c { throw Stop([s]) }
+  [s, s] }
+fn only(s: String, c: List(Int)) { for x in c { throw Stop([s]) } }
+fn g(s: String, c: List(Int)) { try { after(s, c) } catch { Stop(x) -> x } }
+fn h(s: String, c: List(Int)) { try { only(s, c)
+  let none = ["-"]
+  none } catch { Stop(x) -> x } }
+(f(text(1), 0), f(text(1), 2), g(text(4), []), g(text(5), [1]), h(text(6), []), h(text(7), [1]))`,
+        expected: ['', 's1;x;s1;x;', ['s4', 's4'], ['s5'], ['-'], ['s7']],
+    },
+    {
+        name: 'text bound in a pass, which the passes of an inner loop keep',
+        source: `${texts}{ let mut o = ""
+  for i in 0..2 { let m = text(i)
+    for j in 0..2 { let k = text(j)
+      let pair = [m, k]
+      o = "\${dup(~o)}\${all(pair)}" }
+    let one = [m]
+    o = "\${dup(~o)}\${all(one)}" }
+  o }`,
+        expected: 's0;s0;s0;s1;s0;s1;s0;s1;s1;s1;',
+    },
+    {
+        name: 'matches in a pass on values from outside, which keep their parts',
+        source: `${texts}type R = {a: String, l: List(String)}
+fn f(o: Option(String), r: R, n: Int) { let mut c = ""
+  for i in 0..n { let k = match o { Some(s) -> [s, "o"]
+      None -> [r.a] }
+    c = "\${dup(~c)}\${all(k)}"
+    match r.l { [x, ...rest] -> { let whole = [x, ...rest]
+        c = "\${dup(~c)}\${all(whole)}"
+        for y in rest { let w = [y, x]
+          c = "\${dup(~c)}\${all(w)}" } }
+      [] -> () } }
+  (o, r.a, c) }
+(f(Some(text(1)), R.{a: text(2), l: [text(3), text(4)]}, 2), f(None, R.{a: text(2), l: []}, 2))`,
+        expected: [
+            [
+                { kind: 'variant', name: 'Some', items: ['s1'] },
+                's2',
+                's1;o;s3;s4;s4;s3;s1;o;s3;s4;s4;s3;',
+            ],
+            [{ kind: 'variant', name: 'None', items: [] }, 's2', 's2;s2;'],
+        ],
+    },
+    {
+        name: 'a `try` in a pass, which throws text from in and out of the loop',
+        source: `${texts}fn f(s: String, n: Int) { let mut c = ""
+  for i in 0..n { let own = text(i)
+    let l = try { if i == 1 { throw Bad([own, s]) } else { [own] } } catch { Bad(l) -> [s, own, ...l] }
+    c = "\${dup(~c)}\${all(l)}" }
+  (s, c) }
+f(text(9), 3)`,
+        expected: ['s9', 's0;s9;s1;s1;s9;s2;'],
+    },
+    {
+        name: 'closures made in a pass and list elements, which share text from outside',
+        source: `${texts}{ let s = text(1)
+  let mut c = ""
+  for i in 0..2 { let g = fn () { [s, "g"] }
+    c = "\${dup(~c)}\${all(g())}" }
+  for x in [s, text(2)] { let z = [x, s]
+    c = "\${dup(~c)}\${all(z)}" }
+  let w = [s]
+  (w, c) }`,
+        expected: [['s1'], 's1;g;s1;g;s1;s1;s2;s1;'],
+    },
+    {
+        name: 'a function that a pass replaces for the next one',
+        source: `fn a(x: Int) { x + 1 }
+fn b(x: Int) { x * 10 }
+{ let mut f = a
+  let mut n = 1
+  for i in 0..3 { let g = f
+    f = b
+    n = g(dup(~n)) }
+  n }`,
+        expected: 200,
+    },
+];
+
 /** Loops over built-in sources, which are a `loop` in the IR. */
 export const builtInLoopSamples = [
+    ...ownedLoopSamples,
     {
         name: 'range bounds run once in order, even for an empty range',
         source: `fn bound(mut ~order: mut ~Int, digit: Int, value: Int) {

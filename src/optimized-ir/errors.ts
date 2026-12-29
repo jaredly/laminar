@@ -125,6 +125,8 @@ export function analyzeCheckedErrors(
                 for (const i of b.instructions) {
                     if ('out' in i) types.set(i.out.id, i.out.type);
                     if (i.op === 'try') types.set(i.caught.id, i.caught.type);
+                    if (i.op === 'loop' && i.each)
+                        types.set(i.each.element.id, i.each.element.type);
                     nestedBlocks(i).forEach(index);
                 }
             };
