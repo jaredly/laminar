@@ -329,8 +329,8 @@ function makeInputs(directory: string): Input[] {
     const largeText = readFileSync(join(root, 'examples', 'flow.lm'), 'utf8');
     const largePath = join(root, 'examples', 'flow.lm');
     const largeEdited = largeText.replace(
-        'fn inc(mut ~x) {x := x + 1}',
-        'fn inc(mut ~x) {x := x + 2}',
+        'fn inc(mut ~x) {x = x + 1}',
+        'fn inc(mut ~x) {x = x + 2}',
     );
     if (largeEdited === largeText) throw new Error('large example edit did not match');
 

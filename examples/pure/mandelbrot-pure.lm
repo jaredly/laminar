@@ -16,14 +16,14 @@ fn pixelBytes() { rowBytes() * height() }
 // stores n as `count` little-endian bytes, starting at `at`
 fn putLE(at, n, count, ~bytes) {
     if !count == 0 { () } else {
-        bytes[!at] := (!n % 256)
+        bytes[!at] = (!n % 256)
         putLE(at + 1, (!n - (n % 256)) / 256, count - 1, ~bytes)
     }
 }
 
 fn header(~bytes) {
-    bytes[0] := 66
-    bytes[1] := 77
+    bytes[0] = 66
+    bytes[1] = 77
     putLE(2, headerBytes() + pixelBytes(), 4, ~bytes)
     putLE(10, headerBytes(), 4, ~bytes)
     putLE(14, 40, 4, ~bytes)
@@ -58,8 +58,8 @@ fn paint(x, y, ~bytes) {
     let (blue, green, red) = shade(escape(cr, ci, 0, 0, 0))
     // bmp rows run bottom to top
     let at = headerBytes() + (height() - 1 - y) * rowBytes() + x * 3
-    bytes[!at] := blue
-    bytes[!at + 1] := green
+    bytes[!at] = blue
+    bytes[!at + 1] = green
     bytes[at + 2] := red
 }
 

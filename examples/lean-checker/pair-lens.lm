@@ -1,7 +1,7 @@
 fn first(mut ~(x, y): mut ~(Bool, Bool)) { ~x }
 
 fn replaceFirst(mut pair: (Bool, Bool), value: Bool): (Bool, Bool) {
-    first(~pair) := dup(value)
+    first(~pair) = dup(value)
     pair
 }
 

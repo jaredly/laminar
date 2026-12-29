@@ -24,10 +24,10 @@ describe('shared reads and copies', () => {
             source: `try {
                 let mut current = [:[:1:]:]
                 let before = dup(~current)
-                current[0][0] := 9
+                current[0][0] = 9
                 let after = dup(~current)
                 let mut edited = dup(after)
-                edited[0][0] := 12
+                edited[0][0] = 12
                 (before, after, current, edited)
             } catch { _ -> ([: :], [: :], [: :], [: :]) }`,
             expected: [[[1]], [[9]], [[9]], [[12]]],
@@ -38,7 +38,7 @@ describe('shared reads and copies', () => {
                 let source = [:[:1:]:]
                 let indexed = source[0]
                 let mut edited = dup(indexed)
-                edited[0] := 9
+                edited[0] = 9
                 (indexed, source[0], edited)
             } catch { _ -> ([: :], [: :], [: :]) }`,
             expected: [[1], [1], [9]],
@@ -101,24 +101,24 @@ const rejected: [name: string, source: string, code: string][] = [
  * reads that the later put-back sees.
  */
 const allowed: Record<string, string> = {
-    'reading a direct lens before it is written': '{let x = 1\n x := x + 1\n x}',
+    'reading a direct lens before it is written': '{let x = 1\n x = x + 1\n x}',
     'reading each place of a tuple of direct lenses':
         '{let x = 1\n let z = 3\n (x, z) := (z + 10, x + 1)\n (x, z)}',
     'reading a place that a joined lens does not own':
         '{let x = 1\n let y = 2\n let z = 5\n {match true {true -> x; false -> y}} := dup(~z) + 10\n (x, y, z)}',
     'refilling a place that a joined lens does not own':
-        '{let x = 1\n let y = 2\n let z = 5\n {match false {true -> x; false -> y}} := {z := z + 1\n dup(~z)}\n (x, y, z)}',
+        '{let x = 1\n let y = 2\n let z = 5\n {match false {true -> x; false -> y}} := {z = z + 1\n dup(~z)}\n (x, y, z)}',
     'writing a sibling of the owners of a joined lens':
-        '{let p = (1, 2, 3)\n {let (a, b, c) = ~p\n {match true {true -> a; false -> b}} := {c := c + 1\n 4}}\n p}',
+        '{let p = (1, 2, 3)\n {let (a, b, c) = ~p\n {match true {true -> a; false -> b}} := {c = c + 1\n 4}}\n p}',
     'reading a sibling of the owner of a lens that a call returned': `${first}{let p = ((1, 2), 3)\n {let (a, b) = ~p\n first(~a) := dup(~b) + 10}\n p}`,
     'writing a sibling while a computed lens is bound to a name':
-        '{let p = (1, 2, 3)\n {let (a, b, c) = ~p\n {let f = ~{match true {true -> a; false -> b}}\n c := c + 1\n f := 10}}\n p}',
+        '{let p = (1, 2, 3)\n {let (a, b, c) = ~p\n {let f = ~{match true {true -> a; false -> b}}\n c = c + 1\n f := 10}}\n p}',
     'a joined lens used while another is open':
         '{let x = 1\n let y = 2\n let z = 0\n let w = 0\n {match true {true -> x; false -> y}} := {{match false {true -> z; false -> w}} := 9\n 5}\n (x, y, z, w)}',
     'writing what a temporary lens holds before the lens is made':
-        '{let s = 0\n {lens v <- {s := 7\n 1}\n s := s + v} := 4\n s}',
+        '{let s = 0\n {lens v <- {s := 7\n 1}\n s = s + v} := 4\n s}',
     'a temporary lens beside an unrelated read':
-        '{let s = 100\n let t = 1\n {lens v <- 1\n s := s + v} := dup(~t)\n (s, t)}',
+        '{let s = 100\n let t = 1\n {lens v <- 1\n s = s + v} := dup(~t)\n (s, t)}',
 };
 
 const rejection = (source: string): string | undefined => {

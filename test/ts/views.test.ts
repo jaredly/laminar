@@ -190,7 +190,7 @@ test('selected views preserve generic copies, returned find restoration and chec
                         [] -> ()
                         [head, ...tail] -> {
                             if dup(~head) == 4 { throw Stopped } else { () }
-                            head := head + 1
+                            head = head + 1
                             step(~tail)
                         }
                     }

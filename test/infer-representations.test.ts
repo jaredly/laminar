@@ -25,7 +25,7 @@ it('reuses variants for equivalent calls', () => {
 });
 it('separates thin and scattered variants at identical semantic types', () => {
     const r = analyze(
-        'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
+        'fn inc(mut ~(x, y)) {x = x + 1}\n{let mut pair = (1, 2)\n let mut a = 1\n let mut b = 2\n inc(~pair)\n inc(~(a, b))\n (pair, a, b)}',
         ['inc'],
     );
     expect(r.variants).toHaveLength(2);

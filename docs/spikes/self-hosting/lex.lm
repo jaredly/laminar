@@ -26,8 +26,8 @@ fn intern(slot, start, len, ~src, mut ~table, mut ~count) {
     let (s, l, id) = dup(~table[slot])
     if l == 0 {
         let next = dup(~count)
-        table[slot] := (dup(start), dup(len), dup(next))
-        count := next + 1
+        table[slot] = (dup(start), dup(len), dup(next))
+        count = next + 1
         next
     } else if l == len && same(s, start, len, ~src) { id } else { intern((slot + 1) % Vector.size(~table), start, len, ~src, ~table, ~count) }
 }

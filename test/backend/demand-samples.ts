@@ -23,7 +23,7 @@ export const demandSamples = [
     {
         name: 'demand callable distinct replacement variants',
         source: `fn make(mut v) {fn () v}
-fn finish(mut ~x) ~{{lens finalFocus <- x\nx := finalFocus\n{let mut installed = x := fn () 9
+fn finish(mut ~x) ~{{lens finalFocus <- x\nx = finalFocus\n{let mut installed = x := fn () 9
  installed()
  ()}}}
 {let mut f = make(3)
@@ -115,7 +115,7 @@ fn finish(mut ~x) ~{{lens finalFocus <- x\nx := finalFocus\n{let mut installed =
     },
     {
         name: 'demand callable closure callee',
-        source: '{let mut k = fn () 2\n let mut first = fn (mut ~(x, y)) ~{{lens finalFocus <- x\nx := finalFocus\n{let mut i = k()\n ()}}}\n let mut p = (fn () 3, 4)\n let mut old = first(~p) := fn () 7\n let mut (f, n) = p\n (old(), f(), n)}',
+        source: '{let mut k = fn () 2\n let mut first = fn (mut ~(x, y)) ~{{lens finalFocus <- x\nx = finalFocus\n{let mut i = k()\n ()}}}\n let mut p = (fn () 3, 4)\n let mut old = first(~p) := fn () 7\n let mut (f, n) = p\n (old(), f(), n)}',
         expected: [3, 7, 4],
     },
     {

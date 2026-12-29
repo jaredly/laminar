@@ -1460,7 +1460,7 @@ object you lent. A place can be lent again for any number of calls.
 
 ```laminar
 nudge :: (mut ~Pt) => ()
-fn nudge(mut ~p) { p.x := p.x + 10
+fn nudge(mut ~p) { p.x = p.x + 10
  () }
 ```
 
@@ -1684,8 +1684,8 @@ fn view(~state) {
     Column([
         Text("score ${seen}"),
         Button("add", fn (mut ~s) {
-            s.score := dup(add(dup(~s.score)))
-            s.log := ["was ${seen}", ...s.log]
+            s.score = dup(add(dup(~s.score)))
+            s.log = ["was ${seen}", ...s.log]
             ()
         }),
     ])

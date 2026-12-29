@@ -71,7 +71,7 @@ export const vectorSamples = [
     // unobservable through the other.
     {
         name: 'dup copies list cells',
-        source: 'fn bump(mut ~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h := h + 1\n bump(~t)\n }\n }\n}\n{let mut a = [1, 2, 3]\n let mut b = dup(~a)\n bump(~b)\n (a, b)}',
+        source: 'fn bump(mut ~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h = h + 1\n bump(~t)\n }\n }\n}\n{let mut a = [1, 2, 3]\n let mut b = dup(~a)\n bump(~b)\n (a, b)}',
         expected: [
             [1, 2, 3],
             [2, 3, 4],
@@ -79,7 +79,7 @@ export const vectorSamples = [
     },
     {
         name: 'dup copies list cells updated in the original',
-        source: 'fn bump(mut ~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h := h + 1\n bump(~t)\n }\n }\n}\n{let mut a = [1, 2, 3]\n let mut b = dup(~a)\n bump(~a)\n bump(~a)\n (a, b)}',
+        source: 'fn bump(mut ~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h = h + 1\n bump(~t)\n }\n }\n}\n{let mut a = [1, 2, 3]\n let mut b = dup(~a)\n bump(~a)\n bump(~a)\n (a, b)}',
         expected: [
             [3, 4, 5],
             [1, 2, 3],
@@ -87,7 +87,7 @@ export const vectorSamples = [
     },
     {
         name: 'dup copies tree nodes',
-        source: 'type Tree = [Leaf(Float), Node(Tree, Tree)]\nfn inc(mut ~t) {\n match ~t {\n Tree.Leaf(n) -> { n := n + 1 }\n Node(l, r) -> {\n inc(~l)\n }\n }\n}\n{let mut a = Tree.Node(Node(Leaf(1), Leaf(2)), Leaf(3))\n let mut b = dup(~a)\n inc(~b)\n (a, b)}',
+        source: 'type Tree = [Leaf(Float), Node(Tree, Tree)]\nfn inc(mut ~t) {\n match ~t {\n Tree.Leaf(n) -> { n = n + 1 }\n Node(l, r) -> {\n inc(~l)\n }\n }\n}\n{let mut a = Tree.Node(Node(Leaf(1), Leaf(2)), Leaf(3))\n let mut b = dup(~a)\n inc(~b)\n (a, b)}',
         expected: [
             {
                 kind: 'variant',
@@ -123,7 +123,7 @@ export const vectorSamples = [
     },
     {
         name: 'in-place list fields read back what they just wrote',
-        source: 'fn f(mut ~xs) {\n match ~xs {\n [] -> 0\n [h, ...t] -> {\n h := h + 1\n h := h * 2\n dup(~h) + f(~t)\n }\n }\n}\n{let mut x = [1, 2]\n let mut r = f(~x)\n (r, x)}',
+        source: 'fn f(mut ~xs) {\n match ~xs {\n [] -> 0\n [h, ...t] -> {\n h = h + 1\n h = h * 2\n dup(~h) + f(~t)\n }\n }\n}\n{let mut x = [1, 2]\n let mut r = f(~x)\n (r, x)}',
         expected: [10, [4, 6]],
     },
     {

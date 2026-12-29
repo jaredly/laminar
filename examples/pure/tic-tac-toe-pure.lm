@@ -54,7 +54,7 @@ fn play(player, moves, ~board) {
         [] -> Draw
         [square, ...rest] -> {
             if cellAt(!square, ~board) != Empty { play(player, rest, ~board) } else {
-                board[slot(square)] := !player
+                board[slot(square)] = !player
                 match winner(~board) {
                     Empty -> play(other(player), rest, ~board)
                     owner -> Won(owner)

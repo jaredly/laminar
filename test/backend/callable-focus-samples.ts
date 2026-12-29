@@ -17,7 +17,7 @@ export const callableFocusSamples = [
     },
     {
         name: 'callable focus refill empty',
-        source: '{let mut x = 3\n let mut f = fn () x\n let mut first = f\n f := fn () 5\n (first(), f())}',
+        source: '{let mut x = 3\n let mut f = fn () x\n let mut first = f\n f = fn () 5\n (first(), f())}',
         expected: [3, 5],
     },
     {
@@ -109,7 +109,7 @@ export const callableFocusSamples = [
     },
     {
         name: 'callable alias consume and refill',
-        source: '{let mut x = 3\n let mut f = fn () x\n {let a = ~f\n let mut first = a\n a := fn () 7\n first()}\n f()}',
+        source: '{let mut x = 3\n let mut f = fn () x\n {let a = ~f\n let mut first = a\n a = fn () 7\n first()}\n f()}',
         expected: 7,
     },
     {
@@ -136,7 +136,7 @@ export const callableFocusSamples = [
  let mut v = 3
  let mut f = fn () v
  {let focus = ~{let a = ~f
- {lens finalFocus <- x\nx := finalFocus\n{let mut old = a := fn () 7
+ {lens finalFocus <- x\nx = finalFocus\n{let mut old = a := fn () 7
  old()
  ()}}}
  focus := 5}
@@ -212,7 +212,7 @@ export const callableFocusSamples = [
         source: `{let mut v = 3
  let mut p = (fn () v, 4)
  {let (a, b) = ~p
- b := true
+ b = true
  let mut old = a := fn () 7
  old()}
  let mut (f, b) = p
@@ -249,7 +249,7 @@ export const callableFocusSamples = [
  {let (a, b) = ~p
  {let d = ~a
  let mut old = d
- d := fn () 7
+ d = fn () 7
  old()}
  b := true}
  let mut (f, b) = p
@@ -296,7 +296,7 @@ export const callableFocusSamples = [
         name: 'temporary callable swap direct',
         source: `{let mut v = 3
  let mut f = fn () v
- let mut old = {lens finalFocus <- f\nf := finalFocus\n()} := fn () 7
+ let mut old = {lens finalFocus <- f\nf = finalFocus\n()} := fn () 7
  (old(), f())}`,
         expected: [3, 7],
     },
@@ -305,7 +305,7 @@ export const callableFocusSamples = [
         source: `{let mut v = 3
  let mut f = fn () v
  let mut seen = 0
- let mut old = {lens finalFocus <- f\nf := finalFocus\n{let mut installed = f := fn () 9
+ let mut old = {lens finalFocus <- f\nf = finalFocus\n{let mut installed = f := fn () 9
  seen := installed()
  ()}} := fn () 7
  (old(), seen, f())}`,
@@ -315,7 +315,7 @@ export const callableFocusSamples = [
         name: 'temporary callable swap aggregate',
         source: `{let mut v = 3
  let mut p = (fn () v, 4)
- let mut old = {lens finalFocus <- p\np := finalFocus\n()} := (fn () 7, true)
+ let mut old = {lens finalFocus <- p\np = finalFocus\n()} := (fn () 7, true)
  let mut (f, n) = old
  let mut (g, b) = p
  (f(), n, g(), b)}`,
@@ -326,7 +326,7 @@ export const callableFocusSamples = [
         source: `{let mut v = 3
  let mut p = (fn () v, 4)
  {let (a, b) = ~p
- let mut old = {lens finalFocus <- a\na := finalFocus\n()} := fn () 7
+ let mut old = {lens finalFocus <- a\na = finalFocus\n()} := fn () 7
  old()}
  let mut (f, n) = p
  (f(), n)}`,
@@ -337,7 +337,7 @@ export const callableFocusSamples = [
         source: `{let mut v = 3
  let mut f = fn () v
  let mut w = 7
- let mut old = {lens finalFocus <- f\nf := finalFocus\n()} := fn () w
+ let mut old = {lens finalFocus <- f\nf = finalFocus\n()} := fn () w
  9}`,
         expected: 9,
     },
@@ -356,7 +356,7 @@ export const callableFocusSamples = [
  let mut f = fn () v
  let mut seen = 0
  let mut old = {let mut marker = ()
- {lens finalFocus <- f\nf := finalFocus\n{let mut installed = f := fn () 9
+ {lens finalFocus <- f\nf = finalFocus\n{let mut installed = f := fn () 9
  seen := installed()
  ()}}} := fn () 7
  (old(), seen, f())}`,
@@ -401,7 +401,7 @@ export const callableFocusSamples = [
  let mut f = fn () v
  let mut w = 7
  let mut old = {let mut marker = ()
- {lens finalFocus <- f\nf := finalFocus\n()}} := fn () w
+ {lens finalFocus <- f\nf = finalFocus\n()}} := fn () w
  9}`,
         expected: 9,
     },
@@ -409,7 +409,7 @@ export const callableFocusSamples = [
         name: 'computed callable alias temporary replacement',
         source: `{let mut v = 3
  let mut f = fn () v
- {let a = ~{{lens finalFocus <- f\nf := finalFocus\n()}}
+ {let a = ~{{lens finalFocus <- f\nf = finalFocus\n()}}
  let mut old = a := fn () 7
  old()}
  f()}`,
@@ -419,7 +419,7 @@ export const callableFocusSamples = [
         name: 'computed callable alias unused',
         source: `{let mut v = 3
  let mut f = fn () v
- {let a = ~{{lens finalFocus <- f\nf := finalFocus\n()}}
+ {let a = ~{{lens finalFocus <- f\nf = finalFocus\n()}}
  ()}
  f()}`,
         expected: 3,
@@ -429,7 +429,7 @@ export const callableFocusSamples = [
         source: `{let mut v = 3
  let mut f = fn () v
  let mut seen = 0
- {let a = ~{{lens finalFocus <- f\nf := finalFocus\n{let mut installed = f := fn () 9
+ {let a = ~{{lens finalFocus <- f\nf = finalFocus\n{let mut installed = f := fn () 9
  seen := installed()
  ()}}}
  let mut old = a := fn () 7
@@ -441,7 +441,7 @@ export const callableFocusSamples = [
         name: 'computed callable alias aggregate projected contents',
         source: `{let mut v = 3
  let mut p = (fn () v, 4)
- {let (a, b) = ~{{lens finalFocus <- p\np := finalFocus\n()}}
+ {let (a, b) = ~{{lens finalFocus <- p\np = finalFocus\n()}}
  {let c = ~a
  let mut old = c := fn () 7
  old()}
@@ -455,7 +455,7 @@ export const callableFocusSamples = [
         source: `{let mut v = 3
  let mut p = (fn () v, 4)
  {let (a, b) = ~p
- {let c = ~{{lens finalFocus <- a\na := finalFocus\n()}}
+ {let c = ~{{lens finalFocus <- a\na = finalFocus\n()}}
  let mut old = c := fn () 7
  old()}}
  let mut (f, n) = p
@@ -466,7 +466,7 @@ export const callableFocusSamples = [
         name: 'computed callable alias extraction to data',
         source: `{let mut v = 3
  let mut f = fn () v
- {let a = ~{{lens finalFocus <- f\nf := finalFocus\n()}}
+ {let a = ~{{lens finalFocus <- f\nf = finalFocus\n()}}
  let mut old = a := true
  old()}
  f}`,
@@ -477,7 +477,7 @@ export const callableFocusSamples = [
         source: `{let mut v = 3
  let mut f = fn () v
  let mut w = 7
- {let a = ~{{lens finalFocus <- f\nf := finalFocus\n()}}
+ {let a = ~{{lens finalFocus <- f\nf = finalFocus\n()}}
  let mut old = a := fn () w
  ()}
  9}`,
@@ -485,7 +485,7 @@ export const callableFocusSamples = [
     },
     {
         name: 'computed callable alias cleanup consumes installed value',
-        source: '{let mut x = 1\n {let f = ~{{lens finalFocus <- x\nx := finalFocus\n{x()}}}\n f := fn () 2}\n ()}',
+        source: '{let mut x = 1\n {let f = ~{{lens finalFocus <- x\nx = finalFocus\n{x()}}}\n f := fn () 2}\n ()}',
         expected: null,
     },
     {
@@ -566,9 +566,9 @@ export const callableFocusSamples = [
         source: `{let mut f = fn () 3
  let mut n = 4
  let mut seen = 0
- let mut (old, before) = ({lens finalFocus <- f\nf := finalFocus\n{let mut installed = f := fn () 9
+ let mut (old, before) = ({lens finalFocus <- f\nf = finalFocus\n{let mut installed = f := fn () 9
  seen := installed()
- ()}}, {lens finalFocus <- n\nn := finalFocus\n()}) := (fn () 7, true)
+ ()}}, {lens finalFocus <- n\nn = finalFocus\n()}) := (fn () 7, true)
  (old(), before, seen, f(), n)}`,
         expected: [3, 4, 7, 9, true],
     },
@@ -623,9 +623,9 @@ export const callableFocusSamples = [
  {let (a, (b, c)) = ~(f, (x, y))
  {let d = ~a
  let mut old = d
- d := fn () 7
+ d = fn () 7
  old()}
- b := true
+ b = true
  c := ()}
  (f(), x, y)}`,
         expected: [7, true, null],
@@ -763,7 +763,7 @@ export const callableFocusSamples = [
         source: `fn make() {fn () 3}
 {let mut seen = 0
  let mut old = {let mut f = make()
- {lens finalFocus <- f\nf := finalFocus\n{let mut installed = f := fn () 9
+ {lens finalFocus <- f\nf = finalFocus\n{let mut installed = f := fn () 9
  seen := installed()
  ()}}} := fn () 7
  (old(), seen)}`,
@@ -817,12 +817,12 @@ export const callableFocusSamples = [
     },
     {
         name: 'callable fst over temporary frontend',
-        source: '{let mut p = (fn () 3, 4)\n let mut old = fst(~{{lens finalFocus <- p\np := finalFocus\n()}}) := fn () 7\n let mut (f, n) = p\n (old(), f(), n)}',
+        source: '{let mut p = (fn () 3, 4)\n let mut old = fst(~{{lens finalFocus <- p\np = finalFocus\n()}}) := fn () 7\n let mut (f, n) = p\n (old(), f(), n)}',
         expected: [3, 7, 4],
     },
     {
         name: 'callable fst cleanup observes projected replacement',
-        source: '{let mut p = (fn () 3, 4)\n let mut seen = 0\n let mut old = fst(~{{lens finalFocus <- p\np := finalFocus\n{let mut (g, k) = p := (fn () 9, 5)\n seen := g() + k\n ()}}}) := fn () 7\n let mut (f, n) = p\n (old(), seen, f(), n)}',
+        source: '{let mut p = (fn () 3, 4)\n let mut seen = 0\n let mut old = fst(~{{lens finalFocus <- p\np = finalFocus\n{let mut (g, k) = p := (fn () 9, 5)\n seen := g() + k\n ()}}}) := fn () 7\n let mut (f, n) = p\n (old(), seen, f(), n)}',
         expected: [3, 11, 9, 5],
     },
     {

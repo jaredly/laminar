@@ -17,7 +17,7 @@ fn readInt() {
 }
 fn readValues(i, mut ~v) {
     if i == Vector.size(~v) { () } else {
-        v[i] := dup(readInt())
+        v[i] = dup(readInt())
         readValues(i + 1, ~v)
     }
 }
