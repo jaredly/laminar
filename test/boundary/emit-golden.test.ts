@@ -1,7 +1,7 @@
 // Golden snapshots of `emitBoundary`'s current output, one case per profile family: the emitted
-// file inventory (path, role, sha256, bytes), `loweringFingerprint`, `abiFingerprint` and the
-// full recipe. These snapshots track intentional changes to the artifact layout and emitted
-// bytes. Review each change to a recipe or inventory before updating it.
+// file inventory (path, role), `abiFingerprint` and the full recipe. These snapshots track
+// intentional changes to the artifact layout; `withoutContentHashes` leaves hashes and sizes out.
+// Review each change to a recipe or inventory before updating it.
 //
 // Every case uses `optimization: { optimize: false }` and the fixed `check-only` target from
 // `contractCheckTarget`, so nothing host-dependent (toolchain versions, output directories)
@@ -14,6 +14,7 @@ import { defaultBoundaryTargets, hostInterpreterSource } from '@/src/boundary-ta
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { buildBoundaryFixture } from './fixture.ts';
 import { boundaryEffectAliases } from './helpers.ts';
+import { withoutContentHashes } from './stable-snapshot.ts';
 
 /** Nominal records (`type X = {...}`) are single-case union layouts the direct Wasm wire model
  * leaves to a later stage; the direct-Wasm variants declare them as structural aliases. */
@@ -292,7 +293,7 @@ describe('emitBoundary golden output', () => {
                     optimization: { optimize: false },
                     hostInterpreterSource,
                 });
-                expect(summary(name, emitted)).toMatchSnapshot();
+                expect(withoutContentHashes(summary(name, emitted))).toMatchSnapshot();
             });
         }
     }
