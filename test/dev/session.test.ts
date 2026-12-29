@@ -36,7 +36,7 @@ const cache = sharedSession();
 const open = (project: Project, options: Partial<DevSessionOptions> = {}) =>
     new DevSession({ file: project.path(ledgerMain), session: cache, ...options });
 
-const PROGRAM = 'laminar_generated/program.js';
+const PROGRAM = 'host/ts-browser/laminar_generated/program.js';
 
 describe('a build', () => {
     it('serves the modules of a product, with the facade as its program, at the paths of its dist/', async () => {
@@ -52,16 +52,16 @@ describe('a build', () => {
             'host/ts-browser/dom.js',
             'host/ts-browser/index.html',
             'host/ts-browser/index.js',
+            'host/ts-browser/laminar_generated/bindings.js',
+            'host/ts-browser/laminar_generated/dev-session.js',
+            'host/ts-browser/laminar_generated/errors.js',
+            'host/ts-browser/laminar_generated/hot-runtime.js',
+            PROGRAM,
+            'host/ts-browser/laminar_generated/runtime.js',
+            'host/ts-browser/laminar_generated/schema/model.js',
+            'host/ts-browser/laminar_generated/schema/msg.js',
             'host/ts-browser/vdom.js',
             'host/ts-browser/view.js',
-            'laminar_generated/bindings.js',
-            'laminar_generated/dev-session.js',
-            'laminar_generated/errors.js',
-            'laminar_generated/hot-runtime.js',
-            PROGRAM,
-            'laminar_generated/runtime.js',
-            'laminar_generated/schema/model.js',
-            'laminar_generated/schema/msg.js',
         ]);
         expect(build.files.get(PROGRAM)!.type).toStartWith('text/javascript');
 
@@ -78,7 +78,9 @@ describe('a build', () => {
         const program = (await import(out.path(PROGRAM))).createProgram({});
         const step = program.platformStart();
         expect(JSON.stringify(step)).toContain('count: 0 (0 handled)');
-        const { session } = await import(out.path('laminar_generated/dev-session.js'));
+        const { session } = await import(
+            out.path('host/ts-browser/laminar_generated/dev-session.js')
+        );
         const { swapKey } = build;
         expect(session).toMatchObject({ server: expect.any(String), generation: 1, swapKey });
     });
@@ -329,6 +331,9 @@ describe('inputs', () => {
         good(session.rebuild());
         project.write('platform/laminar_generated/program.ts', 'export {};');
         project.write('platform/host/ts-browser/laminar_generated/program.ts', 'export {};');
+        const nestedMirror = 'platform/host/ts-browser/nested/laminar_generated';
+        project.write(`${nestedMirror}/program.ts`, 'This is not a host input.');
+        symlinkSync('missing', project.path(`${nestedMirror}/unused.ts`));
         for (const name of ['.host.ts.swp', 'host.ts~', '4913', 'host.ts.12.0.tmp'])
             project.write(`platform/host/ts-browser/${name}`, 'x');
         // As Emacs locks a file: a link to nowhere, which a tree otherwise may not have.

@@ -2,11 +2,11 @@
 //
 // `emitProject` stays a pure inventory; this module maps its `laminar_generated/` files to
 // package-relative paths and mirrors them into the authored platform source tree so host imports
-// such as `../../laminar_generated/program.js` resolve while developing. These copies are outputs
+// such as `./laminar_generated/program.js` resolve while developing. These copies are outputs
 // for tooling: builds always emit from the in-memory boundary, never from the source tree.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { joinRelative } from './boundary/assemble/path.ts';
+import { GENERATED_DIRECTORY, joinRelative } from './boundary/assemble/path.ts';
 import type { EmittedBoundary } from './boundary/emit/types.ts';
 
 export type InPlaceGeneratedFile = {
@@ -14,22 +14,16 @@ export type InPlaceGeneratedFile = {
     readonly bytes: Uint8Array;
 };
 
-const GENERATED_DIRECTORY = 'laminar_generated';
-
-const isGeneratedPath = (path: string): boolean =>
-    path === GENERATED_DIRECTORY || path.startsWith(`${GENERATED_DIRECTORY}/`);
-
 /** Map an emitted boundary's laminar_generated/ files to package-relative source paths. */
 export function generatedSourceFiles(emitted: EmittedBoundary): InPlaceGeneratedFile[] {
-    // Go's generated package lives inside the authored module root so the module import path
-    // (`<module>/laminar_generated/bindings`) matches the source-tree location.
-    const goModule =
-        emitted.recipe.profile === 'go-native' ? (emitted.recipe.inputs?.module ?? '.') : undefined;
+    const { module, inputs } = emitted.recipe;
+    const prefix = `${joinRelative(module, GENERATED_DIRECTORY)}/`;
+    const sourceDirectory = joinRelative(inputs?.module ?? module, GENERATED_DIRECTORY);
     const files: InPlaceGeneratedFile[] = [];
     for (const file of emitted.files) {
-        if (!isGeneratedPath(file.path)) continue;
+        if (!file.path.startsWith(prefix)) continue;
         files.push({
-            path: goModule === undefined ? file.path : joinRelative(goModule, file.path),
+            path: joinRelative(sourceDirectory, file.path.slice(prefix.length)),
             bytes: file.bytes,
         });
     }

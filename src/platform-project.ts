@@ -34,6 +34,7 @@ import {
     type ValidatedBoundary,
 } from './boundary/index.ts';
 import { collectFile, collectTree, type InputMaterializer } from './boundary/assemble/index.ts';
+import { isGeneratedPath } from './boundary/assemble/path.ts';
 import {
     defaultAssemblyDrivers,
     defaultBoundaryTargets,
@@ -251,33 +252,28 @@ export function schemaFingerprints(
 
 /**
  * Read the host bytes an assembly declaration sees, as immutable snapshots: the listed C
- * sources, the complete trees under source/include roots or the Go module, and asset sources.
+ * sources, the trees under source/include roots or a host module, and asset sources.
  * Symlinks and non-regular files fail the shared path policy.
  */
 export function deriveAssemblyFiles(
     packageRoot: string,
     section: ValidatedAssemblySection,
-    materializer = diskInputMaterializer(packageRoot),
+    materializer = diskInputMaterializer(packageRoot, isGeneratedPath),
 ): AssemblyFile[] {
     const files: AssemblyFile[] = [];
     const seen = new Set<string>();
     const problems: { code: string; message: string }[] = [];
+    // A previous build's in-source mirrors are tool output. Filter the tree before reading files
+    // even when the caller supplies a materializer with its own directory traversal.
+    const authored: InputMaterializer = {
+        kind: (path) => materializer.kind(path),
+        read: (path) => materializer.read(path),
+        tree: (root) => materializer.tree(root).filter((path) => !isGeneratedPath(path)),
+    };
     const addTree = (root: string, label: string): void => {
-        const tree = collectTree(materializer, root, (path) => path, label);
+        const tree = collectTree(authored, root, (path) => path, label);
         problems.push(...tree.problems);
         for (const file of tree.files) {
-            // A previous build's in-source mirror is tool output, never a host input.
-            const relativeToRoot =
-                root === '.' || root === ''
-                    ? file.inputPath
-                    : file.inputPath.startsWith(`${root}/`)
-                      ? file.inputPath.slice(root.length + 1)
-                      : file.inputPath;
-            if (
-                relativeToRoot === 'laminar_generated' ||
-                relativeToRoot.startsWith('laminar_generated/')
-            )
-                continue;
             if (seen.has(file.inputPath)) continue;
             seen.add(file.inputPath);
             files.push({ path: file.inputPath, bytes: file.bytes });
@@ -499,7 +495,7 @@ const observedFiles = (reads: ReadObserver): PlatformFiles => ({
 
 /** `deriveAssemblyFiles` asks for a tree, or for the kind of a file that it then reads. */
 function observedMaterializer(root: string, reads: ReadObserver): InputMaterializer {
-    const disk = diskInputMaterializer(root, (name) => reads.ignores(name));
+    const disk = diskInputMaterializer(root, (name) => isGeneratedPath(name) || reads.ignores(name));
     return {
         ...disk,
         kind: (path) => (reads.file(resolve(root, path)), disk.kind(path)),
@@ -712,7 +708,7 @@ function attachAssembly(
 ): PreparedPlatformProject {
     const { adapter } = prepared;
     const { profile } = adapter;
-    const inputs = materializer ?? diskInputMaterializer(packageRoot);
+    const inputs = materializer ?? diskInputMaterializer(packageRoot, isGeneratedPath);
     // The adapter's assembly declaration decides the host files, with defaults for the fields it
     // omits. Boundary emission creates the canonical bindings alongside the generated program.
     const declaration = defaultAssemblyDeclaration({
