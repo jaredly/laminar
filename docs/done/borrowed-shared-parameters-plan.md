@@ -355,7 +355,7 @@ Two facts to keep in mind:
 ## Tests
 
 - **Counts, not timings.** Assert retains, releases and live blocks for small programs. The
-  [allocation counters plan](../plans/allocation-counters-plan.md), phase 1, provides these and should land first.
+  [allocation counters plan](allocation-counters-plan.md), phase 1, provides these and should land first.
 - **Under the sanitizers,** in `test/`, for C, with the reference as the expected result:
   - a parameter returned, stored in two values, or captured by a closure that outlives the call;
   - a temporary argument, and an owned one, to a call that returns and to one that throws;
