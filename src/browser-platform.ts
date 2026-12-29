@@ -79,7 +79,7 @@ export interface BrowserPlatformHost {
     /**
      * The Laminar call expression that starts the application's entry with the view's input, or
      * `undefined` to leave the prepared root entry-free. It replaces the default
-     * `${entries[0]}()` linked by `web/bundled-platforms.ts`. An editor check and a proposal
+     * `${entries[0]}()` linked by `src/project-files.ts`. An editor check and a proposal
      * supply no arguments, so the call must then be valid and harmless (an empty configuration).
      */
     entryCall?(args: unknown): string | undefined;

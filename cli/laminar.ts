@@ -26,7 +26,8 @@ import { typeIdentifier } from '../src/module-path.ts';
  *                        [--optimize] [--sanitize]
  *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact] [--time]
- *   laminar run   <file> --hot-reload [--target reference|native|go] | --repl
+ *   laminar run   <file> --hot-reload [--target reference|ts|native|go] | --repl
+ *   laminar repl  [file] [--target reference|ts|wasm|native|go]
  *   laminar attach <socket>
  *   printf 'xyz' | laminar run <file> --target ts   (piped stdin reaches the application)
  *   laminar cache stats [--json] | clear [<store>...]
@@ -122,8 +123,11 @@ const usage = `usage: laminar check <file> [--published]
        laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar deps <file> [--target go]   fetch and vendor a Go platform's third-party modules (uses the network)
-       laminar run <file> --hot-reload [--target reference|native|go] [--optimize]
-       laminar run <file> --repl [--target reference]
+       laminar run <file> --hot-reload [--target reference|ts|native|go] [--optimize]
+       laminar run <file> --repl [--target reference|ts]
+       laminar repl [file] [--target reference|ts|wasm|native|go]
+                                      a prompt; with no file, or with wasm, native or go, each
+                                      cell runs from scratch and no program runs
        laminar attach <socket>        attach a REPL to a waiting or running --repl program
        laminar lsp [--stdio]          start the editor language server
        laminar dev <file> [--port <n>] [--page <file.html>] [--no-cache]
@@ -134,10 +138,11 @@ const usage = `usage: laminar check <file> [--published]
        --hot-reload re-checks and swaps top-level definitions in the running program;
        --repl also attaches a terminal REPL; a platform that uses the terminal itself prints an
        \`laminar attach\` command to run in another one, and starts once it attaches. Both are
-       in-process reference runs by default, with the laminar:default, local:demo-io and
-       local:text-game platform hosts. With --target native or go, --hot-reload runs the compiled
-       program with any platform, on Linux and macOS (go needs a C compiler too); --repl needs
-       reference. Other targets are not hot-reloadable in the CLI.
+       in-process reference runs by default, or compiled TypeScript with --target ts, with the
+       laminar:default, local:demo-io and local:text-game platform hosts. With --target native or
+       go, --hot-reload runs the compiled program with any platform, on Linux and macOS (go needs
+       a C compiler too); --repl needs reference or ts. Other targets are not hot-reloadable in
+       the CLI.
        applications: files without a header select laminar:default; an app header takes precedence.
            For an explicit platform, --target may be left out when the platform declares one
            adapter: that adapter is used. A multi-adapter platform checks every declared profile
@@ -179,20 +184,20 @@ function prepareCommandOf(file: string, target: string): string {
     return `laminar deps ${quoted} --target ${target}`;
 }
 
-/** The target of a hot run. The default is `reference`, the only one with a prompt. */
-function hotReloadTarget(given = 'reference', repl: boolean): 'reference' | 'native' | 'go' {
+/** The target of a hot run. `reference` and `ts` run in this process and can take a prompt. */
+function hotReloadTarget(given = 'reference', repl: boolean): 'reference' | 'ts' | 'native' | 'go' {
     const target = given === 'c' ? 'native' : given;
-    if (repl && target !== 'reference')
+    if (repl && target !== 'reference' && target !== 'ts')
         throw new CompileError(
             'usage',
             'usage',
-            `--repl runs the program in this process, so it needs --target reference, not ${target}; --hot-reload without it also takes native and go`,
+            `--repl runs the program in this process, so it needs --target reference or ts, not ${target}; \`laminar repl <file> --target ${target}\` runs cells without the program, and --hot-reload without --repl also takes native and go`,
         );
-    if (target !== 'reference' && target !== 'native' && target !== 'go')
+    if (target !== 'reference' && target !== 'ts' && target !== 'native' && target !== 'go')
         throw new CompileError(
             'usage',
             'usage',
-            `--hot-reload takes --target reference, native or go, not ${target}`,
+            `--hot-reload takes --target reference, ts, native or go, not ${target}`,
         );
     return target;
 }
@@ -346,7 +351,7 @@ function parseArgs(argv: string[]) {
         const hot = flags.repl ? '--repl' : '--hot-reload';
         if (command !== 'run')
             throw new CompileError('usage', 'usage', `${hot} needs run\n${usage}`);
-        const inProcess = hotTarget === 'reference';
+        const inProcess = hotTarget === 'reference' || hotTarget === 'ts';
         const rejected = [
             inProcess && flags.optimize && '--optimize',
             flags.sanitize && '--sanitize',
@@ -662,6 +667,10 @@ async function main(argv: string[]): Promise<number> {
             const { runStdio } = await import('../src/lsp/node.ts');
             return runStdio();
         }
+        if (argv[0] === 'repl') {
+            const { runReplCommand } = await import('./repl/command.ts');
+            return await runReplCommand(argv.slice(1));
+        }
         if (argv[0] === 'attach') {
             if (argv.length !== 2) throw new Error('usage: laminar attach <socket>');
             const { runReplClient } = await import('./repl/client.ts');
@@ -702,12 +711,13 @@ async function main(argv: string[]): Promise<number> {
         }
         // The REPL, and hot reload by default, run the reference evaluator in this process, with
         // a terminal host; they never build a platform artifact.
-        if (args.hotReload && args.target === 'reference') {
+        if (args.hotReload && (args.target === 'reference' || args.target === 'ts')) {
             const { runHotCommand } = await import('../src/hot/cli-runner.ts');
             return await runHotCommand({
                 file,
                 source,
                 repl: args.repl,
+                engine: args.target,
                 openRepl: async () => (await import('./repl/socket.ts')).openReplSocket(),
                 pure: args.pure,
             });
@@ -966,7 +976,9 @@ async function main(argv: string[]): Promise<number> {
                 return 0;
             }
             if (bundled && target === 'reference')
-                return Number(executeTypedProgram(project.program, nodeHost()));
+                return Number(
+                    executeTypedProgram(project.program, { ...nodeHost(), maxSteps: Infinity }),
+                );
             if (bundled && (target === 'js' || target === 'linear')) {
                 const program = compileLinearProgram(
                     project.program,
@@ -1113,6 +1125,8 @@ async function main(argv: string[]): Promise<number> {
             executeTypedProgram(program, {
                 ...nodeHost(),
                 stdin: readLine,
+                // A program runs as long as it takes; only a REPL cell has a step budget.
+                maxSteps: Infinity,
             });
             return 0;
         }

@@ -128,6 +128,7 @@ const ALLOWED_GROUPS: readonly { reason: string; files: readonly string[] }[] = 
             'src/optimized-ir/print.ts',
             'src/platform-generated.ts',
             'src/platform/manifest.ts',
+            'src/wasm-program.ts',
         ],
     },
 ];

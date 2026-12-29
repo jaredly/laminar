@@ -2,9 +2,9 @@
  * The Node side of the CLI's `--hot-reload` and `--repl` (docs/plans/hot-reload.md, phase 3b).
  *
  * The hot loop itself lives in `./cli.ts` and is transport-neutral. This module supplies what a
- * process can: the document's directory mounted into the playground's virtual filesystem, the
- * playground checker and prompt checker, a foreign host for the platforms the landing supports,
- * and the blocking terminal. It is Node/Bun-only; nothing else in `src/hot` imports it.
+ * process can: the document's directory mounted into the document checker's file tree at its real
+ * path, the checker and prompt checker, a host for the platforms that have one, and the blocking
+ * terminal. It is Node/Bun-only; nothing else in `src/hot` imports it.
  */
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { CompileError } from '../frontend.ts';
 import type { ForeignOperation } from '../eval-typed.ts';
 import { defaultPlatformId } from '../platform/manifest.ts';
-import { checkPlaygroundSource, playgroundPromptChecker } from '@/web/platform.ts';
-import { playgroundRoot, registerPlaygroundFiles } from '@/web/bundled-platforms.ts';
+import { createDocumentChecker, type CheckedDocument } from '../document-checker.ts';
+import { playgroundRoot, registerPlaygroundFiles } from '../project-files.ts';
 import {
     MemoryFiles,
     demoIoOperations,
@@ -24,6 +24,7 @@ import {
     textGamePlatformId,
 } from '@/examples/platforms/text-game/host/browser/host.ts';
 import { createBrowserHostAdapter } from '../browser-host-adapter.ts';
+import { createTsHotSession } from './ts-session.ts';
 import { runHotCli, type HotCliHost, type HotReplLink } from './cli.ts';
 import type { HotDocumentLoader, HotProgramInfo } from './session-core.ts';
 import { readKeyOrUndefined, readLineOrUndefined } from './node-terminal.ts';
@@ -48,6 +49,10 @@ export type HotCommandRequest = {
     /** Its initial text. */
     source: string;
     repl: boolean;
+    /** Keep the prompt after the program ends. */
+    stayOpen?: boolean;
+    /** The engine that runs the program and its cells; the reference evaluator by default. */
+    engine?: 'reference' | 'ts';
     /** Where the REPL goes when the program's platform uses this terminal. */
     openRepl?: () => Promise<ReplListener>;
     /** Re-read the file at safe points and hot-swap changes; implied by `repl`. Default true. */
@@ -69,11 +74,11 @@ const examplesRoot = (() => {
 const maxMountedFileBytes = 1024 * 1024;
 
 /**
- * Every `.lm` and `.json` file under `root`, keyed by its `/playground/<relative>` path. A
+ * Every `.lm` and `.json` file under `root`, keyed by its `<virtualRoot>/<relative>` path. A
  * platform package's `platform.json` registers it, and an app's relative header resolves against
  * it exactly as it does in the web playground. Re-read on each load so edited imports are seen.
  */
-function mountInventory(root: string): Record<string, string> {
+function mountInventory(root: string, virtualRoot: string): Record<string, string> {
     const inventory: Record<string, string> = {};
     const visit = (directory: string, prefix: string): void => {
         let entries;
@@ -95,7 +100,7 @@ function mountInventory(root: string): Record<string, string> {
             if (!entry.name.endsWith('.lm') && !entry.name.endsWith('.json')) continue;
             try {
                 if (statSync(full).size > maxMountedFileBytes) continue;
-                inventory[`${playgroundRoot}/${relativePath}`] = readFileSync(full, 'utf8');
+                inventory[`${virtualRoot}/${relativePath}`] = readFileSync(full, 'utf8');
             } catch {
                 // A file that vanished mid-walk is simply not part of this mount.
             }
@@ -106,10 +111,7 @@ function mountInventory(root: string): Record<string, string> {
 }
 
 /** The document's authored diagnostics, rendered the way the web checker renders them. */
-function renderDiagnostics(
-    source: string,
-    checked: ReturnType<typeof checkPlaygroundSource>,
-): string {
+export function renderDiagnostics(source: string, checked: CheckedDocument): string {
     try {
         const sources = checked.sources;
         const error =
@@ -159,13 +161,21 @@ async function awaitRepl(
     }
 }
 
+/** Where a document and the files beside it are in the checker's file tree. */
+export type DocumentMount = {
+    /** The document's path there. */
+    path: string;
+    /** Mount, or re-mount, the files so that edited imports are seen. */
+    register(): void;
+};
+
 /**
- * Run one document with hot reload and, optionally, a terminal REPL. Returns the process status.
+ * Mount a document's directory, or the whole `examples` tree when it is in there so that
+ * `./platforms/<name>` headers keep working. The tree has the files' real paths, so messages name
+ * real files.
  */
-export async function runHotCommand(request: HotCommandRequest): Promise<number> {
-    const file = resolve(request.file);
-    // The document's own directory is the mount unless it lives under the repository examples,
-    // where the virtual tree mirrors `examples/` so `./platforms/<name>` headers keep working.
+export function mountDocument(documentFile: string): DocumentMount {
+    const file = resolve(documentFile);
     const canonical = (() => {
         try {
             return realpathSync(file);
@@ -174,20 +184,37 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
         }
     })();
     const underExamples = relative(examplesRoot, canonical);
-    const mountRoot =
-        underExamples && !underExamples.startsWith('..') && !isAbsolute(underExamples)
-            ? examplesRoot
-            : dirname(file);
-    const path =
-        mountRoot === examplesRoot
-            ? `${playgroundRoot}/${underExamples.split('\\').join('/')}`
-            : `${playgroundRoot}/${basename(file)}`;
+    const inExamples =
+        !!underExamples && !underExamples.startsWith('..') && !isAbsolute(underExamples);
+    const mountRoot = (inExamples ? examplesRoot : dirname(file)).replace(/[\\/]+$/, '');
+    const relativePath = inExamples ? underExamples.split('\\').join('/') : basename(file);
+    // The tree takes `/` paths only; a path with a drive letter is mounted under a virtual root.
+    const virtualRoot = mountRoot.startsWith('/') ? mountRoot : playgroundRoot;
+    return {
+        path: `${virtualRoot}/${relativePath}`,
+        register: () => registerPlaygroundFiles(mountInventory(mountRoot, virtualRoot)),
+    };
+}
+
+/** The CLI has no view, so no platform has an entry call of its own. */
+export const cliDocumentChecker = createDocumentChecker();
+
+/**
+ * Run one document with hot reload and, optionally, a terminal REPL. Returns the process status.
+ */
+export async function runHotCommand(request: HotCommandRequest): Promise<number> {
+    const file = resolve(request.file);
+    const mount = mountDocument(file);
+    const { path } = mount;
+    const engine = request.engine ?? 'reference';
 
     const files = new MemoryFiles();
     const seed = parseSeedText(process.env.LAMINAR_SEED);
 
     /** One map for the session's lifetime; its entries change only when the platform does. */
     const foreign = new Map<string, ForeignOperation>();
+    /** The same operations for the TypeScript engine, by adapter symbol. */
+    const hostOperations: Record<string, (...args: any[]) => unknown> = {};
     let foreignKey: string | undefined;
 
     /**
@@ -199,10 +226,7 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
         process.stdout.write(`\x1b[H\x1b[2J${text}`);
     };
 
-    const selectForeign = (
-        platform: string,
-        checked: ReturnType<typeof checkPlaygroundSource>,
-    ): void => {
+    const selectForeign = (platform: string, checked: CheckedDocument): void => {
         const operations = checked.hosted?.operations;
         // The same host keeps its random stream across a swap; its file store lives in `files`.
         // A contract edit that adds or removes an operation does rebuild it, because the map is
@@ -211,6 +235,7 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
         if (key === foreignKey) return;
         foreignKey = key;
         foreign.clear();
+        for (const symbol of Object.keys(hostOperations)) delete hostOperations[symbol];
         if (!checked.hosted) return;
         const platformOperations =
             platform === demoIoPlatformId
@@ -228,6 +253,7 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
             program: checked.program,
         });
         for (const [id, operation] of adapter.foreign) foreign.set(id, operation);
+        Object.assign(hostOperations, adapter.hostOperations);
     };
 
     /** The REPL's own terminal, once one is attached. */
@@ -250,10 +276,10 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
 
     const loadDocument: HotDocumentLoader = (source, documentPath) => {
         const at = documentPath ?? path;
-        registerPlaygroundFiles(mountInventory(mountRoot));
-        let checked: ReturnType<typeof checkPlaygroundSource>;
+        mount.register();
+        let checked: CheckedDocument;
         try {
-            checked = checkPlaygroundSource(source, checkOptions(at));
+            checked = cliDocumentChecker.checkSource(source, checkOptions(at));
         } catch (error) {
             if (error instanceof CompileError) return { ok: false, message: error.render() };
             return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -283,7 +309,13 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
             sources: checked.sources,
             platform,
             ...(checked.hosted
-                ? { hosted: { platform, operations: checked.hosted.operations } }
+                ? {
+                      hosted: {
+                          platform,
+                          operations: checked.hosted.operations,
+                          hostOperations: checked.hosted.hostOperations,
+                      },
+                  }
                 : {}),
             entry,
             ...(checked.cells.length
@@ -313,11 +345,22 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
         makeCellChecker: (source, documentPath) =>
             // A cell's deferred type error is reported as that cell's outcome when it runs, so the
             // checker need not also print it, once for every check of every later cell.
-            playgroundPromptChecker(source, {
+            cliDocumentChecker.promptChecker(source, {
                 ...checkOptions(documentPath ?? path),
                 onTypeErrors: () => {},
             }),
         foreign,
+        ...(engine === 'ts'
+            ? {
+                  createSession: (core) =>
+                      createTsHotSession({
+                          ...core,
+                          hostOperations,
+                          emitCache: cliDocumentChecker.session.emit,
+                          optimizationMemo: cliDocumentChecker.session.optimization,
+                      }),
+              }
+            : {}),
         readSource: () => readFileSync(file, 'utf8'),
         sourceVersion: () => statSync(file).mtimeMs,
     };
@@ -341,6 +384,7 @@ export async function runHotCommand(request: HotCommandRequest): Promise<number>
             },
             ...(link ? { link } : {}),
             repl: request.repl,
+            ...(request.stayOpen ? { stayOpen: true } : {}),
             hotReload: request.watch ?? true,
         });
     } finally {

@@ -2329,7 +2329,7 @@ semantics.
 
 A host whose only adapter is `ts-browser` needs an `entryCall(args): string` returning a **Laminar
 call expression** (image-draw returns `platformRunInput([:bytes:])`); it replaces the default
-`${entries[0]}()` linked by `web/bundled-platforms.ts`. Editor checks and proposals call it with
+`${entries[0]}()` linked by `src/project-files.ts`. Editor checks and proposals call it with
 `undefined`, so the call must then be valid and harmless (an empty configuration). A platform whose
 document check needs its input encoded on the main thread gets its `derives schema` descriptors and
 generated encoders in the document summary (`PlatformSchema = { name, descriptor, runtime }`): the
