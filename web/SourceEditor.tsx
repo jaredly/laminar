@@ -19,8 +19,10 @@ export const SourceEditor = React.forwardRef<
         onChange: (source: string) => void;
         /** What the checker last found, with the text it found it in, which may be older. */
         highlights?: SourceHighlights;
+        /** Off shows only the lexical colors: no semantic classes, and no tooltips. */
+        semanticColors?: boolean;
     }
->(function SourceEditor({ value, onChange, highlights }, ref) {
+>(function SourceEditor({ value, onChange, highlights, semanticColors = true }, ref) {
     const element = React.useRef<HTMLDivElement>(null);
     const gutter = React.useRef<HTMLDivElement>(null);
     const jar = React.useRef<CodeJar | null>(null);
@@ -35,6 +37,10 @@ export const SourceEditor = React.forwardRef<
     currentValue.current = value;
     // The last results, moved along with every edit since.
     const semantic = React.useRef(noHighlights);
+    const showSemantic = React.useRef(semanticColors);
+    showSemantic.current = semanticColors;
+    // What the editor paints: nothing from the checker while the toggle is off.
+    const shown = () => (showSemantic.current ? semantic.current.highlights : []);
     const composing = React.useRef(false);
     React.useImperativeHandle(ref, () => ({
         focusAt(offset) {
@@ -124,7 +130,7 @@ export const SourceEditor = React.forwardRef<
             (target) => {
                 const source = target.textContent ?? '';
                 semantic.current = shiftHighlights(semantic.current, source);
-                paint(target, source, semantic.current.highlights);
+                paint(target, source, shown());
             },
             { tab: '    ', history: false },
         );
@@ -157,20 +163,25 @@ export const SourceEditor = React.forwardRef<
     React.useEffect(() => {
         if (jar.current?.toString() !== value) jar.current?.updateCode(value);
     }, [value]);
-    // New results repaint the same text, so the caret is put back and focus is not taken. A
-    // composition is left alone; the repaint that follows it shows them.
-    React.useEffect(() => {
+    // New results and the toggle repaint the same text, so the caret is put back and focus is not
+    // taken. A composition is left alone; the repaint that follows it shows them.
+    const repaint = () => {
         const editor = jar.current;
         const node = element.current!;
-        semantic.current = highlights ?? noHighlights;
         if (!editor || composing.current) return;
         const focused = document.activeElement === node;
         const caret = focused ? editor.save() : undefined;
         const source = editor.toString();
         semantic.current = shiftHighlights(semantic.current, source);
-        paint(node, source, semantic.current.highlights);
+        paint(node, source, shown());
         if (caret) editor.restore(caret);
+    };
+    // Kept apart, so a toggle does not reset the results shifted across edits since.
+    React.useEffect(() => {
+        semantic.current = highlights ?? noHighlights;
+        repaint();
     }, [highlights]);
+    React.useEffect(() => repaint(), [semanticColors]);
     return (
         <div className="source-editor-frame">
             <div className="source-editor-gutter" aria-hidden="true">

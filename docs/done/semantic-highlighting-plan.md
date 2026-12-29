@@ -140,7 +140,7 @@ covers what the editor shows meanwhile.
 
 Verify in Chromium with a screenshot of one example that shows every row of both tables.
 
-### 6. Legend and toggle (simple)
+### 6. Legend and toggle (simple) — done
 
 - Add a "Semantic colors" toggle to the source panel, on by default, saved in `localStorage`.
 - Add a small legend next to it, with each sample styled by the same CSS classes as the editor.

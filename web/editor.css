@@ -267,6 +267,73 @@ select {
     text-decoration: underline solid;
     border-bottom: 2px dotted;
 }
+/*
+ * The toggle and legend above the source. Samples set no color of their own, so the modifier
+ * colors above apply to them unchanged.
+ */
+.semantic-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 18px;
+    padding: 7px 18px;
+    border-bottom: 1px solid #283344;
+    color: #93a4b8;
+    font-size: 11px;
+}
+.semantic-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    color: #dce5ef;
+    cursor: pointer;
+}
+.semantic-toggle input {
+    margin: 0;
+    accent-color: #a5e5c8;
+    cursor: pointer;
+}
+.semantic-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 18px;
+    color: #e0e7ef;
+    transition: opacity 0.15s;
+}
+.semantic-bar.is-off .semantic-legend {
+    opacity: 0.5;
+}
+.semantic-legend-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.semantic-legend-item {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    white-space: nowrap;
+}
+/* Longhands: a font shorthand would reset the italic and bold of the modifiers. */
+.semantic-sample {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.6;
+}
+.semantic-legend-label {
+    color: #8596ac;
+}
+.semantic-legend-note {
+    flex-basis: 100%;
+    margin: 0;
+    color: #8c9cb0;
+    font-size: 10px;
+}
 .panel-footer {
     display: flex;
     justify-content: space-between;
