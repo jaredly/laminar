@@ -34,7 +34,7 @@ export type PlatformPackage = {
     id: string;
     /** The canonical directory of the package. */
     root: string;
-    /** The package's `platform.json`. Only the selected package's adapters and entries are used. */
+    /** The package's `platform.json`, including adapters available for operations reuse. */
     manifest: LocalPlatform;
     /** `platform.lm`; absent only for a package made from a manifest alone. */
     contract?: SourceUnit;
