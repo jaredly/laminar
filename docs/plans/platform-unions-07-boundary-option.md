@@ -111,7 +111,7 @@ If any layout or emitter difference appears, revise this plan before stage 1; do
 Targeted checks: `bun test test/boundary/options.test.ts test/boundary/nominal-sums.test.ts
 test/boundary/contracts.test.ts test/boundary/fingerprint.test.ts test/boundary/emit.test.ts`.
 
-## Stage 2: TypeScript confirmation (simple)
+## Stage 2: TypeScript confirmation (simple) — complete
 
 The TS stop-gap is now the ordinary path. Add TypeScript runtime and declaration coverage in
 `test/boundary/ts-options.test.ts` (extending the `ts-recursive` harness):
@@ -128,7 +128,7 @@ The TS stop-gap is now the ordinary path. Add TypeScript runtime and declaration
 Targeted checks: `bun test test/boundary/ts-options.test.ts test/boundary/ts-recursive.test.ts
 test/platforms/phase6-tea-ui.test.ts`.
 
-## Stage 3: C conversion coverage (simple)
+## Stage 3: C conversion coverage (simple) — complete
 
 Expect no converter change: the nominal-sum C path already handles `Option`'s boxed union layout.
 If stage 0 found a real gap, fix the shared nominal-sum conversion rather than branching on the
@@ -144,7 +144,7 @@ ASan/UBSan with optimization off and on:
 
 Targeted checks: `bun test test/boundary/c-options.test.ts` (both optimization settings).
 
-## Stage 4: Go conversion coverage (simple)
+## Stage 4: Go conversion coverage (simple) — complete
 
 Expect no converter change; any gap belongs in the shared nominal-sum Go conversion. Add
 `test/boundary/go-options.test.ts` running a real Go host:
@@ -157,13 +157,13 @@ Expect no converter change; any gap belongs in the shared nominal-sum Go convers
 
 Targeted checks: `bun test test/boundary/go-options.test.ts`.
 
-## Stage 4b: direct Wasm conversion coverage (simple)
+## Stage 4b: direct Wasm conversion coverage (simple) — complete
 
 Expect no bridge change if stage 0 found none. Add the same round trips, depth cap and invalid-value
 cases for `wasm-direct-node`, following `test/boundary/recursive-conformance-direct-host.ts`.
 `wasm-direct-browser` uses the same bridge and loader, so one browser smoke case is enough.
 
-## Stage 5: conformance on all six profiles (simple)
+## Stage 5: conformance on all six profiles (simple) — complete
 
 Add `test/boundary/option-conformance.test.ts` with a shared corpus and per-profile hosts,
 mirroring `recursive-conformance` and `list-conformance`. Native and Node profiles execute it,
