@@ -20,6 +20,9 @@ emit checker infer GeneratedChecker
 emit environment insertAndLookup GeneratedEnvironment
 emit pair-lens replaceFirst GeneratedPairLens
 emit scanner scanOrRecover GeneratedScanner
+emit loops anyInList GeneratedListLoop
+emit loops anyInTree GeneratedTreeWalk
+emit loops anyOnStack GeneratedStackWalk
 emit ../state/Item Item.Edit.apply GeneratedItem
 bun "$repo/examples/state/emit-seq-proof.ts" > "$work/GeneratedSeq.lean"
 
@@ -39,3 +42,6 @@ check_proof GeneratedPairLens PairLens
 check_proof GeneratedScanner Scanner
 check_proof GeneratedItem ../state/ItemLaws
 check_proof GeneratedSeq ../state/SeqLaws
+check_proof GeneratedListLoop ListLoop
+check_proof GeneratedTreeWalk TreeWalk
+check_proof GeneratedStackWalk StackWalk

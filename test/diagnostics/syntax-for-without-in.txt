@@ -1,0 +1,6 @@
+parse error [syntax]: a `for` names what it goes over after `in`
+  --> syntax-for-without-in.lm:2:11
+    |
+  2 |     for x of xs { g(x) }
+    |           ^^
+  = help: write `for x in source { ... }`, or `for ~x in ~source { ... }` to borrow

@@ -1,21 +1,27 @@
+import { alwaysAgain, loopStorage } from '@/src/backend/imperative/loop-storage.ts';
 import { forgetGone } from '@/src/backend/lens-joins.ts';
+import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { ConcreteBlock } from '@/src/concrete-ir/concrete-ir.ts';
-import type { Cell, Data } from '../storage.ts';
+import { expression as code, type Cell, type Data, type Leaf } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { leave } from './errors.ts';
 import { joinPaths, phi, type Path } from './joins.ts';
+import { unsupported } from './layouts.ts';
 import type { Operands } from './operands.ts';
+import { settle, through } from './projections.ts';
 import {
+    declare,
     fresh,
     nothing,
+    onDemand,
     type FunctionState,
     type Handler,
     type Lens,
     type LowerBlock,
     type Of,
 } from './state.ts';
-import { read } from './storage.ts';
+import { addressed, read, sumWriteBack } from './storage.ts';
 
 export function lowerThrow(
     f: FunctionState,
@@ -53,6 +59,148 @@ export function lowerScope(
     f.values.set(i.out.id, result);
     const data = f.dataValues.get(i.body.result);
     if (data) f.dataValues.set(i.out.id, data);
+}
+
+export function lowerLoop(
+    f: FunctionState,
+    i: Of<'loop'>,
+    body: Statement[],
+    lowerBlock: LowerBlock,
+): void {
+    const { low, storage, lensMaps } = f;
+    const { go } = low.code;
+    const entering = lensMaps.snapshot();
+    const pass: Statement[] = [];
+    const next = i.each && listWalk(f, i.each, body);
+    const homes = new Map<string, Home>();
+    const finish = loopStorage(storage, low.layouts.layout, (data, layout) => {
+        const home = new Home(f, layout, data, body);
+        homes.set(home.name, home);
+        return { expression: home.expression, key: home.name, layout };
+    });
+    const advance = next?.(pass);
+    const again = lowerBlock(f, i.body, pass);
+    if (i.body.diverges) finish();
+    else {
+        const forever = alwaysAgain(i.body);
+        const condition = forever ? 'true' : declare(f, i.body.layout, code(again), pass);
+        const writes: Statement[] = [];
+        // The next values are all taken before any home is set, as for a parallel assignment.
+        finish((home, data) => {
+            const local = homes.get(home.key ?? '');
+            if (local) return local.set(data, pass, writes);
+            const value = declare(f, home.layout, read(low, data, home.layout), pass);
+            if (home.address) writes.push(go`${through(low, home)} = ${value}`);
+            else if (home.scattered) {
+                const { lens, layout } = home.scattered;
+                sumWriteBack(low, lens, layout, value, writes);
+            }
+        });
+        pass.push(writes);
+        if (!forever)
+            pass.push({ kind: 'if', arms: [{ condition: go`!${condition}`, body: ['break'] }] });
+        if (advance) pass.push(advance);
+    }
+    lensMaps.restore(entering);
+    body.push({ head: 'for', body: pass });
+    f.values.set(i.out.id, () => low.code.zero(i.out.layout));
+}
+
+/**
+ * A local that holds something from one pass to the next. Go allows none that is only set, so it is
+ * declared, and set, when something first reads it.
+ */
+class Home {
+    readonly name: string;
+    readonly expression: () => Expr;
+    private demanded = false;
+    private readonly sets: (() => void)[] = [];
+
+    constructor(
+        private readonly f: FunctionState,
+        private readonly layout: string,
+        initial: Data,
+        body: Statement[],
+    ) {
+        this.name = fresh(f);
+        const at: Statement[] = [];
+        body.push(at);
+        this.expression = onDemand(this.name, () => {
+            this.demanded = true;
+            declare(f, layout, read(f.low, initial, layout), at, this.name);
+            this.sets.forEach((set) => set());
+        });
+    }
+
+    /** At the end of `pass`, take `data`, and in `writes` leave it here. */
+    set(data: Data, pass: Statement[], writes: Statement[]): void {
+        const taken: Statement[] = [],
+            written: Statement[] = [];
+        pass.push(taken);
+        writes.push(written);
+        const set = () => {
+            const { f, layout } = this;
+            const value = declare(f, layout, read(f.low, data, layout), taken);
+            written.push(f.locals.assign(this.name, value));
+        };
+        if (this.demanded) set();
+        else this.sets.push(set);
+    }
+}
+
+/**
+ * A pointer walk along the list that `list` is a lens on. The answer starts a pass: it leaves the
+ * loop after the last element, lends the next one where it is, and gives what moves on from it.
+ */
+function listWalk(
+    f: FunctionState,
+    { list, element }: NonNullable<Of<'loop'>['each']>,
+    body: Statement[],
+): (pass: Statement[]) => Statement {
+    const { low, locals, storage } = f;
+    const { endpoint, layout, tagOf, variant } = low.layouts;
+    const { caseMember, tagValue, type } = low.names;
+    const { dot, go } = low.code;
+    const lens = f.lenses.get(list)!;
+    const id = endpoint(f.outputLayouts.get(list)!, 'read');
+    const more = tagOf(id, 'cons');
+    const held = variant(id, more);
+    const [item, tail] = layout(held.layout).fields;
+    if (!held.boxed || item?.kind !== 'value' || tail?.kind !== 'value')
+        return unsupported('A list without boxes');
+    const rest = fresh(f);
+    body.push(locals.declaration(rest, type(id), read(low, storage.get(lens.view), id)));
+    locals.mutable(rest);
+    lens.finish(body);
+    /** `rest` moves on only as a pass ends, so this names the same box all through it. */
+    const box = dot(rest, caseMember(id, more));
+    return (pass) => {
+        pass.push({
+            kind: 'if',
+            arms: [
+                { condition: go`${dot(rest, 'tag')} != ${tagValue(id, more)}`, body: ['break'] },
+            ],
+        });
+        const place = dot(box, item.name);
+        const lent: Leaf = {
+            expression: place,
+            layout: item.layout,
+            ...addressed(low, place),
+            heap: true,
+        };
+        const view = storage.own(lent);
+        const readOnly = f.reading.lenses.has(element.id);
+        // A write reaches the element where it happens.
+        if (!readOnly && !Array.isArray(view)) f.inPlaceCells.add(view.cell);
+        f.lenses.set(element.id, {
+            view,
+            readOnly,
+            finish: (output) => {
+                if (!readOnly) storage.put(view, settle(f, lent, storage.get(view), output));
+            },
+        });
+        return go`${rest} = ${dot(box, tail.name)}`;
+    };
 }
 
 /** A side of a `try`: what it does, then how it leaves. Without `data`, it always throws. */

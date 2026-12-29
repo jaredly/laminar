@@ -72,6 +72,8 @@ export function methodTargetFromScheme(
     qualified: string,
     definition: string,
     loc: number,
+    /** A `where` clause may ask for a method that takes its receiver as a lens. */
+    lensReceiver = false,
 ): MethodTarget {
     const body = scheme.body;
     if (body.tag !== 'fn')
@@ -82,7 +84,7 @@ export function methodTargetFromScheme(
         );
     requireMethodEligibility(
         body.args.length,
-        body.args[0] !== undefined && body.args[0].tag !== 'plain',
+        !lensReceiver && body.args[0] !== undefined && body.args[0].tag !== 'plain',
         qualified,
         loc,
     );

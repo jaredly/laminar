@@ -357,7 +357,8 @@ an address. A known scalar native with owned scalar operands runs as a raw Wasm 
 (shared with its boxed wrapper), reading boxed operands without allocating; checked failures
 raise the same error and take the same unwind and handler branch as the wrapper. A bound place
 that is only scalar-read and dropped without disposal, with no address taken, move, write,
-escape or deferred restoration, becomes a typed local instead of a cell and lens. Case and try
+escape or deferred restoration, becomes a typed local instead of a cell and lens. In code with a
+`for` loop it may also be moved out of and written whole. Case and try
 joins use a typed local only when every incoming path has the same scalar layout and no path
 needs an address. A self tail call unboxes eligible scalar parameters once before its loop and
 updates separate typed loop locals from staged next operands, boxing the result at the function
@@ -403,7 +404,9 @@ trap distinct. A helper is emitted only when its body, function overhead and all
 cleanup reduce to `br_if` or a trap. Traps, diagnostics and function names stay in the binary;
 custom-section bytes are measured separately from code bytes.
 
-Slots and projections are runtime lens descriptors. Type-changing writes replace value
+Slots and projections are runtime lens descriptors. A borrow of a projection of anything but a
+single cell is made of the address it names (`lens_place`), so a walk down a structure does not
+build a chain of projections. Dropping data that can hold no closure or lens does nothing. Type-changing writes replace value
 references. Tuple lenses compose component lenses; projection and constructor lenses
 forward reads and writes. Returned lenses carry generated restoration continuations and
 their captured environments. Finishing a descriptor runs once. Lexical cleanup, owned
@@ -425,7 +428,7 @@ storage is reclaimed together after printing and disposing the entry result.
 
 ### Arena checkpoints for proven discard calls
 
-One provable region form is reused during a run. When a direct call's result is immediately
+Two provable region forms are reused during a run: a pass of a `for` loop, described below, and this one. When a direct call's result is immediately
 destructured by a `scope` that returns only a scalar or unit, and the call is preceded only by
 read-only `acquire`/`make-callable` setup, lowering can reclaim the storage allocated for that
 call once its extraction cleanup has run. The analysis in `src/backends/wasm/lower/arena.ts`
@@ -448,6 +451,12 @@ each surviving scalar into a raw local, and rewinds the cursor only on the norma
 allocated inside the call survives. Tail jumps and unproven branches never rewind. Peak cursor is
 reduced even though linear-memory capacity does not shrink; `main`'s reset, the loader's
 per-entry rewind, permanent constant storage (`base`) and `maxMemoryPages` are unaffected.
+A pass of a `for` loop is rewound at its end on the same terms: nothing older than the pass is
+written with a pointer, no `try`, `throw`, deferred restoration or call of unknown effect is in it,
+and all that leaves it is the raw `Bool` that says whether to go on. A code with a loop keeps each
+eligible scalar place in a typed local even where it writes it, so a counter or a sum is no such
+write. A pass of a user walker is a self tail call, and is not rewound.
+
 `WasmOptions.poisonReclaimed` is a test-only build option that fills the reclaimed range with
 `0xA5` before rewinding, exposing stale reads and checking that reused slots receive fresh
 headers and completion state.
@@ -510,7 +519,7 @@ fixtures check rejection rather than execution.
 
 - **Memory use grows during an entry, except at proven discard regions.** Physical storage is
   normally reclaimed only at entry completion, even when logical ownership cleanup has already
-  run; the discard-call checkpoint above is the one exception. Boxed scalars, aggregate
+  run; the checkpoints above are the exceptions. Boxed scalars, aggregate
   references, lens descriptors, and restoration environments add allocation and indirection
   overhead. A long computation without a proven region can reach the default 16 MiB arena limit
   with little live source data. Increasing `maxMemoryPages` raises the budget, not the

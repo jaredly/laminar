@@ -420,7 +420,7 @@ const isIdentifier = (name: string): boolean => {
     return token?.kind === 'identifier' && token.start === 0 && token.end === name.length && !extra;
 };
 const reserved = new Set(
-    'fn let mut own alias type impl derive effect hosted const test rejects app platform import exposing as requires uses exposes if then else match true false try catch throw inject async'.split(
+    'fn let mut own alias type impl derive effect hosted const test rejects app platform import exposing as requires uses exposes if then else for match true false try catch throw inject async'.split(
         ' ',
     ),
 );

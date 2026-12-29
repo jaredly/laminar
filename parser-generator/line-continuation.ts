@@ -6,6 +6,7 @@ import type { Node, SourceGap } from './lexer.ts';
 
 /** Binary operators that may end a line and continue the expression on the next one. */
 export const trailingBinaryOperators: ReadonlySet<string> = new Set([
+    '..',
     '||',
     '&&',
     '==',

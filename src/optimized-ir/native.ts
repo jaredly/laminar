@@ -67,6 +67,8 @@ export function operands(i: Instruction): readonly ValueId[] {
         case 'try':
         case 'scope':
             return [];
+        case 'loop':
+            return i.each ? [i.each.list] : [];
     }
 }
 
@@ -139,6 +141,7 @@ function rewriteBlock(b: IRBlock, uses: Map<ValueId, number>): void {
                     args: i.args,
                     ...(i.unwind ? { unwind: i.unwind } : {}),
                     ...(i.uncaught ? { uncaught: true } : {}),
+                    ...(i.throwsNothing ? { throwsNothing: true } : {}),
                 });
                 continue;
             }

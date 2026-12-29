@@ -751,6 +751,27 @@ export function inferRepresentations(
                     callBack(i.out.id, direct, args, record.calls, chain);
                     break;
                 }
+                case 'loop': {
+                    if (i.out.type.tag !== 'plain') return fail('A loop produced a lens');
+                    // An earlier pass may have put another function in a place.
+                    s.knownPlaces.clear();
+                    const pass = clone(s);
+                    if (i.each) {
+                        const { list, element } = i.each;
+                        shape(get(s, list));
+                        if (element.type.tag !== 'flow') return fail('A loop lends data');
+                        // Each element is lent where it is, as the native index does.
+                        const lent: ValueRepresentation = {
+                            kind: 'lens',
+                            shape: reps.thin(element.type.read, element.type.write),
+                        };
+                        pass.values.set(element.id, lent);
+                        record.values.push({ value: element.id, representation: lent });
+                    }
+                    block(unit, i.body, pass, record, chain, escaping);
+                    out = typeRep(i.out.type.value);
+                    break;
+                }
                 case 'scope': {
                     s.knownPlaces.clear();
                     const nested = clone(s);

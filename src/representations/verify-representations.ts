@@ -602,6 +602,25 @@ export function verifyRepresentations(
                         );
                         break;
                     }
+                    case 'loop': {
+                        s.knownPlaces.clear();
+                        const pass = clone(s);
+                        if (i.each) {
+                            const { list, element } = i.each;
+                            // `List` holds itself, so no lens on one is scattered.
+                            if (lens(get(s, list)).kind !== 'thin')
+                                fail('A loop must go over a list through one lens');
+                            const lent =
+                                annotations.get(element.id) ?? fail('Missing temporary annotation');
+                            usedValues.add(element.id);
+                            fit(lent.representation, element.type);
+                            if (lens(lent.representation).kind !== 'thin')
+                                fail('A loop must lend each element as one lens');
+                            pass.values.set(element.id, lent.representation);
+                        }
+                        block(i.body, pass);
+                        break;
+                    }
                     case 'scope': {
                         s.knownPlaces.clear();
                         const nested = clone(s);

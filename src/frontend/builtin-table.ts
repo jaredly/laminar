@@ -50,6 +50,9 @@ export const builtinSourceInventory: readonly BuiltinSourceEntry[] = [
         '[]',
         '[::]',
         '[:push:]',
+        // How a `for mut x` loop takes elements out (`src/typed-ir/lower-typed.ts`). No source spells them.
+        '[:reverse:]',
+        '[:pop:]',
     ].map((native): BuiltinSourceEntry => ({ native, visibility: 'intrinsic' })),
     ...[
         // General-purpose operations.

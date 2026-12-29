@@ -14,6 +14,7 @@ import {
     linearPatternFields,
     linearRecord,
     linearScalar,
+    linearTogether,
     linearTuple,
     literalLinearType,
     mapLinearType,
@@ -265,6 +266,54 @@ export function verifyLinearTypes(
                     matches(type(arg), callee.args[i]!, `argument ${i + 1}`),
                 );
                 exact(callee.result, declared, 'call result');
+                return;
+            }
+            case 'view': {
+                const seen = type(expr.value);
+                if (hasPutBack(seen)) fail('a put-back obligation is only seen', origin);
+                exact(linearTuple([seen, seen]), declared, 'view');
+                return;
+            }
+            case 'loop': {
+                const { each } = expr;
+                const list = each && type(each.list);
+                if (list && (list.tag !== 'con' || list.name !== 'List'))
+                    return fail('a loop goes over the elements of a list', origin);
+                const element = list?.tag === 'con' ? list.args[0]! : undefined;
+                if (each) {
+                    exact(requireType(each.element.type, 'an element'), element!, 'loop element');
+                    bind(each.element);
+                }
+                sameLength(expr.initial, expr.params, 'loop');
+                const state = expr.params.map((param, i) => {
+                    const held = requireType(param.type, param.hint);
+                    exact(type(expr.initial[i]!), held, 'loop parameter');
+                    bind(param);
+                    return held;
+                });
+                const given = (back: LinearType | undefined): LinearType[] => [
+                    ...(back && !each?.reads ? [back] : []),
+                    ...state,
+                ];
+                const next = [linearScalar('Bool'), ...given(element)];
+                if (!expr.throws) {
+                    checkBlock(expr.body, linearTogether(next));
+                    exact(linearTogether(given(list)), declared, 'loop result');
+                    return;
+                }
+                if (declared.tag !== 'outcome' || !declared.raised)
+                    return fail('a loop that throws gives an outcome', origin);
+                const [error, ...left] = declared.raised;
+                if (!error) return fail('a loop that throws gives no error', origin);
+                const back = list && !each?.reads ? [list] : [];
+                if (back.length) exact(requireType(left[0], 'a list'), list!, 'loop list');
+                checkBlock(expr.body, {
+                    tag: 'outcome',
+                    ok: next,
+                    raised: [error, ...back.map(() => element!), ...left.slice(back.length)],
+                });
+                if (declared.ok) exact(linearTuple(declared.ok), linearTuple(given(list)), 'loop');
+                else if (each) fail('a loop over a list may end without a throw', origin);
                 return;
             }
             case 'match': {

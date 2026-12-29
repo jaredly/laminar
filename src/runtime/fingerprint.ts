@@ -157,14 +157,22 @@ export function interfaceFingerprint(
     walkSemantic(type, { con: (name) => named.add(name), effects: () => {} });
     return stableHash(
         JSON.stringify([
-            schemeFingerprint({ ...signature, type }),
+            schemeFingerprint({
+                quantified: [
+                    ...(signature.quantified ?? []),
+                    ...constraints.flatMap((c) => c.each ?? []),
+                ],
+                type,
+            }),
             ownershipKey(type),
             effectsFingerprint(type),
             signature.quantified?.length ?? 0,
             signature.bounds ?? [],
             signature.rows ?? [],
             signature.callsOnce ?? [],
-            ...(constraints.length ? [constraints.map((c) => c.member)] : []),
+            ...(constraints.length
+                ? [constraints.map((c) => [c.member, c.each?.length ?? 0])]
+                : []),
             [...named].sort().flatMap((name) => {
                 const hash = typeInterface(name);
                 return hash === undefined ? [] : [[name, hash]];
@@ -331,6 +339,9 @@ function collectTypeUniverse(
                 break;
             case 'try':
                 flow(i.caught.type);
+                break;
+            case 'loop':
+                if (i.each) flow(i.each.element.type);
                 break;
             case 'case':
                 i.cases.forEach((arm) => {

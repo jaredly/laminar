@@ -1,0 +1,6 @@
+parse error [syntax]: this is not a complete pattern
+  --> syntax-for-parentheses.lm:2:10
+    |
+  2 |     for (x in xs) { g(x) }
+    |          ^^^^^^^
+  = help: write `for x in source { ... }`, or `for ~x in ~source { ... }` to borrow

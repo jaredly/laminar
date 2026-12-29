@@ -787,6 +787,7 @@ describe('prelude listing', () => {
             'List',
             'Option',
             'Result',
+            'Range',
         ]);
         // Operators, retained globals, qualified members and the Option/Result constructors.
         for (const term of [

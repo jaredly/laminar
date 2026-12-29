@@ -288,7 +288,8 @@ fn each(fs: List((mut ~(Item, (String, Int))) => ~Item), mut ~x: mut ~(Item, (St
 ];
 
 describe('what fits where', () => {
-    const backends = [...new Set([...selectedBackends(), 'reference' as const, 'ts' as const])];
+    const always = ['reference', 'linear', 'ts'] as const;
+    const backends = [...new Set([...selectedBackends(), ...always])];
     for (const { name, source, expected } of accepted) {
         for (const backend of backends)
             it.skipIf(!backendAvailable(backend))(

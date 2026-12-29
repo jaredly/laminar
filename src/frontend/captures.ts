@@ -1,5 +1,6 @@
 import { itemValues, names, type ArmPat, type Linear, type Lens, type Term } from './ast.ts';
 import { taskStart } from './task-library.ts';
+import { walkMode, walkers } from './where-clauses.ts';
 
 /** Preserve value/lens positions through nested calls; a lens callee is still a value use. */
 export function captureUses(
@@ -15,6 +16,8 @@ export function captureUses(
          * they may name a member of the receiver rather than a definition in scope.
          */
         candidates = new Set<string>(),
+        /** The members that walk what the loops go over, which are `candidates` too. */
+        loops = new Set<string>(),
         /** The node that uses each captured name first. */
         firstUses = new Map<string, Linear | Lens>(),
         /** The lexical names in scope where that first use appears, for spelling suggestions. */
@@ -100,6 +103,15 @@ export function captureUses(
             case 'let':
                 linear(n.body, letScope(n, scope));
                 return;
+            case 'for':
+                // `start..end` is known to be a `Range`, which no member here walks.
+                if (!(n.source.type === 'constructor' && n.source.name === 'Range')) {
+                    loops.add(walkers[walkMode(n)]);
+                    candidates.add(walkers[walkMode(n)]);
+                }
+                term(n.source, scope);
+                linear(n.body, bind(scope, n.pat));
+                return;
             case 'case':
                 term(n.value, scope);
                 n.cases.forEach((c) => linear(c.body, bind(scope, c.pat)));
@@ -147,5 +159,5 @@ export function captureUses(
         }
     };
     term(body, bound);
-    return { values, lenses, candidates, firstUses, firstScopes };
+    return { values, lenses, candidates, loops, firstUses, firstScopes };
 }

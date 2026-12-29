@@ -213,9 +213,23 @@ const foreign: Record<string, string> = {
     def: 'write `fn name(a, b) { ... }`',
     return: 'leave out `return`: a block has the value of its last expression',
     pub: 'every member is public, so leave out `pub`',
-    while: 'there are no loops: write a function that calls itself',
-    for: 'there are no loops: write a function that calls itself',
+    while: 'write a function that calls itself, or `for x in source { ... }` to go over a collection',
 };
+
+const forHelp = 'write `for x in source { ... }`, or `for ~x in ~source { ... }` to borrow';
+const noForBlock = (at: Span): Explanation => ({
+    message: '`for` needs a `{...}` block after its source',
+    at,
+    help: [forHelp],
+});
+/** Whether the part at fault is in the header of a `for`, and whether that has a block after it. */
+function inForHeader(path: Part[], v: Source): 'no block' | 'header' | undefined {
+    const at = path.findLastIndex((p, i) => i < path.length - 1 && v.text(v.words(p)[0]) === 'for');
+    if (at < 0) return undefined;
+    const last = v.words(path[at]!).at(-1);
+    if (!v.isWrapper(last, '{')) return 'no block';
+    return same(last!, path[at + 1]!) ? undefined : 'header';
+}
 
 /** Whether `path[i + 1]` is a block of arms in `path[i]`; undefined if it is no block at all. */
 function holdsArms(path: Part[], i: number, v: Source): boolean | undefined {
@@ -514,6 +528,14 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
             help: [foreign[head]!],
         };
 
+    const joined = v.inside(part).find((p) => /^\.\.[-!~#]$/.test(v.text(p) ?? ''));
+    if (joined)
+        return {
+            message: `\`${v.text(joined)}\` reads as one operator`,
+            at: v.span(joined),
+            help: [`put a space after \`..\`, as in \`0.. ${v.text(joined)!.slice(2)}n\``],
+        };
+
     const fat = v.operator(part, '=>');
     if (fat && isArm(path, v))
         return {
@@ -558,6 +580,17 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
             at: parts[1] ? v.span(parts[1]) : v.span(part),
             label: 'expected `->`',
         };
+    // A header with the wrong pieces: an action refuses one whose pieces do not fit together.
+    if (head === 'for' && v.text(parts[0]) === 'for' && !fault) {
+        const at = v.text(parts[1]) === 'mut' ? 2 : 1;
+        if (v.text(parts[at + 1]) !== 'in')
+            return {
+                message: 'a `for` names what it goes over after `in`',
+                at: v.span(parts[at + 1] ?? parts[at] ?? parts[0]!),
+                help: [forHelp],
+            };
+        if (!v.isWrapper(parts.at(-1), '{')) return noForBlock(v.span(part));
+    }
     if (head === 'match' && !parts.some((p) => v.isWrapper(p, '{')))
         return {
             message: 'the arms of a `match` go in `{ }`',
@@ -665,16 +698,22 @@ function explain(path: Part[], trace: Trace, v: Source): Explanation {
             };
         const help = fault.reason.startsWith('`if`')
             ? ['write each branch as a block: `if condition { ... } else { ... }`']
-            : [];
+            : fault.reason.startsWith('`for`')
+              ? [forHelp]
+              : [];
         return { message: fault.reason, at, help };
     }
 
+    const header = inForHeader(path, v);
+    if (header === 'no block') return noForBlock(v.span(part));
     const meant = intended(trace.evidence.refused(part, trace.layout)),
         bar = meant === 'pattern' && v.operator(part, '|');
     if (bar) return { message: nestedBar, at: v.span(bar) };
     return {
         message: `this is not a complete ${meant}`,
         at: v.span(part),
+        // `for (x in xs) { ... }`, as other languages write it.
+        ...(header ? { help: [forHelp] } : {}),
     };
 }
 

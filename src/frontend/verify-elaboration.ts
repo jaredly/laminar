@@ -273,6 +273,26 @@ export function verifyElaboration(e: Elaboration): void {
         if (e.nodes.find((n) => n.id === m.callee)!.kind !== 'id')
             fail('Method call target is not a member name', m.callee);
     });
+    const loops = unique(
+        (e.loops ?? []).map((l) => l.node),
+        'loop',
+    );
+    for (const n of e.nodes)
+        if (n.kind === 'for' && n.type && !loops.has(n.id)) fail('Missing loop metadata', n.id);
+    e.loops?.forEach((l) => {
+        node(l.node);
+        if (e.nodes.find((n) => n.id === l.node)!.kind !== 'for')
+            fail('Loop metadata is not of a loop', l.node);
+        if (!l.builtIn === !l.evidence) fail('A loop has no one walker', l.node);
+        type(l.element);
+        if (l.evidence) type(l.evidence.type);
+        for (const p of [...l.env, ...l.view, ...l.captured, ...l.local]) {
+            if (p.permit && !loans.has(p.permit)) fail('Unknown loop place permit', l.node);
+            if (!p.place.startsWith(`${e.id}/p`)) fail('Unscoped loop place', l.node);
+            path(p.path);
+            type(p.type);
+        }
+    });
     e.supplies?.forEach(node);
     e.moves?.forEach(node);
     e.copies?.forEach(node);
@@ -284,7 +304,9 @@ export function verifyElaboration(e: Elaboration): void {
             'instantiation parameter',
         );
         i.arguments.forEach((a) => {
-            if (!a.parameter.startsWith(`${i.definition}/q`))
+            const owner =
+                i.constraint === undefined ? `${i.definition}/q` : `${e.id}/c${i.constraint}.`;
+            if (!a.parameter.startsWith(owner))
                 fail('Instantiation names a parameter from another definition', i.node);
             type(a.type);
         });

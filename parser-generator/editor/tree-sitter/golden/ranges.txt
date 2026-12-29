@@ -1,0 +1,84 @@
+===
+tight bounds
+===
+0..n
+---
+(source_file
+  (postfix_expression
+    target: (decimal "0")
+    suffixes: (range_end
+      to: (lower_identifier "n"))))
+
+===
+bounds with suffixes
+===
+f(1)..state.count
+---
+(source_file
+  (postfix_expression
+    target: (lower_identifier "f")
+    suffixes: (arguments
+      args: (decimal "1"))
+    suffixes: (range_end
+      to: (lower_identifier "state"))
+    suffixes: "."
+    suffixes: (lower_identifier "count")))
+
+===
+operators beside the bounds
+===
+a + 1..n * 2
+---
+(source_file
+  (infix_expression
+    left: (lower_identifier "a")
+    op: (operator "+")
+    right: (postfix_expression
+      target: (decimal "1")
+      suffixes: (range_end
+        to: (lower_identifier "n")))
+    op: (operator "*")
+    right: (decimal "2")))
+
+===
+a negative end after a gap
+===
+0.. -1
+---
+(source_file
+  (logical_expression
+    left: (postfix_expression
+      target: (decimal "0")
+      suffixes: "..")
+    parts: (unary_expression
+      arg: (decimal "1"))))
+
+===
+copies at both ends
+===
+!v[0].x.. !n
+---
+(source_file
+  (logical_expression
+    left: (range_expression
+      target: (lower_identifier "v")
+      suffixes: (subscript
+        index: (decimal "0"))
+      suffixes: "."
+      suffixes: (lower_identifier "x")
+      suffixes: "..")
+    parts: (copy_expression
+      value: (lower_identifier "n"))))
+
+===
+spaced bounds
+===
+0 .. n - 1
+---
+(source_file
+  (infix_expression
+    left: (decimal "0")
+    op: (operator "..")
+    right: (lower_identifier "n")
+    op: (operator "-")
+    right: (decimal "1")))

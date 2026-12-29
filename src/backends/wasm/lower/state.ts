@@ -301,6 +301,8 @@ export class FunctionState {
     scalarPlaceLayouts: ReadonlyMap<string, string> = new Map();
     /** Places currently lowered as typed locals in this function. */
     scalarPlaces = new Map<string, ScalarPlace>();
+    /** Acquires that lower to nothing, since the swap they are for sets the local of the place. */
+    scalarAcquires: ReadonlyMap<string, string> = new Map();
     /** Scalar loop parameters that the self-tail jump updates directly. */
     readonly loopScalarPlaces = new Set<string>();
     /** Definitions omitted because they only feed a rewritten self tail call or direct call. */
@@ -488,7 +490,8 @@ export function blockValueUses(block: ConcreteBlock, out = new Set<string>()): S
             return;
         }
         if (i.op === 'borrow' || i.op === 'trap') return;
-        if (i.op === 'scope') {
+        if (i.op === 'scope' || i.op === 'loop') {
+            if (i.op === 'loop' && i.each) out.add(i.each.list);
             blockValueUses(i.body, out);
             return;
         }
@@ -609,7 +612,7 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
             );
             b.emit(drop(call('lens_set', lens.pointer, unit)));
         } else if (c.kind === 'discard') {
-            if (f.directValues.has(c.value)) continue;
+            if (f.directValues.has(c.value) || f.scalarAcquires.has(c.value)) continue;
             if (f.lensValues.has(c.value)) {
                 const lens = lensPointer(value(f, c.value), 'discard lens');
                 const held = value(f, c.value);

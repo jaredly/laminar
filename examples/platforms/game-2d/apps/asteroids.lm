@@ -106,11 +106,13 @@ fn across(d: Float, size: Float): Float {
 
 // A linear congruential generator, kept in the state so headless runs repeat exactly.
 //
-// The functions below take lenses on the fields they use, not on the whole State. A loop over
-// entities is a recursion, and it must compile to a C loop or thousands of entities overflow the
-// stack. On the C backend today that needs two things: it passes on only lenses it was given (not
-// `~state`), and no record copied out of a vector is still in scope at the recursive call. So
-// each element is read in a small helper of its own.
+// The functions below take lenses on the fields they use, not on the whole State.
+//
+// A pass over a range is a `for`. A loop that stops at the first match, follows a chain, or removes
+// an element and looks at the same index again is a recursion, and it must compile to a C loop or
+// thousands of entities overflow the stack. On the C backend today that needs two things: it passes
+// on only lenses it was given (not `~state`), and no record copied out of a vector is still in scope
+// at the recursive call. So such a loop reads each element in a small helper of its own.
 fn random(mut ~seed: mut ~U32): Float {
     let next = dup(~seed) * 1664525 + 1013904223
     seed = dup(next)
@@ -148,24 +150,17 @@ fn addBoid(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, x: Float, y: Flo
     }
 }
 
-fn addMembers(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut ~U32, x: Float, y: Float, vx: Float, vy: Float, left: Int) {
-    if left > 0 {
+// Boids born together start close and heading much the same way, so they flock at once.
+fn addClump(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut ~U32, x: Float, y: Float, members: Int) {
+    let vx = between(~seed, -110.0, 110.0)
+    let vy = between(~seed, -110.0, 110.0)
+    for _ in 0..members {
         let bx = wrap(x + between(~seed, -14.0, 14.0), widthF())
         let by = wrap(y + between(~seed, -14.0, 14.0), heightF())
         let dvx = between(~seed, -15.0, 15.0)
         let dvy = between(~seed, -15.0, 15.0)
         addBoid(~boids, ~count, bx, by, vx + dvx, vy + dvy)
-        addMembers(~boids, ~count, ~seed, x, y, vx, vy, left - 1)
-    } else {
-        ()
     }
-}
-
-// Boids born together start close and heading much the same way, so they flock at once.
-fn addClump(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut ~U32, x: Float, y: Float, members: Int) {
-    let vx = between(~seed, -110.0, 110.0)
-    let vy = between(~seed, -110.0, 110.0)
-    addMembers(~boids, ~count, ~seed, x, y, vx, vy, members)
 }
 
 fn removeAsteroid(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, i: Int) {
@@ -199,36 +194,27 @@ fn addFarAsteroid(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~
     addAsteroid(~rocks, ~count, ~seed, fx, y, r, size)
 }
 
-fn addWave(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~seed: mut ~U32, left: Int) {
-    if left > 0 {
+fn addWave(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~seed: mut ~U32, asteroids: Int) {
+    for _ in 0..asteroids {
         addFarAsteroid(~rocks, ~count, ~seed, 42.0, 3)
-        addWave(~rocks, ~count, ~seed, left - 1)
-    } else {
-        ()
     }
 }
 
 // Mostly small asteroids, so that thousands of them still leave room to see.
-fn addStressAsteroids(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~seed: mut ~U32, left: Int) {
-    if left > 0 {
+fn addStressAsteroids(mut ~rocks: mut ~Vector(Asteroid), mut ~count: mut ~Int, mut ~seed: mut ~U32, asteroids: Int) {
+    for _ in 0..asteroids {
         let pick = random(~seed)
         let size = if pick < 0.02 { 3 } else if pick < 0.12 { 2 } else { 1 }
         let r = if size == 3 { 22.0 } else if size == 2 { 12.0 } else { 6.0 }
         addFarAsteroid(~rocks, ~count, ~seed, r, size)
-        addStressAsteroids(~rocks, ~count, ~seed, left - 1)
-    } else {
-        ()
     }
 }
 
-fn addStressClumps(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut ~U32, left: Int) {
-    if left > 0 {
+fn addStressClumps(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut ~U32, clumps: Int) {
+    for _ in 0..clumps {
         let x = between(~seed, 0.0, widthF())
         let y = between(~seed, 0.0, heightF())
         addClump(~boids, ~count, ~seed, x, y, 20)
-        addStressClumps(~boids, ~count, ~seed, left - 1)
-    } else {
-        ()
     }
 }
 
@@ -408,15 +394,6 @@ fn moveAsteroid(mut ~rock: mut ~Asteroid, dt: Float) {
     ()
 }
 
-fn moveAsteroids(mut ~rocks: mut ~Vector(Asteroid), i: Int, count: Int, dt: Float) {
-    if i < count {
-        moveAsteroid(~rocks[i], dt)
-        moveAsteroids(~rocks, i + 1, count, dt)
-    } else {
-        ()
-    }
-}
-
 // ---- spatial grids ---------------------------------------------------------------------------
 
 // A grid is a list per cell, kept in two vectors: `head[cell]` is the first entity of the cell and
@@ -440,28 +417,6 @@ fn asteroidCell(~rock: ~Asteroid): Int {
 
 fn boidCell(~boid: ~Boid): Int {
     cellIndex(dup(~boid.y), 50.0, 16) * 24 + cellIndex(dup(~boid.x), 50.0, 24)
-}
-
-fn gridAsteroids(~rocks: ~Vector(Asteroid), i: Int, count: Int, mut ~head, mut ~next) {
-    if i < count {
-        let cell = asteroidCell(~rocks[i])
-        next[i] = dup(~head[cell])
-        head[cell] = dup(i)
-        gridAsteroids(~rocks, i + 1, count, ~head, ~next)
-    } else {
-        ()
-    }
-}
-
-fn gridBoids(~boids: ~Vector(Boid), i: Int, count: Int, mut ~head, mut ~next) {
-    if i < count {
-        let cell = boidCell(~boids[i])
-        next[i] = dup(~head[cell])
-        head[cell] = dup(i)
-        gridBoids(~boids, i + 1, count, ~head, ~next)
-    } else {
-        ()
-    }
 }
 
 // ---- boids -----------------------------------------------------------------------------------
@@ -528,9 +483,9 @@ fn lookAtAsteroids(~rocks: ~Vector(Asteroid), j: Int, x: Float, y: Float, budget
     }
 }
 
-// The nine cells around a boid, k = 0 to 8.
-fn lookAround(~rocks: ~Vector(Asteroid), ~boids: ~Vector(Boid), k: Int, self: Int, x: Float, y: Float, mut ~rockHead, mut ~rockNext, mut ~boidHead, mut ~boidNext, mut ~flock: mut ~Flock) {
-    if k < 9 {
+// The nine cells around a boid.
+fn lookAround(~rocks: ~Vector(Asteroid), ~boids: ~Vector(Boid), self: Int, x: Float, y: Float, mut ~rockHead, mut ~rockNext, mut ~boidHead, mut ~boidNext, mut ~flock: mut ~Flock) {
+    for k in 0..9 {
         let ox = (k % 3) - 1
         let oy = k / 3 - 1
         let bc = wrapCell(cellIndex(x, 50.0, 24) + ox, 24)
@@ -539,16 +494,13 @@ fn lookAround(~rocks: ~Vector(Asteroid), ~boids: ~Vector(Boid), k: Int, self: In
         let rc = wrapCell(cellIndex(x, 80.0, 15) + ox, 15)
         let rr = wrapCell(cellIndex(y, 80.0, 10) + oy, 10)
         lookAtAsteroids(~rocks, dup(~rockHead[rr * 15 + rc]), x, y, 24, ~rockNext, ~flock)
-        lookAround(~rocks, ~boids, k + 1, self, x, y, ~rockHead, ~rockNext, ~boidHead, ~boidNext, ~flock)
-    } else {
-        ()
     }
 }
 
 fn steerBoid(~rocks: ~Vector(Asteroid), mut ~boids: mut ~Vector(Boid), i: Int, dt: Float, mut ~rockHead, mut ~rockNext, mut ~boidHead, mut ~boidNext) {
     let {x, y, vx, vy} = dup(~boids[i])
     let mut flock = Flock.{count: 0, towardX: 0.0, towardY: 0.0, velX: 0.0, velY: 0.0, awayX: 0.0, awayY: 0.0, dodgeX: 0.0, dodgeY: 0.0}
-    lookAround(~rocks, ~boids, 0, i, x, y, ~rockHead, ~rockNext, ~boidHead, ~boidNext, ~flock)
+    lookAround(~rocks, ~boids, i, x, y, ~rockHead, ~rockNext, ~boidHead, ~boidNext, ~flock)
     let n = dup(~flock.count)
     let share = if n > 0 { 1.0 / Float.fromInt(n) } else { 0.0 }
     let alignX = if n > 0 { dup(~flock.velX) * share - vx } else { 0.0 }
@@ -572,23 +524,24 @@ fn steerBoid(~rocks: ~Vector(Asteroid), mut ~boids: mut ~Vector(Boid), i: Int, d
     ()
 }
 
-fn steerBoids(~rocks: ~Vector(Asteroid), mut ~boids: mut ~Vector(Boid), i: Int, count: Int, dt: Float, mut ~rockHead, mut ~rockNext, mut ~boidHead, mut ~boidNext) {
-    if i < count {
-        steerBoid(~rocks, ~boids, i, dt, ~rockHead, ~rockNext, ~boidHead, ~boidNext)
-        steerBoids(~rocks, ~boids, i + 1, count, dt, ~rockHead, ~rockNext, ~boidHead, ~boidNext)
-    } else {
-        ()
-    }
-}
-
 fn flock(mut ~rocks: mut ~Vector(Asteroid), rockCount: Int, mut ~boids: mut ~Vector(Boid), boidCount: Int, dt: Float) {
     let mut rockHead = Vector.array(150, -1)
     let mut rockNext = Vector.array(dup(rockCount), -1)
     let mut boidHead = Vector.array(384, -1)
     let mut boidNext = Vector.array(dup(boidCount), -1)
-    gridAsteroids(~rocks, 0, rockCount, ~rockHead, ~rockNext)
-    gridBoids(~boids, 0, boidCount, ~boidHead, ~boidNext)
-    steerBoids(~rocks, ~boids, 0, boidCount, dt, ~rockHead, ~rockNext, ~boidHead, ~boidNext)
+    for i in 0..rockCount {
+        let cell = asteroidCell(~rocks[i])
+        rockNext[i] = dup(~rockHead[cell])
+        rockHead[cell] = dup(i)
+    }
+    for i in 0..boidCount {
+        let cell = boidCell(~boids[i])
+        boidNext[i] = dup(~boidHead[cell])
+        boidHead[cell] = dup(i)
+    }
+    for i in 0..boidCount {
+        steerBoid(~rocks, ~boids, i, dt, ~rockHead, ~rockNext, ~boidHead, ~boidNext)
+    }
 }
 
 // ---- collisions ------------------------------------------------------------------------------
@@ -701,7 +654,9 @@ fn advance(mut ~state: mut ~State, left: Bool, right: Bool, thrust: Bool, trigge
         ()
     }
     moveBullets(~state.bullets, ~state.bulletCount, 0, dt)
-    moveAsteroids(~state.asteroids, 0, dup(~state.asteroidCount), dt)
+    for mut ~rock in ~Vector.slice(0, state.asteroidCount, ~state.asteroids) {
+        moveAsteroid(~rock, dt)
+    }
     flock(~state.asteroids, dup(~state.asteroidCount), ~state.boids, dup(~state.boidCount), dt)
     shootThings(~state, 0)
     if not dup(~state.over) {
@@ -797,25 +752,13 @@ fn dirX(k: Int): Float {
 
 fn dirY(k: Int): Float { dirX(k + 6) }
 
-fn drawEdges(x: Float, y: Float, r: Float, shape: Int, k: Int, px: Float, py: Float, color: Draw.Color) {
-    if k <= 8 {
-        let out = r * bump(shape, k % 8)
-        let qx = x + dirX(k) * out
-        let qy = y + dirY(k) * out
-        Draw.line(px, py, qx, qy, 1.0, color)
-        drawEdges(x, y, r, shape, k + 1, qx, qy, color)
-    } else {
-        ()
-    }
-}
-
 draw :: (~State) ={!Draw.Draw}> ()
 fn draw(~state: ~State) {
     Draw.clear(Draw.rgb(8, 8, 18))
     try {
-        drawAsteroids(~state.asteroids, 0, dup(~state.asteroidCount))
-        drawBoids(~state.boids, 0, dup(~state.boidCount))
-        drawBullets(~state.bullets, 0, dup(~state.bulletCount))
+        for i in 0..state.asteroidCount { drawAsteroid(~state.asteroids[i]) }
+        for i in 0..state.boidCount { drawBoid(~state.boids[i]) }
+        for i in 0..state.bulletCount { drawBullet(~state.bullets[i]) }
         drawShip(~state)
     } catch {
         _ -> Draw.text(20.0, 20.0, 2.0, "DRAW ERROR", Draw.red())
@@ -823,18 +766,18 @@ fn draw(~state: ~State) {
     drawText(~state)
 }
 
-// The loops below take no colour: a record handed down a recursion would stop it being a loop.
 fn drawAsteroid(~rock: ~Asteroid) {
     let {x, y, r, shape} = {x: dup(~rock.x), y: dup(~rock.y), r: dup(~rock.r), shape: dup(~rock.shape)}
-    drawEdges(x, y, r, shape, 1, x + r * bump(shape, 0), y, Draw.rgb(190, 190, 205))
-}
-
-fn drawAsteroids(~rocks: ~Vector(Asteroid), i: Int, count: Int) {
-    if i < count {
-        drawAsteroid(~rocks[i])
-        drawAsteroids(~rocks, i + 1, count)
-    } else {
-        ()
+    let color = Draw.rgb(190, 190, 205)
+    let mut px = x + r * bump(shape, 0)
+    let mut py = y
+    for k in 1..9 {
+        let out = r * bump(shape, k % 8)
+        let qx = x + dirX(k) * out
+        let qy = y + dirY(k) * out
+        Draw.line(px, py, qx, qy, 1.0, color)
+        px = qx
+        py = qy
     }
 }
 
@@ -852,26 +795,8 @@ fn drawBoid(~boid: ~Boid) {
     Draw.triangle(x + dx * 6.0, y + dy * 6.0, bx - dy * 3.0, by + dx * 3.0, bx + dy * 3.0, by - dx * 3.0, true, Draw.rgb(255, 92, 170))
 }
 
-fn drawBoids(~boids: ~Vector(Boid), i: Int, count: Int) {
-    if i < count {
-        drawBoid(~boids[i])
-        drawBoids(~boids, i + 1, count)
-    } else {
-        ()
-    }
-}
-
 fn drawBullet(~bullet: ~Bullet) {
     Draw.rect(dup(~bullet.x) - 1.5, dup(~bullet.y) - 1.5, 3.0, 3.0, true, Draw.yellow())
-}
-
-fn drawBullets(~bullets: ~Vector(Bullet), i: Int, count: Int) {
-    if i < count {
-        drawBullet(~bullets[i])
-        drawBullets(~bullets, i + 1, count)
-    } else {
-        ()
-    }
 }
 
 fn drawShip(~state: ~State) {

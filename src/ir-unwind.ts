@@ -24,6 +24,9 @@ export function diverges(i: Instruction): boolean {
         case 'throw':
         case 'trap':
             return true;
+        case 'loop':
+            // A list may have no element to run it for.
+            return !i.each && !!i.body.diverges;
         case 'scope':
         case 'inject':
             return !!i.body.diverges;
@@ -74,6 +77,7 @@ export function alsoDropping(block: IRBlock, drops: readonly Cleanup[], from = 0
             case 'native':
                 return i.unwind ? { ...i, unwind: [...i.unwind, ...drops] } : i;
             case 'scope':
+            case 'loop':
             case 'inject':
                 return { ...i, body: extend(i.body, 0) };
             case 'case':
@@ -132,6 +136,8 @@ function operands(i: Instruction): ValueId[] {
             return i.args;
         case 'closure':
             return i.captures.map((c) => c.value);
+        case 'loop':
+            return i.each ? [i.each.list] : [];
         default:
             return [];
     }
@@ -266,6 +272,8 @@ export function insertUnwind(
                 local = surrounding;
             } else if (i.op === 'scope' || i.op === 'inject')
                 nested(i.body, handler).forEach(consume);
+            else if (i.op === 'loop')
+                nested(i.body, handler, i.each ? [{ kind: 'value', id: i.each.element.id }] : []);
             else if (i.op === 'case') {
                 const gone = i.cases.map((c) =>
                     nested(

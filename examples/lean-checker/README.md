@@ -9,6 +9,9 @@ the extracted functions.
 | [environment.lm](environment.lm) | [Environment.lean](Environment.lean) | Looking up a key after inserting it through a direct mutable borrow finds the inserted value. |
 | [pair-lens.lm](pair-lens.lm) | [PairLens.lean](PairLens.lean) | Replacing the first element through a returned lens preserves the second element. |
 | [scanner.lm](scanner.lm) | [Scanner.lean](Scanner.lean) | Scanning a delimiter or recovering from an unexpected token both leave the tail and preserve the other element of the pair. |
+| [loops.lm](loops.lm) | [ListLoop.lean](ListLoop.lean) | A `for` over a list finds a true element exactly when the list has one. |
+| [loops.lm](loops.lm) | [TreeWalk.lean](TreeWalk.lean) | The same of a `for` over a tree, whose walker recurses on its parts. |
+| [loops.lm](loops.lm) | [StackWalk.lean](StackWalk.lean) | What a `for` over a stack of trees finds if it finishes. Its walker does not recurse on a part, so its result is an `Option`, and that it finishes is not shown. |
 | [Item.lm](../state/Item.lm) | [ItemLaws.lean](../state/ItemLaws.lean) | Refused edits preserve the item. Successful edits preserve nonempty titles and return inverses that restore valid items. |
 | [Seq.lm](../../lib/state/Seq.lm) | [SeqLaws.lean](../state/SeqLaws.lean) | On sequences with unique string IDs and valid todo items, applying an accepted edit's inverse restores the original rows and returns the original edit. |
 
