@@ -87,7 +87,13 @@ export function generatePlatforms(root = join(import.meta.dir, '../examples/plat
                     console.log(`Generated ${label}`);
                     generated++;
                 } catch (error) {
-                    if (error instanceof CompileError && error.stage === 'type')
+                    // Some examples are deliberately rejected during application checking.
+                    if (
+                        error instanceof CompileError &&
+                        (error.stage === 'usage' ||
+                            error.stage === 'parse' ||
+                            error.stage === 'type')
+                    )
                         skip(label, error.format(label));
                     else fail(label, error);
                 }

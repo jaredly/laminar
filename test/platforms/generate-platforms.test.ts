@@ -50,6 +50,14 @@ test('the example generator discovers applications and refreshes every local ada
             join(apps, 'bundled.lm'),
             'app { pf: platform "laminar:default" }\nfn main() {}\n',
         );
+        writeFileSync(
+            join(apps, 'invalid-import.lm'),
+            'app { pf: platform "../nested/platform" }\nimport ./Other\nfn main() {}\n',
+        );
+        writeFileSync(
+            join(apps, 'Other.lm'),
+            'app { pf: platform "laminar:default" }\ntype Other = {}\n',
+        );
         const locked = join(apps, 'locked');
         mkdirSync(locked);
         writeFileSync(join(locked, 'laminar.lock.json'), '{}');
@@ -67,6 +75,8 @@ test('the example generator discovers applications and refreshes every local ada
         expect(result.stderr).toContain('Failed a-missing.lm');
         expect(result.stderr).toContain('Platform directory ./missing does not exist');
         expect(result.stdout).toContain('Skipped samples/invalid.lm (c-native)');
+        expect(result.stdout).toContain('Skipped samples/invalid-import.lm (c-native)');
+        expect(result.stdout).toContain('Only the application root may select a platform');
         expect(result.stdout).toContain('Skipped samples/bundled.lm: uses the bundled platform');
         expect(result.stdout).toContain('Skipped samples/locked/main.lm: uses a locked platform');
         expect(result.stdout.match(/Generated samples\/z-last\.lm \([^)]+\)/g)).toEqual([
