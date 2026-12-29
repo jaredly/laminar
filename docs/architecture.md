@@ -119,7 +119,9 @@ TypeScript, select the backend directly, for example
 `LAMINAR_BACKENDS=wasm LAMINAR_THROW_SEEDS=29-30 bun test throws-random -t 'on seed'`.
 
 CI runs the regression, TypeScript, direct Wasm, native, Go, algorithm, platform,
-and playground jobs independently and requires all of them to pass. The
+and playground jobs independently. A push to `main` runs all of them. A pull request
+runs those that [ci-plan.ts](../test/ci-plan.ts) picks from its changed files, and
+each one picked must pass. A branch without a pull request runs nothing. The
 TypeScript and direct Wasm jobs also run `test:random` for their backend. The regression job reuses compatible per-file
 timings to schedule work and publishes fresh timings on each run.
 
