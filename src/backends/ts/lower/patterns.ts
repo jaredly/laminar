@@ -1,13 +1,14 @@
-import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
+import { patternBinders, type IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
 import type { FunctionState } from './function.ts';
 import { fail, type TsModule } from './module.ts';
 
 const q = JSON.stringify;
 
-/** The statements that bind what `p` names to the parts of `e`. */
-export function bind(f: FunctionState, p: IRPattern, e: string): string {
+/** The statements that bind what `p` names to the parts of `e`. `declared`: its names are. */
+export function bind(f: FunctionState, p: IRPattern, e: string, declared = false): string {
     const { options, optimized, cast, type } = f.m;
+    const inner = (q: IRPattern, part: string) => bind(f, q, part, declared);
     if (p.kind === 'drop')
         return options.debug || !optimized.passesEnabled ? `rt.dispose(${e});` : `${e};`;
     if (p.kind === 'literal') return '';
@@ -16,24 +17,40 @@ export function bind(f: FunctionState, p: IRPattern, e: string): string {
         f.placeTypes.set(place, p.type);
         const cell = f.plan.cells.has(place);
         if (cell) f.locals.add(place);
-        return `${cell ? '' : 'const '}${f.name(place)} = ${e};\n`;
+        return `${cell || declared ? '' : 'const '}${f.name(place)} = ${e};\n`;
     }
-    if (p.kind === 'others') return bind(f, p.inner, e);
+    if (p.kind === 'others') return inner(p.inner, e);
     if (p.kind === 'constructor' || p.kind === 'variant')
-        return p.items.map((v, k) => bind(f, v, `(${e}).items[${k}]`)).join('');
-    if (p.kind === 'tuple') return p.items.map((v, k) => bind(f, v, `(${e})[${k}]`)).join('');
+        return p.items.map((v, k) => inner(v, `(${e}).items[${k}]`)).join('');
+    if (p.kind === 'tuple') return p.items.map((v, k) => inner(v, `(${e})[${k}]`)).join('');
     if (p.kind === 'record')
         return (
-            p.fields.map((v) => bind(f, v.pattern, `(${e})[${q(v.name)}]`)).join('') +
+            p.fields.map((v) => inner(v.pattern, `(${e})[${q(v.name)}]`)).join('') +
             (p.rest
-                ? bind(
-                      f,
+                ? inner(
                       p.rest,
                       cast(`recordRest(${e},${q(p.fields.map((v) => v.name))})`, type(p.rest.type)),
                   )
                 : '')
         );
     return fail(`Unsupported pattern`);
+}
+
+/**
+ * The statements that bind what the first of `patterns` that `e` matches names. They all name the
+ * same places, which the body after them reads whichever that was.
+ */
+export function bindAny(f: FunctionState, patterns: readonly IRPattern[], e: string): string {
+    if (patterns.length === 1) return bind(f, patterns[0]!, e);
+    const { m } = f;
+    const bound = patternBinders(patterns[0]!);
+    const drops = m.options.debug || !m.optimized.passesEnabled;
+    if (!bound.length && !drops) return '';
+    const declared = bound
+        .filter(({ slot }) => !f.plan.cells.has(slot.place))
+        .map((p) => `let ${f.name(p.slot.place)}${m.annotation(m.type(p.type))};\n`);
+    const chosen = patterns.map((p) => `if (${test(m, p, e)}) {\n${bind(f, p, e, true)}}`);
+    return `${declared.join('')}${chosen.join(' else ')} else throw new LaminarTrap('unmatched-case');\n`;
 }
 
 /** The condition that `e` matches `p`. */

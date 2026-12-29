@@ -3,7 +3,7 @@ import type {
     ConcreteCode,
     ConcreteInstruction,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
+import { armPatterns, type IRPattern } from '@/src/typed-ir/typed-ir.ts';
 import { global, globalSet, op } from '../runtime.ts';
 import { get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import type { Builder } from './builder.ts';
@@ -619,7 +619,8 @@ function analyzeInstruction(
             const subjectTaint = taintOfValue(state, i.value);
             let resultTaint = noTaint();
             for (const arm of i.cases) {
-                bindPattern(state, arm.pattern, subjectLayout, subjectTaint);
+                for (const p of armPatterns(arm.pattern))
+                    bindPattern(state, p, subjectLayout, subjectTaint);
                 cleanup(state, (arm.setup ?? []) as never);
                 resultTaint = unionTaint(resultTaint, analyzeBlock(state, arm.body, lookup));
                 cleanup(state, (arm.restored ?? []) as never);
@@ -1161,7 +1162,7 @@ function collectBoundPlacesOutside(
                 } else if (i.op === 'aslens') out.add(i.backing);
                 else if (i.op === 'case' || i.op === 'case-focus') {
                     for (const arm of i.cases) {
-                        visitPattern(arm.pattern);
+                        armPatterns(arm.pattern).forEach(visitPattern);
                         if ('place' in arm && typeof arm.place === 'string') out.add(arm.place);
                     }
                 }

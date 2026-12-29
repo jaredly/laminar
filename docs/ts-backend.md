@@ -94,8 +94,10 @@ Whole-program selection is the supported scope. There is no per-definition mixin
 ### Default: a checked `number`
 
 `Int` is a `number` that must stay within ±(2^53 − 1). Arithmetic checks results with
-`Number.isSafeInteger`; a result outside the range traps with `int-range` rather than
-rounding. `/` and `%` raise the checked `DivisionByZero` error. No operation leaves `-0`.
+`Number.isSafeInteger`; a result outside the range stops the program with the `int-range` trap rather
+than rounding. This is a current limitation, not the intended behavior (see
+[Runtime failures](language-guide.md#runtime-failures)). `/` and `%` raise the checked
+`DivisionByZero` error. No operation leaves `-0`.
 A literal or pattern outside the range is a compile error naming exact integers.
 
 ### Exact: a wrapping `bigint`
@@ -236,10 +238,10 @@ it answers `input` and `key` requests as the evaluator's host does.
 ## Checks
 
 Release mode emits only real program behaviour: `unmatched-case`, `int-range`,
-`slice-integrity`, checked arithmetic, conversion, bounds, `assert`, and `panic`
-failures. Debug mode (`debug: true`) additionally checks reads from empty places,
-double restoration, affine closure use/disposal, fullness of restored places, and owned
-lenses leaked by a function. Traps bypass language cleanup and are never caught by
+`slice-integrity`, and the checked domain failures (arithmetic, conversion, bounds, `assert`, and
+`panic`), which raise checked errors. Debug mode (`debug: true`) additionally checks reads from
+empty places, double restoration, affine closure use/disposal, fullness of restored places, and
+owned lenses leaked by a function. Traps bypass language cleanup and are never caught by
 `try`; only `LaminarThrow` runs unwinding and handlers.
 
 ## Limits
@@ -255,8 +257,9 @@ lenses leaked by a function. Traps bypass language cleanup and are never caught 
 - **JavaScript stack.** Self tail calls become loops, but deep non-self recursion
   still hits the JavaScript stack limit and is reported as `stack-overflow`.
 - **Lenses stay internal.** They are not part of a public export signature.
-- **Numeric range.** Default `Int` traps outside ±(2^53 − 1); use exact integers for
-  64-bit range or wrapping.
+- **Numeric range.** Default `Int` stops with the `int-range` trap outside ±(2^53 − 1). This is a
+  current limitation, not intended behavior, and it applies even when the throws row is empty. Use
+  exact integers for 64-bit range or wrapping.
 
 ## Testing
 

@@ -1,4 +1,4 @@
-import { itemValues, names, type Linear, type Lens, type Pat, type Term } from './ast.ts';
+import { itemValues, names, type ArmPat, type Linear, type Lens, type Term } from './ast.ts';
 import { taskStart } from './task-library.ts';
 import { walkMode, walkers } from './where-clauses.ts';
 
@@ -22,7 +22,7 @@ export function captureUses(
         firstUses = new Map<string, Linear | Lens>(),
         /** The lexical names in scope where that first use appears, for spelling suggestions. */
         firstScopes = new Map<string, ReadonlySet<string>>();
-    const bind = (scope: Set<string>, pat: Pat) => new Set([...scope, ...names(pat)]);
+    const bind = (scope: Set<string>, pat: ArmPat) => new Set([...scope, ...names(pat)]);
     const use = (name: string, scope: Set<string>, lens: boolean, node: Linear | Lens) => {
         if (scope.has(name)) return;
         (lens ? lenses : values).add(name);

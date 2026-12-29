@@ -101,8 +101,14 @@ const fails = (
     source: string,
     error: RuntimeErrorName,
     payload?: readonly unknown[],
-): HelperVector =>
-    payload === undefined ? { name, source, error } : { name, source, error, payload };
+    output?: string,
+): HelperVector => ({
+    name,
+    source,
+    error,
+    ...(payload === undefined ? {} : { payload }),
+    ...(output === undefined ? {} : { output }),
+});
 
 export const runtimeHelpers: readonly HelperSpec[] = [
     {
@@ -613,6 +619,107 @@ export const runtimeHelpers: readonly HelperSpec[] = [
             fails('vectors', '{assertEqual([:1:], [:2:])}', 'AssertionFailed', [
                 'assertEqual failed\n  actual:   [:1:]\n  expected: [:2:]',
             ]),
+            fails('records', '{assertEqual({y: "b", x: 1}, {x: 2, y: "c"})}', 'AssertionFailed', [
+                'assertEqual failed\n  actual:   {x: 1, y: "b"}\n  expected: {x: 2, y: "c"}',
+            ]),
+            fails(
+                'nested and empty records',
+                '{assertEqual({a: {b: ()}, e: {}}, {a: {b: ()}, e: {}, })\n assertEqual({a: [:{b: 1}:], e: ((), ())}, {a: [:{b: 2}:], e: ((), ())})}',
+                'AssertionFailed',
+                [
+                    'assertEqual failed\n  actual:   {a: [:{b: 1}:], e: ((), ())}\n  expected: {a: [:{b: 2}:], e: ((), ())}',
+                ],
+            ),
+            fails(
+                'records that erase to one layout',
+                '{try {\n assertEqual({x: 1}, {x: 2})\n } catch { AssertionFailed(m) -> print(m) }\n assertEqual({y: 1}, {y: 2})}',
+                'AssertionFailed',
+                ['assertEqual failed\n  actual:   {y: 1}\n  expected: {y: 2}'],
+                'assertEqual failed\n  actual:   {x: 1}\n  expected: {x: 2}\n',
+            ),
+            fails(
+                'a generic helper at two records',
+                'fn same(a, b) { assertEqual(a, b) }\n{try {\n same({x: 1}, {x: 2})\n } catch { AssertionFailed(m) -> print(m) }\n same({y: 1}, {y: 2})}',
+                'AssertionFailed',
+                ['assertEqual failed\n  actual:   {y: 1}\n  expected: {y: 2}'],
+                'assertEqual failed\n  actual:   {x: 1}\n  expected: {x: 2}\n',
+            ),
+            fails(
+                'a generic helper at a Float',
+                'fn same(a, b) { assertEqual(a, b) }\n{same((1.0, 1), (2.0, 1))}',
+                'AssertionFailed',
+                ['assertEqual failed\n  actual:   (1.0, 1)\n  expected: (2.0, 1)'],
+            ),
+            fails(
+                'the native as a value at two records',
+                'fn check(f, a, b) { f(a, b) }\n{try {\n check(assertEqual, {x: 1}, {x: 2})\n } catch { AssertionFailed(m) -> print(m) }\n check(assertEqual, {y: 1}, {y: 2})}',
+                'AssertionFailed',
+                ['assertEqual failed\n  actual:   {y: 1}\n  expected: {y: 2}'],
+                'assertEqual failed\n  actual:   {x: 1}\n  expected: {x: 2}\n',
+            ),
+            fails(
+                'recursive and nominal types',
+                'type Tree = [Leaf, Node(Tree, {key: Int, label: String}, Tree)]\ntype Point = {x: Int, y: Float}\ntype Id = Int\n{assertEqual((Tree.Node(Leaf, {label: "a", key: 1}, Leaf), Point.{y: 2.0, x: 1}, Id.(7)), (Tree.Node(Node(Leaf, {key: 0, label: "z"}, Leaf), {key: 1, label: "a"}, Leaf), Point.{x: 1, y: 3.0}, Id.(8)))}',
+                'AssertionFailed',
+                [
+                    'assertEqual failed\n  actual:   (Node(Leaf, {key: 1, label: "a"}, Leaf), Point({x: 1, y: 2.0}), Id(7))\n  expected: (Node(Node(Leaf, {key: 0, label: "z"}, Leaf), {key: 1, label: "a"}, Leaf), Point({x: 1, y: 3.0}), Id(8))',
+                ],
+            ),
+            fails(
+                'a generic type that recurs through a list and a vector',
+                'type Rose(a) = [Rose(a, List(Rose(a)), Vector(Rose(a)))]\n{assertEqual(Rose.Rose((1, 2.0), [Rose.Rose((2, 0.5), [], [::])], [::]), Rose.Rose((1, 2.0), [], [:Rose.Rose((3, 1.0), [], [::]):]))}',
+                'AssertionFailed',
+                [
+                    'assertEqual failed\n  actual:   Rose((1, 2.0), [Rose((2, 0.5), [], [::])], [::])\n  expected: Rose((1, 2.0), [], [:Rose((3, 1.0), [], [::]):])',
+                ],
+            ),
+            fails(
+                'structural variants',
+                'fn pick(n) { if n == 0 { Empty } else { if n == 1 { One({at: n}) } else { Two(n, "t") } } }\n{assertEqual((pick(0), pick(1)), (pick(2), pick(0)))}',
+                'AssertionFailed',
+                [
+                    'assertEqual failed\n  actual:   (Empty, One({at: 1}))\n  expected: (Two(2, "t"), Empty)',
+                ],
+            ),
+            fails(
+                'vectors of records, booleans and floats',
+                "{assertEqual(([:(1, true), (2, false):], [:1.0, 2.5:], [:'a':]), ([::], [::], [::]))}",
+                'AssertionFailed',
+                [
+                    "assertEqual failed\n  actual:   ([:(1, true), (2, false):], [:1.0, 2.5:], [:'a':])\n  expected: ([::], [::], [::])",
+                ],
+            ),
+            fails(
+                'an opaque type',
+                'type opaque Secret = Int\nimpl Secret {\n derive eq\n}\n{assertEqual((Secret.(1), [:Secret.(2):]), (Secret.(3), [:Secret.(2):]))}',
+                'AssertionFailed',
+                [
+                    'assertEqual failed\n  actual:   (<Secret>, [:<Secret>:])\n  expected: (<Secret>, [:<Secret>:])',
+                ],
+            ),
+            fails('lists', '{assertEqual([[1.0], []], [[1.0], [2.5]])}', 'AssertionFailed', [
+                'assertEqual failed\n  actual:   [[1.0], []]\n  expected: [[1.0], [2.5]]',
+            ]),
+            fails(
+                'words and booleans',
+                '{assertEqual((U8.fromInteger(255), U32.fromInteger(7), U64.fromInteger(9), true), (U8.fromInteger(0), U32.fromInteger(7), U64.fromInteger(9), false))}',
+                'AssertionFailed',
+                ['assertEqual failed\n  actual:   (255, 7, 9, true)\n  expected: (0, 7, 9, false)'],
+            ),
+            fails(
+                'escaped strings and characters',
+                "{assertEqual((\"q\\\"b\\\\s\\n\\t\\r\\b\\e\\${x} é\", '\\'', '\\n', '\"'), (\"\", 'a', '\\\\', 'é'))}",
+                'AssertionFailed',
+                [
+                    "assertEqual failed\n  actual:   (\"q\\\"b\\\\s\\n\\t\\r\\b\\e\\${x} é\", '\\'', '\\n', '\\\"')\n  expected: (\"\", 'a', '\\\\', 'é')",
+                ],
+            ),
+            fails(
+                'large and special Floats',
+                '{assertEqual([:1.0 / 0.0, 1000000.0 * 1000000.0 * 1000000.0 * 1000.0, 1.0 / 10000000.0:], [::])}',
+                'AssertionFailed',
+                ['assertEqual failed\n  actual:   [:Infinity, 1e+21, 1e-7:]\n  expected: [::]'],
+            ),
         ],
     },
     {

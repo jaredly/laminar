@@ -101,7 +101,7 @@ describe('the export boundary rejects what the runtime cannot own', () => {
     test('a definition with dependencies', () =>
         expect(rejection('fn f() { #a }', 'f')).toBe('ts-export'));
     test('a lens parameter', () =>
-        expect(rejection('fn inc(mut ~c) { c := c + 1 }', 'inc')).toBe('ts-export'));
+        expect(rejection('fn inc(mut ~c) { c = c + 1 }', 'inc')).toBe('ts-export'));
     test('a returned function with a lens', () =>
         expect(
             rejection(
@@ -211,7 +211,7 @@ describe('the shared corpus can select the TypeScript backend', () => {
     test('a record lens program', async () => {
         await expectRun(
             'ts',
-            'fn inc(mut ~c) {c := c + 1}\n{let mut r = {y: 10, x: 1}\n inc(~r.x)\n r.x := r.x + 5\n r}',
+            'fn inc(mut ~c) {c = c + 1}\n{let mut r = {y: 10, x: 1}\n inc(~r.x)\n r.x = r.x + 5\n r}',
             { expected: [7, 10] },
         );
     }, 120_000);

@@ -1,6 +1,6 @@
 // Native source for a bundled-platform application. The playground has no toolchain and no
 // authored host code, so this is the boundary emitter's text only: the generated program and its
-// bindings, as `laminar emit` would stage them, without the adapter's host sources.
+// bindings, labeled by their paths relative to the host module.
 import { isReferenceAbi, type BoundaryProfile } from '../src/boundary/types.ts';
 import { emitCBoundarySource, emitCReferenceSource } from '../src/backends/c/boundary.ts';
 import { emitGoBoundarySource, emitGoReferenceSource } from '../src/backends/go/boundary.ts';
@@ -82,10 +82,10 @@ export function emitPlatformSource(
     const c = (reference ? emitCReferenceSource : emitCBoundarySource)(validated.value, generation);
     return {
         code: [
-            banner('/*', 'generated/bindings.h', c.header),
-            banner('/*', 'generated/bindings_internal.h', c.internalHeader),
-            banner('/*', 'generated/bindings.c', c.bindings),
-            banner('/*', 'generated/program.c', c.program),
+            banner('/*', 'laminar_generated/bindings.h', c.header),
+            banner('/*', 'laminar_generated/bindings_internal.h', c.internalHeader),
+            banner('/*', 'laminar_generated/bindings.c', c.bindings),
+            banner('/*', 'laminar_generated/program.c', c.program),
         ].join('\n'),
         optimized: c.optimized,
         concrete: c.concrete,

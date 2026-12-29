@@ -333,7 +333,7 @@ const safe = try { divide(1, 0) } catch { _ -> -1 }`);
         const v = values(
             `const v = [: 1, 2 :]
 const w = try { let mut x = dup(v)
- x[0] := 9
+ x[0] = 9
  x } catch { _ -> [: :] }
 const again = v`,
         );
@@ -835,7 +835,7 @@ spin(${turns}, 0)`;
                     checkedEntry(`const grid = [:[:1, 2:], [:3:]:]
 {
     let mut a = dup(grid)
-    a[0][1] := 9
+    a[0][1] = 9
     (a, grid)
 }`),
                     {},
@@ -1064,7 +1064,7 @@ spin(100)
 Console.line("\${greeting}: \${size(names)}")`;
     // Three instances, two of them alive together, and the first destroyed before the last is
     // made: the constants belong to the loaded program, which no instance's end can take away.
-    const host = String.raw`#include "bindings.h"
+    const host = String.raw`#include "./laminar_generated/bindings.h"
 #include <stdio.h>
 #include <string.h>
 static int lines = 0;
@@ -1114,7 +1114,7 @@ int main(void) {
                 encoding: 'utf8',
             });
             expect(emitted.stderr + emitted.stdout).toContain('emitted');
-            writeFileSync(join(out, 'host/host/c/main.c'), host);
+            writeFileSync(join(out, 'host/c/main.c'), host);
             const program = join(directory, 'program');
             const built = spawnSync(
                 'clang',
@@ -1129,10 +1129,9 @@ int main(void) {
                         : []),
                     '-fsanitize=address,undefined',
                     '-fno-sanitize-recover=all',
-                    `-I${join(out, 'generated')}`,
-                    join(out, 'generated/program.c'),
-                    join(out, 'generated/bindings.c'),
-                    join(out, 'host/host/c/main.c'),
+                    join(out, 'host/c/laminar_generated/program.c'),
+                    join(out, 'host/c/laminar_generated/bindings.c'),
+                    join(out, 'host/c/main.c'),
                     '-o',
                     program,
                     '-lm',
@@ -1259,7 +1258,7 @@ fn scoped() {
     let total = {
         let x = r
         let mut y = dup(x.items)
-        y[0] := 7
+        y[0] = 7
         y
     }
     total

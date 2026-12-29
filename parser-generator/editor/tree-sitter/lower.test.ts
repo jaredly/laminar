@@ -305,6 +305,19 @@ describe('repeated items', () => {
             { minAccepted: 1 },
         );
     });
+
+    test('...x:(a b) before other items repeats until its first item does not match', () => {
+        const f = fixture(cst({ R: ['[" " l:id ...r:("+" x:id) "->" ...y:*S]'], S: ['x:id'] }));
+        expect(forms(f.lower('R'), 'R__all')).toEqual([
+            'l:<name> (~" " "+" ~" " x:<name>)* ~" " "->" ~" " y:@S__space_colon_tight',
+        ]);
+        expectSame(
+            f,
+            'R',
+            ['a -> b', 'a + b -> c', 'a + b + c -> d'],
+            ['a', 'a + b', 'a + -> b', 'a + b c -> d', '+ a -> b', 'a b -> c', 'a + b + c'],
+        );
+    });
 });
 
 describe('wrappers', () => {
@@ -582,7 +595,6 @@ describe('what cannot be lowered', () => {
 
     test('items after a spread that takes every entry', () => {
         throwsFor({ R: ['[" " ...a:*R2 "x"]'], R2: ['x:id'] }, 'R', /after a spread/);
-        throwsFor({ R: ['[" " ...a:(op:op b:id) "x"]'] }, 'R', /after a spread/);
     });
 
     test('two repeated items, and a repeat before a spread', () => {

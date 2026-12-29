@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CompileError } from './frontend.ts';
+import { stackGuardFingerprint, writeStackGuard } from './backends/c/stack-guard.ts';
 import type { Compiled } from './compiler.ts';
 import type { TargetConfig } from './backend/target.ts';
 
@@ -55,9 +56,10 @@ export function buildCompiled(
     const input = join(directory, 'program.c'),
         output = join(directory, 'program');
     writeFileSync(input, compiled.code);
+    const guard = writeStackGuard(directory);
     const compiler = target.toolchain.compiler;
     const args = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
-    args.push(options.optimize ? '-O2' : '-O0', input, '-o', output, '-lm');
+    args.push(options.optimize ? '-O2' : '-O0', input, guard, '-o', output, '-lm');
     if (options.sanitize)
         args.push(
             '-fsanitize=address,undefined',
@@ -75,7 +77,15 @@ export function buildCompiled(
             language: 'c',
             target,
             compiler,
-            flags: args.map((a) => (a === input ? '<input>' : a === output ? '<output>' : a)),
+            flags: args.map((a) =>
+                a === input
+                    ? '<input>'
+                    : a === guard
+                      ? stackGuardFingerprint
+                      : a === output
+                        ? '<output>'
+                        : a,
+            ),
             env,
             output,
         },

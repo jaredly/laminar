@@ -22,7 +22,7 @@ export const backendCorpus = [
         name: 'record-lens-update',
         phase: 4,
         legacy: false, // the pattern is open, which the untyped legacy lowering cannot express
-        source: 'fn inc(mut ~c) {c := c + 1}\nfn bumpx(mut ~{x, y}) {inc(~x)\n 2}\n{let mut r = {y: 10, x: 1}\n (bumpx(~r), r)}',
+        source: 'fn inc(mut ~c) {c = c + 1}\nfn bumpx(mut ~{x, y}) {inc(~x)\n 2}\n{let mut r = {y: 10, x: 1}\n (bumpx(~r), r)}',
         expected: [2, [2, 10]],
     },
     {
@@ -43,14 +43,14 @@ export const backendCorpus = [
         name: 'record-field-lens',
         phase: 4,
         legacy: false, // field access has no legacy decomposition
-        source: 'fn inc(mut ~c) {c := c + 1}\n{let mut r = {y: 10, x: 1}\n inc(~r.x)\n r.x := r.x + 5\n r}',
+        source: 'fn inc(mut ~c) {c = c + 1}\n{let mut r = {y: 10, x: 1}\n inc(~r.x)\n r.x = r.x + 5\n r}',
         expected: [7, 10],
     },
     {
         name: 'record-field-alias',
         phase: 4,
         legacy: false, // field access has no legacy decomposition
-        source: 'fn inc(mut ~c) {c := c + 1}\n{let mut r = {y: 10, x: 1}\n {let a = ~r.x\n inc(~a)}\n r}',
+        source: 'fn inc(mut ~c) {c = c + 1}\n{let mut r = {y: 10, x: 1}\n {let a = ~r.x\n inc(~a)}\n r}',
         expected: [2, 10],
     },
     {
@@ -74,19 +74,19 @@ export const backendCorpus = [
     {
         name: 'thin-update',
         phase: 4,
-        source: 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 1\n inc(~x)\n x}',
+        source: 'fn inc(mut ~x) {x = x + 1}\n{let mut x = 1\n inc(~x)\n x}',
         expected: 2,
     },
     {
         name: 'scattered-update',
         phase: 4,
-        source: 'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
+        source: 'fn inc(mut ~(x, y)) {x = x + 1}\n{let mut a = 1\n let mut b = 2\n inc(~(a, b))\n (a, b)}',
         expected: [2, 2],
     },
     {
         name: 'thin-pair-update',
         phase: 4,
-        source: 'fn inc(mut ~(x, y)) {x := x + 1}\n{let mut x = (1, 2)\n inc(~x)\n x}',
+        source: 'fn inc(mut ~(x, y)) {x = x + 1}\n{let mut x = (1, 2)\n inc(~x)\n x}',
         expected: [2, 2],
     },
     {
@@ -128,7 +128,7 @@ export const backendCorpus = [
     {
         name: 'capture-restore',
         phase: 6,
-        source: '{let mut x = 1\n let mut f = {let y = ~x\n let mut f = fn (()) y\n y := 2\n f}\n (f(()), x)}',
+        source: '{let mut x = 1\n let mut f = {let y = ~x\n let mut f = fn (()) y\n y = 2\n f}\n (f(()), x)}',
         expected: [1, 2],
     },
     { name: 'list', phase: 7, source: '[1, 2, 3]', expected: [1, 2, 3] },

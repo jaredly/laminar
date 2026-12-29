@@ -503,7 +503,7 @@ fn run(n) {
             cleanupProgram(`try {
         let mut c = ~noisy("c", n + 0)
         check(n)
-        c := n + 10
+        c = n + 10
         "ok"
     }`),
         );
@@ -511,7 +511,7 @@ fn run(n) {
             cleanupProgram(`try { Ok({
         let mut c = ~noisy("c", n + 0)
         check(n)
-        c := n + 10
+        c = n + 10
         "ok"
     }) } catch { mut e -> Err(e) }`),
         );
@@ -522,7 +522,12 @@ fn run(n) {
     const conn = `type linear Conn = Int
 fn finish(mut c) { match c { Conn.(_) -> () } }
 fn mightThrow(n) { if n < 1 { throw Bad } else { () } }
-fn parse(n) { if n < 1 { throw Bad } else { n * 1 } }
+fn parse(mut n) {
+ match n {
+ [] -> { throw Bad }
+ mut [h, ...t] -> [h, ...t]
+ }
+ }
 `;
     const pairs: [string, string, string][] = [
         [
@@ -561,7 +566,7 @@ fn parse(n) { if n < 1 { throw Bad } else { n * 1 } }
         ).toBe('accepted');
         expect(
             typeCode(
-                conn + 'fn f(mut ~x) { try { x := parse(x) } catch { _ -> { x := 0\n () } } }',
+                conn + 'fn f(mut ~x) { try { x := parse(x) } catch { _ -> { x := [0]\n () } } }',
             ),
         ).toBe('accepted');
     });
@@ -585,9 +590,10 @@ fn pick(mut f, mut ~a, mut ~b) { ~{ match f { true -> a\n false -> b } } }
     });
 
     it('rejects moving a borrowed focus into the result', () => {
-        const source = 'fn f(~o: ~Option(Int)) { try { match ~o { Some(v) -> v\n None -> 0 } } }';
+        const source =
+            'fn f(~o: ~Option(String)) { try { match ~o { Some(v) -> v\n None -> "" } } }';
         const explicit =
-            'fn f(~o: ~Option(Int)) { try { Ok(match ~o { Some(v) -> v\n None -> 0 }) } catch { e -> Err(e) } }';
+            'fn f(~o: ~Option(String)) { try { Ok(match ~o { Some(v) -> v\n None -> "" }) } catch { e -> Err(e) } }';
         const error = typeFailure(source)!;
         expect(error.code).toBe('readonly-lens-write');
         expect(error.message).toContain('read-only lens');

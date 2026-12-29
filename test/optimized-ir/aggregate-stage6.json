@@ -1191,20 +1191,20 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "88600151e4cb3ed2bba04c57213a9ab278f9edd6981673c98749c9cb62d442e2",
-                            "lines": 32,
-                            "locals": 3,
+                            "sha256": "cc222d5c771ae439f7fd07fd0c7d13cc9617d2a98fc909fe71e6b48f4101d4a3",
+                            "lines": 34,
+                            "locals": 5,
                             "iifes": 0,
                             "casts": 0,
                             "arrows": 2,
-                            "bytes": 648,
+                            "bytes": 717,
                             "sections": {
                                 "abiAndRuntimeHelpers": {
                                     "bytes": 44,
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 352,
+                                    "bytes": 421,
                                     "declarations": 2
                                 },
                                 "entryAdapters": {
@@ -1215,12 +1215,12 @@
                             "functions": [
                                 {
                                     "name": "inc",
-                                    "bytes": 109,
-                                    "lines": 4
+                                    "bytes": 155,
+                                    "lines": 6
                                 },
                                 {
                                     "name": "program",
-                                    "bytes": 243,
+                                    "bytes": 266,
                                     "lines": 14
                                 },
                                 {
@@ -2568,13 +2568,13 @@
                     },
                     "targets": {
                         "ts": {
-                            "sha256": "ba9a7278f750a524ce2b2d783a3065ef4b06e6e2e04de354aac89d82befc2826",
+                            "sha256": "43a7fa0cb33c50761a4649b57bd0193a20938fa62f30760184c3aa1943661af7",
                             "lines": 75,
                             "locals": 17,
                             "iifes": 1,
                             "casts": 9,
                             "arrows": 3,
-                            "bytes": 2361,
+                            "bytes": 2342,
                             "sections": {
                                 "types": {
                                     "bytes": 146,
@@ -2585,7 +2585,7 @@
                                     "declarations": 1
                                 },
                                 "functions": {
-                                    "bytes": 1919,
+                                    "bytes": 1900,
                                     "declarations": 2
                                 },
                                 "entryAdapters": {
@@ -2596,7 +2596,7 @@
                             "functions": [
                                 {
                                     "name": "bump",
-                                    "bytes": 1235,
+                                    "bytes": 1216,
                                     "lines": 35
                                 },
                                 {

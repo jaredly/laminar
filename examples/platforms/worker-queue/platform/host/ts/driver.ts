@@ -12,7 +12,7 @@ import {
     platformMessage,
     platformSignal,
     platformTimer,
-} from '../../laminar_generated/program.js';
+} from './laminar_generated/program.js';
 import {
     beginShutdown,
     enqueueMessage,

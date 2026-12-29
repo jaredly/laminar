@@ -108,7 +108,7 @@ it('preserves transparent record operations, generic bounds, copying and droppin
         const p = program(
             `import Cell as C
  { let mut cell = C.{ value: 3 }
- C.get(~cell) := 9
+ C.get(~cell) = 9
  let mut other = !cell
  let equal = C.equal(cell, !other)
  let mut C.{ value } = other

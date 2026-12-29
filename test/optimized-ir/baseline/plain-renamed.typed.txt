@@ -3,7 +3,7 @@ unit module/source/definition/%40source%40renamed_add5 : (Int) -> Int {
     fn lambda0 : (Int) -> Int captures () parameters ($p0: Int) {
         %1: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
         %2: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
-        %3: Int = move $p0
+        %3: Int = scalar-read $p0
         %4: Int = 2: Int
         %5: Int = call %2(%3, %4)
         %6: Int = 3: Int
@@ -38,7 +38,6 @@ unit module/source/definition/%40source%40renamed_fib : (Int) -> Int {
             true -> {
                 %8: Int = 1: Int
                 return %8
-                cleanup {drop $p0}
             }
             false -> {
                 %9: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
@@ -50,7 +49,7 @@ unit module/source/definition/%40source%40renamed_fib : (Int) -> Int {
                 %15: Int = 1: Int
                 %16: Int = call %11(%14, %15)
                 %17: Int = call %10(%16)
-                %18: Int = move $p0
+                %18: Int = scalar-read $p0
                 %19: Int = call %9(%17, %18)
                 return %19
             }

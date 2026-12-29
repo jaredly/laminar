@@ -119,7 +119,7 @@ for (const [name, source, expected, output] of [
     ],
     [
         'cleanup after match',
-        '{let mut x = true\n let mut r = match dup(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}) {true -> 1; false -> 2}\n r}',
+        '{let mut x = true\n let mut r = match dup(~{{lens finalFocus <- x\nx = finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}) {true -> 1; false -> 2}\n r}',
         1,
         'cleanup\n',
     ],

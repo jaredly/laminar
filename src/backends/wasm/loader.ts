@@ -13,6 +13,7 @@ import {
     type WasmWireType,
     type WasmWireUnion,
 } from './bridge.ts';
+import { sourceEscapePattern, sourceEscapes } from '../../frontend/display.ts';
 
 export type WasmLoaderFiles = {
     /** ESM `.mjs` source, standalone (no imports). */
@@ -840,6 +841,24 @@ ${
     };`
 }
 
+    // How an assertion's operands are written, as source would write them.
+    const shown = [];
+    const sourceEscapes = new Map(${JSON.stringify(sourceEscapes)});
+    const quoteSource = (text, quote) =>
+        quote +
+        (quote === "'" && text === "'"
+            ? ${JSON.stringify("\\'")}
+            : quote === "'"
+              ? (sourceEscapes.get(text) ?? text)
+              : text.replace(${sourceEscapePattern}, (part) => sourceEscapes.get(part))) +
+        quote;
+    const sourceFloat = (value) => {
+        const text = String(value);
+        if (!Number.isInteger(value)) return text;
+        if (Object.is(value, -0)) return '-0.0';
+        return text.includes('e') ? text : text + '.0';
+    };
+
     // Engine plumbing, separate from declared platform operations. No output sink exists here:
     // a platform host owns I/O through hosted operations, so the print/write imports discard.
     const plumbing = {
@@ -857,6 +876,13 @@ ${
             formattedBytes(ENCODER.encode(String(BigInt.asUintN(64, n)))),
         format_char: (n) => formattedBytes(ENCODER.encode(String.fromCodePoint(n))),
         quote_string: (p, n) => formattedBytes(ENCODER.encode(JSON.stringify(guestString(p, n)))),
+        display_text: (p, n) => void shown.push(guestString(p, n)),
+        display_quoted: (p, n) => void shown.push(quoteSource(guestString(p, n), '"')),
+        display_char: (n) => void shown.push(quoteSource(String.fromCodePoint(n), "'")),
+        display_float: (n) => void shown.push(sourceFloat(n)),
+        display_int: (n) => void shown.push(String(n)),
+        display_word: (n) => void shown.push(String(BigInt.asUintN(64, n))),
+        display_finish: () => formattedBytes(ENCODER.encode(shown.splice(0).join(''))),
         remainder: (a, b) => a % b,
         putchar: () => {},
         trap: (code) => {
@@ -1001,6 +1027,7 @@ ${
             const message =
                 String(error) +
                 (trapCode === undefined ? '' : ' (Laminar trap ' + trapCode + ')') +
+                (trapCode === 1 ? ': laminar: out of memory during a heap allocation' : '') +
                 (diagnostic ? ': ' + diagnostic.code + ': ' + diagnostic.message : '');
             return makeError('fatal', message, {
                 trapCode: trapCode,

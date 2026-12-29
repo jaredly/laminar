@@ -120,7 +120,10 @@ export const printGoStatements = (body: Statement[], depth = 0): string[] => {
             lines.push(`${indent(depth)}switch ${s.subject} {`);
             for (const c of s.cases) {
                 lines.push(
-                    indent(depth) + (c.label === undefined ? 'default:' : `case ${c.label}:`),
+                    indent(depth) +
+                        (c.label === undefined
+                            ? 'default:'
+                            : `case ${[c.label, ...(c.also ?? [])].join(', ')}:`),
                 );
                 lines.push(...printGoStatements(c.body, depth + 1));
             }

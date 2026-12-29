@@ -1,6 +1,7 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import { layoutReportingDescriptor } from '@/src/reporting.ts';
 import { usesHost } from '@/src/runtime-imports.ts';
+import { importNode } from '../reachable.ts';
 import type { GoFunction, Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { unsupported, type Layouts } from './layouts.ts';
@@ -17,6 +18,10 @@ export function testProgram(
     const { hostImports, pkg } = low.registry;
     const tests: GoFunction[] = [];
     const main: Statement[] = [];
+    if (low.raisedAt !== undefined)
+        low.registry.declareOnce(low.raisedAt, `var ${low.raisedAt} atomic.Value`, [
+            importNode('sync/atomic'),
+        ]);
     refs.within('main', () => {
         if (!dispatch) {
             for (const entry of program.entries)
@@ -41,6 +46,7 @@ export function testProgram(
 
 /** Run one entry and print what it returns. */
 function runEntry(low: GoLowering, entry: string, v: Expr, body: Statement[]): void {
+    const { use } = low.names;
     const { callCode, go } = low.code;
     const { imports, pkg } = low.registry;
     pkg('fmt');
@@ -52,6 +58,16 @@ function runEntry(low: GoLowering, entry: string, v: Expr, body: Statement[]): v
     if (usesHost(imports)) body.push('fmt.Print("\\x1e")');
     print(low, v, c.body.layout, body);
     body.push('fmt.Println()');
+    if (low.raisedAt !== undefined) {
+        low.registry.hostImports.add('os').add('sync/atomic');
+        pkg('os');
+        pkg('sync/atomic');
+        body.push(
+            `if at, ok := ${use(low.raisedAt)}.Load().(string); ok {`,
+            '\tos.Stderr.WriteString("laminar raised at " + at + "\\n")',
+            '}',
+        );
+    }
 }
 
 /**

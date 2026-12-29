@@ -1,13 +1,18 @@
 typed-ir 1
 unit module/source/definition/%40source%40inc : (Int / Int) -> () {
     fn lambda0 : (Int / Int) -> () captures () parameters (lens $p0 $p0: Int) {
-        %1: () / Int = acquire $p0
+        %1: Int / Int = acquire $p0
         %2: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
-        %3: Int = move $p0
+        %3: Int = scalar-read $p0
         %4: Int = 1: Int
         %5: Int = call %2(%3, %4)
-        %6: () = swap(%1, %5)
-        return %6
+        %6: Int = swap(%1, %5)
+        %7: () = scope {
+            bind _: Int = %6
+            %8: () = ()
+            return %8
+        }
+        return %7
         cleanup {restored $p0 : Int}
     }
     entry {
@@ -23,19 +28,24 @@ unit entry1 : Int {
             %2: Int / Int = acquire $p0
             %3: Int = 3: Int
             %4: Int = swap(%2, %3)
-            %5: Int = scope {
+            %5: () = scope {
                 bind _: Int = %4
-                %6: Int / Int = acquire $p0
-                %7: (Int / Int) -> () = global module/source/definition/%40source%40inc
-                %8: () = call %7(%6)
-                %9: Int = scope {
-                    bind _: () = %8
-                    %10: Int = move $p0
-                    return %10
-                }
-                return %9
+                %6: () = ()
+                return %6
             }
-            return %5
+            %7: Int = scope {
+                bind _: () = %5
+                %8: Int / Int = acquire $p0
+                %9: (Int / Int) -> () = global module/source/definition/%40source%40inc
+                %10: () = call %9(%8)
+                %11: Int = scope {
+                    bind _: () = %10
+                    %12: Int = scalar-read $p0
+                    return %12
+                }
+                return %11
+            }
+            return %7
             cleanup {drop $p0}
         }
         return %1

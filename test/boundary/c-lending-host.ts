@@ -42,7 +42,7 @@ fn bump(mut ~xs) {
     match ~xs {
         [] -> ()
         [x, ...rest] -> {
-            x := x + 1
+            x = x + 1
             bump(~rest)
         }
     }
@@ -50,11 +50,11 @@ fn bump(mut ~xs) {
 // Writes scalars, a vector's element and a string, and adds boxes, all where the value is.
 step :: (mut ~State, Int) => ()
 fn step(mut ~s, by) {
-    s.count := s.count + by
+    s.count = s.count + by
     s.name := "\${dup(~s.name)}+"
     s.note := Some("by\${by}")
-    s.tree := Node(s.tree, dup(by), Leaf)
-    s.items := [dup(by), ...s.items]
+    s.tree = Node(s.tree, dup(by), Leaf)
+    s.items = [dup(by), ...s.items]
     let _ = try {
         s.cells[1] := dup(by)
         0
@@ -64,11 +64,11 @@ fn step(mut ~s, by) {
 // Writes the same few places, however large the value is.
 tick :: (mut ~State) => ()
 fn tick(mut ~s) {
-    s.count := s.count + 1
+    s.count = s.count + 1
     match ~s.items {
         [] -> ()
         [x, ...rest] -> {
-            x := x + 1
+            x = x + 1
             ()
         }
     }
@@ -90,11 +90,11 @@ fn swapped(mut ~p, by) {
     match ~p {
         (items, rest) -> {
             bump(~items)
-            rest.at := rest.at + by
+            rest.at = rest.at + by
             match ~rest.inner {
                 (name, tree) -> {
                     name := "\${dup(~name)}!"
-                    tree := Node(tree, dup(by), Leaf)
+                    tree = Node(tree, dup(by), Leaf)
                     ()
                 }
             }
@@ -119,10 +119,10 @@ fn showParts(p) {
 // Several variables, with a plain and a given argument among them.
 move :: (mut ~Int, mut ~List(Int), mut List(Int), State, mut ~String) => mut List(Int)
 fn move(mut ~n, mut ~xs, mut ys, s, mut ~text) {
-    n := n + s.count
+    n = n + s.count
     text := "\${dup(~text)}\${s.name}"
     let mut old = xs
-    xs := ys
+    xs = ys
     old
 }
 applied :: (mut ~a, (mut ~a) => ()) => ()
@@ -136,7 +136,7 @@ export const BROKEN = `broken :: (mut ~State, Int) => ()
 fn broken(mut ~s, by) {
     step(~s, by)
     let bad = by + "oops"
-    s.count := 0
+    s.count = 0
     ()
 }
 `;
@@ -202,7 +202,7 @@ export const SCENARIOS: Readonly<Record<string, string>> = {
 };
 
 export const HOST = String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

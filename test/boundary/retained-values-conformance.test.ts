@@ -72,7 +72,7 @@ const request = (
     }) as PlatformProjectRequest;
 
 const text = (emitted: ReturnType<typeof emitProject>, path: string): string =>
-    emitted.files.find((file) => file.path === path)?.text ??
+    emitted.files.find((file) => file.path === `${emitted.recipe.module}/${path}`)?.text ??
     (() => {
         throw Error(`No emitted file ${path}`);
     })();
@@ -228,7 +228,7 @@ describe('the built keeper platform', () => {
             optimize: true,
         });
         const program = (await import(
-            pathToFileURL(join(artifact.root, 'dist/laminar_generated/program.js')).href
+            pathToFileURL(join(artifact.root, 'dist/host/ts/laminar_generated/program.js')).href
         )) as Record<string, unknown>;
         expect(typeof program.createProgram).toBe('function');
         for (const name of [
@@ -260,7 +260,7 @@ describe('authored host entry code', () => {
         const app = variant(
             'ts',
             'host.ts',
-            `import type { LmHostOperations } from '../../laminar_generated/bindings.js';
+            `import type { LmHostOperations } from './laminar_generated/bindings.js';
 export type Seen = { texts: string[]; tags: string[][] };
 export function createOperations(scale: number, seen: Seen): LmHostOperations {
     return { hostNote(reading) { return reading.items[0].text; } };
@@ -288,9 +288,7 @@ export function createOperations(scale: number, seen: Seen): LmHostOperations {
             expect(operations).not.toMatch(/laminar_generated\/program/);
         }
         const driver = readFileSync(join(example, 'platform/host/ts/driver.ts'), 'utf8');
-        expect(driver).toContain(
-            "import { createProgram } from '../../laminar_generated/program.js'",
-        );
+        expect(driver).toContain("import { createProgram } from './laminar_generated/program.js'");
     });
 
     it('defaults the operations module under ABI 1, and names it', () => {
@@ -333,9 +331,11 @@ describe('ABI 1 and 2 products keep their module exports and static host import'
         expect(program).toMatch(/^export function platformRun\(/m);
         expect(program).toMatch(/^export function setHost\(/m);
         expect(program).not.toContain('createProgram');
-        expect(emitted.files.some((file) => file.path === 'laminar_generated/bindings.ts')).toBe(
-            false,
-        );
+        expect(
+            emitted.files.some(
+                (file) => file.path === `${emitted.recipe.module}/laminar_generated/bindings.ts`,
+            ),
+        ).toBe(false);
     });
 
     it('emits the factory for the tea-ui platform (ABI 3, no operations) on both profiles', () => {
@@ -348,7 +348,10 @@ describe('ABI 1 and 2 products keep their module exports and static host import'
             expect(program).not.toMatch(/^export function platformStep\(/m);
             expect(program).not.toContain('__laminar_host');
             expect(
-                emitted.files.some((file) => file.path === 'laminar_generated/bindings.ts'),
+                emitted.files.some(
+                    (file) =>
+                        file.path === `${emitted.recipe.module}/laminar_generated/bindings.ts`,
+                ),
             ).toBe(true);
         }
     });
@@ -408,12 +411,12 @@ fn viaHost(n, x, times) {
     Host.repeatBack(f, x, times)
 }
 button :: (String, Int) ={![]}> View(Model)
-fn button(label, step) { Button(label, fn (mut ~c) { c.count := c.count + step
+fn button(label, step) { Button(label, fn (mut ~c) { c.count = c.count + step
  () }) }
 buildView :: () ={![]}> View(Model)
 fn buildView() { Column([Text("Count"), button("+", 1), Column([button("+5", 5), button("-", 0 - 1)])]) }
 bump :: (mut ~Model) ={![]}> ()
-fn bump(mut ~m) { m.count := m.count + 100
+fn bump(mut ~m) { m.count = m.count + 100
  () }
 countOf :: (Model) ={![]}> Int
 fn countOf(m) { m.count }
@@ -437,7 +440,7 @@ fn onceFn() {
     let mut r = Bag.{count: 0, data: [:0:]}
     fn () {
         let mut w = r
-        w.count := w.count + 1
+        w.count = w.count + 1
         w.count
     }
 }
@@ -485,7 +488,7 @@ type FunctionReport = {
 };
 
 const FUNCTION_HOST_COMMON = String.raw`
-import { createProgram } from '../../laminar_generated/program.js';
+import { createProgram } from './laminar_generated/program.js';
 import {
     Model,
     Handlers,
@@ -495,7 +498,7 @@ import {
     type LmHostOperations,
     type LmOnce,
     type View,
-} from '../../laminar_generated/bindings.js';
+} from './laminar_generated/bindings.js';
 
 type Report = {
     unusedIsFunction: boolean;

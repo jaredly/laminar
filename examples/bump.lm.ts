@@ -27,7 +27,7 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                     return null;
                 }
                 case 'cons': {
-                    const tmp_4: number = rt.move(rt.slot<number, number>(cell.items, 0));
+                    const tmp_4 = rt.scalarRead<number>(cell.items[0]);
                     const tmp_5 = checkedInt(tmp_4 + 1);
                     rt.slot(cell.items, 0).replace(tmp_5);
                     const tmp_6: Lens<List<number>, List<number>> = rt.slot<

@@ -207,7 +207,7 @@ fn advance(mut l) {
         source: `fn bump(mut ~s) {
     match ~s {
         Count(n) -> {
-            n := dup(~n) + 1
+            n = dup(~n) + 1
             ()
         }
         _ -> ()
@@ -235,8 +235,8 @@ fn start(mut c) {
     let mut x = Keep(User("a", 1))
     match ~x {
         Keep(User(name, age)) -> {
-            name := "b"
-            age := dup(~age) + 1
+            name = "b"
+            age = dup(~age) + 1
             ()
         }
     }
@@ -247,7 +247,7 @@ fn start(mut c) {
     {
         name: 'destructuring a borrowed single case, in a binding and a parameter',
         source: `fn double(mut ~(Boxed(n))) {
-    n := dup(~n) * 2
+    n = dup(~n) * 2
     ()
 }
 {
@@ -255,7 +255,7 @@ fn start(mut c) {
     double(~x)
     {
         let Boxed(m) = ~x
-        m := dup(~m) + 1
+        m = dup(~m) + 1
         ()
     }
     x
@@ -284,7 +284,7 @@ fn start(mut c) {
 fn set(mut needle, mut value, mut ~l) {
     match ~find(needle, ~l) {
         Found(y) -> {
-            y := value
+            y = value
             true
         }
         Missing -> false

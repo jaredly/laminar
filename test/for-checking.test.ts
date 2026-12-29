@@ -185,6 +185,94 @@ fn own(n: Int) {
     });
 });
 
+describe('numbers from outside', () => {
+    it('are copied by each read, so a pass leaves them as they were', () => {
+        const checked = types(`${tree}fn bound(mut n: Int) { let mut t = 0
+ for i in 0..n { t = t + i + n }
+ t + n }
+fn field(mut p: {x: Int, name: String}) { let mut s = 0
+ for i in 0..p.x { s = s + p.x }
+ (s, p) }
+fn lent(~by: ~Int, t: Tree) { let mut s = 0
+ for x in t { s = s + by + x }
+ s }
+fn elements(mut ~v: mut ~Vector(Int)) { for mut ~x in ~v { x = x + x } }
+`);
+        expect(checked).toMatchObject({
+            bound: '(mut Int) ={![]}> mut Int',
+            field: '(mut {name: String, x: Int}) ={![]}> mut (Int, {name: String, x: Int})',
+            lent: '(~Int, Tree) ={![]}> mut Int',
+            elements: '(mut ~Vector(Int)) ={![]}> mut ()',
+        });
+        // A nominal wrapper of a number still moves.
+        refuses(`type Id = Int\nfn f(mut n: Id) { for i in 0..2 { n } }`, 'loop-state', '`n`');
+    });
+    it('are copied where the type is only known after the loop', () => {
+        const read = (body: string, after: string) =>
+            `fn f(mut n) { for i in 0..2 { ${body} }\n ${after} }`;
+        for (const body of ['let a = n\n ()', 'if i > 0 { let a = n\n () } else { () }']) {
+            expect(types(read(body, 'n + 1')).f).toBe('(mut Int) ={![]}> mut Int');
+            const moved = refuses(read(body, '()'), 'loop-state', '`n`', 'empty at the end');
+            expect(moved.related).toEqual(['it is moved here']);
+            refuses(read(body, 'String.byteCount(n)'), 'loop-state', '`n`');
+        }
+    });
+    it('are copied before a loop that writes them, or else the place starts empty', () => {
+        const written = (after: string) => `fn f(mut n, c) { let a = n
+ for x in c { n = x }
+ ${after} }`;
+        expect(types(written('a + n')).f).toContain('Numeric(a)');
+        refuses(written('()'), 'loop-state', 'it starts empty, and is full at the end');
+        // Each pass leaves this one as it found it, whichever it is.
+        const both = (source: string, after: string) => `fn f(mut n, m, c) { let a = n
+ for x in ${source} { n = dup(m)
+  let b = n
+  () }
+ ${after} }`;
+        expect(errors(both('0..2', '()'))).toEqual([]);
+        expect(errors(both('c', 'n + 1'))).toEqual([]);
+        // A walker has to be told whether there is a value in it.
+        refuses(both('c', '()'), 'loop-state', 'Write out its type');
+    });
+    it('are in a carried place wherever the body throws', () => {
+        const source = (after: string) => `${tree}fn step(x) { if x > 2 { throw Big } else { x } }
+fn f(t: Tree, mut n, m) {
+    for x in t { let a = n
+      step(x)
+      n = dup(m) }
+    ${after}
+}`;
+        expect(types(source('n + 1')).f).toBe('(Tree, mut Int, Int) ={[Big], ![]}> mut Int');
+        refuses(source('n'), 'unrestored-lens-on-throw', '`n` is empty where `step`');
+    });
+    it('are what the source of a loop is not, so reading one of those moves it', () => {
+        refuses('fn f(mut c) { for i in 0..2 { for x in c { () } } }', 'loop-state', '`c`');
+        refuses('fn f(mut c) { for x in c { () }\n for x in c { () } }', 'use-after-move');
+        refuses('fn f(mut c) { let a = c\n for ~x in ~c { () } }', 'unrestored-lens');
+        refuses('fn f(c) { for mut x in c { () } }', 'shared-into-mut');
+    });
+    it('come back from a `:=` whose value a body drops', () => {
+        const old = (use: string) => `fn f(mut n, m) { for i in 0..2 { let a = n\n ${use} } }`;
+        expect(errors(old('n := dup(m)'))).toEqual([]);
+        refuses(old('let o = (n := dup(m))\n ()'), 'generic-old-value');
+    });
+    it('are listed with what the loop carries', () => {
+        const e = elaborated(
+            `${tree}fn f(t: Tree, mut n: Int, ~by: ~Int, k: Int) {
+ for x in t { n + by + k + x } }`,
+            'f',
+        );
+        const place = (name: string) =>
+            expect.objectContaining({ place: e.bindings.find((b) => b.name === name)!.place });
+        expect(e.loops![0]).toMatchObject({
+            env: [place('n')],
+            view: [place('by')],
+            captured: [place('k')],
+            local: [],
+        });
+    });
+});
+
 describe('sources', () => {
     it('are borrowed for the whole of a loop over a lens', () => {
         const named = refuses(
@@ -339,7 +427,8 @@ fn slices(mut ~v: mut ~Vector(Int)) { for mut ~x in ~Vector.slice(0, 1, ~v) { x 
 `);
         expect(checked.quiet).toBe('(Vector(Int)) ={![]}> mut ()');
         expect(checked.body).toBe('(Tree) ={[Stop(Int)], ![]}> mut ()');
-        expect(checked.caught).toBe('(Tree) ={![]}> Int');
+        // A shared scalar that is read is a copy, so `n` is owned as `0` is.
+        expect(checked.caught).toBe('(Tree) ={![]}> mut Int');
         expect(checked.both).toContain('[IndexOutOfBounds({index: Int, length: Int}), Stop(Int)]');
         expect(checked.needy).toContain('get: ()');
         expect(checked.slices).toContain('[InvalidSlice(');

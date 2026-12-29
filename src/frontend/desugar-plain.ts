@@ -1,5 +1,14 @@
 import { captureUses } from './captures.ts';
-import { names, type FnArg, type Id, type Lens, type Linear, type Pat, type Term } from './ast.ts';
+import {
+    names,
+    type ArmPat,
+    type FnArg,
+    type Id,
+    type Lens,
+    type Linear,
+    type Pat,
+    type Term,
+} from './ast.ts';
 import { desugarAsync } from './desugar-async.ts';
 import { plainLens, sharedName } from './infer/lens-mode.ts';
 import { TypeDiagnostic } from './types.ts';
@@ -25,7 +34,8 @@ export type PlainResult = {
     plainBinders: Set<number>;
 };
 
-const ids = (pat: Pat): Id[] => {
+/** The binders of `pat`, in each of its alternatives. */
+const ids = (pat: ArmPat): Id[] => {
     switch (pat.type) {
         case 'id':
             return [pat];
@@ -38,6 +48,8 @@ const ids = (pat: Pat): Id[] => {
         case 'lens':
         case 'others':
             return ids(pat.inner);
+        case 'or':
+            return pat.alternatives.flatMap(ids);
         default:
             return [];
     }
@@ -50,7 +62,7 @@ export function desugarPlain(
 ): PlainResult {
     const plainBinders = new Set<number>();
     let fresh = 0;
-    const bind = (scope: Scope, pat: Pat, mode: Mode): Scope => {
+    const bind = (scope: Scope, pat: ArmPat, mode: Mode): Scope => {
         const next = new Map(scope);
         for (const id of ids(pat)) {
             next.set(id.text, mode);
@@ -112,7 +124,7 @@ export function desugarPlain(
             return new Map(next).set(n.value.name, 'mut');
         return next;
     };
-    const arm = (value: Term, c: { pat: Pat; mut?: boolean }, scope: Scope): Scope =>
+    const arm = (value: Term, c: { pat: ArmPat; mut?: boolean }, scope: Scope): Scope =>
         bind(scope, c.pat, value.type === 'lens' || c.mut ? 'mut' : 'plain');
 
     const linear = (n: Linear, scope: Scope): Linear => {
@@ -228,19 +240,18 @@ export function desugarPlain(
             args: [{ type: 'lens', lens: { type: 'id', text: name, loc: at } }],
         });
         if (arg.type === 'id') {
-            if (scope.get(arg.text) === 'mut')
-                throw new TypeDiagnostic(
-                    'dup-of-owned',
-                    arg.loc,
-                    `${arg.text} is \`mut\`, so \`dup(${arg.text})\` would move it; write \`dup(~${arg.text})\` to copy it`,
-                );
             if (scope.get(arg.text) === 'plain') return borrow(arg.text, arg.loc);
         }
         const temporary = `$dup${fresh++}`;
+        const value = linear(arg, scope);
         return {
             type: 'let',
             pat: { type: 'id', text: temporary, loc },
-            value: linear(arg, scope),
+            // Reading a \`mut\` one would move it, unless it is a scalar: the checker says.
+            value:
+                arg.type === 'id' && scope.get(arg.text) === 'mut' && value.type === 'id'
+                    ? { ...value, dupOfOwned: arg.text }
+                    : value,
             body: borrow(temporary, loc),
             loc,
         };

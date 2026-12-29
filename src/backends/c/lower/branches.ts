@@ -33,7 +33,7 @@ export function lowerThrow(f: FunctionState, i: Of<'throw'>, body: Statement[]):
         // Taken before anything on the way out can write its storage.
         const thrown = fresh(f);
         cell(f, thrown, low.names.type(from), value(f, i.value), body);
-        leave(f, thrown, from, i.unwind, body, undefined, !!i.uncaught);
+        leave(f, thrown, from, i.unwind, body, undefined, !!i.uncaught, i.origin);
     }
     f.values.set(i.out.id, () => low.code.zero(i.out.layout));
 }

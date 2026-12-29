@@ -134,7 +134,7 @@ test('excludes generated names and retains occurrence-specific types across muta
     const text = `fn caller() {
     let mut value = 1
     let before = !value
-    value := true
+    value = true
     (before, !value)
 }
 `;

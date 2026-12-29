@@ -44,7 +44,7 @@ fn bumpList(mut ~xs) {
     match ~xs {
         [] -> ()
         [h, ...t] -> {
-            h := h + 1
+            h = h + 1
             bumpList(~t)
         }
     }
@@ -55,7 +55,7 @@ fn bumpTree(mut ~tree) {
     match ~tree {
         Leaf -> ()
         Node(left, n, right) -> {
-            n := n + 1
+            n = n + 1
             bumpTree(~left)
             bumpTree(~right)
         }
@@ -64,7 +64,7 @@ fn bumpTree(mut ~tree) {
 
 step :: (mut ~State, Int) => ()
 fn step(mut ~s, by) {
-    s.count := s.count + by
+    s.count = s.count + by
     bumpList(~s.items)
     bumpTree(~s.tree)
 }
@@ -83,7 +83,7 @@ fn stop(mut ~s, by) {
 
 prepend :: (mut State, Int) => mut State
 fn prepend(mut s, n) {
-    s.items := [dup(n), ...s.items]
+    s.items = [dup(n), ...s.items]
     s
 }
 

@@ -48,7 +48,7 @@ const programOf = (application: string, optimize: boolean): string => {
     });
     if (!prepared.ok) throw Error(JSON.stringify(prepared.diagnostics));
     const program = prepared.value.emitted.files.find(
-        (file) => file.path === 'laminar_generated/bindings/program.go',
+        (file) => file.path === 'host/host/go/laminar_generated/bindings/program.go',
     );
     if (!program) throw Error('missing generated Go program');
     return program.text;

@@ -21,7 +21,7 @@
 // returned as `Int`. `columnInt`, `lastInsertId` and the checked `Range` error report that;
 // `columnText` on an integer column and `bindText` into an integer-affinity column carry exact
 // 64-bit values as text instead.
-import { LaminarThrow, Vector } from '../../laminar_generated/program.js';
+import { LaminarThrow, Vector } from './laminar_generated/program.js';
 
 declare const process: {
     versions: { node: string };

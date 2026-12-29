@@ -150,7 +150,7 @@ impl Sibling {
 }
 fn helper(n) { Token.{secret: n} }
 borrow :: (mut ~Token) => ()
-fn borrow(mut ~t) { match ~t { Token.{secret} -> { secret := 9
+fn borrow(mut ~t) { match ~t { Token.{secret} -> { secret = 9
  () } } }
 fn spread(t: Token) { {...t} }
 rejects "same file sees fields" { let mut t = dup(Token.make())

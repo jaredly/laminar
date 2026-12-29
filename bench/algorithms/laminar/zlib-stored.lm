@@ -6,26 +6,26 @@ fn adler(i, a, b, mut ~bytes) {
     }
 }
 fn copyBytes(i, n, from, to, mut ~src, mut ~dst) {
-    if i == n { () } else { dst[to + i] := dup(~src[from + i])
+    if i == n { () } else { dst[to + i] = dup(~src[from + i])
                             copyBytes(i + 1, n, from, to, ~src, ~dst) }
 }
 fn encode(mut ~bytes) {
     let n = Vector.size(~bytes)
     assert(n <= 65535)
     let mut out = Vector.array(n + 11, 0)
-    out[0] := 120
-    out[1] := 1
-    out[2] := 1
-    out[3] := dup(n % 256)
-    out[4] := dup(n / 256)
-    out[5] := dup((65535 - n) % 256)
-    out[6] := dup((65535 - n) / 256)
+    out[0] = 120
+    out[1] = 1
+    out[2] = 1
+    out[3] = dup(n % 256)
+    out[4] = dup(n / 256)
+    out[5] = dup((65535 - n) % 256)
+    out[6] = dup((65535 - n) / 256)
     copyBytes(0, n, 0, 7, ~bytes, ~out)
     let d = adler(0, 1, 0, ~bytes)
-    out[n + 7] := dup(d / 16777216)
-    out[n + 8] := dup((d / 65536) % 256)
-    out[n + 9] := dup((d / 256) % 256)
-    out[n + 10] := dup(d % 256)
+    out[n + 7] = dup(d / 16777216)
+    out[n + 8] = dup((d / 65536) % 256)
+    out[n + 9] = dup((d / 256) % 256)
+    out[n + 10] = dup(d % 256)
     out
 }
 fn validBytes(i, mut ~bytes) {

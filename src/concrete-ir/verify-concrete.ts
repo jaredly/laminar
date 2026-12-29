@@ -1,3 +1,4 @@
+import { checkDisplayShape, displayKey } from '../display-shape.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
@@ -24,6 +25,7 @@ import {
 import {
     backingKey,
     memberKey,
+    nativeMember,
     representationKey,
     thinShapeKey,
 } from '../representations/representation-key.ts';
@@ -33,6 +35,7 @@ import {
     borrowedArguments,
     borrowedParameters,
     lentArguments,
+    scalarCopyType,
 } from '../typed-ir/place-semantics.ts';
 import { errorTypes } from '../lowering/error-types.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
@@ -396,10 +399,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             for (const i of body.instructions) {
                 if (i.op === 'native') {
                     discover({ kind: 'callable', type: typeKey(i.instance.type) });
-                    discoverMember(
-                        { kind: 'native', definition: i.instance.definition },
-                        typeKey(i.instance.type),
-                    );
+                    discoverMember(nativeMember(i.instance), typeKey(i.instance.type));
                 } else if (i.op === 'call') {
                     const callee = values.get(i.callee)!,
                         call = calls.get(i.out.id)!;
@@ -464,6 +464,22 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         return t && data(t);
     };
     /** Checks one wrapper of record `c` for `contract`, including its sources. */
+    /** `assertEqual` alone has a display shape, its member's, which must fit its operands. */
+    function checkDisplay(
+        c: CallableLayout,
+        w: Extract<ConcreteWrapper, { kind: 'native' }>,
+        contract: EntryContract,
+    ): void {
+        const shape = c.descriptor.kind === 'native' ? c.descriptor.display : undefined;
+        if (
+            (w.definition === nativeDefinition('assertEqual')) !== !!w.display ||
+            (w.display && displayKey(w.display)) !== (shape && displayKey(shape))
+        )
+            fail('Native display shape mismatch');
+        if (w.display)
+            for (const argument of contract.arguments)
+                checkDisplayShape((id) => ls.get(id)!, w.display, storage(argument));
+    }
     function checkEntry(c: CallableLayout, w: ConcreteWrapper, contract: EntryContract): void {
         const k = groupKeyOf(c);
         const expectedABI = aid(
@@ -590,6 +606,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 w.ownership !== 'no-environment'
             )
                 fail('Native/host wrapper contract mismatch');
+            if (w.kind === 'native') checkDisplay(c, w, contract);
         } else fail('Invocation uses a disposer');
     }
     for (const c of cs.values()) {
@@ -695,10 +712,15 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             );
         // Storage class: a value is shared when its type says so (a plain read, or an aggregate of one).
         const shared = new Set<string>();
+        // A scalar is all there is to it, so a shared one may be written into owned storage. The
+        // checker makes it an owned copy instead where it knows the type at the read.
+        const scalars = new Set<string>();
         const collect = (b: IRBlock): void => {
             for (const i of b.instructions) {
-                if ('out' in i && i.out.type.tag === 'plain' && i.out.type.mode === 'shared')
+                if ('out' in i && i.out.type.tag === 'plain' && i.out.type.mode === 'shared') {
                     shared.add(i.out.id);
+                    if (scalarCopyType(i.out.type.value)) scalars.add(i.out.id);
+                }
                 nestedBlocks(i).forEach(collect);
             }
         };
@@ -733,7 +755,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 // Shared memory is read-only: nothing writes it or aliases it from owned storage.
                 if (i.op === 'call' && i.share && !shared.has(i.out.id))
                     fail('A shared read must produce a shared value');
-                if (i.op === 'swap' && shared.has(i.value))
+                if (i.op === 'swap' && shared.has(i.value) && !scalars.has(i.value))
                     fail('A shared value cannot be written into owned storage');
                 if (
                     (i.op === 'tuple' || i.op === 'construct') &&
@@ -891,7 +913,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                                       function: entry.function,
                                       captures: [],
                                   }
-                                : { kind: 'native', definition: i.instance.definition };
+                                : nativeMember(i.instance);
                     }
                     const type = typeKey(i.out.type.value);
                     discoverMember(member, type);
@@ -910,10 +932,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 } else if (i.op === 'native') {
                     if (o.op !== 'native') return fail('Native was not concretized');
                     const contract = calls.get(i.out.id)!;
-                    const member = memberRecord(
-                        { kind: 'native', definition: i.instance.definition },
-                        typeKey(i.instance.type),
-                    );
+                    const member = memberRecord(nativeMember(i.instance), typeKey(i.instance.type));
                     const expectedABI = aid(
                         contract.arguments.map(storage),
                         storage(contract.result),

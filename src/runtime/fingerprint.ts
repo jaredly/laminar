@@ -20,6 +20,7 @@ import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import { stableHash } from '../stable-hash.ts';
 import { printSemanticType } from '../typed-ir/print-typed.ts';
 import {
+    armPatterns,
     flowKey,
     mapSemantic,
     mapSemanticFlow,
@@ -344,15 +345,15 @@ function collectTypeUniverse(
                 break;
             case 'case':
                 i.cases.forEach((arm) => {
-                    pattern(arm.pattern);
+                    armPatterns(arm.pattern).forEach(pattern);
                     arm.setup?.forEach(cleanup);
                     arm.restored?.forEach(cleanup);
                 });
                 break;
             case 'case-focus':
                 i.cases.forEach((arm) => {
-                    pattern(arm.pattern);
-                    pattern(arm.written);
+                    armPatterns(arm.pattern).forEach(pattern);
+                    armPatterns(arm.written).forEach(pattern);
                     arm.setup?.forEach(cleanup);
                     arm.restored?.forEach(cleanup);
                 });

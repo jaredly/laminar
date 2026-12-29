@@ -6,10 +6,10 @@
  */
 import { semanticRecord, type SemanticFlow, type SemanticType } from '../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
+import { copyInstance } from '../typed-ir/place-semantics.ts';
 import {
     irPlain,
     irUnit,
-    mapSemantic,
     nestedBlocks,
     typeKey,
     type Cleanup,
@@ -169,42 +169,16 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
         ): ValueId => {
             const scheme = dup ?? fail('needs-lowering', 'The program has no `dup`', origin);
             usedDup = true;
-            const generic = functionType(scheme.type, origin);
-            const argument = generic.args[0];
-            if (argument?.tag !== 'flow' || argument.read.tag !== 'variable')
-                return fail('needs-lowering', 'Unexpected `dup` signature', origin);
-            const parameters = new Map<string, SemanticType>([[argument.read.id, type]]);
-            if (argument.replaceability?.tag === 'variable')
-                parameters.set(argument.replaceability.id, {
-                    tag: 'con',
-                    name: '$replaceable',
-                    args: [],
-                });
-            const signature = mapSemantic(scheme.type, (v) => parameters.get(v));
+            const instance =
+                copyInstance(scheme, type) ??
+                fail('needs-lowering', 'Unexpected `dup` signature', origin);
             const focus = emit(
                 into,
                 origin,
                 { op: 'acquire', slot },
                 { tag: 'flow', read: type, write: type },
             );
-            const callee = emit(
-                into,
-                origin,
-                {
-                    op: 'global',
-                    instance: {
-                        definition: scheme.definition,
-                        arguments: scheme.quantified.map((parameter) => ({
-                            parameter,
-                            type:
-                                parameters.get(parameter) ??
-                                fail('needs-lowering', 'Unexpected `dup` parameter', origin),
-                        })),
-                        type: signature,
-                    },
-                },
-                irPlain(signature),
-            );
+            const callee = emit(into, origin, { op: 'global', instance }, irPlain(instance.type));
             const share = result.tag === 'plain' && result.mode === 'shared';
             return emit(
                 into,

@@ -667,7 +667,7 @@ Done after the last slice above, and not yet recorded in it:
   gone. The *per-type marshalling helpers* are still `wireHelper` closures inside both
   `lower.ts` files.
 - Fatal traps and checked runtime errors
-  ([checked-runtime-errors](../plans/checked-runtime-errors-plan.md), phases 1–6) changed what a
+  ([checked-runtime-errors](checked-runtime-errors-plan.md), phases 1–6) changed what a
   lowerer must emit for errors. The shared passes needed no change.
 - A direct Wasm backend exists. It lowers `ConcreteProgram` to bytes and does not use the
   imperative tree. It is **out of scope** here, except as a consumer of the conformance

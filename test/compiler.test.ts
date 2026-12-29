@@ -46,7 +46,7 @@ it('reports type errors with stage, code and source position', () => {
     expect(error.format()).toBe(
         'a.lm:3:6: type error [type-mismatch]: the right side of `+` must be `Int`, but it is `Bool`',
     );
-    expect(failure(() => checkSource('{let x = 1\n (x, x)}', { pure: true })).code).toBe(
+    expect(failure(() => checkSource('{let x = [1]\n (x, x)}', { pure: true })).code).toBe(
         'use-after-move',
     );
 });
@@ -104,7 +104,9 @@ it('checks, emits and runs from the command line', () => {
     ]);
     const output = join(directory, 'hello-emit');
     expect(cli(['emit', hello, '--target', 'native', '-o', output]).status).toBe(0);
-    expect(readFileSync(join(output, 'generated/bindings.h'), 'utf8')).toContain('platform_run');
+    expect(readFileSync(join(output, 'host/c/laminar_generated/bindings.h'), 'utf8')).toContain(
+        'platform_run',
+    );
     expect(cli(['run', hello, '--target', 'reference']).stdout).toBe('hi bob\n');
     const pure = file('pure.lm', '42');
     expect(cli(['emit', pure, '--platform', testPlatformDirectory, '--concrete']).stdout).toContain(

@@ -117,7 +117,7 @@ describe('AST inference', () => {
         ).toBe('Int');
         rejects(
             `{
-            let mut x = 1
+            let mut x = [1]
             let mut f = fn (()) x
             x
         }`,
@@ -152,7 +152,7 @@ describe('AST inference', () => {
         expect(
             type(`{
             let mut id = fn (mut x) x
-            id := fn (mut x) {x + 1}
+            id = fn (mut x) {x + 1}
             id(2)
         }`),
         ).toBe('Int');
@@ -160,7 +160,7 @@ describe('AST inference', () => {
     it('requires moved lens contents to be restored before scope exit', () => {
         rejects(
             `{
-            let mut x = 1
+            let mut x = [1]
             let y = ~x
             let mut f = fn (()) y
             f
@@ -172,12 +172,12 @@ describe('AST inference', () => {
             let mut x = 1
             let y = ~x
             let mut f = fn (()) y
-            y := 2
+            y = 2
             f(())
         }`),
         ).toBe('Int');
         rejects('fn (mut ~x) x', 'unrestored-lens');
-        expect(type('fn (mut ~x) {let mut old = x\n x := true\n old}')).toBe(
+        expect(type('fn (mut ~x) {let mut old = x\n x = true\n old}')).toBe(
             '(mut a/Bool) => mut a',
         );
     });
@@ -188,8 +188,8 @@ describe('AST inference', () => {
             {
                 let (a, b) = ~x
                 let mut old = a
-                b := true
-                a := old
+                b = true
+                a = old
             }
             x
         }`),
@@ -219,7 +219,7 @@ describe('AST inference', () => {
         ).toBe('String');
         rejects(
             `{
-            let mut x = (1, 2)
+            let mut x = ([1], 2)
             let (a, b) = ~x
             a
         }`,
@@ -229,7 +229,7 @@ describe('AST inference', () => {
     it('joins affine availability conservatively across branches', () => {
         rejects(
             `{
-            let mut x = 1
+            let mut x = [1]
             match true {true -> {x\n ()}; false -> ()}
             x
         }`,
@@ -243,7 +243,7 @@ describe('AST inference', () => {
         ).toBe('Int');
         rejects(
             `{
-            let mut x = 1
+            let mut x = [1]
             let y = ~x
             match true {true -> {y\n ()}; false -> ()}
         }`,
@@ -255,7 +255,7 @@ describe('AST inference', () => {
             {
                 let y = ~x
                 match true {true -> {y\n ()}; false -> ()}
-                y := true
+                y = true
             }
             x
         }`),
@@ -292,7 +292,7 @@ describe('AST inference', () => {
             `{
             let mut x = (1, 2)
             let (a, b) = ~x
-            a := true
+            a = true
             (x, b)
         }`,
             'use-while-borrowed',
@@ -301,7 +301,7 @@ describe('AST inference', () => {
             `{
             let mut x = 1
             let y = ~x
-            y := true
+            y = true
             x
         }`,
             'use-while-borrowed',
@@ -341,7 +341,7 @@ describe('AST inference', () => {
     it('infers flow endpoints for swaps and returned tuple lenses', () => {
         expect(type('fn (mut ~x) {x := ()}')).toBe('(mut a/()) => mut a');
         expect(type('fn (mut ~(x, y)) ~x')).toBe('(mut (a, b)/(c, b)) => mut a/c');
-        expect(type('fn (mut f, mut ~x) {x := f(x)}')).toBe(
+        expect(type('fn (mut f, mut ~x) {x = f(x)}')).toBe(
             '(mut (mut a) ={b, []}> mut c, mut a/c) ={b}> mut ()',
         );
         expect(type('fn (mut ~x, mut y) y')).toBe('(mut ~a, mut b) => mut b');
@@ -363,7 +363,7 @@ describe('AST inference', () => {
         expect(
             type(`{
             let mut x = (1, 2)
-            fst(~x) := true
+            fst(~x) = true
             x
         }`),
         ).toBe('(Bool, Int)');
@@ -440,7 +440,7 @@ describe('checked compilation', () => {
             `{
             let mut x = (1, 2)
             let (a, b) = ~x
-            x := true
+            x = true
             a
         }`,
             'use-while-borrowed',
@@ -458,7 +458,7 @@ describe('checked compilation', () => {
             CompileError,
         );
         expect(checked('take :: (mut a/()) => mut a\nfn take(mut ~x) {x := ()}')).toHaveLength(1);
-        expect(checked('inc :: (mut ~Float) => mut ()\nfn inc(mut ~x) {x := x + 1}')).toHaveLength(
+        expect(checked('inc :: (mut ~Float) => mut ()\nfn inc(mut ~x) {x = x + 1}')).toHaveLength(
             1,
         );
     });
@@ -497,7 +497,7 @@ describe('checked compilation', () => {
         checked(
             `{
     let mut x = (1, 2)
-    fst(~x) := true
+    fst(~x) = true
     x
 }`,
             [true, 2],
@@ -512,7 +512,7 @@ describe('checked compilation', () => {
     let mut f = {
         let y = ~x
         let mut f = fn (()) y
-        y := 2
+        y = 2
         f
     }
     (f(()), x)
@@ -535,7 +535,7 @@ describe('checked compilation', () => {
         fn (mut ~y) ~f(~y)
     }
     let mut x = 1
-    g(~x) := true
+    g(~x) = true
     x
 }`;
         expect(executeTypedProgram(typedProgram(source))).toBe(true);
@@ -607,7 +607,7 @@ fn swap(mut (a, b)) (b, a)`,
             definition(
                 `alias counter = mut ~Float
 inc :: (counter) => mut ()
-fn inc(mut ~x) {x := x + 1}`,
+fn inc(mut ~x) {x = x + 1}`,
                 'inc',
             ),
         ).toBe('(mut ~Float) ={![]}> mut ()');
@@ -673,7 +673,7 @@ describe('vectors', () => {
     match (dup(~n) >= dup(~end)) {
         true -> ()
         false -> {
-            arr[dup(~n)] := dup(~n)
+            arr[dup(~n)] = dup(~n)
             fillRange(n + 1, end, ~arr)
         }
     }

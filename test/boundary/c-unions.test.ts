@@ -155,7 +155,7 @@ function declaredTypes(header: string) {
 }
 
 const HOST = (types: ReturnType<typeof declaredTypes>) => String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -795,7 +795,7 @@ int main(void) {
 describe('C structural unions: generated header', () => {
     it('declares unions in dependency order with constructors, inspectors and aliases', () => {
         const emitted = emitCorpus(true);
-        const header = emitted.files.find((f) => f.path === 'generated/bindings.h')!.text;
+        const header = emitted.files.find((f) => f.path === 'laminar_generated/bindings.h')!.text;
         const types = declaredTypes(header);
         // Nested unions and the record that contains one precede their users.
         expect(header.indexOf(types.inner)).toBeLessThan(header.indexOf(types.outer));
@@ -817,7 +817,9 @@ describe('C structural unions: conformance under sanitizers', () => {
         it(`converts unions in both directions (optimized=${optimize})`, () => {
             if (!backendAvailable('native') || process.platform === 'win32') return;
             const emitted = emitCorpus(optimize);
-            const header = emitted.files.find((f) => f.path === 'generated/bindings.h')!.text;
+            const header = emitted.files.find(
+                (f) => f.path === 'laminar_generated/bindings.h',
+            )!.text;
             const root = stage(emitted);
             writeFileSync(join(root, 'main.c'), HOST(declaredTypes(header)));
             run(
@@ -825,9 +827,9 @@ describe('C structural unions: conformance under sanitizers', () => {
                 [
                     ...cFlags,
                     optimize ? '-O2' : '-O0',
-                    '-Igenerated',
-                    'generated/program.c',
-                    'generated/bindings.c',
+                    '-Ilaminar_generated',
+                    'laminar_generated/program.c',
+                    'laminar_generated/bindings.c',
                     'main.c',
                     '-lm',
                     '-o',

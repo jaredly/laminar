@@ -3,7 +3,7 @@
 fn min(a, b) { if a < b { a } else { b } }
 fn fill(i, mut ~values, mut ~items) {
     if i == Vector.size(~values) { () } else {
-        items[i] := (dup(~values[i]), dup(i))
+        items[i] = (dup(~values[i]), dup(i))
         fill(i + 1, ~values, ~items)
     }
 }
@@ -13,17 +13,17 @@ fn merge(i, j, mid, end, k, mut ~a, mut ~scratch) {
     if k == end { () } else {
         let left = if i >= mid { false } else if j >= end { true } else { key(~a[i]) <= key(~a[j]) }
         if left {
-            scratch[k] := dup(~a[i])
+            scratch[k] = dup(~a[i])
             merge(i + 1, j, mid, end, k + 1, ~a, ~scratch)
         } else {
-            scratch[k] := dup(~a[j])
+            scratch[k] = dup(~a[j])
             merge(i, j + 1, mid, end, k + 1, ~a, ~scratch)
         }
     }
 }
 fn copyRange(i, end, mut ~scratch, mut ~a) {
     if i >= end { () } else {
-        a[i] := dup(~scratch[i])
+        a[i] = dup(~scratch[i])
         copyRange(i + 1, end, ~scratch, ~a)
     }
 }

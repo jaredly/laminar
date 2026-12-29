@@ -91,6 +91,8 @@ export type WasmLowering = {
     readonly cloneNames: Map<string, string>;
     readonly equalityNames: Map<string, string>;
     readonly displayNames: Map<string, string>;
+    /** The functions that render an assertion's operands, by layout and shape. */
+    readonly renderNames: Map<string, string>;
     readonly disposeNames: Map<string, string>;
     /** How many `restore` functions there are, which numbers the next one. */
     restores: number;
@@ -314,7 +316,7 @@ export function startModule(
             { name: 'print_word', params: ['i64', 'i32'], results: [] },
             { name: 'print_char', params: ['i32'], results: [] },
             { name: 'print_string', params: ['i32', 'i32'], results: [] },
-            { name: 'write_string', params: ['i32', 'i32'], results: [] },
+            { name: 'write_string', params: ['i32', 'i32', 'i32'], results: ['i32'] },
             { name: 'string_equal', params: ['i32', 'i32', 'i32', 'i32'], results: ['i32'] },
             { name: 'format_number', params: ['f64'], results: ['i32'] },
             { name: 'format_int', params: ['i64'], results: ['i32'] },
@@ -393,6 +395,7 @@ export function startModule(
         cloneNames: new Map(),
         equalityNames: new Map(),
         displayNames: new Map(),
+        renderNames: new Map(),
         disposeNames: new Map(),
         restores: 0,
         maxPages,

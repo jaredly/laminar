@@ -79,7 +79,7 @@ fn choose(mut ~slot) ~{
 }
 {
     let mut slot = Slot.Full(10)
-    choose(~slot) := 20
+    choose(~slot) = 20
     match slot {
         Full(value) -> value
         Empty -> 0

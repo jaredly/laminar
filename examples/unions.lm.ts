@@ -85,25 +85,14 @@ function area(shape: ErrorRow1): number {
             case 'Circle': {
                 r = matched.items[0];
 
-                const tmp = rt.scalarRead<number>(r);
-                const tmp_2 = checkedInt(3 * tmp);
-                const tmp_3: number = (() => {
-                    const value = r as number;
-                    r = EMPTY;
-                    return value;
-                })();
-                return checkedInt(tmp_2 * tmp_3);
+                return checkedInt(
+                    checkedInt(3 * rt.scalarRead<number>(r)) * rt.scalarRead<number>(r),
+                );
             }
             case 'Square': {
                 w = matched.items[0];
 
-                const tmp_5 = rt.scalarRead<number>(w);
-                const tmp_6: number = (() => {
-                    const value = w as number;
-                    w = EMPTY;
-                    return value;
-                })();
-                return checkedInt(tmp_5 * tmp_6);
+                return checkedInt(rt.scalarRead<number>(w) * rt.scalarRead<number>(w));
             }
         }
     }
@@ -122,16 +111,8 @@ function rectOr<T, U, V, W>(
             w = matched.items[0];
             h = matched.items[1];
 
-            const tmp: T = (() => {
-                const value = w as T;
-                w = EMPTY;
-                return value;
-            })();
-            const tmp_2: T = (() => {
-                const value = h as T;
-                h = EMPTY;
-                return value;
-            })();
+            const tmp: T = rt.scalarRead<T>(w);
+            const tmp_2: T = rt.scalarRead<T>(h);
             const tmp_3: T = num_T.binary('*', tmp, tmp_2);
             return tmp_3;
         } else {
@@ -151,11 +132,7 @@ function grow<T>(shape: ErrorRow4<T>): ErrorRow4<T> {
         if (matched.tag === 'Circle' && true) {
             r = matched.items[0];
 
-            const tmp: number = (() => {
-                const value = r as number;
-                r = EMPTY;
-                return value;
-            })();
+            const tmp = rt.scalarRead<number>(r);
             const tmp_2 = checkedInt(tmp + 1);
             const tmp_3: ErrorRow4<T> = { tag: 'Circle', items: [tmp_2] };
             return tmp_3;
@@ -197,12 +174,7 @@ function total(tree: Tree): number {
             case 'Leaf': {
                 n = matched.items[0];
 
-                const tmp: number = (() => {
-                    const value = n as number;
-                    n = EMPTY;
-                    return value;
-                })();
-                return tmp;
+                return rt.scalarRead<number>(n);
             }
             case 'Node': {
                 l = matched.items[0];

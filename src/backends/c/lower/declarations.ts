@@ -14,12 +14,8 @@ export function declareHeaders(
     low: CLowering,
     { boundary, reference }: Pick<COptions, 'boundary' | 'reference'>,
 ): void {
-    const { declarations, usesImport } = low.registry;
+    const { declarations } = low.registry;
     declarations.push(
-        // waitKey and random need POSIX headers, which -std=c11 hides unless asked for.
-        ...(usesImport('waitKey') || usesImport('random')
-            ? ['#define _POSIX_C_SOURCE 200809L']
-            : []),
         ...(boundary
             ? [
                   ...boundary.headers.map((header) => `#include "${header}"`),
@@ -59,10 +55,6 @@ export function declareHeaders(
         '#include <stdint.h>',
         '#include <stdbool.h>',
         '#include <errno.h>',
-        ...(usesImport('waitKey')
-            ? ['#include <poll.h>', '#include <termios.h>', '#include <unistd.h>']
-            : []),
-        ...(usesImport('random') ? ['#include <time.h>'] : []),
     );
 }
 

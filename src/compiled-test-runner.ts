@@ -10,6 +10,7 @@ import type { TargetConfig } from './backend/target.ts';
 import type { CheckedTest } from './frontend.ts';
 import {
     isRejection,
+    locateRaise,
     selectTestsSplit,
     testResult,
     trapFailure,
@@ -99,6 +100,7 @@ function buildTogether(
         const compiled = compileProgram(program, tests[0]!.sources ?? source, {
             target,
             dispatch: entries,
+            recordRaises: true,
             optimizationMemo,
         });
         return buildCompiled(compiled, target, { ...options, directory });
@@ -121,7 +123,11 @@ function runAlone(
     let built: Built;
     try {
         built = buildCompiled(
-            compileProgram(test.program, test.sources ?? source, { target, optimizationMemo }),
+            compileProgram(test.program, test.sources ?? source, {
+                target,
+                optimizationMemo,
+                recordRaises: true,
+            }),
             target,
             options,
         );
@@ -171,11 +177,16 @@ function runBuilt(
         const end = output.trimEnd();
         const start = end.lastIndexOf('\x1e') + 1;
         const result = JSON.parse(end.slice(start)) as unknown;
+        const outcome = testResult(result);
+        // Says where the program last raised an error, which for a failed test is its failure's.
+        const raisedAt = /^laminar raised at (.*)$/m.exec(ran.stderr ?? '')?.[1];
+        if (outcome.failure && raisedAt)
+            locateRaise(outcome.failure, raisedAt, test.sources ?? source, test.program);
         return {
             name,
             location,
             output: output.slice(0, start ? start - 1 : 0),
-            ...testResult(result),
+            ...outcome,
         };
     }
     if ((ran.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT')
@@ -183,7 +194,10 @@ function runBuilt(
             name,
             location,
             output,
-            failure: { code: 'timeout', message: `Still running after ${timeout} ms` },
+            failure: {
+                code: 'timeout',
+                message: `Still running after ${timeout} ms`,
+            },
         };
     const said = (ran.stderr ?? '').trim();
     // A trap with a source location is a deferred type error; report it as the reference does.
@@ -200,7 +214,9 @@ function runBuilt(
         code: 'execution-failure',
         message:
             said ||
-            `The program stopped${ran.signal ? ` with ${ran.signal}` : ` with exit status ${ran.status}`}`,
+            `The program stopped${
+                ran.signal ? ` with ${ran.signal}` : ` with exit status ${ran.status}`
+            }`,
     };
     return { name, location, output, failure };
 }

@@ -54,7 +54,7 @@ fn init(): State { State.{x: 0.0} }
 step :: (mut ~State, Input) ={![]}> ()
 fn step(mut ~state: mut ~State, input: Input) {
     let {dt} = input
-    state.x := dup(~state.x) + dt
+    state.x = dup(~state.x) + dt
     ()
 }
 

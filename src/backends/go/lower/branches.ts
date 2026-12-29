@@ -39,7 +39,7 @@ export function lowerThrow(
     } else {
         body.push(locals.declaration(thrown, low.names.type(from), value(i.value)));
         locals.mutable(thrown);
-        leave(f, thrown, from, i.unwind, body, undefined, !!i.uncaught);
+        leave(f, thrown, from, i.unwind, body, undefined, !!i.uncaught, i.origin);
     }
     f.values.set(i.out.id, () => low.code.zero(i.out.layout));
 }
@@ -240,8 +240,17 @@ export function lowerTry(
         const result = lowerBlock(f, lowered, nested);
         const data = lowered.diverges
             ? undefined
-            : (f.dataValues.get(lowered.result) ?? { expression: result, layout, key: fresh(f) });
-        return { nested, data, state: storage.snapshot(), lenses: lensMaps.snapshot() };
+            : (f.dataValues.get(lowered.result) ?? {
+                  expression: result,
+                  layout,
+                  key: fresh(f),
+              });
+        return {
+            nested,
+            data,
+            state: storage.snapshot(),
+            lenses: lensMaps.snapshot(),
+        };
     };
     handlers.push(handler);
     const outer = f.masked;

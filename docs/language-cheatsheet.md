@@ -42,15 +42,17 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 
 - `let x = ...`, `fn f(x)` = shared, immutable, reusable. Cannot assign `x`; a read-only lens `~x`
   views it.
-- `let mut x = ...`, `fn f(mut x)` = owned, assignable. EVERY read consumes it, scalars included:
-  `n + n` on a `mut` binding is `use-after-move`.
+- `let mut x = ...`, `fn f(mut x)` = owned, assignable. A read consumes it, EXCEPT a scalar (`Int`,
+  `Float`, `Bool`, `Char`, `U8`, `U32`, `U64`, number-bounded type variable), which is copied: `n + n`
+  is fine; `(v, v)` on a `mut` vector (or String, record, tuple, nominal) is `use-after-move`.
 - Preserve an owned value with `dup(~x)` or shorthand `!x`; also `!r.field`, `!v[i]`. Example:
-  `let mut n = 6` then `let d = dup(~n) + n`.
+  `let mut v = [:6:]` then `let w = dup(~v)`.
 - Consumed storage is empty until reassigned; `n := 7` replenishes it (its type may change).
 - Fresh values are owned and can be used directly. `let a = n` moves an owned `n` into a shared
   `a`, which then cannot be assigned.
 - Copies of shared values: `dup(sharedValue)` or `dup(~sharedValue)` → owned.
-- NEVER `dup(ownedValue)` (`dup-of-owned`); use `dup(~ownedValue)`.
+- NEVER `dup(ownedValue)` unless it is a scalar (`dup-of-owned`); use `dup(~ownedValue)`.
+- A scalar read copies through any lens (read-only included), and a closure captures a copy of it.
 - A shared aggregate cannot initialize `mut` storage, fill an owned slot, or go to a `mut`
   parameter (`shared-into-mut`); copy it first. `let mut ys = dup(xs)` edits a copy of shared `xs`.
 - Writing to a shared value is `plain-lens`; to a constant, `constant-place`.
@@ -68,8 +70,9 @@ into tasks.
 
 - Lens spellings: `~A`/`~x` read-only borrow; `mut ~A` writable borrow of `mut` storage;
   `own ~A` owned lens (callee ends it; always writable). The call site always writes `~`.
-- `fn inc(mut ~x) { x := x + 1 }`; call `inc(~n)` with `let mut n`.
-- A read-only lens cannot write or move: `fn f(~x) { x }` is `readonly-lens-write`; use `dup(~x)`.
+- `fn inc(mut ~x) { x = x + 1 }`; call `inc(~n)` with `let mut n`.
+- A read-only lens cannot write or move: `fn f(~v) { v }` is `readonly-lens-write` for a non-scalar;
+  use `dup(~v)`.
 - Writable weakens to read-only; read-only never goes to a `mut ~` or `own ~` parameter.
 - Two lenses of one `mut` place in a call conflict even if both are read-only; shared views do not.
 - A lens is ACCESS TO A PLACE, not a value: NEVER put lenses in data (`[~a]` is a parse error) or design
@@ -80,9 +83,10 @@ into tasks.
 - `A/B` lens: starts with `A`, must finish with `B`. `~A` = `A/A`.
 - `place = expression` drops the old value (not linear) and is a statement: its own line, or a whole
   function body, branch or arm, giving `()`. Not a value: `f(x = 1)` and `a = b = 1` are errors.
-- `:=` returns old contents STILL PRESENT at swap time. If RHS consumed them, returns `()`.
-  `let mut x = 1` then `let old = x := 2` returns 1; `x := x + 1` returns unit.
-  Append `()` to promise unit when the old value is not read first.
+- `:=` returns old contents STILL PRESENT at swap time. If RHS moved them out, returns `()`.
+  Scalars are copied by the RHS, so `let mut x = 1` then `let old = x := x + 1` gives 1. For a plain
+  update write `x = x + 1`, which is `()`. After reading a generic place, using what `:=` returns is
+  `generic-old-value`.
 - Returning lens: `fn first(mut ~(a, b)) { ~a }`. Call as `~first(~pair)` or `first(~pair) := value`.
 - `let view = ~place` exclusively borrows owner UNTIL BLOCK EXIT. Use an inner block, end it,
   then read owner. Every borrowed focus must be full on return/scope exit/checked throw.
@@ -123,8 +127,15 @@ into tasks.
 | Conditional | `if c { a } else { b }`; `else if` chains; `else`/`else if` same-line after `}` or next line; NO `then` |
 | No else | `if c { ... }` requires unit/nonreturning branch |
 | Match | `match v { A(x) -> expr; B -> expr }`; newline arms also supported |
+| Several patterns, one arm | `A(x) \| B(_, x) -> body`, in `match` and `catch`; tried left to right |
 | Catch-all | `_ -> body` drops; `other -> other` retains whole type |
 | Union remainder | FINAL `...rest -> body` removes fully covered earlier cases; structural remainder |
+
+All patterns of an `A(x) | B(x)` arm bind the SAME names at the SAME types (`or-pattern-names`,
+`type-mismatch`); use `_` for other parts. Keep them on ONE line, with spaces around `|`. No nesting:
+`Some(A(x)) | Some(B(x))`, NOT `Some(A(x) | B(x))`. `...rest` cannot be one of them; it gets its own
+final arm. `mut` goes once, first: `mut A(x) | B(x) -> ...`. In `match ~v` the names are lenses.
+Redundant patterns are errors (`repeated-pattern`, `unreachable-arm`).
 
 Matches must cover payloads too: `A(1)` alone is not exhaustive. Literal scalar patterns need
 catch-all; Bool can cover both cases. Let/parameter patterns must be irrefutable. No width
@@ -182,6 +193,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   Closure needs come from CALLER.
 - `throw Bad(payload)` throws STRUCTURAL union only. Nominal values may be payloads.
 - `try { work() } catch { Bad(x) -> fallback(x); ...rest -> throw rest }`.
+  One arm for several errors: `Constraint(m) | Failed(m) -> report(m)`.
   Unmatched errors propagate. Catching impossible cases fails (`unreachable-catch`).
 - Short `try e` turns escaping checked errors into a value: `Ok(e)` or `Err(error)`.
   Desugars to `try { Ok(e) } catch { error -> Err(error) }`; with no expected type the type is
@@ -199,7 +211,9 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - All exiting lenses must be full; no live untransferred linear values on throw. Never empty a
   lens before a fallible call: use `let mut next = parse(dup(~x))` then `x := next` (`parse`
   takes `mut n`, so its result is owned).
-- No escaping checked errors in a cleanup or a detached task. Fatal traps are NOT catchable.
+- No escaping checked errors in a cleanup or a detached task. Traps are NOT catchable. Domain
+  failures (division, indexing, conversion, `panic`, `assert`, console output) are checked errors;
+  see [Runtime failures](language-guide.md#runtime-failures) for the labels and the exceptions.
 - Arrow entries: `={log: (String) => (), [Bad(Int)], !Sleep}> Result`.
   Record entries = dependencies; union entries = throws; `!` entries = effects.
 - Ordinary definition `=>` infers. `={}>` = no needs/throws (effects still inferred).
@@ -262,7 +276,7 @@ written `once`/`linear` types, `derive schema` and imports (`pure-syntax`). Diag
 ordinary spelling.
 
 ```laminar
-fn increment(~x) { x := x + 1 }
+fn increment(~x) { x = x + 1 }
 {
     let pair = (2, 3)
     {
@@ -278,7 +292,7 @@ fn increment(~x) { x := x + 1 }
 ## Tests and final generation check
 
 - `test "name" { assertEqual(actual, expected) }`.
-- `rejects "use-after-move" { let mut x = 1` newline `(x, x) }` checks rejection.
+- `rejects "use-after-move" { let mut x = [:1:]` newline `(x, x) }` checks rejection.
 - Before emitting code: decide `mut` for every value you update or read twice; count owned
   uses; replenish every lens; scope borrowed views; qualify nominal constructors; use index lenses;
   handle inferred throws; use current builtin names; run strict checker. Do not declare

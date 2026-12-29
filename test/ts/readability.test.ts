@@ -188,7 +188,7 @@ test('readability witnesses preserve leaf, calls, recursion, lenses, dependencie
             },
             {
                 name: 'borrowed lens',
-                source: 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\ninc(~x)\nx}',
+                source: 'fn inc(mut ~x) {x = x + 1}\n{let mut x = 3\ninc(~x)\nx}',
             },
             {
                 name: 'dependency restoration',
@@ -287,7 +287,7 @@ test('Stage 1 independently selects tail, continuation, context and ownership ma
     expect(injected).toContain('entryContext');
     expect(injected).toContain('pending');
     expect(injected).not.toContain('tail:');
-    const borrowed = programOnly('fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\ninc(~x)\nx}');
+    const borrowed = programOnly('fn inc(mut ~x) {x = x + 1}\n{let mut x = 3\ninc(~x)\nx}');
     expect(borrowed).not.toContain('ownedState');
     const dropped = '{let mut x = (1,2)\n()}';
     expect(programOnly(dropped)).not.toContain('.replace(EMPTY)');
@@ -337,7 +337,7 @@ test('Stage 2 first-class instantiations, indirect calls and dictionary captures
             { name: 'native first-class reference', source: "{let mut f = Char.code\nf('a')}" },
             {
                 name: 'local capture snapshot',
-                source: '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
+                source: '{let mut x = 3\nlet f = fn () x\nx = 9\n(f(),x)}',
             },
             {
                 name: 'returned borrowed lens',
@@ -386,7 +386,7 @@ test('Stage 3 preserves effects, traps, snapshots, partial moves, restoration an
             },
             {
                 name: 'mutable reads across writes and calls',
-                source: 'fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
+                source: 'fn inc(mut ~x) {x = x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
             },
             {
                 name: 'constant tuple and record',
@@ -394,11 +394,11 @@ test('Stage 3 preserves effects, traps, snapshots, partial moves, restoration an
             },
             {
                 name: 'capture snapshot across write',
-                source: '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
+                source: '{let mut x = 3\nlet f = fn () x\nx = 9\n(f(),x)}',
             },
             {
                 name: 'partial move and restore',
-                source: '{let mut x = {a:1,b:2}\nlet mut a = x.a\nx.a := 9\n(a,x)}',
+                source: '{let mut x = {a:1,b:2}\nlet mut a = x.a\nx.a = 9\n(a,x)}',
             },
             {
                 name: 'swap rhs consumption',

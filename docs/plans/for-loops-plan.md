@@ -34,7 +34,7 @@ fn moveAsteroids(mut ~rocks: mut ~Vector(Asteroid), i: Int, count: Int, dt: Floa
 becomes, where it is called:
 
 ```laminar
-for i in 0..dup(~state.asteroidCount) {
+for i in 0..state.asteroidCount {
     moveAsteroid(~state.asteroids[i], dt)
 }
 ```
@@ -67,7 +67,7 @@ Two consequences follow from the existing rules, and are worth knowing:
 
 - **A shared loop consumes a `mut` source**, because passing a `mut` binding to a plain parameter
   does. After `for x in xs`, a `mut xs` is empty. To keep it, loop over `dup(~xs)`, which copies
-  the collection, or use `for ~x in ~xs` and read `dup(~x)`.
+  the collection, or use `for ~x in ~xs` and read `dup(~x)`, or `x` where it is a number.
 - **A shared source needs `dup` for the move form** (`shared-into-mut`).
 
 A read loop takes `mut` storage or a shared value. A write loop needs `mut` storage, and is
@@ -84,15 +84,15 @@ evaluated once, left to right. `..` binds more loosely than every other binary o
 with it, as with the other binary operators.
 
 ```laminar
-let indices = 0..dup(~count)
+let indices = 0..count
 for i in indices { draw(i) }
 ```
 
 A range is ordinary data. It can be bound, passed, stored and walked more than once. It works with
 `for x` and `for mut x`, and has no lens form, because it has no element storage.
 
-`for i in 0..n` with a `mut n` reads `n`. Until scalar copies land, that consumes it, so write
-`dup(~n)`.
+`for i in 0..n` with a `mut n` reads `n`, which [copies a number](../done/scalar-copy-plan.md), so
+`n` is still there in the body and after the loop.
 
 ## Walkers
 
@@ -159,7 +159,7 @@ impl Particles {
 
 fn step(mut ~particles: mut ~Particles) {
     for mut ~(position, velocity) in ~particles {
-        position = dup(~position) + dup(~velocity)
+        position = position + velocity
     }
 }
 ```
@@ -212,7 +212,7 @@ A function with no signature has its loop requirement inferred. Nothing needs to
 fn total(c) {
     let mut sum = 0
     for x in c {
-        sum = dup(~sum) + x
+        sum = sum + x
     }
     sum
 }
@@ -231,7 +231,7 @@ total :: (c) ={e}> mut Int where [c.walkShared : (c, mut ~env, ~view, (Int, mut 
 fn total(c) {
     let mut sum = 0
     for x in c {
-        sum = dup(~sum) + x
+        sum = sum + x
     }
     sum
 }
@@ -288,7 +288,8 @@ for mut ~rock in ~Vector.slice(0, count, ~rocks) {
 
 **Ownership.** Every binding, place and loan from outside the loop must be in the same state at the
 end of the body as at its start: the same type, as full or empty, and not newly borrowed or moved.
-The body may move an outer value and put one back before it ends. Anything the body creates ends
+The body may move an outer value and put one back before it ends. Reading a number, a `Bool` or a
+`Char` moves nothing, so a body may read an outer one freely. Anything the body creates ends
 with the pass, under the rules for any block: a linear value must be consumed, a task must be
 awaited, cancelled or detached, and views end. So a `once` function from outside cannot be called
 in a body. A loop that runs no times leaves the state as it found it, so one check of the body is
@@ -557,7 +558,7 @@ Phase 10.
 - Turn each header into a requirement for its walker, solved as method requirements are. In a
   function with no signature, one that is still unsolved at the end of the group, on a type the
   signature reaches, becomes a clause of the function. Solve
-  them before pending scalar places settle, if scalar copies have landed.
+  them before pending scalar places settle.
 - Check the body once from the state at loop entry, then require the state at its end to match,
   reusing the snapshot and join in
   [`infer/visit/case.ts`](../../src/frontend/infer/visit/case.ts). The body is checked as a loop
@@ -596,6 +597,13 @@ Phase 10.
   `evidence` for its walker, and the outer places that make up `env` and `view`, with their types.
   The evidence already has those types as its arguments. The loans of the source and of the element
   are in `borrows`.
+- [Scalar copies](../done/scalar-copy-plan.md) landed after this was built. A read of a type that is
+  not known yet leaves its place undecided until the group is checked, so a pass may end with places
+  that it found decided, or the reverse. One that only the body reads has to be a copy, since the next
+  pass reads it again. One that only something before the loop read has to be a copy if the body
+  fills it. Where both do, it is empty in both states or full in both, and nothing is asked. A walker
+  has to be told which it is, so there a type that stays generic is `loop-state`, which asks for the
+  type. Walkers are found before any of this is decided, so the type an element has counts.
 - The checker accepts loops now, so `module-check.ts` refuses them (`unsupported-for`) before typed
   lowering, with the place of each. Lowering is shared, so no message names one target. Phase 7
   removes that, and from then each backend has to refuse what it cannot run.

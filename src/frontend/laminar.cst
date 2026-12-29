@@ -724,7 +724,7 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target
 }
 
-import {droppingAssign, standaloneAssignments, partition, ifExpr, forExpr, forLens, infixOf, negate, tightRange, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements} from "./laminar-helpers.ts"
+import {droppingAssign, standaloneAssignments, partition, ifExpr, forExpr, forLens, infixOf, negate, tightRange, decodeChar, fault, endOf, asyncCall, shortTry, foldLinearRest, foldBlockStatements, foldLensBlockStatements, armPat} from "./laminar-helpers.ts"
 import type {BlockStatement, LensBlockStatement} from "./laminar-helpers.ts"
 
 // A binding statement, as the first item of a block that `FileItem` itself cannot read.
@@ -1014,11 +1014,14 @@ LensPrefixedMatch:{names:Id[],cases:LensCase[]} {
     ["" name:NominalTypeSegment "." ...tail:*LensPrefixedMatch] -> ({names: [name, ...tail.names], cases: tail.cases})
 }
 
+// An arm can list alternatives that share its body, `A(x) | B(x) -> body`. Both kinds of arm read
+// them with `("|" pat:Pat)`, and `Pat` has no `|`, so alternatives do not nest.
+//
 // `...name -> body` binds a structural union without the cases earlier arms handle.
 LinearCase {
     @match_arm [" " ["" "..." rest:Pat] "->" ...body:*Linear] -> ({pat: {type: "others", inner: rest, loc: node.loc} as Pat, body})
-    @match_arm [" " pat:Pat "->" ...body:*Linear] -> ({pat, body})
-    @match_arm [" " "mut" pat:Pat "->" ...body:*Linear] -> ({pat, body, mut: true})
+    @match_arm [" " pat:Pat ...more:("|" pat:Pat) "->" ...body:*Linear] -> ({pat: armPat(pat, more), body})
+    @match_arm [" " "mut" pat:Pat ...more:("|" pat:Pat) "->" ...body:*Linear] -> ({pat: armPat(pat, more), body, mut: true})
 }
 
 // The arms of a `catch`, which match what its `try` body throws.
@@ -1030,8 +1033,8 @@ CatchArms {
 
 LensCase {
     @match_arm [" " ["" "..." rest:Pat] "->" ...body:*Lens] -> ({pat: {type: "others", inner: rest, loc: node.loc} as Pat, body})
-    @match_arm [" " pat:Pat "->" ...body:*Lens] -> ({pat, body})
-    @match_arm [" " "mut" pat:Pat "->" ...body:*Lens] -> ({pat, body, mut: true})
+    @match_arm [" " pat:Pat ...more:("|" pat:Pat) "->" ...body:*Lens] -> ({pat: armPat(pat, more), body})
+    @match_arm [" " "mut" pat:Pat ...more:("|" pat:Pat) "->" ...body:*Lens] -> ({pat: armPat(pat, more), body, mut: true})
 }
 
 LinearInterp {

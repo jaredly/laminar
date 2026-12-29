@@ -26,7 +26,7 @@ import {
 } from '@/src/backend/boundary-assemble.ts';
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
 import { collectFile, collectTree, type InputProblem } from '@/src/boundary/assemble/inputs.ts';
-import { joinRelative, stageHostPath } from '@/src/boundary/assemble/path.ts';
+import { isGeneratedPath, joinRelative, stageHostPath } from '@/src/boundary/assemble/path.ts';
 import {
     probeToolchain,
     runTool,
@@ -80,7 +80,7 @@ function invokeTs(
         JSON.stringify(
             {
                 compilerOptions: browser ? TS_BROWSER_COMPILER_OPTIONS : TS_COMPILER_OPTIONS,
-                include: [recipe.module, 'laminar_generated'],
+                include: [recipe.module],
             },
             null,
             2,
@@ -193,8 +193,7 @@ export const tsAssemblyDriver: AssemblyDriver = {
             );
             problems.push(...tree.problems);
             for (const file of tree.files) {
-                const relative = moduleRelative(file.inputPath, moduleRoot);
-                if (relative === 'laminar_generated' || relative.startsWith('laminar_generated/')) {
+                if (isGeneratedPath(file.stagedPath)) {
                     problems.push({
                         code: 'assembly/ts-reserved-input',
                         message: `Host input ${JSON.stringify(

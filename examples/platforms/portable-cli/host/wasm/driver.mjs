@@ -3,10 +3,10 @@
 // application wrapper; this file owns process startup and exit-status policy, exactly as the C,
 // Go and TypeScript hosts own theirs. Node is needed to execute this host, not to build it.
 import { readFileSync } from 'node:fs';
-import { createProgram } from '../../laminar_generated/loader.mjs';
+import { createProgram } from './laminar_generated/loader.mjs';
 import * as operations from './host.mjs';
 
-const bytes = readFileSync(new URL('../../laminar_generated/program.wasm', import.meta.url));
+const bytes = readFileSync(new URL('./laminar_generated/program.wasm', import.meta.url));
 const program = createProgram(bytes, operations);
 try {
     process.exitCode = Number(program.platformRun());

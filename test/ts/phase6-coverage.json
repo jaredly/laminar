@@ -1330,7 +1330,13 @@
             "range: bound, passed, returned and used twice",
             "range: stored in records, lists and options",
             "range: each bound is evaluated once, start first",
-            "range: assigned, borrowed, matched and compared"
+            "range: assigned, borrowed, matched and compared",
+            "scalar copies: a number read twice, and `:=` giving the old one",
+            "scalar copies: a type learned after the read",
+            "scalar copies: a numeric generic at two types",
+            "scalar copies: a closure captures a copy",
+            "scalar copies: `dup` of a `mut` number",
+            "scalar copies: a shared number goes into `mut` storage without `dup`"
         ],
         "deferred": {}
     },
@@ -1638,6 +1644,17 @@
             "print as a value",
             "write has no newline",
             "string escape e is ESC"
+        ],
+        "deferred": {}
+    },
+    "scalar-copy-samples.ts:scalarCopySamples": {
+        "claimed": [
+            "scalar copies: a number read twice, and `:=` giving the old one",
+            "scalar copies: a type learned after the read",
+            "scalar copies: a numeric generic at two types",
+            "scalar copies: a closure captures a copy",
+            "scalar copies: `dup` of a `mut` number",
+            "scalar copies: a shared number goes into `mut` storage without `dup`"
         ],
         "deferred": {}
     },
@@ -2066,7 +2083,10 @@
             "a walker that calls the function that loops over it",
             "linear elements, and a linear value that passes hand on",
             "a walker that throws between two elements",
-            "an owned lens that the body uses"
+            "an owned lens that the body uses",
+            "numbers from outside, read again in each pass and after the loop",
+            "a closure in a pass that copies a number from outside, and an old number given back",
+            "loops in arms with several patterns, and such arms in a loop"
         ],
         "deferred": {}
     },
@@ -2135,7 +2155,11 @@
             "a generic function, given each built-in source and a type of the user",
             "a generic function that borrows a vector and a list, twice over",
             "a written clause, and a throw through it",
-            "walkers that hand on to those of a vector and a list"
+            "walkers that hand on to those of a vector and a list",
+            "numbers that bounds and passes read, which their places keep",
+            "numbers whose type is learned after the loop, and values that stay generic",
+            "closures and old numbers in the passes of a range and a list",
+            "loops over built-in sources in arms with several patterns"
         ],
         "deferred": {}
     }

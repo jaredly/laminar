@@ -134,7 +134,9 @@ describe('JavaScript', () => {
                   drop n1
                   (true, x1, n2)
               }
-              (n1, l1, cons(3, nil))"
+              let (r, n2) = dup(n1)
+              drop n2
+              (r, l1, cons(3, nil))"
         `);
     });
     it('gives the error, the list and what a pass changed when a pass throws', () => {
@@ -151,13 +153,16 @@ describe('JavaScript', () => {
                   drop n1
                   let (r1, n3) = dup(n2)
                   let t = match r1 > 2 {
-                      true -> Raised(Stop(n3))
+                      true -> {
+                          let (r2, n4) = dup(n3)
+                          Raised(Stop(r2), n4)
+                      }
                       false -> Ok(n3)
                   }
-                  let n4 = try{+x1} t
+                  let n4 = try{+x1, =n5} t
                   Ok(true, x1, n4)
               }
-              let (l1, n1) = try{=l2} t
+              let (l1, n1) = try{-n2, =l2} t
               drop n1
               Ok((), l1)"
         `);

@@ -122,7 +122,7 @@ it('tells the interface of functions apart where the header cannot', () => {
             resolveTarget: contractCheckTarget,
         });
         const { abiFingerprint, files } = emitProject(project);
-        const header = files.find((f) => f.path === 'generated/bindings.h')!.text!;
+        const header = files.find((f) => f.path === 'host/c/laminar_generated/bindings.h')!.text!;
         return { abiFingerprint, header: header.replace(abiFingerprint, '') };
     };
     const [one, other, same] = [{}, { pair: partly }, { mark: 'B' }].map(emitted);

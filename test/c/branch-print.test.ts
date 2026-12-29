@@ -6,7 +6,7 @@ import { emitC } from '@/src/backends/c/emit.ts';
 import { printConcreteProgram } from '@/src/concrete-ir/print-concrete.ts';
 function program() {
     const p = typedProgram(
-        '{let mut x = 1\n let mut spare = 2\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n f := true}\n spare := 3\n (x, spare)}',
+        '{let mut x = 1\n let mut spare = 2\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n f := true}\n spare = 3\n (x, spare)}',
     );
     return compileConcreteProgram(p, cTestTarget('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
@@ -95,8 +95,7 @@ layouts {
         context: ptr<void>
     }
     L5 = record thin {
-        read: ptr<L3>
-        replacement: ptr<L1>
+        read: ptr<L1>
         restore: code<abi2>
         context: ptr<void>
     }
@@ -118,7 +117,7 @@ fn entry0() : abi1 env L3 {
             %4: L0 = false
             %5: L4 = match %4 selected-focus(thin, thin) -> thin {
                 true -> {
-                    %6: L1 = move $spare
+                    %6: L1 = scalar-read $spare
                     %7: L4 = scope {
                         bind _ = %6
                         %8: L4 = acquire $x
@@ -126,7 +125,7 @@ fn entry0() : abi1 env L3 {
                     }
                     return %7 : L4
                 }
-                false -> setup {drop $spare} {
+                false -> {
                     %9: L4 = acquire $x
                     return %9 : L4
                 }
@@ -143,15 +142,20 @@ fn entry0() : abi1 env L3 {
                 bind _ = %10
                 %15: L5 = acquire $spare
                 %16: L1 = 3
-                %17: L3 = swap(%15, %16)
-                %18: L2 = scope {
+                %17: L1 = swap(%15, %16)
+                %18: L3 = scope {
                     bind _ = %17
-                    %19: L0 = move $x
-                    %20: L1 = move $spare
-                    %21: L2 = (%19, %20)
-                    return %21 : L2
+                    %19: L3 = ()
+                    return %19 : L3
                 }
-                return %18 : L2
+                %20: L2 = scope {
+                    bind _ = %18
+                    %21: L0 = scalar-read $x
+                    %22: L1 = scalar-read $spare
+                    %23: L2 = (%21, %22)
+                    return %23 : L2
+                }
+                return %20 : L2
             }
             return %14 : L2
             cleanup {drop $spare}

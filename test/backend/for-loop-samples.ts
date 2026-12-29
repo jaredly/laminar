@@ -516,6 +516,86 @@ fn g(own ~h, t: Tree) { for x in t { h = dup(~h) + x } }
         expected: 2,
         output: 'end 7\n',
     },
+    {
+        name: 'numbers from outside, read again in each pass and after the loop',
+        source: `${tree}type R = {n: Int, name: String}
+fn weigh(t: Tree, mut by: Int, ~scale: ~Int, ~r: ~R) {
+    let mut sum = 0
+    let mut last = 0
+    for x in t {
+        let first = by
+        sum = sum + first * x * scale + by + r.n
+        last := x
+    }
+    for ~x in ~t { sum = sum + x + x }
+    (sum, by, last)
+}
+fn later(t: Tree, mut n, m) {
+    let before = n
+    for x in t { let a = n
+      n = m
+      let b = n
+      () }
+    n + before
+}
+{ let mut k = 3
+  let r = R.{n: 1, name: "r"}
+  let mut t = t3()
+  for mut ~x in ~t { x = x * k }
+  (weigh(t, k, ~k, ~r), later(t3(), 5, 6), later(t3(), 0.5, 1.0), k) }`,
+        expected: [[210, 3, 9], 11, 1.5, 3],
+    },
+    {
+        name: 'a closure in a pass that copies a number from outside, and an old number given back',
+        source: `${tree}fn f(t: Tree) {
+    let mut n = 1
+    let mut log = ""
+    for x in t {
+        fn add(y: Int) { n + y }
+        let old = (n := add(x))
+        log = "\${dup(~log)}\${old}>\${n},"
+    }
+    (n, log)
+}
+f(t3())`,
+        expected: [7, '1>2,2>4,4>7,'],
+    },
+    {
+        name: 'loops in arms with several patterns, and such arms in a loop',
+        source: `${tree}type V = [A(Tree, Int), B(Int, Tree), C(Int)]
+fn sum(v: V, by: Int) { match v {
+    V.A(t, n) | V.B(n, t) -> {
+        let mut s = n
+        for x in t { s = s + x * by }
+        s
+    }
+    V.C(n) -> n
+} }
+fn grow(mut ~v: mut ~V, by: Int, name: String) {
+    let mut log = ""
+    match ~v {
+        V.A(t, n) | V.B(n, t) -> {
+            for mut ~x in ~t { x = x + by + n
+              n = n + 1
+              log = "\${dup(~log)}\${name}\${x}" }
+        }
+        V.C(_) -> ()
+    }
+    log
+}
+fn pick(t: Tree) {
+    let mut log = ""
+    for x in t {
+        try { if x == 1 { throw One(x, "a") } else if x == 2 { throw Two("b", x) } else { () } } catch { One(n, s) | Two(s, n) -> { for y in t { log = "\${dup(~log)}\${s}\${n + y}" } } }
+    }
+    log
+}
+{ let mut a = V.A(t3(), 1)
+  let mut b = V.B(2, t3())
+  let logs = (grow(~a, 10, "x"), grow(~b, 20, "y"))
+  (sum(a, 1), sum(b, 2), sum(V.C(9), 3), logs, pick(t3())) }`,
+        expected: [46, 155, 9, ['x12x14x16', 'y23y25y27'], 'a2a3a4b3b4b5'],
+    },
 ];
 
 const texts = `fn text(n: Int) { "s\${n}" }
@@ -1298,6 +1378,102 @@ impl Bag {
    () })
  o }`,
         expected: '23478',
+    },
+    {
+        name: 'numbers that bounds and passes read, which their places keep',
+        source: `type R = {n: Int, name: String}
+fn f(mut n: Int, mut r: R) {
+    let mut sum = 0
+    for i in 0..n { sum = sum + i + n }
+    for i in 0..r.n { for j in i..n { sum = sum + r.n } }
+    (sum, n, r)
+}
+fn every(mut ~v: mut ~Vector(Int), mut ~l: mut ~List(Float)) {
+    let mut n = 0
+    for ~x in ~v { n = n + x * x }
+    for mut ~x in ~v { x = x + n }
+    for mut ~x in ~l { x = x + x }
+    for mut x in dup(~v) { n = n + x + x }
+    n
+}
+{ let mut v = [:1, 2:]
+  let mut l = [0.5, 1.5]
+  (f(4, R.{n: 2, name: "r"}), every(~v, ~l), v, l) }`,
+        expected: [[36, 4, { kind: 'variant', name: 'R', items: [[2, 'r']] }], 31, [6, 7], [1, 3]],
+    },
+    {
+        name: 'numbers whose type is learned after the loop, and values that stay generic',
+        source: `fn number(mut n, l) { let mut log = ""
+ let first = n
+ for x in l { let a = n
+   n = x
+   log = "\${dup(~log)}\${a}," }
+ (n + first, log) }
+fn kept(mut n, m) { let a = n
+ for x in 0..2 { n = dup(m)
+   let b = n
+   () }
+ a }
+fn both(mut n, c: Bool) { for i in 0..3 { if c { let a = n
+   () } else { n = n + 1 } }
+ n }
+(number(1, [2, 3]), number(0.5, [1.5]), kept(1, 2), kept("s", "t"), both(5, true), both(5, false))`,
+        expected: [[4, '1,2,'], [2, '0.5,'], 1, 's', 5, 8],
+    },
+    {
+        name: 'closures and old numbers in the passes of a range and a list',
+        source: `{ let mut n = 1
+  let mut log = ""
+  for i in 0..3 { fn add(y: Int) { n + y }
+    let old = (n := add(i))
+    log = "\${dup(~log)}\${old}," }
+  for x in [10, 20] { fn twice() { n * 2 }
+    n := twice() + x }
+  (n, log) }`,
+        expected: [56, '1,1,2,'],
+    },
+    {
+        name: 'loops over built-in sources in arms with several patterns',
+        source: `type V = [A(List(Int), String), B(String, List(Int)), C]
+fn change(mut ~v: mut ~V, by: Int) {
+    let mut log = ""
+    match ~v {
+        V.A(xs, s) | V.B(s, xs) -> {
+            for mut ~x in ~xs { x = x + by
+              for i in 0..2 { log = "\${dup(~log)}\${x + i}" } }
+            for ~x in ~xs { s = "\${dup(~s)}\${x}" }
+        }
+        V.C -> ()
+    }
+    log
+}
+fn read(v: V) { match v {
+    V.A(xs, s) | V.B(s, xs) -> { let mut o = dup(s)
+      for x in xs { o = "\${dup(~o)}.\${x}" }
+      o }
+    V.C -> "c"
+} }
+fn count(e) {
+    let mut n = 0
+    for i in 0..4 {
+        let part = try {
+            if i == 1 { throw Low(i) } else if i == 2 { throw High(i, "h") } else { i }
+        } catch {
+            Low(k) | High(k, _) -> {
+                let mut m = 0
+                for j in 0..k { m = m + j + e }
+                m
+            }
+        }
+        n = n + part
+    }
+    n
+}
+{ let mut a = V.A([1, 2], "a")
+  let mut b = V.B("b", [3])
+  let logs = (change(~a, 1), change(~b, 2))
+  (logs, read(a), read(b), read(V.C), count(10)) }`,
+        expected: [['2334', '56'], 'a23.2.3', 'b5.5', 'c', 34],
     },
 ];
 

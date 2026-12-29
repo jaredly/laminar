@@ -20,7 +20,7 @@ const pureOptions = { pure: true, serviceBindings: internalOutputBindings() };
 import { normalize } from './backend/backends.ts';
 import { checkedEntry } from './backend/checked-entry.ts';
 
-const inc = 'fn inc(~x) {x := x + 1}\n';
+const inc = 'fn inc(~x) {x = x + 1}\n';
 const first = 'fn first(~(x, y)) ~x\n';
 
 const point = 'type Point = {x: Int, y: Int}\n';
@@ -37,13 +37,13 @@ const programs: Record<string, string> = {
     'an inner block shadowing':
         '{\n    let x = 1\n    {\n        let x = 2\n        3\n    }\n    x\n}',
     swap: '{\n    let x = 2\n    x := 3\n    x\n}',
-    'an update': '{\n    let x = 1\n    x := x + 1\n    x\n}',
+    'an update': '{\n    let x = 1\n    x = x + 1\n    x\n}',
     'the old value of a swap': '{\n    let x = 1\n    (x := 2, x := 3, x)\n}',
     'assigning through an alias': `{
     let x = 1
     {
         let y = ~x
-        y := 2
+        y = 2
         ()
     }
     x
@@ -54,7 +54,7 @@ const programs: Record<string, string> = {
     {
         let y = ~x
         let b = ~a
-        y := b := 4
+        y = b := 4
         ()
     }
     (a, x)
@@ -63,7 +63,7 @@ const programs: Record<string, string> = {
     let m = (1, 5)
     let n = {
         let (x, y) = ~m
-        x := 2
+        x = 2
         y := 4
     }
     (m, n)
@@ -71,7 +71,7 @@ const programs: Record<string, string> = {
     'assigning a tuple of places': `{
     let x = 1
     let y = 2
-    (x, y) := (4, 5)
+    (x, y) = (4, 5)
     (x, y)
 }`,
     'a lens argument': `${inc}{
@@ -92,7 +92,7 @@ const programs: Record<string, string> = {
     m
 }`,
     'a tuple of lenses as an argument': `fn rotate(~(a, b, c)) {
-    a := b := c := a
+    a = b := c := a
     ()
 }
 {
@@ -103,7 +103,7 @@ const programs: Record<string, string> = {
     (x, y, z)
 }`,
     'several lens parameters': `fn swap_both(~a, n, ~b) {
-    a := b := a
+    a = b := a
     n
 }
 {
@@ -130,7 +130,7 @@ second((1, 2), 3)`,
 }`,
     constructors: `{
     let x = Some(2)
-    x := None
+    x = None
     x
 }`,
     'a match that updates one of two places': `{
@@ -138,11 +138,11 @@ second((1, 2), 3)`,
     let b = 2
     let name = match Some(3) {
         Some(n) -> {
-            a := n
+            a = n
             "some"
         }
         None -> {
-            b := 9
+            b = 9
             "none"
         }
     }
@@ -151,7 +151,7 @@ second((1, 2), 3)`,
     'a match that only updates': `fn clamp(~x) {
     match (dup(~x) > 10) {
         true -> {
-            x := 10
+            x = 10
             ()
         }
         false -> ()
@@ -175,7 +175,7 @@ pick(true, (1, 2), (3, 4))`,
         let (a, b) = ~pair
         match true {
             true -> {
-                a := 5
+                a = 5
                 ()
             }
             false -> ()
@@ -189,7 +189,7 @@ pick(true, (1, 2), (3, 4))`,
     match true {
         true -> {
             let ((x, _), z) = ~pair
-            x := dup(~z)
+            x = dup(~z)
             ()
         }
         false -> ()
@@ -215,7 +215,7 @@ count(3)`,
     match dup(~n) {
         0 -> ()
         _ -> {
-            total := total + dup(~n)
+            total = total + dup(~n)
             add_up(n - 1, ~total)
         }
     }
@@ -239,7 +239,7 @@ fn odd(n) {
 }
 even(4)`,
     'a type-changing assignment': `fn set(~(x, y)) {
-    x := true
+    x = true
     ()
 }
 {
@@ -278,12 +278,12 @@ get_x({x: 1, y: 2})`,
     'moving a field out and putting one back': `{
     let r = {name: "a", other: "b"}
     let name = r.name
-    r.name := "\${name}!"
+    r.name = "\${name}!"
     r
 }`,
     'exchanging two fields': `{
     let p = {a: 1, b: 2}
-    (p.a, p.b) := (p.b, p.a)
+    (p.a, p.b) = (p.b, p.a)
     p
 }`,
     'a lens on a field': `${inc}{
@@ -296,7 +296,7 @@ get_x({x: 1, y: 2})`,
     let r = {x: 1, y: 10}
     {
         let {x, y} = ~r
-        x := y := x
+        x = y := x
     }
     r
 }`,
@@ -340,7 +340,7 @@ without({x: 2, y: 3})`,
     let r = {a: 1, b: 2}
     match c {
         true -> {
-            r.a := 5
+            r.a = 5
             ()
         }
         false -> ()
@@ -358,10 +358,10 @@ without({x: 2, y: 3})`,
 (pick(true), pick(false))`,
     'a match between updates of a record that is already apart': `fn set(c) {
     let r = {a: 1, b: 2}
-    r.b := 3
+    r.b = 3
     match c {
         true -> {
-            r.a := 5
+            r.a = 5
             ()
         }
         false -> ()
@@ -401,7 +401,7 @@ Point.{...make(), y = 7}`,
 {
     let p = Pair.{a: "a", b: "b"}
     let a = p.a
-    p := Pair.{a: "\${a}!", b: "c"}
+    p = Pair.{a: "\${a}!", b: "c"}
     p
 }`,
     'a match that updates a wrapper in both arms, in different ways': `${point}fn change(c) {
@@ -427,7 +427,7 @@ Point.{...make(), y = 7}`,
 }`,
     'extending a string': `{
     let s = "a"
-    s := "\${s}b"
+    s = "\${s}b"
     s
 }`,
     'matching strings': `fn name(s) {
@@ -470,8 +470,8 @@ const lensPrograms: Record<string, string> = {
 })
 {
     let m = (1, 5)
-    pick(true, ~m) := 20
-    pick(false, ~m) := 30
+    pick(true, ~m) = 20
+    pick(false, ~m) = 30
     m
 }`,
     'choosing by a constructor': `type Side = [Left, Right]
@@ -481,8 +481,8 @@ fn f(side, ~(a, b)) ~(match side {
 })
 {
     let x = (1, 5)
-    f(Left, ~x) := 10
-    f(Right, ~x) := 20
+    f(Left, ~x) = 10
+    f(Right, ~x) = 20
     x
 }`,
     '`fst` of a tuple of lenses': `${inc}{
@@ -536,13 +536,13 @@ fn f(side, ~(a, b)) ~(match side {
     p
 }`,
     'a lens result after a call that returns a lens': `fn counted(~(p, count)) ~{
-    count := count + 1
+    count = count + 1
     fst(~p)
 }
 {
     let p = (1, 2)
     let count = 0
-    counted(~(p, count)) := 10
+    counted(~(p, count)) = 10
     (p, count)
 }`,
     'a computed loan': `${first}{
@@ -574,7 +574,7 @@ fn f(side, ~(a, b)) ~(match side {
     'assigning a tuple of places': `{
     let x = 1
     let y = 2
-    (x, y) := (4, 5)
+    (x, y) = (4, 5)
     (x, y)
 }`,
     'a joined lens bound to a name': `{
@@ -585,7 +585,7 @@ fn f(side, ~(a, b)) ~(match side {
             true -> x
             false -> y
         }}
-        f := f + 10
+        f = f + 10
     }
     (x, y)
 }`,
@@ -596,10 +596,10 @@ fn f(side, ~(a, b)) ~(match side {
     {match false {
         true -> x
         false -> {
-            count := count + 1
+            count = count + 1
             y
         }
-    }} := 7
+    }} = 7
     (x, y, count)
 }`,
     'a sibling of the owners changes while a joined lens is open': `{
@@ -610,7 +610,7 @@ fn f(side, ~(a, b)) ~(match side {
             true -> a
             false -> b
         }} := {
-            c := c + 1
+            c = c + 1
             4
         }
     }
@@ -634,7 +634,7 @@ fn f(side, ~(a, b)) ~(match side {
 }}
 {
     let pair = (1, 2)
-    whole_or_swapped(false, ~pair) := (3, 4)
+    whole_or_swapped(false, ~pair) = (3, 4)
     pair
 }`,
     'matches inside matches that give a lens': `fn nested(i, j, ~(a, b), ~c) ~{match i {
@@ -647,7 +647,7 @@ fn f(side, ~(a, b)) ~(match side {
 {
     let p = (1, 2)
     let c = 3
-    nested(true, false, ~p, ~c) := 20
+    nested(true, false, ~p, ~c) = 20
     (p, c)
 }`,
     'a field chosen by a match': `{
@@ -655,13 +655,13 @@ fn f(side, ~(a, b)) ~(match side {
     {match true {
         true -> r.x
         false -> r.y
-    }} := dup(~r.z)
+    }} = dup(~r.z)
     r
 }`,
     'a lens on a field, returned': `fn get_x(~r) ~r.x
 {
     let r = {x: 1, y: 2}
-    get_x(~r) := 10
+    get_x(~r) = 10
     r
 }`,
     'a constructor lens': `type Count = Int
@@ -676,7 +676,7 @@ fn reset(~c) {
     'a constructor pattern on a lens parameter': `type Count = Int
 bump :: (~Count) => ()
 fn bump(~Count.(n)) {
-    n := n + 1
+    n = n + 1
 }
 {
     let c = Count.(1)
@@ -687,7 +687,7 @@ fn bump(~Count.(n)) {
     let x = Some(1)
     match ~x {
         Some(n) -> {
-            n := n + 1
+            n = n + 1
             ()
         }
         None -> ()
@@ -706,7 +706,7 @@ fn bump(~Count.(n)) {
     match ~xs {
         [] -> ()
         [h, ...t] -> {
-            h := h + 1
+            h = h + 1
             bump(~t)
         }
     }
@@ -723,7 +723,7 @@ fn bump(~Count.(n)) {
 {
     let o = Some(1)
     let d = 0
-    get(~o, ~d) := 5
+    get(~o, ~d) = 5
     (o, d)
 }`,
     'the second element of a list, or a default': `${inc}fn second(~xs, ~d) ~{
@@ -741,21 +741,21 @@ fn bump(~Count.(n)) {
     'a temporary lens': `{
     let seen = 0
     {lens v <- 1
-        seen := seen + v} := 10
+        seen = seen + v} = 10
     seen
 }`,
     'a temporary lens with a pattern, whose cleanup puts storage back': `fn flipped(~x) ~{lens (a, b) <- x
-    x := (b, a)}
+    x = (b, a)}
 {
     let x = (1, 2)
-    flipped(~x) := (3, 4)
+    flipped(~x) = (3, 4)
     x
 }`,
     'a temporary lens that is never written': `{
     let count = 0
     {
         let _ = ~{lens v <- 1
-            count := count + v}
+            count = count + v}
         ()
     }
     count
@@ -777,7 +777,7 @@ fn bump(~Count.(n)) {
             seen := v + 1}
         false -> {lens v <- 2
             seen := v + 10}
-    }} := 4
+    }} = 4
     seen
 }`,
     'a temporary lens whose cleanup prints': `fn logged(n) ~{lens v <- n
@@ -819,7 +819,7 @@ const closurePrograms: Record<string, string> = {
     let r = {a: 1, b: "s"}
     let f = fn () {
         let q = r
-        q.a := 5
+        q.a = 5
         q
     }
     f()
@@ -832,7 +832,7 @@ const closurePrograms: Record<string, string> = {
     'a closure with lens parameters and a capture': `{
     let k = 1
     let f = fn (~a, n, ~b) {
-        a := b := a
+        a = b := a
         n + k
     }
     let x = 1
@@ -853,7 +853,7 @@ fn twice(f, g, ~x) {
 ${inc}{
     let n = 0
     let step = 5
-    twice(inc, fn (~y) { y := y + step }, ~n)
+    twice(inc, fn (~y) { y = y + step }, ~n)
     n
 }`,
     'a function that makes a closure': `fn adder(k) { fn (x) { x + k } }
@@ -902,7 +902,7 @@ fn build(n) {
     'a native whose result is a lens as a value': `{
     let get = fst
     let m = (1, 2)
-    get(~m) := 3
+    get(~m) = 3
     m
 }`,
     'a function that returns a lens as a value': `${first}fn through(f, ~p) ~f(~p)
@@ -914,7 +914,7 @@ fn build(n) {
     'a closure that returns a lens': `{
     let second = fn (~(a, b)) ~b
     let m = (1, 2)
-    second(~m) := 5
+    second(~m) = 5
     m
 }`,
     'a put-back that calls a closure': `fn mapped(~x, f) ~{lens v <- dup(~x)
@@ -922,7 +922,7 @@ fn build(n) {
 {
     let m = 1
     let n = 100
-    mapped(~m, fn (y) { y + n }) := 5
+    mapped(~m, fn (y) { y + n }) = 5
     m
 }`,
     'a closure called by one arm of a lens-valued match': `at :: (Bool, ~(Int, Int), (Int) => Int) => ~Int
@@ -934,7 +934,7 @@ fn at(flag, ~(a, b), k) ~{match flag {
 {
     let p = (1, 2)
     let n = 10
-    at(true, ~p, fn (x) { x + n }) := 5
+    at(true, ~p, fn (x) { x + n }) = 5
     p
 }`,
     'the branch not taken keeps a closure': `${first}{
@@ -947,7 +947,7 @@ fn at(flag, ~(a, b), k) ~{match flag {
     'wrapping a function in the one it replaces': `wrap :: (~((Int) => Int)) => ()
 fn wrap(~f) {
     let old = f
-    f := fn (x) { old(x) + 1 }
+    f = fn (x) { old(x) + 1 }
     ()
 }
 {
@@ -962,7 +962,7 @@ fn wrap(~f) {
     match ~o {
         Some(f) -> {
             let old = f
-            f := fn () { 9 }
+            f = fn () { 9 }
             old()
         }
         None -> 0
@@ -976,7 +976,7 @@ const vectorPrograms: Record<string, string> = {
     let v = [:1, 2:]
     let set = fn (n) {
         let w = v
-        w[0] := n
+        w[0] = n
         w
     }
     set(9)
@@ -989,26 +989,26 @@ const vectorPrograms: Record<string, string> = {
     'a function that returns an element lens': `fn at(i, ~v) ~v[i]
 {
     let v = [:1, 2:]
-    at(0, ~v) := 7
+    at(0, ~v) = 7
     (Vector.size(~v), dup(~v[1]), v)
 }`,
     'an element of an element': `{
     let v = [:[:1:], [:2, 3:]:]
-    v[1][0] := 9
+    v[1][0] = 9
     v
 }`,
     'a slice, written and swapped through': `{
     let v = [:1, 2, 3, 4:]
     {
         let s = ~Vector.slice(1, 3, ~v)
-        s[0] := 20
+        s[0] = 20
         Vector.swapElements(0, 1, ~s)
     }
     v
 }`,
     'an array of copies': `{
     let v = Vector.array(2, [:0:])
-    v[1][0] := 1
+    v[1][0] = 1
     v
 }`,
 };

@@ -272,25 +272,24 @@ describe('the host check in a dev server', () => {
 });
 
 describe('the mirror', () => {
+    const generated = 'host/ts-browser/laminar_generated';
+    const mirrorPath = (project: { root: string }, path = '') =>
+        join(project.root, 'platform', generated, path);
     const mirrored = (project: { root: string }, path: string) =>
-        readFileSync(join(project.root, 'platform', 'laminar_generated', path), 'utf8');
+        readFileSync(mirrorPath(project, path), 'utf8');
 
     it('writes the facade, its imports and the declarations, and nothing per build', async () => {
         const { project, server, session } = serve({ checkHosts: false });
         const build = session.last!;
         expect(server.port).toBeGreaterThan(0);
         for (const { path, text } of build.sources) {
-            if (!path.startsWith('laminar_generated/')) continue;
-            expect(mirrored(project, path.slice('laminar_generated/'.length))).toBe(text);
+            if (!path.startsWith(`${generated}/`)) continue;
+            expect(mirrored(project, path.slice(generated.length + 1))).toBe(text);
         }
         expect(mirrored(project, 'program.ts')).toContain("from './dev-session.js'");
-        expect(existsSync(join(project.root, 'platform/laminar_generated/dev-session.d.ts'))).toBe(
-            true,
-        );
-        expect(existsSync(join(project.root, 'platform/laminar_generated/dev-session.ts'))).toBe(
-            false,
-        );
-        expect(existsSync(join(project.root, 'platform/laminar_generated/@laminar'))).toBe(false);
+        expect(existsSync(mirrorPath(project, 'dev-session.d.ts'))).toBe(true);
+        expect(existsSync(mirrorPath(project, 'dev-session.ts'))).toBe(false);
+        expect(existsSync(mirrorPath(project, '@laminar'))).toBe(false);
     });
 
     it('is not an input, so writing it starts no build', async () => {
@@ -303,7 +302,7 @@ describe('the mirror', () => {
         );
         // The files were written in place, so the package now holds them.
         expect(mirrored(project, 'bindings.ts')).toBe(
-            build.sources.find((s) => s.path === 'laminar_generated/bindings.ts')!.text,
+            build.sources.find((s) => s.path === `${generated}/bindings.ts`)!.text,
         );
     });
 
@@ -317,13 +316,13 @@ describe('the mirror', () => {
         const server = startDevServer({ session, port: 0, log: () => {}, checkHosts: false });
         servers.push(server);
         expect(session.last?.project.generatedSourceRoot).toBeUndefined();
-        expect(existsSync(join(project.root, 'platform/laminar_generated'))).toBe(false);
+        expect(existsSync(mirrorPath(project))).toBe(false);
     });
 
     it('logs a write that fails once, and keeps serving', async () => {
         const project = teaUiIn(temporary);
         // A file where the mirror needs a directory.
-        writeFileSync(join(project.root, 'platform', 'laminar_generated'), 'in the way');
+        writeFileSync(mirrorPath(project), 'in the way');
         const logs: string[] = [];
         const session = new DevSession({ file: project.path(teaUiMain), session: cache });
         const server = startDevServer({
@@ -344,8 +343,9 @@ describe('the mirror', () => {
         expect(mirrored(project, 'program.ts')).toContain("from './dev-session.js'");
         emitArtifact(build.project, { destination: join(temporary, 'artifact') });
         const emitted = emitProject(build.project);
-        const text = (path: string) => emitted.files.find((f) => f.path === path)!.text;
-        expect(mirrored(project, 'program.ts')).toBe(text('laminar_generated/program.ts'));
-        expect(mirrored(project, 'bindings.ts')).toBe(text('laminar_generated/bindings.ts'));
+        const text = (path: string) =>
+            emitted.files.find((f) => f.path === `${generated}/${path}`)!.text;
+        expect(mirrored(project, 'program.ts')).toBe(text('program.ts'));
+        expect(mirrored(project, 'bindings.ts')).toBe(text('bindings.ts'));
     });
 });

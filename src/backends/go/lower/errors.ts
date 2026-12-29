@@ -2,6 +2,7 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { Completion } from '@/src/backend/lens-forward.ts';
 import { forwardedErrorCleanup } from '@/src/optimized-ir/errors.ts';
 import type { UnwindStep } from '@/src/typed-ir/typed-ir.ts';
+import { goBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { converted } from './conversions.ts';
@@ -22,6 +23,8 @@ export function leave(
     output: Statement[],
     before?: Completion,
     uncaught = false,
+    /** Where this raises the error, if it is raised here and not passed on. */
+    origin?: string,
 ): void {
     const saved = f.storage.snapshot(),
         pendingLenses = f.lensMaps.snapshot();
@@ -30,10 +33,33 @@ export function leave(
     output.push(way, exit);
     before?.(way);
     unwind(f, steps, way);
+    recordRaise(f, way, origin);
     if (uncaught) report(f, error, from, exit);
     else passOn(f, error, from, way, exit);
     f.storage.reset(saved);
     f.lensMaps.restore(pendingLenses);
+}
+
+/** Keeps `origin` as where the error in flight was raised, in a test build. */
+export function raisedHere({ low }: FunctionState, origin: string, output: Statement[]): void {
+    if (low.raisedAt === undefined) return;
+    output.push(`${low.names.use(low.raisedAt)}.Store(${goBytes(origin)})`);
+}
+
+/**
+ * After the way out of a failure, in a test build, `way` leaves the recorded origin that of the
+ * error in flight: `origin` if it is raised here, and otherwise what it was, as the cleanups may
+ * raise and catch errors of their own.
+ */
+function recordRaise(f: FunctionState, way: Statement[], origin: string | undefined): void {
+    const { raisedAt, names, registry } = f.low;
+    if (raisedAt === undefined) return;
+    if (origin !== undefined) raisedHere(f, origin, way);
+    else if (way.length) {
+        const before = `raisedBefore${registry.nextRaised()}`;
+        way.unshift(`${before} := ${names.use(raisedAt)}.Load()`);
+        way.push(`${names.use(raisedAt)}.Store(${before})`);
+    }
 }
 
 function unwind(f: FunctionState, steps: readonly UnwindStep[], way: Statement[]): void {
@@ -84,10 +110,14 @@ function passOn(
         exit.push(go`return ${zero(f.abi.result)}, ${converted(low, error, from, thrown)}, true`);
         return;
     }
-    const forwarded = forwardedErrorCleanup(
-        handler.forwarding,
-        low.layouts.layout(from).fields.map((field) => field.name),
-    );
+    // Forwarding skips the handler's `throw`, which a test build records.
+    const forwarded =
+        low.raisedAt === undefined
+            ? forwardedErrorCleanup(
+                  handler.forwarding,
+                  low.layouts.layout(from).fields.map((field) => field.name),
+              )
+            : undefined;
     if (forwarded) {
         // Compose source -> caught -> residual -> outer before allocating a
         // caught value. The original payload and ownership move directly.

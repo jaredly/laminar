@@ -5,19 +5,21 @@ import {
     maxCollectionBytes,
     maxCollectionLength,
 } from '@/src/resource-limits.ts';
+import { assertEqualText } from '@/src/display-shape.ts';
 import { requireImport } from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
+import { goBytes } from '../strings.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { equalValues } from './equality.ts';
-import { readBytes, waitKey, writeContents, writeOutput } from './io-natives.ts';
+import { writeOutput } from './io-natives.ts';
 import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
 import { failure, recordPayload, type NativeFunction } from './native-failures.ts';
 import { simpleNative } from './natives.ts';
 import { duplicate } from './ownership.ts';
-import { accept, closeHandle, listen, recv, send } from './socket-natives.ts';
+import { appendText, render } from './render.ts';
 import { readLens } from './storage.ts';
 import {
     chanRecv,
@@ -27,7 +29,7 @@ import {
     taskWait,
     taskWaitAll,
 } from './task-natives.ts';
-import { swapElements, vectorSlice, writeBytes } from './vectors.ts';
+import { swapElements, vectorSlice } from './vectors.ts';
 
 /** A native as a function of its ABI's arguments, which checks for the errors it can throw. */
 export function addNativeWrapper(
@@ -52,7 +54,7 @@ export function addNativeWrapper(
             runtimeDefinition(program.semantic.program, w.definition),
             'go',
         ).name;
-        const n: NativeFunction = { low, op, abi, body };
+        const n: NativeFunction = { low, op, abi, body, display: w.display };
         const effect = abi.error ? effects.get(op) : undefined;
         if (effect) effect(n);
         else {
@@ -69,21 +71,12 @@ const effects: ReadonlyMap<string, (n: NativeFunction) => void> = new Map([
     ['print', writeOutput],
     ['write', writeOutput],
     ['getInput', writeOutput],
-    ['waitKey', waitKey],
     ['sleep', sleep],
     ['chanSend', chanSend],
     ['chanSendLinear', chanSendLinear],
     ['chanRecv', chanRecv],
     ['taskWait', taskWait],
     ['taskWaitAll', taskWaitAll],
-    ['readBytes', readBytes],
-    ['writeFile', writeContents],
-    ['writeBytes', writeContents],
-    ['listen', listen],
-    ['accept', accept],
-    ['recv', recv],
-    ['send', send],
-    ['closeHandle', closeHandle],
     ['panic', (n) => void n.body.push(...failure(n, 'Panic', 'arg0'))],
     ['assert', assert],
     ['assertEqual', assertEqual],
@@ -96,15 +89,25 @@ function assert(n: NativeFunction): void {
 }
 
 function assertEqual(n: NativeFunction): void {
-    const { low, abi, body } = n;
+    const { low, abi, body, display } = n;
     const { go, returning, zero } = low.code;
-    check(
-        n,
-        goText`!${equalValues(low, 'arg0', 'arg1', abi.arguments[0]!)}`,
-        'AssertionFailed',
-        '"assertEqual failed"',
+    const shape = display ?? unsupported('assertEqual without the shape of its operands');
+    const shown = (k: number) => render(low, shape, '&message', goText`arg${k}`, abi.arguments[k]!);
+    const text = (value: string) => appendText(low, '(&message)', goBytes(value));
+    body.push(
+        {
+            head: goText`if !${equalValues(low, 'arg0', 'arg1', abi.arguments[0]!)}`,
+            body: [
+                'message := []byte{}',
+                text(assertEqualText.actual),
+                ...shown(0),
+                text(assertEqualText.expected),
+                ...shown(1),
+                ...failure(n, 'AssertionFailed', 'string(message)'),
+            ],
+        },
+        go`return ${returning(abi, zero(abi.result))}`,
     );
-    body.push(go`return ${returning(abi, zero(abi.result))}`);
 }
 
 /** Throws the error `label` where `condition` holds. */
@@ -147,8 +150,6 @@ function checkArguments(n: NativeFunction): void {
                 'IntConversion',
                 'arg0',
             );
-        case 'random':
-            return check(n, 'arg0 < 1 || arg0 >= 4294967296', 'InvalidRandomBound', 'arg0');
     }
 }
 
@@ -221,11 +222,6 @@ function nativeResult(n: NativeFunction): Expr | undefined {
         case 'swapElements': {
             const { vector, source } = vectorArgument(n, 2);
             body.push(go`${swapElements(low, vector)}(${source}, arg0, arg1)`);
-            return zero(abi.result);
-        }
-        case 'writeBytes': {
-            const { vector, source } = vectorArgument(n, 1);
-            body.push(go`${writeBytes(low, vector)}(arg0, ${source})`);
             return zero(abi.result);
         }
         case 'size':

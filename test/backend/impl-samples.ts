@@ -327,7 +327,7 @@ impl Box {
     const word = "shared"
     const wrapped = Box.([:5:])
     fn bump(mut ~v) {
-        v[0] := 9
+        v[0] = 9
         ()
     }
 }
@@ -372,7 +372,7 @@ impl Store {
         if n == 0 { 0 } else {
             let _ = all
             let mut kept = dup(names)
-            kept[0] := "changed"
+            kept[0] = "changed"
             let mut gone = dup(list)
             spin(n - 1) + depth(shape) + punch(Ticket.([:1:]))
         }
@@ -462,12 +462,12 @@ fn size(v) {
 fn scribble(n) {
     if n == 0 { 0 } else {
         let mut a = dup(grid)
-        a[0][1] := dup(n)
-        a[1] := [:dup(n), dup(n):]
+        a[0][1] = dup(n)
+        a[1] = [:dup(n), dup(n):]
         let mut r = dup(rec)
-        r.cells[0][0] := dup(n)
+        r.cells[0][0] = dup(n)
         let mut c = dup(cells)
-        c[1] := Cell.{name: "changed", tags: [:"q":]}
+        c[1] = Cell.{name: "changed", tags: [:"q":]}
         let mut w = dup(word)
         size(a) + size(grid) + size(c) + scribble(n - 1)
     }
@@ -475,13 +475,13 @@ fn scribble(n) {
 {
     let before = (grid, rec, cells, word)
     let mut a = dup(grid)
-    try { a[0][1] := 9
+    try { a[0][1] = 9
         () } catch { _ -> () }
     let mut r = dup(rec)
-    try { r.cells[0][0] := 0
+    try { r.cells[0][0] = 0
         () } catch { _ -> () }
     let mut c = dup(cells)
-    try { c[0] := Cell.{name: "gone", tags: [::]}
+    try { c[0] = Cell.{name: "gone", tags: [::]}
         () } catch { _ -> () }
     (try { scribble(25) } catch { _ -> 0 }, a, r, c, before, grid, rec, cells, word)
 }`,

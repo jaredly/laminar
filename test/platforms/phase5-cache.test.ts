@@ -83,11 +83,11 @@ function emitWith(adapter: Adapter, options: Parameters<typeof rewriteWorkspace>
 
 const SCHEMA_FILE: Record<Adapter, string | undefined> = {
     native: undefined, // native inventories stage no JavaScript artifact but are keyed by the fingerprint
-    'ts-browser': 'laminar_generated/schema/config.ts',
+    'ts-browser': 'host/ts-browser/laminar_generated/schema/config.ts',
 };
 const PROGRAM_FILE: Record<Adapter, string> = {
-    native: 'generated/program.c',
-    'ts-browser': 'laminar_generated/program.ts',
+    native: 'host/c/laminar_generated/program.c',
+    'ts-browser': 'host/ts-browser/laminar_generated/program.ts',
 };
 
 const changed = (before: Emitted, after: Emitted, path: string) =>

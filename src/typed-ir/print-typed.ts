@@ -2,11 +2,13 @@ import { dsl as l, stringify, type Node } from '@/parser-generator/lexer.ts';
 import { displayChar } from '../frontend/display.ts';
 import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
 import {
+    armPatterns,
     nestedBlocks,
     type TypedProgram,
     type IRUnit,
     type IRBlock,
     type Instruction,
+    type IRArmPattern,
     type IRPattern,
     type SlotRef,
     type Cleanup,
@@ -191,6 +193,8 @@ export function ltyped(program: TypedProgram): Node {
                     return words('others', tuple(p.excluded), pattern(p.inner));
             }
         };
+        const armPattern = (p: IRArmPattern): Node =>
+            words(...armPatterns(p).flatMap((q, i) => (i ? [l.i('|'), pattern(q)] : [pattern(q)])));
         const instance = (i: Instance): Node =>
             words(
                 i.constraint !== undefined ? `constraint[${i.constraint}]` : i.definition,
@@ -376,12 +380,12 @@ export function ltyped(program: TypedProgram): Node {
                         braces(
                             i.cases.map((c) =>
                                 words(
-                                    pattern(c.pattern),
+                                    armPattern(c.pattern),
                                     ...('written' in c
                                         ? [
                                               words(
                                                   'writes',
-                                                  pattern(c.written),
+                                                  armPattern(c.written),
                                                   'as',
                                                   place(c.place),
                                                   loan(c.loan),

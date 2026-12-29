@@ -73,9 +73,9 @@ describe('stage 2 native boundary gate', () => {
                 '-fsanitize=address,undefined',
                 '-fno-omit-frame-pointer',
                 '-fno-sanitize-recover=all',
-                `-I${join(root, 'generated')}`,
-                join(root, 'generated/program.c'),
-                join(root, 'generated/bindings.c'),
+                `-I${join(root, 'laminar_generated')}`,
+                join(root, 'laminar_generated/program.c'),
+                join(root, 'laminar_generated/bindings.c'),
                 join(root, 'host.c'),
                 '-o',
                 join(root, 'program'),
@@ -113,8 +113,8 @@ describe('stage 2 native boundary gate', () => {
     for (const optimize of [false, true])
         it(`runs direct Wasm optimized=${optimize} with exact values, errors and guards`, async () => {
             const root = materialize(emit('wasm-direct-node', optimize));
-            const { createProgram } = await import(join(root, 'laminar_generated/loader.mjs'));
-            const wasm = readFileSync(join(root, 'laminar_generated/program.wasm'));
+            const { createProgram } = await import(join(root, 'host/laminar_generated/loader.mjs'));
+            const wasm = readFileSync(join(root, 'host/laminar_generated/program.wasm'));
             await runWasmRich(createProgram, wasm);
         });
 });

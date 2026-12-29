@@ -164,9 +164,9 @@ export function stringRuntime(counters: boolean): StringRuntime {
             ],
         },
         {
-            name: 'builder_quoted',
-            uses: ['builder_bytes', 'string_drop'],
-            signature: `void builder_quoted(string_builder *b, ${stringType} *s)`,
+            name: 'builder_escaped',
+            uses: ['builder_bytes'],
+            signature: `void builder_escaped(string_builder *b, ${stringType} *s)`,
             body: [
                 `builder_bytes(b, ${cBytes('"').literal}, 1);`,
                 {
@@ -187,7 +187,48 @@ export function stringRuntime(counters: boolean): StringRuntime {
                     ],
                 },
                 `builder_bytes(b, ${cBytes('"').literal}, 1);`,
-                'string_drop(s);',
+            ],
+        },
+        {
+            // Interpolation consumes its string operand.
+            name: 'builder_quoted',
+            uses: ['builder_escaped', 'string_drop'],
+            signature: `void builder_quoted(string_builder *b, ${stringType} *s)`,
+            body: ['builder_escaped(b, s);', 'string_drop(s);'],
+        },
+        {
+            // A Char as source writes it.
+            name: 'builder_char_literal',
+            uses: ['builder_bytes', 'builder_char'],
+            signature: 'void builder_char_literal(string_builder *b, uint32_t c)',
+            body: [
+                'builder_bytes(b, "\'", 1);',
+                ...[
+                    ["'", "\\'"] as const,
+                    ...sourceEscapes.filter(([key]) => key.length === 1),
+                ].map(([key, escaped], n) => ({
+                    head: `${n ? 'else if' : 'if'} (c == ${key.charCodeAt(0)})`,
+                    body: [`builder_bytes(b, ${cBytes(escaped).literal}, ${escaped.length});`],
+                })),
+                { head: 'else', body: ['builder_char(b, c);'] },
+                'builder_bytes(b, "\'", 1);',
+            ],
+        },
+        {
+            // A Float as source writes it: an integral one keeps its point.
+            name: 'builder_float_literal',
+            uses: ['builder_bytes', 'builder_number'],
+            signature: 'void builder_float_literal(string_builder *b, double x)',
+            body: [
+                {
+                    head: 'if (x == 0 && signbit(x))',
+                    body: ['builder_bytes(b, "-0.0", 4);', 'return;'],
+                },
+                'builder_number(b, x);',
+                {
+                    head: 'if (x == trunc(x) && fabs(x) < 1e21)',
+                    body: ['builder_bytes(b, ".0", 2);'],
+                },
             ],
         },
         {

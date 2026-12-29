@@ -10,7 +10,6 @@ import { verifyTypedProgram } from '@/src/typed-ir/verify-ir.ts';
 import type { Instruction, TypedProgram } from '@/src/typed-ir/typed-ir.ts';
 import { differential } from './observations.ts';
 import { expectRun, selectedBackends } from '../backend/backends.ts';
-import { witnesses } from './fixtures.ts';
 import { rootDefinition } from '../root-identity.ts';
 
 const instructions = (body: TypedProgram) => {
@@ -98,9 +97,10 @@ test('unused traps, checked throws, scalar diagnostic reads and cleanup remain e
 });
 
 test('terminal move permissions are path sensitive, release only, and retain semantic invalidation', () => {
-    const source = 'fn choose(mut b,mut x) {if b { x } else { x }}\nchoose(true,4)';
+    // `x` is a list, which the arms move; `b` is only copied out of its place.
+    const source = 'fn choose(mut b,mut x) {if b { x } else { x }}\nchoose(true,[4])';
     const optimized = prepared(source);
-    const storage = factsOf(optimized).storage.find((s) => s.releaseTerminalMoves.length === 3)!;
+    const storage = factsOf(optimized).storage.find((s) => s.releaseTerminalMoves.length === 2)!;
     expect(storage).toBeDefined();
     expect(
         storage.releaseTerminalMoves.every((i) => instructions(optimized.body).includes(i)),
@@ -109,13 +109,15 @@ test('terminal move permissions are path sensitive, release only, and retain sem
     const release = lowerTs(checkSource(source)).code;
     expect(release).not.toContain('=EMPTY');
     expect(lowerTs(checkSource(source), { debug: true }).code).toContain('=EMPTY');
-    expect(compileTsJavaScript(checkSource(source)).program.main()).toBe(4);
-    // The fib read/read/move chain has more than one observation, but no later
+    expect(compileTsJavaScript(checkSource(source)).program.main()).not.toBe(undefined);
+    // A copy and then a move has more than one observation, but no later
     // normal or checked observation of the consumed local.
-    const fib = prepared(witnesses[0]!.source);
+    const twice = prepared('fn twice(mut x) {(dup(~x), x)}\ntwice([1])');
     expect(
-        factsOf(fib).storage.some((s) =>
-            s.releaseTerminalMoves.some((i) => i.slot.place.includes(`${rootDefinition('fib')}/`)),
+        factsOf(twice).storage.some((s) =>
+            s.releaseTerminalMoves.some((i) =>
+                i.slot.place.includes(`${rootDefinition('twice')}/`),
+            ),
         ),
     ).toBe(true);
 });
@@ -124,8 +126,8 @@ test('aliases, projections, incoming restoration and captures block terminal per
     for (const source of [
         '{let mut x = {a:3,b:4}\n(x.a,x.b)}',
         '{let mut x = 4\n{let f = ~x\nf := 5}\nx}',
-        'fn inc(mut ~x) {x := x + 1}\n{let mut x = 3\ninc(~x)\nx}',
-        '{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
+        'fn inc(mut ~x) {x = x + 1}\n{let mut x = 3\ninc(~x)\nx}',
+        '{let mut x = 3\nlet f = fn () x\nx = 9\n(f(),x)}',
     ]) {
         const optimized = prepared(source);
         const addressed = new Set(

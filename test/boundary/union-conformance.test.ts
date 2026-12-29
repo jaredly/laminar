@@ -225,7 +225,7 @@ const tsInner = (source: string): string => {
 
 /** The C host of the c-native profile. */
 const C_CORPUS = (inner: string) => String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -760,7 +760,7 @@ func main() {
 `;
 
 const TS_HOST = (inner: string) => String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 import {
     LmHostLookupResult,
     LmHostSwapArg0,
@@ -772,7 +772,7 @@ import {
     LmHostNestedArg0,
     LmHostNestedResult,
     ${inner} as InnerU,
-} from '../../laminar_generated/bindings.js';
+} from './laminar_generated/bindings.js';
 
 const hello = 'héllo ✓';
 
@@ -825,7 +825,7 @@ export function hostNested(a0: LmHostNestedArg0): LmHostNestedResult {
 `;
 
 const TS_DRIVER = (inner: string, node: boolean) => String.raw`
-import * as program from '../../laminar_generated/program.js';
+import * as program from './laminar_generated/program.js';
 import {
     LmHostLookupResult,
     LmHostSwapArg0,
@@ -834,7 +834,7 @@ import {
     LmHostNestedArg0,
     LmHostNestedResult,
     ${inner} as InnerU,
-} from '../../laminar_generated/bindings.js';
+} from './laminar_generated/bindings.js';
 
 declare const process: { stdout: { write(text: string): void } };
 
@@ -905,11 +905,11 @@ const file = (path: string, text: string) => ({ path, bytes: encoder.encode(text
 function hostFiles(profile: Profile, emitted: EmittedBoundary) {
     switch (profile) {
         case 'c-native': {
-            const inner = cInner(fileText(emitted, 'generated/bindings.h'));
+            const inner = cInner(fileText(emitted, 'host/c/laminar_generated/bindings.h'));
             return [file('host/c/corpus.h', C_CORPUS(inner)), file('host/c/main.c', C_MAIN)];
         }
         case 'go-native': {
-            const source = fileText(emitted, 'laminar_generated/bindings/bindings.go');
+            const source = fileText(emitted, 'host/host/go/laminar_generated/bindings/bindings.go');
             return [
                 file('host/go/go.mod', 'module host\n\ngo 1.24\n'),
                 file('host/go/go.sum', ''),
@@ -918,7 +918,7 @@ function hostFiles(profile: Profile, emitted: EmittedBoundary) {
         }
         case 'ts-node':
         case 'ts-browser': {
-            const inner = tsInner(fileText(emitted, 'laminar_generated/bindings.ts'));
+            const inner = tsInner(fileText(emitted, 'host/ts/laminar_generated/bindings.ts'));
             return [
                 file('host/ts/host.ts', TS_HOST(inner)),
                 file('host/ts/driver.ts', TS_DRIVER(inner, profile === 'ts-node')),

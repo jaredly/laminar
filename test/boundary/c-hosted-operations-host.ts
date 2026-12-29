@@ -36,24 +36,24 @@ const REFERENCE = `    echo :: (State) => State
     fn sink(mut s, mut xs) { () }
     bump :: (mut ~State, Int) => ()
     fn bump(mut ~s, by) {
-        s.count := s.count + by
-        s.items := [dup(by), ...s.items]
-        s.name := "bumped"
-        s.note := Some("by host")
-        s.tree := Node(s.tree, dup(by), Leaf)
+        s.count = s.count + by
+        s.items = [dup(by), ...s.items]
+        s.name = "bumped"
+        s.note = Some("by host")
+        s.tree = Node(s.tree, dup(by), Leaf)
         ()
     }
     renew :: (mut ~State, Int) => ()
     fn renew(mut ~s, n) {
-        s := make(n)
+        s = make(n)
         ()
     }
     join :: (mut ~Parts, Int) => Int
     fn join(mut ~p, by) {
         match ~p {
             (xs, text) -> {
-                xs := [dup(by), ...xs]
-                text := "joined"
+                xs = [dup(by), ...xs]
+                text = "joined"
                 ()
             }
         }
@@ -64,8 +64,8 @@ const REFERENCE = `    echo :: (State) => State
         match ~p {
             (parts, m) -> {
                 let k = join(~parts, m)
-                m := dup(k)
-                n := k + 1
+                m = dup(k)
+                n = k + 1
                 ()
             }
         }
@@ -241,7 +241,7 @@ export const SCENARIOS: Readonly<Record<string, string>> = {
 export const EXPORTS = [...Object.keys(SCENARIOS), 'store', 'recalled', 'broke', 'rethrow'];
 
 export const HOST = String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -69,10 +69,10 @@ fn log(mut lines) ~{
 }
 
 fn record(text, mut ~out) {
-    out[0] := "reading '${text}'"
+    out[0] = "reading '${text}'"
     // if this throws, the log is closed on the way out, with what was written above
     let n = number(text)
-    out[0] := "read ${n}"
+    out[0] = "read ${n}"
     ()
 }
 

@@ -1,3 +1,5 @@
+import { displayChar, displayFloat, displayValue } from '@/src/frontend/display.ts';
+import { outOfMemoryPrefix } from '@/src/resource-limits.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { parseRun } from '@/src/backend/protocol.ts';
 import { encodeNumber } from '@/src/typed-ir/typed-ir.ts';
@@ -74,6 +76,12 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
         return result;
     };
 
+    /** A console failure of the host, as the string that the program's `IoError` holds. */
+    const consoleFailure = (error: unknown): number => {
+        if (error instanceof BackendDiagnostic) throw error;
+        return formatted(error instanceof Error ? error.message : String(error));
+    };
+
     // The result channel: output between the brackets is the value, everything else is stdout.
     // Nothing is committed until `result_end`, so a trap mid-print leaves no partial value.
     let sink = host.write,
@@ -97,6 +105,7 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
         if (size + n > limit) throw tooLarge();
         return JSON.stringify(string(p, n));
     };
+    const shown: string[] = [];
     const tagged = (kind: string, value: string) => `{"$":"${kind}","v":"${value}"}`;
     const float = (n: number) => tagged('f', Object.is(n, -0) ? '-0' : String(n));
     const numeric = host.result
@@ -119,9 +128,26 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
     try {
         instance = new WebAssembly.Instance(module, {
             laminar: {
-                read_line: () => formatted(host.stdin?.() ?? ''),
+                // An end of input is the empty line. A failure is its message, with the low bit.
+                read_line: () => {
+                    let line: string;
+                    try {
+                        line = host.stdin?.() ?? '';
+                    } catch (error) {
+                        return consoleFailure(error) | 1;
+                    }
+                    return formatted(line);
+                },
                 ...numeric,
-                write_string: (p: number, n: number) => sink(string(p, n)),
+                write_string: (p: number, n: number, newline: number) => {
+                    const text = string(p, n) + (newline ? '\n' : '');
+                    try {
+                        sink(text);
+                    } catch (error) {
+                        return consoleFailure(error);
+                    }
+                    return 0;
+                },
                 string_equal: (p: number, n: number, q: number, m: number) =>
                     Number(string(p, n) === string(q, m)),
                 format_number: (n: number) => formatted(String(n)),
@@ -129,6 +155,15 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
                 format_word: (n: bigint) => formatted(String(BigInt.asUintN(64, n))),
                 format_char: (n: number) => formatted(String.fromCodePoint(n)),
                 quote_string: (p: number, n: number) => formatted(JSON.stringify(string(p, n))),
+                // An assertion's operands, spelled as the reference evaluator spells them.
+                display_text: (p: number, n: number) => void shown.push(string(p, n)),
+                display_quoted: (p: number, n: number) =>
+                    void shown.push(displayValue(string(p, n), true)),
+                display_char: (n: number) => void shown.push(displayChar(String.fromCodePoint(n))),
+                display_float: (n: number) => void shown.push(displayFloat(n)),
+                display_int: (n: bigint) => void shown.push(String(n)),
+                display_word: (n: bigint) => void shown.push(String(BigInt.asUintN(64, n))),
+                display_finish: () => formatted(shown.splice(0).join('')),
                 remainder: (a: number, b: number) => a % b,
                 putchar: (n: number) => sink(String.fromCodePoint(n)),
                 trap: (code: number) => {
@@ -158,7 +193,7 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
         const diagnostic = trapCode === undefined ? undefined : diagnostics[trapCode - 10];
         throw new BackendDiagnostic(
             'wasm-runtime',
-            `${String(error)}${trapCode === undefined ? '' : ` (Laminar trap ${trapCode})`}${diagnostic ? `: ${diagnostic.code}: ${diagnostic.message}` : ''}`,
+            `${String(error)}${trapCode === undefined ? '' : ` (Laminar trap ${trapCode})`}${trapCode === 1 ? `: ${outOfMemoryPrefix}a heap allocation` : ''}${diagnostic ? `: ${diagnostic.code}: ${diagnostic.message}` : ''}`,
             undefined,
             diagnostic?.source,
         );

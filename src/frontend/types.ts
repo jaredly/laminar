@@ -1,4 +1,4 @@
-import { isNumericType } from '../scalars.ts';
+import { isNumericType, isScalarType } from '../scalars.ts';
 import {
     CANCELLED,
     cancelledCase,
@@ -589,6 +589,18 @@ export class Solver {
                         break;
                     }
             }
+    }
+    /**
+     * Whether reading a value of `t` copies it: a number, a `Bool` or a `Char` owns nothing, so
+     * the place keeps it. Undefined while `t` may still turn out either way.
+     */
+    copies(t: Ty): boolean | undefined {
+        const found = this.shape(t);
+        if (found.tag === 'con')
+            return !found.args.length && found.name !== 'String' && isScalarType(found.name);
+        if (found.tag === 'meta' || found.tag === 'rigid')
+            return this.isNumberVariable(found) || undefined;
+        return false;
     }
     /** Whether `t` is a variable that can only turn out to be a number or the like. */
     isNumberVariable(t: Ty): boolean {

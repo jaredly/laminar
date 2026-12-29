@@ -312,9 +312,9 @@ describe('a host that is given the values of the program (ABI 3)', () => {
 }`;
     const plain = fetching.replace('(url, signal)', '(url: string, signal: AbortSignal)');
     const drivers = {
-        'typed by the bindings': `import type { LmHostOperations } from '../../laminar_generated/bindings.js';
+        'typed by the bindings': `import type { LmHostOperations } from './laminar_generated/bindings.js';
 const operations: LmHostOperations = { consoleLine: ${line}, httpFetch: ${fetching} };`,
-        'over plain values': `import { createHostOperations } from '../../laminar_generated/host-adapter.js';
+        'over plain values': `import { createHostOperations } from './laminar_generated/host-adapter.js';
 const operations = createHostOperations({ 'Console.line': ${line}, 'Http.fetch': ${plain} });`,
     };
     for (const [name, operations] of Object.entries(drivers))
@@ -335,7 +335,7 @@ fn main() {
             platform.adapters['ts-node'].abiVersion = 3;
             write(dirname(file), {
                 'pf/platform.json': JSON.stringify(platform),
-                'pf/host/ts/driver.ts': `import { createProgram, LaminarThrow } from '../../laminar_generated/program.js';
+                'pf/host/ts/driver.ts': `import { createProgram, LaminarThrow } from './laminar_generated/program.js';
 ${operations}
 declare const process: { stdout: { write(text: string): void }; exitCode: number };
 const program = createProgram(operations);
@@ -451,7 +451,7 @@ impl Driver {
             'c-native': { abiVersion: 2 },
         },
     }),
-    'pf/host/ts/driver.ts': `import { platformRun } from '../../laminar_generated/program.js';
+    'pf/host/ts/driver.ts': `import { platformRun } from './laminar_generated/program.js';
 declare const process: { stderr: { write(text: string): void }; exitCode: number };
 try { process.exitCode = await platformRun(); }
 catch (error) { process.stderr.write(String(error) + '\\n'); process.exitCode = 70; }

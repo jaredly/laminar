@@ -35,9 +35,7 @@ export type TargetEmitContext = {
     readonly bindingsJson: string;
     /** Arena bound for the direct Wasm profiles; absent for every other profile. */
     readonly maxMemoryPages?: number;
-    /** Generated schema artifact files staged before the target's files. */
-    readonly prefixFiles: readonly EmittedFile[];
-    /** Recipe `generated` inputs for `prefixFiles` followed by the target's own files. */
+    /** Recipe `generated` inputs for the target's generated files. */
     readonly generatedInputs: (files: readonly EmittedFile[]) => readonly RecipeGeneratedInput[];
     /** The dependency-free host adapter interpreter, embedded in generated TS products. */
     readonly hostInterpreterSource: () => string;

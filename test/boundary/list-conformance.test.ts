@@ -261,7 +261,7 @@ const goTypes = (source: string) => {
 
 /** The C host of the c-native profile. */
 const C_CORPUS = (t: ReturnType<typeof cTypes>) => String.raw`
-#include "bindings.h"
+#include "./laminar_generated/bindings.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -917,7 +917,7 @@ func main() {
 `;
 
 const TS_HOST = String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 
 type Row = { readonly id: number; readonly name: string };
 type Found = { readonly tag: 'Found'; readonly items: readonly [string] } | { readonly tag: 'Missing' };
@@ -966,7 +966,7 @@ export function hostMixed(a0: readonly Uint8Array[], a1: readonly number[]): Uin
 `;
 
 const TS_DRIVER = (node: boolean) => String.raw`
-import * as program from '../../laminar_generated/program.js';
+import * as program from './laminar_generated/program.js';
 import { stats } from './host.js';
 
 declare const process: { stdout: { write(text: string): void } };
@@ -1057,11 +1057,13 @@ const file = (path: string, text: string) => ({ path, bytes: encoder.encode(text
 function hostFiles(profile: Profile, emitted: EmittedBoundary) {
     switch (profile) {
         case 'c-native': {
-            const types = cTypes(fileText(emitted, 'generated/bindings.h'));
+            const types = cTypes(fileText(emitted, 'host/c/laminar_generated/bindings.h'));
             return [file('host/c/corpus.h', C_CORPUS(types)), file('host/c/main.c', C_MAIN)];
         }
         case 'go-native': {
-            const types = goTypes(fileText(emitted, 'laminar_generated/bindings/bindings.go'));
+            const types = goTypes(
+                fileText(emitted, 'host/host/go/laminar_generated/bindings/bindings.go'),
+            );
             return [
                 file('host/go/go.mod', 'module host\n\ngo 1.24\n'),
                 file('host/go/go.sum', ''),
@@ -1118,8 +1120,10 @@ async function directTranscript(optimize: boolean): Promise<string> {
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, entry.bytes);
     }
-    const loader = await import(pathToFileURL(join(root, 'laminar_generated/loader.mjs')).href);
-    const wasm = readFileSync(join(root, 'laminar_generated/program.wasm'));
+    const loader = await import(
+        pathToFileURL(join(root, 'host/laminar_generated/loader.mjs')).href
+    );
+    const wasm = readFileSync(join(root, 'host/laminar_generated/program.wasm'));
     const stats: { received?: readonly DirectRow[]; given?: DirectRow[] } = {};
     const operations = {
         hostSearch: (key: string) => {

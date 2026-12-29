@@ -1,4 +1,4 @@
-import type { Linear } from '../../ast.ts';
+import { alternatives, type Linear } from '../../ast.ts';
 import { overlapping, type Handler } from '../../../unwind.ts';
 import type { Sink } from '../../../throws.ts';
 import { either, type Hint } from '../../hints.ts';
@@ -43,11 +43,13 @@ export function tryBody(
     env: Env,
     expected?: Hint,
 ): Ty {
+    const { cases } = n;
+    const patterns = cases.flatMap((arm) => alternatives(arm.pat));
     const surrounding = ctx.sink,
         thrown: Sink = { ...ctx.effects.throws.sink(), caught: true, aside: {} },
         result = ctx.solver.fresh(),
         caught = union(thrown.row);
-    if (!n.cases.length) ctx.error('empty-case', n.loc, '`catch` requires at least one arm');
+    if (!cases.length) ctx.error('empty-case', n.loc, '`catch` requires at least one arm');
     // Globals are not roots: no throw can change or lend one, so they are the same on every path.
     const roots = [...new Set(env.locals().map(([, b]) => b.root))];
     /** The state each arm starts in: what the throws in the body leave. */
@@ -66,7 +68,7 @@ export function tryBody(
                     if (!ctx.trapped) ctx.solver.unify(result, found, n.body.loc);
                     const callee = ctx.recursiveUses[uses];
                     if (callee)
-                        for (const { pat } of n.cases)
+                        for (const pat of patterns)
                             if (pat.type === 'constructor' && !ctx.group.caught.has(pat.name))
                                 ctx.group.caught.set(pat.name, {
                                     caller: ctx.selfName!,
@@ -77,19 +79,21 @@ export function tryBody(
                     ctx.effects.handlers.pop();
                 }
                 // Arms may then name cases that nothing left in the body throws.
-                if (ctx.trapped) ctx.effects.includeNamed(thrown, n.cases);
+                if (ctx.trapped) ctx.effects.includeNamed(thrown, patterns);
                 unfinished = ctx.trapped;
                 ctx.effects.settleTry(thrown, n.task);
                 found = caughtState(ctx, handler, roots, found, n.loc);
             },
         },
-        ...n.cases.map((arm, at) => ({
+        ...cases.map((arm, at) => ({
             node: arm.body,
             start: () => found,
             run: () => {
-                if (!unfinished) ctx.effects.requireCatchable(arm.pat, thrown);
+                if (!unfinished)
+                    for (const pat of alternatives(arm.pat))
+                        ctx.effects.requireCatchable(pat, thrown);
                 const sub = env.child();
-                ctx.armPattern(n.cases, at, caught, sub);
+                ctx.armPattern(cases, at, caught, sub);
                 const wanted = either(ctx.solver, expected, result);
                 const value = ctx.linear(arm.body, sub, wanted);
                 if (!ctx.trapped)
@@ -108,11 +112,8 @@ export function tryBody(
         })),
     ]);
     // A catch is never closed: what its arms do not match is thrown on.
-    ctx.nominal.closeMatch(
-        n.cases.map((arm) => arm.pat),
-        n.loc,
-        true,
-    );
+    ctx.nominal.closeMatch(patterns, n.loc, true);
+    ctx.nominal.requireUseful(cases, caught);
     // What is thrown on leaves from the state the arms start in.
     const after = roots.map((r) => ctx.ownership.pathState(r));
     const joined = ctx.builder.branches.at(-1)!;
@@ -126,7 +127,7 @@ export function tryBody(
             node: ctx.builder.node(n),
             presence: thrown.aside!.cancelled,
         });
-    ctx.effects.rethrow(n, thrown, surrounding);
+    ctx.effects.rethrow(n, patterns, thrown, surrounding);
     ctx.ownership.restorePaths(roots, after);
     return result;
 }
@@ -154,6 +155,7 @@ function caughtState(
                         type: state.type,
                         empty: state.empty,
                         moved: state.moved,
+                        pending: state.pending,
                         revisions: new Map(root.revisions),
                     };
                 }),
@@ -171,6 +173,15 @@ function caughtState(
             const lens = roots[i]!.ownedLens;
             if (lens && after.moved && !states[i]!.moved)
                 ctx.effects.performsEnd(lens.effects, loc);
+            if (after.moved && !states[i]!.moved)
+                for (const { copy } of states[i]!.pending?.values() ?? [])
+                    ctx.ownership.requireCopy(copy, () =>
+                        ctx.error(
+                            'unrestored-lens',
+                            point.loc,
+                            'An owned lens that one branch moves must hold a value in the others',
+                        ),
+                    );
             if (after.moved && !states[i]!.moved && states[i]!.empty.length)
                 ctx.effects.hazards.push({
                     kind: 'hole',

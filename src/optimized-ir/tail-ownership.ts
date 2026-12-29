@@ -1,6 +1,7 @@
 import type { SemanticType } from '../frontend/elaborated.ts';
 import { borrowedArguments, copiesFreely } from '../typed-ir/place-semantics.ts';
 import {
+    armPatterns,
     definedFunction,
     nestedBlocks,
     specializeScheme,
@@ -8,6 +9,7 @@ import {
     type Instruction,
     type IRBlock,
     type IRFunction,
+    type IRArmPattern,
     type IRPattern,
     type IRUnit,
     type TypedProgram,
@@ -21,7 +23,7 @@ type Call = Extract<Instruction, { op: 'call' }>;
 type Match = Extract<Instruction, { op: 'case' }>;
 
 /** What a function does last in some path: call itself. `path` has the blocks around it, outermost first. */
-type TailCall = { call: Call; path: { block: IRBlock; match?: Match; arm?: IRPattern }[] };
+type TailCall = { call: Call; path: { block: IRBlock; match?: Match; arm?: IRArmPattern }[] };
 
 const typedPlaces = (p: IRPattern): { place: string; type: SemanticType }[] =>
     p.kind === 'bind'
@@ -29,6 +31,9 @@ const typedPlaces = (p: IRPattern): { place: string; type: SemanticType }[] =>
         : 'items' in p
           ? p.items.flatMap(typedPlaces)
           : [];
+
+/** What the arm of a match binds. Its patterns all bind the same places. */
+const armPlaces = (p: IRArmPattern) => typedPlaces(armPatterns(p)[0]!);
 
 const isUnit = (type: SemanticType): boolean => type.tag === 'tuple' && !type.items.length;
 
@@ -87,7 +92,7 @@ function freeIn(program: TypedProgram, unit: IRUnit, f: IRFunction): Match[] {
                 typedPlaces(i.pattern).forEach(({ place }) => binders.set(place, i));
             if (i.op === 'case')
                 i.cases.forEach((arm) =>
-                    typedPlaces(arm.pattern).forEach(({ place }) => binders.set(place, i)),
+                    armPlaces(arm.pattern).forEach(({ place }) => binders.set(place, i)),
                 );
             nestedBlocks(i).forEach(index);
         });
@@ -136,7 +141,7 @@ function freeIn(program: TypedProgram, unit: IRUnit, f: IRFunction): Match[] {
         const inView = [
             ...f.parameters.flatMap((p) => (p.lensPlace ? [] : typedPlaces(p.pattern))),
             ...path.flatMap(({ block, arm }) => [
-                ...(arm ? typedPlaces(arm) : []),
+                ...(arm ? armPlaces(arm) : []),
                 ...block.instructions.flatMap((i) =>
                     i.op === 'bind' ? typedPlaces(i.pattern) : [],
                 ),

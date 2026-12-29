@@ -4,7 +4,7 @@ Status: proposed. Written 2026-11-29, revised 2026-12-22.
 
 What changed in the revision:
 
-- **No trap effect.** Runtime failures are now [checked errors](checked-runtime-errors-plan.md) in the
+- **No trap effect.** Runtime failures are now [checked errors](../done/checked-runtime-errors-plan.md) in the
   ordinary throws row. A proof removes an error from that row. The old phase 6 is gone.
 - **Swapping elements is solved.** `Vector.swapElements` exchanges two elements without copying them.
   Disjoint borrows still matter for code that works through two element lenses at once.

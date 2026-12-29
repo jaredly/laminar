@@ -1,7 +1,7 @@
 import { names, type Lens, type Linear, type Pat } from '../../ast.ts';
 import { freshEffect } from '../../../effects.ts';
 import { structuralEqual } from '../../../structural-equal.ts';
-import type { Handler, Pending } from '../../../unwind.ts';
+import { undecided, type Handler, type Pending } from '../../../unwind.ts';
 import type { Sink } from '../../../throws.ts';
 import type { LoopPlace } from '../../elaborated.ts';
 import type { Spot } from '../../mismatch.ts';
@@ -66,7 +66,7 @@ export function forBody(ctx: InferVisitContext, n: For, env: Env): Ty {
     leaveOutside(ctx, n, outside, body.fallsThrough);
     ctx.ownership.forget(scope);
 
-    const carried = carriedPlaces(ctx, n, outside, body.used);
+    const carried = carriedPlaces(ctx, n, outside, body.used, walk.found === 'built-in');
     if (walk.found !== 'built-in') {
         restoreCarried(ctx, outside, carried, body.unwound());
         for (const { type } of carried.places.captured)
@@ -102,6 +102,8 @@ function ownSource(ctx: InferVisitContext, source: Linear, mode: WalkMode, env: 
             source,
             source.loc,
             'A plain (shared) value cannot be the source of a `for mut x` loop, which takes it apart; `dup(x)` it first',
+            // Only a scalar may be shared here, and none can be gone over.
+            tuple(),
         );
     else
         ctx.solver.require('Copyable', type, source.loc, [
@@ -162,12 +164,14 @@ function borrowSource(
     env: Env,
 ): { type: Ty; replaceable: Ty; whole: Binding; release: () => void } {
     const view = ctx.lens(source, env);
-    if (view.empty?.length)
+    const missing = () =>
         ctx.error(
             'unrestored-lens',
             source.loc,
             'The source of a loop must hold a value, but part of it is moved out',
         );
+    if (view.empty?.length) missing();
+    for (const target of view.targets) ctx.ownership.requireFilled(target, source.loc, missing);
     if (mode === 'write') writableSource(ctx, source, view);
     const type = view.read;
     const { focus: whole, release } = lend(
@@ -378,30 +382,59 @@ function leaveOutside(
         if (!fallsThrough) return before;
         const after = ctx.ownership.pathState(root);
         const name = ctx.ownership.places.get(root)?.name ?? 'a place outside it';
+        // A read whose type was not known at the start of the loop may be known by now.
+        ctx.ownership.settleMoves(before);
         const within = (path: PathState['empty'][number], of: PathState) =>
             of.empty.some((p) => structuralEqual(p, path));
-        const emptied = after.empty.find((path) => !within(path, before));
-        const filled = before.empty.some((path) => !within(path, after));
         const written = [...after.revisions].find(
             ([key, { count }]) => count !== before.revisions.get(key)?.count,
         )?.[1].at;
-        if (emptied || filled || !!after.moved !== !!before.moved)
+        const refuse = (why: string, at: ReturnType<typeof ctx.labelled>) =>
             ctx.error(
                 'loop-state',
                 n.loc,
-                `The body of a loop must leave ${name} as it found it, since it runs again: ${
-                    filled && !emptied
-                        ? 'it starts empty, and is full at the end. Move the value out again before the body ends'
-                        : ctx.solver.prune(before.type).tag === 'fn'
-                          ? 'a function bound to a name is used up by a call. Define it in the body, or outside the function'
-                          : `it is empty at the end. Put a value back before the body ends, or use a copy, as in \`dup(~${/^`\w+`$/.test(name) ? name.slice(1, -1) : 'x'})\``
-                }`,
-                emptied
-                    ? ctx.ownership.movedAt(root, emptied)
-                    : filled
-                      ? ctx.labelled(written, 'it is filled here')
-                      : ctx.labelled(root.movedAt, 'it moves here'),
+                `The body of a loop must leave ${name} as it found it, since it runs again: ${why}`,
+                at,
             );
+        const emptied = (path?: PathState['empty'][number]) =>
+            refuse(
+                ctx.solver.prune(before.type).tag === 'fn'
+                    ? 'a function bound to a name is used up by a call. Define it in the body, or outside the function'
+                    : `it is empty at the end. Put a value back before the body ends, or use a copy, as in \`dup(~${/^`\w+`$/.test(name) ? name.slice(1, -1) : 'x'})\``,
+                path
+                    ? ctx.ownership.movedAt(root, path)
+                    : ctx.labelled(root.movedAt, 'it moves here'),
+            );
+        const filled = () =>
+            refuse(
+                'it starts empty, and is full at the end. Move the value out again before the body ends',
+                ctx.labelled(written, 'it is filled here'),
+            );
+        /** What is empty afterwards, besides what was empty before, if the loop is accepted. */
+        const late: PathState['empty'] = [];
+        for (const path of after.empty) {
+            if (within(path, before)) continue;
+            const read = ctx.ownership.undecidedAt(before, path);
+            if (!read) emptied(path);
+            // It was empty from the start only if that read moved it.
+            read!.onCopy.push(() => emptied(path));
+            late.push(path);
+        }
+        if (!!after.moved !== !!before.moved) emptied();
+        for (const path of before.empty) {
+            if (within(path, after)) continue;
+            const read = ctx.ownership.undecidedAt(after, path);
+            if (!read) filled();
+            read!.onCopy.push(filled);
+        }
+        // Whether these leave the place full waits for their type. The next pass finds what this
+        // one leaves, so a read on one side alone has to have been a copy.
+        for (const { path } of [...(after.pending?.values() ?? [])])
+            if (!ctx.ownership.undecidedAt(before, path) && !within(path, before))
+                ctx.ownership.requireCopyIn(after, path, n.loc, () => emptied(path));
+        for (const { path } of [...(before.pending?.values() ?? [])])
+            if (!ctx.ownership.undecidedAt(after, path) && !within(path, after))
+                ctx.ownership.requireCopyIn(before, path, n.loc, filled);
         const loan = [...root.borrows].find((borrow) => !borrows.has(borrow));
         if (loan || [...borrows].some((borrow) => !root.borrows.has(borrow)))
             ctx.error(
@@ -419,7 +452,7 @@ function leaveOutside(
                 ctx.labelled(written, 'it is written here'),
             );
         });
-        return { ...state!, empty: before.empty };
+        return { ...state!, empty: [...before.empty, ...late] };
     });
     ctx.ownership.restorePaths(roots, joined);
     roots.forEach((root, i) => {
@@ -439,6 +472,7 @@ function carriedPlaces(
     n: For,
     { roots, entry }: Outside,
     used: readonly Binding[],
+    builtIn: boolean,
 ): Carried {
     const found: Binding[] = [];
     for (const b of used) {
@@ -473,6 +507,18 @@ function carriedPlaces(
             continue;
         }
         const name = ctx.ownership.places.get(root)?.name ?? 'a place outside it';
+        // A walker is given the places that hold a value as a pass starts, so that has to be known.
+        if (!builtIn)
+            for (const { path: read } of [...(state.pending?.values() ?? [])])
+                if (ctx.ownership.overlaps(read, path))
+                    ctx.ownership.requireCopyIn(state, read, n.loc, () =>
+                        ctx.error(
+                            'loop-state',
+                            n.loc,
+                            `The body of this loop uses ${name}, which is read before the loop, and nothing says there whether that copies it or moves it out. Write out its type`,
+                            ctx.ownership.movedAt(root, read),
+                        ),
+                    );
         const holes = state.empty.filter((hole) => ctx.ownership.overlaps(hole, path));
         // One that starts empty is filled and emptied by each pass, for itself alone.
         if (holes.some((hole) => hole.length <= path.length)) {
@@ -516,17 +562,23 @@ function restoreCarried(
                     ctx.ownership.overlaps(p, path) &&
                     !before.empty.some((q) => structuralEqual(p, q)),
             );
-            if (hole) ctx.effects.hazards.push({ kind: 'hole', row, loc, what, name });
-            else
-                ctx.effects.hazards.push({
-                    kind: 'retyped',
-                    row,
-                    loc,
-                    what,
-                    name,
-                    found: ctx.ownership.at(state.type, path, loc),
-                    expected: type,
-                });
+            if (hole) {
+                ctx.effects.hazards.push({ kind: 'hole', row, loc, what, name });
+                continue;
+            }
+            const unless = undecided(state, path);
+            if (unless.length)
+                ctx.effects.hazards.push({ kind: 'hole', row, loc, what, name, unless });
+            ctx.effects.hazards.push({
+                kind: 'retyped',
+                row,
+                loc,
+                what,
+                name,
+                found: ctx.ownership.at(ctx.effects.copied(state, loc), path, loc),
+                expected: type,
+                ...(unless.length ? { ifCopied: unless } : {}),
+            });
         }
 }
 

@@ -28,7 +28,7 @@ fn grow(mut shape) {
 fn double(mut ~shape) {
     match ~shape {
         Square(w) -> {
-            w := dup(~w) * 2
+            w = dup(~w) * 2
             ()
         }
         _ -> ()

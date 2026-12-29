@@ -76,6 +76,8 @@ export type CompileOptions = SourceOptions & {
      * its argument. Without this, the last top-level expression is the entry.
      */
     dispatch?: readonly string[];
+    /** A test build: print where the last error was raised, after each result (C and Go). */
+    recordRaises?: boolean;
     /** Inspect the verified generic boundary before target lowering. */
     onOptimized?: (optimized: OptimizedProgram) => void;
     /**
@@ -320,7 +322,10 @@ export function compileProgram(
         const lowering = { specializeLenses: options.specializeLenses };
         const lower = () =>
             compileOptimizedConcreteProgram(optimized, options.target, roots, lowering);
-        const emit = { dispatch: !!options.dispatch };
+        const emit = {
+            dispatch: !!options.dispatch,
+            ...(options.recordRaises ? { recordRaises: true } : {}),
+        };
         const language = options.target.abi === 'go' ? 'go' : 'c';
         const print = (concrete: ConcreteProgram) =>
             language === 'go' ? emitGo(concrete, emit) : emitC(concrete, emit);
@@ -380,7 +385,10 @@ export function compileLinearWithDiagnostics(
         optimizationMemo?: OptimizationMemo;
         onInvalid?: (program: LinearProgram) => void;
     } = {},
-): { program: LinearProgram; diagnostics: readonly import('./diagnostics.ts').Diagnostic[] } {
+): {
+    program: LinearProgram;
+    diagnostics: readonly import('./diagnostics.ts').Diagnostic[];
+} {
     const checked = checkedInput(
         programSource(source, options),
         splitOptions(options, 'compiling'),
@@ -432,7 +440,11 @@ export function compileLinearProgram(
  * A top-level definition or member, as in `Point.add`, exported to the host; generic ones
  * need type arguments. A constant is exported as a function of no arguments.
  */
-export type HostExport = { name: string; symbol?: string; typeArguments?: SemanticType[] };
+export type HostExport = {
+    name: string;
+    symbol?: string;
+    typeArguments?: SemanticType[];
+};
 export type CompiledLibrary = {
     program: TypedProgram;
     optimized: OptimizedProgram;
@@ -536,13 +548,17 @@ export function compileLibrary(
             throw new CompileError(
                 'backend',
                 'unsupported-export',
-                `${e.name} can throw ${thrown.join(', ') || 'errors'}${type.throws ? '' : ', through a function it returns'}, which a host cannot catch yet`,
+                `${e.name} can throw ${thrown.join(', ') || 'errors'}${
+                    type.throws ? '' : ', through a function it returns'
+                }, which a host cannot catch yet`,
             );
         if (type.needs?.tag === 'needs')
             throw new CompileError(
                 'backend',
                 'unsupported-export',
-                `${e.name} needs ${type.needs.entries.map((n) => n.name).join(', ')}, which a host cannot supply yet`,
+                `${e.name} needs ${type.needs.entries
+                    .map((n) => n.name)
+                    .join(', ')}, which a host cannot supply yet`,
             );
         const args = withEmptyNeeds(unit.signature, e.typeArguments ?? []);
         if (args.length !== unit.signature.quantified.length)

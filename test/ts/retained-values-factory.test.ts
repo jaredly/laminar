@@ -33,7 +33,7 @@ impl Probe {
     tick :: (Int) => Int
     fn tick(n) { n }
     bumpPt :: (mut ~Pt) => ()
-    fn bumpPt(mut ~p) { p.x := p.x + 1
+    fn bumpPt(mut ~p) { p.x = p.x + 1
  () }
 }
 viaPing :: (Probe.Pt) => Probe.Pt
@@ -141,8 +141,8 @@ const ready = (async () => {
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, file.text);
     }
-    const module = (await import(join(root, 'laminar_generated/program.ts'))) as Module;
-    const bindings = (await import(join(root, 'laminar_generated/bindings.ts'))) as Record<
+    const module = (await import(join(root, 'host/ts/laminar_generated/program.ts'))) as Module;
+    const bindings = (await import(join(root, 'host/ts/laminar_generated/bindings.ts'))) as Record<
         string,
         any
     >;
@@ -404,14 +404,18 @@ describe('emission without an operations module', () => {
     it('is accepted for ABI 3, whose entry code supplies the operations', () => {
         const emitted = emit();
         expect('operations' in emitted.recipe).toBe(false);
-        const program = emitted.files.find((f) => f.path === 'laminar_generated/program.ts')!.text;
+        const program = emitted.files.find(
+            (f) => f.path === 'host/ts/laminar_generated/program.ts',
+        )!.text;
         expect(program).not.toContain('__laminar_host');
     });
 
     it('still records an operations module when the manifest names one, without importing it', () => {
         const emitted = emit({ operations: 'host.ts' });
         expect((emitted.recipe as { operations?: string }).operations).toBe('host/ts/host.ts');
-        const program = emitted.files.find((f) => f.path === 'laminar_generated/program.ts')!.text;
+        const program = emitted.files.find(
+            (f) => f.path === 'host/ts/laminar_generated/program.ts',
+        )!.text;
         // The only value import is the runtime's sibling throw vocabulary.
         expect(program.match(/^import (?!type).*$/gm)).toEqual([
             "import { LaminarThrow, LaminarTrap } from './errors.js';",
@@ -421,7 +425,9 @@ describe('emission without an operations module', () => {
     it('is still required for ABI 1', () => {
         expect(() => emit({ abi: 1 })).toThrow(/must declare an operations module/);
         const emitted = emit({ abi: 1, operations: 'host.ts' });
-        const program = emitted.files.find((f) => f.path === 'laminar_generated/program.ts')!.text;
+        const program = emitted.files.find(
+            (f) => f.path === 'host/ts/laminar_generated/program.ts',
+        )!.text;
         expect(program).toMatch(/^import \* as __laminar_host from "[^"]*host\.js";/m);
         expect(program).toMatch(/^export function viaTick\(/m);
         expect(program).not.toContain('createProgram');

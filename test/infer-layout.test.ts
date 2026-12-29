@@ -41,6 +41,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../mismatch',
         '../nominal',
         '../types',
+        'copies',
     ],
     nominal: [
         '../../lowering/pattern-coverage',
@@ -75,6 +76,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../types',
         'context',
         'explain',
+        'copies',
     ],
     places: [
         '../../keys',
@@ -87,7 +89,10 @@ const allowedImports: Record<string, readonly string[]> = {
         'explain',
         'imports',
         'lens-mode',
+        'copies',
     ],
+    // What a read that is not yet a copy or a move has left behind; it holds no state.
+    copies: ['../elaborated', '../types'],
     // What a lens may do, which every concern that sees one asks; it holds no state.
     'lens-mode': [
         '../../definition-names',
@@ -138,6 +143,8 @@ const allowedImports: Record<string, readonly string[]> = {
         'context',
         'visit/context',
     ],
+    // The patterns of an arm that lists several, which `visit/case` checks through it.
+    'visit/alternatives': ['../ast', '../hints', '../types', 'context', 'visit/context'],
     'visit/case': [
         '../../unwind',
         '../ast',
@@ -149,7 +156,9 @@ const allowedImports: Record<string, readonly string[]> = {
         'context',
         'lens-mode',
         'places',
+        'visit/alternatives',
         'visit/context',
+        'copies',
     ],
     'visit/for': [
         '../../effects',
@@ -205,6 +214,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../types',
         'context',
         'visit/context',
+        'copies',
     ],
     'visit/try': [
         '../../throws',

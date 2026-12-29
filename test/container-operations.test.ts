@@ -57,13 +57,13 @@ const swapsOutput = [
 const replacing = dual(`fn replace(mut ~place, mut value) { place := value }
 fn exchange(mut ~a, mut ~b) {
     let mut held = replace(~a, [::])
-    a := replace(~b, held)
+    a = replace(~b, held)
     ()
 }
 {
     let mut rows = [:[:1, 2:], [:3:]:]
     let mut first = replace(~rows[0], [::])
-    first[0] := 9
+    first[0] = 9
     let last = replace(~rows[1], first)
     let direct = rows[0] := [:7:]
     let mut x = [:4:]

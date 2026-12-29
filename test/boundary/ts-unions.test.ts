@@ -160,7 +160,7 @@ function unionName(bindings: string, cases: string): string {
 }
 
 const HOST = (inner: string) => String.raw`
-import { LaminarThrow } from '../../laminar_generated/program.js';
+import { LaminarThrow } from './laminar_generated/program.js';
 import {
     LmHostLookupResult,
     LmHostBytesArg0,
@@ -180,7 +180,7 @@ import {
     LmHostWrappedArg0__is,
     LmHostWrappedResult,
     ${inner} as InnerU,
-} from '../../laminar_generated/bindings.js';
+} from './laminar_generated/bindings.js';
 
 export const hello = 'héllo ✓';
 export const control = { mode: 'normal' };
@@ -299,8 +299,8 @@ export function hostPlain(n: number): number {
 
 /** The artifact driver: prints one JSON summary, so a built tree can be run by Node. */
 const DRIVER = String.raw`
-import * as program from '../../laminar_generated/program.js';
-import { LmHostLookupResult, LmHostSingleArg0 } from '../../laminar_generated/bindings.js';
+import * as program from './laminar_generated/program.js';
+import { LmHostLookupResult, LmHostSingleArg0 } from './laminar_generated/bindings.js';
 import { control } from './host.js';
 
 declare const console: { log(text: string): void };
@@ -335,7 +335,7 @@ const EXPECTED_DRIVER_OUTPUT = {
 
 function stage(emitted: EmittedBoundary): string {
     const root = temp('boundary-ts-unions-');
-    const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
+    const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
     const files: Record<string, string> = {
         'host/ts/host.ts': HOST(unionName(bindings, 'Inner | Nothing')),
         'host/ts/driver.ts': DRIVER,
@@ -367,7 +367,7 @@ type Host = {
 
 async function load(optimize: boolean) {
     const root = stage(emitCorpus('ts-node', optimize));
-    const program = (await import(join(root, 'laminar_generated/program.ts'))) as Program;
+    const program = (await import(join(root, 'host/ts/laminar_generated/program.ts'))) as Program;
     const host = (await import(join(root, 'host/ts/host.ts'))) as unknown as Host;
     return { root, program, host };
 }
@@ -697,8 +697,8 @@ for (const optimize of [true, false])
 
 describe('ts-node unions: generated public API and staging', () => {
     const emitted = emitCorpus('ts-node');
-    const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
-    const program = fileText(emitted, 'laminar_generated/program.ts');
+    const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
+    const program = fileText(emitted, 'host/ts/laminar_generated/program.ts');
 
     it('publishes types, constructors, predicates and tags per union, and aliases', () => {
         const found = unionName(bindings, 'Found | Missing');
@@ -731,20 +731,23 @@ describe('ts-node unions: generated public API and staging', () => {
 
     it('lists the bindings module among the generated build inputs and the inventory', () => {
         const generated = emitted.recipe.generated.find(
-            (entry) => entry.path === 'laminar_generated/bindings.ts',
+            (entry) => entry.path === 'host/ts/laminar_generated/bindings.ts',
         );
         expect(generated?.role).toBe('binding');
         expect(generated?.sha256).toBe(
-            emitted.files.find((file) => file.path === 'laminar_generated/bindings.ts')!.sha256,
+            emitted.files.find((file) => file.path === 'host/ts/laminar_generated/bindings.ts')!
+                .sha256,
         );
         expect(emitted.inventory.map((entry) => entry.path)).toContain(
-            'laminar_generated/bindings.ts',
+            'host/ts/laminar_generated/bindings.ts',
         );
         // A boundary without a union emits no bindings module at all.
         const plain = emitCorpusWithoutUnions();
-        expect(plain.files.map((file) => file.path)).not.toContain('laminar_generated/bindings.ts');
+        expect(plain.files.map((file) => file.path)).not.toContain(
+            'host/ts/laminar_generated/bindings.ts',
+        );
         expect(plain.recipe.generated.map((entry) => entry.path)).not.toContain(
-            'laminar_generated/bindings.ts',
+            'host/ts/laminar_generated/bindings.ts',
         );
     });
 
@@ -760,10 +763,12 @@ describe('ts-node unions: generated public API and staging', () => {
         });
         expect(other.abiFingerprint).not.toBe(emitted.abiFingerprint);
         expect(
-            other.recipe.generated.find((e) => e.path === 'laminar_generated/bindings.ts')!.sha256,
-        ).not.toBe(
-            emitted.recipe.generated.find((e) => e.path === 'laminar_generated/bindings.ts')!
+            other.recipe.generated.find((e) => e.path === 'host/ts/laminar_generated/bindings.ts')!
                 .sha256,
+        ).not.toBe(
+            emitted.recipe.generated.find(
+                (e) => e.path === 'host/ts/laminar_generated/bindings.ts',
+            )!.sha256,
         );
         expect(emitted.generatorVersion).toBe(7);
         expect(emitted.recipe.generatorVersion).toBe(7);
@@ -771,12 +776,12 @@ describe('ts-node unions: generated public API and staging', () => {
 
     it('emits identical public bindings for the Node and browser profiles', () => {
         const browser = emitCorpus('ts-browser');
-        expect(fileText(browser, 'laminar_generated/bindings.ts')).toBe(bindings);
+        expect(fileText(browser, 'host/ts/laminar_generated/bindings.ts')).toBe(bindings);
         expect(browser.recipe.profile).toBe('ts-browser');
         expect(browser.recipe.generated.map((entry) => entry.path)).toContain(
-            'laminar_generated/bindings.ts',
+            'host/ts/laminar_generated/bindings.ts',
         );
-        expect(fileText(browser, 'laminar_generated/program.ts')).toBe(program);
+        expect(fileText(browser, 'host/ts/laminar_generated/program.ts')).toBe(program);
     });
 });
 
@@ -823,7 +828,7 @@ const encoder = new TextEncoder();
 
 function assemble(profile: 'ts-node' | 'ts-browser') {
     const emitted = emitCorpus(profile);
-    const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
+    const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
     const inputs = memoryInputMaterializer({
         files: [
             {
@@ -856,14 +861,18 @@ describe('ts-node unions: built artifact', () => {
     it('builds, inventories the generated modules and runs under Node', () => {
         const { result, emitted } = assemble('ts-node');
         const paths = result.files.map((file) => file.path);
-        expect(paths).toContain('laminar_generated/bindings.ts');
-        expect(paths).toContain('laminar_generated/program.ts');
-        expect(paths).toContain('dist/laminar_generated/bindings.js');
-        expect(paths).toContain('dist/laminar_generated/program.js');
+        expect(paths).toContain('host/ts/laminar_generated/bindings.ts');
+        expect(paths).toContain('host/ts/laminar_generated/program.ts');
+        expect(paths).toContain('dist/host/ts/laminar_generated/bindings.js');
+        expect(paths).toContain('dist/host/ts/laminar_generated/program.js');
         expect(paths).toContain('dist/host/ts/host.js');
         expect(
-            result.files.find((file) => file.path === 'laminar_generated/bindings.ts')!.sha256,
-        ).toBe(emitted.files.find((file) => file.path === 'laminar_generated/bindings.ts')!.sha256);
+            result.files.find((file) => file.path === 'host/ts/laminar_generated/bindings.ts')!
+                .sha256,
+        ).toBe(
+            emitted.files.find((file) => file.path === 'host/ts/laminar_generated/bindings.ts')!
+                .sha256,
+        );
         const outcome = runArtifact(result, { environment: process.env });
         if (!outcome.ok) throw Error(JSON.stringify(outcome.diagnostics, null, 2));
         expect(outcome.status).toBe(0);
@@ -875,27 +884,29 @@ describe('ts-browser unions: staged build', () => {
     it('stages the bindings module, resolves host imports and runs the built modules', async () => {
         const { result, destination } = assemble('ts-browser');
         const paths = result.files.map((file) => file.path);
-        expect(paths).toContain('laminar_generated/bindings.ts');
-        expect(paths).toContain('dist/laminar_generated/bindings.js');
+        expect(paths).toContain('host/ts/laminar_generated/bindings.ts');
+        expect(paths).toContain('dist/host/ts/laminar_generated/bindings.js');
         expect(paths).toContain('dist/host/ts/host.js');
         // Browser output: ES modules whose relative imports keep their staged paths.
         const host = readFileSync(join(destination, 'dist/host/ts/host.js'), 'utf8');
-        expect(host).toContain("from '../../laminar_generated/bindings.js'");
-        expect(host).toContain("from '../../laminar_generated/program.js'");
+        expect(host).toContain("from './laminar_generated/bindings.js'");
+        expect(host).toContain("from './laminar_generated/program.js'");
         const programJs = readFileSync(
-            join(destination, 'dist/laminar_generated/program.js'),
+            join(destination, 'dist/host/ts/laminar_generated/program.js'),
             'utf8',
         );
-        expect(programJs).toContain('"../host/ts/host.js"');
+        expect(programJs).toContain('"../host.js"');
         expect(programJs).not.toContain('bindings.js');
         expect(programJs).not.toMatch(/\bnode:/);
         const built = (await import(
-            join(destination, 'dist/laminar_generated/program.js')
+            join(destination, 'dist/host/ts/laminar_generated/program.js')
         )) as Program;
         expect(built.appLookup!('hit')).toEqual({ tag: 'Found', items: ['héllo ✓'] });
         expect(built.appLookup!('miss')).toEqual({ tag: 'Missing' });
         expect(built.appColors!({ tag: 'Blue' })).toEqual({ tag: 'Red' });
-        expect(existsSync(join(destination, 'dist/laminar_generated/bindings.js'))).toBe(true);
+        expect(existsSync(join(destination, 'dist/host/ts/laminar_generated/bindings.js'))).toBe(
+            true,
+        );
     }, 120000);
 });
 
@@ -927,17 +938,20 @@ describe('ts unions: emitted declarations', () => {
                         rootDir: '.',
                         types: [],
                     },
-                    include: ['host/ts', 'laminar_generated'],
+                    include: ['host/ts'],
                 }),
             );
             run(process.execPath, [tsc, '--project', join(root, 'tsconfig.json')], root);
             const bindings = readFileSync(
-                join(root, 'dist/laminar_generated/bindings.d.ts'),
+                join(root, 'dist/host/ts/laminar_generated/bindings.d.ts'),
                 'utf8',
             );
-            const program = readFileSync(join(root, 'dist/laminar_generated/program.d.ts'), 'utf8');
+            const program = readFileSync(
+                join(root, 'dist/host/ts/laminar_generated/program.d.ts'),
+                'utf8',
+            );
             const found = unionName(
-                fileText(emitted, 'laminar_generated/bindings.ts'),
+                fileText(emitted, 'host/ts/laminar_generated/bindings.ts'),
                 'Found | Missing',
             );
             expect(bindings).toContain(`export type ${found} =`);
@@ -959,11 +973,11 @@ describe('ts unions: emitted declarations', () => {
     it('rejects ill-typed hosts against the generated declarations', () => {
         const emitted = emitCorpus('ts-node');
         const root = stage(emitted);
-        const bindings = fileText(emitted, 'laminar_generated/bindings.ts');
+        const bindings = fileText(emitted, 'host/ts/laminar_generated/bindings.ts');
         const found = unionName(bindings, 'Found | Missing');
         writeFileSync(
             join(root, 'host/ts/bad.ts'),
-            `import { ${found} as U } from '../../laminar_generated/bindings.js';\n` +
+            `import { ${found} as U } from './laminar_generated/bindings.js';\n` +
                 `export const a: U = { tag: 'Found', items: [1] };\n` +
                 `export const b: U = { tag: 'Missing', items: [] };\n` +
                 `export const c: U = { tag: 'Nope' };\n` +

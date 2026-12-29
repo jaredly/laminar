@@ -53,7 +53,7 @@ describe('lenses are writable borrows', () => {
         for (const parameter of ['~x', '~x: ~Int'])
             expect(run(`fn inc(${parameter}) { x := x + 1 }\n{ let n = 1\n inc(~n)\n n }`)).toBe(2);
         expect(
-            run('inc :: (~Int) => ()\nfn inc(~x) { x := x + 1 }\n{ let n = 1\n inc(~n)\n n }'),
+            run('inc :: (~Int) => ()\nfn inc(~x) { x = x + 1 }\n{ let n = 1\n inc(~n)\n n }'),
         ).toBe(2);
     });
 
@@ -66,8 +66,8 @@ describe('lenses are writable borrows', () => {
 
     it('changes the type of what a lens holds', () => {
         for (const source of [
-            'show :: (Int/String) => ()\nfn show(~x) { x := "${x}" }',
-            'fn show(~x: Int/String) { x := "${x}" }',
+            'show :: (Int/String) => ()\nfn show(~x) { x = "${x}" }',
+            'fn show(~x: Int/String) { x = "${x}" }',
         ])
             expect(run(`${source}\n{ let n = 1\n show(~n)\n n }`)).toBe('1');
     });
@@ -90,7 +90,7 @@ describe('lenses are writable borrows', () => {
 
     it('writes a lens in the type of a callback', () => {
         const apply = 'apply :: ((~Int) => (), ~Int) => ()\nfn apply(f, ~x) { f(~x) }';
-        expect(run(`${apply}\n{ let n = 1\n apply(fn (~x) { x := x + 1 }, ~n)\n n }`)).toBe(2);
+        expect(run(`${apply}\n{ let n = 1\n apply(fn (~x) { x = x + 1 }, ~n)\n n }`)).toBe(2);
         expect(
             run(
                 'use :: ((~(Int, Int)) => ~Int) => Int\nfn use(f) { let p = (1, 2)\n f(~p) := 7\n let (a, b) = p\n a + b }\nuse(fn (~(a, b)) ~a)',
@@ -152,11 +152,11 @@ it('rejects dual-only forms and imports before module resolution', () => {
 });
 
 it('points at both reads in the original source after rewriting binders', () => {
-    const source = 'fn twice(x) {\n    let n = x\n    n + n\n}';
-    const read = source.indexOf('n + n');
+    const source = 'fn twice(x) {\n    let n = x\n    (n, n)\n}';
+    const read = source.indexOf('n, n');
     expect(diagnostics(source)[0]).toMatchObject({
         code: 'use-after-move',
-        primary: { span: { start: read + 4, end: read + 5 } },
+        primary: { span: { start: read + 3, end: read + 4 } },
         related: [{ span: { start: read, end: read + 1 } }],
     });
 });

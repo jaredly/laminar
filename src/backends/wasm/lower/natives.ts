@@ -3,6 +3,8 @@ import {
     maxCollectionBytes,
     maxCollectionLength,
 } from '@/src/resource-limits.ts';
+import { assertEqualText, type DisplayShape } from '@/src/display-shape.ts';
+import { appendLiteral, finishText, renderer } from './render.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { importName, requireImport, type RuntimeImport } from '@/src/runtime-imports.ts';
 import {
@@ -17,7 +19,7 @@ import {
     type Instruction as I,
     type ValueType,
 } from '../syntax.ts';
-import { add, at, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
+import { add, at, drop, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
 import { Builder, blockLoop, each, eachCons } from './builder.ts';
 import { endpoint } from './patterns.ts';
 import {
@@ -65,6 +67,8 @@ export type NativeCall = {
     readonly box: (value: I, type?: ValueType) => I;
     /** Raises `error` with the payload that `payload` builds, when `condition` holds. */
     readonly checked: (condition: I, error: string, payload: () => I) => void;
+    /** On `assertEqual`: how a failure spells its operands. */
+    readonly display?: DisplayShape;
 };
 
 /**
@@ -186,6 +190,7 @@ export function lowerNative(
     args: I[],
     argLayouts: string[],
     result: string,
+    display?: DisplayShape,
 ): I {
     const resolved = resolveNative(low, definition);
     const rawNative = resolveRawNative(low, definition, argLayouts, result);
@@ -226,6 +231,7 @@ export function lowerNative(
         name: resolved.name,
         args,
         argLayouts,
+        ...(display ? { display } : {}),
         result,
         kind,
         t,
@@ -664,8 +670,34 @@ function random({ b, a, x, box, checked }: NativeCall): I {
     return box(op('i64.extend_i32_u', op('i32.rem_u', global('rng'), op('i32.wrap_i64', x))));
 }
 
-/** Reads a line of standard input into a string, after the prompt that the string holds. */
-function getInput({ low, b, a }: NativeCall): I {
+/** The `IoError` for a failed console operation, whose message the host has put in a string. */
+function ioError(
+    { low, b, name, checked }: NativeCall,
+    condition: I,
+    message: I,
+    resource: string,
+) {
+    checked(condition, 'IoError', () =>
+        b.words([message, text(low, b, name), text(low, b, resource)]),
+    );
+}
+
+/**
+ * Writes a string on standard output, with a newline if `newline`. The host gives zero, or the
+ * message of its failure.
+ */
+function writeOutput(n: NativeCall, newline: boolean): void {
+    const { b, a } = n;
+    const failure = b.save(call('write_string', load(a), load(a, 4), i32(newline ? 1 : 0)));
+    ioError(n, failure, failure, 'stdout');
+}
+
+/**
+ * Reads a line of standard input into a string, after the prompt that the string holds. The host
+ * gives the line, or the message of its failure with the low bit set; pointers are aligned.
+ */
+function getInput(n: NativeCall): I {
+    const { low, b } = n;
     if (!low.module.imports.some((i) => i.name === 'read_line'))
         low.module.imports.push({
             module: 'laminar',
@@ -673,16 +705,16 @@ function getInput({ low, b, a }: NativeCall): I {
             params: [],
             results: ['i32'],
         });
-    b.emit(call('write_string', load(a), load(a, 4)));
-    return call('read_line');
+    writeOutput(n, false);
+    const line = b.save(call('read_line'));
+    ioError(n, op('i32.and', line, i32(1)), op('i32.sub', line, i32(1)), 'stdin');
+    return line;
 }
 
 /** `print` and `write`: a string on standard output, with a newline only for `print`. */
 function output(n: NativeCall, newline: boolean): I {
-    const { b, kind, a, name } = n;
-    if (kind !== 'string') unsupported(`${name} requires String`);
-    b.emit(call('write_string', load(a), load(a, 4)));
-    if (newline) b.emit(call('putchar', i32(10)));
+    if (n.kind !== 'string') unsupported(`${n.name} requires String`);
+    writeOutput(n, newline);
     return unit;
 }
 
@@ -989,9 +1021,16 @@ function equalValues({ low, argLayouts, a, c }: NativeCall): I {
 }
 
 function assertEqual(n: NativeCall): I {
-    const { low, b, checked } = n;
+    const { low, b, a, c, argLayouts, display, checked } = n;
+    const shape = display ?? unsupported('assertEqual without the shape of its operands');
     const eq = equalValues(n);
-    checked(op('i32.eqz', eq), 'AssertionFailed', () => text(low, b, 'assertEqual failed'));
+    checked(op('i32.eqz', eq), 'AssertionFailed', () => {
+        appendLiteral(low, b, assertEqualText.actual);
+        b.emit(drop(call(renderer(low, shape, argLayouts[0]!), a)));
+        appendLiteral(low, b, assertEqualText.expected);
+        b.emit(drop(call(renderer(low, shape, argLayouts[1]!), c)));
+        return b.save(finishText(low));
+    });
     return unit;
 }
 

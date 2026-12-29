@@ -19,6 +19,7 @@ import { insertUnwind } from '../ir-unwind.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import {
     irPlain,
+    type IRArmPattern,
     type IRBlock,
     type IRFunction,
     type IRPattern,
@@ -56,7 +57,7 @@ const isEmpty = (row: SemanticType & { tag: 'record' }) => !row.fields.length &&
  * the reserved case on, if nothing in its body may be cancelled after all, or else the arm
  * beside it, if being cancelled is all that may happen.
  */
-export function reachableArms<A extends { pattern: IRPattern }>(cases: A[]): A[] {
+export function reachableArms<A extends { pattern: IRArmPattern }>(cases: A[]): A[] {
     const passes = ({ pattern: p }: A) => p.kind === 'variant' && p.name === CANCELLED;
     if (!cases.some(passes)) return cases;
     const absent = (arm: A) =>

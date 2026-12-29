@@ -82,9 +82,7 @@ for (const sample of executionSamples) {
                         });
                         expect(result.stderr).toBe('');
                         expect(result.status).toBe(0);
-                        expect(JSON.parse(result.stdout.trim())).toEqual(
-                            sample.compiledExpected ?? sample.expected,
-                        );
+                        expect(JSON.parse(result.stdout.trim())).toEqual(sample.expected);
                         expect(result.stdout).not.toContain(opaqueSentinel);
                     } finally {
                         rmSync(built.directory, { recursive: true, force: true });

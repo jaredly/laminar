@@ -3,7 +3,7 @@
 // the platform knows nothing about across repeated entries, and reads one field of each result.
 //
 // Usage: node driver.js [--inputs 3,0,4]    prints one JSON report
-import { createProgram } from '../../laminar_generated/program.js';
+import { createProgram } from './laminar_generated/program.js';
 import { createOperations, type Seen } from './host.js';
 
 declare const process: {

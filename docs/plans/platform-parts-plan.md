@@ -120,7 +120,7 @@ the source tree.
     rests on the contract. The C adapter must implement the two operations as well, so it copies
     `sqlite_open.c` and `sqlite_open.h` until step 5.
 
-The [module-local generated files](platform-module-local-generated.md) plan is not a prerequisite, contrary to the spike. If
+The [module-local generated files](../done/platform-module-local-generated.md) plan is not a prerequisite, contrary to the spike. If
 it lands, the re-exports move with the files they stand for.
 
 ## Phases

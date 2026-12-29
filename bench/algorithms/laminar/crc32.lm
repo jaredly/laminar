@@ -1,6 +1,6 @@
 // Packed bytes, wrapping U32 operations. Bit-at-a-time CRC, not a table or hardware CRC.
 fn readHashBytes(i, mut ~v) {
-    if i == Vector.size(~v) { () } else { v[i] := U8.fromInteger(readInt())
+    if i == Vector.size(~v) { () } else { v[i] = U8.fromInteger(readInt())
         readHashBytes(i + 1, ~v) }
 }
 crcBits :: (U32, Int) => U32

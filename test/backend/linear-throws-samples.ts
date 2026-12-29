@@ -26,9 +26,9 @@ fn check(n) { if n > 5 { throw Big(1) } else { () } }
 fn logged(name, v) ~{lens x <- v
     try {print("end \${name} \${x}")} catch {_ -> ()}}
 fn bump(~x, n) {
-    x := x + 1
+    x = x + 1
     check(n)
-    x := x + 1
+    x = x + 1
 }
 `;
 export const throwingPrograms: Record<string, string> = {
@@ -57,8 +57,8 @@ export const throwingPrograms: Record<string, string> = {
     let a = ~logged("a", 1)
     let b = ~logged("b", 2)
     check(n)
-    a := 10
-    b := 20
+    a = 10
+    b = 20
     ()
 }
 fn run(n) {
@@ -78,7 +78,7 @@ fn run(n) {
         }
         false -> 20
     }
-    a := r
+    a = r
     ()
 }
 fn run(flag, n) {
@@ -95,12 +95,12 @@ fn run(flag, n) {
         true -> {
             let b = ~logged("inner", 2)
             check(n)
-            b := 3
+            b = 3
             ()
         }
         false -> ()
     }
-    a := 4
+    a = 4
     ()
 }
 {
@@ -112,10 +112,10 @@ fn run(flag, n) {
     try {
         let b = ~logged("b", 2)
         check(n)
-        b := 3
+        b = 3
         ()
     } catch {_ -> say("caught")}
-    a := 4
+    a = 4
     say("end of run")
 }
 {
@@ -138,7 +138,7 @@ fn run(flag, n) {
         check(v + 10)
         say("not reached")
     }}
-    a := 2
+    a = 2
     ()
 }
 {
@@ -158,7 +158,7 @@ fn run(n) {
 }
 fn run(n) {
     let m = 1
-    try {guarded(n, ~m) := 7
+    try {guarded(n, ~m) = 7
     ()} catch {_ -> say("caught")}
     m
 }
@@ -174,7 +174,7 @@ fn run(n) {
             }
             false -> b
         }}
-        x := 10
+        x = 10
         ()
     } catch {_ -> say("caught")}
     (a, b)
@@ -186,7 +186,7 @@ fn run(n) {
 }
 fn run(flag) {
     let m = 1
-    try {pick(flag, ~m) := 5
+    try {pick(flag, ~m) = 5
     ()} catch {_ -> say("caught")}
     m
 }
@@ -195,9 +195,9 @@ fn run(flag) {
 fn poke(~pair, n) {
     match ~pair {
         Pair(a, b) -> {
-            a := n + 0
+            a = n + 0
             check(dup(~a))
-            b := 7
+            b = 7
             ()
         }
     }
@@ -222,7 +222,7 @@ fn run(n) {
     run(9)
 }`,
     'an argument that throws after a lens argument is taken': `fn set(~a, n) {
-    a := n
+    a = n
     ()
 }
 fn value(n) {
@@ -241,8 +241,8 @@ fn run(n) {
     let v = [:1, 2, 3:]
     try {
         let s = ~Vector.slice(0, 2, ~v)
-        s[1] := 10
-        s[i] := 20
+        s[1] = 10
+        s[i] = 20
         ()
     } catch {IndexOutOfBounds(_) -> say("outside")
         _ -> say("other")}
@@ -250,9 +250,9 @@ fn run(n) {
 }
 (run(0), run(5))`,
     'a vector keeps its changes when an element is missing': `fn grow(~v, i) {
-    v[0] := 9
+    v[0] = 9
     Vector.swapElements(0, i, ~v)
-    v[1] := 8
+    v[1] = 8
     ()
 }
 fn run(i) {
@@ -321,7 +321,7 @@ fn run(n) {
 fn run(n) {
     let r = {name: "old", size: 1}
     try {
-        r.name := make(n)
+        r.name = make(n)
         ()
     } catch {_ -> say("caught")}
     r

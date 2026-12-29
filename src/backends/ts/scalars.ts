@@ -1,3 +1,4 @@
+import type { DisplayShape } from '@/src/display-shape.ts';
 import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { Instance, EncodedLiteral } from '@/src/typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
@@ -16,8 +17,10 @@ export function scalarLowering(
     flow: (t: SemanticFlow) => string,
     dictionary: (t: SemanticType) => string,
     cast: (value: string, type: string) => string,
-    suspending = false,
-    javascript = false,
+    suspending: boolean,
+    javascript: boolean,
+    /** What a failed `assertEqual` needs to know of its operands' type. */
+    shape: (t: SemanticType) => DisplayShape,
 ) {
     const literal = (v: EncodedLiteral | boolean | string | null): string => {
         if (v === null || typeof v !== 'object') return q(v);
@@ -94,7 +97,7 @@ export function scalarLowering(
         } else if (['==', '!=', 'assertEqual'].includes(n))
             e =
                 n === 'assertEqual'
-                    ? `(scalarEqual(${a},${b}) ? null : scalarError('AssertionFailed', 'assertEqual failed\\n  actual:   ' + scalarDescribe(${a},${q(ot)}) + '\\n  expected: ' + scalarDescribe(${b},${q(ot)})))`
+                    ? `(scalarEqual(${a},${b}) ? null : scalarError('AssertionFailed', 'assertEqual failed\\n  actual:   ' + scalarDescribe(${a},${q(shape(ot!))}) + '\\n  expected: ' + scalarDescribe(${b},${q(shape(ot!))})))`
                     : `${n === '!=' ? '!' : ''}scalarEqual(${a},${b})`;
         else if (['<', '>', '<=', '>='].includes(n) && ot?.tag === 'variable')
             e = `scalarOrder(${q(n)},${a},${b})`;

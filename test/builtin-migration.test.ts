@@ -178,7 +178,7 @@ impl Local { fn size(x) { x + 1 } }
         const source = `try {
  let size = fn (x) { x + 1 }
  let mut v = [:1, 2:]
- v[0] := Vector.size(~v)
+ v[0] = Vector.size(~v)
  (v, size(6))
 } catch { _ -> ([::], 0) }`;
         expect(executeTypedProgram(checkSource(source))).toEqual([[2, 2], 7]);

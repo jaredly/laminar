@@ -22,7 +22,6 @@ export const moduleSamples: {
     /** Equivalent qualification, checked for identical direct targets and execution. */
     qualifiedSource?: string;
     linearError?: 'dependencies' | 'the native `assertEqual`';
-    compiledExpected?: unknown;
 }[] = [
     {
         name: 'generic recursion, nested records/unions and equal basenames',
@@ -102,7 +101,7 @@ try {
  let measure = Vector.size
  let n = { let cut = Vector.slice
    let s = ~cut(1, 3, ~v)
-   s[0] := 9
+   s[0] = 9
    Vector.swapElements(0, 1, ~s)
    measure(~s) }
  try { Vector.swapElements(0, 9, ~v) } catch { IndexOutOfBounds(_) -> () }
@@ -193,7 +192,6 @@ import Helper
 (Helper.compare(Token.make("${opaqueSentinel}"), Token.make("different")),
 try { throw Wrapped(Token.make("${opaqueSentinel}")) } catch { Wrapped(t) -> [t] })`,
         expected: ['assertEqual failed\n  actual:   <Token>\n  expected: <Token>', ['<Token>']],
-        compiledExpected: ['assertEqual failed', ['<Token>']],
     },
     {
         name: 'linear opaque resource whole borrowing, transfer and close',
@@ -270,7 +268,7 @@ moduleSamples.push(
 // Receiver spelling must reach the same direct definitions and backend contracts as qualification.
 {
     const prefix = `import Box as B
-fn counted(mut ~count, n) { count := !count + 1
+fn counted(mut ~count, n) { count = !count + 1
  B.make(n) }
 `;
     moduleSamples.push(
@@ -323,13 +321,13 @@ impl Flag {
 type Counter = Int
 impl Counter {
  fn read(Counter.(n)) { #setting + n }
- fn fail(Counter.(n), mut ~x) { x := !x + n
+ fn fail(Counter.(n), mut ~x) { x = !x + n
  throw Oops }
 }
 { let mut x = 1
  let mut y = 2
  let flag = Flag.(true)
- flag.pick(~x, ~y) := 9
+ flag.pick(~x, ~y) = 9
  try { Counter.(3).fail(~y) } catch { Oops -> () }
  inject setting = 4
  (x, y, Counter.(1).read()) }`,
@@ -380,7 +378,7 @@ impl Visit {
 }`,
         '/app/Counter.lm': `type Counter = Int
 impl Counter { fn visit(Counter.(n), mut ~x) {
- x := !x + dup(n)
+ x = !x + dup(n)
  if #fail { throw Failed(n) } else { !x }
 } }`,
     },

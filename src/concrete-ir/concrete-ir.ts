@@ -1,3 +1,4 @@
+import type { DisplayShape } from '../display-shape.ts';
 import { type ScalarStorage } from '../scalars.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticType } from '../frontend/elaborated.ts';
@@ -9,6 +10,7 @@ import type {
 } from '../representations/infer-representations.ts';
 import type {
     Instruction,
+    IRArmPattern,
     IRPattern,
     IRValue,
     Cleanup,
@@ -69,7 +71,13 @@ export type ConcreteWrapper = {
     environment: string;
 } & (
     | { kind: 'invoke'; code: string; ownership: 'transfer-captures-and-free' }
-    | { kind: 'native'; definition: string; ownership: 'no-environment' }
+    | {
+          kind: 'native';
+          definition: string;
+          /** On `assertEqual`: how a failure spells its operands. */
+          display?: DisplayShape;
+          ownership: 'no-environment';
+      }
     /**
      * A hosted operation supplied by the foreign host (stage 2 of the host-bindings plan). It
      * has no Laminar body and no runtime import: `definition` is the stable operation identity
@@ -175,7 +183,8 @@ export type ConcreteInstruction =
           origin: string;
           value: string;
           cases: {
-              pattern: IRPattern;
+              /** Of several, each binds the same places, so there is one body for them. */
+              pattern: IRArmPattern;
               body: ConcreteBlock;
               setup?: Cleanup[];
               restored?: Cleanup[];
@@ -187,7 +196,10 @@ export type ConcreteInstruction =
           origin: string;
           /** The owner's lens. */
           value: string;
-          cases: (Omit<FocusArm, 'body'> & {
+          cases: (Omit<FocusArm, 'body' | 'pattern' | 'written'> & {
+              /** Optimized IR has an arm of its own for each pattern of a borrowed match. */
+              pattern: IRPattern;
+              written: IRPattern;
               body: ConcreteBlock;
               /**
                * `in-place`: every field keeps its layout, so the view may be the owner's own

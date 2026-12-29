@@ -71,7 +71,7 @@ test('block expressions flatten without changing shadowing, mutation or closure 
         [
             {
                 name: 'shadowed bindings and mutation',
-                source: 'fn f(x) {let a = 1\nlet mut m = 10\nlet r = {let a = 100\nlet mut m = 20\nm := m + x\na + m}\nlet s = {let m = 5\nm + a}\nlet t = {let b = a + 1\nlet a = 50\n(b, a)}\nm := m + 2\n(a, m, r, s, t)}\nf(3)',
+                source: 'fn f(x) {let a = 1\nlet mut m = 10\nlet r = {let a = 100\nlet mut m = 20\nm = m + x\na + m}\nlet s = {let m = 5\nm + a}\nlet t = {let b = a + 1\nlet a = 50\n(b, a)}\nm = m + 2\n(a, m, r, s, t)}\nf(3)',
             },
             {
                 name: 'sequential call-argument blocks',

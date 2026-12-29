@@ -14,10 +14,12 @@ import {
     isHostOutOfMemory,
     outOfMemoryPrefix,
 } from './resource-limits.ts';
-import { displayChar, displayValue } from './frontend/display.ts';
+import { assertEqualText } from './display-shape.ts';
+import { displayChar, displayFloat, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
 import {
+    armPatterns,
     decodeLiteral,
     nestedBlocks,
     nominalCase,
@@ -36,6 +38,7 @@ import type {
     IRUnit,
     IRFunction,
     IRBlock,
+    IRArmPattern,
     IRPattern,
     SlotRef,
     Cleanup,
@@ -351,8 +354,7 @@ const describe = (v: Data): string => {
         if (v.kind === 'char') return displayChar(String.fromCodePoint(v.code));
         if (v.kind === 'word') return String(v.value);
     }
-    if (typeof v === 'number' && Number.isInteger(v))
-        return Object.is(v, -0) ? '-0.0' : /e/.test(String(v)) ? String(v) : `${v}.0`;
+    if (typeof v === 'number') return displayFloat(v);
     return displayValue(v, true);
 };
 const position = (v: Data[], step: Step): number =>
@@ -981,6 +983,52 @@ function* runTypedProgram(
                 );
         }
     };
+    /** The parts of `v` that `p` binds, each with the slot it binds. */
+    const boundParts = (p: IRPattern, v: Data): { slot: SlotRef; part: Data }[] => {
+        if (p.kind === 'bind') return [{ slot: p.slot, part: v }];
+        if (p.kind === 'record') {
+            const parts = patternParts(p, v);
+            return p.fields.flatMap((f, n) => boundParts(f.pattern, parts[n]!));
+        }
+        if (!('items' in p) || !p.items.length) return [];
+        const parts = patternParts(p, v);
+        return p.items.flatMap((q, n) => boundParts(q, parts[n]!));
+    };
+    /** What a focus arm of several patterns borrows of what `p` matched: the parts that all name. */
+    const sharedView = (p: IRPattern, v: Data): Data => {
+        const parts = boundParts(p, v);
+        if (parts.length === 1 && !parts[0]!.slot.path.length) return parts[0]!.part;
+        const items: Data[] = [];
+        for (const { slot, part } of parts) items[slot.path[0] as number] = part;
+        return items.length ? items : null;
+    };
+    /**
+     * What such an arm puts back: `matched` with each part that `p`, the written form of the pattern
+     * that matched it, binds taken from the view. The rest of `matched` was never lent, so it goes
+     * back as it was.
+     */
+    const rebuildAround = (p: IRPattern, matched: Data, view: Data): Data => {
+        const parts = (items: IRPattern[]) => {
+            const held = patternParts(p, matched);
+            return items.map((q, n) => rebuildAround(q, held[n]!, view));
+        };
+        switch (p.kind) {
+            case 'bind':
+                return p.slot.path.length ? (view as Data[])[p.slot.path[0] as number]! : view;
+            case 'record':
+                return named(
+                    parts(p.fields.map((f) => f.pattern)),
+                    p.fields.map((f) => f.name),
+                );
+            case 'tuple':
+                return p.items.length ? parts(p.items) : null;
+            case 'constructor':
+            case 'variant':
+                return mark(construct(p.name, p.items.length ? parts(p.items) : []), p.type);
+            default:
+                return matched;
+        }
+    };
     /** Only ending a lens runs program code; everything else a cleanup does is immediate. */
     const ends = (action: Cleanup) => action.kind === 'release' || action.kind === 'end';
     /** Run `actions`, through the scheduler when one of them ends a lens. */
@@ -1305,7 +1353,10 @@ function* runTypedProgram(
             const same = equal(first, second);
             const message = same
                 ? ''
-                : `assertEqual failed\n  actual:   ${describe(first)}\n  expected: ${describe(second)}`;
+                : assertEqualText.actual +
+                  describe(first) +
+                  assertEqualText.expected +
+                  describe(second);
             dispose(first);
             dispose(second);
             return same ? { value: null } : raised('AssertionFailed', [message]);
@@ -2148,8 +2199,13 @@ function* runTypedProgram(
                 case 'case-focus': {
                     const owner = i.op === 'case-focus' ? lens(take(f, i.value)) : undefined;
                     const value = owned(owner ? owner.peek() : data(take(f, i.value)));
-                    const arms: { pattern: IRPattern; body: IRBlock }[] = i.cases;
-                    const at = arms.findIndex((c) => matches(c.pattern, value)),
+                    const arms: { pattern: IRArmPattern; body: IRBlock }[] = i.cases;
+                    // Testing moves and lends nothing. What matches first is all that binds.
+                    let which = -1;
+                    const at = arms.findIndex((c) => {
+                            which = armPatterns(c.pattern).findIndex((p) => matches(p, value));
+                            return which >= 0;
+                        }),
                         arm = i.cases[at];
                     if (!arm)
                         throw new BackendDiagnostic(
@@ -2158,15 +2214,23 @@ function* runTypedProgram(
                             i.origin,
                         );
                     const before = new Set(f.places.keys());
-                    if (i.op === 'case') bind(f, arm.pattern, value, f.borrowed.delete(i.value));
+                    const matched = armPatterns(arm.pattern)[which]!;
+                    if (i.op === 'case') bind(f, matched, value, f.borrowed.delete(i.value));
                     else {
                         const { place, loan, pattern, written } = i.cases[at]!;
-                        const held = readingLike(cell(viewOf(pattern, value)), owner!);
+                        const several = pattern.kind === 'or',
+                            left = armPatterns(written)[which]!;
+                        const view = several ? sharedView(matched, value) : viewOf(matched, value);
+                        const held = readingLike(cell(view), owner!);
                         const focus = scoped(held, function* () {
                             // What the owner held went into the view, so nothing is disposed.
                             // One that is only read holds it still.
-                            if (!owner!.readOnly)
-                                owner!.replace(rebuild(written, owned(held.peek())));
+                            if (!owner!.readOnly) {
+                                const now = owned(held.peek());
+                                owner!.replace(
+                                    several ? rebuildAround(left, value, now) : rebuild(left, now),
+                                );
+                            }
                             yield* enter(owner!.finish());
                         });
                         f.places.set(place, focus);

@@ -86,7 +86,9 @@ it('traps at the configured arena limit without unchecked memory writes', () => 
     const compiled = compileWasmSource(checkedEntry('Vector.array(20000, 1)'), {
         maxMemoryPages: 1,
     });
-    expect(() => runWasm(compiled.bytes)).toThrow(/Laminar trap 1/);
+    expect(() => runWasm(compiled.bytes)).toThrow(
+        /Laminar trap 1\): laminar: out of memory during/,
+    );
 });
 it('reports encoding, validation and result failures with retained artifacts', async () => {
     for (const [input, options, code] of [
