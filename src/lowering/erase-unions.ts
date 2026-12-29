@@ -10,8 +10,8 @@
 import type { SemanticType } from '../core/semantic.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
 import { lowerImportNeeds } from '../specialize/lower-needs.ts';
-import { onePattern } from '../typed-ir/one-pattern.ts';
-import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
+import { onePattern } from '../typed-ir/expand-arms.ts';
+import { mapArmPattern, mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import type {
     Cleanup,
     Instance,
@@ -379,9 +379,12 @@ export class UnionEraser {
             unit: IRUnit,
         ): (Instruction & { op: 'case' })['cases'] =>
             i.cases.flatMap((arm) => {
-                const p = onePattern(arm.pattern, i.origin);
+                const p = arm.pattern;
                 const body = block(arm.body, unit);
-                if (p.kind !== 'others') return [{ ...arm, pattern: pattern(p, i.origin), body }];
+                if (p.kind !== 'others')
+                    return [
+                        { ...arm, pattern: mapArmPattern(p, (q) => pattern(q, i.origin)), body },
+                    ];
                 const inner = pattern(p.inner, i.origin);
                 // A structural union that loses no case is laid out as it was.
                 const same = typeKey(p.type) === typeKey(inner.type);

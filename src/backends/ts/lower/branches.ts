@@ -1,5 +1,5 @@
-import { onePattern } from '@/src/typed-ir/one-pattern.ts';
-import { focusViewType, type FocusArm } from '@/src/typed-ir/typed-ir.ts';
+import { onePattern } from '@/src/typed-ir/expand-arms.ts';
+import { armPatterns, focusViewType, type FocusArm } from '@/src/typed-ir/typed-ir.ts';
 import { reportingDescriptor } from '@/src/reporting.ts';
 import type { FocusFact } from '@/src/optimized-ir/focus.ts';
 import { matchStatements } from '../control.ts';
@@ -21,7 +21,7 @@ import {
 } from './block.ts';
 import type { FunctionState } from './function.ts';
 import { partAt } from './endings.ts';
-import { bind, rebuild, test, view } from './patterns.ts';
+import { bindAny, rebuild, test, view } from './patterns.ts';
 import { actions, closeFn, finishView, member, targetText, unwindActions } from './places.ts';
 import { effectiveUnwind } from './plan.ts';
 
@@ -187,9 +187,9 @@ function matchTree(f: FunctionState, i: Match, exit: Exit, lowerBlock: LowerBloc
     };
     const arms = i.cases.map((c) => {
         const body = armBody(f, i, c, name, exit, lowerBlock);
-        const pattern = onePattern(c.pattern, i.origin);
-        const condition = { kind: 'opaque' as const, source: test(f.m, pattern, name) };
-        return { pattern, condition, body };
+        const tests = armPatterns(c.pattern).map((p) => test(f.m, p, name));
+        const condition = { kind: 'opaque' as const, source: tests.join(' || ') };
+        return { pattern: c.pattern, condition, body };
     });
     const { kind } = exit.completion;
     const terminal = kind !== 'assign' && kind !== 'discard';
@@ -227,7 +227,7 @@ function armBody(
 
 /** The statements that open an arm: they bind its pattern, or lend its view of the owner. */
 function armStart(f: FunctionState, c: Arm, owner: string, matched: string): string {
-    if (!('place' in c)) return bind(f, onePattern(c.pattern), matched);
+    if (!('place' in c)) return bindAny(f, armPatterns(c.pattern), matched);
     const fact = f.m.focusFacts.get(c);
     if (focusBacking(fact) === 'rebuilt') return rebuiltView(f, c, owner);
     pointingView(f, c, owner, matched, fact!);

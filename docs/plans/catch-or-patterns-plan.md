@@ -144,7 +144,7 @@ Decisions made:
   builds the owner from what matched, with the parts of the view in their places, so what the
   pattern passed over goes back as it was.
 - `optimizeTypedProgram`, which every compiled target starts with, refuses an arm with several
-  patterns (`unsupported-or-pattern`, from [one-pattern.ts](../../src/typed-ir/one-pattern.ts)). Each
+  patterns (`unsupported-or-pattern`, from `one-pattern.ts`). Each
   later pass that takes one pattern asks for it with `onePattern`, which refuses too. Phase 4 removes
   both, and the calls of `onePattern` are the list of what it has to change. Concrete IR still types
   an arm's pattern as one, so widening that type lists the same for the C, Go and Wasm emitters.
@@ -153,7 +153,7 @@ Decisions made:
 - The programs in [or-pattern-samples.ts](../../test/backend/or-pattern-samples.ts) run as written,
   and with an arm written out for each pattern, to the same result.
 
-## Phase 4 — Backend lowering and parity (complex)
+## Phase 4 — Backend lowering and parity (complex) — complete
 
 - Carry grouped arms through optimized IR, specialization, and concrete IR for C, Go and direct
   Wasm. Update [generic TS branch lowering](../../src/backends/ts/lower/branches.ts) from optimized
@@ -164,6 +164,30 @@ Decisions made:
   owned, borrowed and shared bindings. Assert exactly-once effects and cleanup, correct lens
   writeback on each path, and a tail-position call from a grouped arm. Check emitted code size with
   several alternatives and a nontrivial body if a target expands the body.
+
+Decisions made:
+
+- An arm of a `case` keeps one body on C, Go, direct Wasm and generic TypeScript. The arm tests its
+  patterns together, a second test chooses the one that sets the places, and the body follows. On C
+  and Go, `bindAny` in [lens-joins.ts](../../src/backend/lens-joins.ts) gives each place one local,
+  the way paths of a branch are joined. The second test goes where the body reads none of them and
+  nothing has to be freed. A case with several labels is one `switch` case.
+- An arm of a `case-focus` becomes an arm for each pattern as the optimizer starts, in
+  [expand-arms.ts](../../src/typed-ir/expand-arms.ts), with names of its own for all that its body
+  defines, the functions of its closures included. Targets work on the parts of the owner where they
+  are, so what a slot of the view is has to be known as the body is emitted. From there a borrowed arm
+  has one pattern, `_` parts are in its view as in any other, and `in-place` and `rebuild` are chosen
+  for each. The code grows with the number of patterns, and with their product where such matches nest.
+- Record erasure writes out an arm that has a pattern with `...r` in the same way, since the body has
+  to begin by building `r` for that pattern alone.
+- JavaScript (linear IR) writes out every such arm, as its arms bind variables of their own. So does
+  Lean, which is lowered from the same IR. The generated Lean is that of an arm for each pattern, and
+  was not compiled.
+- The gate is gone. `onePattern` stays where only one pattern is possible, as an internal check.
+- [or-patterns-run.test.ts](../../test/or-patterns-run.test.ts) runs the samples on JavaScript and Wasm,
+  and on C and Go in their lanes, and
+  [ts/or-patterns.test.ts](../../test/ts/or-patterns.test.ts) on TypeScript. It also checks how many
+  copies of a body each target emits.
 
 ## Phase 5 — Docs and go-chat adoption (simple)
 

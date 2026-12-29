@@ -21,7 +21,7 @@ import {
     type Step,
 } from '../frontend/elaborated.ts';
 import { scalarNativeNames } from '../runtime-values.ts';
-import { onePattern } from '../typed-ir/one-pattern.ts';
+import { everyArm, onePattern, withArmsExpanded } from '../typed-ir/expand-arms.ts';
 import {
     decodeLiteral,
     irUnit,
@@ -3060,7 +3060,9 @@ function endsInTrap(block: IRBlock): boolean {
     return false;
 }
 
-export function lowerLinearProgram(program: TypedProgram, root?: string): LinearProgram {
+export function lowerLinearProgram(input: TypedProgram, root?: string): LinearProgram {
+    // An arm of a `match` here binds variables of its own, so each pattern needs its own body.
+    const program = withArmsExpanded(input, everyArm);
     const constant = program.units.find((unit) => unit.constant);
     if (constant && root === undefined) return unsupported('constants', constant.entry.origin);
     const descriptors = reportingDescriptors(program.nominalTypes);

@@ -1,9 +1,15 @@
 import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 import type { Cleanup } from '@/src/typed-ir/typed-ir.ts';
-import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
+import {
+    armPatterns,
+    patternBinders,
+    type IRArmPattern,
+    type IRPattern,
+} from '@/src/typed-ir/typed-ir.ts';
 import { global, globalSet, op } from '../runtime.ts';
 import { call, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import { isWasmScalarKind, layout, literalScalar, scalarType, unit } from './module.ts';
+import { onePattern } from '@/src/typed-ir/expand-arms.ts';
 import { bind, bindLowered, condition, endpoint, focus } from './patterns.ts';
 import {
     boxedValue,
@@ -54,6 +60,40 @@ function scalarPatternCondition(
 }
 
 /**
+ * Binds the places of an arm with the first of its `patterns` that matched, as `matched` says of
+ * each but the last. A place has the same local whichever that was, for the arm's one body.
+ */
+function bindAny(
+    f: FunctionState,
+    patterns: readonly IRPattern[],
+    matched: readonly I[],
+    bindOne: (p: IRPattern) => void,
+): void {
+    const { b } = f;
+    const places = patternBinders(patterns[0]!).map((p) => p.slot.place);
+    const joined = new Map<string, string>();
+    const bodies = patterns.map((p) =>
+        b.into(() => {
+            // A scalar place has its own local already, which each pattern after the first sets.
+            bindOne(p);
+            for (const place of places) {
+                if (f.scalarPlaces.has(place)) continue;
+                if (!joined.has(place)) joined.set(place, b.local());
+                b.emit(set(joined.get(place)!, f.places.get(place)!.pointer));
+            }
+        }),
+    );
+    joined.forEach((local, place) => f.places.set(place, lensValue(get(local))));
+    if (bodies.every((body) => !body.length)) return;
+    const [last, ...others] = bodies.toReversed();
+    const chosen = others.reduce(
+        (rest, body, n) => [iff(matched[others.length - 1 - n]!, body, rest)],
+        last!,
+    );
+    chosen.forEach((one) => b.emit(one));
+}
+
+/**
  * A `case`, or a `case-focus`, which reads its subject through the owner's lens. Each arm is a
  * test and a branch that leaves the block around them all, so running past the last one is a trap.
  * A scalar subject tests literal patterns raw without boxing the subject; a scalar join stays in
@@ -68,7 +108,7 @@ export function lowerCase(
 ): LoweredValue {
     const { low, b } = f;
     const cases = i.cases as readonly {
-        pattern: IRPattern;
+        pattern: IRArmPattern;
         body: ConcreteBlock;
         setup?: readonly Cleanup[];
         restored?: readonly Cleanup[];
@@ -78,7 +118,7 @@ export function lowerCase(
     const subjectId = f.types.get(i.value)!,
         subjectLayout = i.op === 'case' ? subjectId : endpoint(low, subjectId);
     const subjectValue = value(f, i.value);
-    let scalarSubject: { readonly raw: I; readonly conditions: I[] } | undefined;
+    let scalarSubject: { readonly raw: I; readonly conditions: I[][] } | undefined;
     if (i.op === 'case' && isWasmScalarKind(layout(low, subjectId).kind)) {
         if (subjectValue.kind === 'scalar' || subjectValue.kind === 'boxed') {
             const raw =
@@ -89,9 +129,9 @@ export function lowerCase(
                           scalarType(low, subjectId),
                       );
             const conditions = cases.map((arm) =>
-                scalarPatternCondition(f, arm.pattern, raw, subjectId),
+                armPatterns(arm.pattern).map((p) => scalarPatternCondition(f, p, raw, subjectId)),
             );
-            if (conditions.every((c): c is I => c !== undefined))
+            if (conditions.every((some): some is I[] => some.every((c) => c !== undefined)))
                 scalarSubject = { raw, conditions };
         }
     }
@@ -111,28 +151,41 @@ export function lowerCase(
         label = `case${b.fn.locals.length}`;
     const branches = b.into(() => {
         f.withArms<(typeof cases)[number]>(cases, (arm) => {
-            const test = scalarSubject
+            const patterns = armPatterns(arm.pattern);
+            const tests = scalarSubject
                 ? scalarSubject.conditions[cases.indexOf(arm)]!
-                : condition(f, arm.pattern, subject!, subjectLayout);
+                : patterns.map((p) => condition(f, p, subject!, subjectLayout));
+            // Kept, since `bindAny` asks again which one matched.
+            const matched = tests.length > 1 ? tests.map((test) => b.save(test)) : tests;
+            const test = matched.reduce((a, c) => op('i32.or', a, c));
             const branch = b.into(() => {
                 clean(f, arm.setup ?? []);
                 if (arm.place !== undefined) {
                     const lens = focus(
                         f,
-                        arm.pattern,
+                        onePattern(arm.pattern),
                         lensOf(value(f, i.value), 'case-focus owner').pointer,
                     );
                     f.places.set(arm.place, lensValue(lens));
                     f.loans.set(arm.loan!, lensValue(lens));
                     // The view layout follows the slots in its body; scalar and tuple projections use the same cells.
-                } else if (scalarSubject)
-                    bindLowered(
-                        f,
-                        arm.pattern,
-                        scalarValue(subjectId, scalarType(low, subjectId), scalarSubject.raw),
-                        subjectLayout,
-                    );
-                else bind(f, arm.pattern, subject!, subjectLayout, f.borrowed.has(i.value));
+                } else {
+                    const bindOne = (p: IRPattern): void =>
+                        scalarSubject
+                            ? bindLowered(
+                                  f,
+                                  p,
+                                  scalarValue(
+                                      subjectId,
+                                      scalarType(low, subjectId),
+                                      scalarSubject.raw,
+                                  ),
+                                  subjectLayout,
+                              )
+                            : bind(f, p, subject!, subjectLayout, f.borrowed.has(i.value));
+                    if (patterns.length === 1) bindOne(patterns[0]!);
+                    else bindAny(f, patterns, matched, bindOne);
+                }
                 const got = lowerBlock(f, arm.body);
                 if (!arm.body.diverges) {
                     if (join) b.emit(set(joined, readScalar(f, got, 'case join')));

@@ -111,6 +111,7 @@ export const printStatements = (body: Statement[], depth = 0): string[] => {
             for (const c of s.cases) {
                 lines.push(
                     indent(depth + 1) + (c.label === undefined ? 'default:' : `case ${c.label}:`),
+                    ...(c.also ?? []).map((label) => `${indent(depth + 1)}case ${label}:`),
                     `${indent(depth + 1)}{`,
                 );
                 lines.push(...printStatements(c.body, depth + 2), `${indent(depth + 2)}break;`);

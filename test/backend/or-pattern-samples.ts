@@ -21,7 +21,11 @@ export type OrPatternSample = {
     name: string;
     source: string;
     expected: unknown;
-    /** How many closures that can run only once are dropped before they have. */
+    /** What it prints. */
+    output?: string;
+    /** The marked arm holds a match with an unmarked one. */
+    nested?: true;
+    /** How many closures are dropped, not counting those that can run only once and have. */
     disposed?: number;
 };
 
@@ -396,5 +400,128 @@ render :: ([A(a), B(a, Int)]) => String where [a.show : (a) => String]
 fn render(v) { match v { «A(x) | B(x, _)» -> x.show();; } }
 (render(A(Name.("Ada"))), render(B(Id.(1), 2)))`,
         expected: ['Ada', 'one'],
+    },
+    // What a target that shares the body, or repeats it for each pattern, could get wrong.
+    {
+        name: 'what the body does is done once, in order, whichever pattern matched',
+        source: `fn say(s) { try { print(s) } catch { IoError(_) -> () } }
+fn f(v: [A(String, Int), B(Int, String)]) { match v { «A(s, n) | B(n, s)» -> { say(s)
+ say("\${n}")
+ n };; } }
+(f(A("a", 1)), f(B(2, "b")))`,
+        expected: [1, 2],
+        output: 'a\n1\nb\n2\n',
+    },
+    {
+        name: 'a call in tail position from the one body',
+        source: `fn go(v: [A(Int, Int), B(Int, Int), Done(Int)]) { match v { «A(n, sum) | B(sum, n)» -> if n == 0 { go(Done(sum)) } else if n > 7 { go(B(sum + 1, n - 1)) } else { go(A(n - 1, sum + 2)) };; Done(x) -> x } }
+go(A(5000, 0))`,
+        expected: 5007,
+    },
+    {
+        name: 'boxed parts taken apart and built again, some shared',
+        source: `type Tree = [Leaf(Int, String), Bud(String, Int), Node(Tree, Tree), Edge(Tree, Int, Tree)]
+fn up(t: Tree) { match t { «Leaf(n, s) | Bud(s, n)» -> Tree.Leaf(n + 1, s);; «Node(a, b) | Edge(b, _, a)» -> Tree.Node(up(a), up(b));; } }
+fn sum(t: Tree) { match t { «Leaf(n, _) | Bud(_, n)» -> n;; «Node(a, b) | Edge(a, _, b)» -> sum(a) * 2 + sum(b);; } }
+{ let t = Tree.Edge(Tree.Bud("b", 1), 9, Tree.Node(Tree.Leaf(2, "l"), Tree.Bud("c", 5)))
+ let u = up(t)
+ (sum(t), sum(u), sum(up(u))) }`,
+        expected: [11, 26, 33],
+    },
+    {
+        name: 'a pattern that takes everything, after one that does not',
+        source: `fn f(v: (Int, Int)) { match v { «(1, n) | (n, _)» -> n;; } }
+fn g(v: (Int, Int)) { match v { «(1, n) | (n, _)» -> 0;; } }
+fn pair(a, b) { (a, b) }
+(f((1, 5)), f((3, 6)), g(pair(1, 2)))`,
+        expected: [5, 3, 0],
+    },
+    {
+        name: 'numbers, booleans and strings with one body',
+        source: `fn f(n: Int) { match n { «1 | 3» -> "odd";; «0 | 2» -> "even";; _ -> "big" } }
+fn either(x: Bool, y: Bool) { match (x, y) { «(true, _) | (_, true)» -> true;; _ -> false } }
+fn all(x: Bool) { match x { «true | false» -> 1;; } }
+fn word(s: String, o: Option<Int>) { match (s, o) { «("x", Some(n)) | (_, Some(n))» -> n;; «("y", None) | ("z", _)» -> -1;; _ -> -2 } }
+((f(3), f(2), f(9)), (either(true, false), either(false, true), either(false, false)), all(false), (word("x", Some(1)), word("q", Some(2)), word("z", None), word("w", None)))`,
+        expected: [['odd', 'even', 'big'], [true, true, false], 1, [1, 2, -1, -2]],
+    },
+    {
+        name: 'functions made in the body of a borrowed match',
+        source: `type T = [A(Int, String), B(String, Int)]
+fn set(mut ~v: mut ~T, k: Int) { match ~v { «A(n, s) | B(s, n)» -> { let add = fn (x) { x + k }
+ let twice = fn (x) { let inner = fn (y) { y * 2 + k }
+ inner(add(x)) }
+ n = twice(!n)
+ s = "\${!s}!" };; } }
+{ let mut a = T.A(1, "a")
+ let mut b = T.B("b", 2)
+ set(~a, 3)
+ set(~b, 4)
+ (a, b) }`,
+        expected: [variant('A', 11, 'a!'), variant('B', 'b!', 16)],
+        disposed: 10,
+    },
+    {
+        name: 'a borrowed match with several patterns in the body of another',
+        nested: true,
+        source: `type P = [X(Int), Y(Int, Int)]
+type T = [A(P, P), B(Int, P)]
+fn set(mut ~v: mut ~T) { match ~v { «A(p, _) | B(_, p)» -> { let k = 10
+ match ~p { X(n) | Y(_, n) -> { n = !n + k } } };; } }
+{ let mut a = T.A(P.X(1), P.Y(2, 3))
+ let mut b = T.B(1, P.Y(4, 5))
+ set(~a)
+ set(~b)
+ (a, b) }`,
+        expected: [
+            variant('A', variant('X', 11), variant('Y', 2, 3)),
+            variant('B', 1, variant('Y', 4, 15)),
+        ],
+    },
+    {
+        name: 'a match of a value with several patterns in the body of a borrowed one',
+        nested: true,
+        source: `type T = [A(Int, String), B(String, Int)]
+fn set(mut ~v: mut ~T, by: [Add({n: Int, s: String}), Put(Int, {s: String}), Keep]) { match ~v { «A(n, s) | B(s, n)» -> { match by { Add({n: k, ...r}) | Put(k, r) -> { n = !n + k
+ s = "\${r.s}" }; Keep -> () } };; } }
+{ let mut a = T.A(1, "a")
+ let mut b = T.B("b", 2)
+ let mut c = T.B("c", 3)
+ set(~a, Add({n: 10, s: "x"}))
+ set(~b, Put(20, {s: "y"}))
+ set(~c, Keep)
+ (a, b, c) }`,
+        expected: [variant('A', 11, 'x'), variant('B', 'y', 22), variant('B', 'c', 3)],
+    },
+    {
+        name: 'a list of lenses, each through one of four patterns',
+        source: `type T = [A(Int, Int), B(Int), C(Int, Int)]
+fn at(mut ~v: mut ~T) ~{ match ~v { «A(_, x) | B(x) | C(x, 3) | C(3, x)» -> x;; C(y, _) -> y } }
+fn each(mut ~l: mut ~List<T>) { match ~l { [x, ...r] -> { let old = at(~x) := 100
+ at(~x) = old + 200
+ each(~r) }; [] -> () } }
+{ let mut l = [T.A(1, 2), T.B(3), T.C(4, 3), T.C(3, 5), T.C(6, 7)]
+ each(~l)
+ l }`,
+        expected: [
+            variant('A', 1, 202),
+            variant('B', 203),
+            variant('C', 204, 3),
+            variant('C', 3, 205),
+            variant('C', 206, 7),
+        ],
+    },
+    {
+        name: 'the other fields of a record, and a part bound by the same name',
+        source: `fn f(v: [A({x: Int, y: String, z: Int}, Int), B(Int, {y: String, z: Int}), C]) { match v { «A({x: 1, ...r}, n) | A({x: n, ...r}, _) | B(n, r)» -> { let k = fn () { (r.y, r.z, n) }
+ k() };; C -> ("c", 0, 0) } }
+(f(A({x: 1, y: "p", z: 2}, 9)), f(A({x: 5, y: "q", z: 3}, 9)), f(B(4, {y: "r", z: 6})), f(C))`,
+        expected: [
+            ['p', 2, 9],
+            ['q', 3, 5],
+            ['r', 6, 4],
+            ['c', 0, 0],
+        ],
+        disposed: 3,
     },
 ];

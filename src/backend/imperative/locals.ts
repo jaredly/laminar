@@ -299,8 +299,8 @@ export class Locals {
         this.declarations.set(name, declaration);
         return declaration;
     }
-    assign(name: string, value: Expr): LocalAssignment {
-        return { kind: 'set', name, value };
+    assign(name: string, value: Expr, pure = false): LocalAssignment {
+        return { kind: 'set', name, value, ...(pure ? { pure } : {}) };
     }
 
     /** Substitute immutable copies and single-use pure compiler expressions.
@@ -414,8 +414,7 @@ export class Locals {
                     if (s.kind === 'local' && substitutions.has(s.name)) return [];
                     return [
                         { ...s, value: s.value === undefined ? undefined : render(s.value) } as
-                            | LocalDeclaration
-                            | LocalAssignment,
+                            LocalDeclaration | LocalAssignment,
                     ];
                 }
                 return [mapScope(s, render, rewritten)];
@@ -524,18 +523,43 @@ export class Locals {
         const result = adjacent(firstPass);
         const remaining = new Map<string, LocalDeclaration>();
         const live = new Set<string>();
-        visit(result, (s) => {
-            if (isLocal(s) && s.kind === 'local') remaining.set(s.name, s);
-            else {
-                roots.push(...contents(s));
-                if (isLocal(s)) live.add(s.name);
+        /** What the pure assignments of a local read, and the tests that choose between them. */
+        const chosen = new Map<string, string[]>();
+        const isPure = (s: Single): boolean =>
+            isLocal(s)
+                ? s.kind === 'set'
+                    ? !!s.pure
+                    : removable(s) && !this.blocked.has(s.name)
+                : !isExpr(s) && 'pure' in s && !!s.pure && bodies(s).every(onlyPure);
+        const onlyPure = (array: Statement[]): boolean =>
+            array.every((s) => (Array.isArray(s) ? onlyPure(s) : isPure(s)));
+        const find = (array: Statement[], tests: string[]): void => {
+            for (const s of array) {
+                if (Array.isArray(s)) {
+                    find(s, tests);
+                    continue;
+                }
+                const read = () => contents(s).flatMap(refs);
+                if (isLocal(s) && s.kind === 'local') remaining.set(s.name, s);
+                else if (isLocal(s) && s.pure)
+                    chosen.set(s.name, [...(chosen.get(s.name) ?? []), ...read(), ...tests]);
+                else if (isPure(s)) {
+                    const inner = [...tests, ...read()];
+                    bodies(s).forEach((b) => find(b, inner));
+                } else {
+                    roots.push(...contents(s));
+                    if (isLocal(s)) live.add(s.name);
+                    bodies(s).forEach((b) => find(b, []));
+                }
             }
-        });
+        };
+        find(result, []);
         const retain = (name: string) => {
             if (live.has(name)) return;
             live.add(name);
             const d = remaining.get(name);
             if (d?.value !== undefined) refs(this.recipe(d.value)).forEach(retain);
+            chosen.get(name)?.forEach(retain);
         };
         // Traverse effects and retained cells as roots, then their initializers.
         const written = [...live];
@@ -543,13 +567,21 @@ export class Locals {
         written.forEach(retain);
         roots.flatMap(refs).forEach(retain);
         for (const d of remaining.values())
-            if (!removable(d) || blocked.has(d.name)) retain(d.name);
+            if (
+                !removable(d) ||
+                (blocked.has(d.name) && (this.blocked.has(d.name) || !chosen.has(d.name)))
+            )
+                retain(d.name);
         const prune = (array: Statement[]): Statement[] =>
             array.flatMap((s): Statement[] => {
                 if (Array.isArray(s)) return [prune(s)];
                 if (isExpr(s)) return [s];
-                if (isLocal(s)) return s.kind === 'local' && !live.has(s.name) ? [] : [s];
-                return [mapScope(s, (e) => e, prune)];
+                if (isLocal(s))
+                    return (s.kind === 'local' || s.pure) && !live.has(s.name) ? [] : [s];
+                const scope = mapScope(s, (e) => e, prune);
+                const empty = (array: Statement[]): boolean =>
+                    array.every((s) => Array.isArray(s) && empty(s));
+                return 'pure' in scope && scope.pure && bodies(scope).every(empty) ? [] : [scope];
             });
         const pruned = prune(result);
         // A call whose result nothing reads still runs, as a statement at its point.

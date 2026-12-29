@@ -4,8 +4,8 @@ import type { Obligations } from './focus.ts';
 import { erasedCases } from '../lowering/erase-unions.ts';
 import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import { structuralEqual } from '../structural-equal.ts';
-import { onePattern } from '../typed-ir/one-pattern.ts';
 import {
+    armPatterns,
     nestedBlocks,
     type Instruction,
     type IRBlock,
@@ -330,31 +330,32 @@ export function forwardingErrorRoutes(
                     else values.set(i.out.id, { name: i.name, items: items as SymbolicError[] });
                 } else if (i.op === 'case') {
                     const v = values.get(i.value);
-                    const arm =
+                    const patterns = i.cases.flatMap((arm) =>
+                        armPatterns(arm.pattern).map((p) => ({ arm, p })),
+                    );
+                    const found =
                         v &&
-                        i.cases.find((a) => {
-                            const p = onePattern(a.pattern);
-                            return (
+                        patterns.find(
+                            ({ p }) =>
                                 p.kind === 'bind' ||
                                 (p.kind === 'others' &&
                                     'name' in v &&
                                     !p.excluded.includes(v.name)) ||
                                 ((p.kind === 'constructor' || p.kind === 'variant') &&
                                     'name' in v &&
-                                    p.name === v.name)
-                            );
-                        });
+                                    p.name === v.name),
+                        );
                     if (
                         !v ||
-                        !arm ||
-                        arm.setup?.length ||
-                        arm.restored?.length ||
-                        !bind(onePattern(arm.pattern), v)
+                        !found ||
+                        found.arm.setup?.length ||
+                        found.arm.restored?.length ||
+                        !bind(found.p, v)
                     ) {
                         failed = true;
                         break;
                     }
-                    const result = walk(arm.body);
+                    const result = walk(found.arm.body);
                     if (result) values.set(i.out.id, result);
                 } else if (i.op === 'scope') {
                     const v = walk(i.body);

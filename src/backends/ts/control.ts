@@ -1,5 +1,5 @@
-import type { IRPattern, IRScheme } from '@/src/typed-ir/typed-ir.ts';
-import { constructorsOfType } from '@/src/typed-ir/typed-ir.ts';
+import type { IRArmPattern, IRPattern, IRScheme } from '@/src/typed-ir/typed-ir.ts';
+import { armPatterns, constructorsOfType } from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticType } from '@/src/frontend/elaborated.ts';
 import type { Expression, Statement } from './syntax.ts';
 
@@ -19,10 +19,12 @@ export function irrefutable(pattern: IRPattern): boolean {
             return false;
     }
 }
+/** Whether an arm matches every value of its type, which one of its patterns then does. */
+const catchesAll = (pattern: IRArmPattern): boolean => armPatterns(pattern).some(irrefutable);
 export function matchStatements(
     type: SemanticType,
     imports: readonly IRScheme[],
-    arms: { pattern: IRPattern; condition: Expression; body: Statement[] }[],
+    arms: { pattern: IRArmPattern; condition: Expression; body: Statement[] }[],
     terminal = true,
     /** The variable that holds the matched value. */
     name = 'matched',
@@ -38,7 +40,7 @@ export function matchStatements(
         if (
             a!.pattern.kind === 'literal' &&
             typeof a!.pattern.value === 'boolean' &&
-            (irrefutable(b!.pattern) ||
+            (catchesAll(b!.pattern) ||
                 (b!.pattern.kind === 'literal' && b!.pattern.value === !a!.pattern.value))
         ) {
             return [
@@ -58,11 +60,11 @@ export function matchStatements(
               ? type.row.fields.map((f) => f.name)
               : [];
     const string = type.tag === 'con' && type.name === 'String';
-    const labels: (string | undefined)[] = [];
+    /** The values that each arm is for. The last arm has none if it takes the rest. */
+    const labels: string[][] = [];
     let valid = arms.length > 0 && (string || tags.length > 0);
     for (const [index, arm] of arms.entries()) {
-        const p = arm.pattern;
-        const label =
+        const label = (p: IRPattern): string | undefined =>
             string && p.kind === 'literal' && typeof p.value === 'string'
                 ? p.value
                 : !string &&
@@ -71,26 +73,37 @@ export function matchStatements(
                     p.items.every(irrefutable)
                   ? p.name
                   : undefined;
-        if (label === undefined && !(index === arms.length - 1 && irrefutable(p))) valid = false;
-        if (label !== undefined && labels.includes(label)) valid = false;
-        labels.push(label);
+        const found = armPatterns(arm.pattern).map(label);
+        if (index === arms.length - 1 && catchesAll(arm.pattern)) {
+            labels.push([]);
+            continue;
+        }
+        const own = found.filter((l) => l !== undefined);
+        if (own.length < found.length) valid = false;
+        labels.push(own);
     }
+    const all = labels.flat();
+    if (new Set(all).size < all.length) valid = false;
     const exhaustive =
-        labels.at(-1) === undefined ||
-        (!string && tags.length > 0 && tags.every((tag) => labels.includes(tag)));
+        labels.at(-1)?.length === 0 ||
+        (!string && tags.length > 0 && tags.every((tag) => all.includes(tag)));
     if (valid && exhaustive) {
         return [
             {
                 kind: 'switch',
                 value: string ? matched : { kind: 'member', object: matched, key: 'tag' },
-                cases: arms.map((arm, index) => ({
-                    value:
-                        labels[index] === undefined
-                            ? undefined
-                            : { kind: 'literal', value: labels[index]! },
-                    body: arm.body,
-                    terminal,
-                })),
+                cases: arms.map((arm, index) => {
+                    const [value, ...also] = labels[index]!.map((value): Expression => ({
+                        kind: 'literal',
+                        value,
+                    }));
+                    return {
+                        value,
+                        ...(also.length ? { also } : {}),
+                        body: arm.body,
+                        terminal,
+                    };
+                }),
             },
         ];
     }
@@ -98,7 +111,7 @@ export function matchStatements(
     const chain = (index: number): Statement[] => {
         const arm = arms[index];
         if (!arm) return [trap];
-        if (irrefutable(arm.pattern)) return arm.body;
+        if (catchesAll(arm.pattern)) return arm.body;
         return [
             { kind: 'if', condition: arm.condition, then: arm.body, otherwise: chain(index + 1) },
         ];

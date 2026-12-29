@@ -1,6 +1,6 @@
 import { verifyIR } from '../verification.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
-import { requireOnePattern } from '../typed-ir/one-pattern.ts';
+import { borrowedArms, expandArms } from '../typed-ir/expand-arms.ts';
 import type { IRUnit, TypedProgram } from '../typed-ir/typed-ir.ts';
 import type { OptimizationMemo } from '../cache-types.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir.ts';
@@ -15,8 +15,9 @@ import { verifyOptimizedProgram } from './verify.ts';
  * each read that unit alone (see `src/unit-cache.ts`), then frozen whole.
  */
 function optimizeUnit(unit: IRUnit, passes: boolean): IRUnit {
-    requireOnePattern(unit);
     const clone = clonePlain(unit);
+    // Not an optimization: from here on, one pattern says what the view of a borrowed match is.
+    expandArms(clone, borrowedArms);
     if (passes) {
         // Alias cleanup must precede recognizers so newly direct operations are
         // canonical in this envelope, rather than only on a second optimization.

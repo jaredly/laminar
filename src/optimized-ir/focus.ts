@@ -1,6 +1,6 @@
 import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import { structuralEqual } from '../structural-equal.ts';
-import { onePattern } from '../typed-ir/one-pattern.ts';
+import { onePattern } from '../typed-ir/expand-arms.ts';
 import {
     focusPatternView,
     nestedBlocks,

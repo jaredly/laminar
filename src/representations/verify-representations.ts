@@ -1,12 +1,12 @@
 import { handleStorage, isScalarType, scalarTypes } from '../scalars.ts';
 import { layoutSchemaKey, scatterVariants } from '../concrete-ir/layout-definitions.ts';
-import { onePattern } from '../typed-ir/one-pattern.ts';
 import { mapSemantic, type Instance, type IRFunction, positions } from '../typed-ir/typed-ir.ts';
 import { stableHash } from '../stable-hash.ts';
 import { structuralEqual } from '../structural-equal.ts';
 import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import {
+    armPatterns,
     typeKey,
     irPlain,
     focusViewType,
@@ -616,7 +616,8 @@ export function verifyRepresentations(
                         s.knownPlaces.clear();
                         const results = i.cases.map((arm) => {
                             if (!('place' in arm)) {
-                                bind(onePattern(arm.pattern, i.origin), get(s, i.value), s);
+                                for (const p of armPatterns(arm.pattern))
+                                    bind(p, get(s, i.value), s);
                                 return block(arm.body, clone(s));
                             }
                             const state = clone(s);

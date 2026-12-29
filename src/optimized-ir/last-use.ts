@@ -1,12 +1,12 @@
 import { borrowedParameters, copiesFreely } from '../typed-ir/place-semantics.ts';
-import { onePattern } from '../typed-ir/one-pattern.ts';
 import {
+    armPatterns,
     nestedBlocks,
-    subpatterns,
+    patternBinders,
     type Instruction,
     type IRBlock,
     type IRFunction,
-    type IRPattern,
+    type IRArmPattern,
     type IRUnit,
     type SlotRef,
     type TypedProgram,
@@ -17,16 +17,9 @@ import { lensPlaces } from './borrow.ts';
 import { operands } from './native.ts';
 import { instructionSlots } from './permissions.ts';
 
-const boundPlaces = (p: IRPattern): string[] =>
-    p.kind === 'bind'
-        ? [p.slot.place]
-        : p.kind === 'others'
-          ? boundPlaces(p.inner)
-          : p.kind === 'record'
-            ? subpatterns(p).flatMap(boundPlaces)
-            : p.kind === 'drop' || p.kind === 'literal'
-              ? []
-              : p.items.flatMap(boundPlaces);
+/** The places that a pattern binds. All the patterns of an arm bind the same ones. */
+const boundPlaces = (p: IRArmPattern): string[] =>
+    patternBinders(armPatterns(p)[0]!).map((b) => b.slot.place);
 
 const isRead = (i: Instruction) =>
     i.op === 'copy-read' || i.op === 'scalar-read' || i.op === 'borrow-read';
@@ -57,7 +50,7 @@ export function readPlaces(unit: IRUnit, root: IRBlock, f?: IRFunction): Readonl
         for (const s of stepSlots(list))
             if (waits || !s.drop || s.path.length || s.permit) others.add(s.place);
     };
-    const bind = (p: IRPattern, into: Set<string>) =>
+    const bind = (p: IRArmPattern, into: Set<string>) =>
         boundPlaces(p).forEach((place) => into.add(place));
     /** `waits`: the block, or one around it, may be cleaned up after what follows it. */
     const visit = (b: IRBlock, waits: boolean): void => {
@@ -72,7 +65,7 @@ export function readPlaces(unit: IRUnit, root: IRBlock, f?: IRFunction): Readonl
             const inner = waits || i.op === 'aslens' || ('out' in i && i.out.type.tag === 'flow');
             if (i.op === 'case')
                 for (const { pattern } of i.cases)
-                    bind(onePattern(pattern), inner || borrowed.has(i.value) ? others : owned);
+                    bind(pattern, inner || borrowed.has(i.value) ? others : owned);
             if (i.op === 'case' || i.op === 'case-focus')
                 for (const { setup, restored } of i.cases) {
                     steps(setup, true);
@@ -98,7 +91,7 @@ function lastReads(root: IRBlock, places: ReadonlySet<string>): ReadonlySet<Inst
     const boundIn = (b: IRBlock): string[] =>
         b.instructions.flatMap((i) => [
             ...(i.op === 'bind' ? boundPlaces(i.pattern) : []),
-            ...(i.op === 'case' ? i.cases.flatMap((c) => boundPlaces(onePattern(c.pattern))) : []),
+            ...(i.op === 'case' ? i.cases.flatMap((c) => boundPlaces(c.pattern)) : []),
             ...nestedBlocks(i).flatMap(boundIn),
         ]);
     const index = (b: IRBlock): void =>
@@ -171,7 +164,7 @@ function moveReads(root: IRBlock, last: ReadonlySet<Instruction>, parameters: st
                 left: new Set(
                     visit(
                         body,
-                        i.op === 'case' ? [...places, ...boundPlaces(onePattern(pattern))] : places,
+                        i.op === 'case' ? [...places, ...boundPlaces(pattern)] : places,
                         empty,
                     ),
                 ),

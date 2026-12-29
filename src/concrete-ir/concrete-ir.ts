@@ -9,6 +9,7 @@ import type {
 } from '../representations/infer-representations.ts';
 import type {
     Instruction,
+    IRArmPattern,
     IRPattern,
     Cleanup,
     UnwindStep,
@@ -165,7 +166,8 @@ export type ConcreteInstruction =
           origin: string;
           value: string;
           cases: {
-              pattern: IRPattern;
+              /** Of several, each binds the same places, so there is one body for them. */
+              pattern: IRArmPattern;
               body: ConcreteBlock;
               setup?: Cleanup[];
               restored?: Cleanup[];
@@ -178,6 +180,7 @@ export type ConcreteInstruction =
           /** The owner's lens. */
           value: string;
           cases: (Omit<FocusArm, 'body' | 'pattern' | 'written'> & {
+              /** Optimized IR has an arm of its own for each pattern of a borrowed match. */
               pattern: IRPattern;
               written: IRPattern;
               body: ConcreteBlock;

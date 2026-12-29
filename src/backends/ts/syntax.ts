@@ -36,7 +36,13 @@ export type Statement =
     | {
           kind: 'switch';
           value: Expression;
-          cases: { value?: Expression; body: Statement[]; terminal?: boolean }[];
+          /** `also`: more values with the same body. */
+          cases: {
+              value?: Expression;
+              also?: Expression[];
+              body: Statement[];
+              terminal?: boolean;
+          }[];
       }
     | { kind: 'block'; body: Statement[] }
     | { kind: 'if'; condition: Expression; then: Statement[]; otherwise?: Statement[] }
@@ -186,7 +192,7 @@ function statement(s: Statement, depth: number): string {
             text = `throw ${printExpression(s.value, depth)};`;
             break;
         case 'switch':
-            text = `switch (${printExpression(s.value, depth)}) {\n${s.cases.map((c) => `${'    '.repeat(depth + 1)}${c.value ? `case ${printExpression(c.value, depth)}:` : 'default:'} ${block(c.terminal ? c.body : [...c.body, { kind: 'opaque', source: 'break;' }], depth + 1)}\n`).join('')}${indent}}`;
+            text = `switch (${printExpression(s.value, depth)}) {\n${s.cases.map((c) => `${'    '.repeat(depth + 1)}${c.value ? [c.value, ...(c.also ?? [])].map((v) => `case ${printExpression(v, depth)}:`).join(' ') : 'default:'} ${block(c.terminal ? c.body : [...c.body, { kind: 'opaque', source: 'break;' }], depth + 1)}\n`).join('')}${indent}}`;
             break;
         case 'return':
             text = `return${s.value ? ` ${printExpression(s.value, depth)}` : ''};`;
