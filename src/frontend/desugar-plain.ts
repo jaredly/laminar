@@ -32,6 +32,8 @@ export type PlainResult = {
     ast: Linear;
     /** Source offsets of the plain binders, for the checks that need their types. */
     plainBinders: Set<number>;
+    /** Source offsets of the `mut` binders, to say what access each name gives. */
+    mutBinders: Set<number>;
 };
 
 /** The binders of `pat`, in each of its alternatives. */
@@ -61,12 +63,13 @@ export function desugarPlain(
     lensMembers: ReadonlySet<string> = new Set(),
 ): PlainResult {
     const plainBinders = new Set<number>();
+    const mutBinders = new Set<number>();
     let fresh = 0;
     const bind = (scope: Scope, pat: ArmPat, mode: Mode): Scope => {
         const next = new Map(scope);
         for (const id of ids(pat)) {
             next.set(id.text, mode);
-            if (mode === 'plain') plainBinders.add(id.loc);
+            (mode === 'plain' ? plainBinders : mutBinders).add(id.loc);
         }
         return next;
     };
@@ -446,5 +449,5 @@ export function desugarPlain(
         }
     };
 
-    return { ast: linear(source, new Map()), plainBinders };
+    return { ast: linear(source, new Map()), plainBinders, mutBinders };
 }

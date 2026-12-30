@@ -800,7 +800,7 @@ function dishonestFinalize(w: Workspace, how: 'forgets' | 'fails'): void {
 
 /** Holds a statement with a current row across a `Log.line`, where `!hook` enters again. */
 const HOLDS_STATEMENT = `${HEADER}fn handle(mut ~db, request) {
-    let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 41 UNION ALL SELECT 42"))
+    let s = ~Stmt.prepare(~db, "SELECT 41 UNION ALL SELECT 42")
     Stmt.step(~s)
     Log.line("holding")
     let first = Stmt.columnInt(~s, 0)

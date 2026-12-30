@@ -1,0 +1,5 @@
+type error [borrow-contract-mismatch]: These functions keep different arguments borrowed while the lens they return is alive. Wrap one in a named function whose signature states the `borrows` contract that is expected
+  --> codes/borrow-contract-mismatch.lm:5:1
+    |
+  5 | use(held)
+    | ^^^^^^^^^

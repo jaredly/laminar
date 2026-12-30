@@ -29,7 +29,15 @@ import {
     type FlowTy,
     type Ty,
 } from '../../types.ts';
-import { nodeId, resultOf, type Binding, type Env, type Root } from '../context.ts';
+import {
+    holdsOf,
+    nodeId,
+    resultOf,
+    type Binding,
+    type Env,
+    type Root,
+    type View,
+} from '../context.ts';
 import type { InferVisitContext } from './context.ts';
 
 /**
@@ -234,6 +242,9 @@ export function lambda(
         frame.limited?.type ?? frame.needed,
         frame.thrown.row,
         frame.performs,
+        // A definition's signature says what its lens result keeps borrowed. Any other function
+        // keeps every borrowed parameter.
+        n === ctx.rootFunction ? ctx.signature?.released : undefined,
     );
 }
 
@@ -361,6 +372,8 @@ function captureValues(
                 captured = ctx.ownership.freshBinding(type);
             captured.root.callsOnce = once;
             captured.root.mode = b.root.mode;
+            // What is captured from a `mut` name, or read through a lens, is the closure's to change.
+            if (b.mutable || b.lens) captured.mutable = true;
             ctx.ownership.declare(captured, name, n, 'capture');
             ctx.builder.captures.push(Object.assign(recorded, { to: captured.id!, type }));
             sub.set(name, captured);
@@ -563,9 +576,13 @@ function restateParameter(
             ? ctx.rootDeclaration.ann.args[i]
             : undefined;
     const declared = written?.type === 'mut' ? written.value : written;
+    // A call of a function whose contract is not yet known fixes it as keeping everything, so
+    // one that releases an argument speaks first, however it is written.
+    const releases = n === ctx.rootFunction && releasesWithin(ctx, ctx.signature?.args[i]);
     if (
         declared &&
-        (writesFunction(declared) ||
+        (releases ||
+            writesFunction(declared) ||
             (declared.type === 'fn' &&
                 (declared.args.some(
                     (t) => t.type === 'mut' || (t.type === 'lens' && t.access === 'own'),
@@ -573,6 +590,21 @@ function restateParameter(
                     statesNeeds(declared))))
     )
         ctx.solver.unifyFlow(type, ctx.annotations.annotation(declared, vars), a.pat.loc, false);
+}
+
+/** Whether any function type within a parameter of type `position` releases an argument. */
+function releasesWithin(ctx: InferVisitContext, position: FlowTy | undefined): boolean {
+    let found = false;
+    for (const type of !position
+        ? []
+        : position.tag === 'plain'
+          ? [position.value]
+          : [position.read, position.write])
+        mapType(ctx.solver.resolve(type), (t) => {
+            if (t.tag === 'fn' && t.released) found = true;
+            return undefined;
+        });
+    return found;
 }
 
 /**
@@ -618,6 +650,7 @@ function checkLensBody(
             .some((t) => !exits.some((e) => e.root.root === t.root))
     )
         ctx.error('escaping-lens', n.loc, 'Returned lens must refer to a lens parameter');
+    requireUnreleased(ctx, n, lens, view, exits);
     // A writable lens weakens to a read-only result. The other way round, a result would be a
     // way to write through what some parameter only reads.
     const mode = ctx.ownership.resultOwnership(n);
@@ -646,6 +679,58 @@ function checkLensBody(
     }
     const result = flow(read, write, view.replaceable, mode, returned);
     return { result, passedOn, ofResult, mayEndHere };
+}
+
+/**
+ * A parameter that the signature's `borrows` clause leaves out is the caller's again as soon as
+ * the lens is returned, so ending the lens may touch nothing that reaches it.
+ */
+function requireUnreleased(
+    ctx: InferVisitContext,
+    n: Linear & { type: 'fn' },
+    lens: Lens,
+    view: View,
+    exits: Exit[],
+): void {
+    const released = n === ctx.rootFunction ? ctx.signature?.released : undefined;
+    if (!released) return;
+    const reached = new Set<Root>();
+    const reach = (b: Binding) => {
+        const { root } = b;
+        if (reached.has(root)) return;
+        reached.add(root);
+        for (const list of [root.holds, root.owners, root.protectedOwners]) list?.forEach(reach);
+    };
+    holdsOf(view).forEach(reach);
+    let at = 0;
+    n.args.forEach((a, i) => {
+        if (a.pat.type !== 'lens') return;
+        const { root } = exits[at++]!;
+        if (!released.includes(i) || !reached.has(root.root)) return;
+        const name = parameterName(a);
+        const shown = name === 'a lens parameter' ? name : `\`${name}\``;
+        const clause = ctx.rootDeclaration?.ann;
+        const use = firstNaming(lens, new Set(names(a.pat)));
+        ctx.error(
+            'unlisted-borrow',
+            clause?.type === 'fn' && clause.borrows ? clause.borrows.loc : (clause?.loc ?? n.loc),
+            `The returned lens still needs ${shown}, which the \`borrows\` clause leaves out; list it, or return a lens that does not use it, its restoration and cleanup included`,
+            ctx.labelled(use ?? (resultOf(n.body) as Spot), 'the returned lens uses it here'),
+        );
+    });
+}
+
+/** The first place in `tree` that writes one of `wanted`, to point a message at. */
+function firstNaming(tree: unknown, wanted: ReadonlySet<string>): Spot | undefined {
+    if (!tree || typeof tree !== 'object') return undefined;
+    const node = tree as { type?: unknown; text?: unknown };
+    if (node.type === 'id' && typeof node.text === 'string' && wanted.has(node.text))
+        return node as unknown as Spot;
+    for (const child of Object.values(tree)) {
+        const found = firstNaming(child, wanted);
+        if (found) return found;
+    }
+    return undefined;
 }
 
 /** Check a body that returns a value. */

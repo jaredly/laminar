@@ -64,6 +64,8 @@ export type Root = {
     owners?: Binding[];
     // Exclusive protection is independent of permission to retain owned backing.
     protectedOwners?: Binding[];
+    /** For the focus of a computed lens or a match: what ending it may touch. See `View.holds`. */
+    holds?: Binding[];
     place?: string;
     type: Ty;
     empty: Step[][];
@@ -107,6 +109,10 @@ export type Binding = {
     root: Root;
     path: Step[];
     scheme?: Scheme;
+    /** A name, or a part of one, for a lens: see `BindingAccess`. */
+    lens?: true;
+    /** A value that was bound `mut`, which only its binder or a capture of it says. */
+    mutable?: true;
     /**
      * Set, with `scheme`, on what a body may name without owning it: a published definition, a
      * member of its group or a method its `where` clause gives it. Any number of these are in
@@ -218,6 +224,12 @@ export type View = {
     put: (type: Ty) => void;
     targets: Binding[];
     /**
+     * Every binding that ending this lens may touch: what it is of, what it keeps borrowed, and
+     * what its deferred restorations and cleanups name. Absent means `targets`. A function
+     * returning a lens may release a parameter only if nothing here reaches it.
+     */
+    holds?: Binding[];
+    /**
      * Whether the whole value can be replaced; absent means `REPLACEABLE`. Only a
      * constructor of lenses over a multi-constructor type is `FIXED`.
      */
@@ -235,6 +247,8 @@ export type View = {
     /** The lenses a tuple or constructor of lenses is built from, which move together. */
     parts?: { source: Lens; view: View }[];
 };
+export const holdsOf = (view: View): Binding[] => view.holds ?? view.targets;
+
 /** One lens argument of a call, from its setup until the call returns it or takes it. */
 export type LensArgument = {
     source: Lens;
@@ -253,6 +267,8 @@ export type InferOptions = Pick<PlatformAuthority, 'effectAliases' | 'selected'>
     /** Canonical defining-scope metadata used only while expanding a checked alias body. */
     aliasDefinitions?: TypeDefinitions;
     plainBinders?: ReadonlySet<number>;
+    /** Source offsets of the binders that are `mut`, written or not: see `desugarPlain`. */
+    mutBinders?: ReadonlySet<number>;
     /** Where the types of earlier items were declared. */
     declarations?: ReadonlyMap<string, { loc: number; end?: number }>;
     /**

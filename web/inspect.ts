@@ -6,6 +6,7 @@ import {
     type TopLevelItem,
     type ThrowProvenanceGraph,
 } from '../src/compiler-core.ts';
+import { documentHighlights, type Highlight } from '../src/language-service/highlights.ts';
 import { backends, type Backend } from './backends.ts';
 import { checkPlaygroundSource, missingImportMessage, playgroundSession } from './platform.ts';
 import { emitPlatformSource } from './platform-emit.ts';
@@ -34,6 +35,11 @@ export type Inspection = {
     throwProvenance: ThrowProvenanceGraph;
     /** The same for each definition's effects. */
     effectProvenance: ThrowProvenanceGraph;
+    /**
+     * What the checker knows about each variable and function name in the document, in order.
+     * Absent when the check failed outright, as on a syntax error.
+     */
+    highlights?: Highlight[];
 };
 export type InspectRequest = {
     id: number;
@@ -81,6 +87,8 @@ export function inspectSource(
             defaultPlatform,
         );
         const { program } = checked;
+        // Before any lowering, so that a backend failure does not lose them.
+        result.highlights = documentHighlights(checked.index.graph, checked.index.unit, { pure });
         result.items = checked.items;
         result.throwProvenance = checked.throwProvenance;
         result.effectProvenance = checked.effectProvenance;

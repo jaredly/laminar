@@ -6,7 +6,7 @@ import type { Pending } from '../../../unwind.ts';
 import type { Hint } from '../../hints.ts';
 import { flow, type Ty } from '../../types.ts';
 import type { Binding, Borrow, Env, Root, View } from '../context.ts';
-import { wholeFlag } from '../context.ts';
+import { holdsOf, wholeFlag } from '../context.ts';
 import type { InferVisitContext } from './context.ts';
 
 export function alias(ctx: InferVisitContext, n: Lens, env: Env): Binding {
@@ -147,6 +147,8 @@ export function letBody(
             const view = ctx.lens(n.body as Lens, sub);
             return {
                 ...view,
+                // The borrow closes, and its owner is restored, when the result ends.
+                holds: [...holdsOf(view), b],
                 lensMode: undefined,
                 holder: undefined,
                 put: (t) => {
@@ -271,6 +273,7 @@ function computedAlias(
     ctx.ownership.viewOf(focus.root, view.readOnly, view.targets);
     focus.root.owners = view.provenance ?? view.targets;
     focus.root.protectedOwners = view.targets;
+    focus.root.holds = holdsOf(view);
     focus.root.empty = view.empty?.map((p) => [...p]) ?? [];
     const loan: Borrow = { path: [], id: ctx.builder.borrow() };
     /** What ending this lens performs, whoever ends it. */
@@ -342,6 +345,8 @@ function computedAlias(
         const result = ctx.lens(n.body as Lens, sub);
         return {
             ...result,
+            // The named lens ends with the result, and runs its cleanup then.
+            holds: [...holdsOf(result), ...holdsOf(view)],
             lensMode: started(n, result),
             holder: undefined,
             put: (type) => {

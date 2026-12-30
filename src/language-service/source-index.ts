@@ -4,7 +4,7 @@ import { constructorDefinition, constructorKeyOf } from '../definition-names.ts'
 import type { Diagnostic, DiagnosticFixEdit, Span } from '../diagnostics.ts';
 import { isTypeDecl, type FnArg, type TopItem, type WrittenName } from '../frontend/ast.ts';
 import { indexDocComments } from '../frontend/doc-comments.ts';
-import { isElaboration } from '../frontend/elaborated.ts';
+import { isElaboration, type BindingAccess } from '../frontend/elaborated.ts';
 import {
     declarationIdentity,
     decodeDeclarationIdentity,
@@ -20,6 +20,7 @@ import type { SourceUnit } from '../sources.ts';
 import { printSemanticFlow, printSemanticType } from '../typed-ir/print-typed.ts';
 import { codeTokens, lexicalBindings, walkSyntax, type LexicalBinding } from './lexical.ts';
 import { authoredSpan, tokenSpan, type Insertion } from './provenance.ts';
+import { purityOf, type Purity } from './purity.ts';
 
 export type Declaration = Readonly<{
     id: string;
@@ -35,6 +36,10 @@ export type Declaration = Readonly<{
     /** An associated authored signature names the same symbol as its implementation. */
     target?: string;
     semanticType?: SemanticType;
+    /** What a checked local variable gives access to. Globals are not variables. */
+    access?: BindingAccess;
+    /** Present where the name is known to hold a function. */
+    purity?: Purity;
     fields?: readonly string[];
     /** Simple written parameter names, in order, when every parameter is a plain name. */
     parameters?: readonly string[];
@@ -53,6 +58,12 @@ export type Occurrence = Readonly<{
     target: string;
     type?: string;
     semanticType?: SemanticType;
+    /** The access of the local variable named here. */
+    access?: BindingAccess;
+    /** From the type the name has here, so uses of one function can differ. */
+    purity?: Purity;
+    /** The name stands for a value, not for a type or a constructor. */
+    value?: true;
 }>;
 
 export type VisibleName = Readonly<{
@@ -62,9 +73,18 @@ export type VisibleName = Readonly<{
     namespace: 'value' | 'type';
 }>;
 
-type Source = { source: SourceUnit; parse: ParseReport; insertion?: Insertion; generated?: true };
+/** An authored file to index, and how the checker's copy of it differs. */
+export type IndexedSource = {
+    source: SourceUnit;
+    parse: ParseReport;
+    insertion?: Insertion;
+    generated?: true;
+};
 
-const displayName = (name: string): string =>
+/** What the index reads of a check: a whole checked program has it, and so does a partial one. */
+export type IndexedProgram = Pick<EditorProgram, 'graph' | 'analyses' | 'scopes'>;
+
+export const displayName = (name: string): string =>
     decodeDeclarationIdentity(name)?.path.join('.') ?? name;
 
 /** Parameter names for callsite hints, when every parameter is written as a plain identifier. */
@@ -78,7 +98,12 @@ function simpleParameters(args: readonly FnArg[] | undefined): readonly string[]
     return names;
 }
 
-export function sourceIndex(sources: readonly Source[], checked?: EditorProgram) {
+export function sourceIndex(
+    sources: readonly IndexedSource[],
+    checked?: IndexedProgram,
+    /** Leave out what only reading needs: documentation, uses of types and printed use types. */
+    { namesOnly = false }: { namesOnly?: boolean } = {},
+) {
     const declarations: Declaration[] = [];
     const occurrences: Occurrence[] = [];
     const visible: VisibleName[] = [];
@@ -100,6 +125,13 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
             unit.executable.map((definition) => [definition.id, definition] as const),
         ),
     );
+    /** A constant is checked as the function that computes it, but its name is the value. */
+    const definedType = (id: string | undefined, type: SemanticType): SemanticType => {
+        const source = id === undefined ? undefined : definitions.get(id)?.source;
+        return source?.type === 'fn' && source.constant && type.tag === 'fn'
+            ? valueType(type.result)
+            : type;
+    };
     const checkedTypes = new Set(
         [...(checked?.analyses.values() ?? [])].flatMap((unit) =>
             [...unit.interface.types.keys()].filter((name) => !unit.poisoned.has(name)),
@@ -160,7 +192,7 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
             if (item.kind === 'valid')
                 for (const binding of lexicalBindings(item.value, item.span))
                     bindingsInSyntax.set(`${source.id}/${binding.selection.start}`, binding);
-        const docs = indexDocComments(source.text, parse);
+        const docs = namesOnly ? undefined : indexDocComments(source.text, parse);
         const visit = (item: TopItem, span: Span, prefix: readonly string[]): void => {
             const identity = (name: string) => declarationIdentity(source.id, [...prefix, name]);
             let isChecked = false;
@@ -213,7 +245,9 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                 const type =
                     scheme && printType(scheme.body, scheme, undefined, undefined, displayName);
                 const semanticType =
-                    definition && isElaboration(definition) ? definition.signature.type : undefined;
+                    definition && isElaboration(definition)
+                        ? definedType(value, definition.signature.type)
+                        : undefined;
                 const backing =
                     item.type === 'nominal'
                         ? item.backing
@@ -236,7 +270,8 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                     type,
                     trust,
                     ...(paired && { target: value }),
-                    ...(semanticType && isChecked && { semanticType }),
+                    ...(semanticType &&
+                        isChecked && { semanticType, purity: purityOf(semanticType) }),
                     ...(isTypeDecl(item) && item.opaque && { opaque: true }),
                     ...(backing?.type === 'record' && {
                         fields: backing.fields.map((field) => field.name),
@@ -248,7 +283,7 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                         (name === 'main' && module?.headers.length)) && {
                         external: true,
                     }),
-                    documentation: docs.byStart.get(item.loc)?.text,
+                    documentation: docs?.byStart.get(item.loc)?.text,
                 });
             };
             switch (item.type) {
@@ -312,7 +347,7 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                 }
             }
             if (item.type === 'impl') typeOccurrence(item.name.text, item.name.loc, prefix);
-            if (!isChecked || item.type === 'impl') return;
+            if (namesOnly || !isChecked || item.type === 'impl') return;
             const annotation = (node: unknown) =>
                 walkSyntax(node, (part, _parent, key) => {
                     if (
@@ -386,6 +421,8 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                     span: selection,
                     trust: 'checked',
                     semanticType: binding.initialType,
+                    access: binding.access,
+                    purity: purityOf(binding.initialType),
                     selection,
                     type: printSemanticFlow(
                         { tag: 'plain', value: binding.initialType },
@@ -401,6 +438,9 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                         target: binding.id,
                         type: indexed.type,
                         semanticType: binding.initialType,
+                        access: indexed.access,
+                        purity: indexed.purity,
+                        value: true,
                     });
             }
             const instances = new Map(
@@ -441,12 +481,28 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                         semanticType: instance.type,
                     });
             }
+            // The member name of a dot call has no written name of its own.
+            const methods = new Set(elaboration.methodCalls?.map(({ callee }) => callee));
+            const memberSpan = (loc: number): Span | undefined => {
+                const mapped = authoredSpan(
+                    { start: loc, end: loc },
+                    unit.source.text.length,
+                    unit.insertion,
+                );
+                if (!mapped) return undefined;
+                const { tokens, indexes } = authoredTokens.get(sourceId)!;
+                const token = tokens[indexes.get(mapped.start) ?? -1];
+                return token && { start: token.start, end: token.end };
+            };
             for (const use of elaboration.uses) {
                 const node = nodes.get(use.node);
                 // A field projection carries the enclosing binding's identity. Only actual
                 // identifier nodes (including resolved qualified values) name that binding.
                 if (node?.kind !== 'id') continue;
-                const span = spanOf(node.sourceName);
+                const span =
+                    methods.has(node.id) && node.loc !== undefined
+                        ? memberSpan(node.loc)
+                        : spanOf(node.sourceName);
                 if (!span) continue;
                 let id = use.binding;
                 while (captures.has(id)) id = captures.get(id)!;
@@ -477,12 +533,19 @@ export function sourceIndex(sources: readonly Source[], checked?: EditorProgram)
                                   (left, right) => right.selection.start - left.selection.start,
                               )[0]
                         : undefined;
+                const semanticType = flow && definedType(binding.definition, valueType(flow));
                 occurrences.push({
                     sourceId,
                     span,
                     target: binding.definition ?? lexical?.id ?? binding.id,
-                    type: flow && printSemanticFlow(flow, displayName),
-                    semanticType: flow && valueType(flow),
+                    type: namesOnly || !flow ? undefined : printSemanticFlow(flow, displayName),
+                    semanticType,
+                    // A capture is followed to the variable it was taken from.
+                    ...(binding.kind !== 'global' && {
+                        access: (authoredBindings.get(binding.id) ?? lexical ?? binding).access,
+                    }),
+                    purity: purityOf(semanticType),
+                    value: true,
                 });
             }
         }

@@ -349,8 +349,8 @@ static lm_status db_live_statements(void *ctx, uint64_t h,
 
 /* ---- Stmt --------------------------------------------------------------------------------- */
 
-static lm_status stmt_prepare(void *ctx, uint64_t h, lm_view sql,
-                              lm_sql_stmt_prepare_outcome *out) {
+static lm_status stmt_prepare_raw(void *ctx, uint64_t h, lm_view sql,
+                                  lm_sql_stmt_prepare_raw_outcome *out) {
     sqlite_part *s = ctx;
     size_t index = 0;
     BEGIN(out);
@@ -582,7 +582,7 @@ void sqlite_part_bind(sqlite_part *part, lm_host *host) {
     host->sql_db_last_insert_id = db_last_insert_id;
     host->sql_db_in_transaction = db_in_transaction;
     host->sql_db_live_statements = db_live_statements;
-    host->sql_stmt_prepare = stmt_prepare;
+    host->sql_stmt_prepare_raw = stmt_prepare_raw;
     host->sql_stmt_bind_null = stmt_bind_null;
     host->sql_stmt_bind_int = stmt_bind_int;
     host->sql_stmt_bind_float = stmt_bind_float;

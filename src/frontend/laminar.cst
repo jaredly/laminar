@@ -50,13 +50,14 @@ Exposures {
 // result, as spaced types lex as one flat list, so this repeats the alternatives of `Type` that take
 // the rest of one. Elsewhere, and where no clause follows, `where` is an ordinary name.
 ConstrainedType {
-    @function_type [" " ["(," ...args:Type] "=>" ...body:*ConstrainedType] -> ({ann: {type: "fn", args, body: body.ann, loc: node.loc} as Type, constraints: body.constraints})
-    @function_type [" " ["(," ...args:Type] ["" "=" needs:Needs ">"] ...body:*ConstrainedType] -> ({ann: {type: "fn", args, needs, body: body.ann, loc: node.loc} as Type, constraints: body.constraints})
+    @function_type [" " ["(," ...args:TypeParam] "=>" ...body:*ConstrainedType] -> ({ann: arrow(args, body.ann, undefined, node.loc), constraints: body.constraints})
+    @function_type [" " ["(," ...args:TypeParam] ["" "=" needs:Needs ">"] ...body:*ConstrainedType] -> ({ann: arrow(args, body.ann, needs, node.loc), constraints: body.constraints})
     @modified_type [" " "mut" ...value:*ConstrainedType] -> ({ann: mutType(value.ann, node.loc), constraints: value.constraints})
     @modified_type [" " "own" ...value:*ConstrainedType] -> ({ann: ownType(value.ann, node.loc), constraints: value.constraints})
     @modified_type [" " "once" ...value:*ConstrainedType] -> ({ann: kinded(value.ann, "once"), constraints: value.constraints})
     @modified_type [" " "linear" ...value:*ConstrainedType] -> ({ann: kinded(value.ann, "linear"), constraints: value.constraints})
     [" " ann:Type "where" constraints:WhereClause] -> ({ann, constraints})
+    [" " ann:Type "borrows" list:BorrowList "where" constraints:WhereClause] -> ({ann: borrowing(ann, list, node.loc), constraints})
 }
 WhereClause {
     @where_clause ["[," ...items:MethodConstraint] -> items
@@ -65,8 +66,8 @@ WhereClause {
     ["["] -> []
 }
 MethodConstraint {
-    @method_constraint [" " [":" ["" receiver:id "." member:id] ["(," ...args:Type]] "=>" ...body:*Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann: {type: "fn", args, body, loc: node.loc} as Type, loc: node.loc})
-    @method_constraint [" " [":" ["" receiver:id "." member:id] ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann: {type: "fn", args, needs, body, loc: node.loc} as Type, loc: node.loc})
+    @method_constraint [" " [":" ["" receiver:id "." member:id] ["(," ...args:TypeParam]] "=>" ...body:*Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann: arrow(args, body, undefined, node.loc), loc: node.loc})
+    @method_constraint [" " [":" ["" receiver:id "." member:id] ["(," ...args:TypeParam]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann: arrow(args, body, needs, node.loc), loc: node.loc})
     @method_constraint [":" ["" receiver:id "." member:id] ann:Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann, loc: node.loc})
 }
 FileItem {
@@ -368,12 +369,15 @@ function tunion(items: UnionPart[], loc: number): Type {
 
 // `mut ~A` and `mut A/B` are writable borrowed lenses; `mut` on anything else says who owns a value.
 function mutType(value: Type, loc: number): Type {
+    // A `borrows` clause follows the whole result, so the modifier is read under it.
+    if (value.type === "borrows") return {...value, result: mutType(value.result, loc)}
     return value.type === "lens" && !value.access ? {...value, access: "mut"} : {type: "mut", value, loc}
 }
 
 // `own ~A` and `own A/B` are owned lenses. `own` is only a word where a type starts with it and
 // something follows, so it stays an ordinary name everywhere else.
 function ownType(value: Type, loc: number): Type {
+    if (value.type === "borrows") return {...value, result: ownType(value.result, loc)}
     if (value.type !== "lens" || value.access) fault("`own` marks a lens type, as in `own ~A`", {loc: (value as {loc?: number}).loc ?? loc})
     return {...value, access: "own"}
 }
@@ -387,6 +391,25 @@ function ownArg(pat: Pat, typ?: Type): FnArg {
 function kinded(value: Type, kind: "once" | "linear"): Type {
     if (value.type !== "fn" || value.kind) fault("`" + kind + "` is written before a function type, as in `" + kind + " () => a`")
     return {...value, kind}
+}
+
+/** A result with its `borrows` clause, until the arrow it ends takes it. */
+function borrowing(result: Type, names: Id[], loc: number): Type {
+    return {type: "borrows", result, names: names.map((name) => ({text: name.text, ...sourceName(name)})), loc}
+}
+
+/** A function type, taking the labels of its parameters and the clause after its result. */
+function arrow(params: TypeParam[], body: Type, needs?: NeedsItem[], loc?: number): Type {
+    const clause = body.type === "borrows" ? body : undefined
+    return {
+        type: "fn",
+        args: params.map((p) => p.type),
+        ...(params.some((p) => p.label) ? {labels: params.map((p) => p.label)} : {}),
+        ...(needs ? {needs} : {}),
+        body: clause ? clause.result : body,
+        ...(clause ? {borrows: {names: clause.names, loc: clause.loc}} : {}),
+        ...(loc === undefined ? {} : {loc}),
+    } as Type
 }
 
 function trecord(items: TypeField[], loc: number): Type {
@@ -440,6 +463,20 @@ function erecord(items: RecordItem[], loc: number): Linear {
     }), loc}
 }
 
+// A parameter of a function type, which a `borrows` clause can name by its label. Laid out as a
+// value, so that `:` splits before the spaces of the type.
+TypeParam @layout(value) {
+    [":" label:id type:Type] -> ({label: {text: label.text, ...sourceName(label)}, type})
+    type:Type -> ({type})
+}
+
+// The parameters a lens result keeps borrowed.
+BorrowList:Id[] {
+    ["[," ...names:id] -> names
+    ["[" name:id] -> [name]
+    ["["] -> []
+}
+
 Type {
     @type_identifier text:id -> ({type: "id", text: text.text, loc: node.loc})
     @lens_type ["" "~" left:Type] -> ({type: "lens", left, loc: node.loc})
@@ -471,8 +508,11 @@ Type {
     @modified_type [" " "own" ...value:*Type] -> ownType(value, node.loc)
     @modified_type [" " "once" ...value:*Type] -> kinded(value, "once")
     @modified_type [" " "linear" ...value:*Type] -> kinded(value, "linear")
-    @function_type [" " ["(," ...args:Type] "=>" ...body:*Type] -> ({type: "fn", args, body, loc: node.loc})
-    @function_type [" " ["(," ...args:Type] ["" "=" needs:Needs ">"] ...body:*Type] -> ({type: "fn", args, needs, body, loc: node.loc})
+    @function_type [" " ["(," ...args:TypeParam] "=>" ...body:*Type] -> arrow(args, body, undefined, node.loc)
+    @function_type [" " ["(," ...args:TypeParam] ["" "=" needs:Needs ">"] ...body:*Type] -> arrow(args, body, needs, node.loc)
+    // `borrows` means something only after a result, so it is not reserved. The arrow this is
+    // the result of takes the clause.
+    [" " result:Type "borrows" list:BorrowList] -> borrowing(result, list, node.loc)
     [" " one:Type] -> one
 }
 
@@ -994,10 +1034,10 @@ FnArg @layout(value) {
     @parameter [" " "own" pat:Pat] -> ownArg(pat)
     @parameter [":" [" " "own" pat:Pat] typ:Type] -> ownArg(pat, typ)
     // A function type holds the parameter it annotates, as in a record field.
-    [" " [":" pat:Pat ["(," ...args:Type]] "=>" ...body:*Type] -> ({pat, typ: {type: "fn", args, body} as Type})
-    [" " [":" pat:Pat ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({pat, typ: {type: "fn", args, needs, body} as Type})
-    [" " "mut" [":" pat:Pat ["(," ...args:Type]] "=>" ...body:*Type] -> ({pat, typ: {type: "fn", args, body} as Type, mut: true})
-    [" " "mut" [":" pat:Pat ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({pat, typ: {type: "fn", args, needs, body} as Type, mut: true})
+    [" " [":" pat:Pat ["(," ...args:TypeParam]] "=>" ...body:*Type] -> ({pat, typ: arrow(args, body)})
+    [" " [":" pat:Pat ["(," ...args:TypeParam]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({pat, typ: arrow(args, body, needs)})
+    [" " "mut" [":" pat:Pat ["(," ...args:TypeParam]] "=>" ...body:*Type] -> ({pat, typ: arrow(args, body), mut: true})
+    [" " "mut" [":" pat:Pat ["(," ...args:TypeParam]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({pat, typ: arrow(args, body, needs), mut: true})
 }
 
 // The tight sequence `G.R.{ ... }` includes the block, so each name passes what

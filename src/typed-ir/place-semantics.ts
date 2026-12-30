@@ -8,8 +8,10 @@ import {
     type IRFunction,
     type IRScheme,
     type SlotRef,
+    type TypedProgram,
     type ValueId,
 } from './typed-ir.ts';
+import { BackendDiagnostic } from '../backend/target.ts';
 import { isScalarType } from '../scalars.ts';
 
 /** Semantic shapes extracted from linear lowering; record remainders have no path step. */
@@ -36,11 +38,20 @@ export function placeShape(
     if (type.tag === 'tuple') return { shape: { kind: 'tuple' }, types: type.items };
     if (type.tag === 'record')
         return {
-            shape: { kind: 'record', names: type.fields.map((f) => f.name), open: !!type.rest },
+            shape: {
+                kind: 'record',
+                names: type.fields.map((f) => f.name),
+                open: !!type.rest,
+            },
             types: [...type.fields.map((f) => f.type), ...(type.rest ? [type.rest] : [])],
         };
     const wrapper = wrapperStep(imports, type, UNWRAP);
-    return wrapper && { shape: { kind: 'wrapper', whole: wrapper.whole }, types: [wrapper.held] };
+    return (
+        wrapper && {
+            shape: { kind: 'wrapper', whole: wrapper.whole },
+            types: [wrapper.held],
+        }
+    );
 }
 export function placeComponent(
     imports: readonly IRScheme[],
@@ -71,7 +82,11 @@ export function copyInstance(dup: IRScheme, type: SemanticType): Instance | unde
     if (argument?.tag !== 'flow' || argument.read.tag !== 'variable') return undefined;
     const parameters = new Map<string, SemanticType>([[argument.read.id, type]]);
     if (argument.replaceability?.tag === 'variable')
-        parameters.set(argument.replaceability.id, { tag: 'con', name: '$replaceable', args: [] });
+        parameters.set(argument.replaceability.id, {
+            tag: 'con',
+            name: '$replaceable',
+            args: [],
+        });
     if (dup.quantified.some((parameter) => !parameters.has(parameter))) return undefined;
     return {
         definition: dup.definition,
@@ -139,8 +154,72 @@ export function lentArguments(root: IRBlock): ReadonlyMap<ValueId, number[]> {
     return lent;
 }
 
+/**
+ * The arguments that a call of a function of `type` finishes as it returns, since the lens result
+ * does not keep them borrowed. Empty for every other call.
+ */
+export const releasedArguments = (type: SemanticType): readonly number[] =>
+    (type.tag === 'fn' && type.released) || [];
+
+/**
+ * The `releasedArguments` of each `call` under `root` that releases any, by the call's result.
+ */
+export function releasingCalls(root: IRBlock): ReadonlyMap<ValueId, readonly number[]> {
+    const callees = new Map<ValueId, SemanticType>();
+    const released = new Map<ValueId, readonly number[]>();
+    const walk = (b: IRBlock): void => {
+        for (const i of b.instructions) {
+            if (i.op === 'call') {
+                const type = callees.get(i.callee);
+                const some = type ? releasedArguments(type) : [];
+                if (some.length) released.set(i.out.id, some);
+            }
+            if ('out' in i && i.out.type.tag === 'plain') callees.set(i.out.id, i.out.type.value);
+            nestedBlocks(i).forEach(walk);
+        }
+    };
+    walk(root);
+    return released;
+}
+
 /** Borrowed calls complete like nested scopes, last argument first. Aggregate lens
  * children keep source order; this query only orders the call's borrowed arguments. */
 export function borrowedCompletionOrder<T>(argumentsInSourceOrder: readonly T[]): T[] {
     return [...argumentsInSourceOrder].reverse();
+}
+
+/**
+ * Refuse a program with a function whose lens result releases an argument, or a call of one, for
+ * a target that has not been shown to handle it: see
+ * docs/done/return-borrow-annotations-plan.md.
+ */
+export function refuseReleasedArguments(program: TypedProgram, backend: string): void {
+    const refuse = (origin: string): never => {
+        throw new BackendDiagnostic(
+            'unsupported-borrows',
+            `The ${backend} backend does not yet support a \`borrows\` clause that releases an argument`,
+            origin,
+        );
+    };
+    for (const unit of program.units) {
+        const types = new Map<ValueId, SemanticType>();
+        const visit = (block: IRBlock): void => {
+            for (const i of block.instructions) {
+                const f =
+                    i.op === 'call'
+                        ? types.get(i.callee)
+                        : i.op === 'native'
+                          ? i.instance.type
+                          : undefined;
+                if (f?.tag === 'fn' && f.released) refuse(i.origin);
+                if ('out' in i && i.out.type.tag === 'plain') types.set(i.out.id, i.out.type.value);
+                nestedBlocks(i).forEach(visit);
+            }
+        };
+        visit(unit.entry);
+        for (const f of unit.functions) {
+            visit(f.body);
+            if (f.type.released) refuse(f.origin);
+        }
+    }
 }

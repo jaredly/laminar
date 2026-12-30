@@ -9,7 +9,7 @@ fn invalid(mut ~s) { s }
 
 main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 fn main(mut ~db) {
-    let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+    let s = ~Stmt.prepare(~db, "SELECT 1")
     invalid(~s)
     ()
 }

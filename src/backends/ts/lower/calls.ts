@@ -94,25 +94,47 @@ export function nameAdapters(b: BlockState, i: Of<'call'>): void {
     }
 }
 
-/** Finishes the borrowed arguments. An owned one is the callee's to finish. */
+/**
+ * What finishes the borrowed arguments of a call, each part in completion order. An owned
+ * argument is the callee's to finish.
+ */
+type Finish = {
+    /** Every argument, for a call that threw or gave a plain value. */
+    readonly all: string;
+    /** The arguments that a lens result releases, which end as it is returned. */
+    readonly released: string;
+    /** The arguments that a lens result keeps borrowed, which end with it. */
+    readonly retained: string;
+};
+
 function finishArguments(
     f: FunctionState,
     i: CallInstruction,
     signature: Signature | undefined,
-): string {
+): Finish {
     const { options, instructionFacts } = f.m;
     if (!options.debug && instructionFacts.get(i)?.call?.checkedThrow.arguments === 'empty')
-        return '';
+        return { all: '', released: '', retained: '' };
     // Debug builds check that every borrowed argument was left full. The rest are finished only.
     const borrowed = options.debug
-        ? i.args.filter((_, k) => {
+        ? i.args.flatMap((_, k) => {
               const t = signature?.args[k];
-              return t?.tag === 'flow' && t.lensMode !== 'own';
+              return t?.tag === 'flow' && t.lensMode !== 'own' ? [k] : [];
           })
-        : endingArguments(i, signature, f.plan.endings.of).map((k) => i.args[k]!);
-    return borrowedCompletionOrder(borrowed)
-        .map((a) => `${options.debug ? `rt.read(${f.name(a)});` : ''}${finishView(f, a)}`)
-        .join('');
+        : endingArguments(i, signature, f.plan.endings.of);
+    const finishes = borrowedCompletionOrder(borrowed).map((k) => {
+        const a = i.args[k]!;
+        return {
+            released: !!signature?.released?.includes(k),
+            text: `${options.debug ? `rt.read(${f.name(a)});` : ''}${finishView(f, a)}`,
+        };
+    });
+    const joined = (some: typeof finishes) => some.map((one) => one.text).join('');
+    return {
+        all: joined(finishes),
+        released: joined(finishes.filter((one) => one.released)),
+        retained: joined(finishes.filter((one) => !one.released)),
+    };
 }
 
 /** A call of the function itself whose result is the function's: a jump to the head of its loop. */
@@ -130,8 +152,19 @@ export function returnSelfCall(b: BlockState, i: Of<'call'>): Outcome | undefine
     if (plan.continuations.has(i.out.id)) {
         const { plain, lens } = crossing(b);
         const { prepare, sameCompletion } = b.exit.after;
-        const raised = finish + unwind;
-        b.emit(pendingEntry(m, finish + plain, finish + lens, prepare, raised, sameCompletion));
+        // A released argument ends as the result is returned, which is what `prepare` is for.
+        // Only a lens result releases, so `plain` never runs where one is left out of it.
+        const { all, released, retained } = finish;
+        b.emit(
+            pendingEntry(
+                m,
+                retained + plain,
+                retained + lens,
+                released + prepare,
+                all + unwind,
+                sameCompletion,
+            ),
+        );
     }
     rebindParameters(b, i);
     rebindDictionaries(b, definition, instance);
@@ -166,7 +199,7 @@ function rebindDictionaries(b: BlockState, definition: string, instance: Instanc
 /** The parts of a call that has work around it. */
 type Invocation = {
     /** What finishes the arguments. */
-    readonly finish: string;
+    readonly finish: Finish;
     readonly text: string;
     /** The same call as a tree, which simplification can look into, when nothing is around it. */
     readonly tree: Expression | undefined;
@@ -178,9 +211,9 @@ export function lowerCall(b: BlockState, i: CallInstruction): Outcome {
     const text = invocationText(f, i);
     const finish = finishArguments(f, i, signature);
     const direct = i.op === 'native' || f.plan.directGlobals.has(i.callee);
-    const tree = !finish && direct ? invocationTree(f, i) : undefined;
+    const tree = !finish.all && direct ? invocationTree(f, i) : undefined;
     const call = { finish, text, tree };
-    if (effectiveUnwind(f.m, i).length || finish || i.uncaught)
+    if (effectiveUnwind(f.m, i).length || finish.all || i.uncaught)
         return i.out.type.tag === 'plain'
             ? guardedValue(b, i, call, i.out.type.value)
             : guardedLens(f, i, call);
@@ -241,18 +274,22 @@ function guardedValue(
         kind: 'try',
         body: [{ kind: 'expression', value: { kind: 'assign', target, value } }],
         caught: 'error',
-        handler: [{ kind: 'opaque', source: failureEdge(f, i, finish) }],
+        handler: [{ kind: 'opaque', source: failureEdge(f, i, finish.all) }],
     });
-    b.emit(finish);
+    b.emit(finish.all);
     if (descriptor) b.emit(`markReported(${f.spelling(i.out.id)},${q(descriptor)});`);
     return done;
 }
 
-/** A call for a lens, with a failure edge. It may still reach its arguments, so they end with it. */
+/**
+ * A call for a lens, with a failure edge. It may still reach the arguments that it keeps
+ * borrowed, so they end with it.
+ */
 function guardedLens(f: FunctionState, i: CallInstruction, { finish, text }: Invocation): Outcome {
     const { m } = f;
-    const failure = failureEdge(f, i, finish);
+    const failure = failureEdge(f, i, finish.all);
     const attempt = `let result${m.annotation(m.flow(i.out.type))};try {result=${text};}catch(error){${failure}}`;
-    const ended = finish ? `rt.scoped(result,${closeFn(m, finish)})` : 'result';
-    return opaque(wrap(m, `${attempt}return ${ended};`));
+    const { released, retained } = finish;
+    const ended = retained ? `rt.scoped(result,${closeFn(m, retained)})` : 'result';
+    return opaque(wrap(m, `${attempt}${released}return ${ended};`));
 }

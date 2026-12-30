@@ -140,8 +140,20 @@ export type Type =
           needs?: NeedsItem[];
           body: Type;
           kind?: FunctionKind;
+          /** The label of each parameter that has one, by position; absent where none does. */
+          labels?: (TypeLabel | undefined)[];
+          /** `borrows [a]` after the result: the parameters a lens result keeps borrowed. */
+          borrows?: { names: TypeLabel[]; loc: Loc };
           loc?: Loc;
-      };
+      }
+    /**
+     * `R borrows [a]`, as the parser reads a result before its arrow takes the clause. One
+     * that is left anywhere else is refused.
+     */
+    | { type: 'borrows'; result: Type; names: TypeLabel[]; loc: Loc };
+/** A parameter label of a written function type, or a use of one. Not a name of a type. */
+export type TypeLabel = { text: string; loc: Loc; end?: Loc };
+export type TypeParam = { label?: TypeLabel; type: Type };
 export type FunctionKind = 'once' | 'linear';
 /** One part of `={...}>`: a field, `...row`, or a record alias or row variable by name. */
 /** A part of `!X` or `![...]`: an effect, an alias for some, or a variable. */

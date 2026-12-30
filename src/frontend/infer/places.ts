@@ -14,7 +14,6 @@ import {
     plain,
     record,
     tuple,
-    type FlowTy,
     type RecordTy,
     type Scheme,
     type Solver,
@@ -26,6 +25,7 @@ import type { NominalDefinition } from '../nominal.ts';
 import {
     OPENED,
     UNWRAP,
+    type BindingAccess,
     type BindingRecord,
     type Elaboration,
     type ElaborationBuilder,
@@ -59,7 +59,7 @@ export interface PlaceHost {
     sharedPattern(): boolean;
     nominalRecord(name: string): NominalDefinition | undefined;
     /** The result that the signature of the definition being checked states, if `n` is it. */
-    statedResult(n: object): FlowTy | undefined;
+    statedSignature(n: object): (Ty & { tag: 'fn' }) | undefined;
     /** The whole value of a lens may be replaced: say so, or why not. */
     requireFlag(flag: Ty | undefined, loc: number, what: string): void;
 }
@@ -246,6 +246,10 @@ export class PlaceEnvironment implements RootEnds {
                 'linear-plain',
                 `${name} holds a linear value, so it must be declared \`mut\``,
             ]);
+        // A pattern over a lens binds an alias of it, which a part of that keeps being.
+        if (kind === 'alias') b.lens = true;
+        if (kind === 'local' && loc !== undefined && this.context.options.mutBinders?.has(loc))
+            b.mutable = true;
         if (loc !== undefined && this.context.options.plainBinders?.has(loc))
             this.plain.add(b.root);
         // A temporary lens's backing is its cleanup's, not a scope's.
@@ -265,8 +269,15 @@ export class PlaceEnvironment implements RootEnds {
             path: [...b.path],
             kind,
             borrow: b.permit?.id,
+            access: () => this.access(b),
             initialType,
         });
+    }
+    private access(b: Binding): BindingAccess {
+        // Only the whole of an owned lens owns it: a part or a reborrow of it does not.
+        if (this.isOwnedLens(b)) return 'own-lens';
+        if (b.lens) return b.root.readOnly ? 'lens' : 'mut-lens';
+        return b.mutable ? 'mut' : 'shared';
     }
     /** `node`, in a later pattern of an arm, binds what `b` is, declared in the first one. */
     declareAgain(b: Binding, node: object): void {
@@ -1036,18 +1047,24 @@ export class PlaceEnvironment implements RootEnds {
                 undefined,
                 limit ?? this.solver.fresh(),
                 selfThrows,
+                undefined,
+                this.host.statedSignature(n)?.released,
             ),
             n.loc,
         );
     }
     /**
-     * A lens a function returns is owned exactly when the function borrows no lens. A borrowed
-     * one is as the function says, in its result annotation or its signature.
+     * A lens a function returns is owned exactly when it keeps no lens borrowed: none that the
+     * function borrows, less those its signature releases. A borrowed one is as the function
+     * says, in its result annotation or its signature.
      */
     resultOwnership(n: Linear & { type: 'fn' }): Ty {
-        const borrowed = n.args.filter((a) => a.pat.type === 'lens' && a.lensMode !== 'own');
+        const released = this.host.statedSignature(n)?.released;
+        const borrowed = n.args.filter(
+            (a, i) => a.pat.type === 'lens' && a.lensMode !== 'own' && !released?.includes(i),
+        );
         if (!borrowed.length) return OWN_LENS;
-        const signature = this.host.statedResult(n);
+        const signature = this.host.statedSignature(n)?.result;
         const stated =
             n.ann?.type === 'lens'
                 ? annotatedLensMode(n.ann.access)

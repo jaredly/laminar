@@ -511,3 +511,117 @@ describe('compile-only platform applications', () => {
         expect(imported.error).toContain('imports `Stack`');
     });
 });
+
+describe('highlights', () => {
+    /** Each highlight as the text it covers, its modifiers and its description. */
+    const named = (source: string, result: ReturnType<typeof inspectApplication>) =>
+        result.highlights!.map(({ span, modifiers, description }) => [
+            source.slice(span.start, span.end),
+            modifiers.join(' '),
+            description,
+        ]);
+    const pureText = 'no effects or errors of its own';
+
+    it('names every variable and function of a plain document', () => {
+        const source = [
+            'type T = [A, B(Int)]',
+            'const answer = 42',
+            'fn boom(x: Int) { if x == 0 { throw Bad } else { x } }',
+            'fn main() {',
+            '    let mut total = answer',
+            '    let view = ~total',
+            '    let held = boom',
+            '    let made = T.B(held(view))',
+            '    Console.print("😀 ${view}")',
+            '}',
+        ].join('\n');
+        const result = inspectApplication(source, 'reference');
+        expect(result.error).toBeUndefined();
+        // Neither the type nor its constructors are listed.
+        expect(named(source, result)).toEqual([
+            ['answer', '', 'shared: Int'],
+            ['boom', 'throwing', 'throws Bad'],
+            ['x', '', 'shared: Int'],
+            ['x', '', 'shared: Int'],
+            ['x', '', 'shared: Int'],
+            ['main', 'effectful throwing', 'performs Console.Stdout; throws Bad, IoError'],
+            ['total', 'mutable', 'mut: Int'],
+            ['answer', '', 'shared: Int'],
+            ['view', 'lens mutable', 'mut lens: Int'],
+            ['total', 'mutable', 'mut: Int'],
+            ['held', 'throwing', 'throws Bad'],
+            ['boom', 'throwing', 'throws Bad'],
+            ['made', '', 'shared: T'],
+            ['held', 'throwing', 'throws Bad'],
+            ['view', 'lens mutable', 'mut lens: Int'],
+            ['print', 'effectful throwing', 'performs Console.Stdout; throws IoError'],
+            ['view', 'lens mutable', 'mut lens: Int'],
+        ]);
+        const kinds = new Map(
+            result.highlights!.map(({ span, kind }) => [source.slice(span.start, span.end), kind]),
+        );
+        expect([kinds.get('held'), kinds.get('view')]).toEqual(['function', 'variable']);
+    });
+
+    it('keeps them in place for a bundled platform application', () => {
+        const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8');
+        const result = inspectApplication(source, 'wasm');
+        // The backend refuses this platform, after the highlights are made.
+        expect(result.error).toContain('demo-io');
+        const found = named(source, result);
+        expect(found).toContainEqual(['bytes', 'lens mutable', 'mut lens: Vector(Int)']);
+        expect(found).toContainEqual([
+            'print',
+            'effectful throwing',
+            'performs Console.Stdout; throws IoError',
+        ]);
+        // The linked entry is past the document, and every span is one written name.
+        for (const { span } of result.highlights!)
+            expect(source.slice(span.start, span.end)).toMatch(/^[A-Za-z_]\w*$/);
+        const last = result.highlights!.at(-1)!;
+        expect(last.span.end).toBeLessThanOrEqual(source.length);
+    });
+
+    it('does not mark `mut` in pure syntax', () => {
+        const source = 'fn f(x) { x }\n{let a = 1\n let v = ~a\n v := v + 1\n f(v)}';
+        const result = inspectPure(source, 'reference');
+        expect(result.error).toBeUndefined();
+        const found = named(source, result);
+        expect(found).toContainEqual(['f', '', pureText]);
+        expect(found).toContainEqual(['a', '', 'Int']);
+        expect(found).toContainEqual(['v', 'lens', 'lens: Int']);
+        expect(found.flatMap(([, modifiers]) => modifiers)).not.toContain('mutable');
+    });
+
+    it('keeps those of other definitions beside a type error', () => {
+        const source = 'fn bad() { 1 + true }\nfn good(n: Int) { n }\nfn main() { () }';
+        const result = inspectApplication(source, 'reference');
+        expect(result.error).toContain('type-mismatch');
+        expect(named(source, result)).toEqual([
+            ['good', '', pureText],
+            ['n', '', 'shared: Int'],
+            ['n', '', 'shared: Int'],
+            ['main', '', pureText],
+        ]);
+    });
+
+    it('has none when the check fails outright', () => {
+        expect(inspectApplication('fn main( {', 'ts').highlights).toBeUndefined();
+    });
+
+    it('follows the names when an edit moves checked definitions', () => {
+        const source = 'fn f(mut x) { x := 1 }\nfn main() { let mut a = 0\n f(a)\n () }';
+        const before = inspectApplication(source, 'reference').highlights!;
+        const added = '// a comment\n';
+        const after = inspectApplication(added + source, 'reference').highlights!;
+        expect(after).toEqual(
+            before.map((one) => ({
+                ...one,
+                span: {
+                    start: one.span.start + added.length,
+                    end: one.span.end + added.length,
+                },
+            })),
+        );
+    });
+});

@@ -10,4 +10,19 @@ fn platformStart() { Driver.start(init, draw, done) }
 platformStep :: (mut ~State, Input) ={!Draw.Draw}> Bool
 fn platformStep(mut ~state, input) { Driver.step(step, draw, done, ~state, input) }
 
+// The playground runs in a worker. Keep the app state in Laminar and yield
+// to the canvas for input between calls to the same frame entries.
+fn playBrowser(mut state: State): Int {
+    let input = Driver.nextBrowserFrame()
+    let finished = platformStep(~state, input)
+    let {quit} = input
+    if finished || quit { 0 } else { playBrowser(state) }
+}
+
+fn platformPlayBrowser(): Int {
+    Driver.configureBrowser(platformConfig())
+    let mut (state, finished) = platformStart()
+    if finished { 0 } else { playBrowser(state) }
+}
+
 ()

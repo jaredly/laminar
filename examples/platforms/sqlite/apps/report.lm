@@ -55,7 +55,7 @@ fn main(mut ~db) {
     showRows(Query.query(~db, "SELECT region, count(*), sum(amount), min(amount), max(amount), avg(amount) FROM sales GROUP BY region ORDER BY region", []))
 
     let scan = {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) SELECT i, i * 2, 'row ' || i FROM n"))
+        let s = ~Stmt.prepare(~db, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000) SELECT i, i * 2, 'row ' || i FROM n")
         drain(~s, 0, 0, 0)
     }
     Console.line("scan: ${scan}")

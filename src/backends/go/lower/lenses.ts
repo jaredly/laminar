@@ -2,6 +2,7 @@ import { same, type Expr } from '@/src/backend/imperative/code.ts';
 import {
     forwardable as sharedForwardable,
     quiet,
+    writtenBack,
     type Completion,
     type ForwardDeps,
     type ForwardDialect,
@@ -56,7 +57,9 @@ function focusCopy(f: FunctionState, view: View, id: string, body: Statement[]):
         return go`${type(id)}{${member('tag')}: ${dot(focus, 'tag')}, ${joinCode(
             scattered.pointers.map((p) => {
                 const held = dot(focus, low.names.caseMember(scattered.union, p.variant));
-                return go`${member(p.name)}: &${p.name.includes('_') ? dot(held, `item${p.index}`) : held}`;
+                return go`${member(p.name)}: &${
+                    p.name.includes('_') ? dot(held, `item${p.index}`) : held
+                }`;
             }),
             ', ',
         )}}`;
@@ -70,14 +73,21 @@ function focusCopy(f: FunctionState, view: View, id: string, body: Statement[]):
             output?.kind === 'pointer' && output.layout
                 ? declare(f, output.layout, zero(output.layout), body)
                 : undefined;
-        return go`${type(id)}{read: ${locals.address(name)}${write ? go`, replacement: ${locals.address(write)}` : ''}}`;
+        return go`${type(id)}{read: ${locals.address(name)}${
+            write ? go`, replacement: ${locals.address(write)}` : ''
+        }}`;
     }
     return go`${type(id)}{${joinCode(
         l.fields
             .filter((f) => f.name.startsWith('item'))
             .map(
                 (field, n) =>
-                    go`${member(field.name)}: ${focusCopy(f, storage.project(view, [n]), (field as { layout: string }).layout, body)}`,
+                    go`${member(field.name)}: ${focusCopy(
+                        f,
+                        storage.project(view, [n]),
+                        (field as { layout: string }).layout,
+                        body,
+                    )}`,
             ),
         ', ',
     )}}`;
@@ -98,7 +108,7 @@ function restoration(
     storage.put(lens.view, { expression: 'replacement', layout });
     const cleanup: Statement[] = [];
     lens.finish(cleanup);
-    if (flushIncoming) flushParameters(f, cleanup);
+    if (flushIncoming) flushParameters(f, cleanup, 'kept');
     storage.reset(saved);
     return cleanup;
 }
@@ -183,18 +193,25 @@ function sumUnion(f: FunctionState, expression: Expr, id: string, into: Statemen
         body: [locals.assign(name, value)] as Statement[],
     }));
     locals.mutable(name);
-    into.push({ kind: 'switch', subject: low.code.dot(expression, 'tag'), cases });
+    into.push({
+        kind: 'switch',
+        subject: low.code.dot(expression, 'tag'),
+        cases,
+    });
     return name;
 }
 
 /** What the trials of `forwardable` and `forwardsQuietly` read, and how Go spells them. */
-function forwarding(f: FunctionState): { deps: ForwardDeps<Leaf>; dialect: ForwardDialect } {
+function forwarding(f: FunctionState): {
+    deps: ForwardDeps<Leaf>;
+    dialect: ForwardDialect;
+} {
     const { low, parameters, enclosingFinishes, storage } = f;
     return {
         deps: {
             storage,
             layout: low.layouts.layout,
-            parameters,
+            parameters: writtenBack(parameters, 'kept'),
             enclosingFinishes,
             incoming: (expression, id) => incoming(low, storage, expression, id),
             count: countStatements,
@@ -203,7 +220,7 @@ function forwarding(f: FunctionState): { deps: ForwardDeps<Leaf>; dialect: Forwa
             directLens: (id, address) => low.code.go`${low.names.type(id)}{read: ${address}}`,
             // Go's own flushParameters queues a deferred write-back, which a trial must not.
             flushTrial: (body) =>
-                parameters.forEach(
+                writtenBack(parameters, 'kept').forEach(
                     (p) =>
                         p.readOnly || flush(low, p.expression, p.layout, storage.get(p.view), body),
                 ),

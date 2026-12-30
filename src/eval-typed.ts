@@ -1770,20 +1770,22 @@ function* runTypedProgram(
                 'run' in called ? yield* enter(called.run) : called.value;
             given.forEach((v) => dispose(owned(v)));
             // An owned argument is the callee's to end.
-            const borrowed = args.filter((arg, n): arg is Lens => {
+            const borrowed = args.flatMap((arg, n) => {
                 const t = signature.args[n]!;
-                return isLens(arg) && !(t.tag === 'flow' && t.lensMode === 'own');
+                return isLens(arg) && !(t.tag === 'flow' && t.lensMode === 'own')
+                    ? [{ arg, released: !!signature.released?.includes(n) }]
+                    : [];
             });
-            const finish = function* (): Run<void> {
+            const finish = function* (ended: typeof borrowed): Run<void> {
                 // Lenses end like nested scopes, the last argument first.
-                for (const arg of [...borrowed].reverse()) {
+                for (const { arg } of [...ended].reverse()) {
                     owned(arg.peek());
                     if (arg.finish !== nothing) yield* enter(arg.finish());
                 }
             };
             if (isRaised(returned)) {
                 // A callee that threw left its lenses as a return would have.
-                yield* enter(finish());
+                yield* enter(finish(borrowed));
                 yield* enter(unwind(f, unwindSteps ?? error('Unexpected throw', origin)));
                 returned.origin ??= origin;
                 options.onRaise?.(returned.origin);
@@ -1791,9 +1793,14 @@ function* runTypedProgram(
             }
             let result: Argument = returned;
             if (!borrowed.length) return result;
-            if (isLens(result)) result = scoped(result, finish);
-            else yield* enter(finish());
-            return result;
+            if (!isLens(result)) {
+                yield* enter(finish(borrowed));
+                return result;
+            }
+            // What the result does not keep borrowed ends now; the rest ends with it.
+            yield* enter(finish(borrowed.filter((b) => b.released)));
+            const retained = borrowed.filter((b) => !b.released);
+            return retained.length ? scoped(result, () => finish(retained)) : result;
         };
         for (const i of b.instructions) {
             if (constants && ++steps > constants.maxSteps)

@@ -53,6 +53,8 @@ function omissions(written: Type, types: TypeDefinitions): string[] {
                 return named(t.name.text);
             case 'mut':
                 return walk(t.value, position, via, seen);
+            case 'borrows':
+                return walk(t.result, position, via, seen);
             case 'tuple':
                 return each(t.items);
             case 'record':
@@ -99,7 +101,11 @@ function writable(type: Ty): Ty {
         const position = (p: FlowTy) => mapFlow(p, writable);
         const args = t.args.map(position);
         let result = position(t.result);
-        const borrows = args.some((a) => a.tag === 'flow' && isBorrowed(a.lensMode));
+        // Owned when the result keeps no borrowed parameter (the released ones are not kept).
+        const borrows = args.some(
+            (a, index) =>
+                a.tag === 'flow' && isBorrowed(a.lensMode) && !t.released?.includes(index),
+        );
         if (result.tag === 'flow' && !borrows) result = { ...result, lensMode: OWN_LENS };
         return {
             ...t,

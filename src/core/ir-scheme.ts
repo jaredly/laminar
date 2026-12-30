@@ -19,6 +19,7 @@ import {
     semanticRecord,
     semanticUnion,
     needsProperty,
+    releasedProperty,
     SHARED_NAME,
     throwsProperty,
     type Ty,
@@ -89,6 +90,7 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                     ...(t.capture ? { capture: t.capture } : {}),
                     ...needsProperty(t.needs && type(t.needs)),
                     ...throwsProperty(t.throws && type(t.throws)),
+                    ...releasedProperty(t.released),
                 };
                 effects.mark(made, t.effects);
                 return made;

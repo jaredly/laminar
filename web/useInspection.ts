@@ -2,6 +2,7 @@ import React from 'react';
 import type { Backend } from './backends.ts';
 import { failedInspection } from './checker-client.ts';
 import type { Inspection } from './inspect.ts';
+import type { SourceHighlights } from './shift-highlights.ts';
 import { sharedChecker } from './shared-checker.ts';
 
 type State = {
@@ -18,17 +19,25 @@ export function useInspection(
     path?: string,
     /** The picker example the document starts as, so its precompiled items can be fetched. */
     example?: string,
-): Pick<State, 'pending' | 'result'> {
+): Pick<State, 'pending' | 'result'> & {
+    /** The last highlights any check found, kept while the next one runs or if it fails. */
+    highlights?: SourceHighlights;
+} {
     const [state, setState] = React.useState<State>({
         source,
         backend,
         pure,
         pending: true,
     });
+    const [highlights, setHighlights] = React.useState<SourceHighlights>();
+    // Those of another example or syntax say nothing about this one.
+    React.useEffect(() => setHighlights(undefined), [example, pure]);
     React.useEffect(() => {
         let active = true;
         const publish = (result?: Inspection) => {
-            if (active) setState({ source, backend, pure, pending: !result, result });
+            if (!active) return;
+            setState({ source, backend, pure, pending: !result, result });
+            if (result?.highlights) setHighlights({ source, highlights: result.highlights });
         };
         publish();
         // One long-lived checker serves every edit, so its caches survive. A newer request
@@ -52,6 +61,6 @@ export function useInspection(
     }, [source, backend, pure, path, example]);
     // Effects run after render; never display old output under a new backend/source label.
     return state.source === source && state.backend === backend && state.pure === pure
-        ? state
-        : { pending: true };
+        ? { pending: state.pending, result: state.result, highlights }
+        : { pending: true, highlights };
 }

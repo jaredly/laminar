@@ -1,4 +1,5 @@
 import { same, type Expr } from '@/src/backend/imperative/code.ts';
+import { writtenBack, type WrittenParameters } from '@/src/backend/lens-forward.ts';
 import { Locals } from '@/src/backend/imperative/locals.ts';
 import { isLocal, visit } from '@/src/backend/imperative/statements.ts';
 import type { Completion, Lens as SharedLens } from '@/src/backend/lens-forward.ts';
@@ -87,9 +88,15 @@ export class FunctionState {
         layout: string;
         view: View;
         readOnly: boolean;
+        /** The returned lens does not keep it borrowed: see `flushParameters`. */
+        released: boolean;
     }[] = [];
     /** Incoming lenses as passed, so a call that needs the same lens can forward one. */
-    readonly physicalLenses: { expression: string; layout: string; data: Data }[] = [];
+    readonly physicalLenses: {
+        expression: string;
+        layout: string;
+        data: Data;
+    }[] = [];
     /** Storage cells that are a focus view over its owner's own storage. */
     readonly inPlaceCells = new Set<Cell>();
     /** The live leaf an in-place field had before a move emptied it, by cell and path. */
@@ -217,7 +224,11 @@ export const nothing = (low: CLowering): Data => {
  * Write the incoming lenses back. A lens that is only read is left as it was: what it is of may
  * be shared.
  */
-export const flushParameters = (f: FunctionState, body: Statement[]): void =>
-    f.parameters.forEach(
+export const flushParameters = (
+    f: FunctionState,
+    body: Statement[],
+    which: WrittenParameters = 'all',
+): void =>
+    writtenBack(f.parameters, which).forEach(
         (p) => p.readOnly || flush(f.low, p.expression, p.layout, f.storage.get(p.view), body),
     );

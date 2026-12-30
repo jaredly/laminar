@@ -80,23 +80,25 @@ fn main(mut ~db) {
 
 Modules: `Db` declares the resource, `Db.Error`, `Db.Failure`, `exec`, `changes`, `lastInsertId`, `inTransaction`,
 `liveStatements`, `withSecond` and `transaction`; `Stmt` declares the resource, the typed `bind*` and
-`column*` calls, `step`, `reset`, `finalize` and the ownership-taking lens producer `scoped`; `Query`
+`column*` calls, `step`, `reset`, `finalize`, the raw acquisition `prepareRaw` and the owned lens producer
+`prepare`; `Query`
 (`query`, `execute`, `row`, `bindAll`) and `Value` (`Null`, `Integer`, `Real`, `Text`, `Blob`) are
 ordinary Laminar. A module may publish only the resource named like itself (stage-0 finding V1), so
 anything that mentions both resources lives in `Stmt` or `Query`.
 
 ## Lifetime and error rules
 
-- Statements are scoped with `let s = ~Stmt.scoped(Stmt.prepare(~db, sql))`. `scoped` takes
-  ownership of the prepared statement and uses `lens s <- stmt` with `finalize(s)` as its cleanup.
-  Scope exit and checked errors end the lens and finalize the statement automatically. Prepare
-  before entering the producer: it takes no database borrow, so the database stays usable and any
-  number of statement lenses can coexist without callback helpers. For example:
+- Statements are prepared with `let s = ~Stmt.prepare(~db, sql)`. `prepare` returns an owned lens
+  whose cleanup finalizes the statement. Its signature is `borrows []`: preparation borrows the
+  database only while the call runs, so the database stays usable while the statement is open, and
+  any number of statement lenses can coexist without callback helpers. Scope exit and checked errors
+  end the lens and finalize the statement automatically. For example:
 
   ```text
   {
-      let first = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
-      let second = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 2"))
+      let first = ~Stmt.prepare(~db, "SELECT 1")
+      let second = ~Stmt.prepare(~db, "SELECT 2")
+      Db.exec(~db, "CREATE TABLE IF NOT EXISTS t(x)")
       Stmt.step(~first)
       Stmt.step(~second)
   } // both statements are finalized, including if the second prepare or either step throws

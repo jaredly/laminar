@@ -35,6 +35,7 @@ import {
     type Revision,
     type Root,
     type View,
+    holdsOf,
 } from '../context.ts';
 import { wholeFlag } from '../context.ts';
 import { readOnlyPart } from '../lens-mode.ts';
@@ -365,6 +366,8 @@ function focusLens(
     const result = ctx.lens(arm.body, env);
     return {
         ...result,
+        // Closing the focus puts the matched value back in its owner.
+        holds: [...holdsOf(result), owner],
         lensMode: undefined,
         holder: undefined,
         put: (type) => {
@@ -605,6 +608,8 @@ export function lensCase(ctx: InferVisitContext, n: Lens & { type: 'case' }, env
         replaceable: fixed ? FIXED : replaceable,
         readOnly,
         targets,
+        // Every arm's, including the owner that a focus arm restores.
+        holds: arms.flatMap((a) => holdsOf(a.view)),
         empty: arms.flatMap((a) => a.empty),
         provenance: arms.flatMap((a) => a.view.provenance ?? a.view.targets),
         put: (type) => {

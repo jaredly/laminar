@@ -9,12 +9,12 @@ import pf.Sql
 main :: (mut ~Db) ={Db.Error, Console.OutputError, !Sql.Read, !Sql.Write, !Sql.Open, !Console.Stdout}> ()
 fn main(mut ~db) {
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
+        let s = ~Stmt.prepare(~db, "SELECT 1")
         Stmt.step(~s)
     }
     {
-        let a = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 1"))
-        let b = ~Stmt.scoped(Stmt.prepare(~db, "SELECT 2"))
+        let a = ~Stmt.prepare(~db, "SELECT 1")
+        let b = ~Stmt.prepare(~db, "SELECT 2")
         Stmt.step(~a)
         Stmt.step(~b)
     }

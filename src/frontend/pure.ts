@@ -32,6 +32,9 @@ export function rewritePure(source: File) {
             case 'mut':
                 reject('`mut`', loc);
                 break;
+            case 'borrows':
+                annotation(t.result, loc);
+                break;
             case 'lens':
                 if (t.access) reject(`\`${t.access}\``, loc);
                 // `~` is always writable in pure syntax.
@@ -66,7 +69,13 @@ export function rewritePure(source: File) {
                 }
                 t.body = result(
                     t.body,
-                    t.args.some((arg) => arg.type === 'lens'),
+                    // With a `borrows` clause, only the parameters it lists stay borrowed.
+                    t.args.some(
+                        (arg, i) =>
+                            arg.type === 'lens' &&
+                            (!t.borrows ||
+                                t.borrows.names.some((n) => n.text === t.labels?.[i]?.text)),
+                    ),
                     loc,
                 );
         }

@@ -315,6 +315,7 @@ class Shaper {
             }
             case 'fn':
             case 'lens':
+            case 'borrows':
                 return this.unsupported(type.loc ?? 0, path, 'a function or lens');
             case 'mut':
                 return this.unsupported(type.loc, path, 'a `mut` value');
@@ -712,6 +713,9 @@ function localNominalRefs(type: Type, context: SchemaDeriveContext, out: string[
             return;
         case 'mut':
             localNominalRefs(type.value, context, out);
+            return;
+        case 'borrows':
+            localNominalRefs(type.result, context, out);
             return;
         case 'fn':
             for (const arg of type.args) localNominalRefs(arg, context, out);

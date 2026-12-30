@@ -10,7 +10,7 @@ import pf.Stmt
 
 fn count(mut ~db, sql) {
     try {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, sql))
+        let s = ~Stmt.prepare(~db, sql)
         Stmt.parameterCount(~s)
     } catch { _ -> 0 - 1 }
 }
@@ -41,7 +41,7 @@ fn main(mut ~db) {
 
     // binding by index into named parameters
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT :a || '-' || :b || '-' || :a"))
+        let s = ~Stmt.prepare(~db, "SELECT :a || '-' || :b || '-' || :a")
         Stmt.bindText(~s, 1, "x")
         Stmt.bindText(~s, 2, "y")
         Stmt.step(~s)
@@ -50,7 +50,7 @@ fn main(mut ~db) {
 
     // unbound parameters are NULL, and bindings survive a reset
     {
-        let s = ~Stmt.scoped(Stmt.prepare(~db, "SELECT typeof(?), typeof(?)"))
+        let s = ~Stmt.prepare(~db, "SELECT typeof(?), typeof(?)")
         Stmt.bindInt(~s, 2, 5)
         Stmt.step(~s)
         Console.line("unbound: ${Stmt.columnText(~s, 0)} ${Stmt.columnText(~s, 1)}")

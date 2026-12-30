@@ -3,10 +3,50 @@ import type { Statement } from '@/src/backend/imperative/statements.ts';
 import type { LayoutLookup } from '@/src/backend/lens-storage.ts';
 import type { Cell, Data, Storage, View } from '@/src/backend/storage.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
+import { borrowedCompletionOrder } from '@/src/typed-ir/place-semantics.ts';
 import type { ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 
 /** What runs to end a lens, or the rest of a block, into `body`. */
 export type Completion = (body: Statement[]) => void;
+
+/** What ends the lens made for argument `index` of a call. */
+export type ArgumentCompletion = { index: number; finish: Completion };
+
+/**
+ * What ends the lenses that a call was lent, each part last argument first: all of them, for a
+ * call that threw or gave a plain value; those that a lens result releases, which end as it is
+ * returned; and those that it keeps borrowed, which end with it.
+ */
+export function splitCompletions(
+    finishes: readonly ArgumentCompletion[],
+    released: readonly number[] = [],
+): { all: Completion; released: Completion; retained: Completion } {
+    const ordered = borrowedCompletionOrder(finishes);
+    const run =
+        (some: readonly ArgumentCompletion[]): Completion =>
+        (body) =>
+            some.forEach((one) => one.finish(body));
+    return {
+        all: run(ordered),
+        released: run(ordered.filter((one) => released.includes(one.index))),
+        retained: run(ordered.filter((one) => !released.includes(one.index))),
+    };
+}
+
+/**
+ * Which incoming lenses to write back. The caller ends a `released` one as the call returns, so it
+ * is written back before the returned lens is, and what that lens runs writes only the `kept` ones.
+ * A call that throws, or gives a plain value, writes back all of them.
+ */
+export type WrittenParameters = 'all' | 'kept' | 'released';
+
+export const writtenBack = <P extends { released: boolean }>(
+    parameters: readonly P[],
+    which: WrittenParameters,
+): P[] =>
+    which === 'all'
+        ? [...parameters]
+        : parameters.filter((p) => p.released === (which === 'released'));
 
 /**
  * A lens the function holds. `forwarded`: the lens is an existing runtime lens whose
@@ -146,7 +186,11 @@ export const forwardable = <L extends { layout: string; address?: Expr; heap?: b
     // A lens laid out another way than the case's has to be built again, in the case's layout.
     if (silent && id === whole) {
         if (lens.forwarded)
-            return { kind: 'struct', expression: lens.forwarded.expression, after: afterEnclosing };
+            return {
+                kind: 'struct',
+                expression: lens.forwarded.expression,
+                after: afterEnclosing,
+            };
         if (
             !l.fields.some((f) => f.name === 'replacement') &&
             input?.kind === 'pointer' &&

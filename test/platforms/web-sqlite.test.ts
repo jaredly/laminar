@@ -64,7 +64,7 @@ test('the host implements every operation of both platforms, by the alias of eac
         'local:sqlite-core/Stmt.columnType': 'sql_stmt_column_type',
         'local:sqlite-core/Stmt.finalize': 'sql_stmt_finalize',
         'local:sqlite-core/Stmt.parameterCount': 'sql_stmt_parameter_count',
-        'local:sqlite-core/Stmt.prepare': 'sql_stmt_prepare',
+        'local:sqlite-core/Stmt.prepareRaw': 'sql_stmt_prepare_raw',
         'local:sqlite-core/Stmt.reset': 'sql_stmt_reset',
         'local:sqlite-core/Stmt.step': 'sql_stmt_step',
     });

@@ -74,7 +74,7 @@ parameter color (`#e4c79b`) applies only until semantic results arrive.
 
 ## Phases
 
-### 1. Record binding access in the checker (complex)
+### 1. Record binding access in the checker (complex) — done
 
 - Add `access` to `BindingRecord` (`src/frontend/elaborated.ts`) and fill it for locals,
   parameters, pattern names, aliases and captures.
@@ -87,7 +87,7 @@ Tests, one per row: `let`, `let mut`, plain and `mut` parameters; `~x`, `mut ~x`
 parameters; `let v = ~place` of shared and of `mut` storage; `let f = ~open()`; names from
 `match ~v` and `let (a, b) = ~pair`; a closure capture; an owned lens that has moved.
 
-### 2. Compute access and purity in the source index (complex)
+### 2. Compute access and purity in the source index (complex) — done
 
 - In `src/language-service/source-index.ts`, give declarations and occurrences `access` and
   `purity`, where `purity` is `{ effectNames: string[], errorNames: string[] }`. Put the
@@ -102,7 +102,7 @@ Tests: a pure function, a printing one, a throwing one, a higher-order one at it
 at a pure, printing and throwing use, a catch that swallows everything, a lens whose cleanup
 prints, a function that waits, and a recursive group.
 
-### 3. Emit semantic token modifiers (simple)
+### 3. Emit semantic token modifiers (simple) — done
 
 - In `src/language-service/semantic-tokens.ts`, append the modifiers `mutable`, `lens`, `owned`,
   `effectful`, `throwing` to the legend and set them from `access` and `purity`.
@@ -111,7 +111,7 @@ prints, a function that waits, and a recursive group.
 - Update the legend expectations in `test/lsp/`, and list the modifiers in
   `docs/language-server.md`.
 
-### 4. Send highlights from the playground worker (complex)
+### 4. Send highlights from the playground worker (complex) — done
 
 - Have `checkDocumentSource` (`src/document-checker.ts`) return the checked module graph, and the
   insertion where a platform appended source, in the shape `sourceIndex` takes.
@@ -124,7 +124,7 @@ prints, a function that waits, and a recursive group.
 A syntax error stops the check, so no highlights arrive until the source parses again. Phase 5
 covers what the editor shows meanwhile.
 
-### 5. Render in the editor (complex)
+### 5. Render in the editor (complex) — done
 
 - `SourceEditor` takes `highlights` with the source they were computed for. It draws the lexical
   highlighting first and adds classes to identifiers. Move `syntaxColors` into CSS classes in
@@ -140,7 +140,7 @@ covers what the editor shows meanwhile.
 
 Verify in Chromium with a screenshot of one example that shows every row of both tables.
 
-### 6. Legend and toggle (simple)
+### 6. Legend and toggle (simple) — done
 
 - Add a "Semantic colors" toggle to the source panel, on by default, saved in `localStorage`.
 - Add a small legend next to it, with each sample styled by the same CSS classes as the editor.

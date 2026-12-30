@@ -78,6 +78,10 @@ fn inc(mut ~x) { x = x + 1 }
 The program prints `Count: 5`. Storage that a function updates is declared `mut`, and the call borrows it
 with `~`. The binding rules are described in [Ownership](#ownership).
 
+The web playground colors names by what the checker knows: whether you can write a variable,
+whether it is a lens and whether you own it, and whether calling a function performs effects or can
+throw. The legend under the source explains each style, and **Semantic colors** turns them off.
+
 ## Source and expressions
 
 Use `.lm` files, `//` line comments, and `/* ... */` block comments. Type names and constructor
@@ -549,6 +553,52 @@ A producer borrowing caller storage returns a borrowed lens. A producer managing
 its own temporary can return an owned lens. Such a lens may be transferred to an `own ~x`
 parameter or an owning closure, and its eventual holder is responsible for ending it. A reborrow
 of someone else's lens cannot be transferred this way.
+
+### Returned lenses and borrows
+
+A returned lens keeps the listed inputs borrowed until it ends.
+
+A signature says which inputs a returned lens keeps with a `borrows [...]` clause after the lens
+result and its effect suffix. Each name is a labeled parameter:
+
+```laminar
+second :: (pair: mut ~(Int, Int), config: mut ~Int) => mut ~Int borrows [pair]
+fn second(mut ~(a, b), mut ~config) ~b
+
+{
+    let mut pair = (1, 7)
+    let mut config = 2
+    let p = ~second(~pair, ~config)
+    config = 3
+    p
+}
+```
+
+While `p` lives, `pair` is still borrowed, so assigning to it is `use-while-borrowed`. `config` is
+free again as soon as the call returns, so it can be written. An empty list, `borrows []`, means the
+call has finished with all its inputs before it returns the lens. Such a lens keeps nothing, so it
+is owned and must be written `own ~T`; a `mut ~T` result with `borrows []` is `lens-ownership-mismatch`:
+
+```laminar
+open :: (db: mut ~Int) => own ~Int borrows []
+fn open(mut ~db) ~{
+    lens handle <- dup(~db) + 100
+    ()
+}
+
+{
+    let mut db = 1
+    let handle = ~open(~db)
+    db = 2
+    handle
+}
+```
+
+A body whose lens depends on an input that the clause leaves out is rejected (`unlisted-borrow`).
+List the input, or return a lens that does not use it.
+
+Without a clause, the result keeps every borrowed lens parameter, so it is a sublease of all of
+them. The labels exist only for the clause to refer to; renaming one does not change the type.
 
 ### How to think about lenses
 

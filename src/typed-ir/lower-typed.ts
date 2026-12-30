@@ -236,6 +236,7 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
                 place: `${id}/p0`,
                 path: [],
                 kind: 'global',
+                access: 'shared',
                 initialType: type,
             },
         ],
@@ -1871,13 +1872,17 @@ export function lowerTypedUnit(
                     return p.lensPlace && argument.tag === 'flow'
                         ? argument.lensMode === 'own'
                             ? ends(p.lensPlace)
-                            : [
-                                  {
-                                      kind: 'restored' as const,
-                                      slot: { place: p.lensPlace, path: [] },
-                                      type: argument.write,
-                                  },
-                              ]
+                            : // The caller has a released one again once the result is
+                              // returned, so ending the result has nothing to say of it.
+                              t.released?.includes(i)
+                              ? []
+                              : [
+                                    {
+                                        kind: 'restored' as const,
+                                        slot: { place: p.lensPlace, path: [] },
+                                        type: argument.write,
+                                    },
+                                ]
                         : drops(p.pattern);
                 });
                 // Owned lenses end last to first, each in the place of a lens parameter.

@@ -1,0 +1,5 @@
+held :: (mut ~Int) => mut ~Int
+fn held(mut ~db) ~db
+use :: ((db: mut ~Int) => own ~Int borrows []) => ()
+fn use(f) ()
+use(held)

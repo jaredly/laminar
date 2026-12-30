@@ -48,7 +48,7 @@ fn showRows(rows) {
 }
 
 fn columns(mut ~db, sql) {
-    let s = ~Stmt.scoped(Stmt.prepare(~db, sql))
+    let s = ~Stmt.prepare(~db, sql)
     Stmt.columnCount(~s)
 }
 

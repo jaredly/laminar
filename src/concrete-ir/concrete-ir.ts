@@ -219,6 +219,11 @@ export type ConcreteInstruction =
           args: string[];
           /** A read of a plain binding; see `share` on the typed call. */
           share?: true;
+          /**
+           * The lens arguments that the lens result does not keep borrowed, which the caller
+           * ends as the call returns. Layouts erase the function type that says so.
+           */
+          released?: readonly number[];
           /** Present when the call may throw: see the typed call. */
           unwind?: UnwindStep[];
           /** This call cannot be caught: it reports and aborts. See the typed call. */

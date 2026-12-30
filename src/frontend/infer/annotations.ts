@@ -195,9 +195,16 @@ export class AnnotationResolver {
                     t.loc,
                     '`mut` marks a parameter in a function type, as in `(mut a) => b`',
                 );
+            case 'borrows':
+                this.context.error(
+                    'invalid-borrows',
+                    t.loc,
+                    '`borrows [...]` is written once, after the lens result of a function type',
+                );
             case 'fn': {
                 const parameter = this.parameterEffects;
                 const args = t.args.map((v) => this.parameterType(v, vars, closed));
+                const released = this.releasedParameters(t, args);
                 let needed: Ty | undefined, thrown: Ty | undefined;
                 this.parameterEffects = parameter;
                 const effects = this.arrowEffects(t, vars);
@@ -211,10 +218,10 @@ export class AnnotationResolver {
                     for (const row of [needed, thrown])
                         this.omitted?.push((row as Ty & { tag: 'meta' }).id);
                 }
-                const result = this.resultType(t.body, args, vars, closed);
+                const result = this.resultType(t, args, released, vars, closed);
                 const capture: Capture | undefined =
                     t.kind === 'once' ? 'state' : t.kind ? 'linear' : undefined;
-                return plain(fn(args, result, capture, needed, thrown, effects));
+                return plain(fn(args, result, capture, needed, thrown, effects, released));
             }
         }
     }
@@ -468,22 +475,73 @@ export class AnnotationResolver {
         if (a.tag !== 'plain') return a;
         return plain(a.value, isKinded(a.value) ? OWNED : SHARED);
     }
+    /** Whether a parameter of a written function type is a lens its caller keeps. */
+    private borrowsParameter(a: FlowTy): boolean {
+        return a.tag === 'flow' && this.solver.lensMode(a.lensMode) !== 'own';
+    }
+    /**
+     * The borrowed lens parameters that the `borrows` clause of a written function type leaves
+     * out, which the result does not keep borrowed. With no clause it keeps them all.
+     */
+    private releasedParameters(t: Type & { type: 'fn' }, args: FlowTy[]): number[] {
+        const invalid: (loc: number, message: string) => never = (loc, message) =>
+            this.context.error('invalid-borrows', loc, message);
+        const labels = new Map<string, number>();
+        t.labels?.forEach((label, i) => {
+            if (!label) return;
+            if (labels.has(label.text))
+                invalid(label.loc, `Two parameters are labelled \`${label.text}\``);
+            labels.set(label.text, i);
+        });
+        if (!t.borrows) return [];
+        const listed = new Set<number>();
+        for (const name of t.borrows.names) {
+            const index = labels.get(name.text);
+            if (index === undefined)
+                invalid(
+                    name.loc,
+                    `No parameter of this function type is labelled \`${name.text}\`; write it as \`(${name.text}: mut ~A) => ...\``,
+                );
+            if (listed.has(index)) invalid(name.loc, `\`${name.text}\` is listed twice`);
+            if (!this.borrowsParameter(args[index]!))
+                invalid(
+                    name.loc,
+                    `\`${name.text}\` is not a borrowed lens, so the result cannot keep it borrowed; list only \`~\` and \`mut ~\` parameters`,
+                );
+            listed.add(index);
+        }
+        return args.flatMap((a, i) => (this.borrowsParameter(a) && !listed.has(i) ? [i] : []));
+    }
     /**
      * The result of a written function type. An unmarked one is shared, so it
      * cannot be linear, and a `mut` one is the caller's. A lens says its own ownership, which
-     * has to be the one its parameters give it.
+     * has to be the one that what it keeps borrowed gives it.
      */
-    private resultType(t: Type, args: FlowTy[], vars: Map<string, Ty>, closed: boolean): FlowTy {
+    private resultType(
+        arrow: Type & { type: 'fn' },
+        args: FlowTy[],
+        released: readonly number[],
+        vars: Map<string, Ty>,
+        closed: boolean,
+    ): FlowTy {
+        const t = arrow.body;
         const loc = t.loc ?? NOWHERE;
+        const onlyLens = () => {
+            if (arrow.borrows)
+                this.context.error(
+                    'invalid-borrows',
+                    arrow.borrows.loc,
+                    '`borrows [...]` says what a lens result keeps borrowed, and this result is not a lens',
+                );
+        };
         if (t.type === 'mut') {
+            onlyLens();
             return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
         }
         const result = this.annotation(t, vars, closed);
         if (result.tag === 'flow') {
             this.requireLensEffects(result, loc);
-            const borrows = args.some(
-                (a) => a.tag === 'flow' && this.solver.lensMode(a.lensMode) !== 'own',
-            );
+            const borrows = args.some((a, i) => this.borrowsParameter(a) && !released.includes(i));
             const owned = this.solver.lensMode(result.lensMode) === 'own';
             if (owned === borrows)
                 this.context.error(
@@ -491,10 +549,13 @@ export class AnnotationResolver {
                     loc,
                     borrows
                         ? `This function borrows a lens, so the lens it returns is borrowed: write it as \`~A\` or \`mut ~A\`, not \`own ~A\``
-                        : `This function borrows no lens, so the lens it returns is owned: write it \`own ~A\``,
+                        : released.length
+                          ? `The lens this function returns keeps nothing borrowed, so it is owned: write it \`own ~A\``
+                          : `This function borrows no lens, so the lens it returns is owned: write it \`own ~A\``,
                 );
             return result;
         }
+        onlyLens();
         // A kind that cannot be shared says the result is owned by itself.
         if (isKinded(result.value)) return result;
         this.sharedResult(result.value, loc, t === this.constantValue);
