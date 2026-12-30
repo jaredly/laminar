@@ -1,6 +1,6 @@
 # Plan: game-2d on direct Wasm in the web editor
 
-Status: in progress (phases 1-3 complete; browser timings pending).
+Status: in progress (phases 1-4 complete; browser timings pending).
 
 ## Goal
 
@@ -119,7 +119,7 @@ The round trip was timed with an entry that only takes and returns `State`. `pon
   TypeScript's. **Browser timings will be recorded in the next commit; everything else in this
   phase is done.**
 
-### 4. Inspection tabs (simple)
+### 4. Inspection tabs (simple) — complete
 
 - `web/inspect.ts`: for a platform with this adapter, show the WAT, optimized IR and concrete IR
   of the boundary program in place of the "cannot be shown" message.
