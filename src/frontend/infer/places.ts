@@ -20,7 +20,13 @@ import {
     type Ty,
 } from '../types.ts';
 import type { Id, Linear } from '../ast.ts';
-import { annotatedLensMode, parameterLensMode, unwritable, viewsConstant } from './lens-mode.ts';
+import {
+    annotatedLensMode,
+    parameterLensMode,
+    placeName,
+    unwritable,
+    viewsConstant,
+} from './lens-mode.ts';
 import type { NominalDefinition } from '../nominal.ts';
 import {
     OPENED,
@@ -255,7 +261,7 @@ export class PlaceEnvironment implements RootEnds {
         // A temporary lens's backing is its cleanup's, not a scope's.
         if (kind !== 'global' && name !== '$temporary' && !this.places.has(b.root))
             this.places.set(b.root, {
-                name: name.startsWith('$') ? 'a matched value' : `\`${name}\``,
+                name: placeName(name),
                 kept:
                     this.host.sharedPattern() ||
                     name.startsWith('$plain') ||

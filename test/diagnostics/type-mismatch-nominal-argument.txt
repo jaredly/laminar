@@ -1,0 +1,46 @@
+type error [type-mismatch]: argument 1 of `getX` must be `{x: a, ...b}`, but it is `Point`
+  --> type-mismatch-nominal-argument.lm:12:23
+     |
+  12 | fn a(p: Point) { getX(p) }
+     |                       ^ `Point`
+  = help: annotate parameter 1 of `getX` as `Point`; as it is, it takes only plain records
+
+type error [type-mismatch]: argument 2 of `deep` must be `{at: {x: Int, ...a}, ...b}`, but it is `{at: Point}`. They differ in field `at`, where `{x: Int, ...a}` is expected and `Point` is found
+  --> type-mismatch-nominal-argument.lm:13:26
+     |
+  13 | fn b(p: Point) { deep(1, {at: p}) }
+     |                          ^^^^^^^
+  = help: annotate parameter 2 of `deep` as `{at: Point}`; as it is, it takes only plain records
+
+type error [type-mismatch]: argument 1 of `peek` must be `{x: a, ...b}`, but it is `Point`
+  --> type-mismatch-nominal-argument.lm:14:24
+     |
+  14 | fn c(p: Point) { peek(~p) }
+     |                        ^ `Point`
+  = help: annotate parameter 1 of `peek` as `~Point`; as it is, it takes only plain records
+
+type error [type-mismatch]: argument 1 of `setX` must be `{x: a, ...b}`, but it is `Point`
+  --> type-mismatch-nominal-argument.lm:15:34
+     |
+  15 | fn d(mut ~p: mut ~Point) { setX(~p) }
+     |                                  ^ `Point`
+  = help: annotate parameter 1 of `setX` as `mut ~Point`; as it is, it takes only plain records
+
+type error [type-mismatch]: argument 1 of `unbox` must be `{value: a, ...b}`, but it is `Box(Int)`
+  --> type-mismatch-nominal-argument.lm:16:29
+     |
+  16 | fn e(box: Box(Int)) { unbox(box) }
+     |                             ^^^ `Box(Int)`
+  = help: annotate parameter 1 of `unbox` as `Box(Int)`; as it is, it takes only plain records
+
+type error [type-mismatch]: argument 1 of `getZ` must be `{z: a, ...b}`, but it is `Point`
+  --> type-mismatch-nominal-argument.lm:18:23
+     |
+  18 | fn f(p: Point) { getZ(p) }
+     |                       ^ `Point`
+
+type error [type-mismatch]: argument 1 of `both` must be `{x: Int, y: Int}`, but it is `Point`
+  --> type-mismatch-nominal-argument.lm:19:23
+     |
+  19 | fn g(p: Point) { both(p) }
+     |                       ^ `Point`

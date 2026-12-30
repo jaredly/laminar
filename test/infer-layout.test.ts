@@ -67,6 +67,8 @@ const allowedImports: Record<string, readonly string[]> = {
         '../../effect-sightings',
         '../../effects',
         '../../keys',
+        '../../runtime-errors',
+        '../../runtime-imports',
         '../../structural-equal',
         '../../throws',
         '../../unwind',
@@ -141,6 +143,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../task-library',
         '../types',
         'context',
+        'lens-mode',
         'visit/context',
     ],
     // The patterns of an arm that lists several, which `visit/case` checks through it.
@@ -195,6 +198,7 @@ const allowedImports: Record<string, readonly string[]> = {
     'visit/call': [
         '../../effect-sightings',
         '../../effects',
+        '../../runtime-imports',
         '../../throws',
         '../../unwind',
         '../ast',

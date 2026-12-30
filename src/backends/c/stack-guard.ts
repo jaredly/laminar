@@ -1,7 +1,8 @@
 /**
  * The message for stack exhaustion in a compiled C program. A second translation unit beside the
  * program, so its POSIX headers take no names from the program's, linked only into executables
- * that have the program's own `main`: a library or a host must not take process-wide handlers.
+ * whose `main` is the program's own or the default platform's: a library or another host must not
+ * take process-wide handlers.
  */
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';

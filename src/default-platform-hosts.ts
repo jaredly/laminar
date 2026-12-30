@@ -1,5 +1,6 @@
 // Host startup files for the bundled package's assembled products. They are staged through
 // the ordinary boundary materializer and work without a checkout or generated sample assets.
+import { stackGuardSource } from './backends/c/stack-guard.ts';
 import type { AssemblyFile } from './boundary/index.ts';
 
 const cDriver = `#include "./laminar_generated/bindings.h"
@@ -19,6 +20,8 @@ static int run(lm_host host) {
 
 const files: Record<string, string> = {
     'host/c/main.c': cDriver + 'int main(void) { return run((lm_host){0}); }\n',
+    // This `main` is the compiler's own, so its process may take a signal handler.
+    'host/c/stack-guard.c': stackGuardSource,
     'host/go/go.mod': `module laminar_default
 
 go 1.24

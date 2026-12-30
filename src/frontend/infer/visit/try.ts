@@ -81,7 +81,7 @@ export function tryBody(
                 // Arms may then name cases that nothing left in the body throws.
                 if (ctx.trapped) ctx.effects.includeNamed(thrown, patterns);
                 unfinished = ctx.trapped;
-                ctx.effects.settleTry(thrown, n.task);
+                ctx.effects.settleTry(thrown, patterns, n.task);
                 found = caughtState(ctx, handler, roots, found, n.loc);
             },
         },

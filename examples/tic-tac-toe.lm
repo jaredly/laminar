@@ -146,7 +146,6 @@ fn main() {
         ()
     } catch {
         IndexOutOfBounds(_) -> Console.print("game failed: index out of bounds")
-        InvalidArrayLength(_) -> Console.print("game failed: bad array length")
         ResourceLimit(_) -> Console.print("game failed: resource limit")
     }
 }

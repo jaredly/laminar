@@ -90,6 +90,38 @@ fn main() { loop(0) }
 `;
 
 /**
+ * A loop that writes what it was lent a lens on, and holds and passes on records of numbers. Each
+ * pass asks for a line after `quiet` passes that do not.
+ */
+const tally = (step: number, quiet = 0) => `
+app { pf: platform "${platform}" }
+import pf.Console
+
+type Step = {by: Int}
+
+fn pass(total: Int) {
+    if Console.getInput("?\\n") == "" { false } else {
+        Console.print("at \${total}")
+        true
+    }
+}
+
+fn loop(mut ~total: mut ~Int, step: Step, n: Int) {
+    let next = dup(step)
+    total = total + next.by * ${step}
+    if n < ${quiet} { loop(~total, step, n + 1) } else {
+        if pass(total) { loop(~total, step, n + 1) } else { total = 0 - total }
+    }
+}
+
+fn main() {
+    let mut total = 0
+    loop(~total, Step.{by: 1}, 0)
+    Console.print("end \${total}")
+}
+`;
+
+/**
  * Functions that are lent text and a list, called directly, from a loop that passes them on, and
  * through a function value that is kept. Each version does something else with them.
  */
@@ -242,6 +274,14 @@ describe('emission', () => {
         expect(program).toMatch(/ loop\([^\n]*\{\n {4}for \(;;\) \{\n {8}\{\n {12}lm_hot_fn /);
     });
 
+    it('loops when it writes a lens and passes on a record of numbers', () => {
+        for (const optimize of [false, true]) {
+            const { emitted } = emit(tally(1), new HotSlots(), false, optimize);
+            const program = text(emitted, 'host/c/laminar_generated/program.c')!;
+            expect(program).toMatch(/ loop\([^\n]*\{\n {4}for \(;;\) \{\n {8}\{\n {12}lm_hot_fn /);
+        }
+    });
+
     it('adds the runtime to the host, and the entry to a module', () => {
         const host = emit(app(), new HotSlots()).emitted;
         const module = emit(app(), new HotSlots(), true).emitted;
@@ -362,6 +402,21 @@ describe.skipIf(!executionEnabled('native') || process.platform === 'win32').eac
             expect(await program.say('x')).toBe('at 2');
             expect(await program.say('x')).toBe('at 12');
             program.end();
+            expect(await program.exited).toBe(0);
+        }, 60_000);
+
+        it('keeps what a loop wrote through its lens when a new loop takes over', async () => {
+            const slots = new HotSlots();
+            const passes = 1_000_000;
+            const program = startHotProgram(build(tally(1, passes), slots, 0, compiler, ['-O0']));
+            const module = build(tally(10, passes), slots, 1, compiler);
+            expect(await program.reply()).toBe('ready 1');
+            expect(await program.waits()).toBe('');
+            expect(await program.say('x')).toBe(`at ${passes + 1}`);
+            expect(await program.load(1, module)).toBe('loaded 1');
+            expect(await program.say('x')).toBe(`at ${passes + 2}`);
+            expect(await program.say('x')).toBe(`at ${passes + 12}`);
+            expect(await program.last('')).toBe(`end -${passes + 22}`);
             expect(await program.exited).toBe(0);
         }, 60_000);
 

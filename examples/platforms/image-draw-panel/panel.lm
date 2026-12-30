@@ -140,6 +140,5 @@ fn main(config, mut ~canvas) {
         OutOfBounds(_) -> {
             try { Canvas.putPixel(~canvas, 0, 0, foreground) } catch { _ -> () }
         }
-        DivisionByZero -> { () }
     }
 }

@@ -24,6 +24,69 @@ import type { ConstantEntry } from '../constants.ts';
 import { constructorDefinition, constructorPrefix } from '../definition-names.ts';
 import { child, key, structureKey } from '../keys.ts';
 
+/**
+ * The values an instruction reads. `block.result` and the values named by unwind steps are
+ * counted separately, so a callee that is also returned or cleaned up is not treated as dead.
+ */
+export function operands(i: Instruction): readonly ValueId[] {
+    switch (i.op) {
+        case 'string':
+            return i.parts.map((p) => p.value);
+        case 'tuple':
+        case 'construct':
+        case 'variant':
+        case 'lens-tuple':
+        case 'lens-variant':
+        case 'lens-construct':
+            return i.items;
+        case 'record':
+            return i.parts.flatMap((p) =>
+                p.kind === 'field'
+                    ? p.value
+                        ? [p.value]
+                        : []
+                    : 'value' in p.source
+                      ? [p.source.value]
+                      : [],
+            );
+        case 'inject':
+        case 'supply':
+        case 'widen':
+        case 'bind':
+        case 'case':
+        case 'case-focus':
+        case 'throw':
+            return [i.value];
+        case 'aslens':
+            return [i.initial];
+        case 'swap':
+            return [i.lens, i.value];
+        case 'borrow':
+            return [i.lens];
+        case 'call':
+            return [i.callee, ...i.args];
+        case 'native':
+            return i.args;
+        case 'closure':
+            return i.captures.map((c) => c.value);
+        case 'constant':
+        case 'trap':
+        case 'need':
+        case 'global':
+        case 'copy-read':
+        case 'borrow-read':
+        case 'scalar-read':
+        case 'move':
+        case 'acquire':
+        case 'give':
+        case 'try':
+        case 'scope':
+            return [];
+        case 'loop':
+            return i.each ? [i.each.list] : [];
+    }
+}
+
 export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
 /** An `Int`, as digits: it can be outside what a JSON number holds exactly. */

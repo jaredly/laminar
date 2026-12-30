@@ -7,6 +7,7 @@ import {
     definedFunction,
     irPlain,
     nestedBlocks,
+    operands,
     specializeScheme,
     typeKey,
     type Instruction,
@@ -18,7 +19,6 @@ import {
     type UnwindStep,
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
-import { operands } from '../optimized-ir/native.ts';
 import { clonePlain } from '../optimized-ir/walk.ts';
 import type { SemanticSpecialization } from './specialize.ts';
 

@@ -61,8 +61,8 @@ are now `«$71bb…»` and `«$2f17…»`. With the two names replaced, the proo
 - `Int` as a 64-bit wrapping integer, and `U8`, `U32`, `U64` as the unsigned types.
 - Literals, literal patterns, arithmetic, comparisons, equality, bit operations and conversions
   between these types.
-- `/` and `%` raise `DivisionByZero`. Emit that through the existing `«$Outcome»` route so that
-  `try`/`catch` works and the Lean definition never relies on Lean's `x / 0 = 0`. Shifts with a
+- `/` and `%` raise `DivisionByZero`, unless the call's arguments rule it out (`ruledOutError`).
+  Emit that through the existing `«$Outcome»` route so that `try`/`catch` works and the Lean definition never relies on Lean's `x / 0 = 0`. Shifts with a
   negative count raise `NegativeShift` in the same way.
 
 ### 2. Equality and text
@@ -76,7 +76,7 @@ are now `«$71bb…»` and `«$2f17…»`. With the two names replaced, the proo
 
 - Recursion Lean cannot prove terminating: accept it with `partial_fixpoint` or a
   `termination_by` story, or reject it with a Laminar location. Do this together with Phase 13 of
-  the [for-loops plan](../plans/for-loops-plan.md), which needs the same answer for loops.
+  the [for-loops plan](../done/for-loops-plan.md), which needs the same answer for loops.
 - Mutually recursive types and functions.
 - `Vector` as Lean `Array`, with its read and update operations and their `OutOfBounds` errors.
 

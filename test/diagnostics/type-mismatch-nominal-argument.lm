@@ -1,0 +1,19 @@
+type Point = {x: Int, y: Int}
+type Box(a) = {value: a}
+
+fn getX(p) { p.x }
+fn deep(n, r) { n + r.at.x }
+fn peek(~p) { !p.x }
+fn setX(mut ~p) { p.x = 3 }
+fn unbox(b) { b.value }
+fn getZ(p) { p.z }
+fn both(p: {x: Int, y: Int}): Int { p.x }
+
+fn a(p: Point) { getX(p) }
+fn b(p: Point) { deep(1, {at: p}) }
+fn c(p: Point) { peek(~p) }
+fn d(mut ~p: mut ~Point) { setX(~p) }
+fn e(box: Box(Int)) { unbox(box) }
+// No help for these: a `Point` has no `z`, and `both` already says what it takes.
+fn f(p: Point) { getZ(p) }
+fn g(p: Point) { both(p) }

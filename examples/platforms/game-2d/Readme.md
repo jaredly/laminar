@@ -53,26 +53,23 @@ fn init(): State { State.{x: 0.0} }
 
 step :: (mut ~State, Input) ={![]}> ()
 fn step(mut ~state: mut ~State, input: Input) {
-    let {dt} = input
-    state.x = dup(~state.x) + dt
-    ()
+    state.x = state.x + input.dt
 }
 
 draw :: (~State) ={!Draw.Draw}> ()
 fn draw(~state: ~State) {
     Draw.clear(Draw.black())
-    Draw.circle(dup(~state.x), 10.0, 8.0, true, Draw.white())
+    Draw.circle(state.x, 10.0, 8.0, true, Draw.white())
 }
 
 done :: (~State) ={![]}> Bool
 fn done(~state: ~State): Bool { false }
 ```
 
-Reading a field through a lens uses `dup(~state.field)` (for example
-`state.x := dup(~state.x) + dup(~state.dx) * dt`; a plain function result assigned into the lens
-also needs `dup(...)`). Destructure `Input` (`let {dt, mouseY} = input`) rather than projecting
-`input.field` directly: the typed IR verifier currently rejects direct field projections on the
-`Input` nominal record.
+Reading a number, a `Bool` or a `Char` copies it, through a lens too, so `state.x` and `input.dt` need
+no `dup`. Copy anything else that a lens gives with `dup`, as in `dup(~state.name)` for a `String`.
+Write the type of a helper's parameter, as in `fn speed(~state: ~State) { state.x }`: without it, the
+checker knows neither that the record is a `State` nor that `x` is a number.
 
 ## Build and run
 

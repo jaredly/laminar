@@ -1,7 +1,7 @@
 import type { ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
 import { load } from '../runtime.ts';
 import { call, f64, i32, i64, iff, ins, set, type Instruction as I } from '../syntax.ts';
-import { layout, raise, scalarKind, scalarType, tableIndex, unit } from './module.ts';
+import { layout, raise, raises, scalarKind, scalarType, tableIndex, unit } from './module.ts';
 import { resolveRawNative, type RawNativeCall } from './natives.ts';
 import { lowerDirectCall } from './direct.ts';
 import { emitFailure, failureEdge, finishAll } from './failure.ts';
@@ -110,6 +110,7 @@ function lowerNativeInstruction(f: FunctionState, i: NativeInstruction): Lowered
                 tableIndex(low, disposer(low, argLayouts[index]!)),
             ),
         checked: (condition, error, payload) => {
+            if (!raises(low, i.abi, error)) return;
             const failure = b.into(() => {
                 raise(low, b, error, payload());
                 emitFailure(f, i, []);

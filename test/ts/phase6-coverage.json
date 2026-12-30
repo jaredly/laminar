@@ -1336,7 +1336,19 @@
             "scalar copies: a numeric generic at two types",
             "scalar copies: a closure captures a copy",
             "scalar copies: `dup` of a `mut` number",
-            "scalar copies: a shared number goes into `mut` storage without `dup`"
+            "scalar copies: a shared number goes into `mut` storage without `dup`",
+            "element field: read from an owned and a shared vector",
+            "element field: written at a longer path, `:=` giving the old value",
+            "element field: lent to a function, and given by one",
+            "element field: viewed, taken apart, matched and looped over",
+            "element field: looped over with a walker of its own",
+            "element field: a loop over a field of a named view",
+            "element field: one lens made of two",
+            "element field: indexes run first, then the value, then the bounds check",
+            "element field: a value and an index that use the vector",
+            "element field: a value that takes its type from the field",
+            "element field: a value left over when the index is out of bounds",
+            "element field: many writes"
         ],
         "deferred": {}
     },
@@ -1944,6 +1956,23 @@
             "impl: a constant taken apart by patterns, closures and throws is whole for the next read",
             "impl: computed constants are the values their initializers made, shared by each use",
             "impl: cases and fields spliced from nested types"
+        ],
+        "deferred": {}
+    },
+    "element-field-samples.ts:elementFieldSamples": {
+        "claimed": [
+            "element field: read from an owned and a shared vector",
+            "element field: written at a longer path, `:=` giving the old value",
+            "element field: lent to a function, and given by one",
+            "element field: viewed, taken apart, matched and looped over",
+            "element field: looped over with a walker of its own",
+            "element field: a loop over a field of a named view",
+            "element field: one lens made of two",
+            "element field: indexes run first, then the value, then the bounds check",
+            "element field: a value and an index that use the vector",
+            "element field: a value that takes its type from the field",
+            "element field: a value left over when the index is out of bounds",
+            "element field: many writes"
         ],
         "deferred": {}
     },

@@ -100,6 +100,8 @@ import {
     releasedArguments,
 } from '../typed-ir/place-semantics.ts';
 import { constructorKeyOf, nativeName } from '../definition-names.ts';
+import { runtimeErrorRow } from '../runtime-errors.ts';
+import { runtimeImportErrors } from '../runtime-imports.ts';
 import { annotateLinearTypes } from './annotate-linear-types.ts';
 import { linearConstructorId, lowerLinearSignature, lowerLinearType } from './linear-types.ts';
 
@@ -298,6 +300,8 @@ class Lowering {
     private readonly splits = new WeakMap<Statement, Held & { kind: 'parts' }>();
     /** The storage behind the focus of such a loan, by the focus's place. */
     private readonly loanOwners = new Map<string, SlotRef[]>();
+    /** The natives whose call throws nothing, though they may: see `restoreErrors`. */
+    private readonly silent = new Set<ValueId>();
     private next = 0;
     private origin: string;
 
@@ -324,6 +328,7 @@ class Lowering {
                 if ('out' in i && i.out.type.tag === 'plain')
                     this.types.set(i.out.id, i.out.type.value);
                 if ('out' in i && i.out.type.tag === 'flow') this.flows.set(i.out.id, i.out.type);
+                if (i.op === 'global') this.restoreErrors(i);
                 nestedBlocks(i).forEach(index);
             });
         };
@@ -334,6 +339,22 @@ class Lowering {
             ...unit.functions.map((fn) => readOnlyLenses(unit, fn.body, fn)),
         ])
             lenses.forEach((id) => this.readOnly.add(id));
+    }
+
+    /**
+     * A native that may throw gives an outcome however it is called. Where the arguments of a call
+     * leave it nothing to throw, its type here still says that it may, and `silent` that this does
+     * not.
+     */
+    private restoreErrors(i: Instruction & { op: 'global' }): void {
+        const type = this.types.get(i.out.id);
+        const errors = runtimeImportErrors(this.runtime(i.instance.definition));
+        if (type?.tag !== 'fn' || type.throws || !errors.length) return;
+        this.types.set(i.out.id, {
+            ...type,
+            throws: runtimeErrorRow(...errors) as SemanticType,
+        });
+        this.silent.add(i.out.id);
     }
 
     /** Fills in `usedAtOnce` for `dup(~v[i])` and `dup(~v[i][j])`. */
@@ -1782,7 +1803,7 @@ class Lowering {
                     kind: 'global',
                     name: this.global(i),
                     definition: this.runtime(i.instance.definition),
-                    type: type(),
+                    type: this.types.get(i.out.id) ?? type(),
                 };
             // What a function needs of nothing changes only its type. A real dependency is
             // read by `need`, which is rejected.
@@ -2040,7 +2061,7 @@ class Lowering {
          */
         const make = (given: Var[]): void => {
             // Its type says that it may throw, and there is no path for what it will not do.
-            if (signature.throws && i.throwsNothing)
+            if (signature.throws && (i.throwsNothing || this.silent.has(i.callee)))
                 this.write({ op: 'let', pattern: constructOf('Ok', given), value: call });
             else if (signature.throws) {
                 const left = finals();

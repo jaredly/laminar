@@ -1,4 +1,4 @@
-import type { Lens, Linear } from './ast.ts';
+import type { AssignedPlace, Lens, Linear } from './ast.ts';
 import { key } from '../keys.ts';
 
 /**
@@ -18,11 +18,14 @@ import { key } from '../keys.ts';
  * borrows. Any other use of the destination's root leaves the assignment as written, for the
  * borrow rules to refuse.
  *
+ * An assignment to a field of an element, `v[i].x := e`, is always rewritten: `e` runs before the
+ * element is borrowed, whatever it does. If `e` takes `v` away, the destination reports it.
+ *
  * The assigned value needs a mutable binding. An index is only read.
  */
 export function normalizeAssignments(source: Linear, readers: ReadonlySet<string>): Linear {
-    // A local that hides a native reader gets no rewriting.
-    if (binds(source, readers)) return source;
+    // Under a local that hides a native reader, nothing is known to be a read.
+    const hidden = binds(source, readers);
     let next = 0;
     const visit = (n: any): any => {
         if (!n || typeof n !== 'object') return n;
@@ -35,10 +38,12 @@ export function normalizeAssignments(source: Linear, readers: ReadonlySet<string
     const rewrite = (n: Linear & { type: 'assign' }): Linear => {
         const destination = place(n.lens);
         if (!destination?.indexed) return n;
-        const reads: Place[] = [];
-        if (!onlyReads(n.value, destination.root, reads, readers)) return n;
-        // A read of a sibling field never needed the destination's borrow to wait.
-        if (!reads.some((read) => overlaps(read.fields, destination.fields))) return n;
+        if (!destination.part) {
+            const reads: Place[] = [];
+            if (hidden || !onlyReads(n.value, destination.root, reads, readers)) return n;
+            // A read of a sibling field never needed the destination's borrow to wait.
+            if (!reads.some((read) => overlaps(read.fields, destination.fields))) return n;
+        }
         const bindings: { name: string; value: any; mut: boolean; loc: number }[] = [];
         const temporary = (value: any, kind: string, mut: boolean) => {
             const name = `%${kind}${next++}`;
@@ -61,7 +66,7 @@ export function normalizeAssignments(source: Linear, readers: ReadonlySet<string
                 pat: { type: 'id', text: b.name, loc: b.loc },
                 value: b.value,
                 body,
-                ...(b.mut ? { mut: true } : {}),
+                ...(b.mut ? { mut: true, assigns: assignedPlace(n.lens) } : {}),
                 loc: n.loc,
             }),
             { ...n, lens, value },
@@ -75,24 +80,40 @@ type Place = {
     /** The fields from the root to the first index, which say what part of it is borrowed. */
     fields: string[];
     indexed: boolean;
+    /** Whether it is a field of an element, as against an element. */
+    part: boolean;
     /** The index expressions, which run before the place is focused. */
     indexes: unknown[];
 };
 
 /** A chain of fields and indexes from a name, or undefined for any other lens. */
 function place(n: any): Place | undefined {
-    if (n?.type === 'id') return { root: n.text, fields: [], indexed: false, indexes: [] };
+    if (n?.type === 'id')
+        return { root: n.text, fields: [], indexed: false, part: false, indexes: [] };
     if (n?.type !== 'index' && n?.type !== 'field') return undefined;
     const target = place(n.target);
     if (!target) return undefined;
     if (n.type === 'index')
-        return { ...target, indexed: true, indexes: [...target.indexes, n.index] };
+        return {
+            ...target,
+            indexed: true,
+            part: false,
+            indexes: [...target.indexes, n.index],
+        };
     return target.indexed
-        ? target
+        ? { ...target, part: true }
         : {
               ...target,
               fields: [...target.fields, key('field', String(n.name?.text ?? n.name))],
           };
+}
+
+/** The place `n` names, which `place` accepted, as plain data. */
+function assignedPlace(n: Lens): AssignedPlace {
+    if (n.type === 'id') return { root: n.text, steps: [] };
+    if (n.type !== 'index' && n.type !== 'field') throw new Error('Expected a place');
+    const { root, steps } = assignedPlace(n.target);
+    return { root, steps: [...steps, n.type === 'index' ? { element: true } : { field: n.name }] };
 }
 
 /** Whether one path of fields leads to, or passes through, what the other does. */

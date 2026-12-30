@@ -1,4 +1,5 @@
 import { nativeName } from '../definition-names.ts';
+import { avoidableError, ruledOutError } from '../runtime-imports.ts';
 import {
     freeVars,
     type Block,
@@ -43,6 +44,30 @@ export function hasPutBack(type: LinearType | undefined): boolean {
     }
 }
 
+/** The union that a function raises, if its type lists every case. */
+const raisedCases = (type: LinearType) => {
+    const raised = type.tag === 'fn' && type.result.tag === 'outcome' && type.result.raised?.[0];
+    return raised && raised.tag === 'union' && raised.row.tag === 'record' ? raised.row : undefined;
+};
+/** The error that the type of a native leaves out, which its arguments may rule out. */
+function omittedError(
+    { definition }: Expr & { op: 'global' },
+    declared: LinearType,
+): string | undefined {
+    const error = definition === undefined ? undefined : avoidableError(definition);
+    const cases = raisedCases(declared);
+    return error && cases && !cases.fields.some((f) => f.name === error) ? error : undefined;
+}
+/** The type of a native without the case `error` of what it raises. */
+function withoutRaised(type: LinearType, error: string): LinearType {
+    const row = raisedCases(type);
+    if (!row || type.tag !== 'fn' || type.result.tag !== 'outcome') return type;
+    const [, ...finals] = type.result.raised!;
+    const fields = row.fields.filter((f) => f.name !== error);
+    const raised = [{ tag: 'union' as const, row: { ...row, fields } }, ...finals];
+    return { ...type, result: { ...type.result, raised } };
+}
+
 /** Validate a typed scope while reading each operand through its binding. */
 export function verifyLinearTypes(
     declarations: LinearDeclarations,
@@ -53,6 +78,10 @@ export function verifyLinearTypes(
     rootOrigin?: string,
 ): void {
     const types = new Map<string, LinearType>();
+    /** The whole numbers that variables hold. */
+    const literals = new Map<string, bigint>();
+    /** Variables that hold a native whose type leaves out an error, which a call has to rule out. */
+    const narrowed = new Map<string, string>();
     let origin = rootOrigin;
     const requireType = (type: LinearType | undefined, what: string): LinearType =>
         type ?? fail(`${what} has no lowered type`, origin);
@@ -145,6 +174,14 @@ export function verifyLinearTypes(
             if (statement.value.op === 'trap' && statement.pattern.kind === 'bind')
                 bind(statement.pattern.var, declared);
             else pattern(statement.pattern, declared);
+            const { value } = statement;
+            if (statement.pattern.kind === 'bind') {
+                const { id } = statement.pattern.var;
+                if (value.op === 'constant' && typeof value.value === 'bigint')
+                    literals.set(id, value.value);
+                const omitted = value.op === 'global' && omittedError(value, declared);
+                if (omitted) narrowed.set(id, value.definition!);
+            }
         }
         const result = type(block.result);
         if (expected && !diverges(block)) matches(result, expected, 'block result');
@@ -206,7 +243,12 @@ export function verifyLinearTypes(
                 const instantiated = mapLinearType(scheme, (type) =>
                     type.tag === 'variable' ? (variables.get(type.id) ?? type) : type,
                 );
-                exact(instantiated, declared, `global ${expr.name}`);
+                const omitted = !global && omittedError(expr, declared);
+                exact(
+                    omitted ? withoutRaised(instantiated, omitted) : instantiated,
+                    declared,
+                    `global ${expr.name}`,
+                );
                 return;
             }
             case 'string':
@@ -261,6 +303,18 @@ export function verifyLinearTypes(
             case 'call': {
                 const callee = type(expr.callee);
                 if (callee.tag !== 'fn') return fail('callee has no function signature', origin);
+                const native = narrowed.get(expr.callee.id);
+                if (
+                    native !== undefined &&
+                    !ruledOutError(
+                        native,
+                        expr.args.map((arg) => ({ literal: literals.get(arg.id) })),
+                    )
+                )
+                    fail(
+                        `a call of ${native} omits checked error ${avoidableError(native)}, which its arguments do not rule out`,
+                        origin,
+                    );
                 sameLength(expr.args, callee.args, 'call');
                 expr.args.forEach((arg, i) =>
                     matches(type(arg), callee.args[i]!, `argument ${i + 1}`),

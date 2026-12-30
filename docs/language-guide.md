@@ -132,10 +132,16 @@ TypeScript backend where supported. Do not assume every platform adapter support
 Unsigned words have their fixed widths, including wrapping arithmetic.
 
 There is no implicit conversion between established numeric types. Use `Float.fromInt`,
+`Float.fromInteger` (from any whole number type),
 `Float.round`, `Float.floor`, `Float.ceil`, `Float.trunc`, `Int.fromInteger`, or
 `U8.fromInteger` / `U32.fromInteger` / `U64.fromInteger`. Integer conversions truncate to the
 result width; they are not checked range conversions. `Char.code` returns a character's code,
 and `Char.fromCode` validates a Unicode scalar.
+
+`Int` and `Float` have `abs`, `min` and `max`, and `Float` has `sqrt`, `sin` and `cos`, which take
+radians. None of them throws. `Float.min` and `Float.max` are NaN if either argument is, and
+`Float.sqrt` is NaN below zero. The last digits of `Float.sin` and `Float.cos` can differ between
+backends. See [builtin modules](builtin-modules.md) for the edge cases.
 
 `String.charCount(text)` counts Unicode scalar values and `String.byteCount(text)` counts UTF-8
 bytes. `String.split(text, separator)` splits on literal, non-overlapping separators and keeps
@@ -181,7 +187,7 @@ trailing `&&` or `||` on the next line. A trailing operator with no operand is a
 naming the missing operand.
 
 Integer arithmetic wraps at its fixed width; integer division and remainder can raise
-`DivisionByZero`. String
+`DivisionByZero`, unless [the divisor is a literal other than zero](#runtime-failures). String
 interpolation reads its inputs like any other value expression, so an owned `mut` value that is not a
 [scalar](#scalars-are-copied) is consumed by it. Use `dup(~x)` to interpolate a copy and keep `x`. Interpolate
 supported display values such as scalars and strings; arbitrary containers and opaque values do
@@ -190,7 +196,9 @@ not acquire a display conversion merely because the CLI can print a final result
 ## Functions and types
 
 Definitions infer parameter, result, ownership, dependency, error, and effect information.
-A separate signature uses `::`; parameter and result annotations use `:`.
+A separate signature uses `::`; parameter and result annotations use `:`. Put `mut` before the result's
+type, as in `fn origin(): mut {x: Int} { {x: 0} }`, to say that the caller owns the result; returning a
+shared value there is an error. With no `mut`, the ownership of the result is inferred.
 
 ```laminar
 identity :: (a) => a
@@ -1013,6 +1021,26 @@ Vector indexing is **lens-only**. A bare `v[i]` in value position is rejected. C
 Nested index lenses are supported. Elements cannot change type or remain empty, and bounds
 failures are checked errors.
 
+A field of an element is a place in the same way, at any depth: `!v[i].x`, `~v[i].x`,
+`v[i].x = value`, `world.items[i].pos.x = value`. It is short for a view of the element and then of
+its field, which ends with the expression (or, for `let x = ~v[i].x`, with the scope of `x`):
+
+```laminar
+try {
+    let mut points = [:{x: 1, y: 2}, {x: 3, y: 4}:]
+    points[1].x = !points[0].y + 5
+    let old = points[0].y := 9
+    (old, points)
+} catch {
+    _ -> (0, [::])
+}
+```
+
+The result is `(2, [:{x: 1, y: 9}, {x: 7, y: 4}:])`. An assignment to a field of an element runs the
+index first, then the value, and only then borrows the element and checks the index. So the value may
+use the vector, and it has run even if the index turns out to be out of bounds. The view borrows the
+whole vector: `f(~v[0].x, ~v[1].x)` is rejected, as `f(~v[0], ~v[1])` is.
+
 ```laminar
 try {
     let mut v = [:10, 20:]
@@ -1072,7 +1100,7 @@ spreads evaluate before place spreads are taken, allowing this form.
 Nominal records also have fields, but their nominal type must already be known at the access.
 Their declared field types cannot be changed by assignment. A field-only function without a
 signature generally infers a structural record parameter; annotate it if it must accept a
-particular nominal record.
+particular nominal record, as in `fn getX(p: Point) { p.x }`.
 
 ## Unions and nominal types
 
@@ -1336,7 +1364,8 @@ These are available without imports:
 | `Vector` | `array`, `size`, `swapElements`, `slice` |
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` |
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` |
-| `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` |
+| `Float` | `fromInt`, `fromInteger`, `round`, `floor`, `ceil`, `trunc`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` |
+| `Int` | `abs`, `min`, `max` |
 | `Int`, `U8`, `U32`, `U64` | `fromInteger` |
 | `Bool` | `not` |
 | `List` | `map`, `filterMap`, `all`, `tryMap` |
@@ -1344,7 +1373,8 @@ These are available without imports:
 | `Vector`, `List` | `walk`, `walkMut`, likewise |
 
 The old global spellings (`size`, `array`, `charList`, `toFloat`, etc.) have been removed.
-`List` collection members and `Char` predicates are bundled Laminar definitions checked as part
+`List` collection members, `Char` predicates, and `abs`, `min`, `max` and `Float.fromInteger` are
+bundled Laminar definitions checked as part
 of the prelude, so they need no import and have the same tooltips and member lookup as native
 members. `Option` has its
 constructors; `Result(a, e)` is the prelude nominal union `[Ok(a), Err(e)]`. See
@@ -1433,13 +1463,14 @@ fn report(n) {
 (report(0), report(1), report(2), report(3))
 ```
 
-A catch arm for an error the body cannot throw is rejected as unreachable. A final `...rest`
+A catch arm for an error the body cannot throw is rejected as unreachable, apart from
+[two errors that arguments can rule out](#runtime-failures). A final `...rest`
 arm can bind the remaining error cases. A top-level expression cannot leave any checked error
 uncaught, except under defer mode's allowance above: there an error beyond the declared row
 escapes, is reported, and aborts the run, and no `try` catches it. Wrap fallible work in
 `try/catch`, or let an explicit platform's driver handle it.
 Even operations that seem safe for a particular input, such as indexed access or integer
-division, may have an inferred error contract to handle.
+division by a variable, may have an inferred error contract to handle.
 
 A signature `={[A, B(Int)]}>` bounds the body's errors. With a union in the braces, that union
 specifies the thrown row and a separate variable covers dependencies. `={e, []}>` allows
@@ -1536,11 +1567,11 @@ The built-in labels are below. Each label has one payload type in every throws r
 
 | Label | Raised by |
 | --- | --- |
-| `DivisionByZero` | `/` and `%` |
+| `DivisionByZero` | `/` and `%` on whole numbers, unless the divisor is a literal other than zero |
 | `NegativeShift(Int)` | `bitShiftLeft` and `bitShiftRight` with a negative count |
 | `IntConversion(Float)` | `Float.round`, `Float.floor`, `Float.ceil` and `Float.trunc` when the result is not an Int |
 | `InvalidCharCode(Int)` | `Char.fromCode` for a value that is not a Unicode scalar value |
-| `InvalidArrayLength(Int)` | `Vector.array` with a negative length |
+| `InvalidArrayLength(Int)` | `Vector.array` with a negative length, unless the length is a literal that is not negative |
 | `ResourceLimit(String)` | `Vector.array` with a length the backend cannot represent, raised before allocating |
 | `IndexOutOfBounds({index: Int, length: Int})` | `v[i]` and `Vector.swapElements` |
 | `InvalidSlice({start: Int, end: Int, length: Int})` | `Vector.slice` |
@@ -1548,9 +1579,19 @@ The built-in labels are below. Each label has one payload type in every throws r
 | `AssertionFailed(String)` | `assert` and `assertEqual` |
 | `IoError({operation: String, resource: String, message: String})` | Console output on the default platform, such as `Console.print` and `Console.write` |
 
-`/` and `%` declare `DivisionByZero` for Float too, although Float division by zero produces an
-infinity or NaN and raises nothing. A Float division therefore needs a handler, or its function
-must declare the error, even though it never fails.
+A call lists an error only where its arguments leave it possible:
+
+- Dividing a Float raises nothing: division by zero gives an infinity or NaN. Nor does `n / 2` or
+  `n % 2`, whose divisor is written out and is not zero. A name for a number, as in
+  `let two = 2` and then `n / two`, does not count.
+- `Vector.array(9, x)` cannot raise `InvalidArrayLength`. It can still raise `ResourceLimit`.
+- A function that is generic over numbers, such as `fn ratio(a, b) { a / b }`, may be given whole
+  numbers, so it keeps `DivisionByZero` wherever it is used. Annotate a parameter as Float to drop it.
+- The types of the operands have to be known by the end of the closure, `try` body or loop body that
+  divides them. If only later code says that they are Floats, the error stays; annotate one of them.
+
+A `catch` may name `DivisionByZero` or `InvalidArrayLength` even where nothing in its `try` raises
+it, so that changing a divisor or a length does not make an arm an error.
 
 A program that checks has its domain failures in its throws rows, and can catch them. These are
 the exceptions:
@@ -1558,12 +1599,15 @@ the exceptions:
 - **Host memory exhaustion** in an implicit allocation aborts the program with a message. The
   standalone C executable names the operation and exits with status 71. Representation limits, such
   as `ResourceLimit`, are raised as checked errors before anything is allocated.
-- **Stack exhaustion** from deep recursion is fatal. Standalone C executables print
-  `laminar: stack exhaustion: recursion is too deep` and exit with status 71. Other hosts and
-  builds do what their runtime does: Go, TypeScript and direct Wasm report the runtime's own
-  error. Some C builds stay silent: platform builds with the host's own `main`, C libraries,
-  hot-reload hosts, C that `laminar emit` writes for a hand-built program, threads other than the
-  main thread, and an unlimited stack limit.
+- **Stack exhaustion** from deep recursion is fatal. C executables for the default platform, from
+  `laminar run` or `laminar build`, print `laminar: stack exhaustion: recursion is too deep` and
+  exit with status 71. So do standalone C executables. Go, TypeScript and direct Wasm report their
+  runtime's own error. The other C builds get no signal handler and die of a segmentation fault:
+  platforms whose host has its own `main`, C libraries, threads other than the main thread, and an
+  unlimited stack limit.
+- **A program that a signal ends** cannot say why. `laminar run` names the signal, as in
+  `laminar: the program was ended by SIGSEGV (often a stack overflow: recursion that is too deep)`.
+  An executable from `laminar build` that you start yourself leaves that to your shell.
 - **Default `ts` integers.** The default TypeScript target keeps `Int` within ±(2^53 − 1). A result
   outside that range stops the program with `LaminarTrap: Int exceeds the safe range; use exact
   integers`, even when the throws row is empty. This is a current limitation and an open design
@@ -1915,7 +1959,7 @@ adds a newline and `Console.write(String)` does not. Neither is an unqualified b
 result display. Use string interpolation for supported scalar values. For input, files, or
 randomness, choose an explicit platform such as [demo-io](../examples/platforms/demo-io/Readme.md),
 which has native, Go and Node/TypeScript adapters. Those operations are not available on the
-bundled platform: for example, direct Wasm has no stdin or file imports, and the browser's
+bundled platform (though the [`Rng` module](#random-numbers) needs only a seed): for example, direct Wasm has no stdin or file imports, and the browser's
 bundled host only receives a stdout callback.
 
 The bundled platform runs on `reference`, `js`, direct `wasm`, `native`, `go`, `ts`, and
@@ -1984,6 +2028,28 @@ byte codec `Schema.encodeBytes` / `Schema.decodeBytes`, and the typed JSON codec
 [platform author guide](platform-author-guide.md#the-snapshot-and-transport-byte-format) documents
 the byte format and limits.
 
+### Random numbers
+
+The compiler-supplied `Rng` module is a random number generator that starts from a seed, so it needs
+no platform. The same seed gives the same sequence on every backend. Like `Json` below, it is imported
+explicitly and needs no file loader:
+
+```laminar
+import Rng
+
+fn main() {
+    let mut rng = Rng.seeded(42)
+    let die = Rng.int(~rng, 1, 7)
+    let x = Rng.float(~rng)
+    Console.print("${die} ${x}")
+}
+```
+
+`Rng.int(~rng, low, high)` is in `[low, high)` and gives `low` for an empty range. `Rng.float(~rng)` is
+in `[0.0, 1.0)`. `Rng.next(~rng)` gives 64 random bits as a `U64`. An `Rng` is a small record: keep it
+in your state, and lend it to what draws from it. For a new sequence each run, get the seed from a
+platform. It is not for secrets.
+
 ### JSON
 
 The compiler-supplied `Json` module is imported explicitly (`import Json`) and needs no file
@@ -2045,7 +2111,7 @@ are converted by a checked decimal-to-binary64 conversion; overflowing/non-finit
 - **Trying to put a lens in data:** a tuple, record or list cannot hold lenses. Make one lens on the larger
   thing, such as `~(a, b)` or `~[a, ...rest]`; see [How to think about lenses](#how-to-think-about-lenses).
 - **Keeping borrowed views live too long:** finish their nested block before accessing the owner.
-- **Reading a vector as `v[i]`:** use a copying or borrowing lens form and handle checked errors.
+- **Reading a vector as `v[i]` or `v[i].x`:** use a copying or borrowing lens form and handle checked errors.
 - **Using `[]` for a vector:** it is a list; vectors use `[: ... :]` and `[::]`.
 - **Using `alias` as a nominal type, or `type` as an alias:** `alias Name = Backing` is structural
   and shares its backing type; only `type Name = Backing` creates a new nominal identity. `alias`

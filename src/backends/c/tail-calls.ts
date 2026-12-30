@@ -155,5 +155,14 @@ export function loopSelfTailCalls(
         jump: 'continue;',
         loop: 'for (;;)',
     });
-    return loop ? [loop] : body;
+    if (!loop) return body;
+    // A parameter may have been read only to pass it on, which a jump does by leaving it alone.
+    const kept = new Set<string>();
+    visit(loop.body, (s) => {
+        const texts = isLocal(s) ? [String(s.value ?? '')] : expressions(s).map(String);
+        for (const text of texts)
+            words(text.replace(/^\w+ = /, '')).forEach((word) => kept.add(word));
+    });
+    const unread = fn.parameters.filter((p) => !kept.has(p.name));
+    return [{ ...loop, body: [...unread.map((p) => `(void)${p.name};`), ...loop.body] }];
 }

@@ -131,6 +131,12 @@ export const tag = (low: WasmLowering, name: string): number => {
 export const constructorTag = (low: WasmLowering, name: string): number =>
     tag(low, low.tagNames.find((n) => reportingName(n) === name) ?? name);
 
+/** Whether what has this ABI may raise `name`: a native's arguments can rule out some errors. */
+export const raises = (low: WasmLowering, abi: string, name: string): boolean => {
+    const { error } = low.abis.get(abi)!;
+    return !!error && layout(low, error).fields.some((f) => f.name === name);
+};
+
 /** Sets the error global to a checked-error case with `payload`. The caller then returns. */
 export function raise(low: WasmLowering, b: Builder, name: string, payload: I): void {
     b.emit(globalSet('error', call('make_union', i32(constructorTag(low, name)), payload)));

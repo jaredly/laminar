@@ -83,6 +83,12 @@ export const snippets: readonly string[] = [
     'fn x(own ~A: ~A) ()',
     '{fn x(0x1) !x}',
     'fn (~A.B) ()',
+    // A result written `mut`
+    'fn f(x: Float): mut Float { x }',
+    'fn f(mut ~p: mut ~P): mut ~Int { ~p.x }',
+    'fn f(mut ~p: mut a/b): mut a/b { ~p }',
+    'fn (x: A): mut Vector(A) [:x:]',
+    'fn (): mut {x: Int} { {x: 1} }',
     '{let A.B.() = {~()}\nA}',
     "fn (mut A.B.{}) 'c'()",
     // Expressions and lenses

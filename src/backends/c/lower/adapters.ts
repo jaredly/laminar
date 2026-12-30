@@ -7,7 +7,7 @@ import type { Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { cText } from './code.ts';
 import type { CLowering } from './module.ts';
-import { cell, declare, type FunctionState, type Lens } from './state.ts';
+import { cell, declare, storeLent, type FunctionState, type Lens } from './state.ts';
 import { noFinish, read } from './storage.ts';
 
 /** A lens as an argument of a call, and what ends it after the call. */
@@ -30,9 +30,11 @@ export function adapt(
     // live endpoint addresses; the call's results stay in whatever it points at.
     const reusable = !escapes && lens.finish === noFinish && homogeneous(layout, id);
     if (reusable) {
+        // An incoming lens is passed on as it is, with nothing left to write back after the call.
+        storeLent(f, lens.view, body);
         const data = storage.get(lens.view);
-        const existing = f.physicalLenses.find(
-            (p) => p.layout === id && sameStorage(storage, data, p.data),
+        const existing = f.parameters.find(
+            (p) => p.layout === id && sameStorage(storage, data, p.live),
         );
         if (existing) return { expression: existing.expression, finish: noFinish };
     }

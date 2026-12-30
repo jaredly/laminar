@@ -99,6 +99,7 @@ import {
 } from '../src/backends/ts/runtimeExportNames.ts';
 import { format as formatTypeScript } from 'oxfmt';
 import { runCacheCommand } from '../src/cache-command.ts';
+import { endedBySignalMessage } from '../src/resource-limits.ts';
 import { COMPILER_VERSION } from '../src/compiler-version.ts';
 import { ItemCache, sessionOf } from '../src/item-cache.ts';
 import { DirectoryItemBacking, itemStoreRoot } from '../src/cache/item-store.ts';
@@ -1046,6 +1047,7 @@ async function main(argv: string[]): Promise<number> {
                 });
                 process.stdout.write(result.stdout);
                 process.stderr.write(result.stderr);
+                if (result.signal) console.error(endedBySignalMessage(result.signal));
                 return result.status;
             }
             if (!args.output)
@@ -1288,6 +1290,7 @@ async function main(argv: string[]): Promise<number> {
                 if (args.time) {
                     console.log(`Time: ${Date.now() - start}ms`);
                 }
+                if (signal) console.error(endedBySignalMessage(signal));
                 resolve(code ?? (signal ? 1 : 0));
             });
         });

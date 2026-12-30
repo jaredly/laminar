@@ -106,7 +106,7 @@ fn halve(n) {
     if n % 2 != 0 { throw Odd(n * 1) } else { n / 2 }
 }
 
-// The platform accepts only its own errors, so the arithmetic and bounds ones are handled here too.
+// The platform accepts only its own errors, so the bounds one is handled here too.
 fn main() {
     try {
         Console.print(describe("42"))
@@ -119,7 +119,6 @@ fn main() {
         Console.print("${twice(halve, 6)}")
     } catch {
         Odd(n) -> Console.print("${n} is odd")
-        DivisionByZero -> Console.print("division by zero")
         IndexOutOfBounds(_) -> Console.print("index out of bounds")
     }
 }
