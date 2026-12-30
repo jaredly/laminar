@@ -1,7 +1,9 @@
 # Language feature × backend matrix
 
-Status as of **2026-12-29**, after [`for` loops](done/for-loops-plan.md). This is a hand-maintained overview
-for comparing the backends at a glance. The detailed and authoritative sources remain:
+Status as of **2026-12-30**, after [`for` loops](done/for-loops-plan.md) and
+[game-2d on direct Wasm in the web editor](done/game-2d-wasm-playground.md). This is a
+hand-maintained overview for comparing the backends at a glance. The detailed and authoritative
+sources remain:
 
 - [`docs/architecture.md`](architecture.md) — pipeline stages and which IR each backend consumes
 - [`docs/linear-ir.md`](linear-ir.md) — the value-passing backend's supported subset
@@ -18,10 +20,10 @@ for comparing the backends at a glance. The detailed and authoritative sources r
 | --- | --- | --- | --- |
 | **Reference** | `reference` (`run`, `test`) | Typed IR, interpreted by `src/eval-typed.ts`; behavioral oracle | Playground reference interpreter; `foreign` hooks for platform operations |
 | **Linear / JS** | `linear` (`emit`), `js` (`emit`, `run`) | Typed IR → verified linear IR → printed IR or JavaScript runtime; no concrete layouts or target config | Value-passing only |
-| **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build`, `dev` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser` |
+| **TypeScript** | `ts` (`check`, `emit`, `build`, `run`), `ts-browser` (`emit`, `build`, `dev` for platforms) | Optimized typed IR → standalone TypeScript module; keeps definitions generic | `ts-node`, `ts-browser`; playground TypeScript |
 | **C** | `native` (alias `c`) | Concrete IR → C11, compiled by `clang` | `c-native` |
 | **Go** | `go` | Concrete IR → Go | `go-native` |
-| **Direct Wasm** | `wasm` (`check`, `emit`, `build`, `run`), `wasm-direct-browser` (`emit`, `build` for platforms) | Concrete IR → Wasm binary emitted in TypeScript; no external assembler | `wasm-node` (standalone/runner), `wasm-direct-node`, `wasm-direct-browser` |
+| **Direct Wasm** | `wasm` (`check`, `emit`, `build`, `run`), `wasm-direct-browser` (`emit`, `build` for platforms; playground Direct Wasm) | Concrete IR → Wasm binary emitted in TypeScript; no external assembler | `wasm-node` (standalone/runner), `wasm-direct-node`, `wasm-direct-browser` |
 
 ## Language features
 
@@ -130,8 +132,8 @@ explain the non-obvious cells.
     platform packages/adapters are rejected for `--target js`/`linear`; tasks, dependencies and
     host-file/network operations are outside the linear subset.
 18. Through the direct profiles `wasm-direct-node` (authored Node host) and
-    `wasm-direct-browser` (embedded page product). Standalone `wasm` has no platform adapter
-    unless the application's manifest selects one.
+    `wasm-direct-browser` (embedded page product, and the playground's `game-2d` backend).
+    Standalone `wasm` has no platform adapter unless the application's manifest selects one.
 19. In the playground, `Compiled TypeScript` swaps definitions and runs REPL cells; the CLI
     `--hot-reload` and `--repl` flags do not run it. `laminar dev` swaps a `ts-browser` program in a
     page when the page can keep its values, and reloads otherwise (see
@@ -178,7 +180,7 @@ boundary accepts a typed wire subset; the full per-profile table is in
 | Functions, reusable and `once`, both ways and in data | Only with ABI 3 (`boundary/function-field`) | Only with ABI 3 | Only with ABI 3 | No | — |
 | Read-only `~T` of data, owned lenses, lens results, `linear` or throwing functions | No | No | No | No | — |
 | Scheduler / runtime services at the boundary | Rejected (`boundary/no-scheduler`) | Yes (adapter `"scheduler": true`, e.g. `demo-net`), under ABI 3 [by its own rules](host-invariants.md#tasks-on-go); an `!Async` operation takes a context | Yes (suspending mode); an `!Async` operation may give a promise, and an `!Async` entry does | Rejected (`boundary/no-scheduler`) | — |
-| Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl`, `game-2d` (ABI 3) | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper` | Playground hooks for `demo-io`/bundled platform |
+| Shipped platform adapters (examples) | `portable-cli`, `demo-io`, `restricted`, `sqlite`/`sqlite-repl`, `game-2d` (ABI 3) | `portable-cli`, `demo-io`, `demo-net`, `go-http`, `worker-queue`, `restricted` | `ts-node` for `portable-cli`, `demo-io`, `tea-ui`, `worker-queue`, `sqlite`/`sqlite-repl`; `ts-browser` for `tea-ui`, `retained-values` | `wasm-direct-node` for `portable-cli`, `demo-io`, `stepper`; `wasm-direct-browser` for `stepper`, `game-2d` | Playground hooks for `demo-io` and bundled platforms (including `game-2d`) |
 
 ### Runtime host notes
 
@@ -209,4 +211,7 @@ example adapters are the reference, not the limit of the compiler.
   generator. There are no file, task, channel, or socket imports. The explicit-platform
   products (`wasm-direct-node`, `wasm-direct-browser`) get I/O only through authored hosted
   operations; `wasm-direct-browser` provides no native stdout/stdin/file capability, and neither
-  has a scheduler.
+  has a scheduler. In the playground, `game-2d` runs through `wasm-direct-browser`, whose host calls
+  the by-value frame entries once per frame so the application's `State` crosses as data. On this
+  backend a function value in `State` produces a boundary diagnostic; the Reference interpreter
+  and TypeScript playground engines still run it.

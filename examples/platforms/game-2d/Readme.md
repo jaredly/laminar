@@ -4,9 +4,10 @@ The `local:game-2d` platform gives an application one fixed-size screen, shape a
 through hosted `Draw` calls, and per-frame mouse and keyboard `Input`. Each frame, `step` updates
 state in place through a lens, while `draw` and `done` read it through a read-only lens. The native
 adapter keeps state in its SDL2 host (boundary ABI 3). The web editor runs the same applications
-in a canvas preview.
+in a canvas preview on the Reference interpreter, TypeScript, and Direct Wasm backends.
 
 - Plan: [A 2D game platform (C first)](../../../docs/done/2d-game-platform.md)
+- Plan: [game-2d on direct Wasm in the web editor](../../../docs/done/game-2d-wasm-playground.md)
 - Author guide: [A 2D game platform (C first)](../../../docs/platform-author-guide.md#a-2d-game-platform-c-first)
 
 ## Contract
@@ -105,10 +106,18 @@ when the game starts. See [hot reload](../../../docs/hot-reload.md#hosts-that-ho
 ## Web editor
 
 Start the playground with `bun run web`, select `platforms/game-2d/apps/pong.lm` from the
-example picker, and press **Run** with the TypeScript or Reference interpreter backend. The
-**2D game** pane displays the canvas. Click it or use **Focus game** to send it keyboard input.
-**Close game** delivers `quit` to the application, which draws its final frame before exiting.
-At `fps = 0`, the browser advances the game on each available animation frame.
+example picker, and press **Run** with the TypeScript, Reference interpreter, or Direct Wasm
+backend. The **2D game** pane displays the canvas. Click it or use **Focus game** to send it
+keyboard input. **Close game** delivers `quit` to the application, which draws its final frame
+before exiting. At `fps = 0`, the browser advances the game on each available animation frame.
+
+On Direct Wasm the application runs through the `wasm-direct-browser` adapter, which calls
+`platformPlayStart` and `platformPlayFrame` once per frame and keeps `State` as data between
+calls. `State` must therefore be transferable data on that backend: it can hold only boundary
+data, with no functions, lenses, or other host-bound values. A function value in `State` produces a
+boundary diagnostic on Direct Wasm, while the Reference interpreter and TypeScript engines still
+run it. The adapter sets `maxMemoryPages` to 8192 (512 MiB, grown on demand), which covers stress
+mode.
 
 ## FPS debug overlay
 
@@ -194,8 +203,7 @@ Other limits and deferrals:
 - Outline strokes are 1 logical pixel; circle segment counts derive from the radius and are clamped
   to 12..256.
 - Text is a single embedded 8x8 bitmap font; polygons beyond triangles, images/sprites, audio,
-  retained values for C/Go, and standalone Go, TypeScript browser and direct Wasm adapters are
-  follow-ups.
+  retained values for C/Go, and standalone Go and TypeScript browser adapters are follow-ups.
 
 ## Headless scripted mode
 
@@ -244,9 +252,9 @@ host init, usage or script error.
 | `platform/Draw.lm` | `Draw` effect, `Color`, six hosted operations, `textWidth` and pure color helpers. |
 | `platform/Input.lm` | The `Input` record and list predicates. |
 | `platform/Driver.lm` | `Config`, and `start` and `step`, which draw a frame and say whether it is the last. |
-| `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep` wrappers. |
-| `platform/platform.json` | Inventory, entries, `linkImports`, one `c-native` adapter (ABI 3, executable, repeatable, `pkgConfig: ["sdl2"]`). |
-| `platform/host/browser/` | Web editor host, canvas rendering and input. |
+| `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep`, the by-value `platformPlayStart`/`platformPlayFrame` wrappers, and `platformPlayBrowser`. |
+| `platform/platform.json` | Inventory, entries, `linkImports`, and two adapters: `c-native` (ABI 3, executable, repeatable, `pkgConfig: ["sdl2"]`) and `wasm-direct-browser` (repeatable, by-value entries, `maxMemoryPages: 8192`). |
+| `platform/host/browser/` | Web editor host, canvas rendering, input, and the Direct Wasm frame driver. |
 | `platform/host/c/main.c` | SDL2 host (window, events, frame loop, draw ops) and headless scripted mode. |
 | `apps/pong.lm` | The example game. |
 | `apps/empty.lm` | Minimal smoke app. |
