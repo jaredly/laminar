@@ -82,7 +82,7 @@ test('copy reads and a first-class dup share one type-free helper, including in 
     expect(hot.main!()).toEqual(expected);
 });
 
-test('reference factory exports give each caller a fresh constant result', () => {
+test('reference factories copy constant results and wider host objects', () => {
     const program = checked(`const saved = {branch: {x: 1}}
 fn fromHost(row: {x: Int}) { dup(~row) }`);
     const { code } = compileTs(program, {
@@ -99,7 +99,7 @@ fn fromHost(row: {x: Int}) { dup(~row) }`);
         },
     });
     expect(code).toMatch(/function createProgram[\s\S]*function copyRecord/);
-    expect(code).toMatch(/function saved\(\).*copyRecord\(saved_2\(\)\)/);
+    expect(code).toMatch(/function saved\(\).*copyRecord(?:_\d+)?\(saved_2\(\)\)/);
     const build = buildTs([
         {
             name: 'reference-copy',
