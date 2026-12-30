@@ -141,6 +141,7 @@ const allowedImports: Record<string, readonly string[]> = {
         '../task-library',
         '../types',
         'context',
+        'lens-mode',
         'visit/context',
     ],
     // The patterns of an arm that lists several, which `visit/case` checks through it.

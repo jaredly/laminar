@@ -1,4 +1,4 @@
-import { names, type Lens, type Linear, type Pat } from '../../ast.ts';
+import { names, type Lens, type Linear, type Pat, type Term } from '../../ast.ts';
 import { freshEffect } from '../../../effects.ts';
 import { structuralEqual } from '../../../structural-equal.ts';
 import { undecided, type Handler, type Pending } from '../../../unwind.ts';
@@ -47,7 +47,7 @@ export function forBody(ctx: InferVisitContext, n: For, env: Env): Ty {
     const scope = ctx.ownership.inScope();
     const at: Spot = n.source.type === 'lens' ? n.source.lens : (n.source as Spot);
     const source =
-        n.source.type === 'lens' ? borrowSource(ctx, n.source.lens, mode, env) : undefined;
+        n.source.type === 'lens' ? borrowSource(ctx, n.source, mode, env) : undefined;
     const receiver = source ? source.type : ownSource(ctx, n.source as Linear, mode, env);
     const walk = ctx.requireWalker(mode, receiver, source?.replaceable ?? REPLACEABLE, at);
     const element = source
@@ -120,6 +120,8 @@ function lend(
     type: Ty,
     owners: readonly Binding[],
     name: string,
+    /** The node that finds this loan again. */
+    node: object = at,
 ): { focus: Binding; release: () => void } {
     const focus = ctx.ownership.freshBinding(type);
     focus.root.owners = [...owners];
@@ -138,7 +140,7 @@ function lend(
     });
     ctx.builder.borrows.push({
         id: permit.id,
-        node: ctx.builder.node(at),
+        node: ctx.builder.node(node),
         place: focus.root.place!,
         path: [],
         owners: owners.map((owner) => ({
@@ -159,10 +161,11 @@ function lend(
 /** The source of a `for ~x` or `for mut ~x`, which the loop borrows until it is done. */
 function borrowSource(
     ctx: InferVisitContext,
-    source: Lens,
+    term: Term & { type: 'lens' },
     mode: WalkMode,
     env: Env,
 ): { type: Ty; replaceable: Ty; whole: Binding; release: () => void } {
+    const source = term.lens;
     const view = ctx.lens(source, env);
     const missing = () =>
         ctx.error(
@@ -180,6 +183,8 @@ function borrowSource(
         type,
         view.targets,
         'the source of this loop',
+        // The lens may be a `let`, which has a loan of its own.
+        term,
     );
     const effects = freshEffect();
     const end: Pending<Root> = { what: 'a lens', effects };

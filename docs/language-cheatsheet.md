@@ -46,7 +46,7 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 - `let mut x = ...`, `fn f(mut x)` = owned, assignable. A read consumes it, EXCEPT a scalar (`Int`,
   `Float`, `Bool`, `Char`, `U8`, `U32`, `U64`, number-bounded type variable), which is copied: `n + n`
   is fine; `(v, v)` on a `mut` vector (or String, record, tuple, nominal) is `use-after-move`.
-- Preserve an owned value with `dup(~x)` or shorthand `!x`; also `!r.field`, `!v[i]`. Example:
+- Preserve an owned value with `dup(~x)` or shorthand `!x`; also `!r.field`, `!v[i]`, `!v[i].x`. Example:
   `let mut v = [:6:]` then `let w = dup(~v)`.
 - Consumed storage is empty until reassigned; `n := 7` replenishes it (its type may change).
 - Fresh values are owned and can be used directly. `let a = n` moves an owned `n` into a shared
@@ -115,6 +115,7 @@ into tasks.
 | Vector | `Vector(a)`, `[::]`, `[:a, b:]`; NOT a list |
 | Vector read | ONLY `dup(~v[i])`, `!v[i]`, or borrow `~v[i]`; bare value `v[i]` fails |
 | Vector write | `v[i] := value`; same element type, always restore; needs owned `let mut` vector |
+| Field of an element | `!v[i].x`, `~v[i].x`, `v[i].x = e`, `s.items[i].pos.x = e`; `e` runs before the element is borrowed; bare `v[i].x` fails |
 | Record | `{x: value, y: value}`; `r.x`, `~r.x`; type `{x: Int, ...r}` for open row |
 | Record pattern | `{x, y: renamed}`, `{x, ...rest}`; borrowed patterns cannot bind rest |
 | Add field | `{...r, x: value}` requires x absent |

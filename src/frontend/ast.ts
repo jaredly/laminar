@@ -337,6 +337,11 @@ export type Lens =
     | { type: 'case'; value: Term; matchType?: Id; cases: LensCase[]; loc: Loc }
     /** `async f(x)`: a task that makes the call. `desugarAsync` replaces it. */
     | { type: 'async'; call: AsyncCall; loc: Loc };
+/** Element or field steps from the variable `root`. Plain data, so nothing takes it for a use. */
+export type AssignedPlace = {
+    root: string;
+    steps: ({ element: true } | { field: string })[];
+};
 export type AsyncCall = Linear & { type: 'apply' };
 
 export type Term = Linear | { type: 'lens'; lens: Lens };
@@ -465,6 +470,11 @@ export type Linear =
            * is moved by its one use, and is shared there only if its value is.
            */
           evaluated?: true;
+          /**
+           * Set by `normalizeAssignments` on the value of an assignment that it evaluates ahead:
+           * the place that will hold it, whose type is what the value is expected to be.
+           */
+          assigns?: AssignedPlace;
       }
     | {
           type: 'fn';

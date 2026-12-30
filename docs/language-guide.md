@@ -1013,6 +1013,26 @@ Vector indexing is **lens-only**. A bare `v[i]` in value position is rejected. C
 Nested index lenses are supported. Elements cannot change type or remain empty, and bounds
 failures are checked errors.
 
+A field of an element is a place in the same way, at any depth: `!v[i].x`, `~v[i].x`,
+`v[i].x = value`, `world.items[i].pos.x = value`. It is short for a view of the element and then of
+its field, which ends with the expression (or, for `let x = ~v[i].x`, with the scope of `x`):
+
+```laminar
+try {
+    let mut points = [:{x: 1, y: 2}, {x: 3, y: 4}:]
+    points[1].x = !points[0].y + 5
+    let old = points[0].y := 9
+    (old, points)
+} catch {
+    _ -> (0, [::])
+}
+```
+
+The result is `(2, [:{x: 1, y: 9}, {x: 7, y: 4}:])`. An assignment to a field of an element runs the
+index first, then the value, and only then borrows the element and checks the index. So the value may
+use the vector, and it has run even if the index turns out to be out of bounds. The view borrows the
+whole vector: `f(~v[0].x, ~v[1].x)` is rejected, as `f(~v[0], ~v[1])` is.
+
 ```laminar
 try {
     let mut v = [:10, 20:]
@@ -2059,7 +2079,7 @@ are converted by a checked decimal-to-binary64 conversion; overflowing/non-finit
 - **Trying to put a lens in data:** a tuple, record or list cannot hold lenses. Make one lens on the larger
   thing, such as `~(a, b)` or `~[a, ...rest]`; see [How to think about lenses](#how-to-think-about-lenses).
 - **Keeping borrowed views live too long:** finish their nested block before accessing the owner.
-- **Reading a vector as `v[i]`:** use a copying or borrowing lens form and handle checked errors.
+- **Reading a vector as `v[i]` or `v[i].x`:** use a copying or borrowing lens form and handle checked errors.
 - **Using `[]` for a vector:** it is a list; vectors use `[: ... :]` and `[::]`.
 - **Using `alias` as a nominal type, or `type` as an alias:** `alias Name = Backing` is structural
   and shares its backing type; only `type Name = Backing` creates a new nominal identity. `alias`

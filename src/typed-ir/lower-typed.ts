@@ -1339,7 +1339,7 @@ export function lowerTypedUnit(
         ];
         if (n.pat.type === 'lens') {
             const loan = loanAt(n);
-            walkedLoans.add(loan.id).add(loanAt((n.source as { lens: Lens }).lens).id);
+            walkedLoans.add(loan.id).add(loanAt(n.source).id);
             lensParameters.unshift({ place: loan.place, pattern: element, as: visit.args[0]! });
         } else body.cleanup.push(...drops(element));
         for (const { place, as } of [...lensParameters].reverse())
@@ -1461,7 +1461,7 @@ export function lowerTypedUnit(
                     lens: (into) => emit(into, n, { op: 'acquire', slot }, lensOf(type)),
                 };
             }
-            const owner = loanAt(lent);
+            const owner = loanAt(n.source);
             borrow(setup, owner, value);
             setup.cleanup.push({ kind: 'release', loan: owner.id });
             const slot = { place: owner.place, path: [], permit: owner.id };

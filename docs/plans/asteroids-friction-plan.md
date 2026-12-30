@@ -5,7 +5,7 @@ Fix what still gets in the way of a game like
 of looping, programs that die without a message, errors that cannot happen, `v[i].x`, and missing
 library functions.
 
-Status: phase 1 is done. Written 2026-12-29 against `c758677`.
+Status: phases 1, 2, 4 and 5 are done. Written 2026-12-29 against `c758677`.
 
 ## Already done
 
@@ -143,7 +143,7 @@ Existing `catch` arms for these errors must stay legal.
 Done. `ruledOutError` in [`runtime-imports.ts`](../../src/runtime-imports.ts) decides from the
 operand types and literals, and the checker, lowering and the verifiers all call it.
 
-## Phase 5: `v[i].x` (complex)
+## Phase 5: `v[i].x` (complex) — COMPLETE
 
 Make `dup(~v[i].x)`, `~v[i].x` and `v[i].x = e` work, including longer paths like
 `s.items[i].pos.x`. All are `field-target` errors today.
@@ -152,7 +152,11 @@ Make `dup(~v[i].x)`, `~v[i].x` and `v[i].x = e` work, including longer paths lik
 - For a write, evaluate `e` before borrowing the element.
 - `IndexOutOfBounds` stays as it is.
 
-This should stay in the front end, but it has not been tried.
+It stays in the front end: [`normalize-vectors.ts`](../../src/frontend/normalize-vectors.ts) makes
+the view, and [`normalize-assignments.ts`](../../src/frontend/normalize-assignments.ts) evaluates `e`
+first, with the type of the field as what it is expected to be. The one change after it is how a
+lens loop finds the loan on its source, which failed where the source was itself a view, as in
+`for ~x in ~v[i].items`.
 
 ## Phase 6: library (mixed)
 
