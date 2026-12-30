@@ -63,6 +63,8 @@ duplicate logs/handoffs are not separate tasks.
 
 - [x] [Direct Wasm boxing and allocation](done/wasm-boxing-and-allocation-plan.md) — Completed phases 1–7: scalars stay in Wasm locals, short-lived place/lens/tuple allocations are resolved directly, private vector storage is inline (Int pairs 16 B, AVL nodes 32 B), generated code shrank ~15%, and proven discard regions bound arena growth. Public ABI, bridge contract and loader lifecycle are unchanged; final measurements are in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
+- [ ] [Fixing the friction found writing asteroids](plans/asteroids-friction-plan.md) (0/6) — Recursions that crash on C, a message when a program dies, small fixes, checked errors only where they can happen, `v[i].x`, and missing library functions.
+
 ## Deferred
 
 - [ ] [Per-definition TypeScript integers](plans/ts-per-definition-integers-plan.md) — Written 2026-12-01; wait for a real program that needs default and exact integers together. Refresh its references if one appears.
