@@ -1,0 +1,214 @@
+import Browser
+import Channel
+import Clock
+import Event
+import Stream
+import Ui
+import View
+
+type Driver = {}
+impl Driver {
+    type Mail(s) = [Input(Event), Change(Int, Ui.Patch(s), Chan(())), Done(Int)]
+    alias Frame(s) = (Int, View.Actions(Ui.Action(s)))
+    alias Ready(s) = (~s) ={![]}> View(Ui.Action(s))
+    alias Owners(s) = (~s) ={![]}> List(String)
+    alias Job = {id: Int, owner: Option(String), slot: Option(String), stop: Chan(()), joined: Chan(())}
+
+    fn pump(mail: Chan(Mail(s))) {
+        let event = Browser.nextEvent()
+        chanSend(mail, Mail.Input(event))
+        match event {
+            Event.Unmount -> ()
+            _ -> pump(mail)
+        }
+    }
+
+    fn publish(frame: Int, view: Ready(s), ~state: ~s, frames: List(Frame(s))): List(Frame(s)) {
+        let (tree, actions) = View.project(view(~state))
+        Browser.present(frame, tree)
+        [(frame, actions), ...frames]
+    }
+
+    fn retire(frames: List(Frame(s)), frame: Int): List(Frame(s)) {
+        match frames {
+            [] -> []
+            [(id, actions), ...rest] -> if id == frame { rest } else { [(id, actions), ...retire(rest, frame)] }
+        }
+    }
+
+    fn lookup(frames: List(Frame(s)), frame: Int, action: Int): Option(View.Action(Ui.Action(s))) {
+        match frames {
+            [] -> None
+            [(id, actions), ...rest] -> {
+                if id == frame { View.action(actions, action) } else { lookup(rest, frame, action) }
+            }
+        }
+    }
+
+    fn resolve(frames: List(Frame(s)), event: Event): Option(Ui.Action(s)) {
+        match event {
+            Event.Click(frame, action, mount) -> {
+                if Browser.isMounted(mount) {
+                    match lookup(frames, frame, action) {
+                        Some(Click(run)) -> Some(run)
+                        _ -> None
+                    }
+                } else { None }
+            }
+            Event.Input(frame, action, mount, value) -> {
+                if Browser.isMounted(mount) {
+                    match lookup(frames, frame, action) {
+                        Some(Edit(run)) -> Some(run(value))
+                        _ -> None
+                    }
+                } else { None }
+            }
+            _ -> None
+        }
+    }
+
+    fn checkpoint(mail: Chan(Mail(s)), job: Int, patch: Ui.Patch(s)) {
+        let ack = chanNew()
+        chanSend(mail, Mail.Change(job, patch, ack))
+        chanRecv(ack)
+    }
+
+    fn work(mail: Chan(Mail(s)), id: Int, handler: Ui.Handler(s)): Bool {
+        handler(fn (patch) { checkpoint(mail, id, patch) })
+        true
+    }
+
+    fn waitForStop(stop: Chan(())): Bool {
+        chanRecv(stop)
+        false
+    }
+
+    // The supervisor owns the race's task handles. Cancellation waits until the
+    // worker has unwound, including any hosted reads or pending checkpoints.
+    fn supervise(mail: Chan(Mail(s)), job: Job, handler: Ui.Handler(s)) {
+        let finished = Task.race(~[async work(mail, job.id, handler), async waitForStop(job.stop)])
+        if finished {
+            // Let the owner cancel even if work already finished while the owner
+            // was busy and this completion is still waiting to be delivered.
+            Task.race(~[async chanSend(mail, Mail.Done(job.id)), async chanRecv(job.stop)])
+        }
+        chanSend(job.joined, ())
+    }
+
+    fn start(mail: Chan(Mail(s)), id: Int, owner: Option(String), slot: Option(String), handler: Ui.Handler(s)): Job {
+        let job = {id: id, owner: owner, slot: slot, stop: chanNew(), joined: chanNew()}
+        Task.detach(~async supervise(mail, job, handler))
+        job
+    }
+
+    fn available(owner: Option(String), keys: List(String)): Bool {
+        match owner {
+            None -> true
+            Some(key) -> match keys {
+                [] -> false
+                [found, ...rest] -> if key == found { true } else { available(owner, rest) }
+            }
+        }
+    }
+
+    fn sameSlot(job: Job, owner: Option(String), slot: Option(String)): Bool {
+        match (job.owner, owner, job.slot, slot) {
+            (Some(a), Some(b), Some(c), Some(d)) -> a == b && c == d
+            _ -> false
+        }
+    }
+
+    fn split(jobs: List(Job), select: (Job) ={![]}> Bool): (List(Job), List(Job)) {
+        match jobs {
+            [] -> ([], [])
+            [job, ...rest] -> {
+                let (keep, stop) = split(rest, select)
+                if select(job) { (keep, [job, ...stop]) } else { ([job, ...keep], stop) }
+            }
+        }
+    }
+
+    fn stopAll(jobs: List(Job)) {
+        match jobs {
+            [] -> ()
+            [job, ...rest] -> {
+                chanSend(job.stop, ())
+                chanRecv(job.joined)
+                stopAll(rest)
+            }
+        }
+    }
+
+    fn active(jobs: List(Job), id: Int): Bool {
+        match jobs {
+            [] -> false
+            [job, ...rest] -> if job.id == id { true } else { active(rest, id) }
+        }
+    }
+
+    fn joinAll(jobs: List(Job)) {
+        match jobs {
+            [] -> ()
+            [job, ...rest] -> {
+                chanRecv(job.joined)
+                joinAll(rest)
+            }
+        }
+    }
+
+    fn loop(mail: Chan(Mail(s)), view: Ready(s), owners: Owners(s), mut ~state: mut ~s, frames: List(Frame(s)), frame: Int, next: Int, jobs: List(Job)) {
+        match chanRecv(mail) {
+            Mail.Input(Event.Unmount) -> stopAll(jobs)
+            Mail.Input(Event.Retire(old)) -> loop(mail, view, owners, ~state, retire(frames, old), frame, next, jobs)
+            Mail.Input(event) -> {
+                match resolve(frames, event) {
+                    Some(Run(owner, slot, handler)) -> {
+                        if available(owner, owners(~state)) {
+                            let (live, replaced) = split(jobs, fn (job) { sameSlot(job, owner, slot) })
+                            stopAll(replaced)
+                            let job = start(mail, next, owner, slot, handler)
+                            loop(mail, view, owners, ~state, frames, frame, next + 1, [job, ...live])
+                        } else {
+                            loop(mail, view, owners, ~state, frames, frame, next, jobs)
+                        }
+                    }
+                    Some(Cancel(owner, slot)) -> {
+                        let (live, cancelled) = split(jobs, fn (job) { sameSlot(job, Some(owner), Some(slot)) })
+                        stopAll(cancelled)
+                        loop(mail, view, owners, ~state, frames, frame, next, live)
+                    }
+                    None -> loop(mail, view, owners, ~state, frames, frame, next, jobs)
+                }
+            }
+            Mail.Change(id, patch, ack) -> {
+                if active(jobs, id) {
+                    patch(~state)
+                    let keys = owners(~state)
+                    let (live, removed) = split(jobs, fn (job) { Bool.not(available(job.owner, keys)) })
+                    let presented = publish(frame, view, ~state, frames)
+                    chanSend(ack, ())
+                    stopAll(removed)
+                    loop(mail, view, owners, ~state, presented, frame + 1, next, live)
+                } else {
+                    chanSend(ack, ())
+                    loop(mail, view, owners, ~state, frames, frame, next, jobs)
+                }
+            }
+            Mail.Done(id) -> {
+                let (live, finished) = split(jobs, fn (job) { job.id == id })
+                joinAll(finished)
+                loop(mail, view, owners, ~state, frames, frame, next, live)
+            }
+        }
+    }
+
+    run :: (() ={![]}> s, Ready(s), Owners(s)) ={!Browser.IO, !Channel.Transfer, !Clock.Pause, !Stream.Read, !Async}> ()
+    fn run(init, view, owners) {
+        let mail = chanNew()
+        let input = ~async pump(mail)
+        let mut state = dup(init())
+        let frames = publish(0, view, ~state, [])
+        loop(mail, view, owners, ~state, frames, 1, 0, [])
+        Task.cancel(~input)
+    }
+}

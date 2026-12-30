@@ -747,13 +747,13 @@ function checkValueBody(
     const wanted = either(
         ctx.solver,
         root && valueOf(root.result),
-        n.ann ? valueOf(ctx.annotations.annotation(n.ann, vars)) : undefined,
+        n.ann ? valueOf(ctx.annotations.resultAnnotation(n.ann, vars)) : undefined,
         resultHint(ctx.solver, expected),
     );
     const stated = root
         ? valueOf(root.result)
         : n.ann
-          ? valueOf(ctx.annotations.annotation(n.ann, vars))
+          ? valueOf(ctx.annotations.resultAnnotation(n.ann, vars))
           : undefined;
     if (ctx.options.recovery && stated) ctx.expectTails(body, stated);
     const value = ctx.linear(body, sub, wanted);
@@ -825,7 +825,7 @@ function checkResultAnnotation(
     result: FlowTy,
 ): void {
     if (n.ann) {
-        const stated = ctx.annotations.annotation(n.ann, vars);
+        const stated = ctx.annotations.resultAnnotation(n.ann, vars);
         sameLens(ctx, 'the result of this function', result, stated, n.loc);
         ctx.matching(
             () => ({
@@ -836,6 +836,13 @@ function checkResultAnnotation(
             }),
             () => ctx.solver.unifyFlow(result, stated, n.loc, false),
         );
+        if (n.ann.type === 'mut' && stated.tag === 'plain')
+            ctx.requireOwned(
+                n.body,
+                (resultOf(n.body) as Spot).loc,
+                'The result is annotated `mut`, but the function returns a shared value; `dup` it',
+                stated.value,
+            );
     }
 }
 
@@ -883,7 +890,9 @@ function leaveClosure(
     const variables = ctx.externalVariables();
     // What the definition itself throws is settled by its own body.
     if (own) variables.delete(ctx.effects.throws.tail(ctx.selfThrows)?.id ?? -1);
-    ctx.effects.throws.settle(thrown, variables, later);
+    // The other bodies of its group may yet say what the operands of a native are.
+    const waiting = own && later ? { ...later, operands: true as const } : later;
+    ctx.effects.throws.settle(thrown, variables, waiting);
     if (own) {
         ctx.ownErrors = thrown.origins;
         ctx.effects.ownSightings = thrown.sightings;

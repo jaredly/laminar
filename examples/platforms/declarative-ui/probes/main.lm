@@ -1,0 +1,223 @@
+app { pf: platform "./platform" }
+
+alias Counter = {count: Int}
+alias Patch = (mut ~Counter) ={![]}> ()
+alias Update = {mail: Chan(Mail), job: Int, hold: Bool}
+alias Handler = (Update, Int) ={!Browser.Use, !Channel.Transfer, !Clock.Pause, !Async}> ()
+alias Work = (Update) ={!Browser.Use, !Channel.Transfer, !Clock.Pause, !Async}> ()
+alias Job = {id: Int, row: Int, stop: Chan(()), joined: Chan(())}
+type View = [Button(Handler), CommandButton(Msg)]
+type Msg = [Clicked(Int), Waiting, Finished]
+type Command = [UndoAfter(Int)]
+type Mail = [Input(Event), Change(Int, Patch, Chan(()), Bool), Dispatch(Int, Msg, Chan(()), Bool), Done(Int)]
+
+fn add(delta) {
+    fn (mut ~state: mut ~Counter) {
+        state.count := state.count + delta
+        ()
+    }
+}
+
+fn change(out, patch) {
+    let ack = chanNew()
+    chanSend(out.mail, Mail.Change(out.job, patch, ack, out.hold))
+    chanRecv(ack)
+    ()
+}
+
+fn bump(out, ms) {
+    change(out, add(1))
+    Browser.trace("sleep", out.job)
+    sleep(ms)
+    change({mail: out.mail, job: out.job, hold: false}, add(-1))
+}
+
+fn dispatch(out, msg) {
+    let ack = chanNew()
+    chanSend(out.mail, Mail.Dispatch(out.job, msg, ack, out.hold))
+    chanRecv(ack)
+    ()
+}
+
+fn commandHandler(command): Work {
+    fn (out) {
+        match command {
+            Command.UndoAfter(ms) -> {
+                if out.hold { dispatch(out, Msg.Waiting) }
+                Browser.trace("sleep", out.job)
+                sleep(ms)
+                dispatch({mail: out.mail, job: out.job, hold: false}, Msg.Finished)
+            }
+        }
+        ()
+    }
+}
+
+fn reducer(mut ~state, msg) {
+    match msg {
+        Msg.Clicked(ms) -> {
+            add(1)(~state)
+            Some(Command.UndoAfter(ms))
+        }
+        Msg.Waiting -> None
+        Msg.Finished -> {
+            add(-1)(~state)
+            None
+        }
+    }
+}
+
+fn directHandler(ms): Work {
+    match View.Button(bump) {
+        View.Button(action) -> fn (out) { action(out, ms) }
+        _ -> fn (_) { () }
+    }
+}
+
+fn clickCommand(mut ~state, ms) {
+    match View.CommandButton(Msg.Clicked(ms)) {
+        View.CommandButton(msg) -> reducer(~state, msg)
+        _ -> None
+    }
+}
+
+fn work(handler: Work, out) {
+    handler(out)
+    true
+}
+
+fn stopped(stop) {
+    chanRecv(stop)
+    false
+}
+
+fn announce(mail, id) {
+    chanSend(mail, Mail.Done(id))
+    true
+}
+
+fn supervise(handler, out, stop, joined) {
+    if Task.race(~[async work(handler, out), async stopped(stop)]) {
+        // A row may be removed while a completed job is waiting for the mailbox.
+        Task.race(~[async announce(out.mail, out.job), async stopped(stop)])
+        ()
+    }
+    Browser.trace("joined", out.job)
+    chanSend(joined, ())
+}
+
+fn stop(job: Job) {
+    chanSend(job.stop, ())
+    chanRecv(job.joined)
+}
+
+fn stopAll(jobs: List(Job)) {
+    match jobs {
+        [] -> ()
+        [job, ...rest] -> {
+            stop(job)
+            stopAll(rest)
+        }
+    }
+}
+
+fn rows(jobs: List(Job), row, same) {
+    match jobs {
+        [] -> []
+        [job, ...rest] -> {
+            let tail = rows(rest, row, same)
+            if (job.row == row) == same { [job, ...tail] } else { tail }
+        }
+    }
+}
+
+fn retire(jobs: List(Job), id) {
+    match jobs {
+        [] -> []
+        [job, ...rest] -> if job.id == id {
+            chanRecv(job.joined)
+            rest
+        } else { [job, ...retire(rest, id)] }
+    }
+}
+
+fn active(jobs: List(Job), id) {
+    match jobs {
+        [] -> false
+        [job, ...rest] -> job.id == id || active(rest, id)
+    }
+}
+
+fn pump(mail) {
+    chanSend(mail, Mail.Input(dup(Browser.nextEvent())))
+    pump(mail)
+}
+
+fn render(~state) { Browser.present(DomTree.Counter(state.count)) }
+
+fn start(mail, handler, id, row, hold) {
+    let job = {id: id, row: row, stop: chanNew(), joined: chanNew()}
+    Task.detach(~async supervise(handler, {mail: mail, job: id, hold: hold}, job.stop, job.joined))
+    job
+}
+
+fn loop(mail, direct, next, jobs, mut ~state) {
+    match chanRecv(mail) {
+        Mail.Input(Event.Click(row, ms, hold)) -> {
+            let updated = if direct { [start(mail, directHandler(ms), next, row, hold), ...jobs] }
+                else {
+                    let command = clickCommand(~state, ms)
+                    render(~state)
+                    match command {
+                        Some(work) -> [start(mail, commandHandler(work), next, row, hold), ...jobs]
+                        None -> jobs
+                    }
+                }
+            loop(mail, direct, next + 1, updated, ~state)
+        }
+        Mail.Input(Event.Remove(row)) -> {
+            let current = rows(jobs, row, false)
+            stopAll(rows(jobs, row, true))
+            loop(mail, direct, next, current, ~state)
+        }
+        Mail.Input(Event.Unmount) -> stopAll(jobs)
+        Mail.Change(id, patch, ack, hold) -> {
+            if active(jobs, id) {
+                patch(~state)
+                render(~state)
+            }
+            if hold { Browser.trace("ack held", id) } else { chanSend(ack, ()) }
+            loop(mail, direct, next, jobs, ~state)
+        }
+        Mail.Dispatch(id, msg, ack, hold) -> {
+            if active(jobs, id) {
+                match msg {
+                    Msg.Waiting -> ()
+                    _ -> {
+                        reducer(~state, msg)
+                        render(~state)
+                    }
+                }
+            }
+            if hold { Browser.trace("ack held", id) } else { chanSend(ack, ()) }
+            loop(mail, direct, next, jobs, ~state)
+        }
+        Mail.Done(id) -> {
+            let current = retire(jobs, id)
+            Browser.trace("retired", id)
+            loop(mail, direct, next, current, ~state)
+        }
+        _ -> loop(mail, direct, next, jobs, ~state)
+    }
+}
+
+fn main() {
+    let direct = match Browser.nextEvent() { Event.Start(value) -> value
+        _ -> false }
+    let mail = chanNew()
+    let input = ~async pump(mail)
+    let mut state = {count: 0}
+    render(~state)
+    loop(mail, direct, 0, [], ~state)
+    Task.cancel(~input)
+}

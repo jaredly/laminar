@@ -491,7 +491,7 @@ describe('the tea-ui platform: layout and contract', () => {
             const file = workspace({
                 'main.lm': mainText.replace(
                     'Msg.Double -> accepted(model, model.count * 2)',
-                    'Msg.Double -> accepted(model, model.count / 2)',
+                    'Msg.Double -> accepted(model, 100 / model.count)',
                 ),
             });
             // Integer division is a checked failure the contract's row does not list.

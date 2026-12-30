@@ -232,6 +232,13 @@ async function run(build: BuildId): Promise<boolean> {
         return false;
     }
     if (wanted) return false;
+    try {
+        await session.prepareSwap();
+    } catch (error) {
+        report(`Generation ${build.generation} could not stop the previous generation.`, error);
+        return false;
+    }
+    if (wanted) return false;
     const result = session.swap(build.generation, module);
     if (result.kind === 'failed') {
         report(`Generation ${build.generation} did not start.`, result.error);

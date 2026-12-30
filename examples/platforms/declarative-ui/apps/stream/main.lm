@@ -1,0 +1,164 @@
+app { pf: platform "../../platform" }
+import ./Model
+import ./Panel
+import ./Section
+import pf.Ui
+import pf.View
+
+fn idlePanel() { Panel.{status: "idle", text: "", error: None} }
+
+init :: () ={![]}> Model
+fn init() {
+    Model.{count: 0, marks: 0, sections: [Section.Progress(idlePanel()), Section.Notes]}
+}
+
+fn hasPanel(~sections: ~List(Section)): Bool {
+    match ~sections {
+        [Section.Progress(_), ...rest] -> true
+        [Section.Notes, ...rest] -> hasPanel(~rest)
+        [] -> false
+    }
+}
+
+owners :: (~Model) ={![]}> List(String)
+fn owners(~model) { if hasPanel(~model.sections) { ["stream"] } else { [] } }
+
+fn findPanel(mut ~sections: mut ~List(Section), patch: Ui.Patch(Panel)) {
+    match ~sections {
+        [Section.Progress(panel), ...rest] -> patch(~panel)
+        [Section.Notes, ...rest] -> findPanel(~rest, patch)
+        [] -> ()
+    }
+}
+
+fn atPanel(mut ~model: mut ~Model, patch: Ui.Patch(Panel)) { findPanel(~model.sections, patch) }
+
+fn readBody(mut ~body: mut ~Stream, updates: Ui.Updates(Panel)) {
+    match Stream.read(~body) {
+        Chunk(text) -> {
+            Ui.change(updates, fn (mut ~panel: mut ~Panel) {
+                panel.text := "${panel.text}${text}"
+                ()
+            })
+            readBody(~body, updates)
+        }
+        End -> Ui.change(updates, fn (mut ~panel: mut ~Panel) {
+            panel.status := "complete"
+            ()
+        })
+    }
+}
+
+fn load(updates: Ui.Updates(Panel)) {
+    Ui.change(updates, fn (mut ~panel: mut ~Panel) {
+        panel := Panel.{status: "receiving", text: "", error: None}
+        ()
+    })
+    try {
+        let body = ~Stream.open("http://127.0.0.1:18082/stream")
+        readBody(~body, updates)
+    } catch {
+        ReadFailed(message) -> Ui.change(updates, fn (mut ~panel: mut ~Panel) {
+            panel.status := "failed"
+            panel.error := dup(Some(message))
+            ()
+        })
+    }
+}
+
+fn cancel(updates: Ui.Updates(Panel)) {
+    Ui.change(updates, fn (mut ~panel: mut ~Panel) {
+        panel.status := "cancelled"
+        panel.error := None
+        ()
+    })
+}
+
+fn bump(updates: Ui.Updates(Model)) {
+    Ui.change(updates, fn (mut ~model: mut ~Model) {
+        model.count := model.count + 1
+        ()
+    })
+    sleep(100)
+    Ui.change(updates, fn (mut ~model: mut ~Model) {
+        model.count := model.count - 1
+        ()
+    })
+}
+
+fn mark(updates: Ui.Updates(Model)) {
+    Ui.change(updates, fn (mut ~model: mut ~Model) {
+        model.marks := model.marks + 1
+        ()
+    })
+}
+
+fn togglePanel(present: Bool, updates: Ui.Updates(Model)) {
+    Ui.change(updates, fn (mut ~model: mut ~Model) {
+        model.sections := if present { [Section.Notes] } else { [Section.Progress(idlePanel()), Section.Notes] }
+        ()
+    })
+}
+
+fn reorder(updates: Ui.Updates(Model)) {
+    Ui.change(updates, fn (mut ~model: mut ~Model) {
+        match dup(~model.sections) {
+            [first, second] -> {
+                model.sections := dup([second, first])
+                ()
+            }
+            _ -> ()
+        }
+    })
+}
+
+fn paragraph(text: String) { View.element("p", [], [View.text(text)]) }
+
+fn panelView(panel: Panel): View(Ui.Action(Panel)) {
+    let errors = match panel.error {
+        Some(message) -> [paragraph(message)]
+        None -> []
+    }
+    View.keyed("section", "stream", [("aria-label", "Progress")], [
+        View.button("Open stream", Ui.job("stream", "read", load)),
+        View.button("Cancel stream", Ui.job("stream", "read", cancel)),
+        paragraph("Status: ${panel.status}"),
+        paragraph("Text: ${panel.text}"),
+        ...errors,
+    ])
+}
+
+fn sectionViews(~sections: ~List(Section), marks: Int): List(View(Ui.Action(Model))) {
+    match ~sections {
+        [Section.Progress(panel), ...rest] -> [
+            Ui.embed("stream", panelView(dup(~panel)), atPanel),
+            ...sectionViews(~rest, marks),
+        ]
+        [Section.Notes, ...rest] -> [
+            View.keyed("section", "notes", [("aria-label", "Notes")], [
+                paragraph("Marks: ${marks}"),
+                View.button("Mark", Ui.handle(mark)),
+            ]),
+            ...sectionViews(~rest, marks),
+        ]
+        [] -> []
+    }
+}
+
+view :: (~Model) ={![]}> View(Ui.Action(Model))
+fn view(~model) {
+    let controls = if hasPanel(~model.sections) {
+        [
+            View.button("Remove panel", Ui.handle(fn (updates) { togglePanel(true, updates) })),
+            View.button("Reorder panels", Ui.handle(reorder)),
+        ]
+    } else {
+        [View.button("Show panel", Ui.handle(fn (updates) { togglePanel(false, updates) }))]
+    }
+    View.element("div", [], [
+        paragraph("Timer: ${model.count}"),
+        View.button("+ for 100 ms", Ui.handle(bump)),
+        View.element("div", [], controls),
+        ...sectionViews(~model.sections, model.marks),
+    ])
+}

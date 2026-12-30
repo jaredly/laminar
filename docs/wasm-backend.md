@@ -536,7 +536,8 @@ fixtures check rejection rather than execution.
   signatures at 1,000 parameters/results; the hidden environment consumes one parameter,
   leaving at most 999 source arguments.
 - **The binary needs its host adapter.** It is not a self-contained WASI executable.
-  Formatting, UTF-8 output, string equality, and Float remainder use `laminar` imports.
+  Formatting, UTF-8 output, string equality, and Float remainder use `laminar` imports, and so do `Float.sin` and `Float.cos` in a program that
+  calls them.
   Parsed JSON results can lose precision for large integers, although the protocol text
   retains their digits.
 - **Browser support.** The direct browser product (`wasm-direct-browser`) is
@@ -574,7 +575,7 @@ or a commitment to its original phase ordering.
 ## Host boundary and validation
 
 The `laminar` import module supplies scalar/UTF-8 printing and formatting, string equality,
-Float remainder, and trap reporting. Formatting helpers allocate their UTF-8 results through
+Float remainder, and trap reporting, and `sin` and `cos` to a module that uses them. Formatting helpers allocate their UTF-8 results through
 the instance's allocator; they perform no Laminar evaluation. In standalone mode the instance
 exports `main`, `memory`, `heap`, `rng`, and the internal `allocate` helper. These are runner
 plumbing, not a stable foreign-library ABI.

@@ -68,10 +68,12 @@ export function assembleModule(m: TsModule, lowered: Lowered): string {
     const libraryEntry = library
         ? `export function setHost(host${m.annotation('TsHost')}={}) { rt.setHost(host); }\nexport function disposalCount() { return rt.disposalCount(); }`
         : '';
-    const guardState =
-        options.entryGuard && wrappers.length
-            ? `${js ? '' : 'export '}${lifecycleErrorClass(m.annotation)}\nlet entryActive${m.annotation('boolean')} = false;\n`
-            : '';
+    let guardState = '';
+    if (options.entryGuard && wrappers.length) {
+        if (!options.sharedLifecycleError)
+            guardState += `${js ? '' : 'export '}${lifecycleErrorClass(m.annotation)}\n`;
+        guardState += `let entryActive${m.annotation('boolean')} = false;\n`;
+    }
     const parts: Parts = {
         definitions,
         entry,
@@ -228,6 +230,7 @@ function registrationText(m: TsModule): string {
 export function lowerDefinitions(m: TsModule): string {
     const { moduleNames, js, units } = m;
     const freezeName = moduleNames.get('constants/freeze', 'freezeConstant');
+    const copiers = m.copierDeclarations();
     // Iterative, so a long list does not recurse once per cell. Freezing a parent first does not
     // change what its children are, so the result is the same as freezing children first.
     const freezing = [...units.values()].some((u) => u.constant)
@@ -245,6 +248,7 @@ export function lowerDefinitions(m: TsModule): string {
         : '';
     return (
         freezing +
+        (copiers ? copiers + '\n' : '') +
         [...units.values()]
             .map((u) => {
                 const closure = u.entry.instructions.find((i) => i.op === 'closure');

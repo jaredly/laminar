@@ -12,7 +12,7 @@ import type { TargetConfig } from '../backend/target.ts';
 import { validateBoundary } from '../boundary/validate.ts';
 import { sessionMemos } from '../item-cache.ts';
 import type { CompileSession } from '../cache-types.ts';
-import { selectPlatformAdapter, type BundledDefault } from './manifest.ts';
+import { fail, selectPlatformAdapter, type BundledDefault } from './manifest.ts';
 import { resolvePlatformContract } from './contract.ts';
 import { platformGraph } from './inventory.ts';
 import type { LoadPackage } from './packages.ts';
@@ -23,6 +23,7 @@ import {
     deriveBindings,
     hostedOperations,
     runtimeAuthorityFor,
+    selectReusedOperations,
 } from './bindings.ts';
 import { boundarySpec } from './boundary-spec.ts';
 
@@ -64,6 +65,15 @@ function resolvePlatformCheck(input: PlatformCheckInput) {
     const { platform } = resolved;
     const { parts, graph, declared, contractAliases } = platformGraph(input, resolved);
     const adapter = selectPlatformAdapter(platform, input.config, input.profile);
+    const reuseSelections = selectReusedOperations({
+        config: input.config,
+        contract: input.contract,
+        adapter,
+        selected: resolved.packages.selected,
+        declared,
+        loadModule: parts.loadModule,
+        parse: input.session?.parse,
+    });
     const { resolvedServices, slots, compilerBindings } = resolveRuntimeServices(
         input.config,
         platform,
@@ -71,6 +81,14 @@ function resolvePlatformCheck(input: PlatformCheckInput) {
         declared,
         input.session?.parse,
     );
+    for (const { alias, ownerId, operations } of reuseSelections)
+        for (const { id, name } of operations)
+            if (resolvedServices.has(id))
+                fail(
+                    input.config,
+                    'reuse-operations',
+                    `Hosted operation \`${ownerId}/${name}\` is both reused through \`${alias}\` and bound to a runtime service`,
+                );
     const initial: SplitOptions = {
         graph: { ...graph, pure: input.pure },
         check: {
@@ -90,6 +108,7 @@ function resolvePlatformCheck(input: PlatformCheckInput) {
         split: initial,
         contractAliases,
         compilerBindings,
+        reuseSelections,
     };
 }
 
@@ -120,8 +139,16 @@ export function analyzePlatformProjectForEditor(input: PlatformCheckInput) {
 }
 
 export function preparePlatformProject(input: PlatformProjectInput) {
-    const { checked, split, resolved, declared, adapter, resolvedServices, slots } =
-        analyzePlatformProject(input);
+    const {
+        checked,
+        split,
+        resolved,
+        declared,
+        adapter,
+        resolvedServices,
+        slots,
+        reuseSelections,
+    } = analyzePlatformProject(input);
     const { platform, packages, entryNames } = resolved;
     const { operations, hostedNames } = hostedOperations(checked, packages);
     const runtimeAuthority: RuntimeAuthority = runtimeAuthorityFor({
@@ -146,7 +173,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     const program = { ...lowered, units: [...lowered.units], imports: [...lowered.imports] };
     program.runtimeAuthority = runtimeAuthority;
     const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
-    const { exports, bindings } = deriveBindings({
+    const { exports, bindings, reusedOperations } = deriveBindings({
         root: input.root,
         contract: input.contract,
         config: input.config,
@@ -157,6 +184,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         foreignOperations,
         hostedNames,
         bindings: input.bindings,
+        reuseSelections,
     });
     dischargeEntries(
         program,
@@ -186,6 +214,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         program,
         operations,
         exports,
+        reusedOperations,
         /** Schemas required by `derives schema`, with canonical identities and fingerprints. */
         resolvedSchemas: schemaArtifacts,
         /** Canonical identities of resources the platform authorizes for the foreign boundary. */

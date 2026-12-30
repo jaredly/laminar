@@ -1,4 +1,6 @@
-import { nestedBlocks, typeKey } from '../typed-ir/typed-ir.ts';
+import { nestedBlocks, operands, typeKey } from '../typed-ir/typed-ir.ts';
+
+export { operands };
 import type {
     Instruction,
     IRBlock,
@@ -8,69 +10,6 @@ import type {
     ValueId,
 } from '../typed-ir/typed-ir.ts';
 import { nativeSemantics } from '../native-semantics.ts';
-
-/**
- * The values an instruction reads. `block.result` and the values named by unwind steps are
- * counted separately, so a callee that is also returned or cleaned up is not treated as dead.
- */
-export function operands(i: Instruction): readonly ValueId[] {
-    switch (i.op) {
-        case 'string':
-            return i.parts.map((p) => p.value);
-        case 'tuple':
-        case 'construct':
-        case 'variant':
-        case 'lens-tuple':
-        case 'lens-variant':
-        case 'lens-construct':
-            return i.items;
-        case 'record':
-            return i.parts.flatMap((p) =>
-                p.kind === 'field'
-                    ? p.value
-                        ? [p.value]
-                        : []
-                    : 'value' in p.source
-                      ? [p.source.value]
-                      : [],
-            );
-        case 'inject':
-        case 'supply':
-        case 'widen':
-        case 'bind':
-        case 'case':
-        case 'case-focus':
-        case 'throw':
-            return [i.value];
-        case 'aslens':
-            return [i.initial];
-        case 'swap':
-            return [i.lens, i.value];
-        case 'borrow':
-            return [i.lens];
-        case 'call':
-            return [i.callee, ...i.args];
-        case 'native':
-            return i.args;
-        case 'closure':
-            return i.captures.map((c) => c.value);
-        case 'constant':
-        case 'trap':
-        case 'need':
-        case 'global':
-        case 'copy-read':
-        case 'borrow-read':
-        case 'scalar-read':
-        case 'move':
-        case 'acquire':
-        case 'give':
-        case 'try':
-        case 'scope':
-            return [];
-        case 'loop':
-            return i.each ? [i.each.list] : [];
-    }
-}
 
 /** Uses are classified independently: cleanup edges must remain valid even when a
  * value has only one computational consumer. */

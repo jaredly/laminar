@@ -36,6 +36,7 @@ export type SwapResult =
 
 /** Implements `LmHot`, which the generated bindings declare and document. */
 export type Hot = {
+    beforeSwap(listener: () => void | Promise<void>): () => void;
     onSwap(listener: () => void): () => void;
     preserve(save: () => string | undefined): void;
     readonly restored: string | undefined;
@@ -50,6 +51,8 @@ export type DevSession = {
     readonly generation: number;
     readonly hot: Hot;
     createProgram(hostOperations: object): object;
+    /** Waits for hosts to stop any long-running entries before the next generation is installed. */
+    prepareSwap(): Promise<void>;
     /** Runs `module` in place of the current generation, for every live instance or for none. */
     swap(generation: number, module: Generation<never>): SwapResult;
     /**
@@ -95,6 +98,7 @@ export function createSession<Runtime>(options: SessionOptions<Runtime>): DevSes
     let save: (() => string | undefined) | undefined;
     // Objects, so that a function subscribed twice is two subscriptions.
     const subscriptions = new Set<{ readonly listener: () => void }>();
+    const preparations = new Set<{ readonly listener: () => void | Promise<void> }>();
 
     // A host may create a program per call and drop it, so this must not keep one alive.
     const live = new Set<WeakRef<Instance<Runtime>>>();
@@ -111,6 +115,11 @@ export function createSession<Runtime>(options: SessionOptions<Runtime>): DevSes
             return generation;
         },
         hot: {
+            beforeSwap(listener) {
+                const preparation = { listener };
+                preparations.add(preparation);
+                return () => void preparations.delete(preparation);
+            },
             onSwap(listener) {
                 const subscription = { listener };
                 subscriptions.add(subscription);
@@ -131,6 +140,16 @@ export function createSession<Runtime>(options: SessionOptions<Runtime>): DevSes
             live.add(ref);
             dropped.register(instance, ref);
             return forward(instance);
+        },
+        async prepareSwap() {
+            const completed = await Promise.allSettled(
+                [...preparations].map(async ({ listener }) => listener()),
+            );
+            const errors = completed.flatMap((result) =>
+                result.status === 'rejected' ? [result.reason] : [],
+            );
+            if (errors.length > 0)
+                throw new AggregateError(errors, 'A listener of hot.beforeSwap failed.');
         },
         swap(number, next) {
             if (number <= generation) return { kind: 'stale' };

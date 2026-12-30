@@ -12,7 +12,9 @@ bundled Laminar definitions; `Result(a, e)` is the prelude nominal union `[Ok(a)
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` | `charList` |
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` | `charCode`, `charFromCode` |
 | `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` | `toFloat`, `round`, `floor`, `ceil`, `trunc` |
+| `Float` | `fromInteger`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` | none |
 | `Int` | `fromInteger` | `toInt` |
+| `Int` | `abs`, `min`, `max` | none |
 | `U8`, `U32`, `U64` | `fromInteger` | `toU8`, `toU32`, `toU64`, respectively |
 | `Bool` | `not` | `not` (operator keyword) |
 | `List` | `map`, `filterMap`, `all`, `tryMap` | none (`List` collection members are new) |
@@ -52,6 +54,31 @@ tooltips and unused-code elimination work without a file loader. Only reachable 
 definitions are lowered into a program; programs that do not use these members are unchanged.
 `tryMap` and the schema API share the prelude `Result` identity, so `Schema.Result` is no longer
 a separate type spelling.
+
+`Int.abs`, `Int.min`, `Int.max`, `Float.abs`, `Float.min`, `Float.max` and `Float.fromInteger` are
+bundled Laminar definitions too (`src/frontend/number-library.ts`, stable module identity
+`laminar:number`). None of them throws. They are also methods (`n.abs()`, `x.min(limit)`).
+
+- `Int.abs` of the least `Int` wraps to itself, as `-x` does. Under the default TypeScript integers,
+  which are limited to safe numbers, that value cannot occur.
+- `Float.abs(-0.0)` is `0.0`, and `Float.abs` of NaN is NaN.
+- `Float.min` and `Float.max` are NaN if either argument is NaN, and treat `-0.0` as less than `0.0`.
+  So the order of the arguments never matters. JavaScript's `Math.min` and IEEE 754-2019's `minimum`
+  do the same; C's `fmin` and `if a < b { a } else { b }` do not.
+- `Float.fromInteger` takes an `Int`, `U8`, `U32` or `U64` and gives the nearest `Float`, halves to
+  even. It is right for a `U64` past the greatest `Int`, which `Float.fromInt(Int.fromInteger(n))`
+  is not.
+
+`Float.sqrt`, `Float.sin` and `Float.cos` are natives on every backend. None of them throws.
+
+- `Float.sqrt` is correctly rounded, so every backend gives the same result. It is NaN below zero, and
+  `-0.0` for `-0.0`.
+- `Float.sin` and `Float.cos` take radians and are NaN for an infinity. **Their last digits can differ
+  between backends**, and between machines on one backend, because each target's own math library
+  computes them: `Math` for the reference evaluator, TypeScript, `js` and direct Wasm (which imports
+  `sin` and `cos` from its host, as it has no instruction for them), the C library for C, and package
+  `math` for Go. Do not compare them with `==`, and do not expect a simulation that uses them to
+  repeat bit for bit on another target.
 
 `Range`, `Vector` and `List` have the walkers that `for` loops use: `walkShared` and `walkOwned`, and,
 but for `Range`, `walk` and `walkMut`. They satisfy the `where` clause of a function that loops over
@@ -93,7 +120,7 @@ still route a declared operation to a compiler runtime service such as `runtime.
 The compiler's exhaustive inventory is in `src/frontend/builtin-modules.ts`. Native public
 schemes are derived from `src/runtime-imports.ts` through `builtinTypes`; a native member
 resolves directly to the existing native identity, such as `Vector.size` to `native/size`. The
-`List` and `Char` members resolve to the bundled Laminar definitions with the same lookup and
+`List`, `Char` and bundled number members resolve to the bundled Laminar definitions with the same lookup and
 tooltips.
 Qualification introduces no runtime records, forwarding functions, synthetic source files or
 exports in the current file; bundled definitions are only added to programs that reference
@@ -103,9 +130,10 @@ records the `List`, `Result`, text and character additions.
 
 ## Compiler-supplied modules
 
-`Schema` and `Json` are ordinary Laminar type modules supplied by the compiler rather than loaded
-from disk. `Schema` joins a program that writes `derive schema`; `Json` is imported explicitly with
-a bare `import Json` (a local module named `Json.lm` is imported with `./Json`). Both are
+`Schema`, `Json` and `Rng` are ordinary Laminar type modules supplied by the compiler rather than loaded
+from disk. `Schema` joins a program that writes `derive schema`; `Json` and `Rng` are imported
+explicitly with a bare `import Json` or `import Rng` (a local module named `Json.lm` is imported with
+`./Json`). All are
 available in single-file checking, the compiler APIs, the CLI and the playground with no module
 loader.
 
@@ -126,6 +154,30 @@ loader.
   lexeme is `InvalidNumber`; exceeding a limit is `TooDeep` or `TooLarge`.
 - Limits are 1,048,576 UTF-8 bytes for a document (parsed text or printed output) and 64 nested
   arrays/objects counting the outermost; `Json.maxBytes()` and `Json.maxDepth()` expose them.
+
+`Rng` is a seeded pseudo-random number generator (`src/frontend/rng-library.ts`):
+
+```laminar
+import Rng
+
+fn main() {
+    let mut rng = Rng.seeded(42)
+    let die = Rng.int(~rng, 1, 7)
+    let x = Rng.float(~rng) * 800.0
+    Console.print("${die} ${x}")
+}
+```
+
+- `Rng.seeded(seed)` starts a generator from any `Int`. The same seed gives the same sequence on every
+  backend. A program that wants another sequence each run needs a seed from its platform.
+- `Rng.next(~rng)` is the next 64 random bits, as a `U64`.
+- `Rng.float(~rng)` is a `Float` in `[0.0, 1.0)`: a multiple of 2 to the -53, each equally likely.
+- `Rng.int(~rng, low, high)` is an `Int` in `[low, high)`, each equally likely. It gives `low` if the
+  range is empty, instead of throwing.
+- `Rng` holds one `U64`, so it can be a field of an application's state, and `dup(~rng)` makes a copy
+  that gives the same numbers again.
+
+The generator is SplitMix64. It is not for secrets: a few outputs give away the rest.
 
 `Schema.decodeJson(schema, text)` parses JSON, maps the `Json.Value` to `Schema.Input` by the
 schema descriptor, and runs the same typed decoder as `Schema.decode`. `Schema.encodeJson(schema,

@@ -15,4 +15,4 @@ let component = (state) => {
   )
 }
 
-[Implementation proposal for both handler models](../plans/declarative-ui-plan.md)
+[Implementation and results for the two handler models](../done/declarative-ui-plan.md)

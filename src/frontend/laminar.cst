@@ -841,8 +841,11 @@ Linear {
 
     /* Would be nice to have an Ann() fn to allow reducing these cases by half */
     @function_declaration [" " "fn" [":" ["" name:id ["(," ...args:FnArg]] ann:Type] body:Term] -> ({type: "fn", name: name.text, sourceName: sourceName(name), args, ann, body,loc:node.loc})
+    // A `:` ends at the next space here, so `mut` is beside it and the type it marks comes after.
+    @function_declaration [" " "fn" [":" ["" name:id ["(," ...args:FnArg]] "mut"] ann:Type body:Term] -> ({type: "fn", name: name.text, sourceName: sourceName(name), args, ann: mutType(ann, (ann as {loc?: number}).loc ?? node.loc), body,loc:node.loc})
     @function_declaration [" " "fn" ["" name:id ["(," ...args:FnArg]] body:Term] -> ({type: "fn", name: name.text, sourceName: sourceName(name), args, body,loc:node.loc})
     @function_expression [" " "fn" [":" ["(," ...args:FnArg] ann:Type] body:Term] -> ({type: "fn", args, ann, body,loc:node.loc})
+    @function_expression [" " "fn" [":" ["(," ...args:FnArg] "mut"] ann:Type body:Term] -> ({type: "fn", args, ann: mutType(ann, (ann as {loc?: number}).loc ?? node.loc), body,loc:node.loc})
     @function_expression [" " "fn" ["(," ...args:FnArg] body:Term] -> ({type: "fn", args, body,loc:node.loc})
     @assignment_expression [" " lens:Lens ":=" ...value:*Linear] -> ({type: "assign", lens, value,loc:node.loc})
     @assignment_expression [" " lens:Lens "=" ...value:*Linear] -> droppingAssign(lens, value, node.loc)

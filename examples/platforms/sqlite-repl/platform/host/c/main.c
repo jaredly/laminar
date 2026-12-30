@@ -17,6 +17,7 @@
  * finalized when the request ends, and reported at exit as `leaks: db=0 stmt=N`); 70 for a failure
  * of the host itself.
  */
+#include "sqlite_open.h"
 #include "sqlite_part.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,6 +194,7 @@ int main(int argc, char **argv) {
     }
     r.host = (lm_host){.log_line = log_line};
     sqlite_part_bind(r.part, &r.host);
+    sqlite_open_bind(&r.host);
     r.path = argc > 1 ? argv[1] : ":memory:";
     new_instance(&r);
     r.handle = sqlite_part_open(r.part, r.path);

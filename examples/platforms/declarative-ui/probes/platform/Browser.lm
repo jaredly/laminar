@@ -1,0 +1,10 @@
+import DomTree
+import Event
+
+type Browser = {}
+impl Browser {
+    effect Use
+    hosted present :: (DomTree) ={!Use}> ()
+    hosted nextEvent :: () ={!Use, !Async}> Event
+    hosted trace :: (String, Int) ={!Use}> ()
+}

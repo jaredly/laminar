@@ -96,7 +96,8 @@ test('native modules retain short source names and singleton injections need no 
         expect(compiled.code).toMatch(/\bdigit\(/);
         expect(compiled.code).toMatch(/\bsession\(/);
         expect(compiled.code).not.toContain('_u40_');
-        // Only three genuinely multi-case layout pairs remain in this example.
+        // Only one genuinely multi-case layout pair remains in this example. It divides by
+        // literals only, so no `DivisionByZero` widens its error unions.
         const helpers = [
             ...compiled.code.matchAll(
                 target.abi === 'go'
@@ -104,7 +105,7 @@ test('native modules retain short source names and singleton injections need no 
                     : /^\w+ convert_error\d+\([^;]+\) \{/gm,
             ),
         ];
-        expect(helpers.length).toBe(3);
+        expect(helpers.length).toBe(1);
         if (target.abi === 'go') expect(compiled.code).not.toMatch(/_, _ = raised/);
     }
 });

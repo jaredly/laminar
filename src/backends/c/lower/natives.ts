@@ -1,7 +1,7 @@
 import { wordOperations, wordConversions } from '@/src/backend/words.ts';
 import { isWordStorage } from '@/src/scalars.ts';
 import { intOperators } from '../numbers.ts';
-import { infixImports } from '@/src/runtime-imports.ts';
+import { floatFunctions, infixImports } from '@/src/runtime-imports.ts';
 import { cScalars } from '../names.ts';
 import { cScalar } from '../syntax.ts';
 import type { Expr } from '@/src/backend/imperative/code.ts';
@@ -335,6 +335,7 @@ export function simpleNative(
     if (op === 'charFromCode') return cc`${use('char_of_int')}(${args[0]})`;
     if (op === 'round' || op === 'floor' || op === 'ceil' || op === 'trunc')
         return cc`${use(`float_${op}`)}(${args[0]})`;
+    if (floatFunctions.has(op)) return cc`${op}(${args[0]})`;
     if (op === 'not') return cc`(!${args[0]})`;
     if (op === '%') return cc`fmod(${args[0]}, ${args[1]})`;
     if (op === 'charList') return cc`${charList(low, result)}(${args[0]})`;

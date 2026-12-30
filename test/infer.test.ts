@@ -654,7 +654,10 @@ describe('vectors', () => {
         ).toBe('(mut ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Int');
         rejects('{let mut v = [:1:]\nlet x = ~v[0]\nv}', 'use-while-borrowed');
         expect(type('fn () {Vector.array(3, "x")}')).toBe(
-            '() ={[InvalidArrayLength(Int), ResourceLimit(String)]}> mut Vector(String)',
+            '() ={[ResourceLimit(String)]}> mut Vector(String)',
+        );
+        expect(type('fn (n) {Vector.array(n, "x")}')).toBe(
+            '(Int) ={[InvalidArrayLength(Int), ResourceLimit(String)]}> mut Vector(String)',
         );
         expect(type('fn (mut ~v) {v[dup(~v[0])] := 1}')).toBe(
             '(mut ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Int',

@@ -89,12 +89,11 @@ fn render() {
     Console.print("wrote mandelbrot.bmp, ${width()} x ${height()}")
 }
 
-// The platform accepts only its own errors, so the arithmetic and bounds errors are handled here.
+// The platform accepts only its own errors, so the conversion, bounds and size errors are handled here.
 fn main() {
     try {
         render()
     } catch {
-        DivisionByZero -> Console.print("render failed: division by zero")
         IndexOutOfBounds(_) -> Console.print("render failed: index out of bounds")
         IntConversion(_) -> Console.print("render failed: bad integer conversion")
         InvalidArrayLength(_) -> Console.print("render failed: bad array length")

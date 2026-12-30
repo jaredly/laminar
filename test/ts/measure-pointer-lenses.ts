@@ -31,6 +31,7 @@ import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { checkedEntry } from '@/src/entry-boundary.ts';
 import { writeSupportFiles } from '@/src/backends/ts/build.ts';
 import {
+    copyThenToggleSource,
     toggleMiddleSource,
     readItemsSource,
     rebuildMiddleSource,
@@ -160,6 +161,10 @@ function measure(name: string, source: string) {
 if (import.meta.main) {
     const programs = [
         {
+            name: `copy a ${ITEMS}-item list, toggle the copy ${TOGGLES} times`,
+            source: copyThenToggleSource(ITEMS, TOGGLES),
+        },
+        {
             name: `toggle the middle of a ${ITEMS}-item list ${TOGGLES} times`,
             source: toggleMiddleSource(ITEMS, TOGGLES),
         },
@@ -172,6 +177,7 @@ if (import.meta.main) {
             source: readItemsSource(ITEMS, PASSES),
         },
     ];
-    const results = programs.map((p) => measure(p.name, p.source));
+    const selected = process.argv.includes('--copy-only') ? programs.slice(0, 1) : programs;
+    const results = selected.map((p) => measure(p.name, p.source));
     console.log(JSON.stringify({ runs: RUNS, results }, null, 2));
 }

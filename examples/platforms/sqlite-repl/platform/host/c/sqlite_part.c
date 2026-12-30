@@ -301,7 +301,7 @@ void sqlite_part_unlend(sqlite_part *s, uint64_t h) {
 
 /* ---- Db ----------------------------------------------------------------------------------- */
 
-static lm_status db_exec(void *ctx, uint64_t h, lm_view sql, lm_db_exec_outcome *out) {
+static lm_status db_exec(void *ctx, uint64_t h, lm_view sql, lm_sql_db_exec_outcome *out) {
     sqlite_part *s = ctx;
     BEGIN(out);
     db_slot *d = find_db(s, h, NULL);
@@ -313,7 +313,7 @@ static lm_status db_exec(void *ctx, uint64_t h, lm_view sql, lm_db_exec_outcome 
     return OK(out);
 }
 
-static lm_status db_changes(void *ctx, uint64_t h, lm_db_changes_outcome *out) {
+static lm_status db_changes(void *ctx, uint64_t h, lm_sql_db_changes_outcome *out) {
     BEGIN(out);
     db_slot *d = find_db(ctx, h, NULL);
     if (!d) return FATAL(ctx, out, "stale-handle", "changes: stale database handle");
@@ -321,7 +321,7 @@ static lm_status db_changes(void *ctx, uint64_t h, lm_db_changes_outcome *out) {
     return OK(out);
 }
 
-static lm_status db_last_insert_id(void *ctx, uint64_t h, lm_db_last_insert_id_outcome *out) {
+static lm_status db_last_insert_id(void *ctx, uint64_t h, lm_sql_db_last_insert_id_outcome *out) {
     BEGIN(out);
     db_slot *d = find_db(ctx, h, NULL);
     if (!d) return MISUSE(out, "stale database handle");
@@ -329,7 +329,7 @@ static lm_status db_last_insert_id(void *ctx, uint64_t h, lm_db_last_insert_id_o
     return OK(out);
 }
 
-static lm_status db_in_transaction(void *ctx, uint64_t h, lm_db_in_transaction_outcome *out) {
+static lm_status db_in_transaction(void *ctx, uint64_t h, lm_sql_db_in_transaction_outcome *out) {
     BEGIN(out);
     db_slot *d = find_db(ctx, h, NULL);
     if (!d) return FATAL(ctx, out, "stale-handle", "inTransaction: stale database handle");
@@ -338,7 +338,7 @@ static lm_status db_in_transaction(void *ctx, uint64_t h, lm_db_in_transaction_o
 }
 
 static lm_status db_live_statements(void *ctx, uint64_t h,
-                                    lm_db_live_statements_outcome *out) {
+                                    lm_sql_db_live_statements_outcome *out) {
     size_t index = 0;
     BEGIN(out);
     db_slot *d = find_db(ctx, h, &index);
@@ -350,7 +350,7 @@ static lm_status db_live_statements(void *ctx, uint64_t h,
 /* ---- Stmt --------------------------------------------------------------------------------- */
 
 static lm_status stmt_prepare_raw(void *ctx, uint64_t h, lm_view sql,
-                                  lm_stmt_prepare_raw_outcome *out) {
+                                  lm_sql_stmt_prepare_raw_outcome *out) {
     sqlite_part *s = ctx;
     size_t index = 0;
     BEGIN(out);
@@ -393,7 +393,7 @@ static const char *bind_problem(stmt_slot *t, int64_t index) {
     (void)db
 
 static lm_status stmt_bind_null(void *ctx, uint64_t h, int64_t i,
-                                lm_stmt_bind_null_outcome *out) {
+                                lm_sql_stmt_bind_null_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
     int rc = sqlite3_bind_null(t->stmt, (int)i);
     if (rc != SQLITE_OK) return SQL_FAIL(ctx, out, db, rc);
@@ -401,7 +401,7 @@ static lm_status stmt_bind_null(void *ctx, uint64_t h, int64_t i,
 }
 
 static lm_status stmt_bind_int(void *ctx, uint64_t h, int64_t i, int64_t v,
-                               lm_stmt_bind_int_outcome *out) {
+                               lm_sql_stmt_bind_int_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
     int rc = sqlite3_bind_int64(t->stmt, (int)i, v);
     if (rc != SQLITE_OK) return SQL_FAIL(ctx, out, db, rc);
@@ -409,7 +409,7 @@ static lm_status stmt_bind_int(void *ctx, uint64_t h, int64_t i, int64_t v,
 }
 
 static lm_status stmt_bind_float(void *ctx, uint64_t h, int64_t i, double v,
-                                 lm_stmt_bind_float_outcome *out) {
+                                 lm_sql_stmt_bind_float_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
     int rc = sqlite3_bind_double(t->stmt, (int)i, v);
     if (rc != SQLITE_OK) return SQL_FAIL(ctx, out, db, rc);
@@ -417,7 +417,7 @@ static lm_status stmt_bind_float(void *ctx, uint64_t h, int64_t i, double v,
 }
 
 static lm_status stmt_bind_text(void *ctx, uint64_t h, int64_t i, lm_view v,
-                                lm_stmt_bind_text_outcome *out) {
+                                lm_sql_stmt_bind_text_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
     /* A NULL pointer binds NULL, and an empty view may carry one: bind a real empty string. */
     const char *text = v.length ? (const char *)v.data : "";
@@ -427,7 +427,7 @@ static lm_status stmt_bind_text(void *ctx, uint64_t h, int64_t i, lm_view v,
 }
 
 static lm_status stmt_bind_blob(void *ctx, uint64_t h, int64_t i, lm_view v,
-                                lm_stmt_bind_blob_outcome *out) {
+                                lm_sql_stmt_bind_blob_outcome *out) {
     BIND_PROLOGUE(out, ctx, h, i);
     int rc = v.length == 0
                  ? sqlite3_bind_zeroblob(t->stmt, (int)i, 0)
@@ -437,7 +437,7 @@ static lm_status stmt_bind_blob(void *ctx, uint64_t h, int64_t i, lm_view v,
 }
 
 static lm_status stmt_parameter_count(void *ctx, uint64_t h,
-                                      lm_stmt_parameter_count_outcome *out) {
+                                      lm_sql_stmt_parameter_count_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return FATAL(ctx, out, "stale-handle", "parameterCount: stale statement handle");
@@ -445,7 +445,7 @@ static lm_status stmt_parameter_count(void *ctx, uint64_t h,
     return OK(out);
 }
 
-static lm_status stmt_step(void *ctx, uint64_t h, lm_stmt_step_outcome *out) {
+static lm_status stmt_step(void *ctx, uint64_t h, lm_sql_stmt_step_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return MISUSE(out, "stale statement handle");
@@ -466,7 +466,7 @@ static lm_status stmt_step(void *ctx, uint64_t h, lm_stmt_step_outcome *out) {
     return SQL_FAIL(ctx, out, sqlite3_db_handle(t->stmt), rc);
 }
 
-static lm_status stmt_column_count(void *ctx, uint64_t h, lm_stmt_column_count_outcome *out) {
+static lm_status stmt_column_count(void *ctx, uint64_t h, lm_sql_stmt_column_count_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return FATAL(ctx, out, "stale-handle", "columnCount: stale statement handle");
@@ -475,7 +475,7 @@ static lm_status stmt_column_count(void *ctx, uint64_t h, lm_stmt_column_count_o
 }
 
 static lm_status stmt_column_name(void *ctx, uint64_t h, int64_t i,
-                                  lm_stmt_column_name_outcome *out) {
+                                  lm_sql_stmt_column_name_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return MISUSE(out, "stale statement handle");
@@ -497,14 +497,14 @@ static lm_status stmt_column_name(void *ctx, uint64_t h, int64_t i,
     return MISUSE((out), "column index out of range")
 
 static lm_status stmt_column_type(void *ctx, uint64_t h, int64_t i,
-                                  lm_stmt_column_type_outcome *out) {
+                                  lm_sql_stmt_column_type_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     out->as.ok.value = sqlite3_column_type(t->stmt, (int)i);
     return OK(out);
 }
 
 static lm_status stmt_column_int(void *ctx, uint64_t h, int64_t i,
-                                 lm_stmt_column_int_outcome *out) {
+                                 lm_sql_stmt_column_int_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     if (sqlite3_column_type(t->stmt, (int)i) != SQLITE_INTEGER)
         return MISUSE_F(out, "column %lld is not an integer", (long long)i);
@@ -513,7 +513,7 @@ static lm_status stmt_column_int(void *ctx, uint64_t h, int64_t i,
 }
 
 static lm_status stmt_column_float(void *ctx, uint64_t h, int64_t i,
-                                   lm_stmt_column_float_outcome *out) {
+                                   lm_sql_stmt_column_float_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     int type = sqlite3_column_type(t->stmt, (int)i);
     if (type != SQLITE_FLOAT && type != SQLITE_INTEGER)
@@ -523,7 +523,7 @@ static lm_status stmt_column_float(void *ctx, uint64_t h, int64_t i,
 }
 
 static lm_status stmt_column_text(void *ctx, uint64_t h, int64_t i,
-                                  lm_stmt_column_text_outcome *out) {
+                                  lm_sql_stmt_column_text_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     int type = sqlite3_column_type(t->stmt, (int)i);
     if (type == SQLITE_INTEGER) {
@@ -543,7 +543,7 @@ static lm_status stmt_column_text(void *ctx, uint64_t h, int64_t i,
 }
 
 static lm_status stmt_column_blob(void *ctx, uint64_t h, int64_t i,
-                                  lm_stmt_column_blob_outcome *out) {
+                                  lm_sql_stmt_column_blob_outcome *out) {
     COLUMN_PROLOGUE(out, ctx, h, i);
     if (sqlite3_column_type(t->stmt, (int)i) != SQLITE_BLOB)
         return MISUSE_F(out, "column %lld is not a blob", (long long)i);
@@ -553,7 +553,7 @@ static lm_status stmt_column_blob(void *ctx, uint64_t h, int64_t i,
     return OK(out);
 }
 
-static lm_status stmt_reset(void *ctx, uint64_t h, lm_stmt_reset_outcome *out) {
+static lm_status stmt_reset(void *ctx, uint64_t h, lm_sql_stmt_reset_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return FATAL(ctx, out, "stale-handle", "reset: stale statement handle");
@@ -563,7 +563,7 @@ static lm_status stmt_reset(void *ctx, uint64_t h, lm_stmt_reset_outcome *out) {
     return OK(out);
 }
 
-static lm_status stmt_finalize(void *ctx, uint64_t h, lm_stmt_finalize_outcome *out) {
+static lm_status stmt_finalize(void *ctx, uint64_t h, lm_sql_stmt_finalize_outcome *out) {
     BEGIN(out);
     stmt_slot *t = find_stmt(ctx, h);
     if (!t) return FATAL(ctx, out, "stale-handle", "finalize: stale statement handle");
@@ -577,28 +577,28 @@ sqlite_part *sqlite_part_create(void) { return calloc(1, sizeof(sqlite_part)); }
 
 void sqlite_part_bind(sqlite_part *part, lm_host *host) {
     host->context = part;
-    host->db_exec = db_exec;
-    host->db_changes = db_changes;
-    host->db_last_insert_id = db_last_insert_id;
-    host->db_in_transaction = db_in_transaction;
-    host->db_live_statements = db_live_statements;
-    host->stmt_prepare_raw = stmt_prepare_raw;
-    host->stmt_bind_null = stmt_bind_null;
-    host->stmt_bind_int = stmt_bind_int;
-    host->stmt_bind_float = stmt_bind_float;
-    host->stmt_bind_text = stmt_bind_text;
-    host->stmt_bind_blob = stmt_bind_blob;
-    host->stmt_parameter_count = stmt_parameter_count;
-    host->stmt_step = stmt_step;
-    host->stmt_column_count = stmt_column_count;
-    host->stmt_column_name = stmt_column_name;
-    host->stmt_column_type = stmt_column_type;
-    host->stmt_column_int = stmt_column_int;
-    host->stmt_column_float = stmt_column_float;
-    host->stmt_column_text = stmt_column_text;
-    host->stmt_column_blob = stmt_column_blob;
-    host->stmt_reset = stmt_reset;
-    host->stmt_finalize = stmt_finalize;
+    host->sql_db_exec = db_exec;
+    host->sql_db_changes = db_changes;
+    host->sql_db_last_insert_id = db_last_insert_id;
+    host->sql_db_in_transaction = db_in_transaction;
+    host->sql_db_live_statements = db_live_statements;
+    host->sql_stmt_prepare_raw = stmt_prepare_raw;
+    host->sql_stmt_bind_null = stmt_bind_null;
+    host->sql_stmt_bind_int = stmt_bind_int;
+    host->sql_stmt_bind_float = stmt_bind_float;
+    host->sql_stmt_bind_text = stmt_bind_text;
+    host->sql_stmt_bind_blob = stmt_bind_blob;
+    host->sql_stmt_parameter_count = stmt_parameter_count;
+    host->sql_stmt_step = stmt_step;
+    host->sql_stmt_column_count = stmt_column_count;
+    host->sql_stmt_column_name = stmt_column_name;
+    host->sql_stmt_column_type = stmt_column_type;
+    host->sql_stmt_column_int = stmt_column_int;
+    host->sql_stmt_column_float = stmt_column_float;
+    host->sql_stmt_column_text = stmt_column_text;
+    host->sql_stmt_column_blob = stmt_column_blob;
+    host->sql_stmt_reset = stmt_reset;
+    host->sql_stmt_finalize = stmt_finalize;
 }
 
 sqlite_part_live sqlite_part_count(const sqlite_part *s) {

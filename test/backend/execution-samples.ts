@@ -28,6 +28,7 @@ import { vectorSamples } from './vector-samples.ts';
 import { rangeSamples } from './range-samples.ts';
 import { sharedClosureSamples } from './shared-closure-samples.ts';
 import { scalarCopySamples } from './scalar-copy-samples.ts';
+import { elementFieldSamples } from './element-field-samples.ts';
 /** Host I/O samples give their stdin and expected output; others perform no I/O. */
 export type ExecutionSample = {
     name: string;
@@ -184,6 +185,7 @@ fn cut(mut ~ns) {
     ...sharedClosureSamples.map((s) => ({ ...s, name: `shared closure: ${s.name}` })),
     ...rangeSamples,
     ...scalarCopySamples,
+    ...elementFieldSamples,
     ...capturedCleanupSamples,
     ...indirectCallSamples,
     ...unconstrainedClosureSamples,

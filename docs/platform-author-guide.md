@@ -96,6 +96,7 @@ Each adapter:
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
 | `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once. See [Operations that wait](#operations-that-wait-async). |
 | `runtimeServices` | none | Some operations are compiler runtime services (sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
+| `reuseOperations` | none | A ts-node copy ABI adapter reuses the operations modules of named `uses` aliases. See [Reusing operations](#reusing-operations). |
 | `assembly` | per profile, below | The host files are not at the default paths, or the build needs more than the defaults (`pkgConfig`, `includeRoots`, `maxMemoryPages`, or a browser `page`). |
 
 An adapter that needs no setting is written as an empty object: `"ts-node": {}`. An `abiVersion`
@@ -858,7 +859,7 @@ Each entry gives a package an alias, a path and the modules to take from it.
   message names both. Leaving `Stmt` out of the `sql` list, while `Query` (which imports it) stays listed, gives:
 
   ```text
-  usage error [platform/unlisted-module]: `local:sqlite/Query` imports `local:sqlite/Stmt`, which `uses` does not list; add `Stmt` to `sql`
+  usage error [platform/unlisted-module]: `local:sqlite-core/Query` imports `local:sqlite-core/Stmt`, which `uses` does not list; add `Stmt` to `sql`
   ```
 
 - **The selected platform's lists cover the whole build.** A module from a package two levels down is listed in
@@ -879,8 +880,7 @@ that declares it: an application that writes `import sql.Db` is refused with `im
 - `alias.Name as Other` exposes the module under `Other`. The contract's signatures use the new name as well.
   With `sql.Db as Database`, the application writes `import pf.Database`, and `pf.Db` stops working.
 - Exposed names must be unique. `sql.Db as Log` beside `http.Log` is `platform/duplicate-binding`.
-- An application never sees a dependency's alias. A dependency's `requires`, `linkImports`, `entries` and adapters do not
-  carry over into the composite.
+- An application never sees a dependency's alias. The composite declares its own `requires`, `linkImports`, `entries` and adapters.
 
 ### What a host calls a dependency's operation
 
@@ -901,9 +901,8 @@ front, so its name is the one the composite's own modules spell: `kv.Db.open`. T
 - **If several entries list one module, the first entry names it.** Reordering such entries, or renaming an
   alias, renames functions in the host.
 - **The host must implement every hosted operation** of the composite's own modules and of the modules it lists,
-  whether or not an application calls them. Listing a module brings all of its operations, so listing a private
-  module such as `sqlite`'s `Console` under `sql` also requires `sql_console_line`. A missing
-  function is reported as it is for any host.
+  whether or not an application calls them. Listing a private module brings its hosted operations too.
+  The adapter can implement the bindings directly or supply them through [operations reuse](#reusing-operations).
 - **A clash is fixed at the alias.** An own module `Fs` with a nested `Log.line` and a dependency's `fs.Log.line` are both
   `fs_log_line` in C. The error (`platform/foreign-name`) points at the alias in `platform.lm` and asks you to rename
   it, because the composite's author cannot rename the dependency's operation. An alias that makes a reserved name,
@@ -914,10 +913,8 @@ Two places keep the package id, which no alias changes: messages from the compil
 
 ### Host files
 
-Only the composite's own adapter is built. A dependency's adapters, `linkImports`, `entries` and host files are never
-used, so the composite's host code implements the dependency's operations itself. The files are copied, and their
-functions renamed to the names above. (`sqlite-repl` copies `sqlite`'s files without renaming, because it copies the
-modules as well.) Reusing them is the next step of the [compound platforms spike](spikes/compound-platforms.md).
+The composite implements its own hosted operations. By default it also supplies the bindings for
+listed modules from dependencies, using the alias-derived symbols above.
 
 The generated types follow the same name. In C, the outcome of
 `kv`'s `open` is `lm_kv_db_open_outcome`. An error type has no name of its own, so the fixture writes:
@@ -930,6 +927,54 @@ Go's name for it is `bindings.LmKvDbOpenOutcome`, as `go-http`'s host uses `bind
 `Log.line`. TypeScript on ABI 1 and 2 does the same: the first argument of `fs.Log.line` is `LmFsLogLineArg0`. On ABI 3 a nominal type keeps its own name, such as
 `Entry`. If several packages declare an `Entry`, each is named after its package: `Entry_local_fs` and `Entry_local_net`.
 For the other forms, see the [table of generated names](#what-a-union-is-at-the-boundary).
+
+### Reusing operations
+
+Keep a provider's hosted API focused on one domain. A provider uses its ordinary ts-node adapter and
+exports its hosted functions from `assembly.operations` (`host/ts/host.ts` by default). Put startup,
+program entry calls and product-specific output in the host entry. The operations module can also
+export helpers that a driver calls to manage its resources.
+
+A composite opts in on its ts-node adapter. For example, `sqlite-repl` lists
+`sql: "../../sqlite-core/platform" [Sql, Db, Stmt, Value, Query]` in `uses` and sets:
+
+```json
+"ts-node": {
+    "abiVersion": 2,
+    "product": "embedded",
+    "entryPolicy": "repeatable",
+    "reuseOperations": ["sql"]
+}
+```
+
+The provider and composite must use the same copy ABI (1 or 2). The provider must have no `uses`
+dependencies or `runtimeServices` on its matching adapter. Each provider module with hosted operations
+must be public in the provider and listed under the opted-in alias. List any other modules required by
+the usual module dependency rules. Use `exposes` to choose the composite's public API.
+
+The compiler routes provider exports to their composite names, such as `dbExec` to `sqlDbExec`.
+Each binding has one implementation. The composite's own operations module cannot also export
+`sqlDbExec`. Each provider's regular exports are available to the composite host through
+`laminar_generated/operations/<alias>.js` inside the composite's TypeScript assembly module:
+
+```ts
+import {
+    destroy,
+    entryEnd,
+    lend,
+    openDatabase,
+    unlend,
+} from './laminar_generated/operations/sql.js';
+```
+
+Provider code can keep its imports of generated ABI types and runtime helpers. The compiler
+forwards these to the composite's runtime and restores the provider's names for generated operation
+types. Keep provider entry imports in the standalone driver.
+
+The composite owns its contract, wrapper and host entry. Its driver opens the database, lends and
+unlends it around each `platformHandle` invocation, calls `entryEnd` after each started request,
+and calls `destroy` at shutdown. The contract limits the application's authority. SQLite REPL
+binds the full database API and omits `!Sql.Open` from the application contract.
 
 ### Wrapping a dependency's type
 
@@ -1026,15 +1071,11 @@ taught about writing one:
   engine messages, never planner output or later wording. Where an adapter cannot match a rule it
   narrows what is advertised: ts-node cannot hand back a 64-bit `Int`, so `columnInt` reports a
   checked `Range` and exact values travel as text.
-- **Split the host into a part and a shell, and recommend it for new platforms.** The part holds the
-  hosted operations and a lifecycle: `create`, `bind` (it fills in its own entries of the operation
-  table), `count`, `entry_end(failed)` and `destroy`. For databases the host owns it also has `open`,
-  `lend`, `unlend` and `close`. The shell owns `main`, the entries, what is printed and the exit
-  status. It calls `create`, `bind`, then `entry_end` after each entry that ran, and `destroy` last. Put
-  `Db.open` and `Db.close` in their own file, which only a host that opens databases for the program
-  includes. `sqlite` does this in both adapters (`host/c/sqlite_part.*`, `host/ts/sqlite_part.ts`,
-  `sqlite_open.*`, `sqlite_open.ts`), and `sqlite-repl` reuses the part without the open and close
-  files.
+- **Keep operations and lifecycle helpers together.** The SQLite host exports entry cleanup,
+  disposal and host-side database management alongside the hosted operations. The driver owns
+  when to call those helpers and how to report leaks and failures. The ts-node composites both use
+  [`sqlite-core`](../examples/platforms/sqlite-core/Readme.md). Each C adapter supplies a hand-written
+  binding table with the composite's alias-derived names.
   - `entry_end(failed)` reclaims every live statement and every database the *program* opened (closing
     rolls back an open transaction). Databases the *host* opened stay open. After a failed entry, a trap
     or host failure that ran no Laminar cleanup, the part also rolls back their open transaction and
@@ -1046,9 +1087,6 @@ taught about writing one:
   - Read the fatal message before `entry_end`. The C part keeps the message of the host failure that
     ended the entry, and `entry_end` clears it. The ts-node part keeps none, so its shell prints the
     thrown error.
-  - The part files are still copied between packages: a package may not read files outside its root,
-    and assembly rejects symlinks. `test/platforms/phase6-sqlite-repl.test.ts` checks that the copies
-    are byte-identical, so fix the `sqlite` copy and copy it over.
 
 ## Lending a host-owned resource to repeated entries
 
@@ -2256,9 +2294,8 @@ exposes [Draw, Input, Driver]
   It builds each frame's `Input` with the generated constructors, between `lm_begin` and `lm_end`, and drops it
   after the call. Hot reload swaps edits that leave the fields of `State` as they are, and asks for a restart otherwise. See [what a native host must keep true](host-invariants.md).
 - **`step` mutates through a lens; `draw` and `done` look through a read-only one.** `step :: (mut ~State, Input)` takes
-  a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY := ...`,
-  `dup(~state.field)` for repeated reads) without rebuilding the record each frame. `draw` and
-  `done` take `~State`, so they read scalars with `dup(~state.field)` and match on the rest in place.
+  a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY = ...`) without rebuilding the record each frame. `draw` and
+  `done` take `~State`, so they read scalars as `state.field` and match on the rest in place.
   The driver lends the host's `~state` to all three and copies nothing. Applications use ordinary Laminar
   and annotate value requirements (`width :: U32` above `const width = 800`); an unannotated
   integer literal infers `Int`. Because the module and effect share a name, the contract spells the
@@ -2285,10 +2322,8 @@ exposes [Draw, Input, Driver]
   `" "`); mouse buttons are `"left"`, `"right"` and `"middle"`. Focus loss clears held keys and
   buttons. `Input` exposes list predicates `held`, `pressed`, `released`, `mouseHeld`,
   `buttonPressed` and `buttonReleased` (the mouse event helpers avoid the `mousePressed` and
-  `mouseReleased` field names). Destructure the record
-  (`let {dt, mouseY} = input`) rather than projecting `input.field`: the typed-IR verifier
-  currently rejects direct field projections on this nominal record. `dt` is measured and 0 on
-  frame 0; headless mode pins `dt = 1/fps` and `time = frame/fps`.
+  `mouseReleased` field names). An application reads a field as `input.dt`, or takes several with
+  `let {dt, mouseY} = input`. `dt` is measured and 0 on frame 0; headless mode pins `dt = 1/fps` and `time = frame/fps`.
 - **Declared native libraries ride on `pkgConfig`.** The adapter's assembly table includes
   `"pkgConfig": ["sdl2"]`; the assembler resolves module versions, cflags and libs through
   `pkg-config` at build time (emission never invokes it), converts `-I` include directories to

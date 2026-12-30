@@ -1,9 +1,10 @@
-import { receiverPlace, type Lens, type Linear, type Term } from '../../ast.ts';
+import { literalOperand, receiverPlace, type Lens, type Linear, type Term } from '../../ast.ts';
 import type { Capture } from '../../constraints.ts';
 import { freshEffect } from '../../../effects.ts';
 import type { FunctionValue } from '../../../effect-sightings.ts';
 import type { Passed } from '../../../throws.ts';
 import type { Pending } from '../../../unwind.ts';
+import { avoidableError, ruledOutError, type NativeOperand } from '../../../runtime-imports.ts';
 import { Matcher, valueOf, type Hint } from '../../hints.ts';
 import { requireMethodEligibility, methodTargetFromScheme } from '../../methods.ts';
 import { isBuiltinTypeName } from '../../type-names.ts';
@@ -24,6 +25,7 @@ import {
     tuple,
     union,
     type FlowTy,
+    type Mismatch,
     type Scheme,
     type Ty,
 } from '../../types.ts';
@@ -141,7 +143,7 @@ export function call(ctx: InferVisitContext, n: Application, env: Env, lensResul
     // The callee has them all now.
     ctx.ownership.temporaries.length = callee.held;
     checkLensConflicts(ctx, site);
-    const outcome = callType(ctx, site, callee, resolved, args);
+    const outcome = callType(ctx, site, callee, resolved, args, passedTypes);
     unifyCallee(ctx, site, callee, resolved, outcome);
     // The arguments may have said which members the callee's `where` clause selects.
     ctx.solveMethods();
@@ -544,6 +546,7 @@ function callType(
     callee: Callee,
     resolved: Resolved,
     args: FlowTy[],
+    passedTypes: Ty[],
 ): Outcome & { used: Ty & { tag: 'fn' } } {
     const { n, lensResult } = site;
     const { target, recursive } = resolved;
@@ -558,11 +561,12 @@ function callType(
     const needed = ctx.calleeNeeds(callee.type, target, n.loc);
     const known = ctx.solver.prune(callee.type);
     // A call of a member throws what that member does.
-    const thrown = target
+    const listed = target
         ? target.selfThrows
         : known.tag === 'fn'
           ? (known.throws ?? NO_THROWS)
           : ctx.effects.throws.freshRow(n.loc);
+    const thrown = target ? listed : thrownByNative(ctx, site, resolved, listed, passedTypes);
     const performed = freshEffect(),
         resultEffects = freshEffect();
     /** Filled as lens arguments turn out to move. */
@@ -574,7 +578,7 @@ function callType(
             : plain(read, resultMode),
         known.tag === 'fn' ? known.capture : undefined,
         needed,
-        recursive && known.tag === 'fn' ? known.throws : thrown,
+        recursive && known.tag === 'fn' ? known.throws : listed,
         performed,
         // A callee that is not yet known keeps every argument, which fixes its contract.
         known.tag === 'fn' ? known.released : undefined,
@@ -596,6 +600,41 @@ function callType(
     };
 }
 
+/**
+ * What a call that lists `row` throws, given its arguments: they may rule out an error of a
+ * native. A native whose operands have no type yet throws a row that is decided once they do.
+ */
+function thrownByNative(
+    ctx: InferVisitContext,
+    site: Site,
+    resolved: Resolved,
+    row: Ty,
+    passedTypes: Ty[],
+): Ty {
+    if (resolved.global === undefined && site.node.type !== 'op') return row;
+    const { definition } = calleeIdentity(ctx, site, resolved);
+    if (definition === undefined || avoidableError(definition) === undefined) return row;
+    const decide = (): Ty => {
+        const operands = site.args.map((a, i): NativeOperand => {
+            const type = passedTypes[i] && ctx.solver.prune(passedTypes[i]);
+            return {
+                ...(type?.tag === 'con' ? { type: type.name } : {}),
+                ...literalOperand(a),
+            };
+        });
+        const error = ruledOutError(definition, operands);
+        return error === undefined
+            ? row
+            : record(ctx.effects.listed(row).filter(({ name }) => name !== error));
+    };
+    const known = decide();
+    const waits =
+        known === row &&
+        avoidableError(definition) === 'DivisionByZero' &&
+        passedTypes.every((type) => ctx.solver.prune(type).tag === 'meta');
+    return waits ? ctx.effects.throws.undecidedRow(site.n.loc, decide) : known;
+}
+
 /** The callee is the function that the call is. */
 function unifyCallee(
     ctx: InferVisitContext,
@@ -609,8 +648,17 @@ function unifyCallee(
     ctx.fitting(resolved.global, resolved.scheme, () => {
         try {
             ctx.matching(
-                (mismatch) =>
-                    ctx.explain.callReason(n, callee.type, outcome.used, mismatch, site.args, node),
+                (mismatch) => ({
+                    ...ctx.explain.callReason(
+                        n,
+                        callee.type,
+                        outcome.used,
+                        mismatch,
+                        site.args,
+                        node,
+                    ),
+                    help: annotateParameter(ctx, given, mismatch, node),
+                }),
                 () => ctx.solver.unify(callee.type, outcome.used, n.loc),
             );
         } catch (e) {
@@ -618,6 +666,37 @@ function unifyCallee(
         }
     });
     ctx.solver.effects.include(outcome.performed, ctx.effects.performs, n.loc, 'call');
+}
+
+/**
+ * What to say where a parameter takes any record with some fields, as one with no type that only
+ * has its fields read does, and is given a nominal record that has them all.
+ */
+function annotateParameter(
+    ctx: InferVisitContext,
+    callee: Ty,
+    { path, leaf }: Mismatch,
+    node: Linear,
+): ((found: string) => string) | undefined {
+    const [step, ...inner] = path;
+    if (step?.kind !== 'parameter' || callee.tag !== 'fn') return undefined;
+    // A callback says what it takes and gives in a place of its own.
+    if (inner.some(({ kind }) => ['parameter', 'result', 'dependency'].includes(kind)))
+        return undefined;
+    const [wanted, given] = leaf.map((t) => ctx.solver.prune(t));
+    if (wanted!.tag !== 'record' || given!.tag !== 'con') return undefined;
+    if (!wanted!.rest || ctx.solver.prune(wanted!.rest).tag !== 'meta') return undefined;
+    const backing = ctx.nominal.nominalRecord(given!.name)?.backing;
+    if (backing?.tag !== 'record') return undefined;
+    const has = new Set(backing.fields.map((f) => f.name));
+    if (!wanted!.fields.every((f) => has.has(f.name))) return undefined;
+    const parameter = callee.args[step.index]!;
+    const mode = parameter.tag === 'flow' ? ctx.solver.lensMode(parameter.lensMode) : undefined;
+    const lens =
+        mode === undefined ? '' : mode === 'read' ? '~' : mode === 'own' ? 'own ~' : 'mut ~';
+    const name = node.type === 'id' ? `\`${node.text}\`` : 'the function';
+    return (found) =>
+        `annotate parameter ${step.index + 1} of ${name} as \`${lens}${found}\`; as it is, it takes only plain records`;
 }
 
 /** The name the callee is known by, and the definition it comes from. */

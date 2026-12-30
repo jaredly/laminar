@@ -27,6 +27,7 @@ import {
     schemaModulePath,
 } from './frontend/schema-library.ts';
 import { jsonLibrarySource, jsonModuleId, jsonModulePath } from './frontend/json-library.ts';
+import { rngLibrarySource, rngModuleId, rngModulePath } from './frontend/rng-library.ts';
 import {
     taskLibrarySource,
     taskModuleId,
@@ -69,9 +70,21 @@ export type ModuleUnit = {
     interruptedSignatures?: Decl[];
 };
 
+/** The compiler-supplied modules that a program imports by a bare name, with no loader. */
+const importableLibraries: ReadonlyMap<string, SourceUnit> = new Map([
+    ['Json', { id: jsonModuleId, path: jsonModulePath, text: jsonLibrarySource }],
+    ['Rng', { id: rngModuleId, path: rngModulePath, text: rngLibrarySource }],
+]);
+
+const compilerModuleIds: ReadonlySet<string> = new Set([
+    taskModuleId,
+    schemaModuleId,
+    ...[...importableLibraries.values()].map((library) => library.id),
+]);
+
 /** Whether a unit is one of the compiler's own supplied modules. */
 function isCompilerModule(id: string): boolean {
-    return id === taskModuleId || id === schemaModuleId || id === jsonModuleId;
+    return compilerModuleIds.has(id);
 }
 
 /** Where the first `derive schema` is written, if the file has one anywhere. */
@@ -492,9 +505,10 @@ export function loadModuleGraph(
                     source,
                     item.loc,
                 );
-            // A bare `import Json` names the compiler-supplied JSON module, with no loader.
+            // A bare `import Json` or `import Rng` names the compiler-supplied module, with no loader.
             // A local file named `Json.lm` is imported with `./Json` instead.
-            if (item.path === 'Json') {
+            const library = importableLibraries.get(item.path);
+            if (library) {
                 if (item.alias && !typeIdentifier.test(item.alias.text))
                     fail(
                         'import-path',
@@ -502,18 +516,7 @@ export function loadModuleGraph(
                         source,
                         item.loc,
                     );
-                else {
-                    let librarySource = resolved.get(jsonModuleId);
-                    if (!librarySource) {
-                        librarySource = {
-                            id: jsonModuleId,
-                            path: jsonModulePath,
-                            text: jsonLibrarySource,
-                        };
-                        resolved.set(jsonModuleId, librarySource);
-                    }
-                    unit.imports.push({ item, target: visit(librarySource) });
-                }
+                else unit.imports.push({ item, target: visit(library) });
                 continue;
             }
             try {
@@ -625,10 +628,9 @@ export function loadModuleGraph(
         );
     // Compiler-supplied modules are checked first, dependencies before dependents. Their relative
     // visitation order already puts a library after everything it imports.
-    const libraryIds = new Set([taskModuleId, schemaModuleId, jsonModuleId]);
-    const libraries = order.filter((unit) => libraryIds.has(unit.source.id));
+    const libraries = order.filter((unit) => isCompilerModule(unit.source.id));
     if (libraries.length) {
-        const rest = order.filter((unit) => !libraryIds.has(unit.source.id));
+        const rest = order.filter((unit) => !isCompilerModule(unit.source.id));
         order.length = 0;
         order.push(...libraries, ...rest);
     }

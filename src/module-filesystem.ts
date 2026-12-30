@@ -15,6 +15,7 @@ const filesystem: ModuleFilesystem = {
     realpath: realpathSync,
     readFile: (path) => readFileSync(path, 'utf8'),
 };
+
 export function createFilesystemModuleHost(fs: ModuleFilesystem = filesystem): ModuleHost {
     return {
         load({ path, importer, sourceRoot }: ImportRequest) {

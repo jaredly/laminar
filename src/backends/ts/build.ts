@@ -286,6 +286,6 @@ export function runtimeSource(extension: '.ts' | '.js' = '.ts'): string {
     return (
         main.replace(inRepoErrorsImport, `'./errors${extension}'`) +
         '\n' +
-        numericRuntimeSource().replace(/^import \{[\s\S]*?\} from '\.\/runtime\.ts';\n/, '')
+        numericRuntimeSource().replace(/^import \{[\s\S]*?\} from '\.\/runtime\.ts';\r?\n/, '')
     );
 }

@@ -1,0 +1,2 @@
+// Interactions carry their source frame, action ID and mounted control ID.
+type Event = [Click(Int, Int, Int), Input(Int, Int, Int, String), Retire(Int), Unmount]

@@ -76,7 +76,7 @@ exposes [Node, Ui, Driver]
 ```
 
 `Ui.Error` is `[Rejected(String)]`: an `update` that throws it leaves the model as it was. `update` and `view` are
-pure and their rows are closed, so an application that divides (a checked `DivisionByZero`) or panics must handle it
+pure and their rows are closed, so an application that divides by a variable whole number (a checked `DivisionByZero`) or panics must handle it
 itself. `Node(m)` is `Text(String)`, `Column(List(Node(m)))`, `Row(List(Node(m)))`, `Button(String, m)` and
 `Checkbox(String, Bool, m)`; the `m` in a leaf is the message value the host delivers on a click. An application must
 annotate `init`, `update` and `view` with the contract's signatures (an inferred structural signature does not match

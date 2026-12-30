@@ -1,5 +1,4 @@
-/* `Db.open` and `Db.close` for programs that open their own databases. Optional: a platform whose
- * host owns the database leaves these two files out and binds neither operation. */
+/* `Db.open` and `Db.close` for programs that own their connections. */
 #ifndef SQLITE_OPEN_H
 #define SQLITE_OPEN_H
 

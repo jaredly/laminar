@@ -7,7 +7,7 @@
  * A constructor of a synthesized union is imported as `constructor/<union>/<label>`, so two
  * unions can share a label. Its layout field, and anything printed, is the label alone.
  */
-import type { SemanticType } from '../core/semantic.ts';
+import { throwsProperty, type SemanticType } from '../core/semantic.ts';
 import { BackendDiagnostic } from '../core/errors.ts';
 import { lowerImportNeeds } from '../specialize/lower-needs.ts';
 import { onePattern } from '../typed-ir/expand-arms.ts';
@@ -48,6 +48,31 @@ export function erasedCases(type: SemanticType): Map<string, SemanticType[]> | u
                 return [part.slice(0, dot), type.args.slice(at, (at += arity))] as const;
             }),
     );
+}
+
+/** Whether a row, erased or not, lists the case `label`. */
+export const listsError = (row: SemanticType | undefined, label: string): boolean =>
+    row?.tag === 'record'
+        ? row.fields.some((f) => f.name === label)
+        : !!row && !!erasedCases(row)?.has(label);
+
+/** The type of a function that throws what `type` does apart from the case `label`. */
+export function withoutError(
+    type: SemanticType & { tag: 'fn' },
+    label: string,
+): SemanticType & { tag: 'fn' } {
+    const { throws, ...silent } = type;
+    if (!throws) return type;
+    if (throws.tag === 'record') {
+        const fields = throws.fields.filter((f) => f.name !== label);
+        return { ...silent, ...throwsProperty({ ...throws, fields }) };
+    }
+    const cases = erasedCases(throws);
+    if (!cases?.delete(label)) return type;
+    if (!cases.size) return silent;
+    const kept = [...cases].map(([name, items]) => ({ label: name, arity: items.length }));
+    const erased = { tag: 'con' as const, name: shapeName(kept), args: [...cases.values()].flat() };
+    return { ...silent, throws: erased };
 }
 
 /** Names start with `$`, which no declared type's name can. */

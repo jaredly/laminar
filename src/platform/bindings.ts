@@ -1,5 +1,5 @@
-import type { CheckedProgram } from '../modules.ts';
-import type { FileItem, Id } from '../frontend/ast.ts';
+import { ModuleHostError, type CheckedProgram } from '../modules.ts';
+import type { FileItem, Id, TopItem } from '../frontend/ast.ts';
 import { SourceRegistry, type SourceUnit } from '../sources.ts';
 import { CompileError } from '../core/errors.ts';
 import type { Diagnostic } from '../diagnostics.ts';
@@ -12,17 +12,30 @@ import {
 } from '../runtime-services.ts';
 import { isCProfile, isDirectWasmProfile } from '../boundary/types.ts';
 import type { BindingFileInput } from '../boundary/types.ts';
-import { backendForProfile, backendLabel, symbolProblem } from '../boundary/bindings.ts';
+import {
+    backendForProfile,
+    backendLabel,
+    resolveBindings,
+    symbolProblem,
+} from '../boundary/bindings.ts';
 import { foreignName } from './foreign-names.ts';
-import { fail, type PlatformAdapter } from './manifest.ts';
+import { fail, failAt, type PlatformAdapter } from './manifest.ts';
 import {
     idSpan,
     type LoadedModule,
     type PlatformPackage,
     type PlatformPackages,
 } from './packages.ts';
-import { declaringPackage, decodeDefinitionIdentity } from '../frontend/identity.ts';
+import {
+    declarationIdentity,
+    declaringPackage,
+    decodeDefinitionIdentity,
+    definitionIdentity,
+    unitIdentity,
+} from '../frontend/identity.ts';
 import { nativeDefinition } from '../definition-names.ts';
+import { parseSource, type Parse } from '../parse.ts';
+import type { PlatformModuleOptions } from './module-options.ts';
 
 /** A hosted operation a platform package declares, with where it is written. */
 export type HostedOperation = {
@@ -40,6 +53,157 @@ export type HostedName = {
     alias?: Id;
     ownerId?: string;
 };
+
+/** One provider's operations module and its exports required by the selected adapter. */
+export type ReusedOperations = {
+    alias: string;
+    ownerId: string;
+    root: string;
+    declaration?: Readonly<Record<string, unknown>>;
+    operations: readonly { symbol: string; providerSymbol: string }[];
+};
+
+type ReuseSelection = Omit<ReusedOperations, 'operations'> & {
+    operations: readonly { id: string; name: string; providerSymbol: string }[];
+};
+
+function hostedDeclarationPaths(
+    items: readonly TopItem[],
+    prefix: readonly string[] = [],
+): string[][] {
+    const paths: string[][] = [];
+    for (const item of items) {
+        if (item.type === 'impl')
+            paths.push(...hostedDeclarationPaths(item.items, [...prefix, item.name.text]));
+        if (item.type === 'decl' && item.hosted) paths.push([...prefix, item.name.text]);
+    }
+    return paths;
+}
+
+/** Validate provider eligibility against its entire inventory, including modules the graph omits. */
+export function selectReusedOperations(input: {
+    config: SourceUnit;
+    contract: SourceUnit;
+    adapter: PlatformAdapter;
+    selected: PlatformPackage;
+    declared: readonly LoadedModule[];
+    loadModule: PlatformModuleOptions['loadModule'];
+    parse?: Parse;
+}): ReuseSelection[] {
+    const {
+        config,
+        contract,
+        adapter,
+        selected,
+        declared,
+        loadModule,
+        parse = parseSource,
+    } = input;
+    const aliases = adapter.reuseOperations ?? [];
+    if (aliases.length === 0) return [];
+    if (adapter.profile !== 'ts-node' || (adapter.abiVersion !== 1 && adapter.abiVersion !== 2))
+        fail(
+            config,
+            'reuse-operations',
+            `Adapter ${adapter.id} selects host ABI ${adapter.abiVersion}; reuseOperations requires ts-node with host ABI 1 or 2`,
+        );
+    const providers = new Map<PlatformPackage, string>();
+    return aliases.map((alias) => {
+        const used = selected.uses.get(alias);
+        if (!used)
+            fail(
+                config,
+                'reuse-operations',
+                `Unknown reuseOperations alias \`${alias}\`; no \`uses\` entry has that name`,
+            );
+        const { platform: provider, entry, listed } = used;
+        const ineligible = (reason: string): never =>
+            failAt(
+                contract,
+                idSpan(entry.alias),
+                'reuse-operations',
+                `Cannot reuse operations of \`${provider.id}\` through \`${alias}\`: ${reason}`,
+            );
+        const previousAlias = providers.get(provider);
+        if (previousAlias !== undefined)
+            ineligible(`its operations module is already reused through \`${previousAlias}\``);
+        providers.set(provider, alias);
+        if (provider.uses.size > 0) ineligible('the provider declares `uses` dependencies');
+        const providerAdapter =
+            provider.manifest.adapters.find((candidate) => candidate.profile === adapter.profile) ??
+            ineligible(`the provider has no ${adapter.profile} adapter`);
+        if (providerAdapter.abiVersion !== adapter.abiVersion)
+            ineligible(
+                `the provider uses host ABI ${providerAdapter.abiVersion}, but the composite uses host ABI ${adapter.abiVersion}`,
+            );
+        if (providerAdapter.runtimeServices !== undefined)
+            ineligible('the provider adapter declares runtimeServices');
+
+        const includes = new Set([...listed.values()].map((ref) => ref.name));
+        const exposes = new Set([...provider.exposed.values()].map((ref) => ref.name));
+        const loaded = new Map(
+            declared
+                .filter(({ owner }) => owner === provider)
+                .map(({ name, source }) => [name, source]),
+        );
+        const symbols = new Map<string, string>();
+        const operations: ReuseSelection['operations'][number][] = [];
+        for (const module of provider.modules) {
+            let source: SourceUnit;
+            try {
+                source =
+                    loaded.get(module) ?? loadModule({ owner: provider, name: module }, contract);
+            } catch (error) {
+                if (!(error instanceof ModuleHostError)) throw error;
+                source = ineligible(`could not read module \`${module}\`: ${error.message}`);
+            }
+            const report = parse(source.text);
+            if (!loaded.has(module) && (report.diagnostics.length || !report.complete))
+                ineligible(
+                    `could not inspect hosted declarations in module \`${module}\`: ${report.diagnostics[0]?.message ?? 'incomplete parse'}`,
+                );
+            for (const path of hostedDeclarationPaths(
+                report.items.flatMap((item) => (item.kind === 'valid' ? [item.value] : [])),
+            )) {
+                const name = (path[0] === module ? path : [module, ...path]).join('.');
+                if (!exposes.has(module))
+                    ineligible(`hosted operation \`${name}\` is in a private module`);
+                if (!includes.has(module))
+                    ineligible(
+                        `hosted operation \`${name}\` is missing; add \`${module}\` to the \`uses\` entry`,
+                    );
+                const providerSymbol = foreignName(name, adapter.profile);
+                const symbol =
+                    providerSymbol && !symbolProblem(providerSymbol, 'ts')
+                        ? providerSymbol
+                        : ineligible(
+                              `hosted operation \`${name}\` has no valid TypeScript export name`,
+                          );
+                const previous = symbols.get(symbol);
+                if (previous !== undefined)
+                    ineligible(
+                        `hosted operations \`${previous}\` and \`${name}\` both derive the export \`${symbol}\``,
+                    );
+                symbols.set(symbol, name);
+                operations.push({
+                    id: definitionIdentity(
+                        unitIdentity(source.id),
+                        declarationIdentity(source.id, path),
+                    ),
+                    name,
+                    providerSymbol: symbol,
+                });
+            }
+        }
+        return {
+            alias,
+            ownerId: provider.id,
+            root: provider.root,
+            declaration: providerAdapter.assembly,
+            operations,
+        };
+    });
+}
 
 /**
  * The first `uses` entry of the selected contract that lists a module of another package, and the
@@ -262,12 +426,14 @@ export function deriveBindings(input: {
     foreignOperations: readonly HostedOperation[];
     hostedNames: ReadonlyMap<string, HostedName>;
     bindings: BindingFileInput | undefined;
+    reuseSelections: readonly ReuseSelection[];
 }): {
     exports: {
         definition: string;
         loc: { sourceId: string; span: { start: number; end: number } };
     }[];
     bindings: BindingFileInput | undefined;
+    reusedOperations: ReusedOperations[];
 } {
     const { root, contract, config, checked, adapter, entryNames } = input;
     const { foreignOperations, hostedNames } = input;
@@ -309,7 +475,39 @@ export function deriveBindings(input: {
             },
         };
     }
-    return { exports, bindings };
+    if (input.reuseSelections.length === 0) return { exports, bindings, reusedOperations: [] };
+    const resolved = resolveBindings(bindings, {
+        operations: foreignOperations.map((operation) => operation.id),
+        exports: exports.map((entry) => entry.definition),
+        abiVersion: adapter.abiVersion,
+        backend: backendForProfile(adapter.profile),
+    });
+    if (!resolved.ok)
+        throw CompileError.inSources(
+            new SourceRegistry([
+                ...checked.graph.sources.list(),
+                config,
+                ...(bindings.source ? [bindings.source] : []),
+            ]),
+            resolved.diagnostics,
+        );
+    const symbols = new Map(
+        resolved.value.hosted.map(({ identity, symbol }) => [identity, symbol]),
+    );
+    const reusedOperations = input.reuseSelections.map(({ operations, ...provider }) => ({
+        ...provider,
+        operations: operations.map(({ id, name, providerSymbol }) => ({
+            symbol:
+                symbols.get(id) ??
+                fail(
+                    config,
+                    'reuse-operations',
+                    `Hosted operation \`${provider.ownerId}/${name}\` reused through \`${provider.alias}\` has no foreign binding`,
+                ),
+            providerSymbol,
+        })),
+    }));
+    return { exports, bindings, reusedOperations };
 }
 
 /**

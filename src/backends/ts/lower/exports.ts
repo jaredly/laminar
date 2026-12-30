@@ -5,10 +5,11 @@ import { onlyCancelled } from '@/src/typed-ir/cancellation.ts';
 import { mapSemantic, mapSemanticFlow, type IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
 import { localNames } from '../names.ts';
-import { identifier } from '../syntax.ts';
+import { identifier, printExpression } from '../syntax.ts';
 import { fromPublic, needsAdapter, toPublic } from '../wire.ts';
 import {
     checksHost,
+    exportSubstitution,
     resourceIdentity,
     type ExportedUnit,
     type TsExport,
@@ -221,11 +222,9 @@ function printExport(
     const { options, exact, suspending, flow, type, name, dictionary, cast } = m;
     const signature = unit.signature;
     const fn = signature.type as SemanticType & { tag: 'fn' };
-    const quantified = signature.quantified;
     const chosen = spec.typeArguments;
     const dictParams = [...m.required.get(unit.definition!)!];
-    const substitution = new Map<string, SemanticType>();
-    if (chosen) quantified.forEach((p, k) => substitution.set(p, chosen[k]!));
+    const substitution = exportSubstitution(spec, unit);
     const sub = (value: SemanticType) => mapSemantic(value, (id) => substitution.get(id));
     const subFlow = (value: SemanticFlow) => mapSemanticFlow(value, (id) => substitution.get(id));
     const normalize = (expr: string, value: SemanticFlow): string => {
@@ -278,14 +277,18 @@ function printExport(
     // An entry that performs `!Async` gives a promise, since the host has to go on for what it waits
     // for to happen. That goes by its type, whether or not this program ever waits.
     const async = fn.effects?.names.includes(ASYNC) ?? false;
-    const result = flow(subFlow(fn.result));
+    const resultFlow = subFlow(fn.result);
+    const result = flow(resultFlow);
     // A host is given a value of its own: a constant's is the program's, shared and frozen.
     const ran = !suspending
         ? call
         : async
           ? `(await rt.runAsync(${call})) as ${result}`
           : `rt.runProgram(${call}) as ${result}`;
-    const internal = unit.constant ? `rt.copy(${ran})` : ran;
+    const internal =
+        unit.constant && resultFlow.tag === 'plain'
+            ? printExpression(m.copy(resultFlow.value, { kind: 'opaque', source: ran }))
+            : ran;
     // Debug builds freeze a shared result before the host sees it (decision 7); owned results are not frozen.
     const frozenResult = options.reference?.freeze?.results.get(spec.name);
     const handed = frozenResult ? `__lm_ref_freeze(${frozenResult}, ${internal})` : internal;

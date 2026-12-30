@@ -209,6 +209,20 @@ describe('wasm-direct-node: real portable-cli package', () => {
     }
 });
 
+describe('wasm-direct-node: math the module imports', () => {
+    test('the generated loader supplies sin and cos', () => {
+        const w = workspace({
+            app: `app { pf: platform "../pf" }
+import pf.Console
+
+Console.line("\${Float.sin(0.0)} \${Float.cos(0.0)} \${Float.sqrt(2.0)}")
+`,
+        });
+        const ok = runArtifact(build(prepare(w), w.destination('built')));
+        expect(ok.ok && ok.stdout).toBe('0 1 1.4142135623730951\n');
+    });
+});
+
 describe('wasm-direct-node: normal commands', () => {
     test('check, emit, build, run and the checked failure all behave', () => {
         const cache = tempDirectory('cli-cache');

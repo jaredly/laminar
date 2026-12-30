@@ -1,6 +1,6 @@
-import Db
+import sql.Db
 import Log
-import Sql
+import sql.Sql
 
 type Driver = []
 

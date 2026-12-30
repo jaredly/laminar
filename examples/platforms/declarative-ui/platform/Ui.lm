@@ -1,0 +1,48 @@
+import Channel
+import Clock
+import Stream
+import View
+
+type Ui = {}
+impl Ui {
+    alias Patch(s) = (mut ~s) ={![]}> ()
+    alias Updates(s) = (Patch(s)) ={!Channel.Transfer, !Async}> ()
+    alias Handler(s) = (Updates(s)) ={!Channel.Transfer, !Clock.Pause, !Stream.Read, !Async}> ()
+    alias Action(s) = [Run(Option(String), Option(String), Handler(s)), Cancel(String, String)]
+
+    // A path lends the part to each patch. An optional path may simply skip the patch.
+    alias Path(p, c) = (mut ~p, Patch(c)) ={![]}> ()
+
+    fn change(updates: Updates(s), patch: Patch(s)) { updates(patch) }
+
+    fn handle(run: Handler(s)): Action(s) { Run(None, None, run) }
+
+    fn job(owner: String, slot: String, run: Handler(s)): Action(s) {
+        Run(Some(owner), Some(slot), run)
+    }
+
+    fn cancel(owner: String, slot: String): Action(s) { Cancel(owner, slot) }
+
+    fn adapt(action: Action(c), path: Path(p, c), defaultOwner: Option(String)): Action(p) {
+        match action {
+            Run(owner, slot, run) -> {
+                let attached = match owner { Some(_) -> owner
+                    None -> defaultOwner }
+                Run(attached, slot, fn (outer) {
+                    run(fn (patch) {
+                        change(outer, fn (mut ~parent) { path(~parent, patch) })
+                    })
+                })
+            }
+            Cancel(owner, slot) -> Cancel(owner, slot)
+        }
+    }
+
+    fn focus(child: View(Action(c)), path: Path(p, c)): View(Action(p)) {
+        View.map(child, fn (action) { adapt(action, path, None) })
+    }
+
+    fn embed(key: String, child: View(Action(c)), path: Path(p, c)): View(Action(p)) {
+        View.map(child, fn (action) { adapt(action, path, Some(key)) })
+    }
+}

@@ -16,6 +16,8 @@ import {
     type Ty,
 } from '../types.ts';
 import type { Linear, Pat, Type } from '../ast.ts';
+import { isAvoidableError } from '../../runtime-imports.ts';
+import { runtimeErrorRow } from '../../runtime-errors.ts';
 import { Throws, type Later, type Sink, type ThrowSighting, type Variable } from '../../throws.ts';
 import { EffectTrace, type FunctionValue } from '../../effect-sightings.ts';
 import { freshEffect } from '../../effects.ts';
@@ -497,16 +499,26 @@ export class EffectAndThrowChecker {
     }
     /**
      * The `try` body is done: close the part of what it throws that nothing can add to, unless it is
-     * to stay `open`.
+     * to stay `open`. `patterns` are those of the arms.
      */
-    settleTry(thrown: Sink, open = false): void {
+    settleTry(thrown: Sink, patterns: readonly Pat[], open = false): void {
         const external = this.host.externalVariables();
         this.throws.settle(thrown, external, this.host.later());
         if (open) return;
         const tail = this.throws.tail(thrown.row);
         // Still open if what the group's other bodies throw is yet to arrive.
-        if (tail?.tag === 'meta' && !this.host.externalVariables().has(tail.id))
-            this.solver.closeRow(tail, NOWHERE);
+        if (tail?.tag !== 'meta' || this.host.externalVariables().has(tail.id)) return;
+        // An arm for an error that arguments can rule out is no mistake, though nothing throws it.
+        const listed = new Set(this.listed(thrown.row).map((f) => f.name));
+        for (const pat of patterns)
+            if (pat.type === 'constructor' && !pat.of && isAvoidableError(pat.name)) {
+                if (listed.has(pat.name)) continue;
+                listed.add(pat.name);
+                const row = runtimeErrorRow(pat.name);
+                this.throws.include(thrown, row, pat.loc, { kind: 'throw' });
+            }
+        const rest = this.throws.tail(thrown.row);
+        if (rest) this.solver.closeRow(rest, NOWHERE);
     }
     /** An arm for something that is never thrown is most likely a misspelled case. */
     requireCatchable(pat: Pat, thrown: Sink): void {

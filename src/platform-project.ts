@@ -34,7 +34,8 @@ import {
     type ValidatedBoundary,
 } from './boundary/index.ts';
 import { collectFile, collectTree, type InputMaterializer } from './boundary/assemble/index.ts';
-import { isGeneratedPath } from './boundary/assemble/path.ts';
+import { isGeneratedPath, joinRelative } from './boundary/assemble/path.ts';
+import type { ReusedTsOperations } from './boundary/emit/types.ts';
 import {
     defaultAssemblyDrivers,
     defaultBoundaryTargets,
@@ -50,7 +51,11 @@ import { createFilesystemModuleHost } from './module-filesystem.ts';
 import { toModulePath } from './module-path.ts';
 import type { ModuleHost } from './modules.ts';
 import { parseSource, type Parse } from './parse.ts';
-import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
+import {
+    generatedSourceFiles,
+    pruneReusedSources,
+    writeGeneratedSources,
+} from './platform-generated.ts';
 import { profileForTarget } from './platform-target.ts';
 import {
     loadPlatformConfig,
@@ -323,6 +328,7 @@ export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> 
     profile: BoundaryProfile;
     product: 'executable' | 'embedded';
     files: readonly AssemblyFile[];
+    reusedTsOperations: readonly ReusedTsOperations[];
     /** Fingerprints of every package input not otherwise visible in the generated code. */
     fingerprints: readonly { id: string; fingerprint: string }[];
 };
@@ -436,8 +442,8 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         linkStart,
     });
 
-    // Another package counts in full, including the modules nothing lists. Its link source and
-    // host files are never used, so they do not count.
+    // Another package counts in full, including the modules nothing lists. Reused host modules
+    // are captured separately by attachAssembly.
     const dependencies = prepared.packages.all
         .filter((one) => one !== prepared.packages.selected)
         .map((one) => packageContents(one.root, one.contract!, one.config!, one.modules, reads));
@@ -453,6 +459,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         request.writeGeneratedSources === false ? undefined : packageRoot,
         reads && observedMaterializer(packageRoot, reads),
         linkStart,
+        reads,
     );
 }
 
@@ -583,7 +590,11 @@ export function platformApplicationAdapters(
     try {
         const canonical = toModulePath(realpathSync(resolve(file)));
         if (usesDefaultPlatform(text, false, parse)) return undefined;
-        const application: SourceUnit = { id: canonical, path: canonical, text };
+        const application: SourceUnit = {
+            id: canonical,
+            path: canonical,
+            text,
+        };
         const { configured } = readLocalPlatformApplication(application, undefined, parse);
         return {
             id: configured.id,
@@ -709,18 +720,36 @@ function attachAssembly(
     generatedSourceRoot?: string,
     materializer?: ReturnType<typeof diskInputMaterializer>,
     linkStart: number = root.text.length,
+    reads?: ReadObserver,
 ): PreparedPlatformProject {
     const { adapter } = prepared;
     const { profile } = adapter;
     const inputs = materializer ?? diskInputMaterializer(packageRoot, isGeneratedPath);
+    const reused = prepared.reusedOperations;
     // The adapter's assembly declaration decides the host files, with defaults for the fields it
     // omits. Boundary emission creates the canonical bindings alongside the generated program.
     const declaration = defaultAssemblyDeclaration({
         profile,
         abiVersion: adapter.abiVersion,
-        foreignOperations: prepared.spec.operations.length > 0,
+        foreignOperations:
+            prepared.spec.operations.length >
+            reused.reduce((count, one) => count + one.operations.length, 0),
         declaration: adapter.assembly,
     });
+    // An otherwise optional conventional local host module still participates in duplicate
+    // checking when all operations are supplied by providers.
+    if (
+        reused.length &&
+        declaration.operations === undefined &&
+        typeof declaration.module === 'string'
+    ) {
+        const path = joinRelative(declaration.module, 'host.ts');
+        try {
+            if (inputs.kind(path) !== 'missing') declaration.operations = 'host.ts';
+        } catch {
+            // A malformed path is reported by the declaration validator.
+        }
+    }
     const missing = missingDefaultInput(profile, adapter.assembly ?? {}, declaration, inputs);
     if (missing) throw missing;
     const section = validateAssemblyDeclaration(
@@ -738,6 +767,9 @@ function attachAssembly(
             section.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
         );
     const files = deriveAssemblyFiles(packageRoot, section.value, inputs);
+    const reusedTsOperations = reused.map((one) =>
+        captureReusedOperations(one, adapter.abiVersion, reads),
+    );
     prepared.spec.assembly = {
         root: packageRoot,
         profile,
@@ -769,7 +801,76 @@ function attachAssembly(
         profile,
         product: adapter.product ?? defaultProduct(profile),
         files,
+        reusedTsOperations,
         fingerprints,
+    };
+}
+
+/** Capture the provider's authored module using the same input and path rules as the local host. */
+function captureReusedOperations(
+    provider: PreparedPlatformProject['reusedOperations'][number],
+    abiVersion: number,
+    reads?: ReadObserver,
+): ReusedTsOperations {
+    const { alias, ownerId, root, operations } = provider;
+    const label = `Platform ${ownerId} (uses alias ${alias})`;
+    const declaration = defaultAssemblyDeclaration({
+        profile: 'ts-node',
+        abiVersion,
+        foreignOperations: operations.length > 0,
+        declaration: provider.declaration,
+    });
+    const validated = validateAssemblyDeclaration(
+        { root, profile: 'ts-node', declaration },
+        'ts-node',
+    );
+    if (!validated.ok || validated.value.profile !== 'ts-node')
+        throw new CompileError(
+            'build',
+            'assembly/invalid-declaration',
+            `${label}: ${validated.ok ? 'expected a ts-node assembly' : validated.diagnostics.map((d) => d.message).join('\n')}`,
+        );
+    const { module, entry, operations: operationsModule } = validated.value.section;
+    const entryPath = joinRelative(module, entry);
+    const inputs = reads
+        ? observedMaterializer(root, reads)
+        : diskInputMaterializer(root, isGeneratedPath);
+    const tree = collectTree(
+        {
+            ...inputs,
+            tree: (directory) =>
+                inputs
+                    .tree(directory)
+                    .filter((path) => path !== entryPath && !isGeneratedPath(path)),
+        },
+        module,
+        (path) => path,
+        `${label} TypeScript host module ${JSON.stringify(module)}`,
+    );
+    if (tree.problems.length)
+        throw new CompileError(
+            'build',
+            'assembly/invalid-input',
+            tree.problems.map(({ code, message }) => `${code}: ${message}`).join('\n'),
+        );
+    if (
+        operationsModule === undefined ||
+        !tree.files.some((file) => file.inputPath === joinRelative(module, operationsModule))
+    )
+        throw new CompileError(
+            'build',
+            'assembly/ts-missing-module',
+            operationsModule === undefined
+                ? `${label} must declare an assembly operations module`
+                : `${label} operations module ${JSON.stringify(joinRelative(module, operationsModule))} is unavailable for reuse`,
+        );
+    return {
+        alias,
+        ownerId,
+        module,
+        operationsModule,
+        operations,
+        files: tree.files.map(({ inputPath: path, bytes }) => ({ path, bytes })),
     };
 }
 
@@ -799,6 +900,7 @@ export function emitProject(
         product: project.product,
         ...(options.hot ? { hot: options.hot } : {}),
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
+        reusedTsOperations: project.reusedTsOperations,
         hostInterpreterSource,
     });
 }
@@ -810,7 +912,9 @@ export function writeInPlaceGeneratedSources(
 ): void {
     if (project.generatedSourceRoot === undefined) return;
     try {
-        writeGeneratedSources(project.generatedSourceRoot, generatedSourceFiles(emitted));
+        const files = generatedSourceFiles(emitted);
+        writeGeneratedSources(project.generatedSourceRoot, files);
+        pruneReusedSources(project.generatedSourceRoot, emitted, files);
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new CompileError('build', 'generated-source', message);
@@ -928,7 +1032,7 @@ export function requireExecutable(project: PreparedPlatformProject): void {
  * `options.destination` when given, otherwise into a temporary directory removed on return.
  *
  * @returns `{ status, stdout, stderr }`. `status` is the child's numeric exit code, or `70`
- *   when it terminated without one (for example by signal). With `inheritStdio: true` (a
+ *   when a signal ended it, and then `signal` names it. With `inheritStdio: true` (a
  *   terminal run) the child owns the terminal and `stdout`/`stderr` are empty strings; in the
  *   captured default they hold UTF-8 output. `stdin` is delivered as captured input,
  *   `inheritStdin` gives the child this process's stdin while its output is captured, and
@@ -947,7 +1051,7 @@ export function runProject(
         environment?: NodeJS.ProcessEnv;
         timeout?: number;
     } = {},
-): { status: number; stdout: string; stderr: string } {
+): { status: number; signal?: NodeJS.Signals; stdout: string; stderr: string } {
     requireExecutable(project);
     const { args, inheritStdio, inheritStdin, stdin, environment, timeout, ...artifactOptions } =
         options;
@@ -973,7 +1077,12 @@ export function runProject(
                 'artifact-run',
                 run.diagnostics.map((d) => `${d.code}: ${d.message}`).join('\n'),
             );
-        return { status: run.status ?? 70, stdout: run.stdout, stderr: run.stderr };
+        return {
+            status: run.status ?? 70,
+            ...(run.signal ? { signal: run.signal } : {}),
+            stdout: run.stdout,
+            stderr: run.stderr,
+        };
     } finally {
         if (temporary) rmSync(temporary, { recursive: true, force: true });
     }

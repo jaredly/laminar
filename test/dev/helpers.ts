@@ -52,6 +52,9 @@ function copyIn(directory: string, platform: string, app: string): Project {
 export const teaUiIn = (directory: string) => copyIn(directory, 'tea-ui', 'counter');
 export const teaUiMain = 'apps/counter/main.lm';
 
+export const declarativeUiIn = (directory: string, app: string) =>
+    copyIn(directory, 'declarative-ui', app);
+
 /** Smaller, for tests that need many builds: one with tea-ui takes ten times as long. */
 export const ledgerIn = (directory: string) => copyIn(directory, 'retained-values', 'ledger');
 export const ledgerMain = 'apps/ledger/main.lm';

@@ -40,7 +40,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [x] [`for` loops](done/for-loops-plan.md) — Phases 1–14: `for` over a range, a vector, a list or any type with a walker, sharing, moving or borrowing each element. A loop over a builtin source is a real loop on every compiled target. [Limits](done/for-loops-plan.md#limits-of-this-design) are in the plan.
 - [x] [Allocation counters and cost benchmarks](done/allocation-counters-plan.md) — Phases 1–3: compiled C counts allocations, copies and releases, tests assert the counts, and [a small benchmark](../bench/optimization-costs/README.md) records what the C emitter's optimization saves. Supplies the measurements that the benchmark and box-reuse plans need.
-- [ ] [Compound platforms](spikes/compound-platforms.md) (2/5) — Let an app combine parts of several platforms, such as a web server that uses SQLite. Step 1, [splitting the `sqlite` host](done/sqlite-part-split-plan.md), and [step 2](done/platform-composition-plan.md), re-exporting modules from other platforms, have landed. [Step 3](plans/platform-parts-plan.md), reusing a dependency's host files on TypeScript, is planned in phases 1–5. Steps 4–5 need plans.
+- [ ] [Compound platforms](spikes/compound-platforms.md) (3/5) — Let an app combine several platforms, such as a web server that uses SQLite. [Splitting the SQLite host](done/sqlite-part-split-plan.md), [re-exporting modules](done/platform-composition-plan.md), and [reusing operations on ts-node](done/platform-host-reuse-plan.md) are implemented. The ts-node HTTP shell and native operations reuse still need plans.
 
 - [x] [ABI 3 for C and Go](done/c-go-abi3-plan.md) — Phases 1–10: a C or Go host works on the program's own values, lends its variables to `mut ~T` and passes functions both ways, by a [written contract](host-invariants.md) that nothing checks. `game-2d` uses it. Replaces the [function values plan](done/boundary-function-values-plan.md). It [hot-reloads](hot-reload.md#hosts-that-hold-the-programs-values) as long as the layouts that the host has stay the same. [Not done](done/c-go-abi3-plan.md#what-is-not-done): Wasm, and tasks on C. Go [runs tasks](host-invariants.md#tasks-on-go).
 
@@ -63,7 +63,7 @@ duplicate logs/handoffs are not separate tasks.
 
 - [x] [Direct Wasm boxing and allocation](done/wasm-boxing-and-allocation-plan.md) — Completed phases 1–7: scalars stay in Wasm locals, short-lived place/lens/tuple allocations are resolved directly, private vector storage is inline (Int pairs 16 B, AVL nodes 32 B), generated code shrank ~15%, and proven discard regions bound arena growth. Public ABI, bridge contract and loader lifecycle are unchanged; final measurements are in the [benchmark spike](spikes/ts-wasm-bench-results.md).
 
-- [ ] [Fixing the friction found writing asteroids](plans/asteroids-friction-plan.md) (0/6) — Recursions that crash on C, a message when a program dies, small fixes, checked errors only where they can happen, `v[i].x`, and missing library functions.
+- [x] [Fixing the friction found writing asteroids](done/asteroids-friction-plan.md) — Recursions that crash on C, a message when a program dies, small fixes, checked errors only where they can happen, `v[i].x`, and missing library functions.
 
 ## Deferred
 
