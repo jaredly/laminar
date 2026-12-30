@@ -22,7 +22,14 @@ export function ReplStatus({ status, busy }: { status: ReplDriverStatus; busy: b
     );
 }
 
-export function ReplPane(props: Omit<React.ComponentProps<typeof ReplPanel>, 'platformFocus'>) {
+export function ReplPane({
+    only,
+    onShowPlatform,
+    ...props
+}: Omit<React.ComponentProps<typeof ReplPanel>, 'platformFocus'> & {
+    only?: 'repl' | 'platform';
+    onShowPlatform?: () => void;
+}) {
     const { repl, visible, source, engine } = props;
     const { state } = repl;
     const { suspension, platform } = state;
@@ -64,6 +71,8 @@ export function ReplPane(props: Omit<React.ComponentProps<typeof ReplPanel>, 'pl
                     label={view?.label ?? 'Platform'}
                     visible={visible}
                     focusOn={focusOn}
+                    only={only}
+                    onShow={onShowPlatform}
                     platform={
                         PlatformView && (
                             <PlatformView
