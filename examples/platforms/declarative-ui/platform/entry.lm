@@ -1,0 +1,4 @@
+platformRun :: () ={!Browser.IO, !Channel.Transfer, !Clock.Pause, !Stream.Read, !Async}> ()
+fn platformRun() { Driver.run(init, view, owners) }
+
+()

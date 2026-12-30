@@ -1,0 +1,7 @@
+// The browser sees only this projected tree. The Laminar owner retains the actions.
+type Dom = [
+    Text(String),
+    Element(String, Option(String), List((String, String)), List(Dom)),
+    Button(Option(String), List((String, String)), String, Int),
+    Input(Option(String), List((String, String)), String, Int),
+]

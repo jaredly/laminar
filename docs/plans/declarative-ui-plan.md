@@ -198,7 +198,7 @@ Chromium through ordinary and optimized `ts-browser` ABI 3 builds. The filesyste
 converts native Windows paths to the compiler's portable module paths and keeps exact-case
 checks on the native filesystem.
 
-### Phase 2. Build the chosen component and DOM path (complex)
+### Phase 2. Build the chosen component and DOM path (complex, complete)
 
 - Add the application contract, view constructors, entry wrapper and browser adapter, using
   [`tea-ui`](../../examples/platforms/tea-ui/Readme.md) for dev assembly and generated types.
@@ -207,6 +207,17 @@ checks on the native filesystem.
 - Add `focus` and `embed` for A or child message mapping and a nested reducer for B. Use a
   keyed editable list in the [Chromium harness](../../test/dev/browser.test.ts) to verify identity,
   focus, caret, composition, and action routing after reorder, deletion or a code swap.
+
+The [counter](../../examples/platforms/declarative-ui/apps/counter/main.lm) and
+[editable list](../../examples/platforms/declarative-ui/apps/editable/main.lm) use the direct
+handler API with a fresh model loan per checkpoint. `Ui.focus` lends a fixed child, and
+`Ui.embed` lends a keyed child through a path that resolves against the current model.
+Handlers use the closed effect row for timers, channels, streaming reads, and async work.
+
+The browser renderer tracks keyed element identity and retires frames in input order. Chromium
+verified focus, caret, composition, routing after reorder or deletion, and model restart on a code
+swap. The standalone editable list also built with the strict `ts-browser` adapter after the
+binding generator learned to parenthesize readonly tuple elements in an array type.
 
 ### Phase 3. Exercise incremental progress and cancellation (complex)
 

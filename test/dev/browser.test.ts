@@ -12,7 +12,13 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { DevSession } from '@/src/dev/session.ts';
 import { startDevServer, type DevServer } from '@/cli/dev/server.ts';
 import { findChromium } from '../browser/chromium.ts';
-import { sharedSession, teaUiIn, teaUiMain, temporaryDirectory } from './helpers.ts';
+import {
+    declarativeUiIn,
+    sharedSession,
+    teaUiIn,
+    teaUiMain,
+    temporaryDirectory,
+} from './helpers.ts';
 
 const required = process.env.LAMINAR_REQUIRE_BROWSER === '1';
 const lookup = findChromium();
@@ -148,6 +154,164 @@ suite('laminar dev in Chromium', () => {
         expect(await isMarked(page)).toBe(true);
         expect(errors).toEqual([]);
         await page.close();
+    });
+
+    test('declarative keyed inputs keep identity, selection and composition and route after a swap', async () => {
+        const main = 'apps/editable/main.lm';
+        const project = declarativeUiIn(temporary, 'editable');
+        const { server } = start(project.path(main));
+        const page = await browser.newPage();
+        try {
+            const errors: string[] = [];
+            page.on('pageerror', (error) => errors.push(String(error)));
+            await page.goto(server.url, { waitUntil: 'load' });
+            await waitForText(page, 'Editable rows');
+            await mark(page);
+
+            const first = page.getByRole('textbox', { name: 'Row 1' });
+            const second = page.getByRole('textbox', { name: 'Row 2' });
+            const firstNode = await first.elementHandle();
+            const secondNode = await second.elementHandle();
+            await first.evaluate((input: HTMLInputElement) => {
+                input.focus();
+                input.setSelectionRange(1, 3, 'backward');
+            });
+            await button(page, 'Reverse').evaluate((control: HTMLButtonElement) => control.click());
+            await page.waitForFunction(() => document.querySelector('[data-row]')?.id === 'row-2');
+            expect(await first.evaluate((input, node) => input === node, firstNode)).toBe(true);
+            expect(await second.evaluate((input, node) => input === node, secondNode)).toBe(true);
+            expect(
+                await first.evaluate((input: HTMLInputElement) => [
+                    document.activeElement === input,
+                    input.selectionStart,
+                    input.selectionEnd,
+                    input.selectionDirection,
+                ]),
+            ).toEqual([true, 1, 3, 'backward']);
+
+            await first.evaluate((input: HTMLInputElement) => {
+                input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+                input.value = '東京';
+                input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+            });
+            await button(page, 'Reset first').evaluate((control: HTMLButtonElement) =>
+                control.click(),
+            );
+            await waitForText(page, 'Row 1 value: apricot');
+            expect(await first.inputValue()).toBe('東京');
+            await first.evaluate((input: HTMLInputElement) => {
+                input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+                input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+            });
+            await waitForText(page, 'Row 1 value: 東京');
+            expect(await second.inputValue()).toBe('bravo');
+
+            await button(page, 'Remove 1').click();
+            await first.waitFor({ state: 'detached' });
+            await firstNode.evaluate((input: HTMLInputElement) => {
+                input.value = 'detached';
+                input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+            });
+            await second.fill('still interactive');
+            await waitForText(page, 'Row 2 value: still interactive');
+            expect(await second.evaluate((input, node) => input === node, secondNode)).toBe(true);
+
+            project.edit(main, 'Editable rows', 'Updated rows');
+            await waitForGeneration(page, 2);
+            await waitForText(page, 'Updated rows');
+            expect(await isMarked(page)).toBe(true);
+            expect(await first.inputValue()).toBe('alpha');
+            expect(await second.evaluate((input, node) => input === node, secondNode)).toBe(false);
+            await first.fill('new build');
+            await waitForText(page, 'Row 1 value: new build');
+            expect(errors).toEqual([]);
+        } finally {
+            await page.close();
+        }
+    });
+
+    test('declarative DOM events retain their frame through reuse and retire in input order', async () => {
+        const project = declarativeUiIn(temporary, 'editable');
+        const { server } = start(project.path('apps/editable/main.lm'));
+        const page = await browser.newPage();
+        try {
+            await page.goto(server.url, { waitUntil: 'load' });
+            await waitForText(page, 'Editable rows');
+            const result = await page.evaluate(async () => {
+                const { DomRenderer } = (await import(
+                    '/host/ts-browser/dom.js' as string
+                )) as typeof import('../../examples/platforms/declarative-ui/platform/host/ts-browser/dom.ts');
+                const root = document.createElement('div');
+                const dom = new DomRenderer(root);
+                const signal = new AbortController().signal;
+                const button = (key: string, action: number) => ({
+                    kind: 'button' as const,
+                    key,
+                    label: key,
+                    action,
+                    attributes: [],
+                });
+                const input = (action: number) => ({
+                    kind: 'input' as const,
+                    value: 'value',
+                    action,
+                    attributes: [],
+                });
+                const tree = (
+                    ...children: import('../../examples/platforms/declarative-ui/platform/host/ts-browser/dom.ts').DomTree[]
+                ) => ({ kind: 'element' as const, tag: 'div', attributes: [], children });
+                dom.present(0, tree(button('a', 0), input(1), button('b', 2)));
+                const [a, b] = [...root.querySelectorAll('button')];
+                const field = root.querySelector('input');
+                a!.click();
+                dom.present(1, tree(button('b', 0), input(1), button('a', 2)));
+                const reused =
+                    root.querySelector('button') === b && root.querySelector('input') === field;
+                b!.click();
+                const events = [
+                    await dom.nextEvent(signal),
+                    await dom.nextEvent(signal),
+                    await dom.nextEvent(signal),
+                ];
+                a!.click();
+                dom.present(2, tree(button('b', 0), { ...input(1), key: 'a' }));
+                events.push(await dom.nextEvent(signal));
+                const replaced = root.querySelector('input') !== field && !root.contains(a!);
+                let duplicate = '';
+                try {
+                    dom.present(3, tree(button('b', 0), button('b', 1)));
+                } catch (error) {
+                    duplicate = (error as Error).message;
+                }
+                const unchanged =
+                    root.querySelector('button') === b &&
+                    root.querySelectorAll('button').length === 1;
+                const abort = new AbortController();
+                const read = dom.nextEvent(abort.signal);
+                abort.abort('aborted read');
+                const cancelled = await read.catch((reason) => reason);
+                const stopped = dom.nextEvent(signal);
+                dom.unmount();
+                events.push(await stopped);
+                return { events, reused, replaced, duplicate, unchanged, cancelled };
+            });
+            expect(result).toEqual({
+                events: [
+                    { kind: 'click', frame: 0, action: 0, mount: 1 },
+                    { kind: 'retire', frame: 0 },
+                    { kind: 'click', frame: 1, action: 0, mount: 3 },
+                    { kind: 'retire', frame: 1 },
+                    { kind: 'unmount' },
+                ],
+                reused: true,
+                replaced: true,
+                duplicate: 'Duplicate sibling key: b',
+                unchanged: true,
+                cancelled: 'aborted read',
+            });
+        } finally {
+            await page.close();
+        }
     });
 
     test('an edit of view repaints the page at once, keeping the count, and a changed button sends its new message', async () => {
