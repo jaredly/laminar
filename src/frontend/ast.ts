@@ -845,3 +845,9 @@ export type IfPart = { loc: Loc; end?: Loc } & (
     /** `braced` is written as a `{...}`, which an `if` or a `for` takes as a block. */
     | { kind: 'value'; value: Linear; braced?: boolean }
 );
+
+/** The value of an argument that is a whole number, written out: see `ruledOutError`. */
+export function literalOperand(n: Term): { literal?: bigint } {
+    if (n.type === 'tuple' && n.items.length === 1) return literalOperand(n.items[0]!);
+    return n.type === 'number' && n.int !== undefined ? { literal: BigInt(n.int) } : {};
+}

@@ -127,7 +127,7 @@ from the program, and the default platform's `main` comes from its driver.
 - Update the [`game-2d` Readme](../../examples/platforms/game-2d/Readme.md): it says reading a number
   needs `dup`, and that `input.field` is rejected. Neither is true now; `pong.lm` reads `input.dt`.
 
-## Phase 4: errors only where they can happen (complex)
+## Phase 4: errors only where they can happen (complex) ✅
 
 - No `DivisionByZero` for `Float`. Division already follows IEEE when it runs, and only the checker
   asks for the error.
@@ -139,6 +139,9 @@ The error is attached to `/` and `%` before the operand types are known
 ([`runtime-imports.ts`](../../src/runtime-imports.ts)), so the checker has to decide later. The IR
 verifiers read the same list and have to agree. Code that is generic over numbers keeps the error.
 Existing `catch` arms for these errors must stay legal.
+
+Done. `ruledOutError` in [`runtime-imports.ts`](../../src/runtime-imports.ts) decides from the
+operand types and literals, and the checker, lowering and the verifiers all call it.
 
 ## Phase 5: `v[i].x` (complex)
 

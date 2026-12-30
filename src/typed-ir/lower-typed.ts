@@ -5,6 +5,7 @@ import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isWordType } from '../scalars.ts';
 import {
     alternatives,
+    literalOperand,
     receiverPlace,
     type ArmPat,
     type Linear,
@@ -33,6 +34,8 @@ import { key } from '../keys.ts';
 
 // `importScheme` lives in core; re-exported here so existing import sites keep working.
 export { importScheme } from '../core/ir-scheme.ts';
+import { withoutError } from '../lowering/erase-unions.ts';
+import { avoidableError, ruledOutError, type NativeOperand } from '../runtime-imports.ts';
 import { verifyElaboration } from '../frontend/verify-elaboration.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 import { copyInstance } from './place-semantics.ts';
@@ -875,6 +878,33 @@ export function lowerTypedUnit(
             kind: 'drop-place',
             slot: { place, path: [] },
         }));
+    /** The native that `n` calls, if its arguments rule out an error: its type says so. */
+    const narrowedNative = (
+        n: (Linear | Lens) & { type: 'apply' },
+        b: IRBlock,
+    ): IRValue | undefined => {
+        const callee = e.instantiations.find((i) => i.node === id(n.fn));
+        if (!callee || avoidableError(callee.definition) === undefined) return undefined;
+        const { node: _node, type: whole, ...native } = callee;
+        if (whole.tag !== 'fn') return undefined;
+        const operands = whole.args.map(
+            (parameter, i): NativeOperand => ({
+                ...(parameter.tag === 'plain' && parameter.value.tag === 'con'
+                    ? { type: parameter.value.name }
+                    : {}),
+                ...literalOperand(n.args[i]!),
+            }),
+        );
+        const error = ruledOutError(callee.definition, operands);
+        if (error === undefined) return undefined;
+        const narrowed = withoutError(whole, error);
+        return emit(
+            b,
+            n.fn,
+            { op: 'global', instance: { ...native, type: narrowed } },
+            irPlain(narrowed),
+        );
+    };
     const call = (n: (Linear | Lens) & { type: 'apply' }, b: IRBlock): IRValue => {
         // A dot call that selected a member is a direct call of it, with the receiver first.
         const selected = e.methodCalls?.find((m) => m.node === id(n));
@@ -888,7 +918,9 @@ export function lowerTypedUnit(
             if (a.type !== 'lens') continue;
             lenses.set(a, lens(a.lens, b));
         }
-        const callee = selected ? globalValue(selected.callee, b) : linear(n.fn, b);
+        const callee = selected
+            ? globalValue(selected.callee, b)
+            : (narrowedNative(n, b) ?? linear(n.fn, b));
         const receiver =
             borrowed ?? (selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined);
         const args = n.args.map((a) => {

@@ -181,7 +181,7 @@ trailing `&&` or `||` on the next line. A trailing operator with no operand is a
 naming the missing operand.
 
 Integer arithmetic wraps at its fixed width; integer division and remainder can raise
-`DivisionByZero`. String
+`DivisionByZero`, unless [the divisor is a literal other than zero](#runtime-failures). String
 interpolation reads its inputs like any other value expression, so an owned `mut` value that is not a
 [scalar](#scalars-are-copied) is consumed by it. Use `dup(~x)` to interpolate a copy and keep `x`. Interpolate
 supported display values such as scalars and strings; arbitrary containers and opaque values do
@@ -1433,13 +1433,14 @@ fn report(n) {
 (report(0), report(1), report(2), report(3))
 ```
 
-A catch arm for an error the body cannot throw is rejected as unreachable. A final `...rest`
+A catch arm for an error the body cannot throw is rejected as unreachable, apart from
+[two errors that arguments can rule out](#runtime-failures). A final `...rest`
 arm can bind the remaining error cases. A top-level expression cannot leave any checked error
 uncaught, except under defer mode's allowance above: there an error beyond the declared row
 escapes, is reported, and aborts the run, and no `try` catches it. Wrap fallible work in
 `try/catch`, or let an explicit platform's driver handle it.
 Even operations that seem safe for a particular input, such as indexed access or integer
-division, may have an inferred error contract to handle.
+division by a variable, may have an inferred error contract to handle.
 
 A signature `={[A, B(Int)]}>` bounds the body's errors. With a union in the braces, that union
 specifies the thrown row and a separate variable covers dependencies. `={e, []}>` allows
@@ -1536,11 +1537,11 @@ The built-in labels are below. Each label has one payload type in every throws r
 
 | Label | Raised by |
 | --- | --- |
-| `DivisionByZero` | `/` and `%` |
+| `DivisionByZero` | `/` and `%` on whole numbers, unless the divisor is a literal other than zero |
 | `NegativeShift(Int)` | `bitShiftLeft` and `bitShiftRight` with a negative count |
 | `IntConversion(Float)` | `Float.round`, `Float.floor`, `Float.ceil` and `Float.trunc` when the result is not an Int |
 | `InvalidCharCode(Int)` | `Char.fromCode` for a value that is not a Unicode scalar value |
-| `InvalidArrayLength(Int)` | `Vector.array` with a negative length |
+| `InvalidArrayLength(Int)` | `Vector.array` with a negative length, unless the length is a literal that is not negative |
 | `ResourceLimit(String)` | `Vector.array` with a length the backend cannot represent, raised before allocating |
 | `IndexOutOfBounds({index: Int, length: Int})` | `v[i]` and `Vector.swapElements` |
 | `InvalidSlice({start: Int, end: Int, length: Int})` | `Vector.slice` |
@@ -1548,9 +1549,19 @@ The built-in labels are below. Each label has one payload type in every throws r
 | `AssertionFailed(String)` | `assert` and `assertEqual` |
 | `IoError({operation: String, resource: String, message: String})` | Console output on the default platform, such as `Console.print` and `Console.write` |
 
-`/` and `%` declare `DivisionByZero` for Float too, although Float division by zero produces an
-infinity or NaN and raises nothing. A Float division therefore needs a handler, or its function
-must declare the error, even though it never fails.
+A call lists an error only where its arguments leave it possible:
+
+- Dividing a Float raises nothing: division by zero gives an infinity or NaN. Nor does `n / 2` or
+  `n % 2`, whose divisor is written out and is not zero. A name for a number, as in
+  `let two = 2` and then `n / two`, does not count.
+- `Vector.array(9, x)` cannot raise `InvalidArrayLength`. It can still raise `ResourceLimit`.
+- A function that is generic over numbers, such as `fn ratio(a, b) { a / b }`, may be given whole
+  numbers, so it keeps `DivisionByZero` wherever it is used. Annotate a parameter as Float to drop it.
+- The types of the operands have to be known by the end of the closure, `try` body or loop body that
+  divides them. If only later code says that they are Floats, the error stays; annotate one of them.
+
+A `catch` may name `DivisionByZero` or `InvalidArrayLength` even where nothing in its `try` raises
+it, so that changing a divisor or a length does not make an arm an error.
 
 A program that checks has its domain failures in its throws rows, and can catch them. These are
 the exceptions:

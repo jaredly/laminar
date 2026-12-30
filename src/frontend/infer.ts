@@ -1908,6 +1908,8 @@ export class Inferencer implements InferVisitContext {
         const solver = group.solver,
             first = group.members[0]!,
             throws = first.effects.throws;
+        for (const m of group.members)
+            m.effects.throws.decideNatives(group.throwEdges.map((e) => e.from));
         const listed = (row: Ty) => {
             const t = solver.prune(row);
             return t.tag === 'record' ? t.fields : [];

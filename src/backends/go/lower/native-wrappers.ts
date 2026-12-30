@@ -16,7 +16,7 @@ import { equalValues } from './equality.ts';
 import { writeOutput } from './io-natives.ts';
 import { unsupported } from './layouts.ts';
 import type { GoLowering } from './module.ts';
-import { failure, recordPayload, type NativeFunction } from './native-failures.ts';
+import { failure, raises, recordPayload, type NativeFunction } from './native-failures.ts';
 import { simpleNative } from './natives.ts';
 import { duplicate } from './ownership.ts';
 import { appendText, render } from './render.ts';
@@ -155,7 +155,7 @@ function checkArguments(n: NativeFunction): void {
 
 function checkArrayLength(n: NativeFunction): void {
     const { hostImports, pkg } = n.low.registry;
-    check(n, 'arg0 < 0', 'InvalidArrayLength', 'arg0');
+    if (raises(n, 'InvalidArrayLength')) check(n, 'arg0 < 0', 'InvalidArrayLength', 'arg0');
     hostImports.add('unsafe');
     pkg('unsafe');
     n.body.push('elementBytes := uint64(unsafe.Sizeof(arg1))', {

@@ -68,9 +68,15 @@ import {
     rewrapped,
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
+import { operands } from '../optimized-ir/native.ts';
 import { INDEX_DEFINITION, readOnlyLenses, type ReadOnlyLenses } from './read-only.ts';
-import { erasedCases } from '../lowering/erase-unions.ts';
-import { runtimeImportErrors } from '../runtime-imports.ts';
+import { erasedCases, listsError, withoutError } from '../lowering/erase-unions.ts';
+import {
+    avoidableError,
+    ruledOutError,
+    runtimeImportErrors,
+    type NativeOperand,
+} from '../runtime-imports.ts';
 import { isHostService } from '../host-services.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
 import type { VerifiedUnits } from './verified-units.ts';
@@ -1545,7 +1551,48 @@ export function verifyTypedProgram(
             )
                 fail(`Unsatisfied ${predicate} constraint`);
         };
-        const instantiate = (i: Instance): SemanticType => {
+        /** The whole numbers that constants of the unit give. */
+        const literals = new Map<string, bigint>();
+        /**
+         * Natives whose type leaves out an error that only the arguments of a call can rule out,
+         * by the values that name them.
+         */
+        const narrowed = new Map<string, Instance>();
+        /** The error that a native's type and the arguments `args`, if given, rule out. */
+        const ruledOut = (i: Instance, args: readonly string[] = []) =>
+            ruledOutError(
+                i.definition,
+                functionType(i.type).args.map((a, n): NativeOperand => {
+                    const literal = literals.get(args[n]!);
+                    return {
+                        ...(a.tag === 'plain' && a.value.tag === 'con'
+                            ? { type: a.value.name }
+                            : {}),
+                        ...(literal === undefined ? {} : { literal }),
+                    };
+                }),
+            );
+        const requireRuledOut = (i: Instance, args: readonly string[], origin: string): void => {
+            const error = avoidableError(i.definition);
+            if (ruledOut(i, args) === undefined)
+                fail(
+                    `A use of ${i.definition} omits checked error ${error}, which its arguments do not rule out`,
+                    origin,
+                );
+        };
+        /** Nothing but a call of one takes a native that leaves out an error. */
+        const requireNoneNarrowed = (values: readonly string[], origin: string): void => {
+            for (const id of values)
+                if (narrowed.has(id)) requireRuledOut(narrowed.get(id)!, [], origin);
+        };
+        /** Whether the type of a native leaves out the error that its arguments can rule out. */
+        const isNarrowed = (i: Instance): boolean => {
+            const error = isNative(i.definition) ? avoidableError(i.definition) : undefined;
+            if (error === undefined || i.type.tag !== 'fn') return false;
+            return !listsError(i.type.throws, error);
+        };
+        /** `owing`: a call is still to show that it rules out the error that `i` leaves out. */
+        const instantiate = (i: Instance, owing = false): SemanticType => {
             if (i.constraint !== undefined) {
                 const c =
                     Number.isSafeInteger(i.constraint) && u.signature.constraints?.[i.constraint];
@@ -1633,7 +1680,10 @@ export function verifyTypedProgram(
             // group has the type the body has, which that definition's own verification
             // holds to its signature. Arguments, bounds and rows are the signature's.
             const body = groupType(u, i.definition);
-            const type = mapSemantic(body ?? scheme.type, (id) => args.get(id));
+            const whole = mapSemantic(body ?? scheme.type, (id) => args.get(id));
+            const narrow = whole.tag === 'fn' && isNarrowed(i);
+            if (narrow && !owing) requireRuledOut(i, [], u.entry.origin);
+            const type = narrow ? withoutError(whole, avoidableError(i.definition)!) : whole;
             eq(type, i.type);
             // A use supplies the methods as it does its arguments, so what they perform is held
             // to the same limits.
@@ -2012,6 +2062,8 @@ export function verifyTypedProgram(
                 localValues: string[] = [];
             for (const i of b.instructions) {
                 source(i.origin);
+                if (narrowed.size)
+                    requireNoneNarrowed(i.op === 'call' ? i.args : operands(i), i.origin);
                 if (i.op === 'bind') {
                     const taken = take(s, i.value);
                     const value = plain(taken);
@@ -2077,6 +2129,9 @@ export function verifyTypedProgram(
                             typeof i.value !== 'boolean'
                         )
                             fail('Invalid constant payload');
+                        if (isEncodedInt(i.value)) literals.set(i.out.id, BigInt(i.value.int));
+                        else if (isEncodedWord(i.value))
+                            literals.set(i.out.id, BigInt(i.value.word));
                         feq(
                             i.out.type,
                             irPlain(i.value === null ? irUnit() : irCon(literalType(i.value))),
@@ -2191,7 +2246,9 @@ export function verifyTypedProgram(
                                 i.out.id,
                                 definedFunction(defined.get(i.instance.definition)!)?.handed ?? [],
                             );
-                        fits(irPlain(instantiate(i.instance)), i.out.type);
+                        fits(irPlain(instantiate(i.instance, true)), i.out.type);
+                        if (isNarrowed(i.instance) && ruledOut(i.instance) === undefined)
+                            narrowed.set(i.out.id, i.instance);
                         effectsFit(i.instance.type, valueType(i.out.type), i.origin);
                         break;
                     case 'move': {
@@ -2425,6 +2482,8 @@ export function verifyTypedProgram(
                     }
                     case 'call': {
                         const f = functionType(plain(take(s, i.callee)));
+                        const native = narrowed.get(i.callee);
+                        if (native) requireRuledOut(native, i.args, i.origin);
                         const handed = handing.get(i.callee) ?? [];
                         if (!structuralEqual(i.handed ?? [], handed))
                             fail(
@@ -2453,7 +2512,9 @@ export function verifyTypedProgram(
                         if (i.share) fail('A direct native call is not shared', i.origin);
                         if (!nativeSemantics(i.instance.definition)?.directCall)
                             fail('Unsupported direct native operation', i.origin);
-                        instantiate(i.instance);
+                        instantiate(i.instance, true);
+                        if (isNarrowed(i.instance))
+                            requireRuledOut(i.instance, i.args, i.origin);
                         // The instance, which says what this use performs.
                         const f = functionType(i.instance.type);
                         const computed = verifyCall(
@@ -3007,6 +3068,7 @@ export function verifyTypedProgram(
                 s.values.set(i.out.id, result);
                 localValues.push(i.out.id);
             }
+            requireNoneNarrowed([b.result], b.origin);
             const result = take(s, b.result);
             if (b.diverges) {
                 const last = b.instructions.at(-1);

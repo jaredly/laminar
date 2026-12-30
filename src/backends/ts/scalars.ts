@@ -90,7 +90,7 @@ export function scalarLowering(
             if (word && !big) result = call('Number', [result]);
             // Conditional diagnostics duplicate operands only after they have been
             // materialized; leave these complex operations at an opaque boundary.
-            if ((n === '/' || n === '%') && ot.name !== 'Float')
+            if ((n === '/' || n === '%') && ot.name !== 'Float' && t.throws)
                 e = `(Object.is(${b}, ${big ? '0n' : '0'}) ? scalarError('DivisionByZero') : ${printExpression(result)})`;
             else return result;
         } else if (arithmetic.has(n)) {

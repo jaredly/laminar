@@ -16,7 +16,13 @@ import { equalValues } from './equality.ts';
 import { writeOutput } from './io-natives.ts';
 import { unsupported } from './layouts.ts';
 import type { CLowering } from './module.ts';
-import { failure, newString, recordPayload, type NativeFunction } from './native-failures.ts';
+import {
+    failure,
+    newString,
+    raises,
+    recordPayload,
+    type NativeFunction,
+} from './native-failures.ts';
 import { simpleNative } from './natives.ts';
 import { appendLiteral, render } from './render.ts';
 import { drop, duplicate } from './ownership.ts';
@@ -146,10 +152,11 @@ function checkArrayLength(n: NativeFunction): void {
     const { low, abi, body } = n;
     const discard: Statement[] = [];
     drop(low, { expression: 'arg1', layout: abi.arguments[1]! }, discard);
-    body.push({
-        head: 'if (arg0 < 0)',
-        body: [...discard, ...failure(n, 'InvalidArrayLength', 'arg0')],
-    });
+    if (raises(n, 'InvalidArrayLength'))
+        body.push({
+            head: 'if (arg0 < 0)',
+            body: [...discard, ...failure(n, 'InvalidArrayLength', 'arg0')],
+        });
     body.push({
         // Check division before multiplication, including the allocation
         // header. This works on both native and wasm32 size_t.

@@ -97,7 +97,7 @@ Whole-program selection is the supported scope. There is no per-definition mixin
 `Number.isSafeInteger`; a result outside the range stops the program with the `int-range` trap rather
 than rounding. This is a current limitation, not the intended behavior (see
 [Runtime failures](language-guide.md#runtime-failures)). `/` and `%` raise the checked
-`DivisionByZero` error. No operation leaves `-0`.
+`DivisionByZero` error, unless the divisor is a literal other than zero. No operation leaves `-0`.
 A literal or pattern outside the range is a compile error naming exact integers.
 
 ### Exact: a wrapping `bigint`

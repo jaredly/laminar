@@ -51,12 +51,7 @@ fn game() {
     (state, steps)
 }
 
-// The platform accepts only its own errors, so the arithmetic one is handled here.
 fn main() {
-    try {
-        let (_, steps) = game()
-        Console.print("found it after ${steps} steps")
-    } catch {
-        DivisionByZero -> Console.print("division by zero")
-    }
+    let (_, steps) = game()
+    Console.print("found it after ${steps} steps")
 }

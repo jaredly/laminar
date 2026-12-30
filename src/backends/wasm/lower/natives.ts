@@ -3,6 +3,7 @@ import {
     maxCollectionBytes,
     maxCollectionLength,
 } from '@/src/resource-limits.ts';
+import type { ConcreteABI } from '@/src/concrete-ir/concrete-ir.ts';
 import { assertEqualText, type DisplayShape } from '@/src/display-shape.ts';
 import { appendLiteral, finishText, renderer } from './render.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
@@ -34,6 +35,7 @@ import {
     isWasmScalarKind,
     layout,
     raise,
+    raises,
     scalarRead,
     scalarType,
     tableIndex,
@@ -65,7 +67,10 @@ export type NativeCall = {
     readonly y: I;
     /** A new box for a scalar, of the result's type unless `type` is given. */
     readonly box: (value: I, type?: ValueType) => I;
-    /** Raises `error` with the payload that `payload` builds, when `condition` holds. */
+    /**
+     * Raises `error` with the payload that `payload` builds, when `condition` holds. Emits nothing
+     * if the call cannot raise it, which its ABI says.
+     */
     readonly checked: (condition: I, error: string, payload: () => I) => void;
     /** On `assertEqual`: how a failure spells its operands. */
     readonly display?: DisplayShape;
@@ -90,7 +95,10 @@ export type RawNativeCall = {
     readonly resultType: ValueType;
     /** A boxed pointer for the operand at `index`, for a checked-error payload. */
     readonly pointer: (index: number) => I;
-    /** Raises `error` with the payload that `payload` builds, when `condition` holds. */
+    /**
+     * Raises `error` with the payload that `payload` builds, when `condition` holds. Emits nothing
+     * if the call cannot raise it, which its ABI says.
+     */
     readonly checked: (condition: I, error: string, payload: () => I) => void;
 };
 
@@ -188,10 +196,10 @@ export function lowerNative(
     b: Builder,
     definition: string,
     args: I[],
-    argLayouts: string[],
-    result: string,
+    abi: ConcreteABI,
     display?: DisplayShape,
 ): I {
+    const { arguments: argLayouts, result } = abi;
     const resolved = resolveNative(low, definition);
     const rawNative = resolveRawNative(low, definition, argLayouts, result);
     if (rawNative) {
@@ -209,6 +217,7 @@ export function lowerNative(
             resultType: rawNative.resultType,
             pointer: (index) => args[index]!,
             checked: (condition, error, payload) => {
+                if (!raises(low, abi.id, error)) return;
                 const failure = b.into(() => {
                     raise(low, b, error, payload());
                     b.emit(ret(unit));
@@ -241,6 +250,7 @@ export function lowerNative(
         y,
         box: (value, type = scalarType(low, result)) => b.scalar(value, type),
         checked: (condition, error, payload) => {
+            if (!raises(low, abi.id, error)) return;
             const failure = b.into(() => {
                 raise(low, b, error, payload());
                 b.emit(ret(unit));

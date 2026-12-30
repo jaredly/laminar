@@ -654,6 +654,44 @@ const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
 /** Verifiers use the same contract that builds source signatures. */
 export const runtimeImportErrors = (definition: string): readonly RuntimeErrorName[] =>
     checkedErrors[importName(definition)] ?? [];
+
+/** What is known of an argument of a native: its type by name, and its value if a literal. */
+export type NativeOperand = { readonly type?: string; readonly literal?: bigint };
+/** The errors that the arguments of a call can rule out, by native. */
+const avoidableErrors: Record<string, RuntimeErrorName | undefined> = {
+    '/': 'DivisionByZero',
+    '%': 'DivisionByZero',
+    array: 'InvalidArrayLength',
+};
+/** The error that what is given to this native may rule out, if there is one. */
+export const avoidableError = (definition: string): RuntimeErrorName | undefined =>
+    avoidableErrors[importName(definition)];
+const avoidableNames: ReadonlySet<string | undefined> = new Set(Object.values(avoidableErrors));
+/**
+ * Whether some call can do without the error `name` because of its arguments. A `catch` may name
+ * such an error where nothing raises it, so that an edit to the body leaves the arm legal.
+ */
+export const isAvoidableError = (name: string): name is RuntimeErrorName =>
+    avoidableNames.has(name);
+/**
+ * The error of a native that these arguments rule out. The checker, lowering and the IR verifiers
+ * all decide it here: dividing a Float raises nothing, nor does dividing by a literal other than
+ * zero, and a literal length that is not negative is a valid one.
+ */
+export function ruledOutError(
+    definition: string,
+    operands: readonly (NativeOperand | undefined)[],
+): RuntimeErrorName | undefined {
+    const error = avoidableError(definition);
+    const [first, second] = operands;
+    const ruledOut =
+        error === 'DivisionByZero'
+            ? first?.type === 'Float' ||
+              second?.type === 'Float' ||
+              (second?.literal !== undefined && second.literal !== 0n)
+            : first?.literal !== undefined && first.literal >= 0n;
+    return ruledOut ? error : undefined;
+}
 const tsImports = new Set([
     '[::]',
     '[:push:]',

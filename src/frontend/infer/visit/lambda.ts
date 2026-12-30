@@ -883,7 +883,9 @@ function leaveClosure(
     const variables = ctx.externalVariables();
     // What the definition itself throws is settled by its own body.
     if (own) variables.delete(ctx.effects.throws.tail(ctx.selfThrows)?.id ?? -1);
-    ctx.effects.throws.settle(thrown, variables, later);
+    // The other bodies of its group may yet say what the operands of a native are.
+    const waiting = own && later ? { ...later, operands: true as const } : later;
+    ctx.effects.throws.settle(thrown, variables, waiting);
     if (own) {
         ctx.ownErrors = thrown.origins;
         ctx.effects.ownSightings = thrown.sightings;
