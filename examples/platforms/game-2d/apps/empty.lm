@@ -11,6 +11,8 @@ title :: String
 const title = "empty"
 fps :: U32
 const fps = 60
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Off
 
 fn init(): State { State.{ticks: 0} }
 

@@ -1,7 +1,7 @@
 // Platform entry wrappers, linked into the app root. They package the app's
 // contract requirements and delegate the per-frame loop to Driver.
 fn platformConfig(): Driver.Config {
-    Driver.Config.{width: width, height: height, title: title, fps: fps}
+    Driver.Config.{width: width, height: height, title: title, fps: fps, touch: touch}
 }
 // Draws the first frame, and gives the host the state to keep and whether it is done already.
 platformStart :: () ={!Draw.Draw}> mut (State, Bool)

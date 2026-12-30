@@ -2272,6 +2272,7 @@ requires {
     height :: U32
     title :: String
     fps :: U32
+    touch :: Input.TouchMode
     init :: () ={![]}> State
     step :: (mut ~State, Input) ={![]}> ()
     draw :: (~State) ={!Draw.Draw}> ()
@@ -2279,6 +2280,9 @@ requires {
 }
 exposes [Draw, Input, Driver]
 ```
+
+`touch` is one of `Input.TouchMode.Off`, `Input.TouchMode.Keys(List(String))` (the keys the
+platform-drawn touch UI should show) or `Input.TouchMode.Native`.
 
 - **Repeatable entries, host-owned loop.** The platform exports three wrappers:
   `platformConfig(): Driver.Config`, `platformStart(): (State, Bool)` and

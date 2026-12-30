@@ -229,6 +229,23 @@ describe('game-2d platform contract diagnostics', () => {
         expect(diagnostic('no-title', text)).toContain('title');
     });
 
+    it('rejects a missing touch requirement', () => {
+        const text = emptyText
+            .replace('touch :: Input.TouchMode\n', '')
+            .replace('const touch = Input.TouchMode.Off\n', '');
+        expect(diagnostic('no-touch', text)).toContain('touch');
+    });
+
+    it('rejects a wrongly typed touch requirement', () => {
+        const text = emptyText.replace(
+            'touch :: Input.TouchMode\nconst touch = Input.TouchMode.Off',
+            'touch :: String\nconst touch = "off"',
+        );
+        const rendered = diagnostic('bad-touch', text);
+        expect(rendered).toContain('touch');
+        expect(rendered).toMatch(/TouchMode|type/i);
+    });
+
     it('takes edits under hot reload that leave the state as it is', () => {
         const text = readFileSync(join(appsDir, 'pong.lm'), 'utf8');
         const w = workspace();
@@ -321,6 +338,8 @@ title :: String
 const title = "trace"
 fps :: U32
 const fps = 20
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Off
 
 fn boolF(b: Bool): Float { if b { 1.0 } else { 0.0 } }
 fn u32F(n: U32): Float { Float.fromInt(Int.fromInteger(n)) }
@@ -395,6 +414,8 @@ title :: String
 const title = "drawlog"
 fps :: U32
 const fps = 60
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Off
 
 fn init(): State { State.{ticks: 0} }
 
@@ -444,6 +465,8 @@ title :: String
 const title = "text-metrics"
 fps :: U32
 const fps = 60
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Off
 
 fn init(): State { State.{ticks: 0} }
 
@@ -484,6 +507,8 @@ title :: String
 const title = "trap"
 fps :: U32
 const fps = 20
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Off
 
 fn init(): State { State.{ticks: 0} }
 

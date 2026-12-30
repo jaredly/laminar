@@ -10,6 +10,7 @@ app { pf: platform "../platform" }
 //   height :: U32    const height = 600
 //   title :: String  const title = "Pong"
 //   fps :: U32       const fps = 60
+//   touch :: Input.TouchMode  const touch = Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])
 //   init :: () ={![]}> State
 //   step :: (mut ~State, Input) ={![]}> ()
 //   draw :: (~State) ={!Draw.Draw}> ()
@@ -39,6 +40,8 @@ title :: String
 const title = "Pong"
 fps :: U32
 const fps = 120
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])
 
 fn widthF(): Float { Float.fromInt(Int.fromInteger(width)) }
 fn heightF(): Float { Float.fromInt(Int.fromInteger(height)) }

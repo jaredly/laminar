@@ -1,6 +1,13 @@
 import type { BrowserPlatformReducer, ConsolePlatformEvent } from '@/src/browser-platform.ts';
 
-export type GameConfig = { width: number; height: number; title: string; fps: number };
+export type TouchMode = { tag: 'Off' } | { tag: 'Keys'; items: [string[]] } | { tag: 'Native' };
+export type GameConfig = {
+    width: number;
+    height: number;
+    title: string;
+    fps: number;
+    touch: TouchMode;
+};
 export type GameInput = {
     mouseX: number;
     mouseY: number;

@@ -9,7 +9,12 @@ import type { CodecPlan, OperationPlan } from './browser-host-interpreter.ts';
 import type { SemanticFlow, SemanticType } from './frontend/elaborated.ts';
 import { namedCases } from './core/semantic.ts';
 import { waits } from './typed-ir/hosted-waits.ts';
-import { wrapperStep, type TypedProgram } from './typed-ir/typed-ir.ts';
+import {
+    constructorsOfType,
+    nominalCase,
+    wrapperStep,
+    type TypedProgram,
+} from './typed-ir/typed-ir.ts';
 
 /** What planning needs of the checked program: how `Int` is represented and its nominals. */
 export type BrowserHostProgram = Pick<TypedProgram, 'ints' | 'imports'>;
@@ -80,10 +85,21 @@ export function planType(
             }
             if (type.name === 'List' && type.args.length === 1)
                 return { k: 'list', item: recur(type.args[0]!) };
-            // Declared sums, `Option`, and anything else but a nominal wrapper are not supported.
             const wrapper = wrapperStep(program.imports, type, 0);
-            if (!wrapper) return refuse('this type has no plain form');
-            return { k: 'wrapper', name: type.name, held: recur(wrapper.held) };
+            if (wrapper) return { k: 'wrapper', name: type.name, held: recur(wrapper.held) };
+            const cases = constructorsOfType(program.imports, type.name);
+            if (cases.length) {
+                return {
+                    k: 'union',
+                    name: type.name,
+                    cases: cases.map((name) => {
+                        const payload = nominalCase(program.imports, type, name);
+                        if (!payload) return refuse(`case ${name} has no payload shape`);
+                        return { name, items: payload.map(recur) };
+                    }),
+                };
+            }
+            return refuse('this type has no plain form');
         }
         default:
             return refuse('this type has no plain form');

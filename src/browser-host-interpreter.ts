@@ -24,7 +24,12 @@ export type CodecPlan =
     | { k: 'record'; fields: { name: string; plan: CodecPlan }[] }
     | { k: 'vector'; item: CodecPlan; bytes: boolean }
     | { k: 'list'; item: CodecPlan }
-    | { k: 'wrapper'; name: string; held: CodecPlan };
+    | { k: 'wrapper'; name: string; held: CodecPlan }
+    | {
+          k: 'union';
+          name: string;
+          cases: { name: string; items: CodecPlan[] }[];
+      };
 
 /** One hosted operation's conversion plan. `errors` maps a declared case to its payload plans. */
 export type OperationPlan = {
@@ -288,6 +293,56 @@ export function createCodec(plan: CodecPlan, rt: HostRuntime): Codec {
                     return reference
                         ? rt.reference!.construct(name, [inner])
                         : { tag: name, items: [inner] };
+                },
+            };
+        }
+        case 'union': {
+            // A declared sum (`type TouchMode = [Off, Keys(List(String)), Native]`) has the public
+            // form `{tag: 'Off'}` or `{tag: 'Keys', items: [payload...]}`. Nullary cases omit
+            // `items` in plain values.
+            const cases = new Map(
+                plan.cases.map((entry) => [
+                    entry.name,
+                    { items: entry.items.map(recur), arity: entry.items.length },
+                ]),
+            );
+            const typeName = plan.name;
+            return {
+                decode(v, at) {
+                    if (!isObject(v) || Array.isArray(v)) return bad(at, `a ${typeName}`, v);
+                    const tag = reference
+                        ? (v as { name?: unknown }).name
+                        : (v as { tag?: unknown }).tag;
+                    if (typeof tag !== 'string') return bad(at, `a ${typeName}`, v);
+                    const entry = cases.get(tag);
+                    if (!entry) return bad(at, `a case of ${typeName}`, v);
+                    const raw = (v as { items?: unknown }).items;
+                    if (!Array.isArray(raw) || raw.length !== entry.arity)
+                        return bad(at, `a ${typeName}.${tag} payload`, v);
+                    if (!entry.arity) return { tag };
+                    return {
+                        tag,
+                        items: raw.map((x, i) => entry.items[i]!.decode(x, `${at}.${tag}[${i}]`)),
+                    };
+                },
+                encode(v, at) {
+                    if (!isObject(v) || Array.isArray(v)) return bad(at, 'an object', v);
+                    const tag = (v as { tag?: unknown }).tag;
+                    if (typeof tag !== 'string') return bad(at, `a ${typeName} with a tag`, v);
+                    const entry = cases.get(tag);
+                    if (!entry) return bad(at, `a case of ${typeName}`, v);
+                    if (!entry.arity) {
+                        if ('items' in v && (v as { items?: unknown }).items !== undefined)
+                            return bad(at, `a ${typeName}.${tag} without items`, v);
+                        return reference ? rt.reference!.construct(tag, []) : { tag, items: [] };
+                    }
+                    const raw = (v as { items?: unknown }).items;
+                    if (!Array.isArray(raw) || raw.length !== entry.arity)
+                        return bad(at, `a ${typeName}.${tag} payload`, v);
+                    const items = raw.map((x, i) =>
+                        entry.items[i]!.encode(x, `${at}.${tag}[${i}]`),
+                    );
+                    return reference ? rt.reference!.construct(tag, items) : { tag, items };
                 },
             };
         }

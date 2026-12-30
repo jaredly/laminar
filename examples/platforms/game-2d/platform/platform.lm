@@ -7,6 +7,7 @@ requires {
     height :: U32
     title :: String
     fps :: U32
+    touch :: Input.TouchMode
     init :: () ={![]}> State
     step :: (mut ~State, Input) ={![]}> ()
     draw :: (~State) ={!Draw.Draw}> ()

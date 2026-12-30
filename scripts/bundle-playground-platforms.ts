@@ -3,7 +3,12 @@
 import { Glob } from 'bun';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { importFilename, ModuleHostError, moduleDirectory } from '../src/module-path.ts';
+import {
+    importFilename,
+    ModuleHostError,
+    moduleDirectory,
+    toModulePath,
+} from '../src/module-path.ts';
 import { parseSource } from '../src/parse.ts';
 
 const root = join(import.meta.dir, '..');
@@ -12,7 +17,9 @@ const benchmarks = 'bench/algorithms';
 export const outputPath = join(root, 'web/bundled-platform-files.ts');
 
 const scan = (directory: string, pattern: string) =>
-    Array.from(new Glob(pattern).scanSync({ cwd: join(root, directory), onlyFiles: true }));
+    Array.from(new Glob(pattern).scanSync({ cwd: join(root, directory), onlyFiles: true })).map(
+        toModulePath,
+    );
 const benchmarkPath = (path: string) => `/playground/${benchmarks}/${path}`;
 
 export function collectPlaygroundFiles(): Record<string, string> {
@@ -27,7 +34,7 @@ export function collectPlaygroundFiles(): Record<string, string> {
                     relative.startsWith(`${benchmarks}/`) ? relative : `${examples}/${relative}`,
                 ),
                 'utf8',
-            );
+            ).replace(/\r\n?/g, '\n');
             sources.set(file, source);
         }
         return source;

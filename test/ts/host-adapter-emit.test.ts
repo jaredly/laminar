@@ -132,9 +132,11 @@ describe('host-adapter.ts emission', () => {
         expect(text).toContain('"symbol": "hostEcho"');
     });
 
-    it('records an operation with no plain form instead of failing the emit', () => {
+    it('records declared sum operations with a union plan', () => {
         const text = fileText(emit(), 'host/ts/laminar_generated/host-adapter.ts')!;
-        expect(text).toMatch(/"unsupported": "hosted operation Host\.maybe, result: /);
+        expect(text).toContain('"k": "union"');
+        expect(text).toContain('"name": "Option"');
+        expect(text).not.toContain('"unsupported"');
     });
 
     it('is not emitted for ABI 2, which imports an operations module', () => {
@@ -205,10 +207,27 @@ describe('createHostOperations', () => {
         );
     });
 
-    it('reports an implemented operation whose signature has no plain form', async () => {
-        const { adapter } = await load();
-        expect(() => adapter.createHostOperations({ 'Host.maybe': () => 0 })).toThrow(
-            /hosted operation Host\.maybe/,
+    it('converts declared sum results between plain and engine values', async () => {
+        const { adapter, program } = await load();
+        const build = (maybe: () => unknown) =>
+            program.createProgram({
+                ...adapter.createHostOperations({
+                    'Host.echo': (n: number) => ({
+                        n,
+                        s: 's',
+                        xs: [],
+                        r: { a: n, ok: true },
+                    }),
+                    'Host.maybe': maybe,
+                }),
+            });
+        expect(build(() => ({ tag: 'Some', items: [7] })).other(1)).toEqual({
+            tag: 'Some',
+            items: [7],
+        });
+        expect(build(() => ({ tag: 'None' })).other(1)).toEqual({ tag: 'None', items: [] });
+        expect(() => build(() => ({ tag: 'Nope' })).other(1)).toThrow(
+            /hosted operation Host\.maybe, result/,
         );
     });
 

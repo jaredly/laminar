@@ -10,7 +10,7 @@ impl Driver {
     hosted configureBrowser :: (Config) ={!Browser}> ()
     hosted nextBrowserFrame :: () ={!Browser}> Input
 
-    type Config = {width: U32, height: U32, title: String, fps: U32}
+    type Config = {width: U32, height: U32, title: String, fps: U32, touch: Input.TouchMode}
 
     fn start(
         init: () ={![]}> model,

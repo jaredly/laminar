@@ -81,6 +81,8 @@ title :: String
 const title = "Asteroids"
 fps :: U32
 const fps = 60
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Keys(["ArrowUp", "ArrowLeft", "ArrowRight", " "])
 
 fn widthF(): Float { 1200.0 }
 fn heightF(): Float { 800.0 }

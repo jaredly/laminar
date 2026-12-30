@@ -107,6 +107,8 @@ app's required `touch` value.
 
 ### 1. App-declared touch mode (simple)
 
+Status: complete.
+
 - Add `TouchMode` to `Input.lm`, document its constructors, and add `touch :: Input.TouchMode` to
   `platform.lm`'s requirements.
 - Add `touch` to `Driver.Config`, fill it in `entry.lm`'s `platformConfig()`, and add it to

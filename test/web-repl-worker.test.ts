@@ -875,7 +875,16 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         expect(
             messages.flatMap((message) => (message.kind === 'platform' ? [message.event] : [])),
         ).toEqual([
-            { kind: 'configure', config: { width: 640, height: 480, title: 'empty', fps: 60 } },
+            {
+                kind: 'configure',
+                config: {
+                    width: 640,
+                    height: 480,
+                    title: 'empty',
+                    fps: 60,
+                    touch: { tag: 'Off' },
+                },
+            },
             ...Array.from({ length: 4 }, () => ({
                 kind: 'frame',
                 commands: [['clear', { r: 0, g: 0, b: 0, a: 255 }]],
@@ -917,7 +926,13 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         );
         expect(events[0]).toEqual({
             kind: 'configure',
-            config: { width: 800, height: 600, title: 'Pong', fps: 120 },
+            config: {
+                width: 800,
+                height: 600,
+                title: 'Pong',
+                fps: 120,
+                touch: { tag: 'Keys', items: [['ArrowUp', 'ArrowDown']] },
+            },
         });
         // The initial frame is presented before the suspension; finishDocument publishes the frame
         // the quit input produced.

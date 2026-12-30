@@ -6,7 +6,7 @@ import { Glob } from 'bun';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadPlatformConfig } from '../src/platform/manifest.ts';
-import { moduleDirectory, normalizeModulePath } from '../src/module-path.ts';
+import { moduleDirectory, normalizeModulePath, toModulePath } from '../src/module-path.ts';
 import type { SourceUnit } from '../src/sources.ts';
 
 const root = join(import.meta.dir, '..');
@@ -30,7 +30,9 @@ export interface BrowserPlatformPackage {
 const quote = (text: string) => `'${text}'`;
 
 const scan = (pattern: string) =>
-    Array.from(new Glob(pattern).scanSync({ cwd: root, onlyFiles: true })).sort();
+    Array.from(new Glob(pattern).scanSync({ cwd: root, onlyFiles: true }))
+        .map(toModulePath)
+        .sort();
 
 /** The generated module's local name for a package: `demo-io` -> `demoIo`. */
 function importIdentifier(name: string): string {

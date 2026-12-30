@@ -20,6 +20,7 @@ requires {
     height :: U32
     title :: String
     fps :: U32
+    touch :: Input.TouchMode
     init :: () ={![]}> State
     step :: (mut ~State, Input) ={![]}> ()
     draw :: (~State) ={!Draw.Draw}> ()
@@ -28,9 +29,11 @@ requires {
 exposes [Draw, Input, Driver]
 ```
 
-An application supplies `type State`, the annotated value requirements `width`, `height`, `title`
-and `fps` (for example `width :: U32` above `const width = 800`; an unannotated integer literal
-infers `Int`), and `init`, `step`, `draw` and `done`. The Draw effect is spelled `Draw.Draw` because
+An application supplies `type State`, the annotated value requirements `width`, `height`, `title`,
+`fps` and `touch` (for example `width :: U32` above `const width = 800`; an unannotated integer
+literal infers `Int`), and `init`, `step`, `draw` and `done`. `touch` is one of `Input.TouchMode.Off`,
+`Input.TouchMode.Keys(List(String))` (the keys the platform-drawn touch UI should show) or
+`Input.TouchMode.Native`. The Draw effect is spelled `Draw.Draw` because
 the module and its effect share a name. `linkImports` supplies `Draw`, `Input` and `Driver` to the
 application root, so the app does not write `import pf.*` for them. `apps/pong.lm` is the complete
 annotated example; a minimal app looks like this:
@@ -48,6 +51,8 @@ title :: String
 const title = "example"
 fps :: U32
 const fps = 60
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Off
 
 init :: () ={![]}> State
 fn init(): State { State.{x: 0.0} }

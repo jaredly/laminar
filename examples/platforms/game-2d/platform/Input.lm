@@ -29,6 +29,13 @@ fn contains(items: List(String), wanted: String): Bool {
 }
 
 impl Input {
+    // How the app wants the host to handle touch input. `Off` ignores touches;
+    // `Keys` shows platform-drawn virtual keys for the listed key names, which
+    // feed the normal key lists; `Native` delivers raw touch contacts to the
+    // app. `Keys` lists only the keys the touch UI should show, not every key
+    // the game understands.
+    type TouchMode = [Off, Keys(List(String)), Native]
+
     // Input list predicates. `held` is current state; `pressed`/`released` are
     // this frame's events. Mouse buttons use "left"/"right"/"middle". The mouse
     // event predicates are named `button*` rather than `mousePressed`/
