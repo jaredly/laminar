@@ -1,6 +1,5 @@
 // Stage 1 of docs/done/ts-shared-reads-plan.md: a shared read of a plain value is an alias.
-// Only an owned read (an explicit `dup`, or `!`) emits `rt.copy`; the cons-list copy that used
-// to recurse once per element is gone.
+// An owned read (an explicit `dup`, or `!`) can use the list's copier.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { checkSource, compileTs } from '../backend/checked-source.ts';
 import { lowerTs } from '@/src/backends/ts/lower.ts';
@@ -40,12 +39,13 @@ describe('shared reads alias', () => {
     it('does not copy a plain list parameter when matching or passing it on', () => {
         const body = functionBody(lowerTs(dual(sumProgram)).code, 'sum');
         expect(body).not.toContain('rt.copy');
+        expect(body).not.toContain('copyList(');
         expect(body).toContain('rt.scalarRead');
     });
 
     it('still copies an explicit dup', () => {
         const body = functionBody(lowerTs(dual(dupProgram)).code, 'go');
-        expect(body).toContain('rt.copy');
+        expect(body).toContain('copyList(');
     });
 
     it('runs a list well past the old copy-stack limit through compiled TypeScript', () => {
@@ -125,5 +125,5 @@ it('does not copy a plain dependency read, and still copies dup of one', () => {
     const shared = lowerTs(dual('fn f(): List(Int) {#v}\n{inject v = [1, 2]\nf()}')).code;
     expect(functionBody(shared, 'f')).toContain('rt.need<List<number>>("v", true)');
     const copied = lowerTs(dual('fn f(): List(Int) {dup(#v)}\n{inject v = [1, 2]\nf()}')).code;
-    expect(functionBody(copied, 'f')).toContain('rt.copy');
+    expect(functionBody(copied, 'f')).toContain('copyList(');
 });

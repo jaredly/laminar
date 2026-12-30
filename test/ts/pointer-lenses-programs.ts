@@ -92,3 +92,29 @@ fn readPasses(n, ~xs, acc) {
     readPasses(${passes}, ~xs, 0)
 }
 `;
+
+/** Copies the list before each toggle. Returns counts for the original and final copy. */
+export const copyThenToggleSource = (items: number, toggles: number): string => {
+    const source = toggleMiddleSource(items, toggles);
+    const main = `{
+    let mut xs = build(${items}, [])
+    repeat(~xs, ${toggles})
+    countOn(~xs, 0)
+}`;
+    if (!source.includes(main)) throw Error('Missing toggle program entry');
+    return source.replace(
+        main,
+        `fn copyToggle(xs: List(Item), n) {
+    if n <= 0 { xs } else {
+        let mut copied = dup(~xs)
+        walk(~copied, ${Math.floor(items / 2)})
+        copyToggle(copied, n - 1)
+    }
+}
+{
+    let xs = build(${items}, [])
+    let copied = copyToggle(xs, ${toggles})
+    (countOn(~xs, 0), countOn(~copied, 0))
+}`,
+    );
+};

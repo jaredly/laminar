@@ -13,6 +13,7 @@ import type {
 } from '@/src/optimized-ir/optimized-ir.ts';
 import { factsOf } from '@/src/optimized-ir/facts.ts';
 import {
+    mapSemanticFlow,
     nestedBlocks,
     type IRBlock,
     type IRUnit,
@@ -23,11 +24,12 @@ import type { TsBoundaryOptions } from '@/src/backend/boundary-plan.ts';
 import type { EmitCache } from '@/src/emit-cache.ts';
 import type { OptimizationMemo } from '@/src/cache-types.ts';
 import { TsNames, genericName } from '../names.ts';
+import { createTsCopiers } from '../copiers.ts';
 import { scalarLowering } from '../scalars.ts';
 import { tsTypes } from '../types.ts';
 import { analyzeVectorAccess } from '../vector-access.ts';
-import { identifier } from '../syntax.ts';
-import { isNative, withoutNativePrefix } from '@/src/definition-names.ts';
+import { identifier, type Expression } from '../syntax.ts';
+import { isNative, nativeName, withoutNativePrefix } from '@/src/definition-names.ts';
 import { namesWait, usesTasks } from '@/src/execution-behavior.ts';
 
 export const fail = (message: string): never => {
@@ -168,6 +170,15 @@ export type TsLowered = {
 /** An export that the module publishes, with the definition it wraps. */
 export type ExportedUnit = { readonly spec: TsExport; readonly unit: IRUnit };
 
+/** The concrete type arguments selected by an export wrapper. */
+export function exportSubstitution(spec: TsExport, unit: IRUnit): Map<string, SemanticType> {
+    const substitution = new Map<string, SemanticType>();
+    const chosen = spec.typeArguments;
+    if (chosen?.length === unit.signature.quantified.length)
+        unit.signature.quantified.forEach((p, k) => substitution.set(p, chosen[k]!));
+    return substitution;
+}
+
 type Typing = ReturnType<typeof tsTypes>;
 type Scalars = ReturnType<typeof scalarLowering>;
 
@@ -207,6 +218,8 @@ export type TsModule = {
     readonly type: Typing['type'];
     readonly flow: Typing['flow'];
     readonly declarations: Typing['declarations'];
+    readonly copy: (type: SemanticType, value: Expression) => Expression;
+    readonly copierDeclarations: () => string;
     readonly usedVariables: Typing['usedVariables'];
     readonly literal: Scalars['literal'];
     readonly native: Scalars['native'];
@@ -528,6 +541,43 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
     if (library && js)
         throw new BackendDiagnostic('ts-export', 'A library module cannot use JavaScript emission');
     checkReachable(program, reachable, suspending);
+    // Closed Laminar types have exact shapes. Exports, hosted operations and hot code can
+    // receive raw TypeScript objects, whose structural types also admit wider records.
+    const closedValues =
+        !library &&
+        !hot &&
+        !options.reference &&
+        !options.hostModule &&
+        !options.hostOperations?.size;
+    const copiers = createTsCopiers(
+        program.imports,
+        (key, hint) => moduleNames.get(`copy/${key}`, hint),
+        { javascript: js, closedValues },
+    );
+    for (const i of reachable) {
+        if (i.op === 'copy-read' && i.out.type.tag === 'plain') copiers.reserve(i.out.type.value);
+        if ((i.op === 'global' || i.op === 'native') && i.instance.type.tag === 'fn') {
+            const native = nativeName(runtimeDefinition(program, i.instance.definition));
+            const type = i.instance.type;
+            if (native === 'dup' && type.result.tag === 'plain') copiers.reserve(type.result.value);
+            if (native === 'array' && type.args[1]?.tag === 'plain')
+                copiers.reserve(type.args[1].value);
+        }
+    }
+    for (const { spec, unit } of exported) {
+        const signature = unit.signature.type;
+        if (unit.constant && signature.tag === 'fn' && signature.result.tag === 'plain') {
+            const substitution = exportSubstitution(spec, unit);
+            const result = mapSemanticFlow(signature.result, (id) => substitution.get(id));
+            if (result.tag === 'plain') copiers.reserve(result.value);
+        }
+    }
+    const copy = (type: SemanticType, value: Expression): Expression => {
+        const callee = copiers.copier(type);
+        return callee
+            ? { kind: 'call', callee: { kind: 'verbatim-literal', source: callee }, args: [value] }
+            : value;
+    };
     const required = requiredDictionaries(units);
     const dictionary = (t: SemanticType): string =>
         t.tag === 'variable'
@@ -542,7 +592,17 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
                 }[t.name] ?? fail(`No dictionary for ${t.name}`))
               : fail('Non-numeric dictionary');
     const shape = (t: SemanticType) => displayShape(t, program.imports, descriptors);
-    const scalars = scalarLowering(exact, flow, dictionary, cast, suspending, js, shape);
+    const scalars = scalarLowering(
+        exact,
+        flow,
+        dictionary,
+        cast,
+        suspending,
+        js,
+        shape,
+        copy,
+        copiers.copier,
+    );
     return {
         optimized,
         program,
@@ -567,6 +627,8 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
         type,
         flow,
         declarations,
+        copy,
+        copierDeclarations: copiers.declarations,
         usedVariables,
         literal: scalars.literal,
         native: scalars.native,
