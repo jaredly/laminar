@@ -54,6 +54,32 @@ it('embeds the current platform compiler inputs without host assets', () => {
     expect(bundledPlaygroundFiles['/playground/bench/algorithms/validation.json']).toBeUndefined();
 });
 
+it('checks the SQLite CLI and REPL using the bundled database provider', () => {
+    for (const [platform, app] of [
+        ['sqlite', 'hello'],
+        ['sqlite-repl', 'repl'],
+    ]) {
+        const example = `examples/platforms/${platform}/apps/${app}.lm`;
+        const path = playgroundSourcePath(example);
+        const source = readFileSync(join(import.meta.dir, '..', example), 'utf8');
+        const prepared = prepareBundledPlatform(
+            { id: path, path, text: source },
+            `${platform}/platform`,
+            {
+                // These drivers have arguments supplied by their own hosts.
+                entryCall: '',
+            },
+        );
+        expect(prepared.reusedOperations).toEqual([
+            expect.objectContaining({ alias: 'sql', ownerId: 'local:sqlite-core' }),
+        ]);
+        expect(prepared.reusedOperations[0]?.operations).toContainEqual({
+            symbol: 'sqlDbExec',
+            providerSymbol: 'dbExec',
+        });
+    }
+});
+
 it('resolves local platform headers relative to their normalized virtual document paths', () => {
     const example = playgroundSourcePath('examples/platforms/restricted/cross/./restricted.lm');
     expect(example).toBe('/playground/platforms/restricted/cross/restricted.lm');

@@ -9,7 +9,7 @@ the connection for the duration of one call and can neither keep, duplicate, rel
 
 | Directory | Contents |
 | --- | --- |
-| `platform/` | The package: `Sql`, `Db`, `Stmt`, `Value`, `Query`, `Log` (public), `Driver`, the SQLite part (shared with `sqlite`), the C and ts-node embedding hosts (the shells), and the vendored SQLite amalgamation |
+| `platform/` | The request contract, `Log`, `Driver`, the embedding hosts, and the public database modules selected from [`sqlite-core`](../sqlite-core/Readme.md) |
 | `apps/` | `repl.lm`, a small SQL request handler, and `trap.lm`, the same plus a deliberate trap |
 
 Tests: `test/platforms/phase6-sqlite-repl.test.ts` (CI job `platform-extensibility`). As in `sqlite`,
@@ -38,16 +38,17 @@ is rejected with `boundary/unsupported-lending`), Windows, browsers.
 
 ```text
 platform "local:sqlite-repl"
+uses { sql: "../../sqlite-core/platform" [Sql, Db, Stmt, Value, Query] }
 requires {
     handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
 }
-exposes [Sql, Db, Stmt, Value, Query, Log, Driver]
+exposes [sql.Sql, sql.Db, sql.Stmt, sql.Value, sql.Query, Log, Driver]
 ```
 
 An application writes `handle` with that exact signature (a function taking a borrowed resource
 must restate the contract's thrown-error row; annotate it so a mismatch is reported in your own
-text). There is no `Db.open`, `Db.close` or `Db.withSecond`, and no `Sql.Open` effect use: the
-connection is the host's.
+text). The complete database API is linked. The contract omits `!Sql.Open`, so the application cannot
+use operations that require it, including `Db.open`.
 
 Every request runs in `Db.transaction` inside the driver (`Driver.respond`): a request that returns
 commits, and a checked `Db.Error` rolls the whole request back and comes back as a reply. The
@@ -67,10 +68,12 @@ absent), requests on stdin, replies on stdout, diagnostics on stderr. The ts-nod
 standard input whole before the first request; the C host reads line by line. In a request, `\n`
 and `\\` are escapes for a newline and a backslash, and replies are escaped the same way.
 
-Each host is a shell over the SQLite part (`platform/host/c/sqlite_part.*`, `platform/host/ts/sqlite_part.ts`).
-The part gives the program no way to open or close a database. The shell opens the database, lends it to
-each request, calls `entry_end` after each request that ran, whether it ended normally or not, and closes
-the database at the end. The shell alone prints the protocol and the leak report.
+Each driver opens the database, lends it for each request, performs entry cleanup after each
+request that ran, and closes the database at shutdown. The driver prints all protocol output and
+leak reports. The ts-node driver imports the lifecycle helpers through
+`./laminar_generated/operations/sql.js`.
+The C driver calls its local SQLite implementation and binds the full database API under the
+`sql_` symbols.
 
 | Input line | Reply line(s) |
 | --- | --- |
@@ -126,10 +129,7 @@ closes what it opened.
 
 ## Differences from `sqlite`
 
-The `sqlite` and `sqlite-repl` packages share `Sql.lm`, `Value.lm`, `Stmt.lm`, `Query.lm`, the SQLite
-part (`host/c/sqlite_part.c`, `sqlite_part.h`, `sqlite_part_internal.h` and `host/ts/sqlite_part.ts`), the
-SQLite build wrapper and the vendored amalgamation byte for byte. The test asserts it. The files are
-copied because a package may not read outside its root and assembly rejects symlinks; git stores the
-9.5 MB amalgamation once. The differences are the shells and the binding: no `open`, `close`,
-`withSecond` or `Console`, the `Log` module, `Db.lm` without the open and close declarations, the
-embedding hosts, and the entry policy.
+Both platforms use [`sqlite-core`](../sqlite-core/Readme.md) for the database modules and ts-node
+operations. The REPL supplies its own `Log` and `Driver`, with a repeatable embedded entry and an
+application contract that omits `!Sql.Open`. The C adapters retain local implementations and use
+the same vendored SQLite amalgamation.

@@ -1,6 +1,4 @@
-// `Db.open` and `Db.close` for programs that open their own databases. Optional: a platform whose
-// host owns the database leaves this file out and binds neither operation, as sqlite-repl does.
-// `dbClose` reports the same `Misuse` messages as host/c/sqlite_open.c.
+// `Db.open` and `Db.close` for programs that own their connections.
 import { closeDatabase, connect, misuse } from './sqlite_part.js';
 
 export function dbOpen(path: string): bigint {

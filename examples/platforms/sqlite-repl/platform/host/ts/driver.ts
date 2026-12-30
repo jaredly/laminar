@@ -11,10 +11,10 @@ import {
     entryEnd,
     lend,
     loadSqlite,
-    logging,
     openDatabase,
     unlend,
-} from './host.js';
+} from './laminar_generated/operations/sql.js';
+import { logging } from './host.js';
 
 declare const process: {
     argv: readonly string[];
@@ -116,8 +116,6 @@ function main(): void {
     }
     const leaks = leaked.dbs > 0 || leaked.stmts > 0;
     if (leaks) process.stderr.write(`leaks: db=${leaked.dbs} stmt=${leaked.stmts}\n`);
-    // The host closes what it opened.
-    destroy();
     process.exitCode = leaks ? 71 : 0;
 }
 
@@ -126,4 +124,6 @@ try {
 } catch (error) {
     process.stderr.write(`fatal: ${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 70;
+} finally {
+    destroy();
 }

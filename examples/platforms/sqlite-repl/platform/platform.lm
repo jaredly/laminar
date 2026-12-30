@@ -1,5 +1,6 @@
 platform "local:sqlite-repl"
+uses { sql: "../../sqlite-core/platform" [Sql, Db, Stmt, Value, Query] }
 requires {
     handle :: (mut ~Db, String) ={Db.Error, !Sql.Read, !Sql.Write, !Log.Write}> String
 }
-exposes [Sql, Db, Stmt, Value, Query, Log, Driver]
+exposes [sql.Sql, sql.Db, sql.Stmt, sql.Value, sql.Query, Log, Driver]

@@ -33,6 +33,8 @@ export type PlatformAdapter = {
     profile: BoundaryProfile;
     abiVersion: number;
     runtimeServices?: RuntimeServiceTable;
+    /** The `uses` aliases whose entire operations module this adapter reuses. */
+    reuseOperations?: readonly string[];
     /**
      * The adapter's assembly declaration, as unvalidated JSON data. Its shape is checked by
      * `validateAssemblyDeclaration` once the profile is known; it names the host files the
@@ -330,9 +332,25 @@ function loadAdapter(
         'entryPolicy',
         'scheduler',
         'runtimeServices',
+        'reuseOperations',
         'assembly',
     ]);
     const { abiVersion = 1, product, entryPolicy, scheduler, runtimeServices, assembly } = data;
+    const reuseOperations =
+        data.reuseOperations === undefined
+            ? undefined
+            : read.strings(data.reuseOperations, `"reuseOperations" of ${what}`);
+    const aliases = new Set<string>();
+    for (const alias of reuseOperations ?? []) {
+        read.string(alias, `An alias in "reuseOperations" of ${what}`);
+        if (aliases.has(alias))
+            fail(
+                source,
+                'reuse-operations',
+                `Duplicate reuseOperations alias \`${alias}\` in ${what}`,
+            );
+        aliases.add(alias);
+    }
     if (scheduler !== undefined && typeof scheduler !== 'boolean')
         read.invalid(`"scheduler" of ${what} must be true or false`);
     return {
@@ -350,6 +368,7 @@ function loadAdapter(
             ),
         }),
         ...(scheduler !== undefined && { scheduler: scheduler as boolean }),
+        ...(reuseOperations !== undefined && { reuseOperations }),
         ...(runtimeServices !== undefined && {
             runtimeServices: loadRuntimeServices(
                 source,
