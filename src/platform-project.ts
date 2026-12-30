@@ -926,8 +926,8 @@ export function requireExecutable(project: PreparedPlatformProject): void {
  * `run`: products needing an embedding host are refused before anything is built. Builds into
  * `options.destination` when given, otherwise into a temporary directory removed on return.
  *
- * @returns `{ status, signal, stdout, stderr }`. `status` is the child's numeric exit code, or
- *   `70` when a signal ended it, which `signal` names (otherwise `null`). With `inheritStdio: true` (a
+ * @returns `{ status, stdout, stderr }`. `status` is the child's numeric exit code, or `70`
+ *   when a signal ended it, and then `signal` names it. With `inheritStdio: true` (a
  *   terminal run) the child owns the terminal and `stdout`/`stderr` are empty strings; in the
  *   captured default they hold UTF-8 output. `stdin` is delivered as captured input,
  *   `inheritStdin` gives the child this process's stdin while its output is captured, and
@@ -946,7 +946,7 @@ export function runProject(
         environment?: NodeJS.ProcessEnv;
         timeout?: number;
     } = {},
-): { status: number; signal: NodeJS.Signals | null; stdout: string; stderr: string } {
+): { status: number; signal?: NodeJS.Signals; stdout: string; stderr: string } {
     requireExecutable(project);
     const { args, inheritStdio, inheritStdin, stdin, environment, timeout, ...artifactOptions } =
         options;
@@ -974,7 +974,7 @@ export function runProject(
             );
         return {
             status: run.status ?? 70,
-            signal: run.signal,
+            ...(run.signal ? { signal: run.signal } : {}),
             stdout: run.stdout,
             stderr: run.stderr,
         };

@@ -2513,8 +2513,7 @@ export function verifyTypedProgram(
                         if (!nativeSemantics(i.instance.definition)?.directCall)
                             fail('Unsupported direct native operation', i.origin);
                         instantiate(i.instance, true);
-                        if (isNarrowed(i.instance))
-                            requireRuledOut(i.instance, i.args, i.origin);
+                        if (isNarrowed(i.instance)) requireRuledOut(i.instance, i.args, i.origin);
                         // The instance, which says what this use performs.
                         const f = functionType(i.instance.type);
                         const computed = verifyCall(

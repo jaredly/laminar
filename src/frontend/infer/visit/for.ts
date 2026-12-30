@@ -46,8 +46,7 @@ export function forBody(ctx: InferVisitContext, n: For, env: Env): Ty {
     const sub = env.child();
     const scope = ctx.ownership.inScope();
     const at: Spot = n.source.type === 'lens' ? n.source.lens : (n.source as Spot);
-    const source =
-        n.source.type === 'lens' ? borrowSource(ctx, n.source, mode, env) : undefined;
+    const source = n.source.type === 'lens' ? borrowSource(ctx, n.source, mode, env) : undefined;
     const receiver = source ? source.type : ownSource(ctx, n.source as Linear, mode, env);
     const walk = ctx.requireWalker(mode, receiver, source?.replaceable ?? REPLACEABLE, at);
     const element = source

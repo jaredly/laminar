@@ -225,7 +225,9 @@ describe('the IR verifiers', () => {
     });
     it('refuse one that is used as a value', () => {
         const program = structuredClone(
-            checkSource('fn f(x: Int) {let g = Vector.array\n let v = Vector.array(3, x)\n (v, g(x, x))}\nf'),
+            checkSource(
+                'fn f(x: Int) {let g = Vector.array\n let v = Vector.array(3, x)\n (v, g(x, x))}\nf',
+            ),
         );
         const natives = instructions(program).filter(
             (i) => i.op === 'global' && i.instance.definition === 'native/array',

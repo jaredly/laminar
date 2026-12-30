@@ -82,7 +82,8 @@ try { (dup(~table[1].x), !table[1].at.y) } catch { IndexOutOfBounds(_) -> (0, 0)
 
     it('may throw what its element does', () => {
         const throwing = (row: string, body: string) =>
-            failure(`f :: (mut ~Vector({x: Int})) ={${row}}> Int\nfn f(mut ~v) { ${body}\n 1 }`).code;
+            failure(`f :: (mut ~Vector({x: Int})) ={${row}}> Int\nfn f(mut ~v) { ${body}\n 1 }`)
+                .code;
         for (const body of ['v[0].x = 1', 'v[0].x := 1', '!v[0].x']) {
             expect(throwing('', body)).toBe('undeclared-throw');
             const row = '[IndexOutOfBounds({index: Int, length: Int})]';

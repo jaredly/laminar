@@ -293,8 +293,7 @@ function lowerWrapper(low: WasmLowering, w: ConcreteWrapper): void {
     low.module.functions.push(fn);
     const args = abi.arguments.map((_, n) => get(`p${n + 1}`));
     if (w.kind === 'invoke') b.emit(call(low.codes.get(w.code)!, get('p0'), ...args));
-    else if (w.kind === 'native')
-        b.emit(lowerNative(low, b, w.definition, args, abi, w.display));
+    else if (w.kind === 'native') b.emit(lowerNative(low, b, w.definition, args, abi, w.display));
     else if (w.kind === 'dispose') {
         w.captures.forEach((id, n) =>
             b.emit(drop(call(disposer(low, id), load(get('p0'), n * 4)))),

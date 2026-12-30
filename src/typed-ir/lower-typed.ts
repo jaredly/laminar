@@ -887,14 +887,12 @@ export function lowerTypedUnit(
         if (!callee || avoidableError(callee.definition) === undefined) return undefined;
         const { node: _node, type: whole, ...native } = callee;
         if (whole.tag !== 'fn') return undefined;
-        const operands = whole.args.map(
-            (parameter, i): NativeOperand => ({
-                ...(parameter.tag === 'plain' && parameter.value.tag === 'con'
-                    ? { type: parameter.value.name }
-                    : {}),
-                ...literalOperand(n.args[i]!),
-            }),
-        );
+        const operands = whole.args.map((parameter, i): NativeOperand => ({
+            ...(parameter.tag === 'plain' && parameter.value.tag === 'con'
+                ? { type: parameter.value.name }
+                : {}),
+            ...literalOperand(n.args[i]!),
+        }));
         const error = ruledOutError(callee.definition, operands);
         if (error === undefined) return undefined;
         const narrowed = withoutError(whole, error);

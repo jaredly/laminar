@@ -278,9 +278,7 @@ describe('emission', () => {
         for (const optimize of [false, true]) {
             const { emitted } = emit(tally(1), new HotSlots(), false, optimize);
             const program = text(emitted, 'host/c/laminar_generated/program.c')!;
-            expect(program).toMatch(
-                / loop\([^\n]*\{\n {4}for \(;;\) \{\n {8}\{\n {12}lm_hot_fn /,
-            );
+            expect(program).toMatch(/ loop\([^\n]*\{\n {4}for \(;;\) \{\n {8}\{\n {12}lm_hot_fn /);
         }
     });
 

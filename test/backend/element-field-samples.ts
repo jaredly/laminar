@@ -96,17 +96,7 @@ fn setX(mut ~v, i, mut value) { v[i].x = value }
     (sum, v)
 }
 `,
-        expected: [
-            30,
-            [
-                [
-                    [7, 9],
-                    [10, 20],
-                    [2, 3],
-                    { kind: 'variant', name: 'Some', items: [4] },
-                ],
-            ],
-        ],
+        expected: [30, [[[7, 9], [10, 20], [2, 3], { kind: 'variant', name: 'Some', items: [4] }]]],
     },
     {
         name: 'element field: looped over with a walker of its own',
