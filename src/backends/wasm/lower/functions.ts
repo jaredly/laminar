@@ -65,8 +65,10 @@ function lowerCode(low: WasmLowering, c: ConcreteCode, constant: boolean): void 
     const { scalarPlaces } = access;
     f.scalarCandidates = scalarPlaces;
     f.scalarPlaceLayouts = scalarPlaces;
+    f.scalarWrittenPlaces = access.scalarWrittenPlaces;
     f.scalarAcquires = access.scalarAcquires;
     f.directIndex = access.directIndex;
+    f.directAcquires = access.directAcquires;
     f.elidedAcquires = access.elidedAcquires;
     f.unstablePlaces = access.unstablePlaces;
     f.inlineValues = access.inlineValues;
@@ -163,7 +165,7 @@ function bindCaptures(f: FunctionState, c: ConcreteCode): void {
             const placeLayout = f.scalarCandidates.get(place)!;
             saveScalarPlace(f, place, placeLayout, scalarRead(low, placeLayout, captured));
         } else {
-            f.places.set(place, lensValue(b.own(call(clone(low, layout), captured))));
+            f.places.set(place, lensValue(b.own(call(clone(low, layout), captured)), false, true));
             f.placeTypes.set(place, layout);
         }
     });

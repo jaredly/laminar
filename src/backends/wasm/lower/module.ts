@@ -6,6 +6,7 @@ import type {
     ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { reportingDescriptors, reportingName } from '@/src/reporting.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 import { decodeLiteral, type IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import { BackendDiagnostic, targetConfig, wasmEncoderVersion } from '@/src/backend/target.ts';
 import { verifyIR } from '@/src/verification.ts';
@@ -117,6 +118,15 @@ export const unsupported = (message: string): never => {
 
 export const layout = (low: WasmLowering, id: string): ConcreteLayout =>
     low.layouts.get(id) ?? unsupported(`Unknown layout ${id}`);
+
+/** Two concrete layouts with the same physical shape, compared by identity and recorded origin. */
+export function sameLayout(low: WasmLowering, a: string, b: string): boolean {
+    if (a === b) return true;
+    const la = layout(low, a),
+        lb = layout(low, b);
+    if (la.kind !== lb.kind) return false;
+    return structuralEqual(la.origin, lb.origin);
+}
 
 export const tag = (low: WasmLowering, name: string): number => {
     const n = low.tagNames.indexOf(name);

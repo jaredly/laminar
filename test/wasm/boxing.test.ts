@@ -514,6 +514,61 @@ fn callWith(f, x) { f(x) }
     });
 });
 
+describe('phase 2 direct places and shared scalar boxes', () => {
+    it('replaces word-slot references instead of mutating shared scalar boxes', () => {
+        expect(
+            bothOptimizations(`{
+  let mut a = {x: 1}
+  let mut b = dup(~a)
+  a.x = 2
+  let before = dup(~b.x)
+  let old = dup(~a.x)
+  a.x := dup(old)
+  let mut c = {x: 0, y: 5}
+  c.x := dup(~a.x)
+  a.x = 9
+  (before, old, dup(~b.x), dup(~c.x), dup(~a.x), c.y)
+}`),
+        ).toEqual([1n, 2n, 1n, 2n, 9n, 5n]);
+    });
+
+    it('keeps shared scalar box swaps in a loop allocation-flat', () => {
+        const fixture = {
+            name: 'shared scalar box swap loop',
+            dataSize: null as number | null,
+            source: (n: number) =>
+                `{
+  let mut a = {x: 1}
+  let mut b = dup(~a)
+  for i in 0..${n} {
+    let old = dup(~a.x)
+    a.x = dup(~b.x)
+    b.x := dup(old)
+  }
+  (a.x, b.x)
+}`,
+        };
+        const measured = [0, 8, 64].map((n) => measureSmall(fixture, n));
+        for (const one of measured) {
+            expect(one.valid).toBe(true);
+            expect(one.countedMatchesOrdinary).toBe(true);
+            expect(one.counters.overflow).toBe(false);
+            expect(one.counters.reconciled).toBe(true);
+        }
+        const scalarBoxes = measured.map(
+            (one) => one.counters.allocations.byCategory.scalarBox.entries,
+        );
+        const descriptors = measured.map(
+            (one) => one.counters.allocations.byCategory.lensDescriptor.entries,
+        );
+        expect(scalarBoxes[2]! - scalarBoxes[0]!).toBe(0);
+        expect(descriptors[2]! - descriptors[0]!).toBe(0);
+        expect(measured[2]!.counters.allocations.entries).toBe(
+            measured[0]!.counters.allocations.entries,
+        );
+    });
+});
+
 describe('phase 3 scalar places, joins and loops', () => {
     it('lowers plain scalar bindings without place cells or lens descriptors', () => {
         const plain = measureSmall(

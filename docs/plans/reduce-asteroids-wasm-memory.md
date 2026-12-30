@@ -134,7 +134,19 @@ Exit check: the measured baseline agrees with the allocator totals, the stress f
 instrumented build's configured limit, and the ordinary and counted builds produce the same
 program output.
 
-### Phase 2: Lower places directly instead of materializing lenses (complex)
+### Phase 2: Lower places directly instead of materializing lenses (complex) — complete
+
+Status: complete. `src/backends/wasm/lower/direct-place.ts` now owns the shared direct-place
+value, layout-recorded field/index steps, typed loads and stores, scalar duplication and
+reference-replacing swaps. `access.ts` and `direct.ts` route known reads, writes, swaps,
+duplicates and readers through it, keeping lens descriptors for generic or escaping places.
+Word slots replace boxed references instead of mutating shared scalar boxes, and typed locals
+carry scalar arithmetic until a boxed consumer needs it. Direct field/vector loops and inline
+record field swaps stay allocation-flat across iterations. Tests in
+[`test/wasm/direct-access.test.ts`](../../test/wasm/direct-access.test.ts) and
+[`test/wasm/boxing.test.ts`](../../test/wasm/boxing.test.ts) cover nested and vector-element
+paths, field swaps in loops, aliasing, shared scalar boxes, equal indices, failing later
+arguments, unused temporary borrows and restoration around a throw.
 
 Introduce one direct-place path in `src/backends/wasm/lower/` and make the existing special
 recognizers in `access.ts` and `direct.ts` feed it rather than each recognizing a different

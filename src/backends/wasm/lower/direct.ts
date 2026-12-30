@@ -7,130 +7,47 @@ import {
     directSwapElementsCall,
     nativeCallName,
     scalarReaderCall,
-    sameLayout,
-    staticPath,
     vectorFieldReaderCall,
     type ScalarLensReader,
     type VectorFieldReader,
 } from './access.ts';
+import {
+    copyReadDirectPlace,
+    directPlaceForLens,
+    dupDirectPlace,
+    extendDirectPlace,
+    readDirectPlacePointer,
+    readDirectPlaceScalar,
+    swapDirectPlace,
+    type DirectPlace,
+} from './direct-place.ts';
 import { emitFailure, finishAll } from './failure.ts';
-import { layout, raise, scalarKind, scalarRead, tableIndex, unsupported } from './module.ts';
+import { layout, raise, sameLayout, scalarKind, unsupported } from './module.ts';
 import { endpoint } from './patterns.ts';
 import {
-    boxedValue,
-    inlineValue,
     lensOf,
     pointerWord,
     readScalar,
+    saveValue,
     scalarValue,
     unitValue,
     value,
-    type DirectAccess,
     type FunctionState,
     type LoweredValue,
-    type ScalarValue,
 } from './state.ts';
-import {
-    loadStorageField,
-    planFieldPath,
-    storeStorageField,
-    vectorPlan,
-    type StorageField,
-    type StoragePlan,
-} from './storage.ts';
-import { disposer } from './values.ts';
+import { loadStorageField, storeStorageField, vectorPlan } from './storage.ts';
 
 type CallInstruction = Extract<ConcreteInstruction, { op: 'native' | 'invoke' }>;
-type ScalarReadInstruction = Extract<ConcreteInstruction, { op: 'scalar-read' | 'copy-read' }>;
+type ScalarReadInstruction = Extract<
+    ConcreteInstruction,
+    { op: 'scalar-read' | 'copy-read' | 'borrow-read' }
+>;
 type SwapInstruction = Extract<ConcreteInstruction, { op: 'swap' }>;
 
 const layoutsOf = (f: FunctionState) => (id: string) => f.types.get(id);
 
 const adaptersOf = (f: FunctionState, i: CallInstruction): string[] =>
     i.args.filter((id) => f.lensValues.has(id)).reverse();
-
-/** A scalar field already resolved inside an inline element, with its address. */
-const directField = (token: DirectAccess): { field: StorageField; address: I } | undefined => {
-    if (token.field) return { field: token.field, address: token.address };
-    if (token.plan?.kind === 'scalar')
-        return { field: token.plan.fields[0]!, address: token.address };
-    return undefined;
-};
-
-/** Materializes an inline element as the standard boxed value, for a conversion boundary. */
-function materializeInline(f: FunctionState, plan: StoragePlan, address: I): I {
-    const { b } = f;
-    if (plan.kind === 'scalar') {
-        const field = plan.fields[0]!;
-        return b.materializeScalar(
-            loadStorageField(field, address),
-            field.type,
-            tableIndex(f.low, disposer(f.low, field.layout)),
-        );
-    }
-    return b.words(
-        plan.fields.map((field) =>
-            b.materializeScalar(
-                loadStorageField(field, address),
-                field.type,
-                tableIndex(f.low, disposer(f.low, field.layout)),
-            ),
-        ),
-    );
-}
-
-/** Reads each scalar field of an inline record element into a scalar local. */
-function inlineFieldsFrom(f: FunctionState, plan: StoragePlan, address: I): ScalarValue[] {
-    return plan.fields.map((field) => {
-        const raw = f.b.save(loadStorageField(field, address), field.type);
-        return scalarValue(field.layout, field.type, raw);
-    });
-}
-
-/** Writes a replacement value of the element layout into inline element storage. */
-function writeInlineElement(
-    f: FunctionState,
-    plan: StoragePlan,
-    address: I,
-    input: LoweredValue,
-): void {
-    const { low, b } = f;
-    if (input.kind === 'inline') {
-        if (
-            input.fields.length !== plan.fields.length ||
-            !sameLayout(low, input.layout, plan.layout)
-        )
-            unsupported('Inline value layout does not match element storage');
-        plan.fields.forEach((field, n) =>
-            b.emit(storeStorageField(field, address, input.fields[n]!.value)),
-        );
-        return;
-    }
-    if (plan.kind === 'scalar') {
-        const field = plan.fields[0]!;
-        if (input.kind === 'scalar') {
-            if (!sameLayout(low, input.layout, field.layout))
-                unsupported('Scalar swap layout mismatch');
-            b.emit(storeStorageField(field, address, input.value));
-            return;
-        }
-        if (input.kind === 'boxed') {
-            if (!sameLayout(low, input.layout, plan.layout))
-                unsupported('Boxed swap layout mismatch');
-            b.emit(storeStorageField(field, address, scalarRead(low, field.layout, input.pointer)));
-            return;
-        }
-        unsupported(`Cannot store a ${input.kind} value in inline scalar storage`);
-    }
-    if (input.kind === 'boxed' && sameLayout(low, input.layout, plan.layout)) {
-        plan.fields.forEach((field, n) => {
-            const fieldPointer = load(input.pointer, n * 4);
-            b.emit(storeStorageField(field, address, scalarRead(low, field.layout, fieldPointer)));
-        });
-        return;
-    }
-    unsupported(`Cannot store a ${input.kind} value in inline record storage`);
-}
 
 /** Lowers a proven direct call (size, index, dup, swapElements) or returns undefined for the generic path. */
 export function lowerDirectCall(f: FunctionState, i: CallInstruction): LoweredValue | undefined {
@@ -144,30 +61,7 @@ export function lowerDirectCall(f: FunctionState, i: CallInstruction): LoweredVa
     const name = nativeCallName(f.low, i);
     if (name === 'dup' && i.args.length === 1) {
         const token = f.directValues.get(i.args[0]!);
-        if (token) {
-            if (!sameLayout(f.low, token.layout, i.out.layout))
-                return unsupported('Direct dup layout mismatch');
-            const field = directField(token);
-            if (field) {
-                return scalarValue(
-                    i.out.layout,
-                    field.field.type,
-                    loadStorageField(field.field, field.address),
-                );
-            }
-            if (token.plan?.kind === 'record') {
-                if (f.inlineValues.has(i.out.id))
-                    return inlineValue(
-                        token.layout,
-                        token.plan,
-                        inlineFieldsFrom(f, token.plan, token.address),
-                    );
-                return boxedValue(i.out.layout, materializeInline(f, token.plan, token.address));
-            }
-            if (scalarKind(f.low, token.layout) === undefined)
-                return unsupported('Direct dup on a non-scalar element');
-            return boxedValue(i.out.layout, load(token.address));
-        }
+        if (token) return dupDirectPlace(f, token, i.out.layout, i.out.id);
     }
     const layoutOf = layoutsOf(f);
     if (name === 'size' && directSizeCall(f.low, i, layoutOf)) return lowerDirectSize(f, i);
@@ -189,15 +83,21 @@ function lowerDirectIndex(
 ): LoweredValue {
     const { low, b } = f;
     const check = directIndexCall(low, i, layoutsOf(f));
-    if (!check || !sameLayout(low, check.element, plan.elementLayout))
+    if (
+        !check ||
+        !sameLayout(low, check.element, plan.elementLayout) ||
+        !sameLayout(low, check.vector, plan.vectorLayout)
+    )
         return unsupported('Invalid direct index plan');
     const storage = vectorPlan(low, plan.vectorLayout);
     const stride = storage?.stride ?? 4;
     // Keep the original i64 unsigned comparison against the zero-extended length, including
     // negative indices, before narrowing the index for the address computation.
     const index = b.save(readScalar(f, value(f, plan.index), 'index operand'), 'i64');
-    const parent = lensOf(value(f, plan.parent), 'index parent');
-    const vector = b.save(call('lens_get', parent.pointer));
+    const parentToken = f.directValues.get(plan.parent);
+    const vector = parentToken
+        ? b.save(readDirectPlacePointer(f, parentToken, plan.vectorLayout, 'index parent'))
+        : b.save(call('lens_get', lensOf(value(f, plan.parent), 'index parent').pointer));
     const length = (): I => op('i64.extend_i32_u', load(vector, 4));
     const failure = b.into(() => {
         const count = b.scalar(length(), 'i64');
@@ -206,14 +106,26 @@ function lowerDirectIndex(
         emitFailure(f, i, [...plan.adapters]);
     });
     b.emit(iff(op('i64.ge_u', index, length()), failure));
-    const offset = op('i32.mul', op('i32.wrap_i64', index), i32(stride));
-    const address = b.save(add(load(vector), offset));
-    f.directValues.set(i.out.id, {
+    const place: DirectPlace = {
         layout: plan.elementLayout,
-        address,
-        ...(storage ? { plan: storage } : {}),
-    });
-    return unitValue(address);
+        base: {
+            kind: 'vector',
+            layout: plan.vectorLayout,
+            pointer: vector,
+            ...(storage ? { plan: storage } : {}),
+        },
+        path: [
+            {
+                kind: 'index',
+                fromLayout: plan.vectorLayout,
+                toLayout: plan.elementLayout,
+                index,
+                stride,
+            },
+        ],
+    };
+    f.directValues.set(i.out.id, place);
+    return unitValue(vector);
 }
 
 function lowerDirectReader(
@@ -221,34 +133,16 @@ function lowerDirectReader(
     i: CallInstruction,
     reader: ScalarLensReader,
 ): LoweredValue {
-    const { low, b } = f,
+    const { low } = f,
         argId = i.args[0]!;
     const token = f.directValues.get(argId);
-    let pointer: I;
+    let place: DirectPlace | undefined;
     if (token) {
         if (!sameLayout(low, token.layout, reader.paramReadLayout))
             return unsupported('Direct reader token layout mismatch');
-        const field = directField(token);
-        if (field) {
-            if (reader.readPath.length !== 0)
-                return unsupported('Direct reader token path mismatch');
-            const saved = b.save(loadStorageField(field.field, field.address), field.field.type);
-            finishAll(f, adaptersOf(f, i));
-            return scalarValue(i.out.layout, field.field.type, saved);
-        }
-        if (token.plan) {
-            const mapped = planFieldPath(token.plan, reader.readPath);
-            if (!mapped || !sameLayout(low, mapped.field.layout, reader.readLayout))
-                return unsupported('Direct reader token path mismatch');
-            const saved = b.save(loadStorageField(mapped.field, token.address), mapped.field.type);
-            finishAll(f, adaptersOf(f, i));
-            return scalarValue(i.out.layout, mapped.field.type, saved);
-        }
-        const mapped = staticPath(low, token.layout, reader.readPath);
-        if (!mapped || !sameLayout(low, mapped.layout, reader.readLayout))
+        place = extendDirectPlace(low, token, reader.readPath);
+        if (!place || !sameLayout(low, place.layout, reader.readLayout))
             return unsupported('Direct reader token path mismatch');
-        pointer = load(token.address);
-        for (const offset of mapped.offsets) pointer = load(pointer, offset);
     } else {
         const argLayout = f.types.get(argId);
         if (!argLayout || layout(low, argLayout).origin.kind !== 'lens')
@@ -256,17 +150,17 @@ function lowerDirectReader(
         const focused = endpoint(low, argLayout);
         if (!sameLayout(low, focused, reader.paramReadLayout))
             return unsupported('Direct reader lens layout mismatch');
-        const mapped = staticPath(low, focused, reader.readPath);
-        if (!mapped || !sameLayout(low, mapped.layout, reader.readLayout))
-            return unsupported('Direct reader lens path mismatch');
         const lens = lensOf(value(f, argId), 'reader lens');
-        pointer = call('lens_get', lens.pointer);
-        for (const offset of mapped.offsets) pointer = load(pointer, offset);
+        place = directPlaceForLens(low, lens, focused, reader.readPath);
+        if (!place || !sameLayout(low, place.layout, reader.readLayout))
+            return unsupported('Direct reader lens path mismatch');
     }
     // Read before any adapter completion, then finish the argument exactly as the call did.
-    const saved = b.save(pointer);
+    const read = saveValue(f, readDirectPlaceScalar(f, place, reader.readLayout));
     finishAll(f, adaptersOf(f, i));
-    return boxedValue(i.out.layout, saved);
+    if (read.kind === 'scalar') return scalarValue(i.out.layout, read.type, read.value, read.box);
+    if (read.kind === 'boxed') return { ...read, layout: i.out.layout };
+    return unsupported('Direct reader returned a non-value');
 }
 
 /**
@@ -282,11 +176,13 @@ function lowerVectorFieldReader(
     const { low, b } = f;
     const index = b.save(readScalar(f, value(f, i.args[0]!), 'reader index'), 'i64');
     const adapters = adaptersOf(f, i);
+    const parentToken = f.directValues.get(i.args[1]!);
     const field = reader.field,
         stride = reader.plan.stride;
     const readField = (): I => {
-        const parent = lensOf(value(f, i.args[1]!), 'reader lens');
-        const header = b.save(call('lens_get', parent.pointer));
+        const header = parentToken
+            ? b.save(readDirectPlacePointer(f, parentToken, reader.vectorLayout, 'reader vector'))
+            : b.save(call('lens_get', lensOf(value(f, i.args[1]!), 'reader lens').pointer));
         const length = (): I => op('i64.extend_i32_u', load(header, 4));
         const failure = b.into(() => {
             const count = b.scalar(length(), 'i64');
@@ -316,9 +212,14 @@ function lowerVectorFieldReader(
 }
 
 function lowerDirectSize(f: FunctionState, i: CallInstruction): LoweredValue {
-    const { b } = f;
-    const lens = lensOf(value(f, i.args[0]!), 'size lens');
-    const length = b.save(op('i64.extend_i32_u', load(call('lens_get', lens.pointer), 4)), 'i64');
+    const { low, b } = f;
+    const argId = i.args[0]!;
+    const vectorLayout = endpoint(low, f.types.get(argId)!);
+    const token = f.directValues.get(argId);
+    const vector = token
+        ? b.save(readDirectPlacePointer(f, token, vectorLayout, 'size vector'))
+        : b.save(call('lens_get', lensOf(value(f, argId), 'size lens').pointer));
+    const length = b.save(op('i64.extend_i32_u', load(vector, 4)), 'i64');
     finishAll(f, adaptersOf(f, i));
     return scalarValue(i.out.layout, 'i64', length);
 }
@@ -330,9 +231,11 @@ function lowerDirectSwapElements(f: FunctionState, i: CallInstruction): LoweredV
         lensId = i.args[2]!;
     const first = b.save(readScalar(f, value(f, firstId), 'swap index'), 'i64');
     const second = b.save(readScalar(f, value(f, secondId), 'swap index'), 'i64');
-    const lens = lensOf(value(f, lensId), 'swapElements lens');
-    const vector = b.save(call('lens_get', lens.pointer));
     const vectorLayout = endpoint(low, f.types.get(lensId)!);
+    const token = f.directValues.get(lensId);
+    const vector = token
+        ? b.save(readDirectPlacePointer(f, token, vectorLayout, 'swapElements vector'))
+        : b.save(call('lens_get', lensOf(value(f, lensId), 'swapElements lens').pointer));
     const storage = vectorPlan(low, vectorLayout);
     const stride = storage?.stride ?? 4;
     const adapters = adaptersOf(f, i);
@@ -369,6 +272,21 @@ function lowerDirectSwapElements(f: FunctionState, i: CallInstruction): LoweredV
     return unitValue();
 }
 
+function readableDirectPlace(
+    f: FunctionState,
+    slot: ScalarReadInstruction['slot'],
+): DirectPlace | undefined {
+    const { low } = f;
+    const token = f.directPlaces.get(slot.place);
+    if (token) return extendDirectPlace(low, token, slot.path);
+    if (f.unstablePlaces.has(slot.place)) return undefined;
+    const placeLayout = f.placeTypes.get(slot.place);
+    if (!placeLayout) return undefined;
+    const base = f.places.get(slot.place);
+    if (!base) return undefined;
+    return directPlaceForLens(low, base, placeLayout, slot.path);
+}
+
 /** Reads a scalar through a short-lived index or a fixed tuple projection without projection lenses. */
 export function directScalarRead(
     f: FunctionState,
@@ -378,90 +296,36 @@ export function directScalarRead(
     const { low } = f,
         outLayout = i.out.layout;
     if (scalarKind(low, outLayout) === undefined) return undefined;
-    const token = f.directPlaces.get(i.slot.place);
-    if (token) {
-        if (token.plan) {
-            const mapped = planFieldPath(token.plan, i.slot.path);
-            if (!mapped || !sameLayout(low, mapped.field.layout, outLayout)) return undefined;
-            return scalarValue(
-                outLayout,
-                mapped.field.type,
-                loadStorageField(mapped.field, token.address),
-            );
-        }
-        if (token.field) {
-            if (i.slot.path.length !== 0 || !sameLayout(low, token.layout, outLayout))
-                return undefined;
-            return scalarValue(
-                outLayout,
-                token.field.type,
-                loadStorageField(token.field, token.address),
-            );
-        }
-        const mapped = staticPath(low, token.layout, i.slot.path);
-        if (!mapped || !sameLayout(low, mapped.layout, outLayout)) return undefined;
-        let pointer: I = load(token.address);
-        for (const offset of mapped.offsets) pointer = load(pointer, offset);
-        return boxedValue(outLayout, pointer);
-    }
-    if (f.unstablePlaces.has(i.slot.place)) return undefined;
-    const placeLayout = f.placeTypes.get(i.slot.place);
-    if (!placeLayout) return undefined;
-    const mapped = staticPath(low, placeLayout, i.slot.path);
-    if (!mapped || !sameLayout(low, mapped.layout, outLayout)) return undefined;
-    const base = f.places.get(i.slot.place);
-    if (!base) return undefined;
-    let pointer: I = call('lens_get', base.pointer);
-    for (const offset of mapped.offsets) pointer = load(pointer, offset);
-    return boxedValue(outLayout, pointer);
+    const place = readableDirectPlace(f, i.slot);
+    if (!place || !sameLayout(low, place.layout, outLayout)) return undefined;
+    return readDirectPlaceScalar(f, place, outLayout);
 }
 
-/** Writes one scalar or aggregate into a proven direct element location, preserving the old value. */
+/** Copies a direct place value without constructing a projection lens. */
+export function directCopyRead(
+    f: FunctionState,
+    i: ScalarReadInstruction,
+): LoweredValue | undefined {
+    if (!f.allowDirect) return undefined;
+    const { low } = f,
+        outLayout = i.out.layout;
+    if (scalarKind(low, outLayout) !== undefined) return directScalarRead(f, i);
+    const place = readableDirectPlace(f, i.slot);
+    if (!place || !sameLayout(low, place.layout, outLayout)) return undefined;
+    return copyReadDirectPlace(f, place, outLayout);
+}
+
+/** Writes one scalar or aggregate into a proven direct location, preserving the old value. */
 export function directSwapToken(f: FunctionState, i: SwapInstruction): LoweredValue | undefined {
     if (!f.allowDirect) return undefined;
     const token = f.directValues.get(i.lens);
     if (!token) return undefined;
-    const { low, b } = f;
-    const field = directField(token);
-    if (field) {
-        if (
-            scalarKind(low, field.field.layout) === undefined ||
-            !sameLayout(low, field.field.layout, i.out.layout)
-        )
-            return unsupported('Direct field swap layout mismatch');
-        const valueLayout = f.types.get(i.value);
-        if (!valueLayout || !sameLayout(low, field.field.layout, valueLayout))
-            return unsupported('Direct field swap value layout mismatch');
-        const old = b.save(loadStorageField(field.field, field.address), field.field.type);
-        const replacement = readScalar(f, value(f, i.value), 'swap value');
-        b.emit(storeStorageField(field.field, field.address, replacement));
-        return scalarValue(i.out.layout, field.field.type, old);
-    }
-    if (token.plan) {
-        if (!sameLayout(low, token.layout, i.out.layout))
-            return unsupported('Direct swap element layout mismatch');
-        const valueLayout = f.types.get(i.value);
-        if (!valueLayout || !sameLayout(low, token.layout, valueLayout))
-            return unsupported('Direct swap value layout mismatch');
-        const dead = f.deadSwaps.has(i.out.id);
-        const old = dead ? undefined : b.save(materializeInline(f, token.plan, token.address));
-        writeInlineElement(f, token.plan, token.address, value(f, i.value));
-        return dead ? unitValue() : boxedValue(i.out.layout, old!);
-    }
-    const element = token.layout;
-    if (
-        scalarKind(low, element) === undefined ||
-        scalarKind(low, i.out.layout) === undefined ||
-        !sameLayout(low, element, i.out.layout)
-    )
-        return unsupported('Direct swap on a non-scalar element');
-    const valueLayout = f.types.get(i.value);
-    if (!valueLayout || !sameLayout(low, element, valueLayout))
-        return unsupported('Direct swap value layout mismatch');
-    // Read the old reference before evaluating or materializing the replacement, as the lens path
-    // does, and replace the slot reference rather than mutating a possibly shared scalar box.
-    const old = b.save(load(token.address));
-    const replacement = pointerWord(f, value(f, i.value), 'swap value');
-    b.emit(store(token.address, replacement));
-    return boxedValue(i.out.layout, old);
+    return swapDirectPlace(
+        f,
+        token,
+        value(f, i.value),
+        f.types.get(i.value),
+        i.out.layout,
+        f.deadSwaps.has(i.out.id),
+    );
 }

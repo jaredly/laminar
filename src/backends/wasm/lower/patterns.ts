@@ -36,7 +36,7 @@ export function bind(f: FunctionState, p: IRPattern, input: I, id: string, borro
             saveScalarPlace(f, p.slot.place, placeLayout, scalarRead(low, placeLayout, input));
             f.placeTypes.set(p.slot.place, placeLayout);
         } else {
-            f.places.set(p.slot.place, lensValue(b.own(input)));
+            f.places.set(p.slot.place, lensValue(b.own(input), false, true));
             f.placeTypes.set(p.slot.place, id);
         }
     } else if (p.kind === 'tuple')
@@ -63,7 +63,13 @@ export function bind(f: FunctionState, p: IRPattern, input: I, id: string, borro
 export function bindLowered(f: FunctionState, p: IRPattern, input: LoweredValue, id: string): void {
     if (p.kind === 'bind' && p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
         const placeLayout = f.scalarCandidates.get(p.slot.place)!;
-        saveScalarPlace(f, p.slot.place, placeLayout, readScalar(f, input, 'pattern input'));
+        saveScalarPlace(
+            f,
+            p.slot.place,
+            placeLayout,
+            readScalar(f, input, 'pattern input'),
+            input.kind === 'scalar' ? input.box : undefined,
+        );
         f.placeTypes.set(p.slot.place, placeLayout);
         return;
     }

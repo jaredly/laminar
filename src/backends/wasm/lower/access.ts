@@ -5,7 +5,6 @@ import {
     type ConcreteInstruction,
     type ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import { structuralEqual } from '@/src/structural-equal.ts';
 import {
     armPatterns,
     positions,
@@ -18,16 +17,17 @@ import {
     element,
     layout,
     literalScalar,
+    sameLayout,
     scalarKind,
     type WasmLowering,
 } from './module.ts';
+import { placeFieldSteps } from './direct-place.ts';
 import { endpoint } from './patterns.ts';
 import { resolveNative } from './natives.ts';
 import { eligibleScalarPlaces } from './places.ts';
 import type { DirectIndexPlan } from './state.ts';
 import {
     baseElementPlans,
-    planFieldPath,
     planForElement,
     vectorPlan,
     type StorageField,
@@ -351,14 +351,7 @@ export function scalarReaderCall(
     return reader;
 }
 
-/** Two concrete layouts with the same physical shape, compared by identity and recorded origin. */
-export function sameLayout(low: WasmLowering, a: string, b: string): boolean {
-    if (a === b) return true;
-    const la = layout(low, a),
-        lb = layout(low, b);
-    if (la.kind !== lb.kind) return false;
-    return structuralEqual(la.origin, lb.origin);
-}
+export { sameLayout } from './module.ts';
 
 /** Whether a layout is a plain data aggregate (not a lens, callable or opaque environment). */
 function dataShape(low: WasmLowering, id: string): boolean {
@@ -375,26 +368,14 @@ export function staticPath(
     startLayout: string,
     path: readonly unknown[],
 ): { offsets: number[]; layout: string } | undefined {
-    let current = startLayout;
+    const shape = placeFieldSteps(low, startLayout, path);
+    if (!shape) return undefined;
     const offsets: number[] = [];
-    for (const raw of path) {
-        const n = raw as number;
-        const l = layout(low, current);
-        if (!dataShape(low, current)) return undefined;
-        if (l.kind === 'record') {
-            const fields = children(low, current);
-            if (!Number.isInteger(n) || n < 0 || n >= fields.length) return undefined;
-            offsets.push(n * 4);
-            current = fields[n]!;
-        } else if (l.kind === 'union') {
-            if (l.fields.length !== 1 || n !== 0) return undefined;
-            const field = l.fields[0] as { layout?: string } | undefined;
-            if (!field?.layout) return undefined;
-            offsets.push(4);
-            current = field.layout;
-        } else return undefined;
+    for (const step of shape.steps) {
+        if (step.kind !== 'field') return undefined;
+        offsets.push(step.offset);
     }
-    return { offsets, layout: current };
+    return { offsets, layout: shape.layout };
 }
 
 export function callWrapperOf(low: WasmLowering, i: CallInstruction): ConcreteWrapper | undefined {
@@ -474,6 +455,7 @@ export function directIndexCall(
 
 export type DirectAccessPlan = {
     readonly directIndex: ReadonlyMap<string, DirectIndexPlan>;
+    readonly directAcquires: ReadonlySet<string>;
     readonly elidedAcquires: ReadonlySet<string>;
     readonly skipDefinitions: ReadonlySet<string>;
     readonly unstablePlaces: ReadonlySet<string>;
@@ -481,6 +463,8 @@ export type DirectAccessPlan = {
     readonly deadSwaps: ReadonlySet<string>;
     /** The bound places that can live in typed locals, and the layout of each. */
     readonly scalarPlaces: ReadonlyMap<string, string>;
+    /** Scalar-capable places written or moved in the code, which never track an existing box. */
+    readonly scalarWrittenPlaces: ReadonlySet<string>;
     /** Acquires that only name one of `scalarPlaces` for the swap that writes it. */
     readonly scalarAcquires: ReadonlyMap<string, string>;
     /** Candidate element plans that this code cannot lower directly; the plan must be declined. */
@@ -807,53 +791,104 @@ const borrowReadsOnly = (
     return true;
 };
 
+const canSwapLayout = (low: WasmLowering, layoutId: string | undefined): boolean => {
+    if (layoutId === undefined) return false;
+    if (scalarKind(low, layoutId) !== undefined) return true;
+    if (planForElement(low, layoutId) !== undefined) return true;
+    if (dataShape(low, layoutId)) return true;
+    return layout(low, layoutId).kind === 'unit';
+};
+
+const canReadLayout = (low: WasmLowering, layoutId: string | undefined): boolean => {
+    if (canSwapLayout(low, layoutId)) return true;
+    if (layoutId === undefined) return false;
+    const kind = layout(low, layoutId).kind;
+    return kind === 'string' || kind === 'unit';
+};
+
 const isScalarReadMapping = (
     low: WasmLowering,
     elementLayout: string,
     outLayout: string,
     path: readonly unknown[],
 ): boolean => {
-    const plan = planForElement(low, elementLayout);
-    if (plan) {
-        const field = planFieldPath(plan, path);
-        return (
-            field !== undefined &&
-            sameLayout(low, field.field.layout, outLayout) &&
-            scalarKind(low, field.field.layout) !== undefined
-        );
-    }
-    const mapped = staticPath(low, elementLayout, path);
-    if (!mapped) return false;
-    if (!sameLayout(low, mapped.layout, outLayout)) return false;
-    return scalarKind(low, mapped.layout) !== undefined;
+    const shape = placeFieldSteps(low, elementLayout, path, planForElement(low, elementLayout));
+    return (
+        shape !== undefined &&
+        sameLayout(low, shape.layout, outLayout) &&
+        scalarKind(low, shape.layout) !== undefined
+    );
 };
 
-/** Whether a scalar field swap matches the field's concrete layout. */
-const scalarFieldSwapOk = (
+/**
+ * Checks every use of an acquired place lens. Only direct swaps, duplicate/copy reads, reader
+ * calls and extra known direct consumers are admitted; any other use escapes to a generic lens.
+ */
+const acquireValueUsesSafe = (
     low: WasmLowering,
-    fieldLayout: string,
-    valueLayout: string | undefined,
-    outLayout: string | undefined,
-): boolean =>
-    valueLayout !== undefined &&
-    outLayout !== undefined &&
-    sameLayout(low, fieldLayout, valueLayout) &&
-    sameLayout(low, fieldLayout, outLayout) &&
-    scalarKind(low, fieldLayout) !== undefined;
+    data: Collected,
+    layoutOf: LayoutLookup,
+    id: string,
+    layoutId: string,
+    extra?: (use: Extract<ValueUse, { kind: 'callArg' }>, call: CallInstruction) => boolean,
+): boolean => {
+    for (const use of data.valueUses.get(id) ?? []) {
+        if (use.deferred) return false;
+        if (use.kind === 'discard') continue;
+        if (use.kind === 'swapLens' && use.instr.lens === id) {
+            const valueLayout = data.valueLayouts.get(use.instr.value);
+            const outLayout = data.valueLayouts.get(use.instr.out.id);
+            if (
+                valueLayout === undefined ||
+                outLayout === undefined ||
+                !sameLayout(low, layoutId, valueLayout) ||
+                !sameLayout(low, layoutId, outLayout) ||
+                !canSwapLayout(low, layoutId)
+            )
+                return false;
+            continue;
+        }
+        if (use.kind === 'callArg') {
+            const call = use.instr;
+            if (extra?.(use, call)) continue;
+            if (nativeCallName(low, call) === 'dup' && call.args.length === 1 && use.index === 0) {
+                const outLayout = data.valueLayouts.get(call.out.id);
+                if (
+                    outLayout !== undefined &&
+                    sameLayout(low, layoutId, outLayout) &&
+                    canReadLayout(low, layoutId)
+                )
+                    continue;
+            }
+            const reader = scalarReaderCall(low, call, use.index, layoutOf);
+            if (
+                reader &&
+                reader.readPath.length === 0 &&
+                sameLayout(low, layoutId, reader.paramReadLayout) &&
+                sameLayout(low, call.out.layout, reader.readLayout) &&
+                scalarKind(low, layoutId) !== undefined
+            )
+                continue;
+            return false;
+        }
+        return false;
+    }
+    return true;
+};
 
 /**
  * A borrow of a direct element token is safe when every use reads a scalar field, or acquires a
- * field lens whose only use is a scalar swap (AVL's field writes). Any other use would need a
- * generic element lens over inline storage and declines the storage plan for the layout.
+ * field whose uses are direct swaps/reads. This works for planned inline elements and generic
+ * boxed element records alike; any escaping use declines the direct access.
  */
 const borrowPlanSafe = (
     low: WasmLowering,
     data: Collected,
+    layoutOf: LayoutLookup,
     instr: BorrowInstruction,
     elementLayout: string,
 ): boolean => {
     const plan = planForElement(low, elementLayout);
-    if (!plan) return false;
     const loan = low.loans.get(instr.loan);
     if (!loan || !loan.owners || loan.owners.length === 0) return false;
     for (const use of data.loanUses.get(instr.loan) ?? [])
@@ -874,30 +909,13 @@ const borrowPlanSafe = (
         }
         if (use.kind === 'acquire') {
             const acquire = use.instr;
-            const whole = acquire.slot.path.length === 0;
-            const mapped = whole ? undefined : planFieldPath(plan, positions(acquire.slot.path));
-            if (!whole && !mapped) return false;
-            for (const valueUse of data.valueUses.get(acquire.out.id) ?? []) {
-                if (valueUse.deferred) return false;
-                if (valueUse.kind === 'discard') continue;
-                if (valueUse.kind === 'swapLens' && valueUse.instr.lens === acquire.out.id) {
-                    const valueLayout = data.valueLayouts.get(valueUse.instr.value);
-                    const outLayout = data.valueLayouts.get(valueUse.instr.out.id);
-                    if (
-                        whole
-                            ? !(
-                                  valueLayout !== undefined &&
-                                  outLayout !== undefined &&
-                                  sameLayout(low, elementLayout, valueLayout) &&
-                                  sameLayout(low, elementLayout, outLayout)
-                              )
-                            : !scalarFieldSwapOk(low, mapped!.field.layout, valueLayout, outLayout)
-                    )
-                        return false;
-                    continue;
-                }
+            const shape =
+                acquire.slot.path.length === 0
+                    ? { layout: elementLayout, steps: [] }
+                    : placeFieldSteps(low, elementLayout, positions(acquire.slot.path), plan);
+            if (!shape || !canSwapLayout(low, shape.layout)) return false;
+            if (!acquireValueUsesSafe(low, data, layoutOf, acquire.out.id, shape.layout))
                 return false;
-            }
             continue;
         }
         return false;
@@ -948,7 +966,7 @@ function lensParamAliasSafe(code: ConcreteCode, place: string): boolean {
                 case 'scalar-read':
                 case 'copy-read':
                 case 'borrow-read':
-                    if (i.slot.place === place) return false;
+                    if (i.slot.place === place && i.slot.path.length === 0) return false;
                     break;
                 case 'aslens':
                     if (i.backing === place) return false;
@@ -1095,21 +1113,14 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
             }
             if (use.kind === 'discard') continue;
             if (use.kind === 'borrow') {
-                const safe = planForElement(low, elem)
-                    ? borrowPlanSafe(low, data, use.instr, elem)
-                    : borrowReadsOnly(low, data, use.instr, (read, path) => {
-                          const out = data.valueLayouts.get(read.instr.out.id);
-                          return out !== undefined && isScalarReadMapping(low, elem, out, path);
-                      });
-                if (!safe) {
+                if (!borrowPlanSafe(low, data, layoutOf, use.instr, elem)) {
                     ok = false;
                     break;
                 }
                 continue;
             }
             if (use.kind === 'swapLens' && use.instr.lens === i.out.id) {
-                const elemPlan = planForElement(low, elem);
-                if (!scalarKind(low, elem) && !elemPlan) {
+                if (!canSwapLayout(low, elem)) {
                     ok = false;
                     break;
                 }
@@ -1129,10 +1140,17 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
             if (use.kind === 'callArg' && use.index === 0 && use.instr.args.length === 1) {
                 const reader = scalarReaderCall(low, use.instr, 0, layoutOf);
                 if (reader) {
-                    const elemPlan = planForElement(low, elem);
+                    const shape = placeFieldSteps(
+                        low,
+                        elem,
+                        reader.readPath,
+                        planForElement(low, elem),
+                    );
                     if (
                         !sameLayout(low, elem, reader.paramReadLayout) ||
-                        (elemPlan && !planFieldPath(elemPlan, reader.readPath))
+                        !shape ||
+                        !sameLayout(low, shape.layout, reader.readLayout) ||
+                        scalarKind(low, shape.layout) === undefined
                     ) {
                         ok = false;
                         break;
@@ -1144,11 +1162,7 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
                     break;
                 }
                 const outLayout = data.valueLayouts.get(use.instr.out.id);
-                if (
-                    (!scalarKind(low, elem) && !planForElement(low, elem)) ||
-                    !outLayout ||
-                    !sameLayout(low, elem, outLayout)
-                ) {
+                if (!canReadLayout(low, elem) || !outLayout || !sameLayout(low, elem, outLayout)) {
                     ok = false;
                     break;
                 }
@@ -1170,6 +1184,37 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
             elementLayout: elem,
             vectorLayout: indexed.vector,
         });
+    }
+
+    const directAcquires = new Set<string>();
+    for (const [id, acquire] of data.acquires) {
+        if (acquire.slot.path.length === 0) continue;
+        if (data.deferredValues.has(id)) continue;
+        if (unstable.has(acquire.slot.place)) continue;
+        // A lens parameter or capture can be a scattered or deferred descriptor whose read is a
+        // fresh copy. Only owned place storage may be written through a raw field path.
+        if (data.lensPlaces.has(acquire.slot.place)) continue;
+        const startLayout = data.placeLayouts.get(acquire.slot.place);
+        if (!startLayout) continue;
+        const shape = placeFieldSteps(low, startLayout, positions(acquire.slot.path));
+        if (!shape || !canReadLayout(low, shape.layout)) continue;
+        const extra = (
+            use: Extract<ValueUse, { kind: 'callArg' }>,
+            call: CallInstruction,
+        ): boolean => {
+            const argLayout = data.valueLayouts.get(call.args[use.index]!);
+            if (!argLayout || layout(low, argLayout).origin.kind !== 'lens') return false;
+            const focused = endpoint(low, argLayout);
+            if (!sameLayout(low, focused, shape.layout)) return false;
+            if (directIndex.has(call.out.id) && use.index === 1) return true;
+            const kind = directKind(call);
+            if (kind === 'size' && use.index === 0) return true;
+            if (kind === 'swap' && use.index === 2) return true;
+            if (vectorFieldReaderCall(low, call, layoutOf) && use.index === 1) return true;
+            return false;
+        };
+        if (!acquireValueUsesSafe(low, data, layoutOf, id, shape.layout, extra)) continue;
+        directAcquires.add(id);
     }
 
     // Elements passed to a small direct reader are handled after its own code is analyzed; until
@@ -1331,14 +1376,21 @@ export function analyzeDirectAccess(low: WasmLowering, code: ConcreteCode): Dire
         if (dead) deadSwaps.add(swap.out.id);
     }
 
+    const scalarWrittenPlaces = new Set<string>();
+    for (const [place, uses] of data.placeUses)
+        if (uses.some((use) => use.kind === 'acquire' || use.kind === 'move'))
+            scalarWrittenPlaces.add(place);
+
     return {
         directIndex,
+        directAcquires,
         elidedAcquires,
         skipDefinitions,
         unstablePlaces: unstable,
         inlineValues,
         deadSwaps,
         scalarPlaces: scalarCandidates,
+        scalarWrittenPlaces,
         scalarAcquires,
         unplannedElements,
     };

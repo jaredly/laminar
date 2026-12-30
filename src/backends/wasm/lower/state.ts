@@ -13,7 +13,8 @@ import {
 } from '../syntax.ts';
 import type { ArenaRegionPlan } from './arena.ts';
 import { Builder } from './builder.ts';
-import type { StorageField, StoragePlan } from './storage.ts';
+import type { DirectAccess } from './direct-place.ts';
+import type { StoragePlan } from './storage.ts';
 import {
     children,
     layout,
@@ -36,12 +37,28 @@ import { disposer } from './values.ts';
  * address 8.
  */
 export type BoxedValue = { readonly kind: 'boxed'; readonly layout: string; readonly pointer: I };
-export type LensValue = { readonly kind: 'lens'; readonly pointer: I; readonly noFinish?: boolean };
+export type LensValue = {
+    readonly kind: 'lens';
+    readonly pointer: I;
+    readonly noFinish?: boolean;
+    /**
+     * The descriptor is a plain storage place (an owned cell), not a projection or a scattered
+     * lens whose read returns a fresh copy. Only these bases can be written through a raw field
+     * path without a projection lens.
+     */
+    readonly storage?: boolean;
+};
 export type ScalarValue = {
     readonly kind: 'scalar';
     readonly layout: string;
     readonly type: ValueType;
     readonly value: I;
+    /**
+     * An existing immutable scalar box that already holds this value. A value copied from a word
+     * slot can reuse that box when a boxed consumer needs a reference, instead of allocating a
+     * duplicate box or mutating the shared box in place.
+     */
+    readonly box?: I;
 };
 export type UnitValue = { readonly kind: 'unit'; readonly pointer: I };
 /**
@@ -62,13 +79,18 @@ export const boxedValue = (layout: string, pointer: I): BoxedValue => ({
     layout,
     pointer,
 });
-export const lensValue = (pointer: I, noFinish = false): LensValue =>
-    noFinish ? { kind: 'lens', pointer, noFinish: true } : { kind: 'lens', pointer };
-export const scalarValue = (layout: string, type: ValueType, value: I): ScalarValue => ({
+export const lensValue = (pointer: I, noFinish = false, storage = false): LensValue => ({
+    kind: 'lens',
+    pointer,
+    ...(noFinish ? { noFinish: true } : {}),
+    ...(storage ? { storage: true } : {}),
+});
+export const scalarValue = (layout: string, type: ValueType, value: I, box?: I): ScalarValue => ({
     kind: 'scalar',
     layout,
     type,
     value,
+    ...(box !== undefined ? { box } : {}),
 });
 export const inlineValue = (
     layout: string,
@@ -102,6 +124,7 @@ export function materialize(f: FunctionState, value: LoweredValue): BoxedValue {
         case 'boxed':
             return value;
         case 'scalar': {
+            if (value.box !== undefined) return boxedValue(value.layout, value.box);
             const pointer = f.b.materializeScalar(
                 value.value,
                 value.type,
@@ -225,11 +248,14 @@ export function saveValue(f: FunctionState, value: LoweredValue): LoweredValue {
         case 'boxed':
             return boxedValue(value.layout, f.b.save(value.pointer));
         case 'lens':
-            return lensValue(f.b.save(value.pointer), value.noFinish);
+            return lensValue(f.b.save(value.pointer), value.noFinish, value.storage);
         case 'unit':
             return unitValue(f.b.save(value.pointer));
-        case 'scalar':
-            return scalarValue(value.layout, value.type, f.b.save(value.value, value.type));
+        case 'scalar': {
+            const savedValue = f.b.save(value.value, value.type);
+            const savedBox = value.box !== undefined ? f.b.save(value.box) : undefined;
+            return scalarValue(value.layout, value.type, savedValue, savedBox);
+        }
         case 'inline':
             return value;
         default:
@@ -257,17 +283,7 @@ export type TailLoop = {
     readonly calls: ReadonlySet<string>;
 };
 
-/**
- * A proven direct location in a vector buffer. Without `plan` it is the slot address of an
- * element reference. With `plan` it addresses inline element bytes. `field` marks a scalar
- * field already resolved inside an inline element.
- */
-export type DirectAccess = {
-    readonly layout: string;
-    readonly address: I;
-    readonly plan?: StoragePlan;
-    readonly field?: StorageField;
-};
+export type { DirectAccess };
 
 /** A checked index producer that is lowered to a direct slot address instead of a lens. */
 export type DirectIndexPlan = {
@@ -283,6 +299,8 @@ export type ScalarPlace = {
     readonly layout: string;
     readonly type: ValueType;
     readonly local: string;
+    /** Optional local holding the immutable box the value came from, when one is tracked. */
+    readonly box?: string;
 };
 
 /** Lowers a block and returns its result. Instructions that hold blocks are given this. */
@@ -301,6 +319,8 @@ export class FunctionState {
     scalarPlaceLayouts: ReadonlyMap<string, string> = new Map();
     /** Places currently lowered as typed locals in this function. */
     scalarPlaces = new Map<string, ScalarPlace>();
+    /** Scalar places that are written or moved in the whole code, so they never track a box. */
+    scalarWrittenPlaces: ReadonlySet<string> = new Set();
     /** Acquires that lower to nothing, since the swap they are for sets the local of the place. */
     scalarAcquires: ReadonlyMap<string, string> = new Map();
     /** Scalar loop parameters that the self-tail jump updates directly. */
@@ -309,6 +329,8 @@ export class FunctionState {
     skipInstructions: ReadonlySet<string> = new Set();
     /** Checked accesses proven to lower directly without element or projection descriptors. */
     directIndex: ReadonlyMap<string, DirectIndexPlan> = new Map();
+    /** Acquires of a place path whose uses are all direct place operations. */
+    directAcquires: ReadonlySet<string> = new Set();
     elidedAcquires: ReadonlySet<string> = new Set();
     unstablePlaces: ReadonlySet<string> = new Set();
     /** False inside a deferred restoration callback, which keeps the generic path. */
@@ -446,7 +468,7 @@ function callback(
                 break;
             }
             case 'lens':
-                inner.values.set(id, lensValue(slot(value.pointer)));
+                inner.values.set(id, lensValue(slot(value.pointer), false, value.storage));
                 break;
             case 'unit':
                 inner.values.set(id, unitValue(slot(value.pointer)));
@@ -455,7 +477,8 @@ function callback(
                 unexpectedValue(value, 'restoration environment value');
         }
     }
-    for (const [id, value] of f.places) inner.places.set(id, lensValue(slot(value.pointer)));
+    for (const [id, value] of f.places)
+        inner.places.set(id, lensValue(slot(value.pointer), false, value.storage));
     for (const [id, value] of f.loans) inner.loans.set(id, lensValue(slot(value.pointer)));
     const env = f.b.words(packed);
     emit(inner);
@@ -555,17 +578,39 @@ export function value(f: FunctionState, id: string): LoweredValue {
  * loop local, which the self-tail jump updates; every other binding writes the local here. The
  * first binding creates the local in the function that lowers it.
  */
-export function saveScalarPlace(f: FunctionState, place: string, layout: string, raw: I): void {
+export function saveScalarPlace(
+    f: FunctionState,
+    place: string,
+    layout: string,
+    raw: I,
+    box?: I,
+): void {
     const existing = f.scalarPlaces.get(place);
+    const trackBox =
+        box !== undefined && !f.scalarWrittenPlaces.has(place) && !f.loopScalarPlaces.has(place);
     if (existing) {
         if (!f.loopScalarPlaces.has(place)) f.b.emit(set(existing.local, raw));
+        if (trackBox && box !== undefined) {
+            if (existing.box) f.b.emit(set(existing.box, box));
+            else {
+                const boxLocal = f.b.local('i32');
+                f.b.emit(set(boxLocal, box));
+                f.scalarPlaces.set(place, { ...existing, box: boxLocal });
+            }
+        }
         f.placeTypes.set(place, layout);
         return;
     }
     const type = scalarType(f.low, layout),
         local = f.b.local(type);
     f.b.emit(set(local, raw));
-    f.scalarPlaces.set(place, { layout, type, local });
+    let info: ScalarPlace = { layout, type, local };
+    if (trackBox && box !== undefined) {
+        const boxLocal = f.b.local('i32');
+        f.b.emit(set(boxLocal, box));
+        info = { ...info, box: boxLocal };
+    }
+    f.scalarPlaces.set(place, info);
     f.placeTypes.set(place, layout);
 }
 
