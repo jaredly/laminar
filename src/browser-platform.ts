@@ -57,12 +57,29 @@ export interface BrowserPlatformContext {
 export type HostedOperation = (...args: any[]) => unknown;
 
 /**
+ * A loaded direct Wasm program: one method per exported entry symbol, over the boundary's plain
+ * JavaScript wire values (`Int` is a `bigint`, a record is an object, a union is `{ tag, items }`).
+ * Entries with a checked error row return `{ status, value | error }`; the others return the value.
+ */
+export type BrowserPlatformWasmProgram = {
+    readonly [symbol: string]: (...args: unknown[]) => unknown;
+};
+
+/**
  * What a host's `createHost` returns. `operations` is the run's single record of hosted operations,
  * keyed by qualified name; the worker binds it to both engines with `createBrowserHostAdapter`
- * (`src/browser-host-adapter.ts`), so the host never supplies engine-specific hooks.
+ * (`src/browser-host-adapter.ts`), so the host never supplies engine-specific hooks. A host that
+ * also runs its platform on direct Wasm supplies `wasm`: the worker loads the generated program
+ * and hands it to that generator, which drives the exported entries through the same suspension
+ * loop as the other engines.
  */
 export interface BrowserPlatformRun {
     operations?: Record<string, HostedOperation>;
+    /**
+     * Direct Wasm: return the generator that drives the loaded program, yielding the same host
+     * suspension requests as the hosted operations.
+     */
+    wasm?(program: BrowserPlatformWasmProgram): Generator<HostRequest, unknown, unknown>;
     /** Publish platform-owned completion state; the REPL formats standalone values itself. */
     finishDocument?(value: unknown, hasPlatform: boolean): void;
 }

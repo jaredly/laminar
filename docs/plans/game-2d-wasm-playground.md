@@ -1,6 +1,6 @@
 # Plan: game-2d on direct Wasm in the web editor
 
-Status: in progress (phases 1-2 complete).
+Status: in progress (phases 1-3 complete; browser timings pending).
 
 ## Goal
 
@@ -97,7 +97,7 @@ The round trip was timed with an entry that only takes and returns `State`. `pon
 - Run `bun run web:platforms`.
 - Check that `bun test ./test/platforms/game-2d.test.ts` still passes.
 
-### 3. Run it in the playground (complex)
+### 3. Run it in the playground (complex) — complete
 
 - New worker-safe module `web/platform-wasm.ts`: prepare the bundled platform with the
   `wasm-direct-browser` profile, validate the boundary, and emit the binary and loader with
@@ -116,7 +116,8 @@ The round trip was timed with an entry that only takes and returns `State`. `pon
 - Tests, in `test/web-repl-worker.test.ts`: the three apps run on `wasm`; scripted input changes
   what is drawn; `quit` exits 0; several hundred asteroids frames do not exhaust the arena.
 - Play asteroids in Chromium, classic and stress, and record frame times here next to
-  TypeScript's.
+  TypeScript's. **Browser timings will be recorded in the next commit; everything else in this
+  phase is done.**
 
 ### 4. Inspection tabs (simple)
 

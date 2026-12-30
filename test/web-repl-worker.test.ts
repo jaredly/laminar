@@ -1,5 +1,6 @@
 import { expect, it, jest } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { runReplCell } from '../src/repl.ts';
 import type {
     ReplCellCompleteMessage,
@@ -67,7 +68,7 @@ const sessionWith = (answers: boolean, timeoutMs?: number) => {
 
 /** The worker bundle, built once: importing `bundled-platform-files.ts` registers demo-io. */
 const workerBundle = Bun.build({
-    entrypoints: [new URL('../web/repl.worker.ts', import.meta.url).pathname],
+    entrypoints: [fileURLToPath(new URL('../web/repl.worker.ts', import.meta.url))],
     target: 'browser',
     format: 'iife',
 }).then((build) => {
@@ -149,7 +150,7 @@ registerBrowserPlatform({
 `;
 
 it('routes arbitrary events and replies for a host selected by its canonical manifest ID', async () => {
-    const path = new URL('../web/repl.worker.ts', import.meta.url).pathname;
+    const path = fileURLToPath(new URL('../web/repl.worker.ts', import.meta.url));
     const bundle = await Bun.build({
         entrypoints: [path],
         target: 'browser',
@@ -170,7 +171,7 @@ it('routes arbitrary events and replies for a host selected by its canonical man
     const code = await bundle.outputs[0]!.text();
     // The checker needs the same platform registrations as the run worker.
     const checkerBundle = await Bun.build({
-        entrypoints: [new URL('../web/checker.worker.ts', import.meta.url).pathname],
+        entrypoints: [fileURLToPath(new URL('../web/checker.worker.ts', import.meta.url))],
         target: 'browser',
         format: 'iife',
         plugins: [
@@ -797,7 +798,35 @@ it('accepts exactly one reply for a pending input request in the worker', async 
     expect(output).toBe('hi ada\n');
 });
 
-it.each(['reference', 'ts'] as const)(
+/** Wait for a worker message, allowing the async direct Wasm loader to resolve. */
+async function waitForMessage(
+    messages: readonly ReplWorkerMessage[],
+    predicate: (message: ReplWorkerMessage) => boolean,
+    what: string,
+    timeoutMs = 60_000,
+) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+        if (messages.some(predicate)) return;
+        if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+        await Bun.sleep(2);
+    }
+}
+
+const gameFrame = (quit = false) => ({
+    keysDown: [],
+    keysPressed: [],
+    keysReleased: [],
+    mouseX: 0,
+    mouseY: 0,
+    mouseDown: [],
+    mousePressed: [],
+    mouseReleased: [],
+    wheel: 0,
+    quit,
+});
+
+it.each(['reference', 'ts', 'wasm'] as const)(
     'runs the 2D game contract to completion on %s and publishes the final frame',
     async (engine) => {
         const file = 'examples/platforms/game-2d/apps/empty.lm';
@@ -814,6 +843,14 @@ it.each(['reference', 'ts'] as const)(
         send({ kind: 'document', operation: 1, engine, source, path: playgroundSourcePath(file) });
 
         for (let request = 1; request <= 4; request++) {
+            await waitForMessage(
+                messages,
+                (message) =>
+                    message.kind === 'suspended' &&
+                    message.operation === 1 &&
+                    message.request === request,
+                `frame ${request} on ${engine}`,
+            );
             expect(messages.at(-1)).toMatchObject({
                 kind: 'suspended',
                 suspension: { kind: 'frame' },
@@ -824,19 +861,16 @@ it.each(['reference', 'ts'] as const)(
                 operation: 1,
                 request,
                 value: {
+                    ...gameFrame(),
                     keysDown: request === 1 ? [] : ['d'],
-                    keysPressed: [],
-                    keysReleased: [],
-                    mouseX: 0,
-                    mouseY: 0,
-                    mouseDown: [],
-                    mousePressed: [],
-                    mouseReleased: [],
-                    wheel: 0,
-                    quit: false,
                 },
             });
         }
+        await waitForMessage(
+            messages,
+            (message) => message.kind === 'document-complete' && message.operation === 1,
+            `completion on ${engine}`,
+        );
 
         expect(
             messages.flatMap((message) => (message.kind === 'platform' ? [message.event] : [])),
@@ -853,6 +887,178 @@ it.each(['reference', 'ts'] as const)(
     },
     60_000,
 );
+
+it.each(['reference', 'ts', 'wasm'] as const)(
+    'pong quits with status 0 and publishes the quit frame on %s',
+    async (engine) => {
+        const file = 'examples/platforms/game-2d/apps/pong.lm';
+        const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+        const { send, messages } = rawWorker(await workerBundle);
+        send({ kind: 'document', operation: 1, engine, source, path: playgroundSourcePath(file) });
+        await waitForMessage(
+            messages,
+            (message) =>
+                message.kind === 'suspended' && message.operation === 1 && message.request === 1,
+            `first frame on ${engine}`,
+        );
+        send({
+            kind: 'reply',
+            operation: 1,
+            request: 1,
+            value: { ...gameFrame(), quit: true },
+        });
+        await waitForMessage(
+            messages,
+            (message) => message.kind === 'document-complete' && message.operation === 1,
+            `completion on ${engine}`,
+        );
+        const events = messages.flatMap((message) =>
+            message.kind === 'platform' ? [message.event] : [],
+        );
+        expect(events[0]).toEqual({
+            kind: 'configure',
+            config: { width: 800, height: 600, title: 'Pong', fps: 120 },
+        });
+        // The initial frame is presented before the suspension; finishDocument publishes the frame
+        // the quit input produced.
+        expect(
+            events.filter((event) => (event as { kind?: string }).kind === 'frame'),
+        ).toHaveLength(2);
+        expect(events.at(-1)).toEqual({ kind: 'exit', status: 0 });
+        expect(messages.at(-1)).toMatchObject({
+            kind: 'document-complete',
+            result: { kind: 'platform' },
+        });
+    },
+    60_000,
+);
+
+it('runs several hundred asteroids frames on wasm without exhausting the arena', async () => {
+    const file = 'examples/platforms/game-2d/apps/asteroids.lm';
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    const { send, messages } = rawWorker(await workerBundle);
+    const frames = 300;
+    send({
+        kind: 'document',
+        operation: 1,
+        engine: 'wasm',
+        source,
+        path: playgroundSourcePath(file),
+    });
+    for (let request = 1; request <= frames; request++) {
+        await waitForMessage(
+            messages,
+            (message) =>
+                message.kind === 'suspended' &&
+                message.operation === 1 &&
+                message.request === request,
+            `asteroids frame ${request}`,
+            120_000,
+        );
+        send({
+            kind: 'reply',
+            operation: 1,
+            request,
+            value: gameFrame(request === frames),
+        });
+    }
+    await waitForMessage(
+        messages,
+        (message) => message.kind === 'document-complete' && message.operation === 1,
+        'asteroids completion',
+        120_000,
+    );
+    const events = messages.flatMap((message) =>
+        message.kind === 'platform' ? [message.event] : [],
+    );
+    expect(
+        events.filter((event) => (event as { kind?: string }).kind === 'frame').length,
+    ).toBeGreaterThanOrEqual(frames);
+    expect(events.at(-1)).toEqual({ kind: 'exit', status: 0 });
+    expect(messages.at(-1)).toMatchObject({
+        kind: 'document-complete',
+        result: { kind: 'platform' },
+    });
+    expect(
+        messages.some(
+            (message) => message.kind === 'document-complete' && message.result.kind === 'error',
+        ),
+    ).toBe(false);
+}, 180_000);
+
+it('rejects a function-valued State on direct Wasm while reference and ts still run it', async () => {
+    const file = 'examples/platforms/game-2d/apps/empty.lm';
+    const original = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    const source = original
+        .replace('type State = {ticks: Int}', 'type State = {ticks: Int, bump: (Int) ={![]}> Int}')
+        .replace(
+            'fn init(): State { State.{ticks: 0} }',
+            'fn init(): State { State.{ticks: 0, bump: fn (n) { n + 1 }} }',
+        );
+    expect(source).not.toBe(original);
+
+    for (const engine of ['reference', 'ts'] as const) {
+        const { send, messages } = rawWorker(await workerBundle);
+        send({ kind: 'document', operation: 1, engine, source, path: playgroundSourcePath(file) });
+        await waitForMessage(
+            messages,
+            (message) =>
+                message.kind === 'suspended' && message.operation === 1 && message.request === 1,
+            `first frame on ${engine}`,
+        );
+        send({ kind: 'reply', operation: 1, request: 1, value: gameFrame(true) });
+        await waitForMessage(
+            messages,
+            (message) => message.kind === 'document-complete' && message.operation === 1,
+            `completion on ${engine}`,
+        );
+        expect(messages.at(-1)).toMatchObject({
+            kind: 'document-complete',
+            result: { kind: 'platform' },
+        });
+        expect(
+            messages.flatMap((message) => (message.kind === 'platform' ? [message.event] : [])),
+        ).toContainEqual({ kind: 'exit', status: 0 });
+    }
+
+    const { send, messages } = rawWorker(await workerBundle);
+    send({
+        kind: 'document',
+        operation: 1,
+        engine: 'wasm',
+        source,
+        path: playgroundSourcePath(file),
+    });
+    await waitForMessage(
+        messages,
+        (message) => message.kind === 'document-complete' && message.operation === 1,
+        'the direct Wasm boundary failure',
+    );
+    const completions = messages.filter((message) => message.kind === 'document-complete');
+    expect(completions).toHaveLength(1);
+    const complete = completions[0]!;
+    expect(complete).toMatchObject({ kind: 'document-complete', result: { kind: 'error' } });
+    if (complete.kind !== 'document-complete' || complete.result.kind !== 'error') return;
+    expect(complete.result.message).toContain('boundary/function-field');
+    expect(complete.result.message).toContain('function values cannot cross the foreign boundary');
+    expect(complete.result.message).toContain('bump');
+
+    // The terminal error releases the worker's slot for the next operation.
+    send({
+        kind: 'cell',
+        engine: 'reference',
+        operation: 2,
+        accepted: [],
+        cell: { id: '1', text: '1 + 1' },
+    });
+    const cell = messages.find(
+        (message) => message.kind === 'cell-complete' && message.operation === 2,
+    );
+    expect(cell?.kind === 'cell-complete' && cell.outcome).toMatchObject({
+        kind: 'value',
+        value: '2',
+    });
+}, 60_000);
 
 // The manual browser check: snake repaints while waiting for keys, and Stop releases the console.
 it('runs snake through key waits and stops it while suspended', async () => {
@@ -2599,7 +2805,7 @@ registerBrowserPlatform({
 
 /** The worker bundle with the input fixture appended, built once. */
 const inputBundle = Bun.build({
-    entrypoints: [new URL('../web/repl.worker.ts', import.meta.url).pathname],
+    entrypoints: [fileURLToPath(new URL('../web/repl.worker.ts', import.meta.url))],
     target: 'browser',
     format: 'iife',
     plugins: [

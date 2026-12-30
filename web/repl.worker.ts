@@ -2,6 +2,7 @@
 // suspensions share the operation ID so the client can drop stale messages after Stop.
 import './bundled-platform-files.ts';
 import { createBrowserHostAdapter, type BrowserHostAdapter } from '../src/browser-host-adapter.ts';
+import { hostedDefinitions, type BrowserPlatformWasmProgram } from '../src/browser-platform.ts';
 import { CompileError } from '../src/frontend.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { tsValueToReplValue } from '../src/backends/ts/repl-value.ts';
@@ -40,6 +41,7 @@ import type {
 } from './repl-protocol.ts';
 import { runtimeError } from './runtime-error.ts';
 import { compileWebWasm, formatWasmDocumentValue, hostedWasmMessage } from './wasm-program.ts';
+import { emitPlatformWasm } from './platform-wasm.ts';
 
 /** The page no longer freezes, but a long non-yielding stretch must still end. */
 const maxStepsBetweenPauses = 5_000_000;
@@ -239,6 +241,73 @@ function describeFailure(error: unknown): string {
     return error instanceof Error ? runtimeError(error) : String(error);
 }
 
+type WasmLoaderModule = {
+    createProgram(
+        source: Uint8Array,
+        operations: Record<string, (...args: unknown[]) => unknown>,
+    ): BrowserPlatformWasmProgram;
+};
+
+/** Load the self-contained loader module text as ESM; the Blob URL avoids a network or file. */
+async function importWasmLoader(text: string): Promise<WasmLoaderModule> {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+    try {
+        return (await import(/* @vite-ignore */ url)) as WasmLoaderModule;
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+/**
+ * Run a hosted platform document on direct Wasm through its browser host's `wasm` generator. The
+ * generated loader binds every declared hosted operation, the host's generator drives the exported
+ * entries through the ordinary suspension loop, and every failure ends the document once.
+ */
+async function runHostedWasm(
+    state: RunState,
+    checked: RunnableCheck,
+    request: ReplDocumentRequest,
+) {
+    if (typeof WebAssembly !== 'object' || typeof WebAssembly.Module !== 'function') {
+        documentError(
+            state,
+            'Direct Wasm needs WebAssembly, which this browser does not provide. Choose Reference or TypeScript.',
+        );
+        return;
+    }
+    try {
+        const prepared = emitPlatformWasm(request.source, {
+            path: request.path,
+            typeErrors: 'defer',
+        });
+        const loader = await importWasmLoader(prepared.loader);
+        const hosted = checked.hosted!;
+        const host = state.host!;
+        const operations = host.operations ?? {};
+        const qualified = new Map(
+            [...hostedDefinitions(hosted.operations)].map(([name, id]) => [id, name]),
+        );
+        const loaderOperations: Record<string, (...args: unknown[]) => unknown> = {};
+        for (const entry of prepared.hosts) {
+            const name = qualified.get(entry.definition);
+            const operation = name === undefined ? undefined : operations[name];
+            if (name === undefined || typeof operation !== 'function')
+                throw new Error(
+                    `The \`${hosted.platform}\` host does not implement hosted operation \`${name ?? entry.definition}\` (loader symbol \`${entry.symbol}\`).`,
+                );
+            loaderOperations[entry.symbol] = (...args: unknown[]) => ({
+                status: 'ok',
+                value: operation(...args),
+            });
+        }
+        const program = loader.createProgram(prepared.wasm, loaderOperations);
+        state.execution = host.wasm!(program);
+        advance(state);
+    } catch (error) {
+        if (!state.done) documentError(state, describeFailure(error));
+    }
+}
+
 /**
  * Run a checked document on the direct Wasm emitter, to completion. A platform document is a
  * status entry: its stdout streams as the program writes it and its status is the result. A
@@ -333,6 +402,11 @@ function startDocument(request: ReplDocumentRequest) {
     try {
         selectHost(state, request, checked.hosted, checked.program);
         if (request.engine === 'wasm') {
+            if (checked.hosted && state.host?.wasm) {
+                active = state;
+                void runHostedWasm(state, checked, request);
+                return;
+            }
             runWasmDocument(state, checked);
             return;
         }
