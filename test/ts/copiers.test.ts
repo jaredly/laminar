@@ -37,11 +37,9 @@ const rt = createRuntime({ debug: true });
 
 function build(type: SemanticType, imports: IRScheme[] = [], javascript = false) {
     const names = new TsNames();
-    const plans = createTsCopiers(
-        imports,
-        (key, hint) => names.get(`copy/${key}`, hint),
+    const plans = createTsCopiers(imports, (key, hint) => names.get(`copy/${key}`, hint), {
         javascript,
-    );
+    });
     plans.reserve(type);
     plans.reserve(type);
     const name = plans.copier(type);

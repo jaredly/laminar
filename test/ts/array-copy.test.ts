@@ -14,13 +14,16 @@ function checked(text: string) {
 test('array copies records, vectors and generic elements independently', () => {
     const program = checked(`
 fn make(mut x) { Vector.array(2, x) }
+fn setX(mut ~record, mut x) { record.x := x
+    ()
+}
 try {
     let mut records = Vector.array(2, {x: 1})
-    records[0] := {x: 2}
+    setX(~records[0], 2)
     let mut vectors = Vector.array(2, [:3:])
     vectors[0][0] := 4
     let mut generic = make({x: 5})
-    generic[0] := {x: 6}
+    setX(~generic[0], 6)
     let a = dup(~records[0])
     let b = dup(~records[1])
     let c = dup(~generic[0])
@@ -33,7 +36,7 @@ try {
     const { code } = compileTs(program);
     expect(code).toMatch(/rt\.array\([^\n]*,copyRecord/);
     expect(code).toMatch(/rt\.array\([^\n]*,copyVector/);
-    expect(code).toMatch(/rt\.array\([^\n]*\)/);
+    expect(code).toMatch(/rt\.array\([^,\n]+,[^,()\n]+\)/);
     expect(compileTsJavaScript(program).program.main()).toEqual(expected);
 });
 

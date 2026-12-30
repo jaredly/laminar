@@ -73,6 +73,7 @@ test('copy reads and a first-class dup share one type-free helper, including in 
     const expected = executeTypedProgram(program);
     const compiled = compileTsJavaScript(program);
     expect(compiled.code.match(/\bfunction copyRecord\(/g)).toHaveLength(1);
+    expect(compiled.code).not.toContain('Reflect.ownKeys');
     expect(compiled.code).toMatch(/copyRecord\(rt\.scalarRead\(/);
     expect(compiled.code).toMatch(/copyRecord\(rt\.read\(/);
     expect(compiled.program.main()).toEqual(expected);
@@ -82,13 +83,17 @@ test('copy reads and a first-class dup share one type-free helper, including in 
 });
 
 test('reference factory exports give each caller a fresh constant result', () => {
-    const program = checked('const saved = {branch: {x: 1}}');
+    const program = checked(`const saved = {branch: {x: 1}}
+fn fromHost(row: {x: Int}) { dup(~row) }`);
     const { code } = compileTs(program, {
-        exports: [{ name: 'saved' }],
+        exports: [{ name: 'saved' }, { name: 'fromHost' }],
         bindingsModule: './reference-copy.ts',
         reference: {
             qualifier: 'Public',
-            exports: new Map([['saved', { parameters: [], result: 'Public.Saved' }]]),
+            exports: new Map([
+                ['saved', { parameters: [], result: 'Public.Saved' }],
+                ['fromHost', { parameters: ['Public.Row'], result: 'Public.Row' }],
+            ]),
             hostErrors: new Map(),
             values: '{}',
         },
@@ -100,11 +105,13 @@ test('reference factory exports give each caller a fresh constant result', () =>
             name: 'reference-copy',
             source: `${code}
 export type Saved = {branch: {x: number}};
+export type Row = {x: number};
 export type LmHostOperations = Record<string, never>;
 export type LmHot = never;
 export type LmValues = object;
 export type LmProgram = {
     saved(): Saved;
+    fromHost(row: Row): Row;
     values: LmValues;
     setHost(host: TsHost): void;
     disposalCount(): number;
@@ -114,13 +121,16 @@ export function main() {
     const first = program.saved();
     first.branch.x = 2;
     const second = program.saved();
-    return [first.branch.x, second.branch.x];
+    const wider = {x: 3, extra: {y: 4}};
+    const copied = program.fromHost(wider) as typeof wider;
+    copied.extra.y = 5;
+    return [first.branch.x, second.branch.x, wider.extra.y, copied.extra.y];
 }
 `,
         },
     ]);
     try {
-        for (const run of build.runs) expect(run.result).toEqual({ result: [2, 1] });
+        for (const run of build.runs) expect(run.result).toEqual({ result: [2, 1, 4, 5] });
     } finally {
         build.cleanup();
     }

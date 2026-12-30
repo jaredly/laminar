@@ -539,10 +539,18 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
     if (library && js)
         throw new BackendDiagnostic('ts-export', 'A library module cannot use JavaScript emission');
     checkReachable(program, reachable, suspending);
+    // Closed Laminar types have exact shapes. Exports, hosted operations and hot code can
+    // receive raw TypeScript objects, whose structural types also admit wider records.
+    const closedValues =
+        !library &&
+        !hot &&
+        !options.reference &&
+        !options.hostModule &&
+        !options.hostOperations?.size;
     const copiers = createTsCopiers(
         program.imports,
         (key, hint) => moduleNames.get(`copy/${key}`, hint),
-        js,
+        { javascript: js, closedValues },
     );
     for (const i of reachable) {
         if (i.op === 'copy-read' && i.out.type.tag === 'plain') copiers.reserve(i.out.type.value);

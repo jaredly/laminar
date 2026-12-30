@@ -79,7 +79,7 @@ function markMutualSpines(helpers: readonly Helper[]): void {
 export function createTsCopiers(
     imports: Schemes,
     reserveName: (key: string, hint: string) => string,
-    javascript = false,
+    { javascript = false, closedValues = false } = {},
 ) {
     const plans = new Map<string, Copier>();
     const helpers: Helper[] = [];
@@ -157,13 +157,13 @@ export function createTsCopiers(
             checkSpines();
             return helpers
                 .filter((copier) => !copier.fallback)
-                .map((copier) => print(copier, javascript))
+                .map((copier) => print(copier, javascript, closedValues))
                 .join('\n');
         },
     };
 }
 
-function print(node: Helper, javascript: boolean): string {
+function print(node: Helper, javascript: boolean, closedValues: boolean): string {
     const shape = node.shape!;
     const cast = javascript ? '' : ' as T';
     const any = javascript ? '' : ': any';
@@ -194,22 +194,24 @@ function print(node: Helper, javascript: boolean): string {
             return wrap(read, result(items(shape.items, 'v')));
         case 'record': {
             const copied = shape.fields.filter(({ copier }) => nameOf(copier) !== undefined);
-            const guard = exact(
-                shape.fields.length,
-                copied.map(({ name }) => name),
-            );
+            const guard = closedValues
+                ? []
+                : [
+                      'const proto = v == null ? undefined : Object.getPrototypeOf(v);',
+                      `if ((proto !== null && proto !== Object.prototype) || !(${exact(
+                          shape.fields.length,
+                          copied.map(({ name }) => name),
+                      )})) return rt.copy(value);`,
+                  ];
             const fields = copied.map(
                 ({ name, copier }) => `, [${q(name)}]: ${copy(copier, `v[${q(name)}]`)}`,
             );
-            return wrap(
-                read,
-                'const proto = v == null ? undefined : Object.getPrototypeOf(v);',
-                `if ((proto !== null && proto !== Object.prototype) || !(${guard})) return rt.copy(value);`,
-                result(`{ ...v${fields.join('')} }`),
-            );
+            return wrap(read, ...guard, result(`{ ...v${fields.join('')} }`));
         }
         case 'nominal': {
-            const tag = `v && typeof v === 'object' && (${exact(2, ['items'])}) ? v.tag : undefined`;
+            const tag = closedValues
+                ? 'v.tag'
+                : `v && typeof v === 'object' && (${exact(2, ['tag', 'items'])}) ? v.tag : undefined`;
             const looping = shape.cases.some(({ items }) => items.at(-1) === node);
             if (!looping)
                 return wrap(
