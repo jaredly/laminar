@@ -422,6 +422,46 @@ describe('Direct Wasm inspection', () => {
         expect(result.code).toBe('');
     });
 
+    it('shows WAT, optimized IR and concrete IR for the game-2d boundary program', () => {
+        const file = 'examples/platforms/game-2d/apps/empty.lm';
+        const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+        const result = inspectApplication(source, 'wasm', true, playgroundSourcePath(file));
+        expect(result.error).toBeUndefined();
+        expect(result.code).toStartWith('(module');
+        expect(result.code).toContain('(export "entry_0"');
+        expect(result.code).toContain('(export "entry_1"');
+        expect(result.code).toContain('(export "entry_2"');
+        expect(result.code).toContain('(memory 1 8192)');
+        expect(result.code).not.toContain('cannot be shown');
+        expect(result.optimized).toStartWith('optimized v3');
+        expect(result.optimized).toContain('passes=enabled');
+        expect(result.concrete).toContain('concrete-ir 1');
+        expect(result.concrete).toContain('32bit little wasm wasm-direct-browser');
+        expect(result.concrete).not.toBe('');
+    });
+
+    it('reports a boundary diagnostic for a game-2d State holding a function', () => {
+        const file = 'examples/platforms/game-2d/apps/empty.lm';
+        const original = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+        const source = original
+            .replace(
+                'type State = {ticks: Int}',
+                'type State = {ticks: Int, bump: (Int) ={![]}> Int}',
+            )
+            .replace(
+                'fn init(): State { State.{ticks: 0} }',
+                'fn init(): State { State.{ticks: 0, bump: fn (n) { n + 1 }} }',
+            );
+        expect(source).not.toBe(original);
+        const result = inspectApplication(source, 'wasm', true, playgroundSourcePath(file));
+        expect(result.error).toContain('boundary/function-field');
+        expect(result.error).toContain('function values cannot cross the foreign boundary');
+        expect(result.error).not.toContain('wasm-direct adapter');
+        expect(result.error).not.toContain('cannot be shown');
+        expect(result.typed).toContain('typed-ir 1');
+        expect(result.code).toBe('');
+    });
+
     it('reports invalid source without compiled output', () => {
         const result = inspectSource('1 +', 'wasm');
         expect(result.error).toContain('syntax');

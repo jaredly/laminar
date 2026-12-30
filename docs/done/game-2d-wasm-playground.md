@@ -1,6 +1,6 @@
 # Plan: game-2d on direct Wasm in the web editor
 
-Status: not started.
+Status: done, all five phases, 2026-12-30.
 
 ## Goal
 
@@ -60,9 +60,27 @@ No browser and no canvas painting are included.
 The round trip was timed with an entry that only takes and returns `State`. `pong.lm` and
 `empty.lm` also build with the same wrappers.
 
+### Browser playground timings
+
+Measured in the built/dev playground served by Vite, in headless system Chrome through
+`playwright-core`, on 2026-12-30. Each sample is the wall-clock time in the page from posting a
+frame reply to receiving the next `frame` suspension, while playing `asteroids.lm`: classic over
+120 frames after warmup; stress over 80 frames after toggling mode `2` (2000 asteroids).
+
+| Backend | Mode | Median | p90 | Mean |
+| --- | --- | --- | --- | --- |
+| TypeScript | Classic | 8.5 ms | 15.4 ms | 9.6 ms |
+| TypeScript | Stress | 839 ms | 1078 ms | 848 ms |
+| Direct Wasm | Classic | 12.4 ms | 20.4 ms | 13.5 ms |
+| Direct Wasm | Stress | 280.5 ms | 305.8 ms | 281.1 ms |
+
+These browser-playground wall-clock times include the worker messaging round trip and differ in
+method from the scratch-prototype Bun table above, which times calls with stub drawing operations
+and no browser or canvas painting.
+
 ## Phases
 
-### 1. Per-adapter entries (simple)
+### 1. Per-adapter entries (simple) — complete
 
 - `src/platform/manifest.ts`: an adapter may declare `entries`, which replaces the platform's
   for that profile. Validate it as the top-level list is validated.
@@ -72,7 +90,7 @@ The round trip was timed with an entry that only takes and returns `State`. `pon
 - Tests: an override changes the exported entries of its profile and no other; a name that is
   not declared is a diagnostic.
 
-### 2. game-2d Wasm contract (simple)
+### 2. game-2d Wasm contract (simple) — complete
 
 - `platform/entry.lm`: add the by-value wrappers.
 
@@ -97,7 +115,7 @@ The round trip was timed with an entry that only takes and returns `State`. `pon
 - Run `bun run web:platforms`.
 - Check that `bun test ./test/platforms/game-2d.test.ts` still passes.
 
-### 3. Run it in the playground (complex)
+### 3. Run it in the playground (complex) — complete
 
 - New worker-safe module `web/platform-wasm.ts`: prepare the bundled platform with the
   `wasm-direct-browser` profile, validate the boundary, and emit the binary and loader with
@@ -115,16 +133,16 @@ The round trip was timed with an entry that only takes and returns `State`. `pon
   the existing suspension loop. Other hosted platforms keep `hostedWasmMessage`.
 - Tests, in `test/web-repl-worker.test.ts`: the three apps run on `wasm`; scripted input changes
   what is drawn; `quit` exits 0; several hundred asteroids frames do not exhaust the arena.
-- Play asteroids in Chromium, classic and stress, and record frame times here next to
+- Play asteroids in Chromium, classic and stress, and record frame times in Measurements next to
   TypeScript's.
 
-### 4. Inspection tabs (simple)
+### 4. Inspection tabs (simple) — complete
 
 - `web/inspect.ts`: for a platform with this adapter, show the WAT, optimized IR and concrete IR
   of the boundary program in place of the "cannot be shown" message.
 - Test in `test/web-inspect.test.ts`.
 
-### 5. Documentation (simple)
+### 5. Documentation (simple) — complete
 
 - `examples/platforms/game-2d/Readme.md`: the web editor runs Direct Wasm; state the
   transferable-`State` requirement.

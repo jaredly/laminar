@@ -421,8 +421,9 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     );
     const profile = profileForTarget(targetName);
     // Adapter availability is decided here, before any target probing or tool invocation.
-    selectPlatformAdapter(configured, config, profile);
-    const { link, root, linkStart } = linkSource();
+    const adapter = selectPlatformAdapter(configured, config, profile);
+    const entries = adapter.entries ?? configured.entries;
+    const { link, root, linkStart } = linkSource(entries);
     const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
     const prepared = preparePlatformProject({
         root,
@@ -568,8 +569,8 @@ export function readLocalPlatformApplication(
         text: read(configPath, 'manifest'),
     };
     const configured = loadPlatformConfig(config);
-    const linkSource = () => {
-        const link = configured.entries?.length
+    const linkSource = (entries: readonly string[] | undefined = configured.entries) => {
+        const link = entries?.length
             ? read(toModulePath(join(packageRoot, platformEntryFile)), 'entry source')
             : '';
         return { link, ...linkApplication(application, configured, app.alias.text, link, parse) };

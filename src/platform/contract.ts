@@ -1,5 +1,6 @@
 import type { SourceUnit } from '../sources.ts';
 import type { CompileSession } from '../cache-types.ts';
+import type { BoundaryProfile } from '../boundary/types.ts';
 import { parseSource, type Parse } from '../parse.ts';
 import type { Requirement } from '../frontend/ast.ts';
 import { moduleDirectory, normalizeModulePath } from '../module-path.ts';
@@ -45,6 +46,8 @@ export function resolvePlatformContract(input: {
     bundledDefault?: BundledDefault;
     modules?: readonly string[];
     exports?: readonly string[];
+    /** The profile whose adapter, if any, selects the platform's entries. */
+    profile?: BoundaryProfile;
     /** Reads the packages that `uses` names; see `LoadPackage`. */
     loadPackage?: LoadPackage;
     session?: CompileSession;
@@ -86,7 +89,12 @@ export function resolvePlatformContract(input: {
             'contract-identity',
             'Manifest identity/root must match the source contract',
         );
-    const entryNames = input.exports ?? selected.manifest.entries;
+    const profileEntries =
+        input.profile === undefined
+            ? undefined
+            : selected.manifest.adapters.find((adapter) => adapter.profile === input.profile)
+                  ?.entries;
+    const entryNames = input.exports ?? profileEntries ?? selected.manifest.entries;
     if (!entryNames) fail(input.config, 'module-inventory', 'Manifest requires an entry inventory');
     for (const requirement of requirements.items) {
         if (requirement.kind !== 'type') continue;

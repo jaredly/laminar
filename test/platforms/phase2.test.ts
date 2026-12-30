@@ -128,6 +128,7 @@ test('a complete config keeps every stated field', () => {
         product: 'embedded',
         entryPolicy: 'repeatable',
         scheduler: true,
+        entries: ['run'],
         runtimeServices: {
             schemaVersion: 1,
             operations: {
@@ -228,9 +229,20 @@ test('names a field whose value has the wrong shape', () => {
             '"product" of the c-native adapter must be "executable" or "embedded"',
         ],
         [{ scheduler: 1 }, '"scheduler" of the c-native adapter must be true or false'],
+        [{ entries: 'run' }, '"entries" of the c-native adapter must be an array of strings'],
+        [{ entries: ['run', 1] }, '"entries" of the c-native adapter must be an array of strings'],
         [{ assembly: 'main.c' }, '"assembly" of the c-native adapter must be an object'],
     ] as const)
         expect(adapterRefusal(adapter)).toBe(`platform/config: ${message}`);
+});
+test('an adapter may replace the platform entries for its profile alone', () => {
+    const loaded = load({
+        ...manifest,
+        entries: ['run', 'alternate'],
+        adapters: { 'c-native': { entries: ['alternate'] }, 'go-native': {} },
+    });
+    expect(loaded.entries).toEqual(['run', 'alternate']);
+    expect(loaded.adapters.map((adapter) => adapter.entries)).toEqual([['alternate'], undefined]);
 });
 test('refuses invalid JSON and duplicate keys, so a profile has one adapter', () => {
     expect(refusal('{')).toBe('platform/config: Invalid platform JSON');

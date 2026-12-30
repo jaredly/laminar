@@ -1,9 +1,9 @@
-import type { BrowserPlatformHost } from '@/src/browser-platform.ts';
+import type { BrowserPlatformHost, BrowserPlatformWasmProgram } from '@/src/browser-platform.ts';
 import type { HostRequest } from '@/src/eval-tasks.ts';
 import type { DrawCommand, GameConfig, GameEvent, GameInput } from './state.ts';
 
 export const browserHost: Omit<BrowserPlatformHost, 'id'> = {
-    engines: ['reference', 'ts'],
+    engines: ['reference', 'ts', 'wasm'],
     entryCall: () => 'platformPlayBrowser()',
     createHost({ emit, suspend }) {
         let config: GameConfig | undefined;
@@ -15,24 +15,30 @@ export const browserHost: Omit<BrowserPlatformHost, 'id'> = {
             publish({ kind: 'frame', commands });
             commands = [];
         };
+        const configureBrowser = (value: GameConfig) => {
+            config = value;
+            previousFrame = startedAt = performance.now();
+            publish({ kind: 'configure', config: value });
+            return null;
+        };
+        const nextBrowserFrame = function* (): Generator<HostRequest, FrameInput, unknown> {
+            if (!config) throw new Error('The game has no canvas configuration');
+            present();
+            const input = (yield suspend('frame')) as GameInput;
+            const now = performance.now();
+            const dt = (now - previousFrame) / 1000;
+            previousFrame = now;
+            const { width, height } = config;
+            return { ...input, dt, time: (now - startedAt) / 1000, width, height };
+        };
 
         return {
             operations: {
                 'Driver.configureBrowser'(value: GameConfig) {
-                    config = value;
-                    previousFrame = startedAt = performance.now();
-                    publish({ kind: 'configure', config: value });
-                    return null;
+                    return configureBrowser(value);
                 },
                 *'Driver.nextBrowserFrame'(): Generator<HostRequest, unknown, GameInput> {
-                    if (!config) throw new Error('The game has no canvas configuration');
-                    present();
-                    const input = yield suspend('frame');
-                    const now = performance.now();
-                    const dt = (now - previousFrame) / 1000;
-                    previousFrame = now;
-                    const { width, height } = config;
-                    return { ...input, dt, time: (now - startedAt) / 1000, width, height };
+                    return yield* nextBrowserFrame();
                 },
                 'Draw.clear': (...args: DrawCommandArgs<'clear'>) => {
                     commands.push(['clear', ...args]);
@@ -59,6 +65,29 @@ export const browserHost: Omit<BrowserPlatformHost, 'id'> = {
                     return null;
                 },
             },
+            // Direct Wasm: the host drives the by-value entries, one frame per call. State crosses
+            // as boundary data unchanged; its Int fields stay bigint wire values.
+            wasm(program: BrowserPlatformWasmProgram) {
+                function* play(): Generator<HostRequest, unknown, unknown> {
+                    configureBrowser(program.platformConfig() as GameConfig);
+                    const started = program.platformPlayStart() as {
+                        state: unknown;
+                        done: boolean;
+                    };
+                    if (started.done) return 0;
+                    let state = started.state;
+                    for (;;) {
+                        const input = yield* nextBrowserFrame();
+                        const played = program.platformPlayFrame(state, input) as {
+                            state: unknown;
+                            done: boolean;
+                        };
+                        state = played.state;
+                        if (played.done || input.quit) return 0;
+                    }
+                }
+                return play();
+            },
             finishDocument(value, hasPlatform) {
                 if (config) present();
                 publish({ kind: 'exit', status: hasPlatform ? Number(value) : 0 });
@@ -69,3 +98,5 @@ export const browserHost: Omit<BrowserPlatformHost, 'id'> = {
 
 type DrawCommandArgs<Kind extends DrawCommand[0]> =
     Extract<DrawCommand, [Kind, ...unknown[]]> extends [Kind, ...infer Args] ? Args : never;
+
+type FrameInput = GameInput & { dt: number; time: number; width: number; height: number };

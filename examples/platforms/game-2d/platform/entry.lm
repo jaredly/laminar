@@ -10,6 +10,17 @@ fn platformStart() { Driver.start(init, draw, done) }
 platformStep :: (mut ~State, Input) ={!Draw.Draw}> Bool
 fn platformStep(mut ~state, input) { Driver.step(step, draw, done, ~state, input) }
 
+// By-value wrappers for the direct Wasm profile, where State crosses the boundary as data.
+type PlatformPlayed = {state: State, done: Bool}
+fn platformPlayStart(): PlatformPlayed {
+    let mut (state, finished) = platformStart()
+    PlatformPlayed.{state: state, done: finished}
+}
+fn platformPlayFrame(mut state: State, input: Input): PlatformPlayed {
+    let finished = platformStep(~state, input)
+    PlatformPlayed.{state: state, done: finished}
+}
+
 // The playground runs in a worker. Keep the app state in Laminar and yield
 // to the canvas for input between calls to the same frame entries.
 fn playBrowser(mut state: State): Int {

@@ -9,6 +9,11 @@
             "abiVersion": 3,
             "entryPolicy": "repeatable",
             "assembly": { "pkgConfig": ["sdl2"] }
+        },
+        "wasm-direct-browser": {
+            "entryPolicy": "repeatable",
+            "entries": ["platformConfig", "platformPlayStart", "platformPlayFrame"],
+            "assembly": { "maxMemoryPages": 8192 }
         }
     }
 }

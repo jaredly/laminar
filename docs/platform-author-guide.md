@@ -25,7 +25,7 @@ A platform is a package of ordinary Laminar modules plus a manifest and host cod
 | `platform.lm` | The contract: the platform id, the names an application must supply (`requires`) and the modules it may import (`exposes`). |
 | Public modules (`Console.lm`, `Random.lm`, ...) | Types, effects, checked errors and **hosted operations**: bodyless `hosted name :: signature` declarations inside an `impl`. |
 | `Driver.lm` | Platform code that calls the application's `main` and maps outcomes (checked errors, success) to an exit status. The platform never imports the application. |
-| `entry.lm` | Present when the platform has entries. It is appended to the application root and holds the wrappers that pass `main` to the driver. Only the wrappers cross the host ABI. |
+| `entry.lm` | Present when the platform or one of its adapters has entries. It is appended to the application root and holds the wrappers that pass `main` to the driver. Only the wrappers cross the host ABI. |
 | `platform.json` | The configuration: the module inventory, the entries, the linked imports and one adapter per profile. See [the configuration](#the-configuration-platformjson). |
 | `host/<adapter>/...` | The adapters: foreign code implementing every hosted operation and owning process startup. |
 
@@ -79,7 +79,7 @@ Top level:
 | `schemaVersion` | yes | | Must be `2`. |
 | `id` | yes | | The platform id. It must match the `platform.lm` contract (`contract-identity`). |
 | `modules` | yes | | The module names the package provides (`Console`, `Driver`, ...). Each one is a `<Name>.lm` file in the package root. |
-| `entries` | yes | | The entry wrappers, as Laminar names (`["platformRun"]`). `[]` is allowed for a platform with no entry. Each one is exported by every adapter. A non-empty list needs `entry.lm`. |
+| `entries` | yes | | The entry wrappers, as Laminar names (`["platformRun"]`). `[]` is allowed for a platform with no entry. Each adapter exports these unless it declares its own `entries`. A non-empty list needs `entry.lm`. |
 | `linkImports` | no | `[]` | Modules from `modules` that the linker imports into the application root (`import pf.Driver`). An application then must not import them itself. |
 | `usesStdio` | no | `false` | The platform reads or draws on the terminal itself, so `laminar run --repl` puts its prompt [in another terminal](hot-reload.md#a-repl-in-its-own-terminal). |
 | `adapters` | yes | | An object keyed by profile: `c-native`, `go-native`, `ts-node`, `ts-browser`, `wasm-direct-node` or `wasm-direct-browser`. |
@@ -94,6 +94,7 @@ Each adapter:
 | `abiVersion` | `1` | The adapter needs ABI 2 (resources as wire values) or ABI 3 (runtime values passed by reference, built for `ts-node`, `ts-browser`, `c-native` and `go-native`; see [what stays out](#availability-and-what-stays-out)). |
 | `product` | `executable`; `embedded` for `ts-browser` and `wasm-direct-browser` | A host embeds the program. `laminar run` refuses an `embedded` product; use `build`. |
 | `entryPolicy` | `single` | The host enters more than once per instance: `"repeatable"`. See [lending a host-owned resource](#lending-a-host-owned-resource-to-repeated-entries). |
+| `entries` | the platform's `entries` | This profile exports a different set of entry wrappers. Replaces the top-level list for this profile only. A non-empty list needs `entry.lm`, and every name must be declared there or in the application root. |
 | `scheduler` | `false` | A Go adapter runs programs that perform `!Async`, so its host must be safe to call from several tasks at once. See [Operations that wait](#operations-that-wait-async). |
 | `runtimeServices` | none | Some operations are compiler runtime services (sleep, channels) instead of host calls. See `demo-net` and `async-cli`. |
 | `reuseOperations` | none | A ts-node copy ABI adapter reuses the operations modules of named `uses` aliases. See [Reusing operations](#reusing-operations). |
