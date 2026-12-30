@@ -1743,7 +1743,11 @@ export class Inferencer implements InferVisitContext {
         });
         if (this.signature) this.seed(value(result), valueOf(this.signature.result));
         if (n.ann)
-            this.seed(value(result), valueOf(this.annotations.annotation(n.ann, vars)), n.ann);
+            this.seed(
+                value(result),
+                valueOf(this.annotations.resultAnnotation(n.ann, vars)),
+                n.ann,
+            );
     }
     /** What the member's one type says of parameter `index`, as far as it says anything. */
     sharedParameter(index: number): Ty | undefined {

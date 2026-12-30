@@ -3608,6 +3608,41 @@ grammar.add('Linear', [
         list(
             ' ',
             lit('fn'),
+            list(
+                ':',
+                list('', b('name', 'id'), wrapper('(', list(',', many('args', 'FnArg')))),
+                lit('mut'),
+            ),
+            b('ann', 'Type'),
+            b('body', 'Term'),
+        ),
+        ({
+            name,
+            args,
+            ann,
+            body,
+            node,
+        }: {
+            name: Id;
+            args: FnArg[];
+            ann: Type;
+            body: Term;
+            node: Node;
+        }): Linear => ({
+            type: 'fn',
+            name: name.text,
+            sourceName: sourceName(name),
+            args,
+            ann: mutType(ann, (ann as { loc?: number }).loc ?? node.loc),
+            body,
+            loc: node.loc,
+        }),
+    ),
+    // Linear:35
+    option(
+        list(
+            ' ',
+            lit('fn'),
             list('', b('name', 'id'), wrapper('(', list(',', many('args', 'FnArg')))),
             b('body', 'Term'),
         ),
@@ -3630,7 +3665,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:35
+    // Linear:36
     option(
         list(
             ' ',
@@ -3650,7 +3685,34 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'fn', args, ann, body, loc: node.loc }),
     ),
-    // Linear:36
+    // Linear:37
+    option(
+        list(
+            ' ',
+            lit('fn'),
+            list(':', wrapper('(', list(',', many('args', 'FnArg'))), lit('mut')),
+            b('ann', 'Type'),
+            b('body', 'Term'),
+        ),
+        ({
+            args,
+            ann,
+            body,
+            node,
+        }: {
+            args: FnArg[];
+            ann: Type;
+            body: Term;
+            node: Node;
+        }): Linear => ({
+            type: 'fn',
+            args,
+            ann: mutType(ann, (ann as { loc?: number }).loc ?? node.loc),
+            body,
+            loc: node.loc,
+        }),
+    ),
+    // Linear:38
     option(
         list(' ', lit('fn'), wrapper('(', list(',', many('args', 'FnArg'))), b('body', 'Term')),
         ({ args, body, node }: { args: FnArg[]; body: Term; node: Node }): Linear => ({
@@ -3660,7 +3722,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:37
+    // Linear:39
     option(
         list(' ', b('lens', 'Lens'), lit(':='), rest('value', 'Linear', false)),
         ({ lens, value, node }: { lens: Lens; value: Linear; node: Node }): Linear => ({
@@ -3670,42 +3732,42 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:38
+    // Linear:40
     option(
         list(' ', b('lens', 'Lens'), lit('='), rest('value', 'Linear', false)),
         ({ lens, value, node }: { lens: Lens; value: Linear; node: Node }): Linear =>
             droppingAssign(lens, value, node.loc),
     ),
-    // Linear:39
+    // Linear:41
     option(
         list(' ', b('left', 'Linear'), manyItems('right', [b('op', 'op'), b('right', 'Linear')])),
         ({ left, right }: { left: Linear; right: { op: Op; right: Linear }[] }): Linear =>
             partition(left, right),
     ),
-    // Linear:40
+    // Linear:42
     option(
         list(' ', lit('not'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'not', loc: node.loc }, ...parts], node.loc),
     ),
-    // Linear:41
+    // Linear:43
     option(
         list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
         ({ left, parts, node }: { left: Linear; parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'value', value: left, loc: left.loc }, ...parts], node.loc),
     ),
-    // Linear:42
+    // Linear:44
     option(
         list(' ', lit('if'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
-    // Linear:43
+    // Linear:45
     option(
         list(' ', lit('for'), b('pat', 'Pat'), lit('in'), rest('parts', 'IfPart', true)),
         ({ pat, parts, node }: { pat: Pat; parts: IfPart[]; node: Node }): Linear =>
             forExpr({ pat }, parts, node.loc),
     ),
-    // Linear:44
+    // Linear:46
     option(
         list(
             ' ',
@@ -3718,7 +3780,7 @@ grammar.add('Linear', [
         ({ pat, parts, node }: { pat: Pat; parts: IfPart[]; node: Node }): Linear =>
             forExpr({ pat, mut: true }, parts, node.loc),
     ),
-    // Linear:45
+    // Linear:47
     option(
         list(
             ' ',
@@ -3731,7 +3793,7 @@ grammar.add('Linear', [
         ({ pat, lens, body, node }: { pat: Pat; lens: Lens; body: Linear; node: Node }): Linear =>
             forLens({ pat }, lens, body, node.loc),
     ),
-    // Linear:46
+    // Linear:48
     option(
         list(
             ' ',
@@ -3745,7 +3807,7 @@ grammar.add('Linear', [
         ({ pat, lens, body, node }: { pat: Pat; lens: Lens; body: Linear; node: Node }): Linear =>
             forLens({ pat, mut: true }, lens, body, node.loc),
     ),
-    // Linear:47
+    // Linear:49
     option(list(' ', b('one', 'Linear')), ({ one }: { one: Linear }): Linear => one),
 ]);
 

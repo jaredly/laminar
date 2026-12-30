@@ -57,7 +57,8 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 - A shared aggregate cannot initialize `mut` storage, fill an owned slot, or go to a `mut`
   parameter (`shared-into-mut`); copy it first. `let mut ys = dup(xs)` edits a copy of shared `xs`.
 - Writing to a shared value is `plain-lens`; to a constant, `constant-place`.
-- Written function types: `(A) => B` shared positions; `(mut A) => mut B` owned positions.
+- Written function types: `(A) => B` shared positions; `(mut A) => mut B` owned positions. Inline:
+  `fn f(x: A): mut B { ... }` promises an owned result; `: B` leaves its ownership to inference.
 - `type linear T = Backing`: owned, exactly-once consumption; no copy/drop; `let mut`, `mut`
   parameters. Containing nominal types must be linear too. `alias` takes no `linear`/`opaque`.
 - `once (...) => ...`: owned callback callable once or droppable. `linear (...) => ...`: must

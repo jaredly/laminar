@@ -433,3 +433,20 @@ fn f(n) ~{ async g(n) }
             target: (lower_identifier "g")
             suffixes: (arguments
               args: (lower_identifier "n"))))))))
+
+===
+a result the caller owns
+===
+fn f(x: Float): mut Float { x }
+---
+(source_file
+  (function_declaration
+    name: (lower_identifier "f")
+    args: (parameter
+      pat: (lower_identifier "x")
+      typ: (type_identifier
+        text: (upper_identifier "Float")))
+    ann: (type_identifier
+      text: (upper_identifier "Float"))
+    body: (block
+      items: (lower_identifier "x"))))

@@ -18,6 +18,8 @@ export type Reason = {
     related?: { at: Spot; label: string }[];
     /** When the subject already says how the path begins: the types at that point. */
     within?: { whole: [Ty, Ty]; steps: number };
+    /** What to do about it, given how `found` is written. */
+    help?: (found: string) => string;
 };
 
 /** The way into a type, in words, from the innermost step outward. */
@@ -87,6 +89,7 @@ export function explainMismatch(
     if (mismatch.note) message += `: ${mismatch.note(print).replace(/^\. /, '')}`;
     error.message = message;
     error.reasoned = true;
+    if (reason.help) error.help.push(reason.help(found));
     // Where the two types differ deep down, the whole of them says too much to repeat.
     // (A declared type is measured by the name it is written with, not its identity.)
     const written = found.replace(

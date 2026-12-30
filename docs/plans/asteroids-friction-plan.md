@@ -5,7 +5,7 @@ Fix what still gets in the way of a game like
 of looping, programs that die without a message, errors that cannot happen, `v[i].x`, and missing
 library functions.
 
-Status: phases 1, 2, 4 and 5 are done. Written 2026-12-29 against `c758677`.
+Status: phases 1 to 5 are done. Written 2026-12-29 against `c758677`.
 
 ## Already done
 
@@ -118,7 +118,7 @@ from the program, and the default platform's `main` comes from its driver.
   executables.
 - Update [Runtime failures](../language-guide.md#runtime-failures) in the language guide.
 
-## Phase 3: small fixes (simple)
+## Phase 3: small fixes (simple) — complete
 
 - Accept `fn f(x: Float): mut Float`. It is a parse error today, though the separate signature form
   works.
@@ -126,6 +126,10 @@ from the program, and the default platform's `main` comes from its driver.
 - When an unannotated helper rejects a nominal record, suggest annotating the parameter.
 - Update the [`game-2d` Readme](../../examples/platforms/game-2d/Readme.md): it says reading a number
   needs `dup`, and that `input.field` is rejected. Neither is true now; `pong.lm` reads `input.dt`.
+
+Done. A `mut` result written this way is a promise: returning a shared value is `shared-into-mut`, as
+under a signature. Since phase 5, `field-target` is left for a field of a call's result, such as
+`f(p).x`, and of a constant, which has a hint of its own.
 
 ## Phase 4: errors only where they can happen (complex) ✅
 

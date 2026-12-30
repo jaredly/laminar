@@ -2256,9 +2256,8 @@ exposes [Draw, Input, Driver]
   It builds each frame's `Input` with the generated constructors, between `lm_begin` and `lm_end`, and drops it
   after the call. Hot reload swaps edits that leave the fields of `State` as they are, and asks for a restart otherwise. See [what a native host must keep true](host-invariants.md).
 - **`step` mutates through a lens; `draw` and `done` look through a read-only one.** `step :: (mut ~State, Input)` takes
-  a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY := ...`,
-  `dup(~state.field)` for repeated reads) without rebuilding the record each frame. `draw` and
-  `done` take `~State`, so they read scalars with `dup(~state.field)` and match on the rest in place.
+  a borrowed lens and returns `()`, so an application changes fields in place (`state.leftY = ...`) without rebuilding the record each frame. `draw` and
+  `done` take `~State`, so they read scalars as `state.field` and match on the rest in place.
   The driver lends the host's `~state` to all three and copies nothing. Applications use ordinary Laminar
   and annotate value requirements (`width :: U32` above `const width = 800`); an unannotated
   integer literal infers `Int`. Because the module and effect share a name, the contract spells the
@@ -2285,10 +2284,8 @@ exposes [Draw, Input, Driver]
   `" "`); mouse buttons are `"left"`, `"right"` and `"middle"`. Focus loss clears held keys and
   buttons. `Input` exposes list predicates `held`, `pressed`, `released`, `mouseHeld`,
   `buttonPressed` and `buttonReleased` (the mouse event helpers avoid the `mousePressed` and
-  `mouseReleased` field names). Destructure the record
-  (`let {dt, mouseY} = input`) rather than projecting `input.field`: the typed-IR verifier
-  currently rejects direct field projections on this nominal record. `dt` is measured and 0 on
-  frame 0; headless mode pins `dt = 1/fps` and `time = frame/fps`.
+  `mouseReleased` field names). An application reads a field as `input.dt`, or takes several with
+  `let {dt, mouseY} = input`. `dt` is measured and 0 on frame 0; headless mode pins `dt = 1/fps` and `time = frame/fps`.
 - **Declared native libraries ride on `pkgConfig`.** The adapter's assembly table includes
   `"pkgConfig": ["sdl2"]`; the assembler resolves module versions, cflags and libs through
   `pkg-config` at build time (emission never invokes it), converts `-I` include directories to

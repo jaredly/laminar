@@ -190,7 +190,9 @@ not acquire a display conversion merely because the CLI can print a final result
 ## Functions and types
 
 Definitions infer parameter, result, ownership, dependency, error, and effect information.
-A separate signature uses `::`; parameter and result annotations use `:`.
+A separate signature uses `::`; parameter and result annotations use `:`. Put `mut` before the result's
+type, as in `fn origin(): mut {x: Int} { {x: 0} }`, to say that the caller owns the result; returning a
+shared value there is an error. With no `mut`, the ownership of the result is inferred.
 
 ```laminar
 identity :: (a) => a
@@ -1092,7 +1094,7 @@ spreads evaluate before place spreads are taken, allowing this form.
 Nominal records also have fields, but their nominal type must already be known at the access.
 Their declared field types cannot be changed by assignment. A field-only function without a
 signature generally infers a structural record parameter; annotate it if it must accept a
-particular nominal record.
+particular nominal record, as in `fn getX(p: Point) { p.x }`.
 
 ## Unions and nominal types
 

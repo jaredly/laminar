@@ -25,6 +25,7 @@ import {
     tuple,
     union,
     type FlowTy,
+    type Mismatch,
     type Scheme,
     type Ty,
 } from '../../types.ts';
@@ -647,8 +648,17 @@ function unifyCallee(
     ctx.fitting(resolved.global, resolved.scheme, () => {
         try {
             ctx.matching(
-                (mismatch) =>
-                    ctx.explain.callReason(n, callee.type, outcome.used, mismatch, site.args, node),
+                (mismatch) => ({
+                    ...ctx.explain.callReason(
+                        n,
+                        callee.type,
+                        outcome.used,
+                        mismatch,
+                        site.args,
+                        node,
+                    ),
+                    help: annotateParameter(ctx, given, mismatch, node),
+                }),
                 () => ctx.solver.unify(callee.type, outcome.used, n.loc),
             );
         } catch (e) {
@@ -656,6 +666,37 @@ function unifyCallee(
         }
     });
     ctx.solver.effects.include(outcome.performed, ctx.effects.performs, n.loc, 'call');
+}
+
+/**
+ * What to say where a parameter takes any record with some fields, as one with no type that only
+ * has its fields read does, and is given a nominal record that has them all.
+ */
+function annotateParameter(
+    ctx: InferVisitContext,
+    callee: Ty,
+    { path, leaf }: Mismatch,
+    node: Linear,
+): ((found: string) => string) | undefined {
+    const [step, ...inner] = path;
+    if (step?.kind !== 'parameter' || callee.tag !== 'fn') return undefined;
+    // A callback says what it takes and gives in a place of its own.
+    if (inner.some(({ kind }) => ['parameter', 'result', 'dependency'].includes(kind)))
+        return undefined;
+    const [wanted, given] = leaf.map((t) => ctx.solver.prune(t));
+    if (wanted!.tag !== 'record' || given!.tag !== 'con') return undefined;
+    if (!wanted!.rest || ctx.solver.prune(wanted!.rest).tag !== 'meta') return undefined;
+    const backing = ctx.nominal.nominalRecord(given!.name)?.backing;
+    if (backing?.tag !== 'record') return undefined;
+    const has = new Set(backing.fields.map((f) => f.name));
+    if (!wanted!.fields.every((f) => has.has(f.name))) return undefined;
+    const parameter = callee.args[step.index]!;
+    const mode = parameter.tag === 'flow' ? ctx.solver.lensMode(parameter.lensMode) : undefined;
+    const lens =
+        mode === undefined ? '' : mode === 'read' ? '~' : mode === 'own' ? 'own ~' : 'mut ~';
+    const name = node.type === 'id' ? `\`${node.text}\`` : 'the function';
+    return (found) =>
+        `annotate parameter ${step.index + 1} of ${name} as \`${lens}${found}\`; as it is, it takes only plain records`;
 }
 
 /** The name the callee is known by, and the definition it comes from. */
