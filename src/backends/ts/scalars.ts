@@ -22,6 +22,7 @@ export function scalarLowering(
     /** What a failed `assertEqual` needs to know of its operands' type. */
     shape: (t: SemanticType) => DisplayShape,
     copy: (type: SemanticType, value: Expression) => Expression,
+    copier: (type: SemanticType) => string | undefined,
 ) {
     const literal = (v: EncodedLiteral | boolean | string | null): string => {
         if (v === null || typeof v !== 'object') return q(v);
@@ -153,8 +154,12 @@ export function scalarLowering(
         else if (n === '[:push:]') e = `rt.push(${a},${b})`;
         else if (n === '[:reverse:]') e = `rt.reverse(${a})`;
         else if (n === '[:pop:]') e = `rt.pop(${a})`;
-        else if (n === 'array') e = `rt.array(${a},${b})`;
-        else if (n === 'size')
+        else if (n === 'array') {
+            const element = t.args[1];
+            if (element?.tag !== 'plain') return fail('array element type');
+            const elementCopy = copier(element.value);
+            e = `rt.array(${a},${b}${elementCopy === 'rt.copy' ? '' : `,${elementCopy ?? 'null'}`})`;
+        } else if (n === 'size')
             e = exact ? `BigInt(rt.read(${a}).items.length)` : `rt.read(${a}).items.length`;
         else if (n === '[]') e = `rt.element(${a},${b},${exact})`;
         else if (n === 'swapElements') e = `rt.swapElements(${a},${b},${c},${exact})`;

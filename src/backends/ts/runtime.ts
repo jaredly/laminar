@@ -1465,7 +1465,11 @@ export function createRuntime(options: RuntimeOptions = {}) {
         scheduleProgram,
         element,
         slice,
-        array: <T>(length: number | bigint, value: T): Vector<T> => {
+        array: <T>(
+            length: number | bigint,
+            value: T,
+            copier: ((value: T) => T) | null = copy,
+        ): Vector<T> => {
             if (length < 0) {
                 dispose(value);
                 throw new LaminarThrow({ tag: 'InvalidArrayLength', items: [length] });
@@ -1477,7 +1481,11 @@ export function createRuntime(options: RuntimeOptions = {}) {
                     items: ['array exceeds the supported collection size'],
                 });
             }
-            const result = new Vector(Array.from({ length: Number(length) }, () => copy(value)));
+            const result = new Vector(
+                copier === null
+                    ? Array<T>(Math.max(0, Math.floor(Number(length)) || 0)).fill(value)
+                    : Array.from({ length: Number(length) }, () => copier(value)),
+            );
             dispose(value);
             return result;
         },

@@ -546,13 +546,13 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
     );
     for (const i of reachable) {
         if (i.op === 'copy-read' && i.out.type.tag === 'plain') copiers.reserve(i.out.type.value);
-        if (
-            (i.op === 'global' || i.op === 'native') &&
-            nativeName(runtimeDefinition(program, i.instance.definition)) === 'dup' &&
-            i.instance.type.tag === 'fn' &&
-            i.instance.type.result.tag === 'plain'
-        )
-            copiers.reserve(i.instance.type.result.value);
+        if ((i.op === 'global' || i.op === 'native') && i.instance.type.tag === 'fn') {
+            const native = nativeName(runtimeDefinition(program, i.instance.definition));
+            const type = i.instance.type;
+            if (native === 'dup' && type.result.tag === 'plain') copiers.reserve(type.result.value);
+            if (native === 'array' && type.args[1]?.tag === 'plain')
+                copiers.reserve(type.args[1].value);
+        }
     }
     for (const { spec, unit } of exported) {
         const signature = unit.signature.type;
@@ -582,7 +582,17 @@ export function prepareModule(optimized: OptimizedProgram, options: TsOptions): 
                 }[t.name] ?? fail(`No dictionary for ${t.name}`))
               : fail('Non-numeric dictionary');
     const shape = (t: SemanticType) => displayShape(t, program.imports, descriptors);
-    const scalars = scalarLowering(exact, flow, dictionary, cast, suspending, js, shape, copy);
+    const scalars = scalarLowering(
+        exact,
+        flow,
+        dictionary,
+        cast,
+        suspending,
+        js,
+        shape,
+        copy,
+        copiers.copier,
+    );
     return {
         optimized,
         program,
