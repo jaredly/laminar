@@ -6,13 +6,19 @@ const minimum = 25;
 const maximum = 75;
 const clamp = (size: number) => Math.min(maximum, Math.max(minimum, size));
 
-type SplitPreference = { collapsed: boolean; size: number };
+/** The side of the split that is folded away, if either. */
+type Collapsed = 'none' | 'repl' | 'platform';
+type SplitPreference = { collapsed: Collapsed; size: number };
 
 function loadPreference(): SplitPreference {
-    const fallback = { collapsed: false, size: 54 };
+    const fallback: SplitPreference = { collapsed: 'none', size: 54 };
     try {
         const stored = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
-        if (stored && typeof stored.collapsed === 'boolean' && Number.isFinite(stored.size)) {
+        if (
+            stored &&
+            ['none', 'repl', 'platform'].includes(stored.collapsed) &&
+            Number.isFinite(stored.size)
+        ) {
             return { collapsed: stored.collapsed, size: clamp(stored.size) };
         }
     } catch {
@@ -31,6 +37,8 @@ export function PlatformPane({
     label,
     visible,
     focusOn,
+    only,
+    onShow,
 }: {
     ref: React.Ref<PlatformPaneHandle>;
     children: React.ReactNode;
@@ -39,6 +47,10 @@ export function PlatformPane({
     visible: boolean;
     /** The identity of an explicit run's input handoff. Automatic runs omit it. */
     focusOn?: string;
+    /** A small screen shows one side at a time, overriding the split preference. */
+    only?: 'repl' | 'platform';
+    /** The platform was asked to take focus, so a single-side layout has to show it. */
+    onShow?: () => void;
 }) {
     const [preference, setPreference] = React.useState(loadPreference);
     const [focusRequest, requestFocus] = React.useReducer((request: number) => request + 1, 0);
@@ -52,7 +64,18 @@ export function PlatformPane({
     );
     const paneId = React.useId();
     const contentId = React.useId();
-    const { collapsed, size } = preference;
+    const { size } = preference;
+    // Without a platform there is nothing to give the room to.
+    const collapsed: Collapsed =
+        platform == null
+            ? 'none'
+            : only
+              ? only === 'repl'
+                  ? 'platform'
+                  : 'repl'
+              : preference.collapsed;
+    const platformHidden = collapsed === 'platform';
+    const replHidden = collapsed === 'repl';
 
     React.useEffect(() => {
         try {
@@ -64,10 +87,11 @@ export function PlatformPane({
 
     const showAndFocus = React.useCallback(() => {
         setPreference((previous) =>
-            previous.collapsed ? { ...previous, collapsed: false } : previous,
+            previous.collapsed === 'platform' ? { ...previous, collapsed: 'none' } : previous,
         );
+        onShow?.();
         requestFocus();
-    }, []);
+    }, [onShow]);
     React.useImperativeHandle(ref, () => ({ focus: showAndFocus }), [showAndFocus]);
 
     React.useLayoutEffect(() => {
@@ -78,51 +102,64 @@ export function PlatformPane({
     React.useLayoutEffect(() => {
         if (appliedFocus.current === focusRequest) return;
         appliedFocus.current = focusRequest;
-        if (!visible || collapsed) return;
+        if (!visible || platformHidden) return;
         const target = content.current?.querySelector<HTMLElement>('[data-platform-focus]');
         (target ?? toggle.current)?.focus({ preventScroll: true });
         target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }, [visible, collapsed, focusRequest]);
+    }, [visible, platformHidden, focusRequest]);
 
-    const resize = (next: number) => setPreference({ collapsed: false, size: clamp(next) });
-    const collapse = (next: boolean) =>
+    const resize = (next: number) => setPreference({ collapsed: 'none', size: clamp(next) });
+    const collapse = (next: Collapsed) =>
         setPreference((previous) => ({ ...previous, collapsed: next }));
 
     return (
         <div className="platform-split" ref={split}>
-            <div className="platform-split-repl">{children}</div>
+            <div className="platform-split-repl" hidden={replHidden}>
+                {children}
+            </div>
             {platform != null && (
                 <>
                     <div
                         className="platform-separator"
                         role="separator"
+                        hidden={only !== undefined}
                         tabIndex={0}
                         aria-label={`${label} pane height`}
                         aria-orientation="horizontal"
                         aria-controls={paneId}
                         aria-valuemin={0}
-                        aria-valuemax={maximum}
-                        aria-valuenow={collapsed ? 0 : Math.round(size)}
-                        aria-valuetext={collapsed ? 'Collapsed' : `${Math.round(size)}%`}
+                        aria-valuemax={100}
+                        aria-valuenow={platformHidden ? 0 : replHidden ? 100 : Math.round(size)}
+                        aria-valuetext={
+                            platformHidden
+                                ? 'Collapsed'
+                                : replHidden
+                                  ? 'REPL collapsed'
+                                  : `${Math.round(size)}%`
+                        }
                         onKeyDown={(event) => {
                             if (event.altKey || event.ctrlKey || event.metaKey) return;
                             switch (event.key) {
                                 case 'ArrowUp':
-                                    resize(collapsed ? size : size + 5);
+                                    if (replHidden) break;
+                                    if (platformHidden) resize(size);
+                                    else if (size >= maximum) collapse('repl');
+                                    else resize(size + 5);
                                     break;
                                 case 'ArrowDown':
-                                    if (collapsed) break;
-                                    if (size <= minimum) collapse(true);
+                                    if (platformHidden) break;
+                                    if (replHidden) resize(maximum);
+                                    else if (size <= minimum) collapse('platform');
                                     else resize(size - 5);
                                     break;
                                 case 'Home':
-                                    collapse(true);
+                                    collapse('platform');
                                     break;
                                 case 'End':
-                                    resize(maximum);
+                                    collapse('repl');
                                     break;
                                 case 'Enter':
-                                    collapse(!collapsed);
+                                    collapse(collapsed === 'none' ? 'platform' : 'none');
                                     break;
                                 default:
                                     return;
@@ -138,7 +175,7 @@ export function PlatformPane({
                             drag.current = {
                                 pointer: event.pointerId,
                                 y: event.clientY,
-                                size: collapsed ? 0 : size,
+                                size: platformHidden ? 0 : replHidden ? 100 : size,
                                 height,
                             };
                         }}
@@ -147,7 +184,9 @@ export function PlatformPane({
                             if (start?.pointer !== event.pointerId) return;
                             const next =
                                 start.size + ((start.y - event.clientY) * 100) / start.height;
-                            if (next <= 0) collapse(true);
+                            if (next <= 0) collapse('platform');
+                            // Dragging well past the largest split folds the REPL away.
+                            else if (next >= (maximum + 100) / 2) collapse('repl');
                             else resize(next);
                         }}
                         onLostPointerCapture={() => {
@@ -155,28 +194,40 @@ export function PlatformPane({
                         }}
                     />
                     <section
-                        className="platform-pane"
+                        className={`platform-pane${replHidden ? ' fill' : ''}`}
                         id={paneId}
                         aria-label={`${label} platform`}
-                        style={collapsed ? undefined : { flexBasis: `${size}%` }}
+                        hidden={only === 'repl'}
+                        style={collapsed === 'none' ? { flexBasis: `${size}%` } : undefined}
                     >
-                        <header className="platform-heading">
+                        <header className="platform-heading" hidden={only !== undefined}>
                             <h2>{label}</h2>
-                            <button
-                                ref={toggle}
-                                type="button"
-                                aria-expanded={!collapsed}
-                                aria-controls={contentId}
-                                onClick={() => collapse(!collapsed)}
-                            >
-                                {collapsed ? 'Show platform' : 'Hide platform'}
-                            </button>
+                            <div className="platform-heading-actions">
+                                {!platformHidden && (
+                                    <button
+                                        type="button"
+                                        aria-expanded={!replHidden}
+                                        onClick={() => collapse(replHidden ? 'none' : 'repl')}
+                                    >
+                                        {replHidden ? 'Show REPL' : 'Hide REPL'}
+                                    </button>
+                                )}
+                                <button
+                                    ref={toggle}
+                                    type="button"
+                                    aria-expanded={!platformHidden}
+                                    aria-controls={contentId}
+                                    onClick={() => collapse(platformHidden ? 'none' : 'platform')}
+                                >
+                                    {platformHidden ? 'Show platform' : 'Hide platform'}
+                                </button>
+                            </div>
                         </header>
                         <div
                             ref={content}
                             className="platform-content"
                             id={contentId}
-                            hidden={collapsed}
+                            hidden={platformHidden}
                         >
                             {platform}
                         </div>
