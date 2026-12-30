@@ -68,10 +68,12 @@ export function assembleModule(m: TsModule, lowered: Lowered): string {
     const libraryEntry = library
         ? `export function setHost(host${m.annotation('TsHost')}={}) { rt.setHost(host); }\nexport function disposalCount() { return rt.disposalCount(); }`
         : '';
-    const guardState =
-        options.entryGuard && wrappers.length
-            ? `${js ? '' : 'export '}${lifecycleErrorClass(m.annotation)}\nlet entryActive${m.annotation('boolean')} = false;\n`
-            : '';
+    let guardState = '';
+    if (options.entryGuard && wrappers.length) {
+        if (!options.sharedLifecycleError)
+            guardState += `${js ? '' : 'export '}${lifecycleErrorClass(m.annotation)}\n`;
+        guardState += `let entryActive${m.annotation('boolean')} = false;\n`;
+    }
     const parts: Parts = {
         definitions,
         entry,

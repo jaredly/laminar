@@ -1,0 +1,12 @@
+// The host lends a database to the application. The wrapper maps checked database errors to
+// a process exit code without requiring any output operations.
+fn platformRun(mut ~db) {
+    try {
+        main(~db)
+        0
+    } catch {
+        _ -> 65
+    }
+}
+
+()

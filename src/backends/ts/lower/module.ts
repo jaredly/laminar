@@ -75,6 +75,8 @@ export type TsOptions = {
      * native profiles return a lifecycle status for the same overlap.
      */
     entryGuard?: boolean;
+    /** On the copy ABI, the runtime module supplies the entry guard's error class. */
+    sharedLifecycleError?: boolean;
     /**
      * Platform products: boundary-only wire metadata. Hosted calls and exported wrappers whose
      * signatures carry structural unions convert them to and from the public discriminated form

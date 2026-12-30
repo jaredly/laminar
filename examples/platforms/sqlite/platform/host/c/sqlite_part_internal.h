@@ -16,7 +16,7 @@ enum { E_DB = 1 };
 /* The tags of `Db.Failure`. */
 enum { E_BUSY = 1, E_CONSTRAINT = 2, E_IO = 3, E_MISUSE = 4, E_RANGE = 5, E_SYNTAX = 6 };
 
-typedef __typeof__(((lm_db_exec_outcome *)0)->as.declared.error) db_error;
+typedef __typeof__(((lm_sql_db_exec_outcome *)0)->as.declared.error) db_error;
 typedef __typeof__(((db_error *)0)->as.c1.v0) db_failure;
 
 /* `tag` is the `Db.Failure` case. */
