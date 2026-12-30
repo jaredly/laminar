@@ -67,6 +67,8 @@ const allowedImports: Record<string, readonly string[]> = {
         '../../effect-sightings',
         '../../effects',
         '../../keys',
+        '../../runtime-errors',
+        '../../runtime-imports',
         '../../structural-equal',
         '../../throws',
         '../../unwind',
@@ -196,6 +198,7 @@ const allowedImports: Record<string, readonly string[]> = {
     'visit/call': [
         '../../effect-sightings',
         '../../effects',
+        '../../runtime-imports',
         '../../throws',
         '../../unwind',
         '../ast',

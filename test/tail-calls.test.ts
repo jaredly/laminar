@@ -415,7 +415,7 @@ try {
     );
 
 /**
- * Recursions that hold or write something on the way: see `docs/plans/asteroids-friction-plan.md`.
+ * Recursions that hold or write something on the way: see `docs/done/asteroids-friction-plan.md`.
  * Each is a loop in C with or without the optimizer, which hands parameters over.
  */
 describe('self tail calls with nothing left to do in C', () => {

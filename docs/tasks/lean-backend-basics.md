@@ -76,7 +76,7 @@ are now `«$71bb…»` and `«$2f17…»`. With the two names replaced, the proo
 
 - Recursion Lean cannot prove terminating: accept it with `partial_fixpoint` or a
   `termination_by` story, or reject it with a Laminar location. Do this together with Phase 13 of
-  the [for-loops plan](../plans/for-loops-plan.md), which needs the same answer for loops.
+  the [for-loops plan](../done/for-loops-plan.md), which needs the same answer for loops.
 - Mutually recursive types and functions.
 - `Vector` as Lean `Array`, with its read and update operations and their `OutOfBounds` errors.
 

@@ -11,11 +11,11 @@ Status: all six phases are done. Written 2026-12-29 against `c758677`.
 
 The first draft of this plan had eight phases. These parts have landed since:
 
-- **Numbers copy without `dup`** ([plan](../done/scalar-copy-plan.md)). Reading a scalar by name or
+- **Numbers copy without `dup`** ([plan](scalar-copy-plan.md)). Reading a scalar by name or
   field copies it.
 - **Assigning in an `if` without `else`.** `if c { x = 1 }` checks, because
   [`=` drops the old value](../language-guide.md#assignment-and-lenses).
-- **Looping over a vector** ([`for` loops](../done/for-loops-plan.md)).
+- **Looping over a vector** ([`for` loops](for-loops-plan.md)).
 - **A lens on a nominal record's field** no longer keeps a recursion from looping on C.
 - **A message for stack exhaustion** in standalone C executables. `run` and `build` still say
   nothing (phase 2).
@@ -101,9 +101,9 @@ Before this lands:
 - Check lenses passed on inside `try`, from closures, with something to restore, and under
   `--hot-reload`.
 - Add the programs as native tests at `-O0`.
-- Update the list of when a call stays a call in [`compiler.md`](../done/compiler.md#self-tail-calls).
+- Update the list of when a call stays a call in [`compiler.md`](compiler.md#self-tail-calls).
 
-[Unboxed records](unboxed-records-plan.md) changes which records need a drop. Whichever lands second
+[Unboxed records](../plans/unboxed-records-plan.md) changes which records need a drop. Whichever lands second
 should recheck these shapes.
 
 ## Phase 2: say why a program died (simple) — complete
