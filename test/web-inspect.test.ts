@@ -187,7 +187,7 @@ it('ends a builtin call at the builtin and keeps its call line', () => {
 
 it('names an operator builtin by its spelling', () => {
     for (const [source, id, name] of [
-        ['fn f() { 7 % 4 }\n{0}', 'native/%', '%'],
+        ['fn f(y) { 7 % y }\n{0}', 'native/%', '%'],
         ['fn f(x, y) { x / y }\n{0}', 'native//', '/'],
     ] as const) {
         const result = inspectSource(source, 'c');
