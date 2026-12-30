@@ -46,6 +46,7 @@ import {
     constructorsOfType,
     nominalCase,
     nestedBlocks,
+    operands,
     subpatterns,
     armPatterns,
     patternBinders,
@@ -68,7 +69,6 @@ import {
     rewrapped,
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
-import { operands } from '../optimized-ir/native.ts';
 import { INDEX_DEFINITION, readOnlyLenses, type ReadOnlyLenses } from './read-only.ts';
 import { erasedCases, listsError, withoutError } from '../lowering/erase-unions.ts';
 import {
