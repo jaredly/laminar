@@ -1,6 +1,6 @@
 // Node-only host; never imported by the platform-neutral front end.
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { parse, resolve, join } from 'node:path';
+import { parse, resolve, join, sep } from 'node:path';
 import type { ImportRequest, ModuleHost } from './modules.ts';
 import { importFilename, ModuleHostError } from './module-path.ts';
 
@@ -15,13 +15,18 @@ const filesystem: ModuleFilesystem = {
     realpath: realpathSync,
     readFile: (path) => readFileSync(path, 'utf8'),
 };
+
+/** Filesystem paths enter the compiler's module graph using portable separators. */
+export const modulePathFromFilesystem = (path: string): string =>
+    sep === '/' ? path : path.split(sep).join('/');
+
 export function createFilesystemModuleHost(fs: ModuleFilesystem = filesystem): ModuleHost {
     return {
         load({ path, importer, sourceRoot }: ImportRequest) {
             const filename = resolve(importFilename(path, importer.path, sourceRoot));
             let checked = parse(filename).root;
             try {
-                for (const component of filename.slice(checked.length).split('/')) {
+                for (const component of filename.slice(checked.length).split(sep)) {
                     const entries = fs.readdir(checked);
                     if (!entries.includes(component)) {
                         const actual = entries.find(
@@ -40,7 +45,11 @@ export function createFilesystemModuleHost(fs: ModuleFilesystem = filesystem): M
                     checked = join(checked, component);
                 }
                 const canonical = fs.realpath(checked);
-                return { id: canonical, path: canonical, text: fs.readFile(canonical) };
+                return {
+                    id: canonical,
+                    path: modulePathFromFilesystem(canonical),
+                    text: fs.readFile(canonical),
+                };
             } catch (e) {
                 if (e instanceof ModuleHostError) throw e;
                 throw new ModuleHostError(

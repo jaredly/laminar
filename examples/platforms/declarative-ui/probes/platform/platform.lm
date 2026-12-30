@@ -1,0 +1,3 @@
+platform "local:declarative-ui-probe"
+requires { main :: () ={!Browser.Use, !Channel.Transfer, !Clock.Pause, !Async}> () }
+exposes [Browser, Channel, Clock, DomTree, Event]

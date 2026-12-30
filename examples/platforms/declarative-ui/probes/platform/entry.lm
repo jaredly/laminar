@@ -1,0 +1,3 @@
+platformRun :: () ={!Browser.Use, !Channel.Transfer, !Clock.Pause, !Async}> ()
+fn platformRun() { main() }
+()
