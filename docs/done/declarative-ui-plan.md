@@ -243,10 +243,28 @@ reorder, interaction before EOF, partial text after failure, replacement, explic
 owner removal, and unmount. The stale checkpoint was acknowledged without applying in both
 ordinary and optimized builds. Seven reader unit cases passed.
 
-### Phase 4. Measure the composed view (simple)
+### Phase 4. Measure the composed view (simple, complete)
 
 - Run a notebook-style fixture with 1,000 keyed rows, text inputs and a progress panel. Measure
   state update, view projection and DOM patch separately. For A compare nested `embed` and root
   paths. For B measure reducer routing and message-valued views with tracing disabled.
 - Run targeted platform and Chromium cases by file or name and record the adapter, build modes
   and whether a real Chromium run completed.
+
+Run [the benchmark](../../bench/declarative-ui.ts) with `bun bench/declarative-ui.ts`. It
+builds the editable example with 1,000 keyed inputs and a progress panel in a temporary
+platform copy. Both variants edit the last row. The nested variant embeds the list within the
+model and the row within the list. The root path adapts the row directly to the model.
+
+Headless Chromium 159.0.8154.113 on Windows x64 completed the optimized `ts-browser` ABI 3
+builds. Times are medians in milliseconds over 50 edits after 10 warmups.
+
+| Path | Model patch | View and action projection | DOM patch |
+| --- | ---: | ---: | ---: |
+| Nested embed | 0.30 | 40.80 | 11.30 |
+| Root path | 0.30 | 24.90 | 9.95 |
+
+The model patch timing starts after dequeueing the checkpoint. The DOM patch timing excludes
+host tree conversion, browser layout, and paint. The ordinary 1,000-row startup exceeded the
+two-minute measurement window. The scheduler and stale-checkpoint tests exercised both build
+modes, and the keyed DOM and streaming tests ran in real Chromium through `laminar dev`.
