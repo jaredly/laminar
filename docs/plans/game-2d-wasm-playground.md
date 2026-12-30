@@ -1,6 +1,6 @@
 # Plan: game-2d on direct Wasm in the web editor
 
-Status: in progress (phase 1 complete).
+Status: in progress (phases 1-2 complete).
 
 ## Goal
 
@@ -72,7 +72,7 @@ The round trip was timed with an entry that only takes and returns `State`. `pon
 - Tests: an override changes the exported entries of its profile and no other; a name that is
   not declared is a diagnostic.
 
-### 2. game-2d Wasm contract (simple)
+### 2. game-2d Wasm contract (simple) — complete
 
 - `platform/entry.lm`: add the by-value wrappers.
 
