@@ -5,7 +5,7 @@ Fix what still gets in the way of a game like
 of looping, programs that die without a message, errors that cannot happen, `v[i].x`, and missing
 library functions.
 
-Status: not started. Written 2026-12-29 against `c758677`.
+Status: phase 1 is done. Written 2026-12-29 against `c758677`.
 
 ## Already done
 
@@ -34,6 +34,18 @@ The first draft of this plan had eight phases. These parts have landed since:
   it needs its own plan.
 
 ## Phase 1: recursions that crash (complex)
+
+**Done.** The table and the causes below describe the state before it. All three shapes loop on C,
+with and without `--optimize`. Two more causes came up:
+
+- **A write in one branch and the call in another.** After the `if`, C kept the value in a local and
+  wrote it back, so a recursion whose base case wrote its lens crashed too. The branches that wrote
+  now store it themselves.
+- **A result that is copied into a new local.** A statement before the last `if` was enough for
+  that, and the loop pass did not see through it.
+
+One shape still uses the stack: without `--optimize`, passing down a shared record that holds a
+box, string or vector. It is dropped after the call.
 
 Each shape is a function that calls itself last, 1,000,000 times, on the C backend:
 

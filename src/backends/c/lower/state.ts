@@ -14,6 +14,7 @@ import type {
 } from '@/src/concrete-ir/concrete-ir.ts';
 import type { SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { ErrorRoute } from '@/src/optimized-ir/errors.ts';
+import { structuralEqual } from '@/src/structural-equal.ts';
 import type { ReadOnlyLenses } from '@/src/typed-ir/read-only.ts';
 import { positions, type IRFunction, type IRUnit, type SlotRef } from '@/src/typed-ir/typed-ir.ts';
 import type { Cell, Data, Leaf, Storage, View } from '../storage.ts';
@@ -87,16 +88,14 @@ export class FunctionState {
         expression: string;
         layout: string;
         view: View;
+        /** What `view` holds as the function starts: what the lens points at, where it is. */
+        live: Data;
         readOnly: boolean;
         /** The returned lens does not keep it borrowed: see `flushParameters`. */
         released: boolean;
     }[] = [];
-    /** Incoming lenses as passed, so a call that needs the same lens can forward one. */
-    readonly physicalLenses: {
-        expression: string;
-        layout: string;
-        data: Data;
-    }[] = [];
+    /** What the incoming lenses that are written point at. */
+    readonly targets: Target[] = [];
     /** Storage cells that are a focus view over its owner's own storage. */
     readonly inPlaceCells = new Set<Cell>();
     /** The live leaf an in-place field had before a move emptied it, by cell and path. */
@@ -232,3 +231,92 @@ export const flushParameters = (
     writtenBack(f.parameters, which).forEach(
         (p) => p.readOnly || flush(f.low, p.expression, p.layout, f.storage.get(p.view), body),
     );
+
+/** One pointer of an incoming lens that is written, and the storage it points at. */
+export type Target = { expression: Expr; layout: string; view: View; live: Leaf };
+
+/**
+ * Each place that the lens `expression`, of layout `id`, points at. One that is written to another
+ * place than it is read from is left out, as only the end of the function can do that.
+ */
+export function targets(f: FunctionState, expression: Expr, id: string, view: View): Target[] {
+    const { fields } = f.low.layouts.layout(id);
+    if (Array.isArray(view))
+        return fields
+            .filter((field) => field.name.startsWith('item'))
+            .flatMap((field, n) =>
+                targets(
+                    f,
+                    f.low.code.dot(expression, field.name),
+                    (field as { layout: string }).layout,
+                    view[n]!,
+                ),
+            );
+    const live = f.storage.get(view);
+    return Array.isArray(live) || !live.address || fields.some((g) => g.name === 'replacement')
+        ? []
+        : [{ expression, layout: id, view, live }];
+}
+
+/** Whether `data` is `live`, whole or in parts. */
+const isLive = (f: FunctionState, data: Data, live: Data): boolean => {
+    if (structuralEqual(data, live)) return true;
+    if (!Array.isArray(data)) return false;
+    const parts = f.storage.parts(live);
+    return data.length === parts.length && data.every((d, n) => isLive(f, d, parts[n]!));
+};
+
+/**
+ * Stores what waits to be written to `target` now, instead of when the function ends, so that its
+ * pointer can be passed on. While it is lent, only this function reaches what it points at, so
+ * nothing sees that the store is early.
+ */
+function store(f: FunctionState, target: Target, body: Statement[]): void {
+    const { expression, layout, view, live } = target;
+    const data = f.storage.get(view);
+    if (!isLive(f, data, live)) flush(f.low, expression, layout, data, body);
+    f.storage.put(view, live);
+}
+
+/** Stores what waits to be written to each incoming lens that `view` is of, or has as a part. */
+export function storeLent(f: FunctionState, view: View, body: Statement[]): void {
+    if (Array.isArray(view)) return view.forEach((v) => storeLent(f, v, body));
+    if (view.path.length) return;
+    const target = f.targets.find((t) => !Array.isArray(t.view) && t.view.cell === view.cell);
+    if (target) store(f, target, body);
+}
+
+/** What the cells of `state` hold now. */
+const again = (state: Map<Cell, Data>): Map<Cell, Data> =>
+    new Map([...state.keys()].map((cell) => [cell, cell.data]));
+
+/**
+ * Where some of `paths` leave nothing to store in what an incoming lens points at, the others store
+ * what they wrote. Otherwise the first would have to copy out what they left in place, after a
+ * call that ends them. The answer is `before` with those places as every path leaves them.
+ */
+export function agreeOnTargets(
+    f: FunctionState,
+    paths: { nested: Statement[]; state: Map<Cell, Data> }[],
+    before: Map<Cell, Data>,
+): Map<Cell, Data> {
+    const { storage } = f;
+    const now = storage.snapshot();
+    for (const target of f.targets) {
+        const stored = paths.some((path) => {
+            storage.reset(path.state);
+            return isLive(f, storage.get(target.view), target.live);
+        });
+        if (!stored) continue;
+        for (const path of paths) {
+            storage.reset(path.state);
+            store(f, target, path.nested);
+            path.state = again(path.state);
+        }
+        storage.reset(before);
+        storage.put(target.view, target.live);
+        before = again(before);
+    }
+    storage.reset(now);
+    return before;
+}

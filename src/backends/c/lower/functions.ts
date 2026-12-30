@@ -10,7 +10,14 @@ import { closureLens, forwardsQuietly, runtimeLens } from './lenses.ts';
 import type { CLowering } from './module.ts';
 import { duplicate, reaches, shareValue } from './ownership.ts';
 import { bind, bindInPlace } from './projections.ts';
-import { declare, flushParameters, fresh, FunctionState, mentionDeclared } from './state.ts';
+import {
+    declare,
+    flushParameters,
+    fresh,
+    FunctionState,
+    mentionDeclared,
+    targets,
+} from './state.ts';
 import { incoming, noFinish } from './storage.ts';
 import { suppressUnused } from './unused.ts';
 
@@ -105,8 +112,9 @@ function bindParameters(f: FunctionState, body: Statement[]): void {
         f.places.set(lensPlace, view);
         const readOnly = f.reading.places.has(lensPlace);
         const released = !!f.source?.type.released?.includes(i);
-        f.parameters.push({ expression, layout, view, readOnly, released });
-        f.physicalLenses.push({ expression, layout, data: storage.get(view) });
+        const live = storage.get(view);
+        f.parameters.push({ expression, layout, view, live, readOnly, released });
+        if (!readOnly) f.targets.push(...targets(f, expression, layout, view));
     });
 }
 
