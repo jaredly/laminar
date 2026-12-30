@@ -1,6 +1,6 @@
 import type { BrowserPlatformHost, BrowserPlatformWasmProgram } from '@/src/browser-platform.ts';
 import type { HostRequest } from '@/src/eval-tasks.ts';
-import type { DrawCommand, GameConfig, GameEvent, GameInput } from './state.ts';
+import type { DrawCommand, GameConfig, GameEvent, GameInput, Touch } from './state.ts';
 
 export const browserHost: Omit<BrowserPlatformHost, 'id'> = {
     engines: ['reference', 'ts', 'wasm'],
@@ -78,7 +78,7 @@ export const browserHost: Omit<BrowserPlatformHost, 'id'> = {
                     let state = started.state;
                     for (;;) {
                         const input = yield* nextBrowserFrame();
-                        const played = program.platformPlayFrame(state, input) as {
+                        const played = program.platformPlayFrame(state, wasmInput(input)) as {
                             state: unknown;
                             done: boolean;
                         };
@@ -100,3 +100,17 @@ type DrawCommandArgs<Kind extends DrawCommand[0]> =
     Extract<DrawCommand, [Kind, ...unknown[]]> extends [Kind, ...infer Args] ? Args : never;
 
 type FrameInput = GameInput & { dt: number; time: number; width: number; height: number };
+
+/** Direct Wasm wire values carry `Int` as a bigint; touch ids are the only `Int` in `Input`. */
+function wasmTouch(touch: Touch) {
+    return { id: BigInt(touch.id), x: touch.x, y: touch.y };
+}
+
+function wasmInput(input: FrameInput) {
+    return {
+        ...input,
+        touchesDown: input.touchesDown.map(wasmTouch),
+        touchesPressed: input.touchesPressed.map(wasmTouch),
+        touchesReleased: input.touchesReleased.map(wasmTouch),
+    };
+}

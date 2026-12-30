@@ -19,6 +19,9 @@ describe('the browser game-2d input buffer', () => {
             keysDown: ['ArrowUp'],
             keysPressed: ['ArrowUp'],
             keysReleased: [],
+            touchesDown: [],
+            touchesPressed: [],
+            touchesReleased: [],
             wheel: 0,
             quit: false,
         });
@@ -162,6 +165,9 @@ describe('the browser game-2d input buffer', () => {
             keysDown: [],
             keysPressed: [],
             keysReleased: ['ArrowUp', 'ArrowDown'],
+            touchesDown: [],
+            touchesPressed: [],
+            touchesReleased: [],
             wheel: 0,
             quit: false,
         });
@@ -198,6 +204,9 @@ describe('the browser game-2d input buffer', () => {
             keysDown: ['a'],
             keysPressed: [],
             keysReleased: [],
+            touchesDown: [],
+            touchesPressed: [],
+            touchesReleased: [],
             wheel: 5,
             quit: true,
         });

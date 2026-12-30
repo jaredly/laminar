@@ -822,6 +822,9 @@ const gameFrame = (quit = false) => ({
     mouseDown: [],
     mousePressed: [],
     mouseReleased: [],
+    touchesDown: [],
+    touchesPressed: [],
+    touchesReleased: [],
     wheel: 0,
     quit,
 });
@@ -893,6 +896,207 @@ it.each(['reference', 'ts', 'wasm'] as const)(
             { kind: 'exit', status: 0 },
         ]);
         expect(messages.at(-1)).toMatchObject({ kind: 'document-complete' });
+    },
+    60_000,
+);
+
+const touchTraceSource = `app { pf: platform "../platform" }
+
+type State = {
+    downCount: Int,
+    downX: Float,
+    downY: Float,
+    downId: Float,
+    pressedCount: Int,
+    pressedX: Float,
+    pressedY: Float,
+    pressedId: Float,
+    releasedCount: Int,
+    releasedX: Float,
+    releasedY: Float,
+    releasedId: Float,
+    lookup: Float,
+    ticks: Int,
+}
+
+width :: U32
+const width = 320
+height :: U32
+const height = 240
+title :: String
+const title = "touch-trace"
+fps :: U32
+const fps = 60
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Native
+
+fn totals(touches: List(Input.Touch)): (Int, Float, Float, Float) {
+    match touches {
+        [] -> (0, 0.0, 0.0, 0.0)
+        [touch, ...rest] -> {
+            let tx = touch.x
+            let ty = touch.y
+            let tid = Float.fromInt(touch.id)
+            let (count, x, y, id) = totals(rest)
+            (count + 1, x + tx, y + ty, id + tid)
+        }
+    }
+}
+
+fn optionId(found: Option(Input.Touch)): Float {
+    match found {
+        Option.Some(touch) -> Float.fromInt(touch.id)
+        Option.None -> 0.0
+    }
+}
+
+fn init(): State {
+    State.{
+        downCount: 0,
+        downX: 0.0,
+        downY: 0.0,
+        downId: 0.0,
+        pressedCount: 0,
+        pressedX: 0.0,
+        pressedY: 0.0,
+        pressedId: 0.0,
+        releasedCount: 0,
+        releasedX: 0.0,
+        releasedY: 0.0,
+        releasedId: 0.0,
+        lookup: 0.0,
+        ticks: 0,
+    }
+}
+
+fn step(mut ~state: mut ~State, input: Input) {
+    let (downCount, downX, downY, downId) = totals(input.touchesDown)
+    let (pressedCount, pressedX, pressedY, pressedId) = totals(input.touchesPressed)
+    let (releasedCount, releasedX, releasedY, releasedId) = totals(input.touchesReleased)
+    let lookDown = optionId(Input.touchDown(input, 2))
+    let lookPressed = optionId(Input.touchPressed(input, 2))
+    let lookReleased = optionId(Input.touchReleased(input, 2))
+    let lookTap = optionId(Input.touchReleased(input, 3))
+    state.downCount = downCount
+    state.downX = downX
+    state.downY = downY
+    state.downId = downId
+    state.pressedCount = pressedCount
+    state.pressedX = pressedX
+    state.pressedY = pressedY
+    state.pressedId = pressedId
+    state.releasedCount = releasedCount
+    state.releasedX = releasedX
+    state.releasedY = releasedY
+    state.releasedId = releasedId
+    state.lookup = lookDown + lookPressed * 10.0 + lookReleased * 100.0 + lookTap * 1000.0
+    state.ticks = state.ticks + 1
+    ()
+}
+
+fn draw(~state: ~State) {
+    Draw.clear(Draw.black())
+    Draw.rect(Float.fromInt(state.downCount), state.downX, state.downY, state.downId, true, Draw.white())
+    Draw.rect(Float.fromInt(state.pressedCount), state.pressedX, state.pressedY, state.pressedId, true, Draw.white())
+    Draw.rect(Float.fromInt(state.releasedCount), state.releasedX, state.releasedY, state.releasedId, true, Draw.white())
+    Draw.line(state.lookup, 0.0, 0.0, 1.0, 1.0, Draw.white())
+}
+
+fn done(~state: ~State): Bool { state.ticks >= 4 }
+`;
+
+it.each(['reference', 'ts', 'wasm'] as const)(
+    'carries touch records through Input on %s',
+    async (engine) => {
+        const file = 'examples/platforms/game-2d/apps/empty.lm';
+        const { send, messages } = rawWorker(await workerBundle);
+        send({
+            kind: 'document',
+            operation: 1,
+            engine,
+            source: touchTraceSource,
+            path: playgroundSourcePath(file),
+        });
+        const inputs = [
+            {
+                touchesDown: [
+                    { id: 1, x: 10, y: 20 },
+                    { id: 2, x: 30, y: 40 },
+                ],
+                touchesPressed: [
+                    { id: 1, x: 10, y: 20 },
+                    { id: 2, x: 30, y: 40 },
+                ],
+                touchesReleased: [],
+            },
+            {
+                touchesDown: [{ id: 1, x: 15, y: 25 }],
+                touchesPressed: [],
+                touchesReleased: [{ id: 2, x: 30, y: 40 }],
+            },
+            {
+                touchesDown: [],
+                touchesPressed: [{ id: 3, x: 50, y: 60 }],
+                touchesReleased: [{ id: 3, x: 50, y: 60 }],
+            },
+            { touchesDown: [], touchesPressed: [], touchesReleased: [] },
+        ];
+        for (let request = 1; request <= inputs.length; request++) {
+            await waitForMessage(
+                messages,
+                (message) =>
+                    message.kind === 'suspended' &&
+                    message.operation === 1 &&
+                    message.request === request,
+                `touch frame ${request} on ${engine}`,
+            );
+            expect(messages.at(-1)).toMatchObject({
+                kind: 'suspended',
+                suspension: { kind: 'frame' },
+                request,
+            });
+            send({
+                kind: 'reply',
+                operation: 1,
+                request,
+                value: { ...gameFrame(), ...inputs[request - 1]! },
+            });
+        }
+        await waitForMessage(
+            messages,
+            (message) => message.kind === 'document-complete' && message.operation === 1,
+            `touch completion on ${engine}`,
+        );
+        const events = messages.flatMap((message) =>
+            message.kind === 'platform' ? [message.event] : [],
+        );
+        const frames = events.flatMap((event) =>
+            (event as { kind?: string }).kind === 'frame'
+                ? [(event as { commands: unknown[] }).commands]
+                : [],
+        );
+        const black = { r: 0, g: 0, b: 0, a: 255 };
+        const white = { r: 255, g: 255, b: 255, a: 255 };
+        const frame = (down: number[], pressed: number[], released: number[], lookup: number) => [
+            ['clear', black],
+            ['rect', ...down, true, white],
+            ['rect', ...pressed, true, white],
+            ['rect', ...released, true, white],
+            ['line', lookup, 0, 0, 1, 1, white],
+        ];
+        const zero = [0, 0, 0, 0];
+        expect(frames).toEqual([
+            frame(zero, zero, zero, 0),
+            frame([2, 40, 60, 3], [2, 40, 60, 3], zero, 22),
+            frame([1, 15, 25, 1], zero, [1, 30, 40, 2], 200),
+            frame(zero, [1, 50, 60, 3], [1, 50, 60, 3], 3000),
+            frame(zero, zero, zero, 0),
+        ]);
+        expect(events.at(-1)).toEqual({ kind: 'exit', status: 0 });
+        expect(messages.at(-1)).toMatchObject({
+            kind: 'document-complete',
+            result: { kind: 'platform' },
+        });
     },
     60_000,
 );

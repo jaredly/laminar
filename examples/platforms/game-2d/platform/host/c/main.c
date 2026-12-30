@@ -22,6 +22,7 @@
 #include <SDL.h>
 #include "./laminar_generated/bindings.h"
 #include <ctype.h>
+#include <errno.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -710,6 +711,12 @@ static lm_status draw_triangle(void *context, double a0, double a1, double a2, d
 /* ---- input state ------------------------------------------------------------------------- */
 
 typedef struct {
+    int64_t id;
+    double x;
+    double y;
+} touch_point;
+
+typedef struct {
     char **names;
     size_t *lengths;
     size_t name_count;
@@ -734,6 +741,16 @@ typedef struct {
     uint32_t *released_buttons;
     size_t released_button_count;
     size_t released_button_capacity;
+
+    touch_point *touches;
+    size_t touch_count;
+    size_t touch_capacity;
+    touch_point *touches_pressed;
+    size_t touches_pressed_count;
+    size_t touches_pressed_capacity;
+    touch_point *touches_released;
+    size_t touches_released_count;
+    size_t touches_released_capacity;
 
     double mouse_x;
     double mouse_y;
@@ -841,14 +858,66 @@ static void input_wheel_add(input_state *in, double delta) {
     in->wheel += delta;
 }
 
+static void touch_points_push(touch_point **points, size_t *count, size_t *capacity,
+                              int64_t id, double x, double y) {
+    if (*count == *capacity) {
+        size_t next = *capacity == 0 ? 8 : *capacity * 2;
+        touch_point *grown = realloc(*points, next * sizeof *grown);
+        if (grown == NULL) host_oom();
+        *points = grown;
+        *capacity = next;
+    }
+    (*points)[*count] = (touch_point){id, x, y};
+    *count += 1;
+}
+
+static int input_touch_index(const input_state *in, int64_t id) {
+    for (size_t i = 0; i < in->touch_count; i++) {
+        if (in->touches[i].id == id) return (int)i;
+    }
+    return -1;
+}
+
+/* Touch contacts mirror the key lists: active contacts are held state, while press and release
+ * events accumulate in arrival order until the next frame. */
+static int input_touch_down(input_state *in, int64_t id, double x, double y) {
+    if (input_touch_index(in, id) >= 0) return 0;
+    touch_points_push(&in->touches, &in->touch_count, &in->touch_capacity, id, x, y);
+    touch_points_push(&in->touches_pressed, &in->touches_pressed_count,
+                      &in->touches_pressed_capacity, id, x, y);
+    return 1;
+}
+
+static int input_touch_move(input_state *in, int64_t id, double x, double y) {
+    int index = input_touch_index(in, id);
+    if (index < 0) return 0;
+    in->touches[index].x = x;
+    in->touches[index].y = y;
+    return 1;
+}
+
+static int input_touch_release(input_state *in, int64_t id) {
+    int index = input_touch_index(in, id);
+    if (index < 0) return 0;
+    touch_point ended = in->touches[index];
+    for (size_t i = (size_t)index + 1; i < in->touch_count; i++)
+        in->touches[i - 1] = in->touches[i];
+    in->touch_count -= 1;
+    touch_points_push(&in->touches_released, &in->touches_released_count,
+                      &in->touches_released_capacity, ended.id, ended.x, ended.y);
+    return 1;
+}
+
 static void input_quit(input_state *in) {
     in->quit = 1;
 }
 
-/* Focus loss: drop held keys and buttons so nothing sticks; per-frame events stay as received. */
+/* Focus loss: drop held keys, buttons and touches so nothing sticks; per-frame events stay as
+ * received. */
 static void input_clear_held(input_state *in) {
     in->held_key_count = 0;
     in->held_button_count = 0;
+    in->touch_count = 0;
 }
 
 /* Start a new frame: reset per-frame events, wheel and quit; held state persists. */
@@ -857,6 +926,8 @@ static void input_begin_frame(input_state *in) {
     in->released_key_count = 0;
     in->pressed_button_count = 0;
     in->released_button_count = 0;
+    in->touches_pressed_count = 0;
+    in->touches_released_count = 0;
     in->wheel = 0.0;
     in->quit = 0;
 }
@@ -871,6 +942,9 @@ static void input_state_free(input_state *in) {
     free(in->released_keys);
     free(in->pressed_buttons);
     free(in->released_buttons);
+    free(in->touches);
+    free(in->touches_pressed);
+    free(in->touches_released);
     memset(in, 0, sizeof *in);
 }
 
@@ -882,6 +956,17 @@ static lm_List_String make_names(const input_state *in, const uint32_t *ids, siz
         names = lm_List_String_make_cons(name, names);
     }
     return names;
+}
+
+/* The touches in these records, as a list of the program. */
+static lm_List_Input_Touch make_touches(const touch_point *points, size_t count) {
+    lm_List_Input_Touch touches = lm_List_Input_Touch_make_nil();
+    while (count-- > 0) {
+        lm_Input_Touch touch =
+            lm_Input_Touch_make(points[count].id, points[count].x, points[count].y);
+        touches = lm_List_Input_Touch_make_cons(touch, touches);
+    }
+    return touches;
 }
 
 /* The instance is idle between frames, so a span on it can only fail if the host is wrong. */
@@ -901,10 +986,16 @@ static lm_Input make_input(lm_instance *instance, const input_state *in, double 
     lm_List_String mouse_down = make_names(in, in->held_buttons, in->held_button_count);
     lm_List_String mouse_pressed = make_names(in, in->pressed_buttons, in->pressed_button_count);
     lm_List_String mouse_released = make_names(in, in->released_buttons, in->released_button_count);
+    lm_List_Input_Touch touches_down = make_touches(in->touches, in->touch_count);
+    lm_List_Input_Touch touches_pressed =
+        make_touches(in->touches_pressed, in->touches_pressed_count);
+    lm_List_Input_Touch touches_released =
+        make_touches(in->touches_released, in->touches_released_count);
     /* The fields of a record are in name order. */
     lm_Input made = lm_Input_make(dt, height, keys_down, keys_pressed, keys_released, mouse_down,
                                   mouse_pressed, mouse_released, in->mouse_x, in->mouse_y,
-                                  in->quit != 0, time, in->wheel, width);
+                                  in->quit != 0, time, touches_down, touches_pressed,
+                                  touches_released, in->wheel, width);
     (void)lm_end(instance);
     return made;
 }
@@ -951,43 +1042,99 @@ static int parse_double_token(const char *text, double *out) {
     return 1;
 }
 
+static int parse_int64_token(const char *text, int64_t *out) {
+    if (text[0] == '\0') return 0;
+    errno = 0;
+    char *end = NULL;
+    long long value = strtoll(text, &end, 10);
+    if (end == text || *end != '\0' || errno == ERANGE) return 0;
+    if (value < (long long)INT64_MIN || value > (long long)INT64_MAX) return 0;
+    *out = (int64_t)value;
+    return 1;
+}
+
+/* Parse `<id>,<x>,<y>` for a touch token, restoring the token's bytes afterwards. */
+static int parse_touch_point(char *text, int64_t *id, double *x, double *y) {
+    char *first = strchr(text, ',');
+    if (first == NULL || first == text) return 0;
+    char *second = strchr(first + 1, ',');
+    if (second == NULL || second == first + 1 || strchr(second + 1, ',') != NULL) return 0;
+    char saved_first = *first;
+    char saved_second = *second;
+    *first = '\0';
+    *second = '\0';
+    int ok = parse_int64_token(text, id) && parse_double_token(first + 1, x) &&
+             parse_double_token(second + 1, y);
+    *first = saved_first;
+    *second = saved_second;
+    return ok;
+}
+
+static int token_after_prefix(char *token, const char *prefix, char **value) {
+    size_t length = strlen(prefix);
+    if (strncmp(token, prefix, length) != 0) return 0;
+    *value = token + length;
+    return 1;
+}
+
 /* Apply one script token to the input state. Returns 0 and prints to stderr if malformed. */
 static int apply_script_token(char *token, input_state *in, unsigned long frame) {
-    static const char *const prefixes[] = {
-        "keydown:", "keyup:", "mousedown:", "mouseup:", "mouse:", "wheel:",
-    };
-    for (size_t i = 0; i < sizeof prefixes / sizeof prefixes[0]; i++) {
-        size_t length = strlen(prefixes[i]);
-        if (strncmp(token, prefixes[i], length) == 0) {
-            const char *value = token + length;
-            if (i == 0 || i == 1) {
-                if (value[0] == '\0') goto bad;
-                if (i == 0) input_key_down(in, value, strlen(value));
-                else input_key_up(in, value, strlen(value));
-                return 1;
-            }
-            if (i == 2 || i == 3) {
-                if (value[0] == '\0') goto bad;
-                if (i == 2) input_mouse_down(in, value, strlen(value));
-                else input_mouse_up(in, value, strlen(value));
-                return 1;
-            }
-            if (i == 4) {
-                char *comma = strchr(value, ',');
-                if (comma == NULL || comma == value || strchr(comma + 1, ',') != NULL) goto bad;
-                *comma = '\0';
-                double x = 0.0;
-                double y = 0.0;
-                if (!parse_double_token(value, &x) || !parse_double_token(comma + 1, &y))
-                    goto bad;
-                input_mouse_move(in, x, y);
-                return 1;
-            }
-            double delta = 0.0;
-            if (!parse_double_token(value, &delta)) goto bad;
-            input_wheel_add(in, delta);
-            return 1;
-        }
+    char *value = NULL;
+    if (token_after_prefix(token, "keydown:", &value)) {
+        if (value[0] == '\0') goto bad;
+        input_key_down(in, value, strlen(value));
+        return 1;
+    }
+    if (token_after_prefix(token, "keyup:", &value)) {
+        if (value[0] == '\0') goto bad;
+        input_key_up(in, value, strlen(value));
+        return 1;
+    }
+    if (token_after_prefix(token, "mousedown:", &value)) {
+        if (value[0] == '\0') goto bad;
+        input_mouse_down(in, value, strlen(value));
+        return 1;
+    }
+    if (token_after_prefix(token, "mouseup:", &value)) {
+        if (value[0] == '\0') goto bad;
+        input_mouse_up(in, value, strlen(value));
+        return 1;
+    }
+    if (token_after_prefix(token, "mouse:", &value)) {
+        char *comma = strchr(value, ',');
+        if (comma == NULL || comma == value || strchr(comma + 1, ',') != NULL) goto bad;
+        *comma = '\0';
+        double x = 0.0;
+        double y = 0.0;
+        if (!parse_double_token(value, &x) || !parse_double_token(comma + 1, &y)) goto bad;
+        input_mouse_move(in, x, y);
+        return 1;
+    }
+    if (token_after_prefix(token, "wheel:", &value)) {
+        double delta = 0.0;
+        if (!parse_double_token(value, &delta)) goto bad;
+        input_wheel_add(in, delta);
+        return 1;
+    }
+    if (token_after_prefix(token, "touchdown:", &value)) {
+        int64_t id = 0;
+        double x = 0.0;
+        double y = 0.0;
+        if (!parse_touch_point(value, &id, &x, &y) || !input_touch_down(in, id, x, y)) goto bad;
+        return 1;
+    }
+    if (token_after_prefix(token, "touchmove:", &value)) {
+        int64_t id = 0;
+        double x = 0.0;
+        double y = 0.0;
+        if (!parse_touch_point(value, &id, &x, &y) || !input_touch_move(in, id, x, y)) goto bad;
+        return 1;
+    }
+    if (token_after_prefix(token, "touchup:", &value) ||
+        token_after_prefix(token, "touchcancel:", &value)) {
+        int64_t id = 0;
+        if (!parse_int64_token(value, &id) || !input_touch_release(in, id)) goto bad;
+        return 1;
     }
     if (strcmp(token, "quit") == 0) {
         input_quit(in);

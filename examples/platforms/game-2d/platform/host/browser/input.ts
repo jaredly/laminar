@@ -140,6 +140,9 @@ export function createGameInputBuffer(): GameInputBuffer {
                 keysDown: keysDown(),
                 keysPressed,
                 keysReleased,
+                touchesDown: [],
+                touchesPressed: [],
+                touchesReleased: [],
                 wheel: wheelDelta,
                 quit: quitRequested,
             };

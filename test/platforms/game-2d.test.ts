@@ -296,6 +296,44 @@ describe('game-2d platform contract diagnostics', () => {
             }),
         ).not.toThrow();
     });
+
+    it('exposes Touch lists and lookup helpers to apps', () => {
+        const w = workspace();
+        const text = emptyText.replace(
+            'fn step(mut ~state: mut ~State, _input: Input) {\n    state.ticks = state.ticks + 1\n    ()\n}',
+            `fn step(mut ~state: mut ~State, input: Input) {
+    let foundDown = Input.touchDown(input, 1)
+    let foundPressed = Input.touchPressed(input, 2)
+    let foundReleased = Input.touchReleased(input, 3)
+    let foundAny = Input.findTouch(input.touchesDown, 4)
+    state.ticks = state.ticks + optionId(foundDown) + optionId(foundPressed) + optionId(foundReleased) + optionId(foundAny) + countTouches(input.touchesDown, 0)
+    ()
+}
+fn optionId(found: Option(Input.Touch)): Int {
+    match found {
+        Option.Some(touch) -> touch.id
+        Option.None -> 0
+    }
+}
+fn countTouches(touches: List(Input.Touch), total: Int): Int {
+    match touches {
+        [] -> total
+        [_, ...rest] -> countTouches(rest, total + 1)
+    }
+}`,
+        );
+        const file = w.app('touch-contract', text);
+        expect(() =>
+            prepareProject({
+                file,
+                text,
+                sourceId: file,
+                target: 'native',
+                typeErrors: 'strict',
+                resolveTarget: () => detectTarget('native'),
+            }),
+        ).not.toThrow();
+    });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -400,6 +438,111 @@ fn draw(~state: ~State) {
 }
 
 fn done(~state: ~State): Bool { dup(~state.ticks) >= 100 }
+`;
+
+const TOUCH_TRACE_APP = `app { pf: platform "../platform" }
+
+type State = {
+    downCount: Int,
+    downX: Float,
+    downY: Float,
+    downId: Float,
+    pressedCount: Int,
+    pressedX: Float,
+    pressedY: Float,
+    pressedId: Float,
+    releasedCount: Int,
+    releasedX: Float,
+    releasedY: Float,
+    releasedId: Float,
+    lookup: Float,
+    ticks: Int,
+}
+
+width :: U32
+const width = 320
+height :: U32
+const height = 240
+title :: String
+const title = "touch-trace"
+fps :: U32
+const fps = 20
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Native
+
+fn totals(touches: List(Input.Touch)): (Int, Float, Float, Float) {
+    match touches {
+        [] -> (0, 0.0, 0.0, 0.0)
+        [touch, ...rest] -> {
+            let tx = touch.x
+            let ty = touch.y
+            let tid = Float.fromInt(touch.id)
+            let (count, x, y, id) = totals(rest)
+            (count + 1, x + tx, y + ty, id + tid)
+        }
+    }
+}
+
+fn optionId(found: Option(Input.Touch)): Float {
+    match found {
+        Option.Some(touch) -> Float.fromInt(touch.id)
+        Option.None -> 0.0
+    }
+}
+
+fn init(): State {
+    State.{
+        downCount: 0,
+        downX: 0.0,
+        downY: 0.0,
+        downId: 0.0,
+        pressedCount: 0,
+        pressedX: 0.0,
+        pressedY: 0.0,
+        pressedId: 0.0,
+        releasedCount: 0,
+        releasedX: 0.0,
+        releasedY: 0.0,
+        releasedId: 0.0,
+        lookup: 0.0,
+        ticks: 0,
+    }
+}
+
+fn step(mut ~state: mut ~State, input: Input) {
+    let (downCount, downX, downY, downId) = totals(input.touchesDown)
+    let (pressedCount, pressedX, pressedY, pressedId) = totals(input.touchesPressed)
+    let (releasedCount, releasedX, releasedY, releasedId) = totals(input.touchesReleased)
+    let lookDown = optionId(Input.touchDown(input, 2))
+    let lookPressed = optionId(Input.touchPressed(input, 2))
+    let lookReleased = optionId(Input.touchReleased(input, 2))
+    let lookTap = optionId(Input.touchReleased(input, 3))
+    state.downCount = downCount
+    state.downX = downX
+    state.downY = downY
+    state.downId = downId
+    state.pressedCount = pressedCount
+    state.pressedX = pressedX
+    state.pressedY = pressedY
+    state.pressedId = pressedId
+    state.releasedCount = releasedCount
+    state.releasedX = releasedX
+    state.releasedY = releasedY
+    state.releasedId = releasedId
+    state.lookup = lookDown + lookPressed * 10.0 + lookReleased * 100.0 + lookTap * 1000.0
+    state.ticks = state.ticks + 1
+    ()
+}
+
+fn draw(~state: ~State) {
+    Draw.clear(Draw.black())
+    Draw.rect(Float.fromInt(state.downCount), state.downX, state.downY, state.downId, true, Draw.white())
+    Draw.rect(Float.fromInt(state.pressedCount), state.pressedX, state.pressedY, state.pressedId, true, Draw.white())
+    Draw.rect(Float.fromInt(state.releasedCount), state.releasedX, state.releasedY, state.releasedId, true, Draw.white())
+    Draw.line(state.lookup, 0.0, 0.0, 1.0, 1.0, Draw.white())
+}
+
+fn done(~state: ~State): Bool { state.ticks >= 4 }
 `;
 
 const DRAWLOG_APP = `app { pf: platform "../platform" }
@@ -626,6 +769,82 @@ ${step}`);
             'frame 5 done=0 | clear #000000; skip rect 0.000 0.000 0.000 2.000 1 #ffffff; skip rect 0.000 0.000 0.000 0.000 1 #ffffff; rect 0.050 0.250 320.000 240.000 1 #ffffff; line 70.000 30.000 0.000 0.000 1.000 #ffffff',
             'frame 6 done=0 | clear #000000; skip rect 0.000 0.000 0.000 2.000 1 #ffffff; skip rect 0.000 0.000 0.000 0.000 1 #ffffff; rect 0.050 0.300 320.000 240.000 1 #ffffff; line 70.000 30.000 1.000 0.000 1.000 #ffffff',
         ]);
+    });
+
+    it('drives touch down, move, up and cancel tokens through Input', () => {
+        const artifact = buildApp('touch-trace', TOUCH_TRACE_APP);
+        const result = runHeadless(
+            artifact,
+            'touchdown:1,10,20 touchdown:2,30,40\n' +
+                'touchmove:1,15,25 touchup:2\n' +
+                'touchcancel:1 touchdown:3,50,60 touchup:3\n' +
+                '\n',
+        );
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        const rect = (x: string, y: string, w: string, h: string) =>
+            `rect ${x} ${y} ${w} ${h} 1 #ffffff`;
+        const skip = 'skip rect 0.000 0.000 0.000 0.000 1 #ffffff';
+        const line = (x: string) => `line ${x} 0.000 0.000 1.000 1.000 #ffffff`;
+        const frame = (
+            index: number,
+            done: number,
+            down: string,
+            pressed: string,
+            released: string,
+            x: string,
+        ) =>
+            `frame ${index} done=${done} | clear #000000; ${down}; ${pressed}; ${released}; ${line(x)}`;
+        expect(result.lines).toEqual([
+            frame(0, 0, skip, skip, skip, '0.000'),
+            frame(
+                1,
+                0,
+                rect('2.000', '40.000', '60.000', '3.000'),
+                rect('2.000', '40.000', '60.000', '3.000'),
+                skip,
+                '22.000',
+            ),
+            frame(
+                2,
+                0,
+                rect('1.000', '15.000', '25.000', '1.000'),
+                skip,
+                rect('1.000', '30.000', '40.000', '2.000'),
+                '200.000',
+            ),
+            frame(
+                3,
+                0,
+                skip,
+                rect('1.000', '50.000', '60.000', '3.000'),
+                rect('2.000', '65.000', '85.000', '4.000'),
+                '3000.000',
+            ),
+            frame(4, 1, skip, skip, skip, '0.000'),
+        ]);
+    });
+
+    it('rejects malformed touch tokens and unknown touch ids', () => {
+        const artifact = buildApp('touch-trace-invalid', TOUCH_TRACE_APP);
+        const frame0 =
+            'frame 0 done=0 | clear #000000; skip rect 0.000 0.000 0.000 0.000 1 #ffffff; ' +
+            'skip rect 0.000 0.000 0.000 0.000 1 #ffffff; ' +
+            'skip rect 0.000 0.000 0.000 0.000 1 #ffffff; ' +
+            'line 0.000 0.000 0.000 1.000 1.000 #ffffff';
+        for (const script of [
+            'touchdown:1,10,20 touchdown:1,30,40\n',
+            'touchmove:7,1,2\n',
+            'touchup:7\n',
+            'touchcancel:7\n',
+            'touchdown:1,10\n',
+            'touchdown:one,1,2\n',
+        ]) {
+            const result = runHeadless(artifact, script);
+            expect(result.status).toBe(1);
+            expect(result.lines).toEqual([frame0]);
+            expect(result.stderr).toContain('script error: invalid token');
+        }
     });
 
     it('pong state mutations persist across frames for key and mouse input', () => {

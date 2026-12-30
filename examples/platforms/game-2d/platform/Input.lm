@@ -4,6 +4,15 @@
 // KeyboardEvent.key spellings: named keys like "ArrowUp", "Escape", "Enter",
 // "Tab", and the typed character otherwise, including " ". Mouse buttons are
 // "left", "right" and "middle".
+//
+// Touch records mirror the mouse and key lists. `touchesDown` holds each active
+// contact at its current position; `touchesPressed` and `touchesReleased` are
+// the contacts whose press or release arrived since the previous frame. A
+// released touch carries its last position, and a tap that starts and ends
+// between two frames appears in both `touchesPressed` and `touchesReleased`
+// while being absent from `touchesDown`. Hosts without touch supply empty
+// lists. The order of `touchesDown` is unspecified; use `findTouch` or the
+// `touchDown`/`touchPressed`/`touchReleased` helpers to look up a contact by id.
 type Input = {
     dt: Float,
     time: Float,
@@ -17,6 +26,9 @@ type Input = {
     keysDown: List(String),
     keysPressed: List(String),
     keysReleased: List(String),
+    touchesDown: List(Input.Touch),
+    touchesPressed: List(Input.Touch),
+    touchesReleased: List(Input.Touch),
     wheel: Float,
     quit: Bool
 }
@@ -36,6 +48,12 @@ impl Input {
     // the game understands.
     type TouchMode = [Off, Keys(List(String)), Native]
 
+    // One touch contact. `id` is the host's pointer id and stays the same for
+    // one contact. `x` and `y` are logical canvas pixels, like the mouse
+    // coordinates, and may be outside `0..width` / `0..height` while a captured
+    // drag continues past the canvas edge.
+    type Touch = {id: Int, x: Float, y: Float}
+
     // Input list predicates. `held` is current state; `pressed`/`released` are
     // this frame's events. Mouse buttons use "left"/"right"/"middle". The mouse
     // event predicates are named `button*` rather than `mousePressed`/
@@ -46,4 +64,23 @@ impl Input {
     fn mouseHeld(input: Input, button: String): Bool { contains(input.mouseDown, button) }
     fn buttonPressed(input: Input, button: String): Bool { contains(input.mousePressed, button) }
     fn buttonReleased(input: Input, button: String): Bool { contains(input.mouseReleased, button) }
+
+    // Find the touch with `id` in a touch list, or `None` if that list does not
+    // contain it. Works with any of `touchesDown`, `touchesPressed` and
+    // `touchesReleased`.
+    fn findTouch(touches: List(Touch), id: Int): Option(Touch) {
+        match touches {
+            [] -> Option.None
+            [touch, ...rest] -> if touch.id == id { Option.Some(touch) } else { findTouch(rest, id) }
+        }
+    }
+
+    // Look up an active contact by id in `touchesDown`.
+    fn touchDown(input: Input, id: Int): Option(Touch) { findTouch(input.touchesDown, id) }
+
+    // Look up a contact pressed this frame by id in `touchesPressed`.
+    fn touchPressed(input: Input, id: Int): Option(Touch) { findTouch(input.touchesPressed, id) }
+
+    // Look up a contact released this frame by id in `touchesReleased`.
+    fn touchReleased(input: Input, id: Int): Option(Touch) { findTouch(input.touchesReleased, id) }
 }

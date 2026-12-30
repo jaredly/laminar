@@ -150,6 +150,8 @@ Status: complete.
 
 ### 3. Touch records in `Input` and non-browser hosts (simple)
 
+Status: complete.
+
 - Add `Touch` and the three list fields to `Input.lm`, with the semantics above. Keep the existing
   predicates and add small list helpers only where Asteroids would otherwise duplicate a search.
 - Update the C host's `make_input` in `main.c` to supply empty touch lists, and regenerate the
