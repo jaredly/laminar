@@ -361,7 +361,7 @@ for (const optimize of [true, false])
             expect(ctx.text).toMatch(/rt\.ref<[^(]*>\(\(\)=>own as /);
             expect(ctx.text).not.toMatch(/\brt\.(borrow|project|setPath)\b/);
             // Reading an owned value out of a place copies, moving it out empties the place.
-            expect(ctx.text).toContain('rt.copy(rt.read(');
+            expect(ctx.text).toContain('copyProbe_u2e_Bag(rt.read(');
             expect(ctx.text).toMatch(/const value=own as [^;]*;own=EMPTY;return value;/);
         });
     });

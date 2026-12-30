@@ -94,9 +94,11 @@ export function lowerRead(
         f.plan.directLensParameters.has(place)
     )
         return { kind: 'value', value: runtimeCall('read', [f.reference(place)]) };
-    // What a lens is of may be written later, so a copy through one is always made.
-    if (i.op === 'copy-read' && lens && !path.length)
-        return opaque(`rt.copy(rt.read(${slot(f, i.slot, t.value)}))`);
+    // What a lens is of may be written later, so the read must produce an owned value.
+    if (i.op === 'copy-read' && lens && !path.length) {
+        const read = runtimeCall('read', [{ kind: 'opaque', source: slot(f, i.slot, t.value) }]);
+        return { kind: 'value', value: f.m.copy(t.value, read) };
+    }
     if (cell) declareCell(f, place);
     const base: Expression = lens
         ? { kind: 'opaque', source: `(${cast(f.name(place), 'Lens<unknown,unknown>')}).peek()` }
@@ -127,9 +129,9 @@ function readAt(
         ),
         source: `rt.scalarRead${typeArgs([type(t)])}(${printExpression(base)}${at.length ? ',' + q(at) : ''})`,
     };
-    return copied
-        ? { ...read, value: runtimeCall('copy', [read.value]), source: `rt.copy(${read.source})` }
-        : read;
+    if (!copied) return read;
+    const value = f.m.copy(t, read.value);
+    return { ...read, value, source: printExpression(value) };
 }
 
 /** Reads what a name of a borrowed match is of. */

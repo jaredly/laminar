@@ -228,6 +228,7 @@ function registrationText(m: TsModule): string {
 export function lowerDefinitions(m: TsModule): string {
     const { moduleNames, js, units } = m;
     const freezeName = moduleNames.get('constants/freeze', 'freezeConstant');
+    const copiers = m.copierDeclarations();
     // Iterative, so a long list does not recurse once per cell. Freezing a parent first does not
     // change what its children are, so the result is the same as freezing children first.
     const freezing = [...units.values()].some((u) => u.constant)
@@ -245,6 +246,7 @@ export function lowerDefinitions(m: TsModule): string {
         : '';
     return (
         freezing +
+        (copiers ? copiers + '\n' : '') +
         [...units.values()]
             .map((u) => {
                 const closure = u.entry.instructions.find((i) => i.op === 'closure');

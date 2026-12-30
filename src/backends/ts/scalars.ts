@@ -21,6 +21,7 @@ export function scalarLowering(
     javascript: boolean,
     /** What a failed `assertEqual` needs to know of its operands' type. */
     shape: (t: SemanticType) => DisplayShape,
+    copy: (type: SemanticType, value: Expression) => Expression,
 ) {
     const literal = (v: EncodedLiteral | boolean | string | null): string => {
         if (v === null || typeof v !== 'object') return q(v);
@@ -165,8 +166,10 @@ export function scalarLowering(
         else if (n === 'readBytes') e = `rt.readBytes(${a})`;
         else if (n === 'writeBytes') e = `rt.writeBytes(${a},rt.read(${b}),false,${exact})`;
         else if (n === 'writeFile') e = `rt.writeBytes(${a},${b},true,${exact})`;
-        else if (n === 'dup') e = `rt.copy(rt.read(${a}))`;
-        else return fail(`Native ${n} is not supported in Phase 1`);
+        else if (n === 'dup') {
+            if (t.result.tag !== 'plain') return fail('dup result type');
+            e = printExpression(copy(t.result.value, call('rt.read', [values[0]!])));
+        } else return fail(`Native ${n} is not supported in Phase 1`);
         return { kind: 'opaque', source: e };
     };
     const nativeCall = (instance: Instance, operands: readonly string[]): string =>

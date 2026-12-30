@@ -145,7 +145,7 @@ as `number`, exact `Int` as `bigint`.
 
 A top-level `const` is built the first time it is read, once for the loaded module, and kept deeply
 frozen: every read in the program is that one object, which nothing can change through any alias. An
-exported constant gives its host a copy (`rt.copy`) of its own, never the program's object.
+exported constant gives its host an independent copy of the value.
 
 `Char` and `Vector` are exported by the inlined runtime, so a consumer can construct
 them (a `Char` takes a code point). Nominal type aliases are exported as `N_<Name>`.
@@ -210,10 +210,11 @@ keep(2 ** 60); // throws LaminarTrap('int-range')
 The runtime holds lens constructors (`slot`, `element`, `part`, `ref`, `cell`, `lent`, `scoped`,
 `tupleLens`, `constructorLens`), `Char`, `Vector`, numeric dictionaries, structural
 equality, deep copy, display, the ambient dependency context, `LaminarTrap` /
-`LaminarThrow`, and the natives. It imports nothing platform-specific. A read of a plain
-binding, or of a plain dependency (`#x`), is an alias, not a copy: `rt.copy` is emitted only for
-an owned copy, such as an explicit `dup`/`!` or the implicit copy of a plain value into `mut` storage. A closure the
-checker finds shareable (no state or linear capture) is not affine at runtime either.
+`LaminarThrow`, and the natives. It imports nothing platform-specific. A shared read of a plain
+binding or dependency (`#x`) creates an alias. An owned read, such as an explicit `dup`/`!` or
+the implicit copy of a plain value into `mut` storage, uses a private copier for the value's type.
+The copier shares immutable scalars, allocates fresh writable containers, and uses `rt.copy`
+for parts whose runtime shape remains unknown, including closures.
 
 A lens on a part of a value is a pointer: `slot` holds the object and the key, `element` the vector
 and the index, and a write changes the object in place. Lending a lens on passes the same pointer.
