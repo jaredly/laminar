@@ -69,7 +69,7 @@ Implicit allocations (strings, string building, copies, lists, boxes, closure en
 
 - C writes `laminar: out of memory during <operation>` to stderr, flushes stdout and exits with status 71 (`EX_OSERR`). Size arithmetic that would wrap `size_t` during an implicit allocation reports the same way, since no such request could be satisfied.
 - The typed-IR reference reports the engine's allocation `RangeError` as the `out-of-memory` diagnostic with the message `laminar: out of memory during evaluation`. Other `RangeError`s, such as stack overflow, pass through unchanged.
-- A standalone C executable whose main stack is exhausted writes `laminar: stack exhaustion: recursion is too deep` to stderr and exits with status 71 (`src/backends/c/stack-guard.ts`). Libraries and hosted builds install no signal handler.
+- A standalone C executable whose main stack is exhausted writes `laminar: stack exhaustion: recursion is too deep` to stderr and exits with status 71 (`src/backends/c/stack-guard.ts`). So does one built for the default platform. Libraries and builds with another host's `main` install no signal handler.
 - Go's allocation failure is fatal to the process and keeps the Go runtime's own report. It cannot be recovered through the language ABI. JavaScript host-wide exhaustion likewise cannot always be intercepted.
 
 So the intended end claim is that no source-reachable domain or representation failure traps; host memory exhaustion is an external execution failure with a diagnostic message (Go's and, where the engine gives no catchable error, JavaScript's are their runtimes' own).

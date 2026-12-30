@@ -1558,12 +1558,15 @@ the exceptions:
 - **Host memory exhaustion** in an implicit allocation aborts the program with a message. The
   standalone C executable names the operation and exits with status 71. Representation limits, such
   as `ResourceLimit`, are raised as checked errors before anything is allocated.
-- **Stack exhaustion** from deep recursion is fatal. Standalone C executables print
-  `laminar: stack exhaustion: recursion is too deep` and exit with status 71. Other hosts and
-  builds do what their runtime does: Go, TypeScript and direct Wasm report the runtime's own
-  error. Some C builds stay silent: platform builds with the host's own `main`, C libraries,
-  hot-reload hosts, C that `laminar emit` writes for a hand-built program, threads other than the
-  main thread, and an unlimited stack limit.
+- **Stack exhaustion** from deep recursion is fatal. C executables for the default platform, from
+  `laminar run` or `laminar build`, print `laminar: stack exhaustion: recursion is too deep` and
+  exit with status 71. So do standalone C executables. Go, TypeScript and direct Wasm report their
+  runtime's own error. The other C builds get no signal handler and die of a segmentation fault:
+  platforms whose host has its own `main`, C libraries, threads other than the main thread, and an
+  unlimited stack limit.
+- **A program that a signal ends** cannot say why. `laminar run` names the signal, as in
+  `laminar: the program was ended by SIGSEGV (often a stack overflow: recursion that is too deep)`.
+  An executable from `laminar build` that you start yourself leaves that to your shell.
 - **Default `ts` integers.** The default TypeScript target keeps `Int` within ±(2^53 − 1). A result
   outside that range stops the program with `LaminarTrap: Int exceeds the safe range; use exact
   integers`, even when the throws row is empty. This is a current limitation and an open design

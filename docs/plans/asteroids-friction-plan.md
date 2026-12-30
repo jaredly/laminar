@@ -106,7 +106,7 @@ Before this lands:
 [Unboxed records](unboxed-records-plan.md) changes which records need a drop. Whichever lands second
 should recheck these shapes.
 
-## Phase 2: say why a program died (simple)
+## Phase 2: say why a program died (simple) — complete
 
 A program from `laminar build` that overflows its stack segfaults with no message, and `laminar run`
 exits with 70 and prints nothing. The stack guard is linked only into executables whose `main` comes

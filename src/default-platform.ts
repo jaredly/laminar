@@ -138,7 +138,10 @@ const runtimeServices = {
 } as const;
 
 const adapters = {
-    'c-native': { runtimeServices, assembly: { sources: ['host/c/main.c'] } },
+    'c-native': {
+        runtimeServices,
+        assembly: { sources: ['host/c/main.c', 'host/c/stack-guard.c'] },
+    },
     'go-native': { runtimeServices, assembly: { module: 'host/go' } },
     'ts-node': { runtimeServices, assembly: { module: 'host/ts-node', entry: 'index.ts' } },
     'ts-browser': {
