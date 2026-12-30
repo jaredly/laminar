@@ -15,6 +15,7 @@ import { executeTypedProgram } from '@/src/eval-typed.ts';
 import { buildTs, type TsSample } from '@/src/backends/ts/build.ts';
 import { createRuntime, Vector, type Lens } from '@/src/backends/ts/runtime.ts';
 import {
+    copyThenToggleSource,
     rebuildMiddleSource,
     toggleMiddleSource,
     readItemsSource,
@@ -1337,4 +1338,15 @@ describe('measurement programs keep their meaning', () => {
             { name: 'read 10 items 12 times', source: readItemsSource(10, 12) },
         ]);
     });
+});
+
+it('copy then toggle leaves the original list unchanged', () => {
+    const source = copyThenToggleSource(8, 5);
+    const result = executeTypedProgram(checkSource(checkedEntry(source)), {
+        maxSteps: 20_000_000,
+        seed: 7,
+        stdout: () => {},
+    });
+    expect(canonical(result)).toEqual({ tag: 'CorpusReturned', items: [[0, 1]] });
+    pointerGate([{ name: 'copy then toggle', source }]);
 });
