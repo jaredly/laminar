@@ -142,7 +142,8 @@ the host without extra flags.
   (or **a/d**) turn, **ArrowUp** (or **w**) thrusts, **space** or the left mouse button fires,
   **Enter** restarts after the game ends and **Escape** quits. Shooting asteroids scores; each one
   destroyed gives birth to a clump of boids, which flock and steer around the asteroids, and
-  shooting (-50) or ramming (-25) a boid costs points. **2** starts stress mode (2000 asteroids,
+  shooting (-50) or ramming (-25) a boid costs points, bursts it into outward streaks, and shows the
+  lost points in red. **2** starts stress mode (2000 asteroids,
   invulnerable ship, rapid fire), **=** and **-** double and halve the asteroids (250 to 32000), and
   **1** returns to the classic game. Build with `--optimize` when measuring; the debug overlay
   below shows frame times:

@@ -3,8 +3,9 @@ app { pf: platform "../platform" }
 // Asteroids with flocking space-boids, on the game-2d platform. It is also a stress test.
 //
 // Shoot asteroids for points; big ones split in two. Every asteroid destroyed gives birth to a
-// clump of boids, which flock and steer around the asteroids. Shooting or ramming a boid costs
-// points. Ramming an asteroid costs a life.
+// clump of boids, which burst away from the asteroid's center, flock, and steer around the
+// asteroids. Shooting or ramming a boid bursts it into streaks and costs points, shown as a red
+// number where it died. Ramming an asteroid costs a life.
 //
 // Controls: left/right (or a/d) turn, up (or w) thrusts, space or the left mouse button fires, Enter
 // restarts after the game
@@ -21,6 +22,10 @@ type Asteroid = {x: Float, y: Float, vx: Float, vy: Float, r: Float, size: Int, 
 type Boid = {x: Float, y: Float, vx: Float, vy: Float}
 
 type Bullet = {x: Float, y: Float, vx: Float, vy: Float, life: Float}
+
+type Spark = {x: Float, y: Float, vx: Float, vy: Float, life: Float}
+
+type Popup = {x: Float, y: Float, delta: Int, life: Float}
 
 type State = {
     seed: U32,
@@ -49,6 +54,10 @@ type State = {
     boidCount: Int,
     bullets: Vector(Bullet),
     bulletCount: Int,
+    sparks: Vector(Spark),
+    sparkCount: Int,
+    popups: Vector(Popup),
+    popupCount: Int,
 }
 
 // The flocking sums of one boid, gathered from its neighbours.
@@ -150,16 +159,55 @@ fn addBoid(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, x: Float, y: Flo
     }
 }
 
-// Boids born together start close and heading much the same way, so they flock at once.
+// Boids born together start close and heading away from where they spawned, so they leave the
+// asteroid's center in a burst and then flock.
 fn addClump(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, mut ~seed: mut ~U32, x: Float, y: Float, members: Int) {
-    let vx = between(~seed, -110.0, 110.0)
-    let vy = between(~seed, -110.0, 110.0)
     for _ in 0..members {
-        let bx = wrap(x + between(~seed, -14.0, 14.0), widthF())
-        let by = wrap(y + between(~seed, -14.0, 14.0), heightF())
-        let dvx = between(~seed, -15.0, 15.0)
-        let dvy = between(~seed, -15.0, 15.0)
-        addBoid(~boids, ~count, bx, by, vx + dvx, vy + dvy)
+        let ox = between(~seed, -14.0, 14.0)
+        let oy = between(~seed, -14.0, 14.0)
+        let bx = wrap(x + ox, widthF())
+        let by = wrap(y + oy, heightF())
+        let len = length(ox, oy)
+        let dirX = if len > 0.001 { ox / len } else { 1.0 }
+        let dirY = if len > 0.001 { oy / len } else { 0.0 }
+        let speed = between(~seed, 75.0, 140.0)
+        let dvx = between(~seed, -12.0, 12.0)
+        let dvy = between(~seed, -12.0, 12.0)
+        addBoid(~boids, ~count, bx, by, dirX * speed + dvx, dirY * speed + dvy)
+    }
+}
+
+fn addSpark(mut ~sparks: mut ~Vector(Spark), mut ~count: mut ~Int, x: Float, y: Float, vx: Float, vy: Float, life: Float) {
+    let n = dup(~count)
+    if n < Vector.size(~sparks) {
+        sparks[n] = Spark.{x: dup(x), y: dup(y), vx: dup(vx), vy: dup(vy), life: dup(life)}
+        count = n + 1
+        ()
+    } else {
+        ()
+    }
+}
+
+// A burst of streaks flying outward from where a boid died.
+fn explodeBoid(mut ~sparks: mut ~Vector(Spark), mut ~count: mut ~Int, mut ~seed: mut ~U32, x: Float, y: Float) {
+    for _ in 0..12 {
+        let rx = between(~seed, -1.0, 1.0)
+        let ry = between(~seed, -1.0, 1.0)
+        let inv = 1.0 / maxF(length(rx, ry), 0.001)
+        let speed = between(~seed, 140.0, 320.0)
+        let life = between(~seed, 0.28, 0.55)
+        addSpark(~sparks, ~count, x, y, rx * inv * speed, ry * inv * speed, life)
+    }
+}
+
+fn addPopup(mut ~popups: mut ~Vector(Popup), mut ~count: mut ~Int, x: Float, y: Float, delta: Int) {
+    let n = dup(~count)
+    if n < Vector.size(~popups) {
+        popups[n] = Popup.{x: dup(x), y: dup(y), delta: dup(delta), life: 0.9}
+        count = n + 1
+        ()
+    } else {
+        ()
     }
 }
 
@@ -180,6 +228,20 @@ fn removeBoid(mut ~boids: mut ~Vector(Boid), mut ~count: mut ~Int, i: Int) {
 fn removeBullet(mut ~bullets: mut ~Vector(Bullet), mut ~count: mut ~Int, i: Int) {
     let last = dup(~count) - 1
     bullets[i] = dup(~bullets[last])
+    count = dup(last)
+    ()
+}
+
+fn removeSpark(mut ~sparks: mut ~Vector(Spark), mut ~count: mut ~Int, i: Int) {
+    let last = dup(~count) - 1
+    sparks[i] = dup(~sparks[last])
+    count = dup(last)
+    ()
+}
+
+fn removePopup(mut ~popups: mut ~Vector(Popup), mut ~count: mut ~Int, i: Int) {
+    let last = dup(~count) - 1
+    popups[i] = dup(~popups[last])
     count = dup(last)
     ()
 }
@@ -235,6 +297,8 @@ fn reset(mut ~state: mut ~State, stress: Bool) {
     let count = dup(~state.stressCount)
     let asteroidRoom = if stress { count * 2 } else { 512 }
     let boidRoom = if stress { 3000 } else { 600 }
+    let sparkRoom = if stress { 2048 } else { 512 }
+    let popupRoom = if stress { 128 } else { 64 }
     state.stress = dup(stress)
     state.score = 0
     state.lives = 3
@@ -248,6 +312,10 @@ fn reset(mut ~state: mut ~State, stress: Bool) {
     state.boidCount = 0
     state.bullets = Vector.array(64, Bullet.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, life: 0.0})
     state.bulletCount = 0
+    state.sparks = Vector.array(sparkRoom, Spark.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, life: 0.0})
+    state.sparkCount = 0
+    state.popups = Vector.array(popupRoom, Popup.{x: 0.0, y: 0.0, delta: 0, life: 0.0})
+    state.popupCount = 0
     centerShip(~state)
     if stress {
         addStressAsteroids(~state.asteroids, ~state.asteroidCount, ~state.seed, count)
@@ -286,6 +354,10 @@ fn init(): State {
         boidCount: 0,
         bullets: [::],
         bulletCount: 0,
+        sparks: [::],
+        sparkCount: 0,
+        popups: [::],
+        popupCount: 0,
     }
     try {
         reset(~state, false)
@@ -382,6 +454,54 @@ fn moveBullets(mut ~bullets: mut ~Vector(Bullet), mut ~count: mut ~Int, i: Int, 
             moveBullets(~bullets, ~count, i, dt)
         } else {
             moveBullets(~bullets, ~count, i + 1, dt)
+        }
+    } else {
+        ()
+    }
+}
+
+fn moveSpark(mut ~spark: mut ~Spark, dt: Float) {
+    spark.life = dup(~spark.life) - dt
+    let drag = maxF(0.0, 1.0 - 1.8 * dt)
+    spark.x = dup(wrap(dup(~spark.x) + dup(~spark.vx) * dt, widthF()))
+    spark.y = dup(wrap(dup(~spark.y) + dup(~spark.vy) * dt, heightF()))
+    spark.vx = dup(~spark.vx) * drag
+    spark.vy = dup(~spark.vy) * drag
+    ()
+}
+
+fn spentSpark(~spark: ~Spark): Bool { dup(~spark.life) <= 0.0 }
+
+fn moveSparks(mut ~sparks: mut ~Vector(Spark), mut ~count: mut ~Int, i: Int, dt: Float) {
+    if i < dup(~count) {
+        moveSpark(~sparks[i], dt)
+        if spentSpark(~sparks[i]) {
+            removeSpark(~sparks, ~count, i)
+            moveSparks(~sparks, ~count, i, dt)
+        } else {
+            moveSparks(~sparks, ~count, i + 1, dt)
+        }
+    } else {
+        ()
+    }
+}
+
+fn movePopup(mut ~popup: mut ~Popup, dt: Float) {
+    popup.life = dup(~popup.life) - dt
+    popup.y = dup(~popup.y) - 36.0 * dt
+    ()
+}
+
+fn spentPopup(~popup: ~Popup): Bool { dup(~popup.life) <= 0.0 }
+
+fn movePopups(mut ~popups: mut ~Vector(Popup), mut ~count: mut ~Int, i: Int, dt: Float) {
+    if i < dup(~count) {
+        movePopup(~popups[i], dt)
+        if spentPopup(~popups[i]) {
+            removePopup(~popups, ~count, i)
+            movePopups(~popups, ~count, i, dt)
+        } else {
+            movePopups(~popups, ~count, i + 1, dt)
         }
     } else {
         ()
@@ -594,6 +714,15 @@ fn destroyAsteroid(mut ~state: mut ~State, i: Int) {
     addClump(~state.boids, ~state.boidCount, ~state.seed, x, y, 6)
 }
 
+// Remove a boid, burst it into streaks, and float the lost points above the spot.
+fn killBoid(mut ~state: mut ~State, i: Int, penalty: Int) {
+    let {x, y} = dup(~state.boids[i])
+    removeBoid(~state.boids, ~state.boidCount, i)
+    state.score = dup(~state.score) - penalty
+    explodeBoid(~state.sparks, ~state.sparkCount, ~state.seed, x, y)
+    addPopup(~state.popups, ~state.popupCount, x, y, 0 - penalty)
+}
+
 fn shootThings(mut ~state: mut ~State, b: Int) {
     if b < dup(~state.bulletCount) {
         let bullet = dup(~state.bullets[b])
@@ -608,8 +737,7 @@ fn shootThings(mut ~state: mut ~State, b: Int) {
             let boid = boidAt(~state.boids, 0, dup(~state.boidCount), x, y, 6.0)
             if boid >= 0 {
                 removeBullet(~state.bullets, ~state.bulletCount, b)
-                removeBoid(~state.boids, ~state.boidCount, boid)
-                state.score = dup(~state.score) - 50
+                killBoid(~state, boid, 50)
                 shootThings(~state, b)
             } else {
                 shootThings(~state, b + 1)
@@ -625,8 +753,7 @@ fn ramThings(mut ~state: mut ~State) {
     let y = dup(~state.shipY)
     let boid = boidAt(~state.boids, 0, dup(~state.boidCount), x, y, 12.0)
     if boid >= 0 {
-        removeBoid(~state.boids, ~state.boidCount, boid)
-        state.score = dup(~state.score) - 25
+        killBoid(~state, boid, 25)
         ()
     } else {
         ()
@@ -654,6 +781,8 @@ fn advance(mut ~state: mut ~State, left: Bool, right: Bool, thrust: Bool, trigge
         ()
     }
     moveBullets(~state.bullets, ~state.bulletCount, 0, dt)
+    moveSparks(~state.sparks, ~state.sparkCount, 0, dt)
+    movePopups(~state.popups, ~state.popupCount, 0, dt)
     for mut ~rock in ~Vector.slice(0, state.asteroidCount, ~state.asteroids) {
         moveAsteroid(~rock, dt)
     }
@@ -760,6 +889,8 @@ fn draw(~state: ~State) {
         for i in 0..state.boidCount { drawBoid(~state.boids[i]) }
         for i in 0..state.bulletCount { drawBullet(~state.bullets[i]) }
         drawShip(~state)
+        for i in 0..state.sparkCount { drawSpark(~state.sparks[i]) }
+        for i in 0..state.popupCount { drawPopup(~state.popups[i]) }
     } catch {
         _ -> Draw.text(20.0, 20.0, 2.0, "DRAW ERROR", Draw.red())
     }
@@ -797,6 +928,25 @@ fn drawBoid(~boid: ~Boid) {
 
 fn drawBullet(~bullet: ~Bullet) {
     Draw.rect(dup(~bullet.x) - 1.5, dup(~bullet.y) - 1.5, 3.0, 3.0, true, Draw.yellow())
+}
+
+// A short streak trailing behind the spark as it flies outward.
+fn drawSpark(~spark: ~Spark) {
+    let x = dup(~spark.x)
+    let y = dup(~spark.y)
+    let vx = dup(~spark.vx)
+    let vy = dup(~spark.vy)
+    let tail = minF(dup(~spark.life) * 2.0, 1.0) * 0.055
+    Draw.line(x, y, x - vx * tail, y - vy * tail, 2.0, Draw.rgb(255, 170, 60))
+}
+
+fn drawPopup(~popup: ~Popup) {
+    let x = dup(~popup.x)
+    let y = dup(~popup.y)
+    let delta = dup(~popup.delta)
+    let text = "${delta}"
+    let color = if delta < 0 { Draw.red() } else { Draw.green() }
+    Draw.text(x - Draw.textWidth(text, 2.0) * 0.5, y, 2.0, text, color)
 }
 
 fn drawShip(~state: ~State) {
