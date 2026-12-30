@@ -24,7 +24,10 @@ export class HttpStreams {
     #next = 0n;
     #streams = new Map<bigint, Stream>();
 
-    constructor(private readonly request: FetchStream = (url, options) => fetch(url, options)) {}
+    constructor(
+        private readonly request: FetchStream = (url, options) =>
+            fetch(url, { ...options, cache: 'no-store' }),
+    ) {}
 
     /** Reserve a handle synchronously. The first read starts the request after cleanup is in scope. */
     open(url: string): bigint {

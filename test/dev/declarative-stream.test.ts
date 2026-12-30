@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { rmSync } from 'node:fs';
-import { createServer, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { startDevServer, type DevServer } from '@/cli/dev/server.ts';
 import { DevSession } from '@/src/dev/session.ts';
@@ -20,42 +18,81 @@ if (lookup.status === 'UNAVAILABLE') {
 setDefaultTimeout(120_000);
 
 type Request = {
-    response: ServerResponse;
+    response: {
+        write(chunk: string | Uint8Array): void;
+        end(chunk: string): void;
+        destroy(): void;
+    };
     closed: Promise<boolean>;
+    active(): boolean;
 };
 
 /** Each response stays open until the test closes it or the app cancels the request. */
-async function streamServer() {
+function streamServer() {
     const queued: Request[] = [];
     let waiting: ((request: Request) => void) | undefined;
-    const server = createServer((_, response) => {
-        response.writeHead(200, {
-            'Access-Control-Allow-Origin': '*',
-            'Content-Type': 'text/plain; charset=utf-8',
-        });
-        response.flushHeaders();
-        const closed = new Promise<boolean>((resolve) =>
-            response.once('close', () => resolve(response.writableFinished)),
-        );
-        const request = { response, closed };
-        if (waiting) {
-            const deliver = waiting;
-            waiting = undefined;
-            deliver(request);
-        } else queued.push(request);
+    const encoder = new TextEncoder();
+    const server = Bun.serve({
+        hostname: '127.0.0.1',
+        port: 0,
+        fetch(request) {
+            if (request.method !== 'GET' || new URL(request.url).pathname !== '/stream')
+                return new Response(null, { status: 404 });
+            const { promise: closed, resolve } = Promise.withResolvers<boolean>();
+            let open = !request.signal.aborted;
+            const finish = (complete: boolean) => {
+                open = false;
+                resolve(complete);
+            };
+            request.signal.addEventListener('abort', () => finish(false), { once: true });
+            const body = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    const write = (chunk: string | Uint8Array) =>
+                        controller.enqueue(
+                            typeof chunk === 'string' ? encoder.encode(chunk) : chunk,
+                        );
+                    const response = {
+                        write,
+                        end(chunk: string) {
+                            write(chunk);
+                            controller.close();
+                            finish(true);
+                        },
+                        destroy() {
+                            controller.error(new Error('Fixture closed the response early'));
+                            finish(false);
+                        },
+                    };
+                    const stream = { response, closed, active: () => open };
+                    if (waiting) {
+                        const deliver = waiting;
+                        waiting = undefined;
+                        deliver(stream);
+                    } else queued.push(stream);
+                },
+                cancel() {
+                    finish(false);
+                },
+            });
+            return new Response(body, {
+                headers: {
+                    'Access-Control-Allow-Origin': '*',
+                    'Content-Type': 'text/plain; charset=utf-8',
+                },
+            });
+        },
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     return {
-        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/stream`,
+        url: new URL('/stream', server.url).href,
         next(): Promise<Request> {
-            const request = queued.shift();
-            return request
-                ? Promise.resolve(request)
-                : new Promise((resolve) => (waiting = resolve));
+            while (queued.length) {
+                const request = queued.shift()!;
+                if (request.active()) return Promise.resolve(request);
+            }
+            return new Promise((resolve) => (waiting = resolve));
         },
         close() {
-            server.closeAllConnections();
-            server.close();
+            server.stop(true);
         },
     };
 }
@@ -64,7 +101,7 @@ const suite = lookup.status === 'found' ? describe : describe.skip;
 suite('declarative stream in Chromium', () => {
     let browser: Browser;
     let server: DevServer | undefined;
-    let streams: Awaited<ReturnType<typeof streamServer>>;
+    let streams: ReturnType<typeof streamServer>;
     let temporary: string;
     const logs: string[] = [];
 
@@ -73,7 +110,7 @@ suite('declarative stream in Chromium', () => {
             executablePath: (lookup as { executable: string }).executable,
             headless: true,
         });
-        streams = await streamServer();
+        streams = streamServer();
         temporary = temporaryDirectory();
         const project = declarativeUiIn(temporary, 'stream');
         const main = 'apps/stream/main.lm';
@@ -101,6 +138,10 @@ suite('declarative stream in Chromium', () => {
         const page = await browser.newPage();
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(String(error)));
+        page.on('console', (message) => {
+            if (message.type() === 'error' && message.text().includes('Laminar UI entry'))
+                errors.push(message.text());
+        });
         try {
             if (controlClock) await page.clock.install({ time: new Date('2026-01-01') });
             await page.goto(server!.url);
@@ -109,9 +150,14 @@ suite('declarative stream in Chromium', () => {
             await run(page);
             expect(errors).toEqual([]);
         } catch (error) {
-            throw new Error([...logs, ...errors].join('\n') || 'Declarative stream failed', {
-                cause: error,
-            });
+            const app = await page
+                .locator('#app')
+                .textContent({ timeout: 1000 })
+                .catch(() => null);
+            throw new Error(
+                [...logs, ...errors, app].filter(Boolean).join('\n') || 'Declarative stream failed',
+                { cause: error },
+            );
         } finally {
             await page.close();
         }
@@ -149,7 +195,6 @@ suite('declarative stream in Chromium', () => {
             response.write(Buffer.from([0x61, 0xe2]));
             await text(page, 'Text: a');
             await text(page, 'Status: receiving');
-            expect(response.writableEnded).toBe(false);
             await click(page, 'Mark');
             await text(page, 'Marks: 1');
             await click(page, 'Reorder panels');
