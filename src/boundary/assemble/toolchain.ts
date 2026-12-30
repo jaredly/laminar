@@ -204,6 +204,11 @@ const SAFE_INJECTION_VALUES: Readonly<Record<string, string>> = {
 const ENVIRONMENT_KEYS =
     /^(PATH|HOME|GO[A-Z0-9_]*|CGO[A-Z0-9_]*|CC$|CXX$|CFLAGS$|CPPFLAGS$|CXXFLAGS$|LDFLAGS$|LIBRARY_PATH$|COMPILER_PATH$|GCC_EXEC_PREFIX$|PKG_CONFIG_PATH$|SDKROOT$|DEVELOPER_DIR$|MACOSX_DEPLOYMENT_TARGET$|IPHONEOS_DEPLOYMENT_TARGET$|TMPDIR$|TMP$|TEMP$|LANG$|LC_[A-Z]*$|SOURCE_DATE_EPOCH$|SystemRoot$|SYSTEMROOT$|WINDIR$|PATHEXT$|USERPROFILE$)/;
 
+// Windows environment names are case-insensitive and commonly arrive as `Path`, `windir`, etc.
+// Normalize them to upper case so the allowlist, injection checks and fingerprint are stable.
+const normalizeEnvironmentKey = (key: string): string =>
+    process.platform === 'win32' ? key.toUpperCase() : key;
+
 /**
  * Sanitize the environment and hash the build-affecting subset. When the caller explicitly
  * supplies an environment, unsafe injection variables are reported instead of silently used;
@@ -217,13 +222,16 @@ export function sanitizeEnvironment(
 ): SanitizedEnvironment {
     // Only this allowlist reaches foreign tools. Unknown shell/runtime variables cannot
     // secretly influence a build while remaining absent from its environment fingerprint.
-    const env: NodeJS.ProcessEnv = Object.fromEntries(
-        Object.entries(supplied ?? process.env).filter(
-            ([key]) =>
-                ENVIRONMENT_KEYS.test(key) ||
-                INJECTION_VARIABLES.includes(key as (typeof INJECTION_VARIABLES)[number]),
-        ),
-    );
+    const env: NodeJS.ProcessEnv = {};
+    for (const [rawKey, value] of Object.entries(supplied ?? process.env)) {
+        if (value === undefined) continue;
+        const key = normalizeEnvironmentKey(rawKey);
+        if (
+            ENVIRONMENT_KEYS.test(key) ||
+            INJECTION_VARIABLES.includes(key as (typeof INJECTION_VARIABLES)[number])
+        )
+            env[key] = value;
+    }
     const problems: EnvironmentProblem[] = [];
     if (supplied) {
         for (const name of INJECTION_VARIABLES) {
@@ -240,7 +248,8 @@ export function sanitizeEnvironment(
     delete env.CPATH;
     delete env.C_INCLUDE_PATH;
     delete env.CPLUS_INCLUDE_PATH;
-    for (const [name, value] of Object.entries(defaults)) env[name] = value;
+    for (const [name, value] of Object.entries(defaults))
+        env[normalizeEnvironmentKey(name)] = value;
     const relevant = Object.fromEntries(
         Object.entries(env)
             .filter(([key, value]) => value !== undefined && ENVIRONMENT_KEYS.test(key))

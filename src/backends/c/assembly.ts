@@ -101,7 +101,7 @@ export function invokeC(
         const stat = lstatSync(output);
         if (!stat.isFile())
             return diag('assembly/tool-failure', `C build did not produce ${product}`, 'tool');
-        if ((stat.mode & 0o111) === 0) chmodSync(output, 0o755);
+        if (process.platform !== 'win32' && (stat.mode & 0o111) === 0) chmodSync(output, 0o755);
     } catch (error) {
         return diag(
             'assembly/tool-failure',

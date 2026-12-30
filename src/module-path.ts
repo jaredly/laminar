@@ -22,6 +22,10 @@ export function validateImportPath(path: string): void {
             `Invalid import path "${path}"; use lowercase directories and a capitalized type name`,
         );
 }
+/** Host filesystem path in the slash-separated form module identities use (Windows backslashes too). */
+export function toModulePath(path: string): string {
+    return path.replace(/\\/g, '/');
+}
 export function normalizeModulePath(path: string): string {
     const absolute = path.startsWith('/');
     const result: string[] = [];

@@ -12,7 +12,7 @@ import { parseSource } from '../src/parse.ts';
 import { runWasm } from '../src/backends/wasm/run.ts';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
-import { typeIdentifier } from '../src/module-path.ts';
+import { typeIdentifier, toModulePath } from '../src/module-path.ts';
 /**
  * Laminar compiler command.
  *
@@ -680,7 +680,7 @@ async function main(argv: string[]): Promise<number> {
         const args = parseArgs(argv);
         file = args.file;
         const source = readFileSync(file, 'utf8');
-        const canonical = realpathSync(file);
+        const canonical = toModulePath(realpathSync(file));
         if (args.command === 'deps') {
             const { prepareGoDependencies } = await import('../src/go-deps.ts');
             const result = prepareGoDependencies({
@@ -700,7 +700,7 @@ async function main(argv: string[]): Promise<number> {
         if (args.target === 'lean') {
             const code = compileLeanSource(source, args.definition!, {
                 pure: args.pure,
-                source: { id: canonical, path: resolve(file) },
+                source: { id: canonical, path: toModulePath(resolve(file)) },
                 host: createFilesystemModuleHost(),
                 sourceRoot: args.sourceRoot,
                 session: args.noCache ? undefined : sessionOf(itemCacheForCommand()),
@@ -745,7 +745,7 @@ async function main(argv: string[]): Promise<number> {
             typeErrors,
             onTypeErrors,
             pure: args.pure,
-            source: { id: canonical, path: resolve(file) },
+            source: { id: canonical, path: toModulePath(resolve(file)) },
             host: createFilesystemModuleHost(),
             sourceRoot: args.sourceRoot,
             session,

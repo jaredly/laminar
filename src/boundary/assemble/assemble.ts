@@ -268,7 +268,9 @@ function inventoryStage(
                 path: child,
                 role,
                 sha256: fileSha(join(stage, child)),
-                executable: role === 'executable' && (stat.mode & 0o111) !== 0,
+                executable:
+                    role === 'executable' &&
+                    (process.platform === 'win32' || (stat.mode & 0o111) !== 0),
             });
         }
     };

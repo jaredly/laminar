@@ -47,6 +47,7 @@ import { CompileError } from './frontend.ts';
 import type { CheckOptions, GraphOptions } from './check-options.ts';
 import type { CompileSession } from './cache-types.ts';
 import { createFilesystemModuleHost } from './module-filesystem.ts';
+import { toModulePath } from './module-path.ts';
 import type { ModuleHost } from './modules.ts';
 import { parseSource, type Parse } from './parse.ts';
 import { generatedSourceFiles, writeGeneratedSources } from './platform-generated.ts';
@@ -84,9 +85,9 @@ export { contractCheckTarget, profileForTarget, targetForProfile } from './platf
  * an `app` header and get the package's full contract and adapters.
  */
 export function localPlatformSelection(directory: string): ResolvedPlatformSelection {
-    const root = realpathSync(resolve(directory));
-    const contractPath = join(root, 'platform.lm');
-    const configPath = join(root, 'platform.json');
+    const root = toModulePath(realpathSync(resolve(directory)));
+    const contractPath = toModulePath(join(root, 'platform.lm'));
+    const configPath = toModulePath(join(root, 'platform.json'));
     const contract = readText(contractPath, 'contract');
     const config = readText(configPath, 'manifest');
     const configured = loadPlatformConfig({ id: configPath, path: configPath, text: config });
@@ -373,13 +374,13 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     // temporary directories must not make the package look like it escapes its own root.
     const application: SourceUnit = {
         id: sourceId,
-        path: realpathSync(resolve(file)),
+        path: toModulePath(realpathSync(resolve(file))),
         text,
     };
     const sourceRoot =
         request.sourceRoot && existsSync(request.sourceRoot)
-            ? realpathSync(request.sourceRoot)
-            : request.sourceRoot;
+            ? toModulePath(realpathSync(request.sourceRoot))
+            : request.sourceRoot && toModulePath(request.sourceRoot);
     if (usesDefaultPlatform(application.text, request.defaultPlatform, request.session?.parse)) {
         // In-process runners use the same runtime-service inventory as the TS node adapter,
         // but do not assemble its host. Direct Wasm and linear validate imports when lowering.
@@ -510,9 +511,9 @@ function observedMaterializer(root: string, reads: ReadObserver): InputMateriali
 export function packageLoader(host: PlatformFiles = platformFiles): LoadPackage {
     return (directory) => {
         try {
-            const root = host.realpath(directory);
+            const root = toModulePath(host.realpath(directory));
             const read = (name: string): SourceUnit => {
-                const path = join(root, name);
+                const path = toModulePath(join(root, name));
                 return { id: path, path, text: host.read(path) };
             };
             return { contract: read('platform.lm'), config: read('platform.json') };
@@ -546,9 +547,9 @@ export function readLocalPlatformApplication(
     const lexicalRoot = resolve(dirname(application.path), app.path);
     if (!host.exists(lexicalRoot))
         throw failure('package-path', `Platform directory ${app.path} does not exist`, application);
-    const packageRoot = host.realpath(lexicalRoot);
-    const contractPath = join(packageRoot, 'platform.lm');
-    const configPath = join(packageRoot, 'platform.json');
+    const packageRoot = toModulePath(host.realpath(lexicalRoot));
+    const contractPath = toModulePath(join(packageRoot, 'platform.lm'));
+    const configPath = toModulePath(join(packageRoot, 'platform.json'));
     const contract: SourceUnit = {
         id: contractPath,
         path: contractPath,
@@ -562,7 +563,7 @@ export function readLocalPlatformApplication(
     const configured = loadPlatformConfig(config);
     const linkSource = () => {
         const link = configured.entries?.length
-            ? read(join(packageRoot, platformEntryFile), 'entry source')
+            ? read(toModulePath(join(packageRoot, platformEntryFile)), 'entry source')
             : '';
         return { link, ...linkApplication(application, configured, app.alias.text, link, parse) };
     };
@@ -580,7 +581,7 @@ export function platformApplicationAdapters(
     parse: Parse = parseSource,
 ): { id: string; profiles: BoundaryProfile[] } | undefined {
     try {
-        const canonical = realpathSync(resolve(file));
+        const canonical = toModulePath(realpathSync(resolve(file)));
         if (usesDefaultPlatform(text, false, parse)) return undefined;
         const application: SourceUnit = { id: canonical, path: canonical, text };
         const { configured } = readLocalPlatformApplication(application, undefined, parse);

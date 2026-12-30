@@ -133,7 +133,7 @@ export function runArtifact(
                     ),
                 ],
             };
-        if ((stat.mode & 0o111) === 0)
+        if (process.platform !== 'win32' && (stat.mode & 0o111) === 0)
             return {
                 ok: false,
                 diagnostics: [

@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { parse, resolve, join } from 'node:path';
 import type { ImportRequest, ModuleHost } from './modules.ts';
-import { importFilename, ModuleHostError } from './module-path.ts';
+import { importFilename, ModuleHostError, toModulePath } from './module-path.ts';
 
 /** Directory access is injectable so exact-case behavior can be tested on any filesystem. */
 export type ModuleFilesystem = {
@@ -21,7 +21,8 @@ export function createFilesystemModuleHost(fs: ModuleFilesystem = filesystem): M
             const filename = resolve(importFilename(path, importer.path, sourceRoot));
             let checked = parse(filename).root;
             try {
-                for (const component of filename.slice(checked.length).split('/')) {
+                const components = filename.slice(checked.length).split(/[\\/]/).filter(Boolean);
+                for (const component of components) {
                     const entries = fs.readdir(checked);
                     if (!entries.includes(component)) {
                         const actual = entries.find(
@@ -34,12 +35,12 @@ export function createFilesystemModuleHost(fs: ModuleFilesystem = filesystem): M
                             );
                         throw new ModuleHostError(
                             'import-not-found',
-                            `Cannot find module ${filename}`,
+                            `Cannot find module ${toModulePath(filename)}`,
                         );
                     }
                     checked = join(checked, component);
                 }
-                const canonical = fs.realpath(checked);
+                const canonical = toModulePath(fs.realpath(checked));
                 return { id: canonical, path: canonical, text: fs.readFile(canonical) };
             } catch (e) {
                 if (e instanceof ModuleHostError) throw e;

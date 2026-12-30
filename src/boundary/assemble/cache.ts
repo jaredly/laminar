@@ -51,7 +51,10 @@ export function restoreAssemblyCache(
         // Verify everything before writing any files into staging.
         const files = parsed.value.files.map((file) => {
             const source = regularPath(root, file.path);
-            if (((lstatSync(source).mode & 0o111) !== 0) !== file.executable)
+            if (
+                process.platform !== 'win32' &&
+                ((lstatSync(source).mode & 0o111) !== 0) !== file.executable
+            )
                 throw Error('permission mismatch');
             const bytes = readFileSync(source);
             if (digest(bytes) !== file.sha256) throw Error('hash mismatch');

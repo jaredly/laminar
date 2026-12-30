@@ -31,7 +31,8 @@ export function detectTarget(name: TargetName): TargetConfig {
     switch (name) {
         case 'native': {
             const version = tool('clang', ['--version']);
-            const macros = tool('clang', ['-dM', '-E', '-x', 'c', '/dev/null']);
+            const nullDevice = process.platform === 'win32' ? 'NUL' : '/dev/null';
+            const macros = tool('clang', ['-dM', '-E', '-x', 'c', nullDevice]);
             return targetConfig({
                 schemaVersion: 1,
                 triple: tool('clang', ['-dumpmachine']),
