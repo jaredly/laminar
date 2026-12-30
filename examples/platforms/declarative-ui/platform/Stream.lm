@@ -1,0 +1,19 @@
+// A scoped HTTP response body. The first read starts the request, and each step
+// supplies the next available text decoded as UTF-8.
+type resource Stream
+
+impl Stream {
+    effect Read
+    alias Error = [ReadFailed(String)]
+    alias Step = [Chunk(String), End]
+
+    hosted reserve :: (String) ={!Read}> mut Stream
+    hosted release :: (mut Stream) => ()
+    hosted read :: (mut ~Stream) ={Error, !Read, !Async}> Step
+
+    open :: (String) ={!Read}> own ~Stream![] borrows []
+    fn open(url) ~{
+        lens stream <- reserve(url)
+        release(stream)
+    }
+}
