@@ -1,6 +1,6 @@
 # Plan: game-2d on direct Wasm in the web editor
 
-Status: not started.
+Status: in progress (phase 1 complete).
 
 ## Goal
 
@@ -62,7 +62,7 @@ The round trip was timed with an entry that only takes and returns `State`. `pon
 
 ## Phases
 
-### 1. Per-adapter entries (simple)
+### 1. Per-adapter entries (simple) — complete
 
 - `src/platform/manifest.ts`: an adapter may declare `entries`, which replaces the platform's
   for that profile. Validate it as the top-level list is validated.

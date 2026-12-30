@@ -84,12 +84,12 @@ export async function runCompiledHot(request: CompiledHotRequest): Promise<numbe
 
 /** The files a project was made of that are on disk, with the texts that were compiled. */
 function projectSources(project: PreparedPlatformProject): (readonly [string, string])[] {
-    const { packageRoot, platform } = project;
+    const { packageRoot, platform, adapter } = project;
     const units = project.checked.graph.sources.list();
     // The compiler has the text of the linked source only as a part of the entry's.
     const others = [
         ...project.files.map(({ path }) => path),
-        ...(platform.entries?.length ? [platformEntryFile] : []),
+        ...((adapter.entries ?? platform.entries)?.length ? [platformEntryFile] : []),
     ];
     return [
         ...units.map(({ path, text }) => [path, text] as const).filter(([p]) => existsSync(p)),

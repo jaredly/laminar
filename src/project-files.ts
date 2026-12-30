@@ -226,7 +226,8 @@ export function prepareBundledPlatform(
               ? 'ts-browser'
               : (configured.adapters[0]?.profile ?? 'ts-node'));
     const inProcess = profile === 'ts-node';
-    selectPlatformAdapter(configured, config, profile);
+    const adapter = selectPlatformAdapter(configured, config, profile);
+    const entries = adapter.entries ?? configured.entries;
 
     // `linkImports`, the prompt's imports and `entry.lm` are injected into the root, as the
     // CLI does. The prompt body follows the authored document so every document name stays
@@ -238,11 +239,11 @@ export function prepareBundledPlatform(
         options.session?.parse,
     );
     const text = assembled.text;
-    const link = configured.entries?.length ? source(platformEntryFile).text : '';
+    const link = entries?.length ? source(platformEntryFile).text : '';
     // The in-process runners execute the root's final expression, so call the entry there; native
     // hosts reach the same entry through their own `main`. A view-supplied call replaces the
     // default and is the only way a `ts-browser` root gets one.
-    const defaultEntry = configured.entries?.[0];
+    const defaultEntry = entries?.[0];
     const entry =
         options.entryCall ??
         (inProcess && defaultEntry !== undefined ? `${defaultEntry}()` : undefined);

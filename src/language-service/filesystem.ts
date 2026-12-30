@@ -168,7 +168,8 @@ export function analyzeFileDocument(
                         ? first.profile
                         : 'c-native');
                 const adapter = selectPlatformAdapter(configured, manifest, profile);
-                const linked = linkSource();
+                const entries = adapter.entries ?? configured.entries;
+                const linked = linkSource(entries);
                 const options = {
                     root: linked.root,
                     contract,

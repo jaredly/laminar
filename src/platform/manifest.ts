@@ -56,10 +56,12 @@ export type PlatformAdapter = {
      * runtime services; the boundary stays a synchronous host call.
      */
     scheduler?: boolean;
+    /** Entry wrappers for this profile; replaces the platform's `entries` when stated. */
+    entries?: readonly string[];
 };
 /**
  * The package file with a platform's entry wrappers, which is appended to the application root.
- * Every platform with `entries` has one.
+ * Every platform with top-level or adapter `entries` has one.
  */
 export const platformEntryFile = 'entry.lm';
 export type LocalPlatform = {
@@ -331,11 +333,20 @@ function loadAdapter(
         'product',
         'entryPolicy',
         'scheduler',
+        'entries',
         'runtimeServices',
         'reuseOperations',
         'assembly',
     ]);
-    const { abiVersion = 1, product, entryPolicy, scheduler, runtimeServices, assembly } = data;
+    const {
+        abiVersion = 1,
+        product,
+        entryPolicy,
+        scheduler,
+        entries,
+        runtimeServices,
+        assembly,
+    } = data;
     const reuseOperations =
         data.reuseOperations === undefined
             ? undefined
@@ -353,6 +364,8 @@ function loadAdapter(
     }
     if (scheduler !== undefined && typeof scheduler !== 'boolean')
         read.invalid(`"scheduler" of ${what} must be true or false`);
+    const adapterEntries =
+        entries === undefined ? undefined : read.strings(entries, `"entries" of ${what}`);
     return {
         id: `${platformId}/${profile}`,
         profile,
@@ -368,6 +381,7 @@ function loadAdapter(
             ),
         }),
         ...(scheduler !== undefined && { scheduler: scheduler as boolean }),
+        ...(adapterEntries !== undefined && { entries: adapterEntries }),
         ...(reuseOperations !== undefined && { reuseOperations }),
         ...(runtimeServices !== undefined && {
             runtimeServices: loadRuntimeServices(
