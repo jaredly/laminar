@@ -173,6 +173,7 @@ import {
     valueOf,
     type Hint,
 } from './hints.ts';
+import { ELEMENT } from './normalize-vectors.ts';
 import type { Pending } from '../unwind.ts';
 
 /** Whether a pattern takes every value of its type. */
@@ -220,6 +221,9 @@ const discardedValues = (tree: unknown): WeakSet<object> => {
     }
     return found;
 };
+/** Whether `n` is a field of an element, whose view `normalizeVectors` named. */
+const ofElement = (n: Lens): boolean =>
+    n.type === 'field' ? ofElement(n.target) : n.type === 'id' && n.text.startsWith(ELEMENT);
 /** Whether a written type lists needs anywhere. */
 /** The type a constant's signature states: the result of the arrow that stands for it. */
 const constantValueOf = (declaration: Decl): Type | undefined =>
@@ -1739,7 +1743,11 @@ export class Inferencer implements InferVisitContext {
         });
         if (this.signature) this.seed(value(result), valueOf(this.signature.result));
         if (n.ann)
-            this.seed(value(result), valueOf(this.annotations.annotation(n.ann, vars)), n.ann);
+            this.seed(
+                value(result),
+                valueOf(this.annotations.resultAnnotation(n.ann, vars)),
+                n.ann,
+            );
     }
     /** What the member's one type says of parameter `index`, as far as it says anything. */
     sharedParameter(index: number): Ty | undefined {
@@ -1908,6 +1916,8 @@ export class Inferencer implements InferVisitContext {
         const solver = group.solver,
             first = group.members[0]!,
             throws = first.effects.throws;
+        for (const m of group.members)
+            m.effects.throws.decideNatives(group.throwEdges.map((e) => e.from));
         const listed = (row: Ty) => {
             const t = solver.prune(row);
             return t.tag === 'record' ? t.fields : [];
@@ -3063,7 +3073,11 @@ export class Inferencer implements InferVisitContext {
                 this.ownership.callsOnce.set(n, target.root.callsOnce);
             this.matching(
                 () => ({ subject: 'the value assigned here', expected: 0, at: n.value }),
-                () => view.put(value),
+                () => {
+                    // An element keeps its type, which this says before its view ends.
+                    if (ofElement(n.lens)) this.solver.unify(previous, value, n.loc);
+                    view.put(value);
+                },
             );
             if (target && !target.path.length)
                 target.root.callsOnce = this.ownership.callsOnce.get(n.value);
@@ -3449,6 +3463,14 @@ export class Inferencer implements InferVisitContext {
             error.help.push('bind it with `let` first, then take the field from that');
             throw error;
         }
+        let part = target;
+        while (part?.type === 'field') part = part.target;
+        if (part?.type === 'index')
+            this.error(
+                'index-value',
+                loc,
+                'Vector elements are accessed through a lens, e.g. dup(~v[i].x) or v[i].x = e',
+            );
         return this.error(
             'field-target',
             loc,

@@ -10,14 +10,18 @@ import { isReferenceAbi, isTsProfile, type ValidatedBoundary } from '@/src/bound
 import { generateTsBindings, generateTsReferenceBindings } from './boundary-bindings.ts';
 import { generateHostAdapter, needsHostAdapter } from './boundary-host-adapter.ts';
 import { runtimeSource, runtimeSupportFiles } from './build.ts';
+import { operationsRouter, tsReuseFiles } from './boundary-reuse.ts';
 import { lowerTs } from './lower.ts';
+import { lifecycleErrorClass } from './lower/assemble.ts';
+import { runtimeExportNames } from './runtimeExportNames.ts';
 import { referenceExportTypes, referenceValuesSource } from './reference.ts';
 import { referenceNames, referenceShape } from '@/src/backend/boundary-reference.ts';
 import type { ReferenceBoundaryPlan, ReferenceValuePlan } from '@/src/backend/boundary-plan.ts';
 
 type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'debug'> & {
-    /** ABI 3: `TsOptions.reference.sharedRuntime`, where `runtime` imports what it does not hold. */
+    /** The runtime is imported from a shared module. */
     readonly sharedRuntime?: boolean;
+    readonly hostModule?: string;
 };
 
 export const tsBoundaryTarget: BoundaryTarget = {
@@ -36,6 +40,8 @@ export const tsBoundaryTarget: BoundaryTarget = {
         const entry = ts?.entry ?? 'main.ts';
         const operations = ts?.operations;
         const bindings = joinRelative(moduleStage, `${GENERATED_DIRECTORY}/program-bindings.json`);
+        const generated = joinRelative(moduleStage, GENERATED_DIRECTORY);
+        const reused = options.reusedTsOperations?.length ? options.reusedTsOperations : undefined;
         const files: EmittedFile[] = [
             ...tsProgramFiles(boundary, options, moduleStage),
             textFile(bindings, 'binding', ctx.bindingsJson),
@@ -54,6 +60,7 @@ export const tsBoundaryTarget: BoundaryTarget = {
             module: moduleStage,
             entry: stagedEntry,
             ...(operations ? { operations: joinRelative(moduleStage, operations) } : {}),
+            ...(reused ? { operationsRouter: joinRelative(generated, operationsRouter) } : {}),
             ...(browser && ts?.page ? { page: joinRelative(moduleStage, ts.page) } : {}),
             bindings,
             executable: `dist/${stagedEntry.replace(/\.tsx?$/, '.js')}`,
@@ -69,19 +76,42 @@ export const tsBoundaryTarget: BoundaryTarget = {
 /** The generated program, with the modules it and its host import. */
 export function tsProgramFiles(
     boundary: ValidatedBoundary,
-    options: SourceOptions = {},
+    options: SourceOptions & Pick<EmitOptions, 'reusedTsOperations'> = {},
     module = '.',
 ): EmittedFile[] {
-    const { program, bindings } = emitTsBoundarySource(boundary, runtimeSource('.js'), options);
     const directory = joinRelative(module, GENERATED_DIRECTORY);
+    const reused = options.reusedTsOperations?.length ? options.reusedTsOperations : undefined;
+    const runtime =
+        runtimeSource('.js') +
+        (reused ? `\nexport ${lifecycleErrorClass((type) => `: ${type}`)}\n` : '');
+    const runtimeImport = reused
+        ? `import { ${[...runtimeExportNames(), 'LifecycleError'].sort().join(', ')} } from './runtime.js';\nexport * from './runtime.js';`
+        : runtime;
+    const { program, bindings } = emitTsBoundarySource(boundary, runtimeImport, {
+        ...options,
+        ...(reused
+            ? { sharedRuntime: true, hostModule: `./${operationsRouter.replace(/\.ts$/, '.js')}` }
+            : {}),
+    });
+    const assembly = boundary.assemblySection;
+    const operations = assembly?.profile === 'ts-node' ? assembly.section.operations : undefined;
     return [
         textFile(joinRelative(directory, 'program.ts'), 'source', program),
+        ...(reused ? [textFile(joinRelative(directory, 'runtime.ts'), 'source', runtime)] : []),
         // program.ts imports the runtime's throw vocabulary from a sibling file.
         ...Object.entries(runtimeSupportFiles()).map(([name, text]) =>
             textFile(joinRelative(directory, name), 'source', text),
         ),
         ...(bindings
             ? [textFile(joinRelative(directory, 'bindings.ts'), 'binding', bindings)]
+            : []),
+        ...(reused
+            ? tsReuseFiles(
+                  boundary,
+                  directory,
+                  reused,
+                  operations && joinRelative(module, operations),
+              )
             : []),
     ];
 }
@@ -149,11 +179,11 @@ export function emitTsBoundarySource(
         ? planReferenceBoundary(boundary)
         : undefined;
     // ABI 3 never imports an operations module: the authored host supplies createProgram(operations).
-    if (boundary.operations.length && !operations && !reference)
+    if (boundary.operations.length && !operations && !reference && !options.hostModule)
         throw Error('A ts-node assembly with hosted operations must declare an operations module');
     const hostModule =
-        operations && boundary.operations.length && !reference
-            ? `../${operations.replace(/\.tsx?$/, '.js')}`
+        boundary.operations.length && !reference
+            ? (options.hostModule ?? (operations && `../${operations.replace(/\.tsx?$/, '.js')}`))
             : undefined;
     const exact = boundary.program.ints === 'exact';
     // A copy boundary needs public bindings for unions/lists; ABI 3 always emits declarations.
@@ -197,6 +227,7 @@ export function emitTsBoundarySource(
             ? { optimizationMemo: options.optimizationMemo }
             : {}),
         entryGuard: true,
+        ...(options.sharedRuntime && !reference ? { sharedLifecycleError: true } : {}),
         exports: boundary.roots.map((root) => ({
             name: root.binding.symbol,
             definition: root.definition,

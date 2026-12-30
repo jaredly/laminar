@@ -46,7 +46,7 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 - `let mut x = ...`, `fn f(mut x)` = owned, assignable. A read consumes it, EXCEPT a scalar (`Int`,
   `Float`, `Bool`, `Char`, `U8`, `U32`, `U64`, number-bounded type variable), which is copied: `n + n`
   is fine; `(v, v)` on a `mut` vector (or String, record, tuple, nominal) is `use-after-move`.
-- Preserve an owned value with `dup(~x)` or shorthand `!x`; also `!r.field`, `!v[i]`. Example:
+- Preserve an owned value with `dup(~x)` or shorthand `!x`; also `!r.field`, `!v[i]`, `!v[i].x`. Example:
   `let mut v = [:6:]` then `let w = dup(~v)`.
 - Consumed storage is empty until reassigned; `n := 7` replenishes it (its type may change).
 - Fresh values are owned and can be used directly. `let a = n` moves an owned `n` into a shared
@@ -57,7 +57,8 @@ reported, and aborts the run (not a trap), and no `try` catches it.
 - A shared aggregate cannot initialize `mut` storage, fill an owned slot, or go to a `mut`
   parameter (`shared-into-mut`); copy it first. `let mut ys = dup(xs)` edits a copy of shared `xs`.
 - Writing to a shared value is `plain-lens`; to a constant, `constant-place`.
-- Written function types: `(A) => B` shared positions; `(mut A) => mut B` owned positions.
+- Written function types: `(A) => B` shared positions; `(mut A) => mut B` owned positions. Inline:
+  `fn f(x: A): mut B { ... }` promises an owned result; `: B` leaves its ownership to inference.
 - `type linear T = Backing`: owned, exactly-once consumption; no copy/drop; `let mut`, `mut`
   parameters. Containing nominal types must be linear too. `alias` takes no `linear`/`opaque`.
 - `once (...) => ...`: owned callback callable once or droppable. `linear (...) => ...`: must
@@ -115,6 +116,7 @@ into tasks.
 | Vector | `Vector(a)`, `[::]`, `[:a, b:]`; NOT a list |
 | Vector read | ONLY `dup(~v[i])`, `!v[i]`, or borrow `~v[i]`; bare value `v[i]` fails |
 | Vector write | `v[i] := value`; same element type, always restore; needs owned `let mut` vector |
+| Field of an element | `!v[i].x`, `~v[i].x`, `v[i].x = e`, `s.items[i].pos.x = e`; `e` runs before the element is borrowed; bare `v[i].x` fails |
 | Record | `{x: value, y: value}`; `r.x`, `~r.x`; type `{x: Int, ...r}` for open row |
 | Record pattern | `{x, y: renamed}`, `{x, ...rest}`; borrowed patterns cannot bind rest |
 | Add field | `{...r, x: value}` requires x absent |
@@ -180,7 +182,11 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `String.charList(s)`, `String.charCount(s)`, `String.byteCount(s)`, `String.split(s, sep)`,
   `String.join(parts, sep)`, `String.stripPrefix(s, prefix)`; `Char.code(c)`, `Char.fromCode(i)`,
   `Char.isAsciiAlpha(c)`, `Char.isAsciiDigit(c)`, `Char.isAsciiAlnum(c)`.
-- `Float.fromInt(i)`, `Float.round/floor/ceil/trunc(f)` → Int.
+- `Float.fromInt(i)`, `Float.fromInteger(n)` (any whole number), `Float.round/floor/ceil/trunc(f)` → Int.
+- `Int.abs/min/max`, `Float.abs/min/max` (NaN if either is NaN), `Float.sqrt/sin/cos` (radians; the last
+  digits of `sin` and `cos` differ between backends).
+- `import Rng` (no file needed): `Rng.seeded(seed)`, `Rng.float(~rng)` in `[0.0, 1.0)`,
+  `Rng.int(~rng, low, high)` in `[low, high)`, `Rng.next(~rng)` → U64; same sequence on every backend.
 - `Int.fromInteger(n)`, `U8/U32/U64.fromInteger(n)` truncate to width.
 - `Bool.not(b)`; globals `dup`, `fst`, `assert`, `assertEqual`, `panic`.
 - `List.map(xs, f)`, `List.filterMap(xs, f)`, `List.all(xs, p)`, `List.tryMap(xs, f)`; pure

@@ -1,12 +1,20 @@
-import { names, type Lens, type Linear, type Pat, type Term } from '../../ast.ts';
+import {
+    names,
+    type AssignedPlace,
+    type Lens,
+    type Linear,
+    type Pat,
+    type Term,
+} from '../../ast.ts';
 import { captureUses } from '../../captures.ts';
 import { taskType } from '../../task-library.ts';
 import { freshEffect } from '../../../effects.ts';
 import type { Pending } from '../../../unwind.ts';
-import type { Hint } from '../../hints.ts';
-import { flow, type Ty } from '../../types.ts';
+import { argumentHint, fieldHint, known, type Hint } from '../../hints.ts';
+import { flow, NOWHERE, type Ty } from '../../types.ts';
 import type { Binding, Borrow, Env, Root, View } from '../context.ts';
 import { holdsOf, wholeFlag } from '../context.ts';
+import { placeName } from '../lens-mode.ts';
 import type { InferVisitContext } from './context.ts';
 
 export function alias(ctx: InferVisitContext, n: Lens, env: Env): Binding {
@@ -71,6 +79,25 @@ function sharedAlias(
     const result = ctx.linear(n.body as Linear, sub, expected);
     close();
     return result;
+}
+/** The type that `place` holds, as far as it is known. It borrows and decides nothing. */
+function placeHint(ctx: InferVisitContext, place: AssignedPlace | undefined, env: Env): Hint {
+    const binding = place && env.get(place.root);
+    if (!place || !binding || binding.scheme) return undefined;
+    let type: Hint = ctx.ownership.partAt(binding.root.type, binding.path);
+    for (const step of place.steps) {
+        const t = known(ctx.solver, type);
+        if (!t) return undefined;
+        type =
+            'element' in step
+                ? argumentHint(ctx.solver, t, 'Vector', 0)
+                : fieldHint(
+                      ctx.solver,
+                      ctx.ownership.isWrappedRecord(t) ? ctx.ownership.unwrap(t, NOWHERE).held : t,
+                      step.field,
+                  );
+    }
+    return type;
 }
 export function letBody(
     ctx: InferVisitContext,
@@ -161,7 +188,8 @@ export function letBody(
         close();
         return result;
     }
-    const type = ctx.linear(n.value, env);
+    const assigns = 'assigns' in n ? n.assigns : undefined;
+    const type = ctx.linear(n.value, env, placeHint(ctx, assigns, env));
     if (n.mut)
         ctx.requireOwned(
             n.value,
@@ -312,7 +340,7 @@ function computedAlias(
     }
     const scope = ctx.ownership.inScope();
     // The focus is the lens's, which its end deals with.
-    const name = names(p)[0] ? `\`${names(p)[0]}\`` : 'a lens';
+    const name = names(p)[0] ? placeName(names(p)[0]!) : 'a lens';
     ctx.ownership.places.set(focus.root, { name, kept: true });
     ctx.pattern(p, read, sub, { ...focus, permit: loan });
     ctx.nominal.closeMatch([p], n.loc);

@@ -1,9 +1,8 @@
 import React from 'react';
+import { flushSync } from 'react-dom';
 import { CompilerPane, type CompilerView } from './CompilerPane.tsx';
 import { ReplPane, ReplStatus } from './ReplPane.tsx';
-import { SemanticLegend } from './SemanticLegend.tsx';
 import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
-import { readSemanticColors, writeSemanticColors } from './semantic-preference.ts';
 import { Tabs } from './Tabs.tsx';
 import { backends, defaultBackend, replEngine, type Backend } from './backends.ts';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
@@ -18,10 +17,13 @@ import {
     writeScratchpad,
 } from './scratchpad.ts';
 import { useInspection } from './useInspection.ts';
+import { useNarrowScreen } from './useNarrowScreen.ts';
 import { useRepl } from './useRepl.ts';
 import './editor.css';
 
 type View = 'repl' | CompilerView;
+/** What fills a narrow screen. The platform is part of the REPL view, shown by itself. */
+type Screen = 'screen-editor' | 'screen-repl' | 'screen-platform';
 
 function missingRunner(backend: Backend) {
     const name = backend === 'c' ? 'C' : backend === 'go' ? 'Go' : backends[backend].label;
@@ -53,7 +55,6 @@ export function App() {
     const [backend, setBackend] = React.useState<Backend>(defaultBackend);
     const [preferredView, setPreferredView] = React.useState<View>('repl');
     const [formatError, setFormatError] = React.useState('');
-    const [semanticColors, setSemanticColors] = React.useState(readSemanticColors);
     React.useEffect(() => setFormatError(''), [code]);
     const engine = replEngine(backend);
     const disabledReason = engine === undefined ? missingRunner(backend) : undefined;
@@ -88,30 +89,71 @@ export function App() {
         }
     };
     const busy = repl.state.running;
+    const narrow = useNarrowScreen();
+    const [preferredScreen, setScreen] = React.useState<Screen>('screen-editor');
+    const screen =
+        preferredScreen === 'screen-platform' && view !== 'repl' ? 'screen-repl' : preferredScreen;
+    // A run started beside the editor moves on to the platform once the program prints.
+    const followOutput = React.useRef(false);
+    const chooseScreen = (next: Screen) => {
+        followOutput.current = false;
+        if (next === 'screen-platform') setPreferredView('repl');
+        setScreen(next);
+    };
+    const showPlatform = React.useCallback(() => {
+        followOutput.current = false;
+        setScreen('screen-platform');
+    }, []);
+    React.useEffect(() => {
+        if (followOutput.current && repl.state.output) showPlatform();
+    }, [repl.state.output, showPlatform]);
     // Compile-only platform applications check and compile, but only registered hosts run.
     const hostMessage = repl.state.hostMessage;
     const run = () => {
-        if (!busy && engine !== undefined && hostMessage === undefined)
-            void repl.runDocument(code, { engine });
+        if (busy || engine === undefined || hostMessage !== undefined) return;
+        if (narrow && screen === 'screen-editor') {
+            chooseScreen('screen-repl');
+            followOutput.current = true;
+        }
+        void repl.runDocument(code, { engine });
     };
     const { highlights, ...inspection } = useInspection(code, backend, pure, path, sample);
     const editor = React.useRef<SourceEditorHandle>(null);
     return (
         <main className="workspace">
-            <header className="app-header">
-                <div className="brand">
-                    <span className="brand-mark" aria-hidden="true">
-                        λ
-                    </span>
-                    <div>
-                        <h1>Laminar</h1>
-                        <p>Compiler playground</p>
-                    </div>
-                </div>
-                <span className="shortcut">⌘ / Ctrl + Enter in the editor to run</span>
-            </header>
+            <h1 className="visually-hidden">Laminar playground</h1>
+            {narrow && (
+                <nav className="screen-bar">
+                    <Tabs<Screen>
+                        label="Screens"
+                        panel={(id) =>
+                            id === 'screen-editor' ? 'source-panel' : 'workspace-panel'
+                        }
+                        view={screen}
+                        setView={chooseScreen}
+                        views={[
+                            { id: 'screen-editor', label: 'Editor' },
+                            // A reload that needs an answer must not wait unseen.
+                            { id: 'screen-repl', label: repl.state.proposal ? 'REPL •' : 'REPL' },
+                            { id: 'screen-platform', label: 'Platform', disabledReason },
+                        ]}
+                    />
+                    {screen === 'screen-editor' && (
+                        <button
+                            type="button"
+                            className="primary"
+                            onClick={run}
+                            disabled={busy || engine === undefined || hostMessage !== undefined}
+                        >
+                            Run
+                        </button>
+                    )}
+                </nav>
+            )}
             <div className="editor-grid">
                 <section
+                    id="source-panel"
+                    hidden={narrow && screen !== 'screen-editor'}
                     className="panel source-panel"
                     aria-label="Source editor"
                     onKeyDownCapture={(event) => {
@@ -131,13 +173,10 @@ export function App() {
                     }}
                 >
                     <div className="panel-toolbar">
-                        <div>
-                            <span className="eyebrow">01 / SOURCE</span>
-                            <h2>
-                                {samples[sample]?.filename ?? 'main.lm'}
-                                {edited ? ' (edited)' : ''}
-                            </h2>
-                        </div>
+                        <h2>
+                            {samples[sample]?.filename ?? 'main.lm'}
+                            {edited ? ' (edited)' : ''}
+                        </h2>
                         <label className="select-label">
                             Example
                             <select
@@ -179,14 +218,6 @@ export function App() {
                             Revert
                         </button>
                     </div>
-                    <SemanticLegend
-                        on={semanticColors}
-                        pure={pure}
-                        onToggle={(on) => {
-                            setSemanticColors(on);
-                            writeSemanticColors(on);
-                        }}
-                    />
                     {formatError && (
                         <div className="diagnostic" role="alert">
                             {formatError}
@@ -197,19 +228,19 @@ export function App() {
                         value={code}
                         onChange={setCode}
                         highlights={highlights}
-                        semanticColors={semanticColors}
                     />
                     <footer className="panel-footer">
                         <span>Laminar · {pure ? 'pure syntax' : 'dual'}</span>
                         <span>{code.split('\n').length} lines</span>
                     </footer>
                 </section>
-                <section className="panel workspace-panel" aria-label="Workspace">
+                <section
+                    id="workspace-panel"
+                    hidden={narrow && screen === 'screen-editor'}
+                    className="panel workspace-panel"
+                    aria-label="Workspace"
+                >
                     <div className="panel-toolbar workspace-toolbar">
-                        <div>
-                            <span className="eyebrow">02 / WORKSPACE</span>
-                            <h2>Workspace</h2>
-                        </div>
                         <div className="workspace-actions">
                             <label className="select-label">
                                 Backend
@@ -238,13 +269,17 @@ export function App() {
                                 className="primary"
                                 onClick={run}
                                 disabled={busy || engine === undefined || hostMessage !== undefined}
-                                title={disabledReason ?? hostMessage}
+                                title={
+                                    disabledReason ??
+                                    hostMessage ??
+                                    '⌘ / Ctrl + Enter in the editor'
+                                }
                             >
                                 Run
                             </button>
                         </div>
                     </div>
-                    <div className="output-toolbar">
+                    <div className="output-toolbar" hidden={narrow && screen === 'screen-platform'}>
                         <Tabs<View>
                             label="Workspace views"
                             panel={(id) => `workspace-${id}`}
@@ -275,14 +310,31 @@ export function App() {
                             {disabledReason}
                         </p>
                     )}
-                    <ReplPane repl={repl} source={code} engine={engine} visible={view === 'repl'} />
+                    <ReplPane
+                        repl={repl}
+                        source={code}
+                        engine={engine}
+                        visible={view === 'repl'}
+                        only={
+                            narrow
+                                ? screen === 'screen-platform'
+                                    ? 'platform'
+                                    : 'repl'
+                                : undefined
+                        }
+                        onShowPlatform={showPlatform}
+                    />
                     <CompilerPane
                         view={view === 'repl' ? undefined : view}
                         backend={backend}
                         {...inspection}
                         pure={pure}
                         scope={repl.state.scope}
-                        onJump={(loc) => editor.current?.focusAt(loc)}
+                        onJump={(loc) => {
+                            // The editor has to be on screen before it can take focus.
+                            flushSync(() => chooseScreen('screen-editor'));
+                            editor.current?.focusAt(loc);
+                        }}
                     />
                 </section>
             </div>

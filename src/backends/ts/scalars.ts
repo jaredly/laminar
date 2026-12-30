@@ -3,7 +3,7 @@ import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { Instance, EncodedLiteral } from '@/src/typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printExpression, type Expression } from './syntax.ts';
-import { requireImport } from '@/src/runtime-imports.ts';
+import { floatFunctions, requireImport } from '@/src/runtime-imports.ts';
 import { nativeNamesInCategory } from '@/src/native-semantics.ts';
 import { withoutNativePrefix } from '@/src/definition-names.ts';
 const q = JSON.stringify;
@@ -21,6 +21,8 @@ export function scalarLowering(
     javascript: boolean,
     /** What a failed `assertEqual` needs to know of its operands' type. */
     shape: (t: SemanticType) => DisplayShape,
+    copy: (type: SemanticType, value: Expression) => Expression,
+    copier: (type: SemanticType) => string | undefined,
 ) {
     const literal = (v: EncodedLiteral | boolean | string | null): string => {
         if (v === null || typeof v !== 'object') return q(v);
@@ -90,7 +92,7 @@ export function scalarLowering(
             if (word && !big) result = call('Number', [result]);
             // Conditional diagnostics duplicate operands only after they have been
             // materialized; leave these complex operations at an opaque boundary.
-            if ((n === '/' || n === '%') && ot.name !== 'Float')
+            if ((n === '/' || n === '%') && ot.name !== 'Float' && t.throws)
                 e = `(Object.is(${b}, ${big ? '0n' : '0'}) ? scalarError('DivisionByZero') : ${printExpression(result)})`;
             else return result;
         } else if (arithmetic.has(n)) {
@@ -115,6 +117,7 @@ export function scalarLowering(
             e = `(${a} ? null : scalarError('AssertionFailed','The condition is false'))`;
         else if (n === 'panic') e = `scalarError('Panic',${a})`;
         else if (n === 'toFloat') e = `Number(${a})`;
+        else if (floatFunctions.has(n)) e = `Math.${n}(${a})`;
         else if (n === 'heapsize') e = exact ? '0n' : '0';
         else if (['round', 'floor', 'ceil', 'trunc'].includes(n))
             e = cast(`roundInt(${q(n)},${a},${exact})`, exact ? 'bigint' : 'number');
@@ -152,8 +155,12 @@ export function scalarLowering(
         else if (n === '[:push:]') e = `rt.push(${a},${b})`;
         else if (n === '[:reverse:]') e = `rt.reverse(${a})`;
         else if (n === '[:pop:]') e = `rt.pop(${a})`;
-        else if (n === 'array') e = `rt.array(${a},${b})`;
-        else if (n === 'size')
+        else if (n === 'array') {
+            const element = t.args[1];
+            if (element?.tag !== 'plain') return fail('array element type');
+            const elementCopy = copier(element.value);
+            e = `rt.array(${a},${b}${elementCopy === 'rt.copy' ? '' : `,${elementCopy ?? 'null'}`})`;
+        } else if (n === 'size')
             e = exact ? `BigInt(rt.read(${a}).items.length)` : `rt.read(${a}).items.length`;
         else if (n === '[]') e = `rt.element(${a},${b},${exact})`;
         else if (n === 'swapElements') e = `rt.swapElements(${a},${b},${c},${exact})`;
@@ -165,8 +172,10 @@ export function scalarLowering(
         else if (n === 'readBytes') e = `rt.readBytes(${a})`;
         else if (n === 'writeBytes') e = `rt.writeBytes(${a},rt.read(${b}),false,${exact})`;
         else if (n === 'writeFile') e = `rt.writeBytes(${a},${b},true,${exact})`;
-        else if (n === 'dup') e = `rt.copy(rt.read(${a}))`;
-        else return fail(`Native ${n} is not supported in Phase 1`);
+        else if (n === 'dup') {
+            if (t.result.tag !== 'plain') return fail('dup result type');
+            e = printExpression(copy(t.result.value, call('rt.read', [values[0]!])));
+        } else return fail(`Native ${n} is not supported in Phase 1`);
         return { kind: 'opaque', source: e };
     };
     const nativeCall = (instance: Instance, operands: readonly string[]): string =>

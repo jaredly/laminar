@@ -3730,14 +3730,17 @@ exports[`natives that can fail stops at the one that fails, with the reference's
     let t = match print("a") {
         Ok(r) -> {
             drop r
-            let quotient = try{} 7 / 2
-            let r1 = try{--quotient} write("b")
-            drop r1
-            let (r2, quotient1) = dup(quotient)
-            let t = r2 == 3
-            let r3 = try{--quotient1} assert(t)
+            let two = 2
+            let (r1, two1) = dup(two)
+            let quotient = try{--two1} 7 / r1
+            let r2 = try{--quotient, --two1} write("b")
+            drop r2
+            let (r3, quotient1) = dup(quotient)
+            let t = r3 == 3
+            let r4 = try{--quotient1, --two1} assert(t)
             drop quotient1
-            Ok(r3)
+            drop two1
+            Ok(r4)
         }
         Raised(e) -> Raised(e)
     }

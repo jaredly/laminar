@@ -1,0 +1,14 @@
+app { core: platform "../platform" }
+import core.Db
+import core.Query
+import core.Value
+
+fn main(mut ~db) {
+    Db.exec(~db, "CREATE TABLE IF NOT EXISTS smoke (value INTEGER NOT NULL)")
+    Db.exec(~db, "INSERT INTO smoke VALUES (42)")
+    let rows = Query.query(~db, "SELECT value FROM smoke ORDER BY rowid DESC LIMIT 1", [])
+    match rows {
+        [[Value.Integer(42)]] -> ()
+        _ -> throw Db(Misuse("unexpected smoke test result"))
+    }
+}

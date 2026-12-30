@@ -241,9 +241,13 @@ with all of its cleanup in place. It stays an ordinary call, using stack on each
 - **something is dropped after it**, such as a string or buffer that the function still
   owns and does not pass on, or a temporary that the call lends to a shared parameter (see
   below). Pass the value on, replace it before the call, or end its scope first. Go has no
-  drops, so such a function may loop there and not in C;
+  drops, so such a function may loop there and not in C. A value that holds nothing on the heap,
+  such as a record of numbers, is never dropped. Without `--optimize`, passing on a shared
+  parameter that does hold something is also a temporary, which is dropped after the call;
 - a lens must be ended after it, as when it is given `~Vector.slice(...)`, `~v[i]` or another lens
-  that has something to restore;
+  that has something to restore. A lens parameter that is passed on whole has nothing to restore,
+  even if the function wrote through it: what it wrote is stored before the call. A lens on a
+  part of what it is of, such as `~state.count`, may still be copied there and back in C;
 - in C, it is given a lens on a local, which points into the frame that a loop would
   reuse. Go's local outlives its pass, so there the call loops;
 - its error is caught, or changed on the way out, rather than passed straight on;

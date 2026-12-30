@@ -1038,7 +1038,8 @@ describe('natives that can fail', () => {
 
     it("stops at the one that fails, with the reference's output", () => {
         const source = caught(`    print("a")
-    let quotient = 7 / 2
+    let two = 2
+    let quotient = 7 / two
     write("b")
     assert(quotient == 3)`);
         const program = compileLinear(source, pureOptions);

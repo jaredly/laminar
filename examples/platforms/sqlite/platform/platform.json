@@ -1,7 +1,7 @@
 {
     "schemaVersion": 2,
     "id": "local:sqlite",
-    "modules": ["Sql", "Console", "Diag", "Db", "Stmt", "Value", "Query", "Driver"],
+    "modules": ["Console", "Diag", "Driver"],
     "entries": ["platformRun"],
     "linkImports": ["Driver"],
     "adapters": {
@@ -18,7 +18,8 @@
             }
         },
         "ts-node": {
-            "abiVersion": 2
+            "abiVersion": 2,
+            "reuseOperations": ["sql"]
         }
     }
 }

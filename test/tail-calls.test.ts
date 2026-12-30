@@ -1,4 +1,4 @@
-import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
+import { checkedEntry, returned, successfulValue } from './backend/checked-entry.ts';
 /**
  * Self tail calls are loops on both compiled targets. The programs run with a count small
  * enough for the reference evaluator, which every backend must agree with, and again with one
@@ -9,6 +9,7 @@ import { describe, expect, it } from 'bun:test';
 import { detectTarget } from '../src/backend/host.ts';
 import type { Statement } from '../src/backend/imperative/statements.ts';
 import { goTarget } from '../src/backend/target.ts';
+import { buildAndRun } from '../src/backends/c/build.ts';
 import { loopSelfTailCalls } from '../src/backends/c/tail-calls.ts';
 import { checkSource, compileSource } from './backend/checked-source.ts';
 import { expectRun, executionEnabled } from './backend/backends.ts';
@@ -412,6 +413,347 @@ try {
         },
         60000,
     );
+
+/**
+ * Recursions that hold or write something on the way: see `docs/done/asteroids-friction-plan.md`.
+ * Each is a loop in C with or without the optimizer, which hands parameters over.
+ */
+describe('self tail calls with nothing left to do in C', () => {
+    const passes = 1_000_000;
+    type Case = {
+        name: string;
+        source: (n: number) => string;
+        expected: (n: number) => unknown;
+        /** How many passes the reference evaluator takes, if not `small`. */
+        checked?: number;
+    };
+    const cases: Case[] = [
+        {
+            name: 'a write through a lens that is passed on',
+            source: (n) => `fn walk(mut ~v: mut ~Vector(Int), mut ~total: mut ~Int, i: Int) {
+    if i < Vector.size(~v) {
+        total = total + dup(~v[i])
+        walk(~v, ~total, i + 1)
+    } else { () }
+}
+{
+    let mut v = Vector.array(${n}, 3)
+    let mut total = 0
+    walk(~v, ~total, 0)
+    total
+}`,
+            expected: (n) => 3 * n,
+        },
+        {
+            name: 'a record of numbers held across the call',
+            source: (n) => `type P = {x: Int}
+fn walk(mut ~v: mut ~Vector(P), i: Int, total: Int): Int {
+    if i < Vector.size(~v) {
+        let p = dup(~v[i])
+        walk(~v, i + 1, total + p.x)
+    } else { total }
+}
+{
+    let mut v = Vector.array(${n}, P.{x: 2})
+    walk(~v, 0, 0)
+}`,
+            expected: (n) => 2 * n,
+        },
+        {
+            name: 'a record of numbers passed down',
+            source: (n) => `type P = {x: Int}
+fn walk(p: P, i: Int, total: Int): Int {
+    if i < ${n} { walk(p, i + 1, total + p.x) } else { total }
+}
+{walk(P.{x: 3}, 0, 0)}`,
+            expected: (n) => 3 * n,
+        },
+        {
+            // Nothing else reads them, so a loop has no use for them.
+            name: 'parameters that are only passed on or replaced',
+            source: (n) => `type P = {x: Int}
+fn walk(p: P, q: Int, i: Int): Int {
+    if i < ${n} { walk(p, 7, i + 1) } else { i }
+}
+{walk(P.{x: 3}, 1, 0)}`,
+            expected: (n) => n,
+        },
+        {
+            name: 'a write in only the branch that ends the recursion',
+            source: (n) => `fn walk(mut ~t: mut ~Int, i: Int) {
+    if i < ${n} { walk(~t, i + 1) } else { t = t + i }
+}
+{
+    let mut t = 5
+    walk(~t, 0)
+    t
+}`,
+            expected: (n) => n + 5,
+        },
+        {
+            name: 'a write in a branch before a call that may throw',
+            source: (n) => `fn walk(mut ~t: mut ~Int, i: Int) {
+    if i % 2 == 0 { t = t + 1 }
+    if i < ${n} { walk(~t, i + 1) } else { () }
+}
+{
+    let mut t = 0
+    try { walk(~t, 0) } catch { _ -> () }
+    t
+}`,
+            expected: (n) => n / 2 + 1,
+        },
+        {
+            // The first write is on both ways out, and only one of them returns.
+            name: 'a write that an error leaves behind',
+            source: (n) => `fn walk(mut ~t: mut ~Int, i: Int) {
+    t = t + 1
+    if i == ${n} { throw Done(i) } else {
+        t = t + 1
+        walk(~t, i + 1)
+    }
+}
+{
+    let mut t = 0
+    let end = try {
+        walk(~t, 0)
+        0
+    } catch { Done(i) -> i }
+    (t, end)
+}`,
+            expected: (n) => [2 * n + 1, n],
+        },
+        {
+            name: 'writes in a `try` that ends before the call',
+            source: (n) => `fn walk(mut ~t: mut ~Int, i: Int) {
+    let odd = try {
+        t = t + 1
+        if i % 2 == 1 { throw Odd(i) } else { t = t + 1 }
+        0
+    } catch { Odd(_) -> 1 }
+    t = t + odd
+    if i < ${n} { walk(~t, i + 1) } else { () }
+}
+{
+    let mut t = 0
+    try { walk(~t, 0) } catch { _ -> () }
+    t
+}`,
+            expected: (n) => 2 * n + 2,
+        },
+        {
+            name: 'two written lenses that trade places',
+            source: (n) => `fn walk(mut ~a: mut ~Int, mut ~b: mut ~Int, i: Int) {
+    if i < ${n} {
+        a = a + 1
+        b = b + 2
+        walk(~b, ~a, i + 1)
+    } else { a = 0 - a }
+}
+{
+    let mut a = 0
+    let mut b = 100
+    walk(~a, ~b, 0)
+    (a, b)
+}`,
+            expected: (n) => [-(1.5 * n), 100 + 1.5 * n],
+        },
+        {
+            // Each pass nests a pair of lenses, which doubles the time of the reference evaluator.
+            name: 'a lens on a pair, passed on the other way round',
+            checked: 10,
+            source: (n) => `fn walk(mut ~(a, b), i: Int) {
+    a = a + 1
+    b = b + 2
+    if i < ${n} { walk(~(b, a), i + 1) } else { a = 0 - a }
+}
+{
+    let mut a = 0
+    let mut b = 100
+    walk(~(a, b), 1)
+    (a, b)
+}`,
+            expected: (n) => [1.5 * n, -(100 + 1.5 * n)],
+        },
+        {
+            // Each string and buffer that is replaced is dropped once, and only the last are kept.
+            name: 'fields of a record that own what they hold',
+            source: (n) => `type At = {x: Int}
+type S = {at: At, name: String, seen: Vector(Int)}
+fn walk(mut ~s: mut ~S, mut ~last: mut ~String, i: Int) {
+    if i % 3 == 0 { s.name = "at \${i}" }
+    if i < ${n} {
+        s.at.x = s.at.x + 1
+        s.seen = [:i, i:]
+        last = "last \${i}"
+        walk(~s, ~last, i + 1)
+    } else { s.seen = [:s.at.x:] }
+}
+{
+    let mut s = S.{at: At.{x: 0}, name: "", seen: [::]}
+    let mut last = ""
+    try { walk(~s, ~last, 0) } catch { _ -> () }
+    ("\${s.name}, \${last}", dup(~s.seen))
+}`,
+            expected: (n) => [`at ${n - (n % 3)}, last ${n - 1}`, [n]],
+        },
+        {
+            name: 'a lens passed on after a match changed what it holds',
+            source: (n) => `type Shape = [Dot(Int), Line(Int, Int)]
+fn walk(mut ~s: mut ~Shape, i: Int) {
+    if i < ${n} {
+        match ~s {
+            Shape.Dot(n) -> { n = n + 1 }
+            Shape.Line(a, _) -> { a = a + 1 }
+        }
+        walk(~s, i + 1)
+    } else { () }
+}
+{
+    let mut s = Shape.Line(0, 7)
+    walk(~s, 0)
+    match s {
+        Shape.Dot(n) -> (n, 0)
+        Shape.Line(a, b) -> (a, b)
+    }
+}`,
+            expected: (n) => [n, 7],
+        },
+    ];
+    /** The C of a program, with the optimizer or without it. */
+    const emit = (source: string, optimize: boolean) =>
+        compileSource(checkedEntry(source), {
+            target: detectTarget('native'),
+            optimization: { optimize },
+        }).code;
+    for (const c of cases) {
+        for (const optimize of [false, true]) {
+            const how = optimize ? 'with the optimizer' : 'without the optimizer';
+            it(`loops over ${c.name} ${how}`, () => {
+                const text = body(emit(c.source(small), optimize), 'walk');
+                expect(text).toContain('continue');
+                expect(text.split('walk(')).toHaveLength(2);
+            });
+            execution('native')(
+                `runs ${c.name} ${how} in a bounded stack`,
+                async () => {
+                    for (const n of [small, passes])
+                        await buildAndRun(emit(c.source(n), optimize), {
+                            target: detectTarget('native'),
+                            compiler: 'clang',
+                            sanitize: true,
+                            expected: [returned(c.expected(n))],
+                        });
+                },
+                120000,
+            );
+        }
+        it(`agrees on ${c.name} in the reference evaluator`, () => {
+            const n = c.checked ?? small;
+            const run = referenceRun(checkSource(checkedEntry(c.source(n))));
+            expect(successfulValue(run.result)).toEqual(c.expected(n) as never);
+        });
+        execution('go')(
+            `runs ${c.name} on go in a bounded stack`,
+            () => expectRun('go', c.source(passes), { expected: c.expected(passes) }),
+            120000,
+        );
+    }
+
+    /** Programs that write a lens and pass it on where the call has to stay a call. */
+    const kept: { name: string; source: string; expected: unknown }[] = [
+        {
+            name: 'inside a `try` that catches its error',
+            source: `fn walk(mut ~t: mut ~Int, i: Int) {
+    t = t + 1
+    if i < 30 {
+        try {
+            t = t + 1
+            walk(~t, i + 1)
+            if t % 7 == 0 { throw Seven(i) } else { () }
+        } catch {
+            Seven(n) -> { t = t + n }
+            _ -> { t = t - 1 }
+        }
+    } else { throw End(i) }
+}
+{
+    let mut t = 0
+    try { walk(~t, 0) } catch { _ -> () }
+    t
+}`,
+            expected: 60,
+        },
+        {
+            name: 'on a slice, which has something to restore',
+            source: `fn walk(mut ~v, mut ~text) {
+    text = "\${dup(~text)}\${dup(~v[0])}"
+    v[0] = dup(~text)
+    if Vector.size(~v) == 1 { 0 } else {
+        walk(~Vector.slice(1, Vector.size(~v), ~v), ~text)
+    }
+}
+{
+    let mut v = [:"a", "b", "c":]
+    let mut text = ""
+    walk(~Vector.slice(0, 3, ~v), ~text)
+    (text, dup(~v[1]))
+}`,
+            expected: ['abc', 'ab'],
+        },
+    ];
+    for (const { name, source, expected } of kept)
+        for (const optimize of [false, true]) {
+            it(`keeps a call ${name}${optimize ? ' with the optimizer' : ''}`, () => {
+                expect(body(emit(source, optimize), 'walk')).not.toContain('continue');
+                expect(
+                    successfulValue(referenceRun(checkSource(checkedEntry(source))).result),
+                ).toEqual(expected as never);
+            });
+            execution('native')(
+                `runs a call ${name}${optimize ? ' with the optimizer' : ''}`,
+                () =>
+                    buildAndRun(emit(source, optimize), {
+                        target: detectTarget('native'),
+                        compiler: 'clang',
+                        sanitize: true,
+                        expected: [returned(expected)],
+                    }),
+                120000,
+            );
+        }
+
+    // The lens may be the parameter of a closure, whose captures the call does not reach.
+    const closure = `fn walk(mut ~t: mut ~Int, i: Int) {
+    if i < ${passes} {
+        t = t + 1
+        walk(~t, i + 1)
+    } else { () }
+}
+{
+    let mut t = 0
+    let step = 3
+    let go = fn (mut ~x: mut ~Int, from: Int) {
+        x = x + step
+        walk(~x, from)
+    }
+    go(~t, 0)
+    go(~t, ${passes} - 1)
+    t
+}`;
+    for (const optimize of [false, true])
+        execution('native')(
+            `runs from a closure that wrote its lens${optimize ? ' with the optimizer' : ''}`,
+            () =>
+                buildAndRun(emit(closure, optimize), {
+                    target: detectTarget('native'),
+                    compiler: 'clang',
+                    sanitize: true,
+                    expected: [returned(passes + 7)],
+                }),
+            120000,
+        );
+});
 
 describe('dropping a long chain', () => {
     const chains = [

@@ -1,8 +1,8 @@
 // The compiler-supplied bundled member definitions, checked once with the ordinary front end.
 //
 // Bundled sources are not loaded through a module host. Each is checked under its stable identity
-// (`laminar:list`, `laminar:char`, `laminar:walkers`), its schemes become builtin member bindings for every unit, and
-// its lowered definitions join a program only when a unit refers to one of them.
+// (`laminar:list`, `laminar:char`, `laminar:number`, `laminar:walkers`), its schemes become builtin
+// member bindings for every unit, and its lowered definitions join a program only when a unit refers to one of them.
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { canonicalElaboration } from './frontend/canonical-elaboration.ts';
 import type { IRScheme } from './core/ir-scheme.ts';
@@ -20,6 +20,12 @@ import {
     charModuleId,
     charModulePath,
 } from './frontend/char-library.ts';
+import {
+    numberLibrarySource,
+    numberMemberSpellings,
+    numberModuleId,
+    numberModulePath,
+} from './frontend/number-library.ts';
 import {
     walkerLibrarySource,
     walkerMemberSpellings,
@@ -70,6 +76,12 @@ const librarySources: readonly BundledLibrarySource[] = [
         path: charModulePath,
         source: charLibrarySource,
         spellings: charMemberSpellings,
+    },
+    {
+        id: numberModuleId,
+        path: numberModulePath,
+        source: numberLibrarySource,
+        spellings: numberMemberSpellings,
     },
     {
         id: walkerModuleId,

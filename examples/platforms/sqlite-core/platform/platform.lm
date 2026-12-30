@@ -1,0 +1,5 @@
+platform "local:sqlite-core"
+requires {
+    main :: (mut ~Db) ={Db.Error, !Sql.Read, !Sql.Write, !Sql.Open}> ()
+}
+exposes [Sql, Db, Stmt, Value, Query]

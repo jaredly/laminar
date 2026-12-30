@@ -34,7 +34,7 @@ explain the non-obvious cells.
 | Feature | Reference | Linear / JS | TypeScript | C | Go | Direct Wasm |
 | --- | --- | --- | --- | --- | --- | --- |
 | Scalars & operators (`Int`, `Float`, `U8`, `U32`, `U64`, `Bool`, `Char`, `String`; arithmetic, bit ops, conversions) | Yes | Yes | Yes¹ | Yes | Yes | Yes² |
-| String interpolation & builtin members (`String.*`, `Vector.*`, scalar type members) | Yes | Yes | Yes | Yes | Yes | Yes |
+| String interpolation & builtin members (`String.*`, `Vector.*`, scalar type members²⁸) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Tuples, records, structural unions | Yes | Yes | Yes | Yes | Yes | Yes |
 | Nominal records & sums (`type T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes |
 | Opaque types (`type opaque T = ...`) | Yes | Yes | Yes | Yes | Yes | Yes³ |
@@ -45,6 +45,7 @@ explain the non-obvious cells.
 | `for` over a `Range`, `Vector`, `List` or slice | Yes²⁵ | Yes | Yes | Yes | Yes | Yes |
 | `for` over a type with a walker, and in a generic function | Yes | Partial²⁷ | Yes | Yes²⁶ | Yes | Yes²⁶ |
 | `impl` blocks, constants, receiver calls | Yes | Yes | Yes | Yes | Yes | Yes |
+| Compiler-supplied `Rng` module | Yes | Yes | Yes | Yes | Yes | Yes |
 | Source modules & imports | Yes | Yes³ | Yes | Yes | Yes | Yes³ |
 | Schema derivation (`derive schema`) | Yes | No⁴ | Yes | Yes | Yes | Yes³ |
 
@@ -155,6 +156,9 @@ explain the non-obvious cells.
     `visit` in a value, and some in the same recursion group as the loop. Direct Wasm frees nothing between
     the elements of such a walk, so a long one can exhaust the arena.
 27. JavaScript uses stack for each element of such a type. Some walks overflow at about 8,000 elements.
+28. Each target's own math library computes `Float.sin` and `Float.cos`, so their last digits can
+    differ. Every other member gives the same result on every backend, `Float.sqrt` included. See
+    [builtin modules](builtin-modules.md).
 
 ## Host boundary and platform profiles
 

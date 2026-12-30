@@ -2,7 +2,7 @@ import { joinData, type JoinKeep } from '@/src/backend/lens-joins.ts';
 import type { Cell, Data } from '../storage.ts';
 import type { Statement } from '../syntax.ts';
 import { unsupported } from './layouts.ts';
-import { declare, type FunctionState } from './state.ts';
+import { agreeOnTargets, declare, type FunctionState } from './state.ts';
 import { read } from './storage.ts';
 
 /** One way through a branch: its statements, and the storage it ends with. */
@@ -21,7 +21,9 @@ export const joinPaths = (
     keep: JoinKeep,
     /** Each path only says what the storage is, so a piece that nothing reads needs none. */
     pure = false,
-): void =>
+): void => {
+    // The restoration of a lens that a path gives may already have done what the path left to do.
+    if (keep !== 'owner' && !pure) before = agreeOnTargets(f, paths, before);
     joinData(f.storage, paths, before, {
         keep,
         adapter:
@@ -31,6 +33,7 @@ export const joinPaths = (
         unsupported,
         phi: (layout, inputs) => phi(f, layout, inputs, declarations, pure),
     });
+};
 
 /** A variable declared in `into` that each path sets, at its end, to its own data. */
 function phi(

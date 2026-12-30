@@ -171,12 +171,17 @@ function duplicateByLooping(low: CLowering, id: string): Statement[] {
 }
 
 /**
- * A shared read: one more reference to the same allocations, which nothing writes. A boxed
- * payload, vector buffer or string is retained, not copied; the holders' drops balance it.
+ * Whether a value of layout `id` may hold a counted allocation: a box, a buffer, a string or an
+ * environment. One that does not has nothing to share or release, so nothing is emitted for it.
  */
 export function reaches(layouts: Layouts, id: string): boolean {
     const l = layouts.layout(id);
-    if (l.kind === 'union' || l.kind === 'string' || l.kind === 'vector') return true;
+    if (l.kind === 'string' || l.kind === 'vector') return true;
+    if (l.kind === 'union')
+        return l.fields.some((_, n) => {
+            const v = layouts.variant(id, n);
+            return v.boxed || reaches(layouts, v.layout);
+        });
     if (isCallable(layouts, id)) return true;
     return (
         l.kind === 'record' &&
@@ -184,7 +189,11 @@ export function reaches(layouts: Layouts, id: string): boolean {
     );
 }
 
-/** One more holder of what `expr` holds, or `expr` itself where nothing is counted. */
+/**
+ * A shared read: one more reference to the same allocations, which nothing writes, or `expr`
+ * itself where nothing is counted. A boxed payload, vector buffer or string is retained, not
+ * copied; the holders' drops balance it.
+ */
 export function shareValue(low: CLowering, expr: Expr, id: string): Expr {
     const { layout, variant } = low.layouts;
     const { tagValue, type, use } = low.names;
@@ -288,6 +297,8 @@ export function drop(low: CLowering, data: Data, body: Statement[]): void {
         body.push(cc`${use('release_context')}(${box.expression});`);
         return;
     }
+    // Not even a call that does nothing, which would keep a self call from being a loop.
+    if (!reaches(low.layouts, data.layout)) return;
     const l = layout(data.layout);
     if (l.kind === 'union') {
         const id = data.layout;

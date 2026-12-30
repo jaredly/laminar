@@ -7,6 +7,7 @@
 import {
     CANCELLED,
     NO_THROWS,
+    NOWHERE,
     TypeDiagnostic,
     UNLISTED_ASYNC,
     record,
@@ -120,10 +121,36 @@ export type Later = {
         origin: ThrowOrigin,
         inherited?: Sink,
     ) => void;
+    /** Another body may still say what the operands of a native are: see `Throws.undecided`. */
+    operands?: true;
 };
 
 export class Throws {
     constructor(private solver: Solver) {}
+
+    /**
+     * What a native throws may depend on the types of its operands. Until those are known, a row
+     * of its own stands for it, under the id of its variable here with how to tell what it holds.
+     */
+    private undecided = new Map<number, () => Ty>();
+    /** The row of a native whose operands are not known yet, which `decide` gives once they are. */
+    undecidedRow(loc: number, decide: () => Ty): Ty {
+        const row = this.freshRow(loc) as Variable;
+        this.undecided.set(row.id, decide);
+        return row;
+    }
+    /** Say what `row` holds, if that has waited for the operands of a native. */
+    private decide(row: Ty): void {
+        const t = this.solver.prune(row);
+        const decide = t.tag === 'meta' ? this.undecided.get(t.id) : undefined;
+        if (!decide) return;
+        this.undecided.delete((t as Variable).id);
+        this.solver.unify(t, decide(), NOWHERE);
+    }
+    /** Every body is done: decide each native that is left. */
+    decideNatives(rows: readonly Ty[]): void {
+        rows.forEach((row) => this.decide(row));
+    }
 
     /**
      * Where the reserved case reached a row whose list is closed without it. What waits also
@@ -287,6 +314,7 @@ export class Throws {
      * add to as well: they are joined only after every case has arrived.
      */
     settle(sink: Sink, external: ReadonlySet<number>, later?: Later): void {
+        if (!later?.operands) for (const { from } of sink.pending) this.decide(from);
         // First everything that is known, so that remainders are joined after their cases.
         for (;;) {
             const at = sink.pending.findIndex((p) => this.solver.prune(p.from).tag === 'record');
@@ -311,7 +339,7 @@ export class Throws {
                       {
                           from: t as Variable,
                           loc,
-                          unfinished: later.unfinished(t),
+                          unfinished: this.undecided.has(t.id) || later.unfinished(t),
                           origin,
                           inherited,
                       },

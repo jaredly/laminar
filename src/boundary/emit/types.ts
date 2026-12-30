@@ -22,6 +22,16 @@ export type SchemaArtifactFile = {
     readonly text: string;
 };
 
+/** Authored TypeScript sources from a reused platform adapter, captured by the project loader. */
+export type ReusedTsOperations = {
+    readonly alias: string;
+    readonly ownerId: string;
+    readonly module: string;
+    readonly operationsModule: string;
+    readonly operations: readonly { readonly symbol: string; readonly providerSymbol: string }[];
+    readonly files: readonly { readonly path: string; readonly bytes: Uint8Array }[];
+};
+
 /** Emission options: optimization plus caller-known extra generated inputs. */
 export type EmitOptions = {
     /** Stable compiler build identity supplied by production integration. */
@@ -42,6 +52,7 @@ export type EmitOptions = {
      * none, but still key their build by the schema fingerprint.
      */
     readonly schemaArtifacts?: readonly SchemaArtifactFile[];
+    readonly reusedTsOperations?: readonly ReusedTsOperations[];
     /**
      * `embedded`: the adapter's product is a library an external host imports, so a Node direct
      * Wasm recipe has no launcher (`output: 'module'`). Browser profiles are always modules.
@@ -140,6 +151,8 @@ type TsRecipeFields = {
     readonly entry: string;
     /** Staged module exporting foreign hosted-operation implementations. */
     readonly operations?: string;
+    /** Staged module routing hosted operations of a composite to their implementations. */
+    readonly operationsRouter?: string;
 };
 
 type TsBrowserRecipeFields = {

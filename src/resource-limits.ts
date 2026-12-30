@@ -25,3 +25,10 @@ export const arrayResourceMessage = 'array exceeds the supported collection size
 /** What a compiled C program says, and its status, when its stack is exhausted. */
 export const stackExhaustionMessage = 'laminar: stack exhaustion: recursion is too deep';
 export const stackExhaustionExitStatus = 71;
+
+/** What `laminar run` says when a signal ended the program, which had no chance to say why. */
+export const endedBySignalMessage = (signal: string): string =>
+    `laminar: the program was ended by ${signal}` +
+    (signal === 'SIGSEGV' || signal === 'SIGBUS'
+        ? ' (often a stack overflow: recursion that is too deep)'
+        : '');

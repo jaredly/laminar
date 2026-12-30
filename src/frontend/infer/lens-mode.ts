@@ -1,5 +1,5 @@
 import type { FnArg, Lens, Term, Type } from '../ast.ts';
-import { vectorImports } from '../normalize-vectors.ts';
+import { ELEMENT, vectorImports } from '../normalize-vectors.ts';
 import type { ReadOnly, View } from './context.ts';
 import {
     FIXED,
@@ -160,10 +160,23 @@ export function lensName(n: Lens | Term): string {
                 return `${lensName(target.lens)}[...]`;
             return n.fn.type === 'id' ? `${n.fn.text}(...)` : 'this lens';
         }
+        case 'let':
+            // `normalizeVectors` makes `v[i].x` a view of the element and then its field.
+            return n.pat.type === 'id' && n.pat.text.startsWith(ELEMENT)
+                ? lensName(n.body)
+                : 'this lens';
         default:
             return 'this lens';
     }
 }
+
+/** How a message names the binding `name`, which may be one that the compiler made. */
+export const placeName = (name: string): string =>
+    name.startsWith('%value')
+        ? 'the assigned value'
+        : name.startsWith('$') && !name.startsWith(ELEMENT)
+          ? 'a matched value'
+          : `\`${sharedName(name)}\``;
 
 /*
  * A lens of a shared value can only be read. What says so is the binding the value has, so that
@@ -173,9 +186,13 @@ export function lensName(n: Lens | Term): string {
 /** The place that a lens of the constant `name` is of: a plain binding of what reading it gives. */
 export const constantView = (name: string): string => `${CONSTANT_VIEW}${name}`;
 const CONSTANT_VIEW = '$constant ';
-/** How a message names the plain binding `text`. */
+/** How a message names the binding `text`, which may be a view of what source names. */
 export const sharedName = (text: string): string =>
-    text.startsWith(CONSTANT_VIEW) ? text.slice(CONSTANT_VIEW.length) : text;
+    text.startsWith(ELEMENT)
+        ? sharedName(text.slice(ELEMENT.length))
+        : text.startsWith(CONSTANT_VIEW)
+          ? text.slice(CONSTANT_VIEW.length)
+          : text;
 /** Whether the plain binding `text` holds a constant that a lens is made of. */
 export const viewsConstant = (text: string): boolean => text.startsWith(CONSTANT_VIEW);
 

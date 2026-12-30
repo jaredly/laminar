@@ -165,6 +165,8 @@ function execute(bytes: Uint8Array<ArrayBuffer>, host: Host): Executed {
                 display_word: (n: bigint) => void shown.push(String(BigInt.asUintN(64, n))),
                 display_finish: () => formatted(shown.splice(0).join('')),
                 remainder: (a: number, b: number) => a % b,
+                sin: Math.sin,
+                cos: Math.cos,
                 putchar: (n: number) => sink(String.fromCodePoint(n)),
                 trap: (code: number) => {
                     trapCode = code;

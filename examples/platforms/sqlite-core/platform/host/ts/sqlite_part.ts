@@ -1,7 +1,5 @@
-// The SQLite part (ts-node): the hosted operations of `Db` and `Stmt` that every SQLite platform
-// binds, and the lifecycle a shell drives them with. It mirrors host/c/sqlite_part.h, which states
-// the lifecycle and the handle scheme; the shell (host.ts and driver.ts) owns startup, the entries,
-// the platform's other operations, what is printed and the exit status.
+// Hosted `Db` and `Stmt` operations and their lifecycle. The consuming platform owns startup,
+// entries, output and exit status.
 //
 //     loadSqlite, { [lend] enter [unlend] entryEnd }*, destroy
 //
@@ -13,8 +11,7 @@
 // database. A stale handle is a checked `Misuse` where the operation has an error channel.
 //
 // The part runs on Node's built-in `node:sqlite` (Node 24 or newer; the module is experimental and
-// its warning is suppressed so stderr stays comparable with the C adapter). This file is written to
-// be copied unchanged into other platforms that use the same part.
+// its warning is suppressed so stderr stays comparable with the C adapters).
 //
 // ts-node specifics (platform-author guide, "64-bit integers on ts-node"): Laminar's `Int` is a
 // JavaScript number here, so an integer the database holds outside +/-(2^53 - 1) cannot be

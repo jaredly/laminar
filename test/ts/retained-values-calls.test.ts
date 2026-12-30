@@ -748,10 +748,12 @@ const bodyOf = (program: string, name: string): string => {
 describe('program-internal copies', () => {
     const optimized = fileText(emit({ optimize: true }), 'host/ts/laminar_generated/program.ts');
     const plain = fileText(emit({ optimize: false }), 'host/ts/laminar_generated/program.ts');
+    const copyCall = /\b(?:rt\.copy|copy(?:Probe_u2e_\w+|Record|Vector|Tuple)(?:_\d+)?)\(/;
 
     it('keeps exactly the copies the source asks for (`dup`) in optimized code', () => {
-        for (const name of ['viaHostBump', 'viaHostFail', 'copyRenamed'])
-            expect(bodyOf(optimized, name)).toContain('rt.copy(');
+        for (const name of ['viaHostBump', 'viaHostFail'])
+            expect(bodyOf(optimized, name)).toMatch(/\bcopyProbe_u2e_Pt\(/);
+        expect(bodyOf(optimized, 'copyRenamed')).toMatch(/\bcopyProbe_u2e_Bag\(/);
         // Everything else crosses, and is read, without one.
         for (const name of [
             'roundPt',
@@ -765,29 +767,30 @@ describe('program-internal copies', () => {
             'viaHostVector',
             'makeViaHost',
         ])
-            expect(bodyOf(optimized, name)).not.toContain('rt.copy(');
-        expect(optimized.match(/rt\.copy\(/g)?.length).toBe(3);
+            expect(bodyOf(optimized, name)).not.toMatch(copyCall);
+        expect(
+            optimized.match(/\bcopyProbe_u2e_(?:Pt|Bag)\(rt\.(?:read|scalarRead)/g),
+        ).toHaveLength(3);
     });
 
     it('never adds a copy at an exported wrapper or a hosted call', () => {
         for (const text of [optimized, plain]) {
             // The wrappers (from the first one to `values`) and the hoisted hosted-call shims
-            // (from the host record to the first definition) add no copy.
+            // (from the host record to the instance guard) add no copy.
             const wrappers = text.slice(text.indexOf('\nfunction nudge('));
             const exported = wrappers.slice(0, wrappers.indexOf('\nconst values'));
-            expect(exported).not.toContain('rt.copy');
+            expect(exported).not.toMatch(copyCall);
             const shims = text.slice(
                 text.indexOf('const __lm_ops'),
-                text.indexOf('function nudge_2('),
+                text.indexOf('let entryActive'),
             );
             expect(shims).toContain('__lm_host_0');
-            expect(shims).not.toContain('rt.copy');
+            expect(shims).not.toMatch(copyCall);
         }
     });
 
     it("keeps the unoptimized program's own copy of a shared value it reads into a call", () => {
-        // The program, not the boundary, copies here (`rt.copy(rt.read(lens))`): semantics, kept.
-        expect(bodyOf(plain, 'roundPt')).toContain('rt.copy(rt.read(');
+        expect(bodyOf(plain, 'roundPt')).toContain('copyProbe_u2e_Pt(rt.read(');
     });
 });
 

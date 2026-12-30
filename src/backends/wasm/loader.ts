@@ -884,6 +884,8 @@ ${
         display_word: (n) => void shown.push(String(BigInt.asUintN(64, n))),
         display_finish: () => formattedBytes(ENCODER.encode(shown.splice(0).join(''))),
         remainder: (a, b) => a % b,
+        sin: Math.sin,
+        cos: Math.cos,
         putchar: () => {},
         trap: (code) => {
             recordedTrapCode = code;

@@ -272,6 +272,12 @@ export class AnnotationResolver {
             `Only a union can be spliced into a union, found ${printType(this.solver.resolve(t))}`,
         );
     }
+    /** What is written after a definition's parameters. `mut` there says the caller owns the result. */
+    resultAnnotation(t: Type, vars: Map<string, Ty>): FlowTy {
+        return t.type === 'mut'
+            ? plain(this.valueAnnotation(t.value, vars), OWNED)
+            : this.annotation(t, vars);
+    }
     parameterAnnotation(t: Type, vars: Map<string, Ty>, closed = false): FlowTy {
         return this.asParameter(() => this.annotation(t, vars, closed));
     }

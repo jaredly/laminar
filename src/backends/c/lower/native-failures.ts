@@ -42,6 +42,10 @@ export function failure({ low, abi }: NativeFunction, label: string, payload?: E
     return statements;
 }
 
+/** Whether a call of the native may raise `label`: its arguments can rule out some errors. */
+export const raises = ({ low, abi }: Pick<NativeFunction, 'low' | 'abi'>, label: string): boolean =>
+    !!abi.error && low.layouts.layout(abi.error).fields.some((f) => f.name === label);
+
 /** The payload of the error `label` that is a record of `items`. */
 export function recordPayload({ low, abi }: NativeFunction, label: string, items: Expr[]): Expr {
     const { layout, tagOf, variant } = low.layouts;

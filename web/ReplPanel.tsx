@@ -227,6 +227,27 @@ export function ReloadPopover({
     );
 }
 
+/** A wait shorter than this is the program pacing itself, such as polling for a key. */
+const settleMs = 500;
+
+/**
+ * True once the program has stayed on one request long enough to be waiting on the user. A game
+ * suspends for every frame, which the platform answers itself, so a frame never counts.
+ */
+function useLastingWait(suspension: Repl['state']['suspension']) {
+    const id =
+        suspension && suspension.kind !== 'frame'
+            ? `${suspension.operation}:${suspension.request}`
+            : undefined;
+    const [settled, setSettled] = React.useState<string>();
+    React.useEffect(() => {
+        if (id === undefined) return;
+        const timer = setTimeout(() => setSettled(id), settleMs);
+        return () => clearTimeout(timer);
+    }, [id]);
+    return id !== undefined && settled === id;
+}
+
 /** The tolerant parser can inspect all input even when it inserts a closing delimiter at EOF. */
 function isCompleteDraft(text: string) {
     const { complete, recoveries } = parseSource(text);
@@ -260,6 +281,7 @@ export function ReplPanel({
 }) {
     const { state, draft } = repl;
     const busy = state.running;
+    const waiting = useLastingWait(state.suspension);
     /**
      * A live program does not block the prompt: only an in-flight cell does, so a cell can run
      * against the running system. A pending proposal blocks new prompt work, so its versions
@@ -346,7 +368,7 @@ export function ReplPanel({
                     </ol>
                 )}
             </div>
-            {state.suspension && (
+            {waiting && (
                 <div className="repl-platform-wait" role="status">
                     Waiting for keys/input in the {platformFocus?.label ?? 'platform'} pane.
                     {platformFocus && (

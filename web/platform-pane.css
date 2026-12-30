@@ -55,11 +55,18 @@
     flex-wrap: wrap;
     gap: 6px 10px;
     flex: none;
-    padding: 5px 12px;
+    padding: 3px 8px;
     border-bottom: 1px solid #283344;
 }
 .platform-heading {
     justify-content: space-between;
+}
+.platform-heading-actions {
+    display: flex;
+    gap: 6px;
+}
+.platform-pane.fill {
+    flex: 1;
 }
 .platform-heading h2 {
     margin: 0;
@@ -85,7 +92,7 @@
 .platform-console .console-output {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    padding: 8px 12px;
+    padding: 4px 8px;
     line-height: 1.5;
 }
 /* A game frame is a fixed grid: keep its columns and scroll rather than wrap. */
@@ -97,7 +104,7 @@
     align-items: center;
     flex: none;
     flex-wrap: wrap;
-    padding: 6px 12px;
+    padding: 4px 8px;
     border-top: 1px solid #283344;
 }
 .console-input label {

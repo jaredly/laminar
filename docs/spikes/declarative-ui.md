@@ -373,7 +373,7 @@ measuring the heap, not a compiler fix, and it was not run under a sanitizer.
 | C, any aggregate to host | One `malloc` per string, list and nested pointer, into an "arena" that is a linked list of separate blocks | Not separated out | A real bump arena; lend strings and `Vector(U8)` inside it |
 | C, model held by the host | Copied and checked in both directions on every entry | 1,000 rows: 69 µs per entry that does nothing (38 µs with the leak fixed) | An opaque handle to the program's value, as TypeScript has with ABI 3 |
 | `game-2d` driver | Copies `State` in, `dup`s it, `dup`s it again for `draw` and for `done`, copies it out | Not measured | Make `draw` and `done` take `~State`, which needs no compiler change, then hold the state by handle |
-| TypeScript, `dup` | One reflective copy for every type | 0.42 to 0.73 ms, against 0.04 ms | Emit a copy per type |
+| TypeScript, `dup` | Copies are now emitted per type, with reflection for unknown shapes | The [per-type copy plan](../done/ts-per-type-copy-plan.md) records the copy-and-toggle and tea-ui measurements. The original reflective-copy experiment took 0.42 to 0.73 ms, against 0.04 ms without the copy | Closure bookkeeping remains a separate cost |
 | TypeScript, closures | Bookkeeping needed only for debug builds and mutable captures | About half of a view's time | Skip it when every capture is shared |
 | TypeScript, ABI 1 and 2 | Convert and check every compound value, both ways | [0.09 ms for a 1,000-item model, 0.44 ms for its view](../done/platform-retained-value-bindings-stage6.md) | Make ABI 3 the only TypeScript ABI. ABI 1 is still the default, and most example platforms use it |
 

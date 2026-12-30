@@ -160,13 +160,15 @@ export function loopTailCalls(statements: Statement[], dialect: TailDialect): Bl
         }
         if (isLocal(end)) {
             if ('parts' in result) return takenApart(flat, result.parts) ?? all;
-            if ('unit' in result || end.kind !== 'set' || end.name !== result.variable) return all;
-            // A branch gives its value to a variable of its own, copied here to the result. An arm
-            // that jumps skips the copy, and the others still reach it.
+            if ('unit' in result || end.name !== result.variable) return all;
+            // A branch gives its value to a variable of its own, copied here to the result, which
+            // this may declare. An arm that jumps skips the copy, and the others still reach it.
             const branch = before[before.length - 1];
             const copied = String(end.value);
             if (branch && isBranch(branch) && /^[A-Za-z_]\w*$/.test(copied))
                 return [...tail(before, { variable: copied }), end];
+            // What is declared here has to stay, so only an assignment can become a jump.
+            if (end.kind !== 'set') return all;
             const raising = dialect.passedOn(before, String(end.value));
             if (raising) {
                 const out = jump(raising.call);

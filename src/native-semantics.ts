@@ -11,6 +11,7 @@ export type NativeCategory =
     | 'comparison'
     | 'boolean'
     | 'conversion'
+    | 'math'
     | 'word'
     | 'collection'
     | 'io'
@@ -261,6 +262,27 @@ const table = semantics({
         category: 'conversion',
         directCall: false,
         mayThrow: true,
+        suspends: false,
+        hostIo: false,
+    },
+    sqrt: {
+        category: 'math',
+        directCall: false,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    sin: {
+        category: 'math',
+        directCall: false,
+        mayThrow: false,
+        suspends: false,
+        hostIo: false,
+    },
+    cos: {
+        category: 'math',
+        directCall: false,
+        mayThrow: false,
         suspends: false,
         hostIo: false,
     },
