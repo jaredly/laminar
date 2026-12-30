@@ -1,0 +1,1 @@
+type Model = {rows: List({id: Int, value: String})}

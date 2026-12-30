@@ -47,7 +47,7 @@ import { EFFECT_INTERFACE_VERSION } from './effects.ts';
 import { CompileError } from './frontend.ts';
 import type { CheckOptions, GraphOptions } from './check-options.ts';
 import type { CompileSession } from './cache-types.ts';
-import { createFilesystemModuleHost } from './module-filesystem.ts';
+import { createFilesystemModuleHost, modulePathFromFilesystem } from './module-filesystem.ts';
 import type { ModuleHost } from './modules.ts';
 import { parseSource, type Parse } from './parse.ts';
 import {
@@ -379,12 +379,12 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     // temporary directories must not make the package look like it escapes its own root.
     const application: SourceUnit = {
         id: sourceId,
-        path: realpathSync(resolve(file)),
+        path: modulePathFromFilesystem(realpathSync(resolve(file))),
         text,
     };
     const sourceRoot =
         request.sourceRoot && existsSync(request.sourceRoot)
-            ? realpathSync(request.sourceRoot)
+            ? modulePathFromFilesystem(realpathSync(request.sourceRoot))
             : request.sourceRoot;
     if (usesDefaultPlatform(application.text, request.defaultPlatform, request.session?.parse)) {
         // In-process runners use the same runtime-service inventory as the TS node adapter,
@@ -520,7 +520,7 @@ export function packageLoader(host: PlatformFiles = platformFiles): LoadPackage 
             const root = host.realpath(directory);
             const read = (name: string): SourceUnit => {
                 const path = join(root, name);
-                return { id: path, path, text: host.read(path) };
+                return { id: path, path: modulePathFromFilesystem(path), text: host.read(path) };
             };
             return { contract: read('platform.lm'), config: read('platform.json') };
         } catch {
@@ -558,12 +558,12 @@ export function readLocalPlatformApplication(
     const configPath = join(packageRoot, 'platform.json');
     const contract: SourceUnit = {
         id: contractPath,
-        path: contractPath,
+        path: modulePathFromFilesystem(contractPath),
         text: read(contractPath, 'contract'),
     };
     const config: SourceUnit = {
         id: configPath,
-        path: configPath,
+        path: modulePathFromFilesystem(configPath),
         text: read(configPath, 'manifest'),
     };
     const configured = loadPlatformConfig(config);
@@ -589,7 +589,11 @@ export function platformApplicationAdapters(
     try {
         const canonical = realpathSync(resolve(file));
         if (usesDefaultPlatform(text, false, parse)) return undefined;
-        const application: SourceUnit = { id: canonical, path: canonical, text };
+        const application: SourceUnit = {
+            id: canonical,
+            path: modulePathFromFilesystem(canonical),
+            text,
+        };
         const { configured } = readLocalPlatformApplication(application, undefined, parse);
         return {
             id: configured.id,

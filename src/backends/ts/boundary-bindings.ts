@@ -497,6 +497,8 @@ export function generateTsReferenceBindings(plan: ReferenceBoundaryPlan, exact: 
         ' * new code from its next call into the program.',
         ' */',
         'export interface LmHot {',
+        '    /** Wait for `listener` to stop a long-running entry before installing a new build. */',
+        '    beforeSwap(listener: () => void | Promise<void>): () => void;',
         '    /**',
         '     * Call `listener` after each swap to a new build of the program, for example to repaint.',
         '     * Values the program returned before the swap are still good. Returns a function that',

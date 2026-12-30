@@ -1,0 +1,8 @@
+platform "local:declarative-ui"
+requires {
+    type Model
+    init :: () ={![]}> Model
+    view :: (~Model) ={![]}> View(Ui.Action(Model))
+    owners :: (~Model) ={![]}> List(String)
+}
+exposes [Channel, Clock, Stream, View, Ui]

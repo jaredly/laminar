@@ -557,6 +557,26 @@ describe('a session', () => {
         expect(session.swap(7, generation('three').module)).toEqual(swapped);
     });
 
+    it('prepares a swap by waiting for a host to finish its entry', async () => {
+        const { session, create } = open();
+        const program = create();
+        const entry = Promise.withResolvers<void>();
+        const unwind = Promise.withResolvers<void>();
+        const running = program.wait(entry.promise);
+        const off = session.hot.beforeSwap(async () => {
+            await unwind.promise;
+            entry.resolve();
+            await running;
+        });
+        const ready = session.prepareSwap();
+        const two = generation('two').module;
+        expect(session.swap(6, two).kind).toBe('failed');
+        unwind.resolve();
+        await ready;
+        expect(session.swap(6, two)).toEqual(swapped);
+        off();
+    });
+
     it('drops a generation that arrives after a newer one', () => {
         const { session, create } = open();
         const program = create();

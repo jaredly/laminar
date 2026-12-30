@@ -164,7 +164,7 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_REQUIRE_BROWSER: '1'
-        run: bun test test/dev/browser.test.ts
+        run: bun test test/dev/browser.test.ts test/dev/declarative-stream.test.ts test/platforms/declarative-ui-probes.test.ts
 
   execution:
     needs: plan

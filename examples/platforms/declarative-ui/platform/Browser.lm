@@ -1,0 +1,11 @@
+import Dom
+import Event
+
+type Browser = {}
+impl Browser {
+    effect IO
+
+    hosted present :: (Int, Dom) ={!IO}> ()
+    hosted nextEvent :: () ={!IO, !Async}> Event
+    hosted isMounted :: (Int) ={!IO}> Bool
+}

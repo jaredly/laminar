@@ -199,11 +199,15 @@ export const referenceCasesType = (
     cases.length ? cases.map((entry) => referenceCaseType(entry, options)).join(' | ') : 'never';
 
 /**
- * Parenthesize a type where a union or an array suffix would otherwise bind looser than a
- * function arrow (`string | (() => void)`, `readonly (() => void)[]`).
+ * Parenthesize a type where a surrounding union or array would otherwise bind to its
+ * function arrow, union or readonly modifier.
  */
 const wrap = (text: string): string =>
-    text.includes(' | ') || (text.startsWith('(') && text.includes('=>')) ? `(${text})` : text;
+    text.startsWith('readonly ') ||
+    text.includes(' | ') ||
+    (text.startsWith('(') && text.includes('=>'))
+        ? `(${text})`
+        : text;
 
 /** The TypeScript spelling of one use of a type. */
 export function referenceType(plan: ReferenceTypePlan, options: ReferenceTypeOptions): string {

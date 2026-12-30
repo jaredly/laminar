@@ -1,0 +1,104 @@
+app { pf: platform "../../platform" }
+import ./Model
+import pf.Ui
+import pf.View
+
+alias Row = {id: Int, value: String}
+
+init :: () ={![]}> Model
+fn init() { Model.{rows: [{id: 1, value: "alpha"}, {id: 2, value: "bravo"}]} }
+
+fn keys(rows: List(Row)): List(String) {
+    match rows {
+        [] -> []
+        [row, ...rest] -> ["row-${row.id}", ...keys(rest)]
+    }
+}
+
+owners :: (~Model) ={![]}> List(String)
+fn owners(~model) { keys(dup(~model.rows)) }
+
+fn reverse(rows: List(Row), collected: List(Row)): List(Row) {
+    match rows {
+        [] -> collected
+        [row, ...rest] -> reverse(rest, [row, ...collected])
+    }
+}
+
+fn remove(rows: List(Row), id: Int): List(Row) {
+    match rows {
+        [] -> []
+        [row, ...rest] -> if row.id == id { rest } else { [row, ...remove(rest, id)] }
+    }
+}
+
+fn atRow(id: Int, mut ~rows: mut ~List(Row), patch: Ui.Patch(Row)) {
+    match ~rows {
+        [] -> ()
+        [row, ...rest] -> if row.id == id { patch(~row) } else { atRow(id, ~rest, patch) }
+    }
+}
+
+fn atRows(mut ~model: mut ~Model, patch: Ui.Patch(List(Row))) { patch(~model.rows) }
+
+fn setValue(value: String, mut ~row: mut ~Row) {
+    row.value := dup(value)
+    ()
+}
+
+fn editor(row: Row): View(Ui.Action(Row)) {
+    View.element("div", [], [
+        View.textInput([("aria-label", "Row ${row.id}")], row.value, fn (value) {
+            Ui.handle(fn (updates) { Ui.change(updates, fn (mut ~current) { setValue(value, ~current) }) })
+        }),
+        View.element("span", [], [View.text("Row ${row.id} value: ${row.value}")]),
+    ])
+}
+
+fn editableRows(rows: List(Row)): List(View(Ui.Action(List(Row)))) {
+    match rows {
+        [] -> []
+        [row, ...rest] -> {
+            let id = row.id
+            let key = "row-${id}"
+            let child = Ui.embed(key, editor(row), fn (mut ~state, patch) {
+                atRow(id, ~state, patch)
+            })
+            let removeRow = Ui.handle(fn (updates) {
+                Ui.change(updates, fn (mut ~state) {
+                    state := dup(remove(dup(~state), id))
+                    ()
+                })
+            })
+            [
+                View.keyed("li", key, [("id", key), ("data-row", "")], [
+                    child, View.button("Remove ${id}", removeRow),
+                ]),
+                ...editableRows(rest),
+            ]
+        }
+    }
+}
+
+fn listView(rows: List(Row)): View(Ui.Action(List(Row))) {
+    let reverseRows = Ui.handle(fn (updates) {
+        Ui.change(updates, fn (mut ~state) {
+            state := dup(reverse(dup(~state), []))
+            ()
+        })
+    })
+    let resetFirst = Ui.handle(fn (updates) {
+        Ui.change(updates, fn (mut ~state) {
+            atRow(1, ~state, fn (mut ~row) { setValue("apricot", ~row) })
+        })
+    })
+    View.element("section", [], [
+        View.element("h1", [], [View.text("Editable rows")]),
+        View.button("Reverse", reverseRows),
+        View.button("Reset first", resetFirst),
+        View.element("ul", [], editableRows(rows)),
+    ])
+}
+
+view :: (~Model) ={![]}> View(Ui.Action(Model))
+fn view(~model) { Ui.focus(listView(dup(~model.rows)), atRows) }

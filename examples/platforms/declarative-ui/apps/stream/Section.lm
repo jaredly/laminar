@@ -1,0 +1,3 @@
+import ./Panel
+
+type Section = [Progress(Panel), Notes]

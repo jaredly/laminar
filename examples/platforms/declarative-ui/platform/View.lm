@@ -1,0 +1,92 @@
+import Dom
+
+type View(a) = [
+    Text(String),
+    Element(String, Option(String), List((String, String)), List(View(a))),
+    Button(Option(String), List((String, String)), String, a),
+    Input(Option(String), List((String, String)), String, (String) ={![]}> a),
+]
+
+impl View {
+    alias Action(a) = [Click(a), Edit((String) ={![]}> a)]
+    alias Actions(a) = List((Int, Action(a)))
+
+    fn text(value: String): View(a) { View.Text(value) }
+
+    fn element(tag, attributes, children): View(a) {
+        View.Element(tag, None, attributes, children)
+    }
+
+    fn keyed(tag, key: String, attributes, children): View(a) {
+        View.Element(tag, Some(key), attributes, children)
+    }
+
+    fn button(label, action): View(a) { View.Button(None, [], label, action) }
+
+    fn textInput(attributes, value, toAction): View(a) {
+        View.Input(None, attributes, value, toAction)
+    }
+
+    map :: (View(a), (a) ={![]}> b) ={![]}> View(b)
+    fn map(view, transform) {
+        match view {
+            View.Text(text) -> View.Text(text)
+            View.Element(tag, key, attributes, children) -> {
+                View.Element(tag, key, attributes, mapChildren(children, transform))
+            }
+            View.Button(key, attributes, label, action) -> {
+                View.Button(key, attributes, label, transform(action))
+            }
+            View.Input(key, attributes, value, toAction) -> {
+                View.Input(key, attributes, value, fn (text) { transform(toAction(text)) })
+            }
+        }
+    }
+
+    mapChildren :: (List(View(a)), (a) ={![]}> b) ={![]}> List(View(b))
+    fn mapChildren(children, transform) {
+        match children {
+            [] -> []
+            [first, ...rest] -> [map(first, transform), ...mapChildren(rest, transform)]
+        }
+    }
+
+    fn project(view: View(a)): (Dom, Actions(a)) {
+        let (tree, _, actions) = projectNode(view, 0, [])
+        (tree, actions)
+    }
+
+    fn projectNode(view: View(a), id: Int, actions: Actions(a)): (Dom, Int, Actions(a)) {
+        match view {
+            View.Text(text) -> (Dom.Text(text), id, actions)
+            View.Element(tag, key, attributes, children) -> {
+                let (trees, next, table) = projectChildren(children, id, actions)
+                (Dom.Element(tag, key, attributes, trees), next, table)
+            }
+            View.Button(key, attributes, label, action) -> {
+                (Dom.Button(key, attributes, label, id), id + 1, [(id, Click(action)), ...actions])
+            }
+            View.Input(key, attributes, value, toAction) -> {
+                (Dom.Input(key, attributes, value, id), id + 1, [(id, Edit(toAction)), ...actions])
+            }
+        }
+    }
+
+    fn projectChildren(children: List(View(a)), id: Int, actions: Actions(a)): (List(Dom), Int, Actions(a)) {
+        match children {
+            [] -> ([], id, actions)
+            [first, ...rest] -> {
+                let (tree, next, table) = projectNode(first, id, actions)
+                let (trees, last, all) = projectChildren(rest, next, table)
+                ([tree, ...trees], last, all)
+            }
+        }
+    }
+
+    fn action(actions: Actions(a), id: Int): Option(Action(a)) {
+        match actions {
+            [] -> None
+            [(there, found), ...rest] -> if id == there { Some(found) } else { action(rest, id) }
+        }
+    }
+}

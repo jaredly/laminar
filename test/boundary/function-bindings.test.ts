@@ -446,6 +446,26 @@ describe('a strict host typechecks the generated functions declarations', () => 
         return root;
     };
 
+    it('accepts host lists of readonly tuples and nested readonly lists', () => {
+        const root = stage({
+            'bindings.ts': bindingsOf({
+                types: '    type Attributes = {pairs: List((String, String)), groups: List(List(String))}',
+                exports: {
+                    echo: 'echo :: (Probe.Attributes) => Probe.Attributes\nfn echo(attributes) { attributes }',
+                },
+            }),
+            'host.ts': `import type { AttributesHost } from './bindings.js';
+export const attributes: AttributesHost = { pairs: [['id', 'row']], groups: [['button']] };
+`,
+        });
+        const result = spawnSync(
+            process.execPath,
+            [tsc, '--project', join(root, 'tsconfig.json'), '--noEmit'],
+            { cwd: root, encoding: 'utf8' },
+        );
+        expect(result.status, result.stdout + result.stderr).toBe(0);
+    }, 120000);
+
     it('accepts a host pressing a Button with a place of the view state', () => {
         const root = stage({
             'bindings.ts': bindingsOf(viewOptions),

@@ -1,0 +1,3 @@
+import ./Section
+
+type Model = {count: Int, marks: Int, sections: List(Section)}

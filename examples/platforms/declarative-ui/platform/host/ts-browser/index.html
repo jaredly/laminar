@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Laminar UI</title>
+        <style>
+            body { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+            button, input { font: inherit; }
+            button { margin: 0.25rem; }
+        </style>
+    </head>
+    <body>
+        <main id="app"></main>
+        <script type="module">
+            import { mount } from './index.js';
+
+            const app = mount(document.getElementById('app'));
+            window.addEventListener('pagehide', () => void app.unmount().catch(() => {}), { once: true });
+        </script>
+    </body>
+</html>

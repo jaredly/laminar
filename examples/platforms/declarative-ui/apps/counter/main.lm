@@ -1,0 +1,30 @@
+app { pf: platform "../../platform" }
+import ./Model
+import pf.Ui
+import pf.View
+
+init :: () ={![]}> Model
+fn init() { Model.{count: 0} }
+
+owners :: (~Model) ={![]}> List(String)
+fn owners(~model) { [] }
+
+fn adjust(delta: Int, mut ~model: mut ~Model) {
+    model.count := model.count + delta
+    ()
+}
+
+fn bump(updates: Ui.Updates(Model)) {
+    Ui.change(updates, fn (mut ~model) { adjust(1, ~model) })
+    sleep(100)
+    Ui.change(updates, fn (mut ~model) { adjust(-1, ~model) })
+}
+
+view :: (~Model) ={![]}> View(Ui.Action(Model))
+fn view(~model) {
+    View.element("main", [], [
+        View.element("h1", [], [View.text("Counter")]),
+        View.element("p", [], [View.text("Count: ${model.count}")]),
+        View.button("+ for 100 ms", Ui.handle(bump)),
+    ])
+}
