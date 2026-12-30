@@ -114,6 +114,9 @@ const CATEGORY_IDS: Record<AllocationCategory, string> = {
 const categoryCounter = (category: AllocationCategory, metric: string) =>
     `cost_${CATEGORY_IDS[category]}_${metric}`;
 const categoryWrapper = (category: AllocationCategory) => `cost_allocate_${CATEGORY_IDS[category]}`;
+const functionCounter = (slot: number, metric: string) => `cost_fn_${slot}_${metric}`;
+const functionWrapper = (slot: number, category: AllocationCategory) =>
+    `cost_allocate_fn_${slot}_${CATEGORY_IDS[category]}`;
 
 const COUNTERS = {
     allocEntries: 'cost_alloc_entries',
@@ -324,10 +327,16 @@ const instrumentCallIndirects = (array: I[], counter: string): I[] => {
  * Rewrites an instruction tree. Avoids double-rewriting nested blocks: `rewriteInstruction`
  * already descends into `then` and `else`, so the outer loop only calls it.
  */
-const rewriteAllocateInFunction = (body: I[], categories: Map<I, AllocationCategory>): void => {
+const rewriteAllocateInFunction = (
+    body: I[],
+    categories: Map<I, AllocationCategory>,
+    functionWrappers?: Map<I, string>,
+): void => {
     const rewriteInstruction = (instruction: I): void => {
         if (isAllocateCall(instruction)) {
-            instruction.immediate = categoryWrapper(categories.get(instruction) ?? 'unclassified');
+            instruction.immediate =
+                functionWrappers?.get(instruction) ??
+                categoryWrapper(categories.get(instruction) ?? 'unclassified');
             return;
         }
         for (const argument of instruction.args) rewriteInstruction(argument);
@@ -393,11 +402,23 @@ const categoryWrapperFunction = (category: AllocationCategory): WasmFunction => 
     return fn;
 };
 
+export type FunctionAttribution = { name: string; origin: string };
+export type InstrumentOptions = {
+    /**
+     * Also count allocation sites by the lowered function that contains them. The origin is
+     * carried into the snapshot so attribution does not depend on a module function index.
+     */
+    functions?: readonly FunctionAttribution[];
+};
+
 /**
  * A counted copy of a lowered module. Classification and rewriting happen only on this copy;
  * the input module is cloned and untouched.
  */
-export function instrumentModule(module: WasmModule): WasmModule {
+export function instrumentModule(
+    module: WasmModule,
+    instrumentOptions: InstrumentOptions = {},
+): WasmModule {
     const counted = structuredClone(module);
     const heapInitial = counted.globals.find((global) => global.name === 'heap')?.value;
     if (heapInitial === undefined) throw Error('Module has no heap global');
@@ -423,7 +444,45 @@ export function instrumentModule(module: WasmModule): WasmModule {
 
     const sites = collectSites(counted);
     const categories = classifySites(sites);
-    for (const fn of counted.functions) rewriteAllocateInFunction(fn.body, categories);
+    const functionSlots = new Map(
+        instrumentOptions.functions?.map((entry, slot) => [entry.name, slot]) ?? [],
+    );
+    const functionWrappers = new Map<I, string>();
+    const attributedWrappers: WasmFunction[] = [];
+    if (instrumentOptions.functions) {
+        const used = new Map<string, { slot: number; categories: Set<AllocationCategory> }>();
+        for (const site of sites) {
+            const slot = functionSlots.get(site.fn.name);
+            if (slot === undefined) continue;
+            let entry = used.get(site.fn.name);
+            if (!entry) {
+                entry = { slot, categories: new Set() };
+                used.set(site.fn.name, entry);
+            }
+            const category = categories.get(site.alloc) ?? 'unclassified';
+            entry.categories.add(category);
+            functionWrappers.set(site.alloc, functionWrapper(slot, category));
+        }
+        for (const { slot, categories: usedCategories } of used.values()) {
+            for (const metric of ['entries', 'requested', 'aligned'])
+                addCounterGlobal(counted, functionCounter(slot, metric));
+            for (const category of usedCategories) {
+                const fn = func(functionWrapper(slot, category), 1);
+                const temp = '__cost_tmp';
+                fn.locals = [{ name: temp, type: 'i32' }];
+                const aligned = ins('i32.and', [ins('i32.add', [get('p0'), i32(15)]), i32(-8)]);
+                fn.body = [
+                    ...incrementOne(functionCounter(slot, 'entries')),
+                    ...addToGlobal(functionCounter(slot, 'requested'), get('p0'), temp),
+                    ...addToGlobal(functionCounter(slot, 'aligned'), aligned, temp),
+                    call(categoryWrapper(category), get('p0')),
+                ];
+                attributedWrappers.push(fn);
+            }
+        }
+    }
+    for (const fn of counted.functions)
+        rewriteAllocateInFunction(fn.body, categories, functionWrappers);
 
     instrumentAllocate(counted);
     instrumentFunctionEntry(counted, 'lens_get', COUNTERS.lensGet, COUNTERS.overflow, true);
@@ -440,12 +499,14 @@ export function instrumentModule(module: WasmModule): WasmModule {
     }
     for (const category of ALLOCATION_CATEGORIES)
         counted.functions.push(categoryWrapperFunction(category));
+    counted.functions.push(...attributedWrappers);
     return counted;
 }
 
 // ---- Cost snapshot -----------------------------------------------------------------------
 
 export type CategoryBytes = { entries: number; requestedBytes: number; alignedBytes: number };
+export type FunctionCost = CategoryBytes & { origin: string };
 export type CostSnapshot = {
     allocations: {
         entries: number;
@@ -469,12 +530,15 @@ export type CostSnapshot = {
     dynamicCalls: { wrapper: number; restoration: number; disposer: number };
     overflow: boolean;
     reconciled: boolean;
+    /** Present when instrumentation attributed allocation sites by lowered function. */
+    functions?: FunctionCost[];
 };
 
-const readCostCounters = (
+export const readCostCounters = (
     instance: WebAssembly.Instance,
     startOffset: number,
     module: WasmModule,
+    functions?: readonly FunctionAttribution[],
 ): CostSnapshot => {
     const exports = instance.exports as Record<string, unknown>;
     let overflow = false;
@@ -519,6 +583,27 @@ const readCostCounters = (
     const memory = exports.memory as WebAssembly.Memory;
     const finalMemoryBytes = memory.buffer.byteLength;
     const finalMemoryPages = finalMemoryBytes / 65536;
+    let attributed: FunctionCost[] | undefined;
+    if (functions) {
+        attributed = [];
+        for (const [slot, entry] of functions.entries()) {
+            const counter = functionCounter(slot, 'entries');
+            if (!exports[counter]) continue;
+            const bucket = {
+                entries: read(counter),
+                requestedBytes: read(functionCounter(slot, 'requested')),
+                alignedBytes: read(functionCounter(slot, 'aligned')),
+            };
+            if (bucket.entries || bucket.requestedBytes || bucket.alignedBytes)
+                attributed.push({ origin: entry.origin, ...bucket });
+        }
+        attributed.sort(
+            (a, b) =>
+                b.alignedBytes - a.alignedBytes ||
+                b.entries - a.entries ||
+                a.origin.localeCompare(b.origin),
+        );
+    }
     return {
         allocations: { entries, requestedBytes, alignedBytes, byCategory, external },
         heap: {
@@ -548,6 +633,7 @@ const readCostCounters = (
             siteRequested + external.requestedBytes === requestedBytes &&
             siteAligned + external.alignedBytes === alignedBytes &&
             module.memory.min + growthPages <= finalMemoryPages,
+        ...(attributed ? { functions: attributed } : {}),
     };
 };
 

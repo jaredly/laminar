@@ -110,7 +110,14 @@ game into one host entry, and raising `maxMemoryPages` after measuring a regress
 
 ## Phases
 
-### Phase 1: Make the measurement a repeatable gate (simple)
+### Phase 1: Make the measurement a repeatable gate (simple) — complete
+
+Status: complete. The baseline is recorded in
+[`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json). On current
+main's Asteroids app (with explosion sparks and popups) the stress frame is 4,041,578 allocations
+and 80,821,568 aligned bytes at 1,231 linear-memory pages; the steady frame is 3,747,077
+allocations and 75,954,488 aligned bytes with the same high-water. The earlier figures above were
+measured before the explosion changes reached the game-2d worktree.
 
 - Add a test-only measurement path for platform programs, reusing the allocator counters and
   category classification in [`test/wasm/measure-costs.ts`](../../test/wasm/measure-costs.ts).
