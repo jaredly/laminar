@@ -1,0 +1,257 @@
+// Phase 2 of docs/plans/game-2d-touch-controls.md, in a real touch-emulated browser: Pong's
+// platform-drawn virtual keys render as accessible buttons below the canvas, holding ▲ moves the
+// left paddle, releasing it stops the paddle, and touching the controls or the Keys-mode canvas
+// produces no mouse button events.
+//
+// Uses the built playground and the Chromium that `test/browser/chromium.ts` finds. A missing build
+// or Chromium is a visible skip; `LAMINAR_REQUIRE_BROWSER=1` and `LAMINAR_REQUIRE_BUILD=1` make
+// either one a failure.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { existsSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import {
+    chromium,
+    type Browser,
+    type BrowserContext,
+    type CDPSession,
+    type Page,
+} from 'playwright-core';
+import { findChromium } from '../browser/chromium.ts';
+
+const dist = fileURLToPath(new URL('../../dist/web/', import.meta.url));
+const requiredBrowser = process.env.LAMINAR_REQUIRE_BROWSER === '1';
+const requiredBuild = process.env.LAMINAR_REQUIRE_BUILD === '1';
+const built = existsSync(join(dist, 'index.html'));
+const lookup = findChromium();
+const runnable = built && lookup.status === 'found';
+if (!built)
+    console.warn(
+        `[game-2d-browser] no built playground in ${dist}: run \`bun run web:build\`. The browser cases did not run.`,
+    );
+if (lookup.status === 'UNAVAILABLE')
+    console.warn(`[game-2d-browser] UNAVAILABLE chromium: ${lookup.reason}.`);
+const suite = runnable || requiredBrowser || requiredBuild ? describe : describe.skip;
+
+if ((requiredBrowser || requiredBuild) && !runnable)
+    test('LAMINAR_REQUIRE_BROWSER / LAMINAR_REQUIRE_BUILD need a build and a Chromium', () => {
+        throw Error(
+            `required, but ${built ? '' : 'dist/web is not built; '}${lookup.status === 'UNAVAILABLE' ? lookup.reason : ''}`,
+        );
+    });
+
+setDefaultTimeout(120_000);
+
+/** Reads the white left paddle's center Y from the 800x600 Pong canvas bitmap. */
+function leftPaddleCenter(): number {
+    const canvas = document.querySelector<HTMLCanvasElement>(
+        'canvas[aria-label="Pong game screen"]',
+    );
+    if (!canvas) return -1;
+    const context = canvas.getContext('2d');
+    if (!context) return -1;
+    const pixels = context.getImageData(24, 0, 12, canvas.height).data;
+    let min = canvas.height;
+    let max = -1;
+    for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < 12; x++) {
+            const offset = (y * 12 + x) * 4;
+            if (
+                pixels[offset]! >= 250 &&
+                pixels[offset + 1]! >= 250 &&
+                pixels[offset + 2]! >= 250 &&
+                pixels[offset + 3]! > 0
+            ) {
+                if (y < min) min = y;
+                if (y > max) max = y;
+            }
+        }
+    }
+    return max < 0 ? -1 : (min + max) / 2;
+}
+
+function leftPaddleMoved(args: { initial: number; direction: number }): boolean {
+    const canvas = document.querySelector<HTMLCanvasElement>(
+        'canvas[aria-label="Pong game screen"]',
+    );
+    if (!canvas) return false;
+    const context = canvas.getContext('2d');
+    if (!context) return false;
+    const pixels = context.getImageData(24, 0, 12, canvas.height).data;
+    let min = canvas.height;
+    let max = -1;
+    for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < 12; x++) {
+            const offset = (y * 12 + x) * 4;
+            if (
+                pixels[offset]! >= 250 &&
+                pixels[offset + 1]! >= 250 &&
+                pixels[offset + 2]! >= 250 &&
+                pixels[offset + 3]! > 0
+            ) {
+                if (y < min) min = y;
+                if (y > max) max = y;
+            }
+        }
+    }
+    const center = max < 0 ? -1 : (min + max) / 2;
+    if (center < 0) return false;
+    return args.direction < 0 ? center < args.initial - 20 : center > args.initial + 20;
+}
+
+suite('Pong virtual keys in a touch-emulated browser', () => {
+    let server: ReturnType<typeof Bun.serve> | undefined;
+    let browser: Browser | undefined;
+    let context: BrowserContext | undefined;
+    let page: Page;
+    let cdp: CDPSession;
+    let origin = '';
+
+    beforeAll(async () => {
+        if (!runnable) return;
+        server = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch(request) {
+                const { pathname } = new URL(request.url);
+                const relative =
+                    pathname === '/' ? 'index.html' : decodeURIComponent(pathname.slice(1));
+                const file = join(dist, relative);
+                const isFile =
+                    !relative.split('/').includes('..') &&
+                    existsSync(file) &&
+                    statSync(file).isFile();
+                return isFile
+                    ? new Response(Bun.file(file))
+                    : new Response('not found', { status: 404 });
+            },
+        });
+        origin = `http://127.0.0.1:${server.port}`;
+        browser = await chromium.launch({
+            executablePath: (lookup as { executable: string }).executable,
+            headless: true,
+        });
+        context = await browser.newContext({
+            hasTouch: true,
+            viewport: { width: 1100, height: 900 },
+        });
+        page = await context.newPage();
+        cdp = await context.newCDPSession(page);
+    });
+
+    afterAll(async () => {
+        await context?.close();
+        await browser?.close();
+        server?.stop(true);
+    });
+
+    test('renders ordered buttons, moves Pong through them, and produces no mouse fire', async () => {
+        const example = 'examples/platforms/game-2d/apps/pong.lm';
+        await page.goto(`${origin}/?example=${encodeURIComponent(example)}`, { waitUntil: 'load' });
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+        const canvas = page.locator('canvas[aria-label="Pong game screen"]');
+        await canvas.waitFor({ state: 'visible', timeout: 60_000 });
+        await canvas.scrollIntoViewIfNeeded();
+
+        await page.evaluate(() => {
+            const events: string[] = [];
+            const state = window as unknown as { __game2dMouseEvents?: string[] };
+            state.__game2dMouseEvents = events;
+            const record = (event: MouseEvent) => {
+                events.push(`${event.type}:${(event.target as Element | null)?.tagName ?? '?'}`);
+            };
+            document.addEventListener('mousedown', record, true);
+            document.addEventListener('mouseup', record, true);
+            document.addEventListener(
+                'mousemove',
+                (event) => {
+                    if (event.target instanceof HTMLCanvasElement) record(event);
+                },
+                true,
+            );
+        });
+
+        // Touching the Keys-mode canvas reveals the bar on hybrid devices and must not be taken as
+        // a game touch or a compatibility mouse event.
+        const canvasBox = await canvas.boundingBox();
+        if (!canvasBox) throw new Error('the Pong canvas has no layout box');
+        const canvasX = canvasBox.x + canvasBox.width / 2;
+        const canvasY = canvasBox.y + canvasBox.height / 2;
+        const scrollBefore = await page.evaluate(() => window.scrollY);
+        await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchStart',
+            touchPoints: [{ x: canvasX, y: canvasY, id: 1 }],
+        });
+        await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: [{ x: canvasX, y: canvasY - 50, id: 1 }],
+        });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+
+        const controls = page.getByRole('group', { name: 'Touch controls' });
+        await controls.waitFor({ state: 'visible', timeout: 5_000 });
+        const buttons = controls.locator('button');
+        expect(await buttons.allTextContents()).toEqual(['▲', '▼']);
+        expect(
+            await buttons.evaluateAll((items) =>
+                items.map((item) => item.getAttribute('aria-label')),
+            ),
+        ).toEqual(['ArrowUp', 'ArrowDown']);
+
+        const up = controls.getByRole('button', { name: 'ArrowUp', exact: true });
+        const down = controls.getByRole('button', { name: 'ArrowDown', exact: true });
+        await up.scrollIntoViewIfNeeded();
+        const upBox = await up.boundingBox();
+        if (!upBox) throw new Error('the ArrowUp button has no layout box');
+        expect(upBox.width).toBeGreaterThanOrEqual(44);
+        expect(upBox.height).toBeGreaterThanOrEqual(44);
+
+        const initial = await page.evaluate(leftPaddleCenter);
+        expect(initial).toBeGreaterThan(0);
+
+        await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchStart',
+            touchPoints: [{ x: upBox.x + upBox.width / 2, y: upBox.y + upBox.height / 2, id: 2 }],
+        });
+        let held = 0;
+        try {
+            await page.waitForFunction(
+                leftPaddleMoved,
+                { initial, direction: -1 },
+                { timeout: 5_000 },
+            );
+            held = await page.evaluate(leftPaddleCenter);
+        } finally {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        }
+        await page.waitForTimeout(150);
+        const released = await page.evaluate(leftPaddleCenter);
+        expect(Math.abs(released - held)).toBeLessThanOrEqual(12);
+
+        const beforeDown = await page.evaluate(leftPaddleCenter);
+        await down.scrollIntoViewIfNeeded();
+        const downBox = await down.boundingBox();
+        if (!downBox) throw new Error('the ArrowDown button has no layout box');
+        await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchStart',
+            touchPoints: [
+                { x: downBox.x + downBox.width / 2, y: downBox.y + downBox.height / 2, id: 3 },
+            ],
+        });
+        try {
+            await page.waitForFunction(
+                leftPaddleMoved,
+                { initial: beforeDown, direction: 1 },
+                { timeout: 5_000 },
+            );
+        } finally {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        }
+
+        const mouseEvents = await page.evaluate(
+            () => (window as unknown as { __game2dMouseEvents: string[] }).__game2dMouseEvents,
+        );
+        expect(mouseEvents).toEqual([]);
+    });
+});

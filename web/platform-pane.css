@@ -100,6 +100,48 @@
     white-space: pre;
     overflow-wrap: normal;
 }
+/* Platform-drawn virtual keys sit directly below the game canvas. */
+.platform-console .game-touch-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    flex: none;
+    padding: 8px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.platform-console .game-touch-controls button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid #344154;
+    border-radius: 6px;
+    background: #172233;
+    color: #d9e6f2;
+    font:
+        14px/1 ui-monospace,
+        SFMono-Regular,
+        Menlo,
+        Consolas,
+        monospace;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: pointer;
+}
+.platform-console .game-touch-controls button:active {
+    background: #24364d;
+}
+.platform-console .game-touch-controls button:focus-visible {
+    outline: 2px solid #a5e5c8;
+    outline-offset: 2px;
+}
+.platform-console .game-touch-controls button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
 .platform-console .console-input {
     align-items: center;
     flex: none;

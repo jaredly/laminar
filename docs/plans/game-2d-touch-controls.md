@@ -124,6 +124,8 @@ Status: complete.
 
 ### 2. Platform-drawn virtual keys (complex)
 
+Status: complete.
+
 - Move the browser host's key/mouse buffering out of `view.tsx` into a pure module that can be
   tested without React. Keep physical and virtual sources separate and compute
   `keysDown`/`keysPressed`/`keysReleased` from their union, so releasing a virtual key cannot
