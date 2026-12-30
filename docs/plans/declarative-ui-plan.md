@@ -213,13 +213,16 @@ The [counter](../../examples/platforms/declarative-ui/apps/counter/main.lm) and
 handler API with a fresh model loan per checkpoint. `Ui.focus` lends a fixed child, and
 `Ui.embed` lends a keyed child through a path that resolves against the current model.
 Handlers use the closed effect row for timers, channels, streaming reads, and async work.
+Function signatures can forward a caller's effect row through `!e`. Nominal types have no
+effect parameters, so an action type storing a handler with an open row produces `open-effects`.
+Supporting that directly would require effect parameters on the stored action type.
 
 The browser renderer tracks keyed element identity and retires frames in input order. Chromium
 verified focus, caret, composition, routing after reorder or deletion, and model restart on a code
 swap. The standalone editable list also built with the strict `ts-browser` adapter after the
 binding generator learned to parenthesize readonly tuple elements in an array type.
 
-### Phase 3. Exercise incremental progress and cancellation (complex)
+### Phase 3. Exercise incremental progress and cancellation (complex, complete)
 
 - Add a hosted streaming HTTP reader with `!Async` and cancellation. Decode text incrementally,
   flush the decoder before completion, and release the reader on success, failure and cancellation.
@@ -231,6 +234,14 @@ binding generator learned to parenthesize readonly tuple elements in an array ty
 - Under Chromium, hold the timer or stream open until the intermediate DOM is visible. Interact
   with another control while work is pending, then release the next step. Verify `0 → 1 → 0` for
   one timer and partial text before a streamed response finishes.
+
+The [stream example](../../examples/platforms/declarative-ui/apps/stream/main.lm) owns each
+response body in its Laminar task and waits for each chunk's render acknowledgment. The host
+decodes incremental UTF-8 and releases the reader on completion, failure, or cancellation.
+Six Chromium cases verified timed and overlapping clicks, ordered chunks across a keyed
+reorder, interaction before EOF, partial text after failure, replacement, explicit cancellation,
+owner removal, and unmount. The stale checkpoint was acknowledged without applying in both
+ordinary and optimized builds. Seven reader unit cases passed.
 
 ### Phase 4. Measure the composed view (simple)
 
