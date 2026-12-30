@@ -62,6 +62,18 @@ const descriptions: Readonly<Record<string, string>> = {
     charCode: 'The Unicode scalar value of a `Char`.',
     charFromCode: 'The `Char` with a Unicode scalar value; throws on an invalid scalar.',
     toFloat: 'The nearest `Float` to an `Int`.',
+    sqrt: 'The square root of a `Float`; NaN below zero.',
+    sin: 'The sine of an angle in radians. The last digits may differ between backends.',
+    cos: 'The cosine of an angle in radians. The last digits may differ between backends.',
+    'Int.abs':
+        'The distance of an `Int` from zero. The least `Int` has no positive counterpart, and wraps to itself.',
+    'Int.min': 'The lesser of two `Int`s.',
+    'Int.max': 'The greater of two `Int`s.',
+    'Float.abs': 'The distance of a `Float` from zero: 0.0 for -0.0, and NaN for NaN.',
+    'Float.min': 'The lesser of two `Float`s. NaN if either is NaN, and -0.0 is less than 0.0.',
+    'Float.max': 'The greater of two `Float`s. NaN if either is NaN, and 0.0 is greater than -0.0.',
+    'Float.fromInteger':
+        'The nearest `Float` to a whole number of any type, a `U64` past the greatest `Int` included.',
     round: 'The nearest `Int` to a `Float`, rounding halves toward positive infinity.',
     floor: 'The greatest `Int` no greater than a `Float`.',
     ceil: 'The least `Int` no less than a `Float`.',

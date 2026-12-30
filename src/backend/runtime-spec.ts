@@ -458,6 +458,49 @@ export const runtimeHelpers: readonly HelperSpec[] = [
         ],
     },
     {
+        name: 'float-sqrt',
+        native: 'sqrt',
+        arguments: [scalar('Float')],
+        result: scalar('Float'),
+        vectors: [
+            ok('is correctly rounded', 'Float.sqrt(2.0)', 1.4142135623730951),
+            ok('keeps the sign of zero', '(Float.sqrt(0.0), Float.sqrt(-0.0))', [0, -0]),
+            ok('is NaN below zero', '(Float.sqrt(-1.0), Float.sqrt(-1.0 / 0.0))', [NaN, NaN]),
+            ok('of infinity', 'Float.sqrt(1.0 / 0.0)', Infinity),
+        ],
+    },
+    // The last digits of these two are each target's own, so the inexact ones are rounded.
+    {
+        name: 'float-sin',
+        native: 'sin',
+        arguments: [scalar('Float')],
+        result: scalar('Float'),
+        vectors: [
+            ok('keeps the sign of zero', '(Float.sin(0.0), Float.sin(-0.0))', [0, -0]),
+            ok(
+                'takes radians',
+                '(Float.round(Float.sin(1.0) * 1000000000000.0), Float.round(Float.sin(-100000.0) * 1000000000000.0))',
+                [841470984808, -35748797972],
+            ),
+            ok('is NaN for an infinity', 'Float.sin(1.0 / 0.0)', NaN),
+        ],
+    },
+    {
+        name: 'float-cos',
+        native: 'cos',
+        arguments: [scalar('Float')],
+        result: scalar('Float'),
+        vectors: [
+            ok('is one at zero', '(Float.cos(0.0), Float.cos(-0.0))', [1, 1]),
+            ok(
+                'takes radians',
+                '(Float.round(Float.cos(1.0) * 1000000000000.0), Float.round(Float.cos(-100000.0) * 1000000000000.0))',
+                [540302305868, -999360807438],
+            ),
+            ok('is NaN for an infinity', 'Float.cos(1.0 / 0.0)', NaN),
+        ],
+    },
+    {
         name: 'char-from-code',
         native: 'charFromCode',
         arguments: [scalar('Int')],

@@ -132,10 +132,16 @@ TypeScript backend where supported. Do not assume every platform adapter support
 Unsigned words have their fixed widths, including wrapping arithmetic.
 
 There is no implicit conversion between established numeric types. Use `Float.fromInt`,
+`Float.fromInteger` (from any whole number type),
 `Float.round`, `Float.floor`, `Float.ceil`, `Float.trunc`, `Int.fromInteger`, or
 `U8.fromInteger` / `U32.fromInteger` / `U64.fromInteger`. Integer conversions truncate to the
 result width; they are not checked range conversions. `Char.code` returns a character's code,
 and `Char.fromCode` validates a Unicode scalar.
+
+`Int` and `Float` have `abs`, `min` and `max`, and `Float` has `sqrt`, `sin` and `cos`, which take
+radians. None of them throws. `Float.min` and `Float.max` are NaN if either argument is, and
+`Float.sqrt` is NaN below zero. The last digits of `Float.sin` and `Float.cos` can differ between
+backends. See [builtin modules](builtin-modules.md) for the edge cases.
 
 `String.charCount(text)` counts Unicode scalar values and `String.byteCount(text)` counts UTF-8
 bytes. `String.split(text, separator)` splits on literal, non-overlapping separators and keeps
@@ -1358,7 +1364,8 @@ These are available without imports:
 | `Vector` | `array`, `size`, `swapElements`, `slice` |
 | `String` | `charList`, `charCount`, `byteCount`, `split`, `join`, `stripPrefix` |
 | `Char` | `code`, `fromCode`, `isAsciiAlpha`, `isAsciiDigit`, `isAsciiAlnum` |
-| `Float` | `fromInt`, `round`, `floor`, `ceil`, `trunc` |
+| `Float` | `fromInt`, `fromInteger`, `round`, `floor`, `ceil`, `trunc`, `abs`, `min`, `max`, `sqrt`, `sin`, `cos` |
+| `Int` | `abs`, `min`, `max` |
 | `Int`, `U8`, `U32`, `U64` | `fromInteger` |
 | `Bool` | `not` |
 | `List` | `map`, `filterMap`, `all`, `tryMap` |
@@ -1366,7 +1373,8 @@ These are available without imports:
 | `Vector`, `List` | `walk`, `walkMut`, likewise |
 
 The old global spellings (`size`, `array`, `charList`, `toFloat`, etc.) have been removed.
-`List` collection members and `Char` predicates are bundled Laminar definitions checked as part
+`List` collection members, `Char` predicates, and `abs`, `min`, `max` and `Float.fromInteger` are
+bundled Laminar definitions checked as part
 of the prelude, so they need no import and have the same tooltips and member lookup as native
 members. `Option` has its
 constructors; `Result(a, e)` is the prelude nominal union `[Ok(a), Err(e)]`. See
@@ -1951,7 +1959,7 @@ adds a newline and `Console.write(String)` does not. Neither is an unqualified b
 result display. Use string interpolation for supported scalar values. For input, files, or
 randomness, choose an explicit platform such as [demo-io](../examples/platforms/demo-io/Readme.md),
 which has native, Go and Node/TypeScript adapters. Those operations are not available on the
-bundled platform: for example, direct Wasm has no stdin or file imports, and the browser's
+bundled platform (though the [`Rng` module](#random-numbers) needs only a seed): for example, direct Wasm has no stdin or file imports, and the browser's
 bundled host only receives a stdout callback.
 
 The bundled platform runs on `reference`, `js`, direct `wasm`, `native`, `go`, `ts`, and
@@ -2019,6 +2027,28 @@ byte codec `Schema.encodeBytes` / `Schema.decodeBytes`, and the typed JSON codec
 `Schema.decodeJson` / `Schema.encodeJson`; the
 [platform author guide](platform-author-guide.md#the-snapshot-and-transport-byte-format) documents
 the byte format and limits.
+
+### Random numbers
+
+The compiler-supplied `Rng` module is a random number generator that starts from a seed, so it needs
+no platform. The same seed gives the same sequence on every backend. Like `Json` below, it is imported
+explicitly and needs no file loader:
+
+```laminar
+import Rng
+
+fn main() {
+    let mut rng = Rng.seeded(42)
+    let die = Rng.int(~rng, 1, 7)
+    let x = Rng.float(~rng)
+    Console.print("${die} ${x}")
+}
+```
+
+`Rng.int(~rng, low, high)` is in `[low, high)` and gives `low` for an empty range. `Rng.float(~rng)` is
+in `[0.0, 1.0)`. `Rng.next(~rng)` gives 64 random bits as a `U64`. An `Rng` is a small record: keep it
+in your state, and lend it to what draws from it. For a new sequence each run, get the seed from a
+platform. It is not for secrets.
 
 ### JSON
 

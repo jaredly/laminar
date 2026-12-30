@@ -249,6 +249,25 @@ const importDefinitions: readonly RuntimeImport[] = [
         int,
         'The Float without its fraction; throws IntConversion if that is no Int',
     ),
+    scalar(
+        'sqrt',
+        float,
+        float,
+        'The square root of a Float, correctly rounded; NaN below zero, and -0.0 for -0.0',
+    ),
+    // Each target's own math library computes these two, and IEEE 754 does not fix their rounding.
+    scalar(
+        'sin',
+        float,
+        float,
+        'The sine of an angle in radians; NaN for an infinity. The last digits may differ between targets',
+    ),
+    scalar(
+        'cos',
+        float,
+        float,
+        'The cosine of an angle in radians; NaN for an infinity. The last digits may differ between targets',
+    ),
     {
         name: 'panic',
         signature: (s) => fn([reads(string)], plain(s.fresh())),
@@ -735,6 +754,9 @@ const tsImports = new Set([
     'floor',
     'ceil',
     'trunc',
+    'sqrt',
+    'sin',
+    'cos',
     'panic',
     'assert',
     'assertEqual',
@@ -787,6 +809,9 @@ const wasmImports = new Set([
     'floor',
     'ceil',
     'trunc',
+    'sqrt',
+    'sin',
+    'cos',
     'assert',
     'assertEqual',
     'panic',
@@ -831,6 +856,9 @@ export const runtimeImports: readonly RuntimeImport[] = importDefinitions.map((o
           }
         : entry;
 });
+
+/** The natives from a Float to a Float, which every target's math library has by these names. */
+export const floatFunctions: ReadonlySet<string> = new Set(['sqrt', 'sin', 'cos']);
 
 /** Natives a backend may spell as an infix operator: scalar operands, no effects, no traps. */
 export const infixImports: readonly string[] = [

@@ -7,7 +7,7 @@ import {
 import { movesArgument } from '@/src/backend/lowering-frame.ts';
 import { nativeCallOperation } from '@/src/backend/native-call.ts';
 import type { ConcreteABI, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
-import { infixImports, requireImport } from '@/src/runtime-imports.ts';
+import { floatFunctions, infixImports, requireImport } from '@/src/runtime-imports.ts';
 import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { isIntegerStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
@@ -85,6 +85,7 @@ const unobserved: ReadonlySet<string> = new Set([
     '~-',
     'toFloat',
     'charCode',
+    ...floatFunctions,
     'not',
     'heapsize',
     'charList',

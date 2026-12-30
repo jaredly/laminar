@@ -952,6 +952,32 @@ function rounding(name: 'round' | 'floor' | 'ceil' | 'trunc'): RawNativeSpec {
     };
 }
 
+const floatToFloat = (kinds: readonly string[], result: string): boolean =>
+    kinds.length === 1 && kinds[0] === 'f64' && result === 'f64';
+
+/** `sqrt`, which is an instruction. */
+const sqrt: RawNativeSpec = {
+    accepts: floatToFloat,
+    run: ({ values }) => op('f64.sqrt', values[0]!),
+};
+
+/** `sin` and `cos`: no instruction computes them, so a module that calls one imports it. */
+function hostMath(name: 'sin' | 'cos'): RawNativeSpec {
+    return {
+        accepts: floatToFloat,
+        run: ({ low, values }) => {
+            if (!low.module.imports.some((i) => i.module === 'laminar' && i.name === name))
+                low.module.imports.push({
+                    module: 'laminar',
+                    name,
+                    params: ['f64'],
+                    results: ['f64'],
+                });
+            return call(name, values[0]!);
+        },
+    };
+}
+
 /** `toU8`, `toU32`, `toU64` and `toInt`: the low bits of the result's width. */
 function resize(targetKind: string): RawNativeSpec {
     return {
@@ -1155,6 +1181,9 @@ export const natives: ReadonlyMap<string, NativeEntry> = new Map<string, NativeE
     ['floor', raw(rounding('floor'))],
     ['ceil', raw(rounding('ceil'))],
     ['trunc', raw(rounding('trunc'))],
+    ['sqrt', raw(sqrt)],
+    ['sin', raw(hostMath('sin'))],
+    ['cos', raw(hostMath('cos'))],
     ['toU8', raw(resize('u8'))],
     ['toU32', raw(resize('u32'))],
     ['toU64', raw(resize('u64'))],

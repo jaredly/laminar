@@ -3,7 +3,7 @@ import type { SemanticType, SemanticFlow } from '@/src/frontend/elaborated.ts';
 import type { Instance, EncodedLiteral } from '@/src/typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '@/src/backend/target.ts';
 import { printExpression, type Expression } from './syntax.ts';
-import { requireImport } from '@/src/runtime-imports.ts';
+import { floatFunctions, requireImport } from '@/src/runtime-imports.ts';
 import { nativeNamesInCategory } from '@/src/native-semantics.ts';
 import { withoutNativePrefix } from '@/src/definition-names.ts';
 const q = JSON.stringify;
@@ -115,6 +115,7 @@ export function scalarLowering(
             e = `(${a} ? null : scalarError('AssertionFailed','The condition is false'))`;
         else if (n === 'panic') e = `scalarError('Panic',${a})`;
         else if (n === 'toFloat') e = `Number(${a})`;
+        else if (floatFunctions.has(n)) e = `Math.${n}(${a})`;
         else if (n === 'heapsize') e = exact ? '0n' : '0';
         else if (['round', 'floor', 'ceil', 'trunc'].includes(n))
             e = cast(`roundInt(${q(n)},${a},${exact})`, exact ? 'bigint' : 'number');

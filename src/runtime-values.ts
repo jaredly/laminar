@@ -171,6 +171,9 @@ export const scalarNativeNames = [
     'floor',
     'ceil',
     'trunc',
+    'sqrt',
+    'sin',
+    'cos',
 ] as const;
 export type ScalarNativeName = (typeof scalarNativeNames)[number];
 const isScalarNative = (name: string): name is ScalarNativeName =>
@@ -378,5 +381,9 @@ export function scalarNative(
             return whole(Math.ceil(float(0)));
         case 'trunc':
             return whole(Math.trunc(float(0)));
+        case 'sqrt':
+        case 'sin':
+        case 'cos':
+            return Math[name](float(0));
     }
 }

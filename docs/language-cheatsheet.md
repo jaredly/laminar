@@ -182,7 +182,11 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `String.charList(s)`, `String.charCount(s)`, `String.byteCount(s)`, `String.split(s, sep)`,
   `String.join(parts, sep)`, `String.stripPrefix(s, prefix)`; `Char.code(c)`, `Char.fromCode(i)`,
   `Char.isAsciiAlpha(c)`, `Char.isAsciiDigit(c)`, `Char.isAsciiAlnum(c)`.
-- `Float.fromInt(i)`, `Float.round/floor/ceil/trunc(f)` → Int.
+- `Float.fromInt(i)`, `Float.fromInteger(n)` (any whole number), `Float.round/floor/ceil/trunc(f)` → Int.
+- `Int.abs/min/max`, `Float.abs/min/max` (NaN if either is NaN), `Float.sqrt/sin/cos` (radians; the last
+  digits of `sin` and `cos` differ between backends).
+- `import Rng` (no file needed): `Rng.seeded(seed)`, `Rng.float(~rng)` in `[0.0, 1.0)`,
+  `Rng.int(~rng, low, high)` in `[low, high)`, `Rng.next(~rng)` → U64; same sequence on every backend.
 - `Int.fromInteger(n)`, `U8/U32/U64.fromInteger(n)` truncate to width.
 - `Bool.not(b)`; globals `dup`, `fst`, `assert`, `assertEqual`, `panic`.
 - `List.map(xs, f)`, `List.filterMap(xs, f)`, `List.all(xs, p)`, `List.tryMap(xs, f)`; pure

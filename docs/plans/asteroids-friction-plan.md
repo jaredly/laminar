@@ -5,7 +5,7 @@ Fix what still gets in the way of a game like
 of looping, programs that die without a message, errors that cannot happen, `v[i].x`, and missing
 library functions.
 
-Status: phases 1 to 5 are done. Written 2026-12-29 against `c758677`.
+Status: all six phases are done. Written 2026-12-29 against `c758677`.
 
 ## Already done
 
@@ -162,7 +162,7 @@ first, with the type of the field as what it is expected to be. The one change a
 lens loop finds the loan on its source, which failed where the source was itself a view, as in
 `for ~x in ~v[i].items`.
 
-## Phase 6: library (mixed)
+## Phase 6: library (mixed) — COMPLETE
 
 | Add | How | Difficulty |
 | --- | --- | --- |
@@ -170,6 +170,14 @@ lens loop finds the loan on its source, which failed where the source was itself
 | `Float.fromInteger`, for `U32` and friends | Written in Laminar | simple |
 | A seeded random number generator | Written in Laminar | simple |
 | `Float.sqrt`, `sin`, `cos` | A native on every backend; Wasm has no `sin` or `cos` instruction | complex |
+
+Done, and described in [builtin modules](../builtin-modules.md). What was chosen:
+
+- `Float.min` and `Float.max` are NaN if either argument is, and order `-0.0` before `0.0`.
+  `Float.abs(-0.0)` is `0.0`. `Int.abs` of the least `Int` wraps.
+- The generator is SplitMix64, in a compiler-supplied module that a program imports as `Rng`, as it does
+  `Json`. The name leaves `Random` to platforms.
+- Direct Wasm imports `sin` and `cos` from its host, only in a module that uses them.
 
 ## Not covered
 

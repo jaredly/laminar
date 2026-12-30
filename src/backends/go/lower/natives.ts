@@ -1,6 +1,6 @@
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import { wordConversions, wordOperations } from '@/src/backend/words.ts';
-import { infixImports } from '@/src/runtime-imports.ts';
+import { floatFunctions, infixImports } from '@/src/runtime-imports.ts';
 import { isWordStorage, type WordStorage } from '@/src/scalars.ts';
 import { importNode } from '../reachable.ts';
 import { goSyntax } from '../syntax.ts';
@@ -69,6 +69,10 @@ export function simpleNative(
     if (op === 'toFloat') return go`${toFloat(low)}(${args[0]})`;
     if (op === 'floor' || op === 'ceil' || op === 'trunc' || op === 'round')
         return roundToInt(low, op, args[0]!);
+    if (floatFunctions.has(op)) {
+        low.registry.pkg('math');
+        return go`math.${op[0]!.toUpperCase() + op.slice(1)}(${args[0]})`;
+    }
     if (op === 'not') return go`(!${args[0]})`;
     if (op === '%') return go`${floatRemainder(low)}(${args[0]}, ${args[1]})`;
     if (op === 'charList') return go`${charList(low, result)}(${args[0]})`;
