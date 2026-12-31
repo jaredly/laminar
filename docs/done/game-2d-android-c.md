@@ -1,6 +1,6 @@
 # Android shell for game-2d on the C backend
 
-Status: proposed (2026-12-30). Written against main `bdfa6e1a`. Depends on the touch contract in
+Status: complete (2026-12-30). Written against main `bdfa6e1a`. Depends on the touch contract in
 [game-2d touch controls](game-2d-touch-controls.md); phase 4 carries the small `Input` additions
 forward if that plan has not landed yet.
 
