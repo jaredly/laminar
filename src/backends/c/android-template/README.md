@@ -62,3 +62,17 @@ SDL2 root:
    tag `LaminarGame` for the `surface ... logical ... content ...` line and the `finished after`
    line. `empty.lm` presents three frames then finishes; `pong.lm` should show an 800x600 logical
    canvas letterboxed with black bars at the display aspect ratio.
+
+## Optional touch/input device checks
+
+These are opt-in manual checks on a device or emulator; the automated suite only asserts the
+toolchain-free host wiring and skips APK/device cases when the Android tools are absent.
+
+- `pong.lm` shows the host-drawn `Up`/`Down` bar on touch-capable devices (or after the first
+  touch on a keyboard-only session); holding a button moves the left paddle, two fingers on one
+  button keep it held until both release, and physical keys union with the bar. Tapping does not
+  also fire a mouse event.
+- `asteroids.lm` accepts three simultaneous fingers (steer, thrust, fire); sliding an owned
+  contact outside its region keeps its action until release/cancel. `Back` clears held input,
+  presents the app's quit (`Escape`) frame and finishes the activity.
+- Rotate, background/resume and finish the activity and confirm no input sticks after resume.

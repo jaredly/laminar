@@ -710,30 +710,54 @@ static void id_list_remove(uint32_t *ids, size_t *count, uint32_t id) {
     }
 }
 
-/* Named-event state transitions: shared by SDL events and (later) scripted input. Names are
- * plain byte strings; interned storage keeps held names alive across frames. */
+static int physical_key_held(const input_state *in, uint32_t id) {
+    return id_list_contains(in->held_keys, in->held_key_count, id);
+}
+
+static int virtual_key_held(const input_state *in, uint32_t id) {
+    for (size_t i = 0; i < in->virtual_pointer_count; i++) {
+        if (in->virtual_pointers[i].key_id == id) return 1;
+    }
+    return 0;
+}
+
+static int key_held(const input_state *in, uint32_t id) {
+    return physical_key_held(in, id) || virtual_key_held(in, id);
+}
+
+/* Named-event state transitions: shared by SDL events and scripted input. Names are plain byte
+ * strings; interned storage keeps held names alive across frames. Physical and virtual sources
+ * are tracked separately so one source releasing does not release a key held by the other. */
 void game_input_key_down(input_state *in, const char *name, size_t length) {
     uint32_t id = input_intern(in, name, length);
-    if (!id_list_contains(in->held_keys, in->held_key_count, id))
+    int was_physical = physical_key_held(in, id);
+    int was_held = key_held(in, id);
+    if (!was_physical)
         id_list_push(&in->held_keys, &in->held_key_count, &in->held_key_capacity, id);
-    id_list_push(&in->pressed_keys, &in->pressed_key_count, &in->pressed_key_capacity, id);
+    /* A repeat from the same physical source is a separate press; a different source already
+     * holding the key does not add a press edge. */
+    if (!was_held || was_physical)
+        id_list_push(&in->pressed_keys, &in->pressed_key_count, &in->pressed_key_capacity, id);
 }
 
 void game_input_key_up(input_state *in, const char *name, size_t length) {
     uint32_t id = input_intern(in, name, length);
+    if (!physical_key_held(in, id)) return;
     id_list_remove(in->held_keys, &in->held_key_count, id);
-    id_list_push(&in->released_keys, &in->released_key_count, &in->released_key_capacity, id);
+    if (!key_held(in, id))
+        id_list_push(&in->released_keys, &in->released_key_count, &in->released_key_capacity, id);
 }
 
 void game_input_mouse_down(input_state *in, const char *button, size_t length) {
     uint32_t id = input_intern(in, button, length);
-    if (!id_list_contains(in->held_buttons, in->held_button_count, id))
-        id_list_push(&in->held_buttons, &in->held_button_count, &in->held_button_capacity, id);
+    if (id_list_contains(in->held_buttons, in->held_button_count, id)) return;
+    id_list_push(&in->held_buttons, &in->held_button_count, &in->held_button_capacity, id);
     id_list_push(&in->pressed_buttons, &in->pressed_button_count, &in->pressed_button_capacity, id);
 }
 
 void game_input_mouse_up(input_state *in, const char *button, size_t length) {
     uint32_t id = input_intern(in, button, length);
+    if (!id_list_contains(in->held_buttons, in->held_button_count, id)) return;
     id_list_remove(in->held_buttons, &in->held_button_count, id);
     id_list_push(&in->released_buttons, &in->released_button_count, &in->released_button_capacity,
                  id);
@@ -796,15 +820,336 @@ int game_input_touch_release(input_state *in, int64_t id) {
     return 1;
 }
 
+/* ---- touch modes, virtual keys and host pointer routing ------------------------------------ */
+
+void game_input_configure_touch(input_state *in, const lm_Input_TouchMode *mode, double width,
+                                double height, double key_size) {
+    in->virtual_key_count = 0;
+    in->virtual_pointer_count = 0;
+    in->touch_width = width;
+    in->touch_height = height;
+    in->touch_key_size = key_size > 0.0 && isfinite(key_size) ? key_size : 44.0;
+    in->touch_capable = 0;
+    in->touch_seen = 0;
+    in->touch_mode = GAME_TOUCH_OFF;
+    if (mode == NULL) return;
+    if (mode->tag == LM_Input_TouchMode_Keys) {
+        in->touch_mode = GAME_TOUCH_KEYS;
+        if (mode->as.Keys != NULL) {
+            lm_List_String list = *mode->as.Keys;
+            while (list.tag == LM_List_String_cons && list.as.cons != NULL) {
+                lm_String key = list.as.cons->item0;
+                uint32_t id = input_intern(in, lm_String_bytes(key), lm_String_length(key));
+                id_list_push(&in->virtual_keys, &in->virtual_key_count, &in->virtual_key_capacity,
+                             id);
+                list = list.as.cons->item1;
+            }
+        }
+    } else if (mode->tag == LM_Input_TouchMode_Native) {
+        in->touch_mode = GAME_TOUCH_NATIVE;
+    }
+}
+
+void game_input_set_touch_surface(input_state *in, double width, double height) {
+    in->touch_width = width;
+    in->touch_height = height;
+}
+
+void game_input_set_virtual_key_size(input_state *in, double size) {
+    if (size > 0.0 && isfinite(size)) in->touch_key_size = size;
+}
+
+void game_input_set_touch_capable(input_state *in, int capable) {
+    in->touch_capable = capable != 0;
+}
+
+int game_input_touch_mode(const input_state *in) { return (int)in->touch_mode; }
+
+int game_input_virtual_bar_visible(const input_state *in) {
+    return in->touch_mode == GAME_TOUCH_KEYS && in->virtual_key_count > 0 &&
+           (in->touch_capable || in->touch_seen) && in->touch_width > 0.0 && in->touch_height > 0.0;
+}
+
+static int compute_virtual_layout(const input_state *in, game_rect *bar, double *cell_width,
+                                  double *cell_height, size_t *columns) {
+    size_t count = in->virtual_key_count;
+    double width = in->touch_width;
+    double height = in->touch_height;
+    double target =
+        in->touch_key_size > 0.0 && isfinite(in->touch_key_size) ? in->touch_key_size : 44.0;
+    if (count == 0 || !(width > 0.0) || !(height > 0.0) || !isfinite(width) || !isfinite(height))
+        return 0;
+    if (target > height) target = height;
+    size_t cols = (size_t)floor(width / target);
+    if (cols < 1) cols = 1;
+    if (cols > count) cols = count;
+    size_t rows = (count + cols - 1) / cols;
+    if ((double)rows * target > height) target = height / (double)rows;
+    double bar_height = (double)rows * target;
+    double cell_w = width / (double)cols;
+    *bar = (game_rect){0.0, height - bar_height, width, bar_height};
+    *cell_width = cell_w;
+    *cell_height = target;
+    *columns = cols;
+    return 1;
+}
+
+int game_host_virtual_key_rect(const input_state *in, size_t index, game_rect *out) {
+    if (out == NULL || index >= in->virtual_key_count) return 0;
+    game_rect bar;
+    double cell_w = 0.0;
+    double cell_h = 0.0;
+    size_t cols = 0;
+    if (!compute_virtual_layout(in, &bar, &cell_w, &cell_h, &cols)) return 0;
+    size_t col = index % cols;
+    size_t row = index / cols;
+    *out = (game_rect){bar.x + (double)col * cell_w, bar.y + (double)row * cell_h, cell_w, cell_h};
+    return 1;
+}
+
+static int virtual_key_at(const input_state *in, double x, double y) {
+    game_rect bar;
+    double cell_w = 0.0;
+    double cell_h = 0.0;
+    size_t cols = 0;
+    if (!compute_virtual_layout(in, &bar, &cell_w, &cell_h, &cols)) return -1;
+    if (!(cell_w > 0.0) || !(cell_h > 0.0)) return -1;
+    if (x < bar.x || x >= bar.x + bar.width || y < bar.y || y >= bar.y + bar.height) return -1;
+    size_t col = (size_t)floor((x - bar.x) / cell_w);
+    size_t row = (size_t)floor((y - bar.y) / cell_h);
+    if (col >= cols) return -1;
+    size_t index = row * cols + col;
+    if (index >= in->virtual_key_count) return -1;
+    return (int)index;
+}
+
+static int virtual_pointer_index(const input_state *in, int64_t id) {
+    for (size_t i = 0; i < in->virtual_pointer_count; i++) {
+        if (in->virtual_pointers[i].id == id) return (int)i;
+    }
+    return -1;
+}
+
+static void virtual_pointer_push(input_state *in, int64_t id, uint32_t key_id) {
+    if (in->virtual_pointer_count == in->virtual_pointer_capacity) {
+        size_t next = in->virtual_pointer_capacity == 0 ? 8 : in->virtual_pointer_capacity * 2;
+        virtual_pointer *grown = realloc(in->virtual_pointers, next * sizeof *grown);
+        if (grown == NULL) game_host_oom();
+        in->virtual_pointers = grown;
+        in->virtual_pointer_capacity = next;
+    }
+    in->virtual_pointers[in->virtual_pointer_count++] = (virtual_pointer){id, key_id};
+}
+
+static void virtual_pointer_remove_at(input_state *in, size_t index) {
+    for (size_t i = index + 1; i < in->virtual_pointer_count; i++)
+        in->virtual_pointers[i - 1] = in->virtual_pointers[i];
+    in->virtual_pointer_count -= 1;
+}
+
+void game_input_virtual_key_down(input_state *in, int64_t pointer_id, const char *name,
+                                 size_t length) {
+    if (in->touch_mode != GAME_TOUCH_KEYS) return;
+    uint32_t key_id = input_intern(in, name, length);
+    int index = virtual_pointer_index(in, pointer_id);
+    if (index >= 0) {
+        uint32_t previous = in->virtual_pointers[index].key_id;
+        if (previous == key_id) return;
+        virtual_pointer_remove_at(in, (size_t)index);
+        if (!key_held(in, previous))
+            id_list_push(&in->released_keys, &in->released_key_count, &in->released_key_capacity,
+                         previous);
+    }
+    int active = key_held(in, key_id);
+    virtual_pointer_push(in, pointer_id, key_id);
+    if (!active)
+        id_list_push(&in->pressed_keys, &in->pressed_key_count, &in->pressed_key_capacity, key_id);
+}
+
+static void virtual_key_release(input_state *in, int64_t pointer_id) {
+    int index = virtual_pointer_index(in, pointer_id);
+    if (index < 0) return;
+    uint32_t key_id = in->virtual_pointers[index].key_id;
+    virtual_pointer_remove_at(in, (size_t)index);
+    if (!key_held(in, key_id))
+        id_list_push(&in->released_keys, &in->released_key_count, &in->released_key_capacity,
+                     key_id);
+}
+
+void game_input_virtual_key_up(input_state *in, int64_t pointer_id) {
+    virtual_key_release(in, pointer_id);
+}
+
+void game_input_virtual_key_cancel(input_state *in, int64_t pointer_id) {
+    virtual_key_release(in, pointer_id);
+}
+
+int game_input_pointer_down(input_state *in, int64_t id, double x, double y) {
+    if (in->touch_mode == GAME_TOUCH_OFF) return 1;
+    if (in->touch_mode == GAME_TOUCH_NATIVE) {
+        in->touch_seen = 1;
+        return game_input_touch_down(in, id, x, y);
+    }
+    int was_visible = game_input_virtual_bar_visible(in);
+    in->touch_seen = 1;
+    if (virtual_pointer_index(in, id) >= 0) return 0;
+    if (!was_visible) return 1;
+    int index = virtual_key_at(in, x, y);
+    if (index < 0) return 1;
+    uint32_t key_id = in->virtual_keys[index];
+    game_input_virtual_key_down(in, id, in->names[key_id], in->lengths[key_id]);
+    return 1;
+}
+
+int game_input_pointer_move(input_state *in, int64_t id, double x, double y) {
+    if (in->touch_mode == GAME_TOUCH_OFF) return 1;
+    in->touch_seen = 1;
+    if (in->touch_mode == GAME_TOUCH_NATIVE) return game_input_touch_move(in, id, x, y);
+    return 1;
+}
+
+int game_input_pointer_up(input_state *in, int64_t id) {
+    if (in->touch_mode == GAME_TOUCH_OFF) return 1;
+    in->touch_seen = 1;
+    if (in->touch_mode == GAME_TOUCH_NATIVE) return game_input_touch_release(in, id);
+    virtual_key_release(in, id);
+    return 1;
+}
+
+int game_input_pointer_cancel(input_state *in, int64_t id) {
+    if (in->touch_mode == GAME_TOUCH_OFF) return 1;
+    in->touch_seen = 1;
+    if (in->touch_mode == GAME_TOUCH_NATIVE) return game_input_touch_release(in, id);
+    virtual_key_release(in, id);
+    return 1;
+}
+
+static int name_is(const char *bytes, size_t length, const char *text) {
+    size_t text_len = strlen(text);
+    return length == text_len && memcmp(bytes, text, length) == 0;
+}
+
+static const char *virtual_key_label(const char *bytes, size_t length, char *buffer,
+                                     size_t buffer_size, size_t *label_length) {
+    if (name_is(bytes, length, "ArrowUp")) {
+        *label_length = 2;
+        return "Up";
+    }
+    if (name_is(bytes, length, "ArrowDown")) {
+        *label_length = 4;
+        return "Down";
+    }
+    if (name_is(bytes, length, "ArrowLeft")) {
+        *label_length = 4;
+        return "Left";
+    }
+    if (name_is(bytes, length, "ArrowRight")) {
+        *label_length = 5;
+        return "Right";
+    }
+    if (name_is(bytes, length, " ")) {
+        *label_length = 5;
+        return "Space";
+    }
+    if (length < buffer_size) {
+        memcpy(buffer, bytes, length);
+        buffer[length] = '\0';
+        *label_length = length;
+        return buffer;
+    }
+    *label_length = length;
+    return bytes;
+}
+
+void game_host_draw_virtual_bar(host_state *host, const input_state *in) {
+    if (host == NULL || in == NULL || host->headless || host->renderer == NULL) return;
+    if (!game_input_virtual_bar_visible(in)) return;
+    game_rect bar;
+    double cell_w = 0.0;
+    double cell_h = 0.0;
+    size_t cols = 0;
+    if (!compute_virtual_layout(in, &bar, &cell_w, &cell_h, &cols)) return;
+    SDL_Renderer *renderer = host->renderer;
+    (void)SDL_SetRenderDrawColor(renderer, 8, 10, 18, 180);
+    SDL_FRect background;
+    background.x = (float)bar.x;
+    background.y = (float)bar.y;
+    background.w = (float)bar.width;
+    background.h = (float)bar.height;
+    (void)SDL_RenderFillRectF(renderer, &background);
+    for (size_t i = 0; i < in->virtual_key_count; i++) {
+        game_rect rect;
+        if (!game_host_virtual_key_rect(in, i, &rect)) continue;
+        int pressed = key_held(in, in->virtual_keys[i]);
+        if (pressed)
+            (void)SDL_SetRenderDrawColor(renderer, 72, 116, 210, 235);
+        else
+            (void)SDL_SetRenderDrawColor(renderer, 28, 32, 48, 215);
+        SDL_FRect key_rect;
+        key_rect.x = (float)(rect.x + 1.0);
+        key_rect.y = (float)(rect.y + 1.0);
+        key_rect.w = (float)(rect.width - 2.0);
+        key_rect.h = (float)(rect.height - 2.0);
+        (void)SDL_RenderFillRectF(renderer, &key_rect);
+        (void)SDL_SetRenderDrawColor(renderer, 220, 228, 245, 220);
+        (void)SDL_RenderDrawRectF(renderer, &key_rect);
+        char label_buffer[KEY_NAME_MAX];
+        size_t label_length = 0;
+        const char *label =
+            virtual_key_label(in->names[in->virtual_keys[i]], in->lengths[in->virtual_keys[i]],
+                              label_buffer, sizeof label_buffer, &label_length);
+        if (label_length == 0) continue;
+        double max_w = (rect.width - 12.0) / (8.0 * (double)label_length);
+        double max_h = (rect.height - 12.0) / 8.0;
+        double scale = floor(max_w < max_h ? max_w : max_h);
+        if (scale < 1.0) scale = 1.0;
+        double text_w = 8.0 * scale * (double)label_length;
+        double text_h = 8.0 * scale;
+        double text_x = rect.x + (rect.width - text_w) * 0.5;
+        double text_y = rect.y + (rect.height - text_h) * 0.5;
+        SDL_Color white = {255, 255, 255, 255};
+        game_host_render_text(renderer, text_x, text_y, scale, (const uint8_t *)label, label_length,
+                              white);
+    }
+}
+
 void game_input_quit(input_state *in) { in->quit = 1; }
 
 int game_input_quit_requested(const input_state *in) { return in->quit != 0; }
 
-/* Focus loss: drop held keys, buttons and touches so nothing sticks; per-frame events stay as
- * received. */
+/* Focus loss, pause or cancellation: release every held key, button and touch so nothing sticks.
+ * Events already received this frame stay; release edges are appended for held state. */
 void game_input_clear_held(input_state *in) {
+    for (size_t i = 0; i < in->held_key_count; i++) {
+        id_list_push(&in->released_keys, &in->released_key_count, &in->released_key_capacity,
+                     in->held_keys[i]);
+    }
+    for (size_t i = 0; i < in->virtual_pointer_count; i++) {
+        uint32_t key_id = in->virtual_pointers[i].key_id;
+        if (physical_key_held(in, key_id)) continue;
+        int earlier = 0;
+        for (size_t j = 0; j < i; j++) {
+            if (in->virtual_pointers[j].key_id == key_id) {
+                earlier = 1;
+                break;
+            }
+        }
+        if (!earlier)
+            id_list_push(&in->released_keys, &in->released_key_count, &in->released_key_capacity,
+                         key_id);
+    }
     in->held_key_count = 0;
+    in->virtual_pointer_count = 0;
+    for (size_t i = 0; i < in->held_button_count; i++) {
+        id_list_push(&in->released_buttons, &in->released_button_count,
+                     &in->released_button_capacity, in->held_buttons[i]);
+    }
     in->held_button_count = 0;
+    for (size_t i = 0; i < in->touch_count; i++) {
+        touch_points_push(&in->touches_released, &in->touches_released_count,
+                          &in->touches_released_capacity, in->touches[i].id, in->touches[i].x,
+                          in->touches[i].y);
+    }
     in->touch_count = 0;
 }
 
@@ -834,6 +1179,8 @@ void game_input_state_free(input_state *in) {
     free(in->touches);
     free(in->touches_pressed);
     free(in->touches_released);
+    free(in->virtual_keys);
+    free(in->virtual_pointers);
     memset(in, 0, sizeof *in);
 }
 
@@ -842,6 +1189,32 @@ static lm_List_String make_names(const input_state *in, const uint32_t *ids, siz
     lm_List_String names = lm_List_String_make_nil();
     while (count-- > 0) {
         lm_String name = lm_String_make(in->names[ids[count]], in->lengths[ids[count]]);
+        names = lm_List_String_make_cons(name, names);
+    }
+    return names;
+}
+
+/* Held keys are the union of physical and virtual sources, each name once. Physical keys come
+ * first, then virtual keys in first-hold order. */
+static lm_List_String make_held_key_names(const input_state *in) {
+    lm_List_String names = lm_List_String_make_nil();
+    for (size_t i = in->virtual_pointer_count; i-- > 0;) {
+        uint32_t id = in->virtual_pointers[i].key_id;
+        if (physical_key_held(in, id)) continue;
+        int earlier = 0;
+        for (size_t j = 0; j < i; j++) {
+            if (in->virtual_pointers[j].key_id == id) {
+                earlier = 1;
+                break;
+            }
+        }
+        if (earlier) continue;
+        lm_String name = lm_String_make(in->names[id], in->lengths[id]);
+        names = lm_List_String_make_cons(name, names);
+    }
+    for (size_t i = in->held_key_count; i-- > 0;) {
+        uint32_t id = in->held_keys[i];
+        lm_String name = lm_String_make(in->names[id], in->lengths[id]);
         names = lm_List_String_make_cons(name, names);
     }
     return names;
@@ -869,7 +1242,7 @@ void game_host_begin_values(lm_instance *instance) {
 lm_Input game_host_make_input(lm_instance *instance, const input_state *in, double dt, double time,
                               uint32_t width, uint32_t height) {
     game_host_begin_values(instance);
-    lm_List_String keys_down = make_names(in, in->held_keys, in->held_key_count);
+    lm_List_String keys_down = make_held_key_names(in);
     lm_List_String keys_pressed = make_names(in, in->pressed_keys, in->pressed_key_count);
     lm_List_String keys_released = make_names(in, in->released_keys, in->released_key_count);
     lm_List_String mouse_down = make_names(in, in->held_buttons, in->held_button_count);

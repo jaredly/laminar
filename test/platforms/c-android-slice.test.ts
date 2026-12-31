@@ -263,6 +263,62 @@ describe('c-android Gradle template fixture (toolchain-free)', () => {
             expect(files).toContain('host/common/game_host.h');
         }
     });
+
+    it('wires Android Back, finger events and shared virtual controls', () => {
+        const host = readFileSync(
+            join(repoRoot, 'examples/platforms/game-2d/platform/host/android/main.c'),
+            'utf8',
+        );
+        expect(host).toContain('SDL_HINT_TOUCH_MOUSE_EVENTS');
+        expect(host).toContain('SDL_TOUCH_MOUSEID');
+        expect(host).toContain('SDL_FINGERDOWN');
+        expect(host).toContain('SDL_FINGERMOTION');
+        expect(host).toContain('SDL_FINGERUP');
+        expect(host).toContain('SDL_HINT_ANDROID_TRAP_BACK_BUTTON');
+        expect(host).toContain('SDLK_AC_BACK');
+        expect(host).toContain('game_input_configure_touch');
+        expect(host).toContain('game_input_pointer_down');
+        expect(host).toContain('game_input_pointer_move');
+        expect(host).toContain('game_input_pointer_up');
+        expect(host).toContain('game_input_set_touch_capable');
+        expect(host).toContain('game_host_draw_virtual_bar');
+        expect(host).toContain('android.hardware.touchscreen');
+
+        const core = readFileSync(
+            join(repoRoot, 'examples/platforms/game-2d/platform/host/common/game_host.c'),
+            'utf8',
+        );
+        for (const symbol of [
+            'game_input_configure_touch',
+            'game_input_virtual_key_down',
+            'game_input_pointer_down',
+            'game_input_virtual_bar_visible',
+            'game_host_virtual_key_rect',
+            'game_host_draw_virtual_bar',
+            'game_input_clear_held',
+        ]) {
+            expect(core).toContain(symbol);
+        }
+
+        const desktop = readFileSync(
+            join(repoRoot, 'examples/platforms/game-2d/platform/host/c/main.c'),
+            'utf8',
+        );
+        for (const token of [
+            'pointerdown:',
+            'pointermove:',
+            'pointerup:',
+            'pointercancel:',
+            'vkeydown:',
+            'vkeyup:',
+            'vkeycancel:',
+            'blur',
+            'pause',
+            'touchcapable',
+        ]) {
+            expect(desktop).toContain(token);
+        }
+    });
 });
 
 suite(suiteName, () => {

@@ -231,7 +231,7 @@ other C platforms can adopt `c-android` later.
   can use a temporary local fixture; phase 5 turns the fixture into the compiler's generated
   template.
 
-### 4. Android input, touch and virtual controls (complex)
+### 4. Android input, touch and virtual controls (complex) - complete
 
 - Map SDL physical keyboard and mouse/trackpad events into the shared input state using the same
   browser-compatible key names and mouse button names as desktop. Guard SDL's touch-to-mouse

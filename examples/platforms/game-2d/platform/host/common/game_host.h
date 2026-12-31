@@ -33,6 +33,24 @@ typedef struct {
 } touch_point;
 
 typedef struct {
+    int64_t id;
+    uint32_t key_id;
+} virtual_pointer;
+
+typedef struct {
+    double x;
+    double y;
+    double width;
+    double height;
+} game_rect;
+
+typedef enum {
+    GAME_TOUCH_OFF = 0,
+    GAME_TOUCH_NATIVE = 1,
+    GAME_TOUCH_KEYS = 2,
+} game_touch_mode;
+
+typedef struct {
     char **names;
     size_t *lengths;
     size_t name_count;
@@ -72,6 +90,19 @@ typedef struct {
     double mouse_y;
     double wheel;
     int quit;
+
+    game_touch_mode touch_mode;
+    int touch_capable;
+    int touch_seen;
+    double touch_width;
+    double touch_height;
+    double touch_key_size;
+    uint32_t *virtual_keys;
+    size_t virtual_key_count;
+    size_t virtual_key_capacity;
+    virtual_pointer *virtual_pointers;
+    size_t virtual_pointer_count;
+    size_t virtual_pointer_capacity;
 } input_state;
 
 /* ---- failure helpers ----------------------------------------------------------------------- */
@@ -115,10 +146,41 @@ int game_input_touch_down(input_state *in, int64_t id, double x, double y);
 int game_input_touch_move(input_state *in, int64_t id, double x, double y);
 int game_input_touch_release(input_state *in, int64_t id);
 
+/* ---- touch modes, virtual keys and host pointer routing ------------------------------------ */
+
+/* Configure the host input from Driver.Config.touch. Keys mode copies the listed key names from
+ * the config; `key_size` is the logical target size (0 uses the 44-logical-pixel default). */
+void game_input_configure_touch(input_state *in, const lm_Input_TouchMode *mode, double width,
+                                double height, double key_size);
+void game_input_set_touch_surface(input_state *in, double width, double height);
+void game_input_set_virtual_key_size(input_state *in, double size);
+void game_input_set_touch_capable(input_state *in, int capable);
+int game_input_touch_mode(const input_state *in);
+int game_input_virtual_bar_visible(const input_state *in);
+int game_host_virtual_key_rect(const input_state *in, size_t index, game_rect *out);
+
+/* Host pointer events are routed by touch mode: Off ignores them, Native turns them into raw
+ * touch contacts, and Keys captures pointers that start on a visible virtual key. */
+int game_input_pointer_down(input_state *in, int64_t id, double x, double y);
+int game_input_pointer_move(input_state *in, int64_t id, double x, double y);
+int game_input_pointer_up(input_state *in, int64_t id);
+int game_input_pointer_cancel(input_state *in, int64_t id);
+
+/* Virtual keys are another source of the same key names as physical keys; held keys are unioned
+ * and press/release edges only fire when the union gains or loses a key. */
+void game_input_virtual_key_down(input_state *in, int64_t pointer_id, const char *name,
+                                 size_t length);
+void game_input_virtual_key_up(input_state *in, int64_t pointer_id);
+void game_input_virtual_key_cancel(input_state *in, int64_t pointer_id);
+
+/* Draw the host-side virtual key bar with the renderer (Android window shell). This bypasses
+ * the hosted Draw path and the headless draw log. */
+void game_host_draw_virtual_bar(host_state *host, const input_state *in);
+
 void game_input_quit(input_state *in);
 int game_input_quit_requested(const input_state *in);
-/* Focus loss: drop held keys, buttons and touches so nothing sticks; per-frame events stay as
- * received. */
+/* Focus loss, pause or cancellation: release held keys, buttons and touches so nothing sticks;
+ * per-frame events already received stay, and release edges are appended for held state. */
 void game_input_clear_held(input_state *in);
 /* Start a new frame: reset per-frame events, wheel and quit; held state persists. */
 void game_input_begin_frame(input_state *in);

@@ -16,7 +16,9 @@
 #ifdef __ANDROID__
 #include <SDL.h>
 #include <SDL_main.h>
+#include <SDL_system.h>
 #include <android/log.h>
+#include <jni.h>
 #else
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
@@ -231,16 +233,94 @@ typedef struct {
     int renderer_reset;
     int redraw_requested;
     int finish_requested;
+    double dp_px;
 } shell_state;
+
+/* Physical/window pixels per Android dp for the window's display, or 1 when unavailable. */
+static double display_dp_px(SDL_Window *window) {
+    float hdpi = 0.0f;
+    int display = SDL_GetWindowDisplayIndex(window);
+    if (display >= 0 && SDL_GetDisplayDPI(display, NULL, &hdpi, NULL) == 0 && hdpi > 0.0f)
+        return (double)hdpi / 160.0;
+    return 1.0;
+}
+
+/* The virtual key target is at least 44 dp on the device; logical pixels scale by the renderer's
+ * letterbox scale. */
+static double touch_key_size_logical(SDL_Renderer *renderer, double dp_px) {
+    float scale_x = 1.0f;
+    float scale_y = 1.0f;
+    SDL_RenderGetScale(renderer, &scale_x, &scale_y);
+    double scale = (double)(scale_x < scale_y ? scale_x : scale_y);
+    if (!(scale > 0.0)) scale = 1.0;
+    if (!(dp_px > 0.0)) dp_px = 1.0;
+    return 44.0 * dp_px / scale;
+}
+
+#ifdef __ANDROID__
+static int android_package_feature(JNIEnv *env, jobject activity, const char *feature_name) {
+    jclass activity_class = (*env)->GetObjectClass(env, activity);
+    if (activity_class == NULL) return 0;
+    jmethodID get_package_manager = (*env)->GetMethodID(env, activity_class, "getPackageManager",
+                                                        "()Landroid/content/pm/PackageManager;");
+    int found = 0;
+    if (get_package_manager != NULL) {
+        jobject manager = (*env)->CallObjectMethod(env, activity, get_package_manager);
+        if (manager != NULL) {
+            jclass manager_class = (*env)->GetObjectClass(env, manager);
+            if (manager_class != NULL) {
+                jmethodID has_feature = (*env)->GetMethodID(env, manager_class, "hasSystemFeature",
+                                                            "(Ljava/lang/String;)Z");
+                if (has_feature != NULL) {
+                    jstring feature = (*env)->NewStringUTF(env, feature_name);
+                    if (feature != NULL) {
+                        found = (*env)->CallBooleanMethod(env, manager, has_feature, feature) ==
+                                JNI_TRUE;
+                        (*env)->DeleteLocalRef(env, feature);
+                    }
+                }
+                (*env)->DeleteLocalRef(env, manager_class);
+            }
+            (*env)->DeleteLocalRef(env, manager);
+        }
+    }
+    (*env)->DeleteLocalRef(env, activity_class);
+    return found;
+}
+
+static int android_has_touchscreen(void) {
+    JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+    jobject activity = (jobject)SDL_AndroidGetActivity();
+    if (env == NULL || activity == NULL) return 0;
+    int found = android_package_feature(env, activity, "android.hardware.touchscreen") ||
+                android_package_feature(env, activity, "android.hardware.touchscreen.multitouch");
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        found = 0;
+    }
+    return found;
+}
+#endif
+
+static int device_has_touch(SDL_Window *window) {
+    if (SDL_GetNumTouchDevices() > 0) return 1;
+#ifdef __ANDROID__
+    (void)window;
+    return android_has_touchscreen();
+#else
+    (void)window;
+    return 0;
+#endif
+}
 
 static void clear_held_input(input_state *in, char (*scancode_names)[KEY_NAME_MAX]) {
     game_input_clear_held(in);
     memset(scancode_names, 0, (size_t)SDL_NUM_SCANCODES * KEY_NAME_MAX);
 }
 
-/* Pump all pending SDL events into the shared input state and the shell lifecycle. SDL's logical
- * size transform filters mouse/touch event coordinates into logical pixels, so mouse positions
- * are fed directly. Full touch/virtual-key input arrives in phase 4. */
+/* SDL's logical size transform filters mouse/touch event coordinates into logical pixels, so
+ * positions are fed directly to the shared core. Emulated mouse events from touch contacts are
+ * ignored in every touch mode. */
 static void pump_events(SDL_Renderer *renderer, input_state *in,
                         char (*scancode_names)[KEY_NAME_MAX], shell_state *shell,
                         uint32_t logical_w, uint32_t logical_h) {
@@ -248,9 +328,11 @@ static void pump_events(SDL_Renderer *renderer, input_state *in,
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
         case SDL_QUIT:
+            clear_held_input(in, scancode_names);
             game_input_quit(in);
             break;
         case SDL_APP_TERMINATING:
+            clear_held_input(in, scancode_names);
             shell->finish_requested = 1;
             game_input_quit(in);
             break;
@@ -269,6 +351,7 @@ static void pump_events(SDL_Renderer *renderer, input_state *in,
         case SDL_WINDOWEVENT:
             switch (event.window.event) {
             case SDL_WINDOWEVENT_CLOSE:
+                clear_held_input(in, scancode_names);
                 game_input_quit(in);
                 break;
             case SDL_WINDOWEVENT_FOCUS_LOST:
@@ -295,6 +378,12 @@ static void pump_events(SDL_Renderer *renderer, input_state *in,
             shell->redraw_requested = 1;
             break;
         case SDL_KEYDOWN: {
+            if (event.key.keysym.sym == SDLK_AC_BACK) {
+                clear_held_input(in, scancode_names);
+                game_input_key_down(in, "Escape", 6);
+                game_input_quit(in);
+                break;
+            }
             if (shell->paused) break;
             char name[KEY_NAME_MAX];
             size_t length = 0;
@@ -309,6 +398,7 @@ static void pump_events(SDL_Renderer *renderer, input_state *in,
         }
         case SDL_KEYUP: {
             if (shell->paused) break;
+            if (event.key.keysym.sym == SDLK_AC_BACK) break;
             char name[KEY_NAME_MAX];
             size_t length = 0;
             int scancode = (int)event.key.keysym.scancode;
@@ -325,13 +415,31 @@ static void pump_events(SDL_Renderer *renderer, input_state *in,
             game_input_key_up(in, name, length);
             break;
         }
+        case SDL_FINGERDOWN:
+            if (shell->paused) break;
+            (void)game_input_pointer_down(in, (int64_t)event.tfinger.fingerId,
+                                          (double)event.tfinger.x, (double)event.tfinger.y);
+            break;
+        case SDL_FINGERMOTION:
+            if (shell->paused) break;
+            (void)game_input_pointer_move(in, (int64_t)event.tfinger.fingerId,
+                                          (double)event.tfinger.x, (double)event.tfinger.y);
+            break;
+        case SDL_FINGERUP:
+            if (shell->paused) break;
+            (void)game_input_pointer_move(in, (int64_t)event.tfinger.fingerId,
+                                          (double)event.tfinger.x, (double)event.tfinger.y);
+            (void)game_input_pointer_up(in, (int64_t)event.tfinger.fingerId);
+            break;
         case SDL_MOUSEMOTION:
             if (shell->paused) break;
+            if (event.motion.which == SDL_TOUCH_MOUSEID) break;
             game_input_mouse_move(in, (double)event.motion.x, (double)event.motion.y);
             break;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP: {
             if (shell->paused) break;
+            if (event.button.which == SDL_TOUCH_MOUSEID) break;
             const char *button = mouse_button_name(event.button.button);
             game_input_mouse_move(in, (double)event.button.x, (double)event.button.y);
             if (button == NULL) break;
@@ -344,6 +452,7 @@ static void pump_events(SDL_Renderer *renderer, input_state *in,
         }
         case SDL_MOUSEWHEEL: {
             if (shell->paused) break;
+            if (event.wheel.which == SDL_TOUCH_MOUSEID) break;
             double delta = (double)event.wheel.preciseY;
             if (delta == 0.0) delta = (double)event.wheel.y;
             game_input_wheel_add(in, delta);
@@ -362,6 +471,7 @@ static void pump_events(SDL_Renderer *renderer, input_state *in,
             report_sdl_failure("SDL_RenderSetLogicalSize");
         shell->viewport_dirty = 0;
     }
+    game_input_set_virtual_key_size(in, touch_key_size_logical(renderer, shell->dp_px));
 }
 
 static void reset_clock_on_resume(shell_state *shell, Uint64 *prev_frame_start,
@@ -429,6 +539,9 @@ int main(int argc, char **argv) {
         if (title == NULL) game_host_oom();
         memcpy(title, lm_String_bytes(text), length);
         title[length] = '\0';
+        lm_Input_TouchMode touch = *lm_Driver_Config_at_touch(&config);
+        game_input_configure_touch(&input, &touch, (double)config_width, (double)config_height,
+                                   0.0);
         game_host_begin_values(instance);
         lm_Driver_Config_drop(config);
         (void)lm_end(instance);
@@ -443,6 +556,13 @@ int main(int argc, char **argv) {
     /* The shell handles pause/resume itself instead of blocking inside SDL_PollEvent. */
     (void)SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
 #endif
+#ifdef SDL_HINT_ANDROID_TRAP_BACK_BUTTON
+    /* Trap Back as SDLK_AC_BACK so it follows the game's quit path instead of finishing the
+     * activity before a final frame can be presented. */
+    (void)SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+#endif
+    /* Touch contacts are delivered as finger events; never synthesize mouse clicks from them. */
+    (void)SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     (void)SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
 #ifndef __ANDROID__
     SDL_SetMainReady();
@@ -477,6 +597,9 @@ int main(int argc, char **argv) {
         exit_code = 1;
         goto cleanup;
     }
+    shell.dp_px = display_dp_px(window);
+    game_input_set_touch_capable(&input, device_has_touch(window));
+    game_input_set_virtual_key_size(&input, touch_key_size_logical(renderer, shell.dp_px));
 
     frequency = SDL_GetPerformanceFrequency();
     if (frequency == 0) frequency = 1;
@@ -496,6 +619,7 @@ int main(int argc, char **argv) {
             goto cleanup;
         }
         state = start_out.as.ok.value.item0;
+        game_host_draw_virtual_bar(&host, &input);
         SDL_RenderPresent(renderer);
         presented_frames = 1;
         if (start_out.as.ok.value.item1) {
@@ -518,7 +642,7 @@ int main(int argc, char **argv) {
         /* Pace to fps by accumulating deadlines; a long stall drops missed deadlines instead of
          * running a burst of unthrottled frames to catch up. A redraw after surface loss or
          * resize skips the wait so the recreated surface is repainted promptly. */
-        if (fps > 0 && !shell.redraw_requested) {
+        if (fps > 0 && !shell.redraw_requested && !game_input_quit_requested(&input)) {
             Uint64 check = SDL_GetPerformanceCounter();
             double wait_ms = (next_deadline - (double)check) * 1000.0 / (double)frequency;
             if (wait_ms < -FPS_CLAMP_MS) {
@@ -560,6 +684,7 @@ int main(int argc, char **argv) {
             goto cleanup;
         }
         game_host_drop_input(instance, made);
+        game_host_draw_virtual_bar(&host, &input);
         SDL_RenderPresent(renderer);
         presented_frames += 1;
         shell.redraw_requested = 0;

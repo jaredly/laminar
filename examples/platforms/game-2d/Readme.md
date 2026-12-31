@@ -273,7 +273,11 @@ The script has one line per frame after frame 0 (a blank line means no events; E
 line). Tokens are whitespace-separated and applied in order: `keydown:<name>`, `keyup:<name>`,
 `mousedown:<button>`, `mouseup:<button>`, `mouse:<x>,<y>`, `wheel:<delta>`,
 `touchdown:<id>,<x>,<y>`, `touchmove:<id>,<x>,<y>`, `touchup:<id>`, `touchcancel:<id>`, `quit`.
-Headless mode
+The touch tokens and their `pointerdown`/`pointermove`/`pointerup`/`pointercancel` aliases route
+through the host's `Driver.Config.touch` mode (`Off` ignores them, `Native` supplies raw contacts,
+`Keys` tests the virtual bar; `touchcapable` marks a touch device and `vkeydown:<id>,<key>`,
+`vkeyup:<id>`, `vkeycancel:<id>` drive the virtual key source directly). `blur` and `pause` release
+held keys, buttons and touches. Headless mode
 pins `dt = 1/fps` and `time = frame/fps` for determinism; frame 0 has no `Input`, since it only draws what `init` gives.
 
 Frame line: `frame <n> done=<0|1> | <entries>`, where entries are joined by `"; "` in call order

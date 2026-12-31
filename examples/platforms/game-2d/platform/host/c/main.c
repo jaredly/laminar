@@ -57,7 +57,8 @@ static void script_read_line(FILE *script, char **buf, size_t *cap) {
         (*buf)[len++] = (char)c;
     }
     (*buf)[len] = '\0';
-    while (len > 0 && ((*buf)[len - 1] == '\r' || (*buf)[len - 1] == '\n')) (*buf)[--len] = '\0';
+    while (len > 0 && ((*buf)[len - 1] == '\r' || (*buf)[len - 1] == '\n'))
+        (*buf)[--len] = '\0';
 }
 
 static int parse_double_token(const char *text, double *out) {
@@ -143,26 +144,63 @@ static int apply_script_token(char *token, input_state *in, unsigned long frame)
         game_input_wheel_add(in, delta);
         return 1;
     }
-    if (token_after_prefix(token, "touchdown:", &value)) {
+    if (token_after_prefix(token, "touchdown:", &value) ||
+        token_after_prefix(token, "pointerdown:", &value)) {
         int64_t id = 0;
         double x = 0.0;
         double y = 0.0;
-        if (!parse_touch_point(value, &id, &x, &y) || !game_input_touch_down(in, id, x, y))
+        if (!parse_touch_point(value, &id, &x, &y) || !game_input_pointer_down(in, id, x, y))
             goto bad;
         return 1;
     }
-    if (token_after_prefix(token, "touchmove:", &value)) {
+    if (token_after_prefix(token, "touchmove:", &value) ||
+        token_after_prefix(token, "pointermove:", &value)) {
         int64_t id = 0;
         double x = 0.0;
         double y = 0.0;
-        if (!parse_touch_point(value, &id, &x, &y) || !game_input_touch_move(in, id, x, y))
+        if (!parse_touch_point(value, &id, &x, &y) || !game_input_pointer_move(in, id, x, y))
             goto bad;
         return 1;
     }
     if (token_after_prefix(token, "touchup:", &value) ||
-        token_after_prefix(token, "touchcancel:", &value)) {
+        token_after_prefix(token, "pointerup:", &value)) {
         int64_t id = 0;
-        if (!parse_int64_token(value, &id) || !game_input_touch_release(in, id)) goto bad;
+        if (!parse_int64_token(value, &id) || !game_input_pointer_up(in, id)) goto bad;
+        return 1;
+    }
+    if (token_after_prefix(token, "touchcancel:", &value) ||
+        token_after_prefix(token, "pointercancel:", &value)) {
+        int64_t id = 0;
+        if (!parse_int64_token(value, &id) || !game_input_pointer_cancel(in, id)) goto bad;
+        return 1;
+    }
+    if (token_after_prefix(token, "vkeydown:", &value)) {
+        char *comma = strchr(value, ',');
+        if (comma == NULL || comma == value || comma[1] == '\0') goto bad;
+        *comma = '\0';
+        int64_t id = 0;
+        if (!parse_int64_token(value, &id)) goto bad;
+        game_input_virtual_key_down(in, id, comma + 1, strlen(comma + 1));
+        return 1;
+    }
+    if (token_after_prefix(token, "vkeyup:", &value)) {
+        int64_t id = 0;
+        if (!parse_int64_token(value, &id)) goto bad;
+        game_input_virtual_key_up(in, id);
+        return 1;
+    }
+    if (token_after_prefix(token, "vkeycancel:", &value)) {
+        int64_t id = 0;
+        if (!parse_int64_token(value, &id)) goto bad;
+        game_input_virtual_key_cancel(in, id);
+        return 1;
+    }
+    if (strcmp(token, "blur") == 0 || strcmp(token, "pause") == 0) {
+        game_input_clear_held(in);
+        return 1;
+    }
+    if (strcmp(token, "touchcapable") == 0) {
+        game_input_set_touch_capable(in, 1);
         return 1;
     }
     if (strcmp(token, "quit") == 0) {
@@ -178,10 +216,12 @@ bad:
 static int apply_script_line(char *line, input_state *in, unsigned long frame) {
     char *cursor = line;
     while (*cursor != '\0') {
-        while (*cursor != '\0' && isspace((unsigned char)*cursor)) cursor++;
+        while (*cursor != '\0' && isspace((unsigned char)*cursor))
+            cursor++;
         if (*cursor == '\0') break;
         char *token = cursor;
-        while (*cursor != '\0' && !isspace((unsigned char)*cursor)) cursor++;
+        while (*cursor != '\0' && !isspace((unsigned char)*cursor))
+            cursor++;
         if (*cursor != '\0') *cursor++ = '\0';
         if (!apply_script_token(token, in, frame)) return 0;
     }
@@ -193,41 +233,72 @@ static int apply_script_line(char *line, input_state *in, unsigned long frame) {
 /* Browser KeyboardEvent.key spellings for named keys. */
 static const char *named_key_name(SDL_Keycode sym) {
     switch (sym) {
-    case SDLK_UP: return "ArrowUp";
-    case SDLK_DOWN: return "ArrowDown";
-    case SDLK_LEFT: return "ArrowLeft";
-    case SDLK_RIGHT: return "ArrowRight";
-    case SDLK_ESCAPE: return "Escape";
-    case SDLK_RETURN: return "Enter";
-    case SDLK_TAB: return "Tab";
-    case SDLK_BACKSPACE: return "Backspace";
-    case SDLK_DELETE: return "Delete";
-    case SDLK_INSERT: return "Insert";
-    case SDLK_HOME: return "Home";
-    case SDLK_END: return "End";
-    case SDLK_PAGEUP: return "PageUp";
-    case SDLK_PAGEDOWN: return "PageDown";
-    case SDLK_F1: return "F1";
-    case SDLK_F2: return "F2";
-    case SDLK_F3: return "F3";
-    case SDLK_F4: return "F4";
-    case SDLK_F5: return "F5";
-    case SDLK_F6: return "F6";
-    case SDLK_F7: return "F7";
-    case SDLK_F8: return "F8";
-    case SDLK_F9: return "F9";
-    case SDLK_F10: return "F10";
-    case SDLK_F11: return "F11";
-    case SDLK_F12: return "F12";
+    case SDLK_UP:
+        return "ArrowUp";
+    case SDLK_DOWN:
+        return "ArrowDown";
+    case SDLK_LEFT:
+        return "ArrowLeft";
+    case SDLK_RIGHT:
+        return "ArrowRight";
+    case SDLK_ESCAPE:
+        return "Escape";
+    case SDLK_RETURN:
+        return "Enter";
+    case SDLK_TAB:
+        return "Tab";
+    case SDLK_BACKSPACE:
+        return "Backspace";
+    case SDLK_DELETE:
+        return "Delete";
+    case SDLK_INSERT:
+        return "Insert";
+    case SDLK_HOME:
+        return "Home";
+    case SDLK_END:
+        return "End";
+    case SDLK_PAGEUP:
+        return "PageUp";
+    case SDLK_PAGEDOWN:
+        return "PageDown";
+    case SDLK_F1:
+        return "F1";
+    case SDLK_F2:
+        return "F2";
+    case SDLK_F3:
+        return "F3";
+    case SDLK_F4:
+        return "F4";
+    case SDLK_F5:
+        return "F5";
+    case SDLK_F6:
+        return "F6";
+    case SDLK_F7:
+        return "F7";
+    case SDLK_F8:
+        return "F8";
+    case SDLK_F9:
+        return "F9";
+    case SDLK_F10:
+        return "F10";
+    case SDLK_F11:
+        return "F11";
+    case SDLK_F12:
+        return "F12";
     case SDLK_LSHIFT:
-    case SDLK_RSHIFT: return "Shift";
+    case SDLK_RSHIFT:
+        return "Shift";
     case SDLK_LCTRL:
-    case SDLK_RCTRL: return "Control";
+    case SDLK_RCTRL:
+        return "Control";
     case SDLK_LALT:
-    case SDLK_RALT: return "Alt";
+    case SDLK_RALT:
+        return "Alt";
     case SDLK_LGUI:
-    case SDLK_RGUI: return "Meta";
-    default: return NULL;
+    case SDLK_RGUI:
+        return "Meta";
+    default:
+        return NULL;
     }
 }
 
@@ -262,10 +333,14 @@ static int map_key_name(SDL_Keycode sym, Uint16 mod, char *buf, size_t *length) 
 
 static const char *mouse_button_name(Uint8 button) {
     switch (button) {
-    case SDL_BUTTON_LEFT: return "left";
-    case SDL_BUTTON_RIGHT: return "right";
-    case SDL_BUTTON_MIDDLE: return "middle";
-    default: return NULL;
+    case SDL_BUTTON_LEFT:
+        return "left";
+    case SDL_BUTTON_RIGHT:
+        return "right";
+    case SDL_BUTTON_MIDDLE:
+        return "middle";
+    default:
+        return NULL;
     }
 }
 
@@ -278,11 +353,7 @@ static void update_mouse_position(host_state *host, input_state *in, int x, int 
 
 /* Pump all pending SDL events into the input state. `scancode_names` remembers the key name a
  * physical key produced on key-down so key-up releases the same name even if modifiers changed. */
-static void pump_events(
-    host_state *host,
-    input_state *in,
-    char (*scancode_names)[KEY_NAME_MAX]
-) {
+static void pump_events(host_state *host, input_state *in, char (*scancode_names)[KEY_NAME_MAX]) {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
@@ -320,12 +391,7 @@ static void pump_events(
                 memcpy(name, scancode_names[scancode], length);
                 name[length] = '\0';
                 scancode_names[scancode][0] = '\0';
-            } else if (!map_key_name(
-                           event.key.keysym.sym,
-                           event.key.keysym.mod,
-                           name,
-                           &length
-                       )) {
+            } else if (!map_key_name(event.key.keysym.sym, event.key.keysym.mod, name, &length)) {
                 break;
             }
             game_input_key_up(in, name, length);
@@ -340,8 +406,10 @@ static void pump_events(
             update_mouse_position(host, in, event.button.x, event.button.y);
             if (button == NULL) break;
             size_t length = strlen(button);
-            if (event.type == SDL_MOUSEBUTTONDOWN) game_input_mouse_down(in, button, length);
-            else game_input_mouse_up(in, button, length);
+            if (event.type == SDL_MOUSEBUTTONDOWN)
+                game_input_mouse_down(in, button, length);
+            else
+                game_input_mouse_up(in, button, length);
             break;
         }
         case SDL_MOUSEWHEEL: {
@@ -401,13 +469,8 @@ static int fps_env_enabled(void) {
 
 /* Draw the overlay onto the current target. Presented fps and frame-time statistics use the
  * presents inside the rolling window ending at `now`; the step time is the newest platform_step. */
-static void draw_fps_overlay(
-    SDL_Renderer *renderer,
-    fps_history *h,
-    Uint64 now,
-    Uint64 frequency,
-    uint32_t target_fps
-) {
+static void draw_fps_overlay(SDL_Renderer *renderer, fps_history *h, Uint64 now, Uint64 frequency,
+                             uint32_t target_fps) {
     size_t in_window = 0;
     while (in_window < h->count) {
         size_t i = (h->head + FPS_SAMPLES - 1 - in_window) % FPS_SAMPLES;
@@ -467,15 +530,8 @@ static void draw_fps_overlay(
     SDL_Color yellow = {255, 255, 0, 255};
     for (int i = 0; i < FPS_OVERLAY_LINES; i++) {
         size_t len = strlen(lines[i]);
-        game_host_render_text(
-            renderer,
-            4.0 + pad,
-            4.0 + pad + (double)i * line_step,
-            FPS_OVERLAY_SCALE,
-            (const uint8_t *)lines[i],
-            len,
-            yellow
-        );
+        game_host_render_text(renderer, 4.0 + pad, 4.0 + pad + (double)i * line_step,
+                              FPS_OVERLAY_SCALE, (const uint8_t *)lines[i], len, yellow);
     }
 }
 
@@ -515,9 +571,8 @@ int main(int argc, char **argv) {
 
     if (argc == 1) {
         headless = 0;
-    } else if (
-        argc == 4 && strcmp(argv[1], "--headless") == 0 && strcmp(argv[2], "--script") == 0
-    ) {
+    } else if (argc == 4 && strcmp(argv[1], "--headless") == 0 &&
+               strcmp(argv[2], "--script") == 0) {
         headless = 1;
         script = fopen(argv[3], "r");
         if (script == NULL) {
@@ -559,6 +614,9 @@ int main(int argc, char **argv) {
         if (title == NULL) game_host_oom();
         memcpy(title, lm_String_bytes(text), length);
         title[length] = '\0';
+        lm_Input_TouchMode touch = *lm_Driver_Config_at_touch(&config);
+        game_input_configure_touch(&input, &touch, (double)config_width, (double)config_height,
+                                   0.0);
         game_host_begin_values(instance);
         lm_Driver_Config_drop(config);
         (void)lm_end(instance);
@@ -633,14 +691,8 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
     sdl_started = 1;
-    window = SDL_CreateWindow(
-        title,
-        SDL_WINDOWPOS_CENTERED,
-        SDL_WINDOWPOS_CENTERED,
-        (int)config_width,
-        (int)config_height,
-        0
-    );
+    window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                              (int)config_width, (int)config_height, 0);
     if (window == NULL) {
         fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
         exit_code = 1;
