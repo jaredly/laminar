@@ -13,8 +13,9 @@ import ./asteroids/Game
 // number where it died. Ramming an asteroid costs a life.
 //
 // Controls: left/right (or a/d) turn, up (or w) thrusts, space or the left mouse button fires, Enter
-// restarts after the game ends, Escape quits. On touch devices drag up/down on the left steering
-// pad to turn, and hold THRUST or FIRE on the right; tap after game over to restart.
+// restarts after the game ends, Escape quits. On touch devices, with nothing drawn on screen: drag
+// up/down on the left half to turn, keeping that finger in the second quarter of the width to
+// thrust, and hold the right half to fire; tap after game over to restart.
 // Modes: "1" classic, "2" stress (thousands of asteroids, invulnerable ship, rapid fire).
 // In stress mode "=" doubles the number of asteroids and "-" halves it.
 //
@@ -46,7 +47,7 @@ init :: () ={![]}> State
 fn init(): State {
     let mut state = State.{
         game: Game.empty(12345),
-        pad: TouchPad.{shown: false},
+        pad: TouchPad.{seen: false},
         quit: false,
         faults: 0,
         frameMs: 16.7,
@@ -80,7 +81,7 @@ fn step(mut ~state: mut ~State, input: Input) {
     state.frameMs = state.frameMs * 0.95 + input.dt * 1000.0 * 0.05
     if input.pressed("Escape") { state.quit = true }
     if hasTouches(input.touchesDown) || hasTouches(input.touchesPressed) || hasTouches(input.touchesReleased) {
-        state.pad.shown = true
+        state.pad.seen = true
     }
     let touchRestart = state.game.over && hasTouches(input.touchesPressed)
     try {
@@ -105,8 +106,7 @@ fn draw(~state: ~State) {
     } catch {
         _ -> Draw.text(20.0, 20.0, 2.0, "DRAW ERROR", Draw.red())
     }
-    TouchPad.draw(~state.pad)
-    Hud.draw(~state.game, state.frameMs, state.faults, state.pad.shown)
+    Hud.draw(~state.game, state.frameMs, state.faults, state.pad.seen)
 }
 
 done :: (~State) ={![]}> Bool

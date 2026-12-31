@@ -318,9 +318,10 @@ static void clear_held_input(input_state *in, char (*scancode_names)[KEY_NAME_MA
     memset(scancode_names, 0, (size_t)SDL_NUM_SCANCODES * KEY_NAME_MAX);
 }
 
-/* SDL's logical size transform filters mouse/touch event coordinates into logical pixels, so
- * positions are fed directly to the shared core. Emulated mouse events from touch contacts are
- * ignored in every touch mode. */
+/* SDL's logical size transform filters mouse event coordinates into logical pixels, which are fed
+ * directly to the shared core. Finger coordinates stay fractions (0..1) of that logical area, with
+ * touches in the letterbox bars clamped to its edges, so they are scaled to logical pixels here.
+ * Emulated mouse events from touch contacts are ignored in every touch mode. */
 static void pump_events(SDL_Renderer *renderer, input_state *in,
                         char (*scancode_names)[KEY_NAME_MAX], shell_state *shell,
                         uint32_t logical_w, uint32_t logical_h) {
@@ -418,17 +419,20 @@ static void pump_events(SDL_Renderer *renderer, input_state *in,
         case SDL_FINGERDOWN:
             if (shell->paused) break;
             (void)game_input_pointer_down(in, (int64_t)event.tfinger.fingerId,
-                                          (double)event.tfinger.x, (double)event.tfinger.y);
+                                          (double)event.tfinger.x * logical_w,
+                                          (double)event.tfinger.y * logical_h);
             break;
         case SDL_FINGERMOTION:
             if (shell->paused) break;
             (void)game_input_pointer_move(in, (int64_t)event.tfinger.fingerId,
-                                          (double)event.tfinger.x, (double)event.tfinger.y);
+                                          (double)event.tfinger.x * logical_w,
+                                          (double)event.tfinger.y * logical_h);
             break;
         case SDL_FINGERUP:
             if (shell->paused) break;
             (void)game_input_pointer_move(in, (int64_t)event.tfinger.fingerId,
-                                          (double)event.tfinger.x, (double)event.tfinger.y);
+                                          (double)event.tfinger.x * logical_w,
+                                          (double)event.tfinger.y * logical_h);
             (void)game_input_pointer_up(in, (int64_t)event.tfinger.fingerId);
             break;
         case SDL_MOUSEMOTION:

@@ -29,6 +29,7 @@ export type AsteroidsTouchScenario = {
         afterCancel: FrameRange;
         slideBefore: FrameRange;
         slideOutside: FrameRange;
+        slideRight: FrameRange;
         slideRelease: number;
         fireTap: number;
         afterFireTap: FrameRange;
@@ -66,13 +67,11 @@ export function asteroidsTouchScenario(dt: number): AsteroidsTouchScenario {
           ];
     for (let frame = 1; frame <= tapFrame - 1; frame++) {
         const actions: FrameActions = [];
-        if (frame === 1) actions.push({ kind: 'down', id: 1, x: 900, y: 150 });
-        const steer = steerRanges.find(([start, end]) => frame >= start && frame <= end);
-        if (steer) {
-            if (frame === steer[0]) actions.push({ kind: 'down', id: 2, x: 200, y: 300 });
-            actions.push({ kind: 'move', id: 2, x: 200, y: 204 });
+        if (frame === 1) actions.push({ kind: 'down', id: 1, x: 450, y: 300 });
+        if (steerRanges.some(([start, end]) => frame >= start && frame <= end)) {
+            actions.push({ kind: 'move', id: 1, x: 450, y: 204 });
         } else if (steerRanges.some(([, end]) => frame === end + 1)) {
-            actions.push({ kind: 'up', id: 2 });
+            actions.push({ kind: 'move', id: 1, x: 450, y: 300 });
         }
         push(actions);
     }
@@ -107,13 +106,11 @@ export function asteroidsTouchScenario(dt: number): AsteroidsTouchScenario {
 
     reset();
     const holdAll = pushRange(H, [
-        { kind: 'down', id: 1, x: 900, y: 150 },
-        { kind: 'down', id: 2, x: 200, y: 300 },
-        { kind: 'move', id: 2, x: 200, y: 396 },
+        { kind: 'down', id: 2, x: 450, y: 300 },
+        { kind: 'move', id: 2, x: 450, y: 396 },
         { kind: 'down', id: 3, x: 900, y: 550 },
     ]);
     const cancelAll = push([
-        { kind: 'cancel', id: 1 },
         { kind: 'cancel', id: 2 },
         { kind: 'cancel', id: 3 },
     ]);
@@ -121,18 +118,13 @@ export function asteroidsTouchScenario(dt: number): AsteroidsTouchScenario {
 
     reset();
     const slideBefore = pushRange(D, [
-        { kind: 'down', id: 1, x: 900, y: 150 },
-        { kind: 'down', id: 2, x: 200, y: 300 },
-        { kind: 'move', id: 2, x: 200, y: 204 },
+        { kind: 'down', id: 2, x: 450, y: 300 },
+        { kind: 'move', id: 2, x: 450, y: 204 },
     ]);
-    const slideOutside = pushRange(D, [
-        { kind: 'move', id: 1, x: 900, y: 550 },
-        { kind: 'move', id: 2, x: 900, y: 550 },
-    ]);
-    const slideRelease = push([
-        { kind: 'up', id: 1 },
-        { kind: 'up', id: 2 },
-    ]);
+    // Into the first quarter (no thrust), then across the middle (neither thrust nor fire).
+    const slideOutside = pushRange(D, [{ kind: 'move', id: 2, x: 200, y: 396 }]);
+    const slideRight = pushRange(D, [{ kind: 'move', id: 2, x: 900, y: 396 }]);
+    const slideRelease = push([{ kind: 'up', id: 2 }]);
 
     reset();
     const fireTap = push([
@@ -156,6 +148,7 @@ export function asteroidsTouchScenario(dt: number): AsteroidsTouchScenario {
             afterCancel,
             slideBefore,
             slideOutside,
+            slideRight,
             slideRelease,
             fireTap,
             afterFireTap,

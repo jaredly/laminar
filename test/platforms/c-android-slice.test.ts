@@ -274,6 +274,9 @@ describe('c-android Gradle template fixture (toolchain-free)', () => {
         expect(host).toContain('SDL_FINGERDOWN');
         expect(host).toContain('SDL_FINGERMOTION');
         expect(host).toContain('SDL_FINGERUP');
+        // SDL reports finger positions as fractions of the logical area.
+        expect(host).toContain('event.tfinger.x * logical_w');
+        expect(host).toContain('event.tfinger.y * logical_h');
         expect(host).toContain('SDL_HINT_ANDROID_TRAP_BACK_BUTTON');
         expect(host).toContain('SDLK_AC_BACK');
         expect(host).toContain('game_input_configure_touch');

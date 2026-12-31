@@ -244,9 +244,8 @@ button names as desktop. In detail:
   bar's keys are unioned with physical keys so releasing one source does not release the other.
   `apps/pong.lm` shows `Up`/`Down` for `ArrowUp`/`ArrowDown`.
 - `Input.TouchMode.Native` sends raw contacts to the application with stable pointer ids and
-  buffered press/release edges (`apps/asteroids.lm` uses three simultaneous fingers to steer,
-  thrust and fire; sliding an owned contact outside its region keeps its action until release or
-  cancel).
+  buffered press/release edges (`apps/asteroids.lm` uses one finger to steer and thrust and
+  another to fire).
 - Android Back maps to the game's quit path (the same path as `Escape`): held input is cleared,
   the application's quit frame is presented, and the activity finishes.
 
@@ -312,8 +311,8 @@ Every app declares its required `touch :: Input.TouchMode` value, choosing one o
   unioned, so releasing one does not release the other.
 - `Input.TouchMode.Native` delivers raw touch contacts to the app and suppresses the browser's
   touch gestures and compatibility mouse events on the `touch-action: none` canvas.
-  `apps/asteroids.lm` uses it for a left-side vertical steering drag and **THRUST** / **FIRE**
-  regions on the right.
+  `apps/asteroids.lm` uses it for invisible controls: a vertical steering drag on the left half
+  and firing on the right half.
 
 In `Native` mode only touch and pen pointers enter the touch path; the mouse stays on the mouse
 fields. The browser captures each pointer on down, so a drag keeps reporting logical-pixel
@@ -360,9 +359,9 @@ the host without extra flags.
   Y position. The two scores are drawn with `Draw.text` and measured with `Draw.textWidth`.
   Closing the window or setting `quit` renders that frame and exits 0.
 - `apps/asteroids.lm`, with its modules in `apps/asteroids/`: asteroids with flocking space-boids, and a stress test. On touch devices it
-  uses `Input.TouchMode.Native`: drag vertically on the left side to steer, hold **THRUST** on the
-  upper right or **FIRE** on the lower right (three fingers can steer, thrust and fire together),
-  and tap to restart after game over. With a keyboard or mouse, **ArrowLeft/ArrowRight**
+  uses `Input.TouchMode.Native` and draws no controls: drag vertically on the left half to steer,
+  with the finger in the second quarter of the width to thrust as well (the first quarter only
+  turns); hold the right half to fire; and tap to restart after game over. With a keyboard or mouse, **ArrowLeft/ArrowRight**
   (or **a/d**) turn, **ArrowUp** (or **w**) thrusts, **space** or the left mouse button fires,
   **Enter** restarts after the game ends and **Escape** quits. Shooting asteroids scores; each one
   destroyed gives birth to a clump of boids, which flock and steer around the asteroids, and

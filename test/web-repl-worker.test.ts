@@ -881,8 +881,6 @@ type GameCommand = unknown[];
 const commandColor = (command: GameCommand) => command[6] as GameColor | undefined;
 const isColor = (color: GameColor | undefined, r: number, g: number, b: number) =>
     color?.r === r && color?.g === g && color?.b === b;
-const hasRectColor = (commands: GameCommand[], r: number, g: number, b: number) =>
-    commands.some((command) => command[0] === 'rect' && isColor(commandColor(command), r, g, b));
 const hasThrustLine = (commands: GameCommand[]) =>
     commands.some(
         (command) =>
@@ -1397,7 +1395,6 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         expect(eventsExit(platformEvents)).toEqual({ kind: 'exit', status: 0 });
 
         const m = scenario.marks;
-        expect(hasRectColor(frames[0]!, 60, 100, 190)).toBe(false);
         expect(commandTexts(frames[0]!)).toContain('LIVES 3  WAVE 1  BOIDS 0  [2] STRESS');
 
         const overCommands = frames[m.restartTap - 1]!;
@@ -1405,9 +1402,6 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         expect(overTexts).toContain('GAME OVER - TAP TO RESTART');
         expect(overTexts.join('\n')).not.toContain('PRESS ENTER');
         expect(overTexts.some((text) => text.includes('[2] STRESS'))).toBe(false);
-        expect(hasRectColor(overCommands, 60, 100, 190)).toBe(true);
-        expect(hasRectColor(overCommands, 255, 175, 60)).toBe(true);
-        expect(hasRectColor(overCommands, 140, 50, 50)).toBe(true);
 
         const restartCommands = frames[m.restartTap]!;
         const restartTexts = commandTexts(restartCommands);
@@ -1415,9 +1409,6 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         expect(restartTexts).toContain('LIVES 3  WAVE 1  BOIDS 0');
         expect(restartTexts.join('\n')).not.toContain('GAME OVER');
         expect(restartTexts.join('\n')).not.toContain('[2] STRESS');
-        expect(hasRectColor(restartCommands, 60, 100, 190)).toBe(true);
-        expect(hasRectColor(restartCommands, 140, 95, 30)).toBe(true);
-        expect(hasRectColor(restartCommands, 255, 175, 60)).toBe(false);
 
         // Steering drags up (left/counter-clockwise, negative) and down (right/positive), then stop.
         const baseline = headingsIn(frames, m.steerBaseline);
@@ -1436,7 +1427,7 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         const downStop = headingsIn(frames, m.steerDownRelease);
         expectStopped(downStop);
 
-        // Steering, thrust and fire held together with three contacts.
+        // Steering, thrust and fire held together with two contacts.
         let holdCommands: GameCommand[] | undefined;
         for (let frame = m.holdAll.start; frame <= m.holdAll.end; frame++) {
             const commands = frames[frame]!;
@@ -1453,29 +1444,12 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         expect(shipHeading(holdCommands!)!).toBeGreaterThan(-Math.PI / 2 + 0.1);
         expect(hasThrustLine(holdCommands!)).toBe(true);
         expect(bulletCount(holdCommands!)).toBeGreaterThanOrEqual(1);
-        expect(hasRectColor(holdCommands!, 255, 175, 60)).toBe(true);
-        expect(hasRectColor(holdCommands!, 255, 90, 90)).toBe(true);
-        expect(hasRectColor(holdCommands!, 220, 235, 255)).toBe(true);
-        expect(hasRectColor(holdCommands!, 140, 95, 30)).toBe(false);
-        expect(hasRectColor(holdCommands!, 140, 50, 50)).toBe(false);
 
         // Cancelling every contact clears all three actions.
         const cancelCommands = frames[m.cancelAll]!;
-        expect(hasRectColor(cancelCommands, 140, 95, 30)).toBe(true);
-        expect(hasRectColor(cancelCommands, 140, 50, 50)).toBe(true);
-        expect(hasRectColor(cancelCommands, 140, 170, 240)).toBe(true);
-        expect(hasRectColor(cancelCommands, 255, 175, 60)).toBe(false);
-        expect(hasRectColor(cancelCommands, 255, 90, 90)).toBe(false);
-        expect(hasRectColor(cancelCommands, 220, 235, 255)).toBe(false);
         let previousBullets = bulletCount(cancelCommands);
         for (let frame = m.afterCancel.start; frame <= m.afterCancel.end; frame++) {
             const commands = frames[frame]!;
-            expect(hasRectColor(commands, 140, 95, 30)).toBe(true);
-            expect(hasRectColor(commands, 140, 50, 50)).toBe(true);
-            expect(hasRectColor(commands, 140, 170, 240)).toBe(true);
-            expect(hasRectColor(commands, 255, 175, 60)).toBe(false);
-            expect(hasRectColor(commands, 255, 90, 90)).toBe(false);
-            expect(hasRectColor(commands, 220, 235, 255)).toBe(false);
             const bullets = bulletCount(commands);
             expect(bullets).toBeLessThanOrEqual(previousBullets);
             previousBullets = bullets;
@@ -1483,36 +1457,25 @@ it.each(['reference', 'ts', 'wasm'] as const)(
         }
         expectStopped(headingsIn(frames, m.afterCancel));
 
-        // Moving owned contacts outside their zones keeps steering and thrust, and never fires.
+        // A steering finger thrusts only in the second quarter, and never fires from the right.
         const slideBefore = headingsIn(frames, m.slideBefore);
         expect(slideBefore.length).toBeGreaterThan(0);
-        const slideOutside = headingsIn(frames, m.slideOutside);
-        expect(slideOutside.length).toBeGreaterThan(0);
-        expect(slideOutside.at(-1)!).toBeGreaterThan(slideBefore.at(-1)! + 0.15);
-        for (let frame = m.slideOutside.start; frame <= m.slideOutside.end; frame++) {
-            const commands = frames[frame]!;
-            expect(bulletCount(commands)).toBe(0);
-            expect(hasRectColor(commands, 255, 175, 60)).toBe(true);
-            expect(hasRectColor(commands, 220, 235, 255)).toBe(true);
-            expect(hasRectColor(commands, 140, 50, 50)).toBe(true);
-            expect(hasRectColor(commands, 255, 90, 90)).toBe(false);
-            if (shipHeading(commands) !== null) expect(hasThrustLine(commands)).toBe(true);
+        for (const range of [m.slideOutside, m.slideRight]) {
+            const headings = headingsIn(frames, range);
+            expect(headings.at(-1)!).toBeGreaterThan(slideBefore.at(-1)! + 0.15);
+            for (let frame = range.start; frame <= range.end; frame++) {
+                const commands = frames[frame]!;
+                expect(bulletCount(commands)).toBe(0);
+                expect(hasThrustLine(commands)).toBe(false);
+            }
         }
-        const slideReleaseCommands = frames[m.slideRelease]!;
-        expect(hasRectColor(slideReleaseCommands, 140, 95, 30)).toBe(true);
-        expect(hasRectColor(slideReleaseCommands, 140, 170, 240)).toBe(true);
-        expect(hasRectColor(slideReleaseCommands, 255, 175, 60)).toBe(false);
-        expect(hasRectColor(slideReleaseCommands, 220, 235, 255)).toBe(false);
 
         // A fire tap pressed and released between frames still fires once.
         const tapCommands = frames[m.fireTap]!;
         expect(bulletCount(tapCommands)).toBe(1);
-        expect(hasRectColor(tapCommands, 140, 50, 50)).toBe(true);
-        expect(hasRectColor(tapCommands, 255, 90, 90)).toBe(false);
         for (let frame = m.afterFireTap.start; frame <= m.afterFireTap.end; frame++) {
             const commands = frames[frame]!;
             expect(bulletCount(commands)).toBeLessThanOrEqual(1);
-            expect(hasRectColor(commands, 255, 90, 90)).toBe(false);
         }
     },
     120_000,

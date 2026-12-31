@@ -1,6 +1,7 @@
-// Touch controls: which contact owns each control, and the layout in game pixels, shared by hit
-// testing and drawing.
-import pf.Draw
+// Touch controls. Nothing is drawn: the screen itself is the control.
+//   left half   the first finger steers, by how far it has moved up or down since it went down;
+//               while it is in the second quarter of the width, the ship also thrusts
+//   right half  any finger fires
 import pf.Input
 import ./Ship
 import ./Space
@@ -8,29 +9,17 @@ import ./Space
 type TouchPad = {
     // The touch that owns each control, or -1.
     steerId: Int = -1,
-    thrustId: Int = -1,
     fireId: Int = -1,
     steerStartY: Float = 0.0,
-    // Set once a touch has been seen; the controls are drawn from then on.
-    shown: Bool = false,
+    // Set once a touch has been seen, so the HUD can talk about touch instead of keys.
+    seen: Bool = false,
 }
 
 impl TouchPad {
-    fn statusHeight(): Float { 60.0 }
-    fn statusTop(): Float { Space.height() - statusHeight() }
-    fn steerPadWidth(): Float { Space.width() * 0.56 }
+    fn thrustLeft(): Float { Space.width() * 0.25 }
+    fn fireLeft(): Float { Space.width() * 0.5 }
     fn fullTurnDrag(): Float { Space.height() * 0.12 }
     fn steerDeadZone(): Float { 8.0 }
-    fn rightPadX(): Float { steerPadWidth() + 12.0 }
-    fn rightPadWidth(): Float { Space.width() - rightPadX() - 12.0 }
-    fn rightPadTop(): Float { 12.0 }
-    fn rightPadBottom(): Float { statusTop() - 12.0 }
-    fn rightMidY(): Float { (rightPadTop() + rightPadBottom()) * 0.5 }
-    fn rightGap(): Float { 16.0 }
-    fn thrustTop(): Float { rightPadTop() }
-    fn thrustBottom(): Float { rightMidY() - rightGap() * 0.5 }
-    fn fireTop(): Float { rightMidY() + rightGap() * 0.5 }
-    fn fireBottom(): Float { rightPadBottom() }
 
     fn isDown(input: Input, id: Int): Bool {
         match input.touchDown(id) {
@@ -39,13 +28,11 @@ impl TouchPad {
         }
     }
 
-    // The first touch pressed this frame inside the rectangle, or -1.
-    fn pressedIn(input: Input, x0: Float, y0: Float, x1: Float, y1: Float): Int {
+    // The first touch pressed this frame on the given side of the middle, or -1.
+    fn pressedOn(input: Input, right: Bool): Int {
         let mut found = -1
         for touch in input.touchesPressed {
-            if found < 0 && touch.x >= x0 && touch.x < x1 && touch.y >= y0 && touch.y < y1 {
-                found = touch.id
-            }
+            if found < 0 && (touch.x >= fireLeft()) == right { found = touch.id }
         }
         found
     }
@@ -53,7 +40,6 @@ impl TouchPad {
     // Give up every control, as a new game does.
     fn letGo(mut ~pad: mut ~TouchPad) {
         pad.steerId = -1
-        pad.thrustId = -1
         pad.fireId = -1
         pad.steerStartY = 0.0
     }
@@ -65,7 +51,6 @@ impl TouchPad {
 
     fn releaseAll(mut ~pad: mut ~TouchPad, input: Input) {
         release(~pad.steerId, input)
-        release(~pad.thrustId, input)
         release(~pad.fireId, input)
     }
 
@@ -81,7 +66,7 @@ impl TouchPad {
     fn apply(mut ~pad: mut ~TouchPad, input: Input, base: Ship.Controls): Ship.Controls {
         releaseAll(~pad, input)
         if pad.steerId < 0 {
-            let id = pressedIn(input, 0.0, 0.0, steerPadWidth(), statusTop())
+            let id = pressedOn(input, false)
             match input.touchPressed(id) {
                 Option.Some(touch) -> {
                     pad.steerId = id
@@ -90,56 +75,23 @@ impl TouchPad {
                 Option.None -> ()
             }
         }
-        if pad.thrustId < 0 {
-            pad.thrustId = pressedIn(input, rightPadX(), thrustTop(), rightPadX() + rightPadWidth(), thrustBottom())
-        }
         // A tap that is over before the next frame still fires once.
         let mut tapped = false
         if pad.fireId < 0 {
-            pad.fireId = pressedIn(input, rightPadX(), fireTop(), rightPadX() + rightPadWidth(), fireBottom())
+            pad.fireId = pressedOn(input, true)
             tapped = pad.fireId >= 0
         }
         let mut turn = base.turn
+        let mut thrust = base.thrust
         match input.touchDown(pad.steerId) {
             Option.Some(touch) -> {
                 turn = Float.max(-1.0, Float.min(turn + steerTurn(touch.y - pad.steerStartY), 1.0))
+                thrust = thrust || (touch.x >= thrustLeft() && touch.x < fireLeft())
             }
             Option.None -> ()
         }
-        let thrust = base.thrust || isDown(input, pad.thrustId)
         let trigger = base.trigger || tapped || isDown(input, pad.fireId)
         releaseAll(~pad, input)
         Ship.Controls.{turn: turn, thrust: thrust, trigger: trigger}
-    }
-
-    // Translucent touch zones and their pressed states.
-    fn draw(~pad: ~TouchPad) {
-        if pad.shown {
-            drawSteering(~pad)
-            drawButton("THRUST", thrustTop(), thrustBottom(), pad.thrustId >= 0,
-                Draw.rgba(255, 175, 60, 150), Draw.rgba(140, 95, 30, 46), Draw.rgba(255, 225, 180, 210))
-            drawButton("FIRE", fireTop(), fireBottom(), pad.fireId >= 0,
-                Draw.rgba(255, 90, 90, 150), Draw.rgba(140, 50, 50, 46), Draw.rgba(255, 205, 205, 210))
-        }
-    }
-
-    fn drawSteering(~pad: ~TouchPad) {
-        let padWidth = steerPadWidth()
-        let padBottom = statusTop()
-        Draw.rect(0.0, 0.0, padWidth, padBottom, true, Draw.rgba(60, 100, 190, 26))
-        Draw.rect(padWidth - 36.0, padBottom * 0.5 - fullTurnDrag(), 12.0, fullTurnDrag() * 2.0, true, Draw.rgba(90, 110, 160, 80))
-        let steering = pad.steerId >= 0
-        let thumbY = if steering { Float.max(32.0, Float.min(pad.steerStartY, padBottom - 32.0)) } else { padBottom * 0.5 }
-        let thumbColor = if steering { Draw.rgba(220, 235, 255, 230) } else { Draw.rgba(140, 170, 240, 130) }
-        Draw.rect(padWidth - 60.0, thumbY - 28.0, 60.0, 56.0, true, thumbColor)
-        Draw.text(16.0, padBottom - 30.0, 2.0, "STEER UP / DOWN", Draw.rgba(190, 210, 255, 190))
-    }
-
-    fn drawButton(label: String, top: Float, bottom: Float, held: Bool, heldFill: Draw.Color, fill: Draw.Color, labelColor: Draw.Color) {
-        let x = rightPadX()
-        let w = rightPadWidth()
-        Draw.rect(x, top, w, bottom - top, true, if held { heldFill } else { fill })
-        let color = if held { Draw.white() } else { labelColor }
-        Draw.text(x + (w - Draw.textWidth(label, 4.0)) * 0.5, (top + bottom) * 0.5 - 16.0, 4.0, label, color)
     }
 }
