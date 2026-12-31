@@ -26,8 +26,8 @@ import {
 import { simpleNative } from './natives.ts';
 import { appendLiteral, render } from './render.ts';
 import { drop, duplicate } from './ownership.ts';
-import { readLens } from './storage.ts';
-import { swapElements, vectorAt, vectorSlice } from './vectors.ts';
+import { flush, readLens } from './storage.ts';
+import { swapElements, vectorAt, vectorMove, vectorPush, vectorSlice } from './vectors.ts';
 
 /** A native as a function of its ABI's arguments, which checks for the errors it can throw. */
 export function addNativeWrapper(
@@ -197,7 +197,7 @@ function vectorArgument({ low, abi }: NativeFunction, k: number): { vector: stri
 function nativeResult(n: NativeFunction): Expr | undefined {
     const { low, op, abi, body } = n;
     const { type } = low.names;
-    const { cc, dot } = low.code;
+    const { cc, dot, zero } = low.code;
     const simple = simpleNative(
         low,
         op,
@@ -226,6 +226,47 @@ function nativeResult(n: NativeFunction): Expr | undefined {
             return duplicate(low, readLens(low, 'arg0', abi.arguments[0]!, abi.result), abi.result);
         case 'fst':
             return first(n);
+        case 'vectorPush': {
+            // The helper answers the longer header, which goes back through the lens.
+            const { vector, source } = vectorArgument(n, 0);
+            flush(
+                low,
+                cText`arg0`,
+                abi.arguments[0]!,
+                { expression: cc`${vectorPush(low, vector)}(${source}, arg1)`, layout: vector },
+                body,
+            );
+            return zero(abi.result);
+        }
+        case 'vectorTakeLast': {
+            const { vector, source } = vectorArgument(n, 0);
+            body.push(
+                cc`${type(low.layouts.element(vector))} held = ${dot(source, 'elements')}[${dot(source, 'length')} - 1];`,
+                cc`${dot(source, 'length')}--;`,
+            );
+            flush(
+                low,
+                cText`arg0`,
+                abi.arguments[0]!,
+                { expression: source, layout: vector },
+                body,
+            );
+            return cText`held`;
+        }
+        case 'vectorMove': {
+            const { vector, source } = vectorArgument(n, 0);
+            flush(
+                low,
+                cText`arg0`,
+                abi.arguments[0]!,
+                {
+                    expression: cc`${vectorMove(low, vector)}(${source}, arg1, arg2)`,
+                    layout: vector,
+                },
+                body,
+            );
+            return zero(abi.result);
+        }
     }
     return undefined;
 }

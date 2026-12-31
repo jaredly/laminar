@@ -27,6 +27,21 @@ export function swapElements(low: GoLowering, id: string): string {
     }));
 }
 
+/** `vectorMove(~v, from, to)`: takes the element at `from` to `to`, shifting those between. */
+export function vectorMove(low: GoLowering, id: string): string {
+    const { type } = low.names;
+    return low.registry.vectorHelper('move', id, (name) => ({
+        signature: goText`func ${name}(value ${type(id)}, from int64, to int64) ${type(id)}`,
+        body: [
+            'held := value[from]',
+            { head: 'if from < to', body: ['copy(value[from:to], value[from+1:to+1])'] },
+            { head: 'if from > to', body: ['copy(value[to+1:from+1], value[to:from])'] },
+            'value[to] = held',
+            'return value',
+        ],
+    }));
+}
+
 /** `[:reverse:]` consumes the vector and turns it round where it is. */
 export function vectorReverse(low: GoLowering, id: string): string {
     const { type } = low.names;

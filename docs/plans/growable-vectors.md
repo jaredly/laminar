@@ -1,6 +1,6 @@
 # Plan: growable vectors
 
-Status: phases 1–3 complete; later phases not started.
+Status: phases 1–4 complete; later phases not started.
 
 ## Goal
 
@@ -138,12 +138,13 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
   vector, a lens parameter; a shared copy stays unchanged; rejected while an element, a slice or a
   loop holds the vector.
 
-### Phase 4: C and Go (simple)
+### Phase 4: C and Go (simple) — complete
 
 - C: lens push reuses the `vectorPush` helper in `backends/c/lower/vectors.ts` and stores the
   vector back, as `popElement` does in `calls.ts`. Move is a `memmove`.
-- Go: `append` and `copy`, beside `lowerPop` in `lens-natives.ts`. Confirm a slice view's capped
-  capacity is still right.
+- Go: `append` and `copy`, beside `lowerPop` in `lens-natives.ts`. A slice view's capped capacity
+  still holds: `slice` ends at `end`, so an `append` to a view moves it, and a copy's array is its
+  own.
 - Cover native values too (`let f = Vector.push`), in `native-wrappers.ts`.
 - Tests: the phase 3 tests on C and Go, with leak counters for string and linear elements.
 

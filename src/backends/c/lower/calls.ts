@@ -22,6 +22,7 @@ import { simpleNative } from './natives.ts';
 import { duplicate, shareValue } from './ownership.ts';
 import { cell, declare, fresh, value, type FunctionState, type Of } from './state.ts';
 import { read } from './storage.ts';
+import { vectorMove, vectorPush } from './vectors.ts';
 import { takesEnvironment, wrapperFunction } from './wrappers.ts';
 
 type CallInstruction = Of<'native' | 'invoke'>;
@@ -55,9 +56,13 @@ export function lowerCall(
     const call =
         native === 'dup' || native === 'size'
             ? lensNative(f, i, native, finishes)
-            : native === '[:pop:]'
+            : native === '[:pop:]' || native === 'vectorTakeLast'
               ? popElement(f, i, finishes, body)
-              : callWith(f, i, w, abi, lowerArguments(f, i, abi, isLens, finishes, body));
+              : native === 'vectorPush'
+                ? pushElement(f, i, finishes, body)
+                : native === 'vectorMove'
+                  ? moveElement(f, i, finishes, body)
+                  : callWith(f, i, w, abi, lowerArguments(f, i, abi, isLens, finishes, body));
     // Lenses end like nested scopes, the last argument first.
     const finish = splitCompletions(finishes, i.op === 'invoke' ? i.released : undefined);
     if (abi.error) {
@@ -151,6 +156,66 @@ function popElement(
         pure: true,
         effect: false,
     };
+}
+
+/**
+ * `vectorPush` and `vectorMove`, which reshape the focused vector where it is: the lens reads into
+ * a cell, the vector helper answers the new header, and ending the lens stores it in its owner's
+ * place, as `popElement` does.
+ */
+function reshapedVector(
+    f: FunctionState,
+    i: CallInstruction,
+    finishes: ArgumentCompletion[],
+    body: Statement[],
+    reshape: (id: string, vector: string) => Expr,
+): Call {
+    const { low, storage } = f;
+    const { cc } = low.code;
+    const lens = f.lenses.get(i.args[0]!)!;
+    finishes.push({ index: 0, finish: lens.finish });
+    const id = low.layouts.endpoint(f.outputLayouts.get(i.args[0]!)!, 'read');
+    const contents = read(low, storage.get(lens.view), id);
+    const vector = cell(f, fresh(f), low.names.type(id), contents, body);
+    storage.put(lens.view, { expression: vector, layout: id });
+    body.push(cc`${vector} = ${reshape(id, vector)};`);
+    return { expr: low.code.zero(i.out.layout), pure: true, effect: false };
+}
+
+/** `vectorPush`, which appends through the lens and leaves the longer vector in its place. */
+function pushElement(
+    f: FunctionState,
+    i: CallInstruction,
+    finishes: ArgumentCompletion[],
+    body: Statement[],
+): Call {
+    const { low } = f;
+    return reshapedVector(
+        f,
+        i,
+        finishes,
+        body,
+        (id, vector) => low.code.cc`${vectorPush(low, id)}(${vector}, ${value(f, i.args[1]!)})`,
+    );
+}
+
+/** `vectorMove`, which shifts the elements between the two indexes into the held one's place. */
+function moveElement(
+    f: FunctionState,
+    i: CallInstruction,
+    finishes: ArgumentCompletion[],
+    body: Statement[],
+): Call {
+    const { low } = f;
+    return reshapedVector(
+        f,
+        i,
+        finishes,
+        body,
+        (id, vector) =>
+            low.code
+                .cc`${vectorMove(low, id)}(${vector}, ${value(f, i.args[1]!)}, ${value(f, i.args[2]!)})`,
+    );
 }
 
 function lowerArguments(

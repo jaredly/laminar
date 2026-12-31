@@ -20,7 +20,7 @@ import { failure, raises, recordPayload, type NativeFunction } from './native-fa
 import { simpleNative } from './natives.ts';
 import { duplicate } from './ownership.ts';
 import { appendText, render } from './render.ts';
-import { readLens } from './storage.ts';
+import { flush, readLens } from './storage.ts';
 import {
     chanRecv,
     chanSend,
@@ -29,7 +29,7 @@ import {
     taskWait,
     taskWaitAll,
 } from './task-natives.ts';
-import { swapElements, vectorSlice } from './vectors.ts';
+import { swapElements, vectorMove, vectorSlice } from './vectors.ts';
 
 /** A native as a function of its ABI's arguments, which checks for the errors it can throw. */
 export function addNativeWrapper(
@@ -222,6 +222,36 @@ function nativeResult(n: NativeFunction): Expr | undefined {
         case 'swapElements': {
             const { vector, source } = vectorArgument(n, 0);
             body.push(go`${swapElements(low, vector)}(${source}, arg1, arg2)`);
+            return zero(abi.result);
+        }
+        case 'vectorPush': {
+            // The longer slice goes back through the lens; the array may be its own already.
+            const { vector, source } = vectorArgument(n, 0);
+            flush(
+                low,
+                goText`arg0`,
+                abi.arguments[0]!,
+                { expression: go`append(${source}, arg1)`, layout: vector },
+                body,
+            );
+            return zero(abi.result);
+        }
+        case 'vectorTakeLast': {
+            const { vector, source } = vectorArgument(n, 0);
+            const taken = go`${source}[len(${source})-1]`;
+            flush(
+                low,
+                goText`arg0`,
+                abi.arguments[0]!,
+                { expression: go`${source}[:len(${source})-1]`, layout: vector },
+                body,
+            );
+            return taken;
+        }
+        case 'vectorMove': {
+            // The move rearranges the shared array in place, so the header is still right.
+            const { vector, source } = vectorArgument(n, 0);
+            body.push(go`${vectorMove(low, vector)}(${source}, arg1, arg2)`);
             return zero(abi.result);
         }
         case 'size':

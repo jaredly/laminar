@@ -417,7 +417,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         },
         arguments: ['lens', 'owned'],
         result: 'owned',
-        backends: ['reference', 'ts'],
+        backends: all,
         semantics:
             'Appends the consumed element to the focused vector in place, requiring a replaceable writable lens',
     },
@@ -430,7 +430,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         },
         arguments: ['lens'],
         result: 'owned',
-        backends: ['reference', 'ts'],
+        backends: all,
         semantics:
             'Takes the last element out of the focused vector in place, which has to have one and requires a replaceable writable lens',
     },
@@ -442,7 +442,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         },
         arguments: ['lens', 'owned', 'owned'],
         result: 'owned',
-        backends: ['reference', 'ts'],
+        backends: all,
         semantics:
             'Moves the element at from to to in the focused vector in place, shifting those between them by one; both indexes are known to be in bounds and the lens must be replaceable and writable',
     },

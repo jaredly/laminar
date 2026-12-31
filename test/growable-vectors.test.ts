@@ -1,18 +1,29 @@
 /**
- * Phase 3 of docs/plans/growable-vectors.md: the mutable vector natives in the reference
- * evaluator, TypeScript and the value-passing `js` backend. The pointer and direct-Wasm targets
- * gain them in the later phases; the borrow and sharing rules already apply to every target.
+ * Phases 3 and 4 of docs/plans/growable-vectors.md: the mutable vector natives in the reference
+ * evaluator, TypeScript and the value-passing `js` backend, then in C and Go. Direct Wasm gains
+ * them in the later phase; the borrow and sharing rules already apply to every target.
  */
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { checkSource, compileLinear, CompileError } from './backend/checked-source.ts';
-import { canonical } from './backend/backends.ts';
+import { spawnSync } from 'node:child_process';
+import {
+    checkSource,
+    compileLinear,
+    compileProgram,
+    CompileError,
+} from './backend/checked-source.ts';
+import { canonical, executionEnabled } from './backend/backends.ts';
 import { checkedEntry, returned, successfulValue } from './backend/checked-entry.ts';
 import { typedProgram } from './backend/typed-program.ts';
+import { resourceMetrics } from './backend/resource-metrics.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileLinearProgram, compileTs, prepareProgram } from '../src/compiler.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
 import { analyzeVectorAccess } from '../src/backends/ts/vector-access.ts';
+import { buildAndRun } from '../src/backends/c/build.ts';
+import { buildAndRunGo } from '../src/backends/go/build.ts';
+import { detectTarget } from '../src/backend/host.ts';
+import { goTarget, type TargetConfig } from '../src/backend/target.ts';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import { REPLACEABLE, type Scheme } from '../src/frontend/types.ts';
 
@@ -286,4 +297,107 @@ try {
         expect(readers.every((decision) => !decision.eligible)).toBe(true);
         expect(readers.flatMap((decision) => decision.reasons)).toContain('unproven-caller');
     });
+});
+
+/** The compiled targets, as `expectRun` builds them, remembered so the toolchain is asked once. */
+const compiledTargets = new Map<'native' | 'go', TargetConfig>();
+const executionTarget = (backend: 'native' | 'go'): TargetConfig => {
+    let target = compiledTargets.get(backend);
+    if (!target) {
+        target =
+            backend === 'native'
+                ? detectTarget('native')
+                : goTarget(spawnSync('go', ['version'], { encoding: 'utf8' }).stdout.trim());
+        compiledTargets.set(backend, target);
+    }
+    return target;
+};
+
+/**
+ * Runs `source` on a compiled backend and checks its result. `environment` adds the library
+ * natives, which no public source spelling reaches before the bundled vector library exists.
+ */
+const expectCompiled = async (
+    backend: 'native' | 'go',
+    source: string,
+    expected: unknown,
+    environment?: Map<string, Scheme>,
+): Promise<void> => {
+    const program = typedProgram(checkedEntry(source), environment ? { environment } : undefined);
+    const target = executionTarget(backend);
+    const { code } = compileProgram(program, source, { target });
+    const wanted = [returned(expected)];
+    if (backend === 'go') await buildAndRunGo(code, { target, expected: wanted });
+    else
+        for (const build of [{ sanitize: true }, { optimize: true }])
+            await buildAndRun(code, { compiler: 'clang', ...build, target, expected: wanted });
+};
+
+const firstClassPush = '{let mut f = Vector.push\n let mut v = [:1:]\n f(~v, 2)\n v}';
+/** A push chosen by a join reaches the native value's record entry instead of an in-place call. */
+const joinedPush =
+    '{let mut f = match true { true -> Vector.push; false -> Vector.push }\n let mut v = [:1:]\n f(~v, 2)\n v}';
+
+describe('growable vectors on C and Go', () => {
+    for (const backend of ['native', 'go'] as const) {
+        const runs = executionEnabled(backend);
+        for (const [name, source, expected] of pushCases) {
+            (runs ? it : it.skip)(
+                `pushes to ${name} on ${backend}`,
+                () => expectCompiled(backend, source, expected),
+                120_000,
+            );
+        }
+        (runs ? it : it.skip)(
+            `moves, takes and pushes through a lens on ${backend}`,
+            () => expectCompiled(backend, librarySource, libraryExpected, libraryEnvironment()),
+            120_000,
+        );
+        (runs ? it : it.skip)(
+            `pushes through a first-class Vector.push on ${backend}`,
+            () => expectCompiled(backend, firstClassPush, [1, 2]),
+            120_000,
+        );
+        (runs ? it : it.skip)(
+            `pushes through a joined Vector.push on ${backend}`,
+            () => expectCompiled(backend, joinedPush, [1, 2]),
+            120_000,
+        );
+    }
+});
+
+describe('C leak counters for pushed elements', () => {
+    const counted = executionEnabled('native');
+    const tag = 'fn tag(n) {"n=${n}"}\n';
+    /** `allocations` minus `frees` is what the program left behind: a leak. */
+    const expectBalanced = ({ metrics }: { metrics: { allocations: number; frees: number } }) => {
+        expect(metrics.allocations).toBeGreaterThan(0);
+        expect(metrics.frees).toBe(metrics.allocations);
+    };
+
+    (counted ? it : it.skip)('frees the strings a push moves into a vector', async () => {
+        const { metrics } = await resourceMetrics(
+            `${tag}{let mut v = [::]\n v.push(tag(1))\n v.push(tag(2))\n ()}`,
+        );
+        expectBalanced({ metrics });
+    });
+
+    (counted ? it : it.skip)('frees the linear records a push moves into a vector', async () => {
+        // A vector of linear elements has to be emptied before its scope ends, so the loop
+        // consumes each one.
+        const { metrics } = await resourceMetrics(
+            `${tag}type linear Ticket = {name: String}\nfn unwrap(mut t: Ticket): String { let mut Ticket.{name} = t\n name }\n{let mut v = [::]\n v.push(Ticket.{name: tag(1)})\n v.push(Ticket.{name: tag(2)})\n for mut t in v { unwrap(t)}\n ()}`,
+        );
+        expectBalanced({ metrics });
+    });
+
+    (counted ? it : it.skip)(
+        'frees a vector of pushed strings after a loop drains it',
+        async () => {
+            const { metrics } = await resourceMetrics(
+                `${tag}{let mut v = [::]\n v.push(tag(1))\n v.push(tag(2))\n v.push(tag(3))\n for mut x in v { () }\n ()}`,
+            );
+            expectBalanced({ metrics });
+        },
+    );
 });

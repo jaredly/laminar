@@ -180,6 +180,12 @@ for (const entry of runtimeImports) {
                         ? { environment: runtimeEnvironment() }
                         : undefined,
                 );
+            const concrete = (text: string, target = cTestTarget('test')) => {
+                const p = program(text);
+                return compileConcreteProgram(p, target, [
+                    { unit: p.units.at(-1)!.id, arguments: [] },
+                ]);
+            };
             if (entry.backends.includes('wasm'))
                 expect(
                     runWasm(
@@ -201,9 +207,9 @@ for (const entry of runtimeImports) {
                 expect(() => compileLinear(checkedEntry(source))).not.toThrow();
             if (entry.backends.includes('ts'))
                 expect(() => compileTs(program(compiled('ts')))).not.toThrow();
-            if (entry.backends.includes('c')) expect(() => emitC(compile(source))).not.toThrow();
+            if (entry.backends.includes('c')) expect(() => emitC(concrete(source))).not.toThrow();
             if (entry.backends.includes('go'))
-                expect(() => emitGo(compile(compiled('go'), goTarget('test')))).not.toThrow();
+                expect(() => emitGo(concrete(compiled('go'), goTarget('test')))).not.toThrow();
         });
 }
 
