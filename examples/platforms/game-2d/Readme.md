@@ -98,6 +98,10 @@ bun run laminar build examples/platforms/game-2d/apps/pong.lm --target native -o
 bun run laminar check examples/platforms/game-2d/apps/pong.lm
 ```
 
+`check` is source-only and does not require the adapter host files, SDL2 or the other build
+toolchains. The same applies to checking a package file directly, for example
+`bun run laminar check examples/platforms/game-2d/platform/Draw.lm`.
+
 The `c-native` adapter declares `"pkgConfig": ["sdl2"]`. Building needs `clang`, `pkg-config` and
 an installed SDL2; a missing tool or module is a build diagnostic (`assembly/tool-missing` or
 `assembly/library-missing`). See [Native libraries on C](../../../docs/platform-author-guide.md#native-libraries-on-c).

@@ -507,6 +507,21 @@ Console.line("last")
         expect(cli('check', w.file).status).toBe(1);
     });
 
+    test('profile-specific boundary errors still fail check', () => {
+        const w = workspace({
+            manifest: (json) => {
+                json.adapters['ts-node'] = {
+                    entryPolicy: 'repeatable',
+                    product: 'executable',
+                };
+            },
+        });
+        const result = cli('check', w.file, '--target', 'ts');
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('platform/entry-policy');
+        expect(result.stderr).toContain('entryPolicy "repeatable"');
+    });
+
     test('platform applications get no compatibility globals', () => {
         const w = workspace({
             app: `${APP.split('\n').slice(0, 2).join('\n')}\nfn main() { print("hi") }\n`,

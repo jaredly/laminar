@@ -57,8 +57,19 @@ test('dynamic inputs select all file-read consumers and standalone benchmark gat
                 './test/examples.test.ts',
                 './test/diagnostics-mutations.test.ts',
                 './test/go/tasks.test.ts',
+                './test/examples-check.test.ts',
             ]),
         );
+    for (const path of [
+        'examples/platforms/game-2d/platform/Draw.lm',
+        'examples/platforms/game-2d/platform/platform.json',
+        'test/support/example-check-expectations.ts',
+        'scripts/check-examples.ts',
+    ]) {
+        const plan = selection(path);
+        expect(plan.mode, path).toBe('selected');
+        expect(plan.commands.flat(), path).toContain('./test/examples-check.test.ts');
+    }
     expect(selectedTests('parser-generator/self.cst')).toContain('./parser-generator/self.test.ts');
     for (const path of ['bench/algorithms/laminar/io.lm', 'bench/algorithms/probes/integers.lm']) {
         expect(selectedTests(path)).toContain('./test/algorithm-benchmarks.test.ts');
@@ -250,6 +261,7 @@ test('Bun import selection and explicit fixture selection execute current assert
             'test/examples.test.ts',
             'test/diagnostics-mutations.test.ts',
             'test/go/tasks.test.ts',
+            'test/examples-check.test.ts',
         ])
             write(
                 path,
@@ -279,7 +291,7 @@ test('Bun import selection and explicit fixture selection execute current assert
         expect(outputs).toHaveLength(2);
         expect(outputs[0]).toContain('1 pass');
         expect(outputs[0]).not.toContain('unrelated sentinel');
-        expect(outputs[1]).toContain('3 fail');
+        expect(outputs[1]).toContain('4 fail');
         expect(status).not.toBe(0);
         let calls = 0;
         expect(

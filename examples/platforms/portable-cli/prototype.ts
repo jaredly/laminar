@@ -55,7 +55,10 @@ export function selectCliAdapter(
 }
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), 'utf8');
-export const exampleApplication = (): string => read('main.lm');
+export const exampleApplication = (): string =>
+    read('apps/hello.lm')
+        .replace(/^app \{.*\}$/m, '')
+        .trimStart();
 
 export type LocalCliOptions = {
     profile: BoundaryProfile;

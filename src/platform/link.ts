@@ -2,6 +2,7 @@ import { parseSource, type Parse } from '../parse.ts';
 import { SourceRegistry, type SourceUnit } from '../sources.ts';
 import { CompileError } from '../core/errors.ts';
 import { isHeader, type HeaderItem } from '../frontend/ast.ts';
+import type { SourceOriginMap, SourceOriginRegion } from '../source-origin.ts';
 import { fail, type LocalPlatform } from './manifest.ts';
 
 /** Link text for an application root: where compiler-injected imports go and the wrapper source. */
@@ -66,6 +67,8 @@ export function linkApplication(
     alias: string,
     link: string,
     parse: Parse = parseSource,
+    /** The entry source `link` came from, so diagnostics map back to it. */
+    linkedSource?: SourceUnit,
 ) {
     const header = headerItems(root, parse).find((h) => h.type === 'app-header')!;
     const rest = root.text.slice(header.loc);
@@ -78,10 +81,35 @@ export function linkApplication(
         )
         .join('');
     const needsNewline = line.endsWith('\n') ? '' : '\n';
+    const insertionLength = needsNewline.length + imports.length;
     const text = root.text.slice(0, at) + needsNewline + imports + root.text.slice(at);
+    const linkStart = text.length;
+    const regions: SourceOriginRegion[] = [];
+    if (at > 0) regions.push({ kind: 'source', start: 0, end: at, source: root, sourceStart: 0 });
+    if (insertionLength > 0)
+        regions.push({ kind: 'generated', start: at, end: at + insertionLength });
+    if (text.length > at + insertionLength)
+        regions.push({
+            kind: 'source',
+            start: at + insertionLength,
+            end: text.length,
+            source: root,
+            sourceStart: at,
+        });
+    const entryStart = linkStart + (link ? 1 : 0);
+    if (link && linkedSource)
+        regions.push({
+            kind: 'source',
+            start: entryStart,
+            end: entryStart + link.length,
+            source: linkedSource,
+            sourceStart: 0,
+        });
+    const sourceOrigins: SourceOriginMap = { hostId: root.id, regions };
     return {
         root: { ...root, text: text + (link ? `\n${link}\n` : '') },
-        linkStart: text.length,
-        insertion: { at, length: needsNewline.length + imports.length },
+        linkStart,
+        insertion: { at, length: insertionLength },
+        sourceOrigins,
     };
 }

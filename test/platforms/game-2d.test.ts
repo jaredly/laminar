@@ -253,6 +253,24 @@ function diagnostic(name: string, text: string): string {
     throw Error(`expected ${name} to fail the contract`);
 }
 
+describe('game-2d check without a standalone host', () => {
+    it('checks the example apps without the wasm-direct-browser host', () => {
+        for (const app of ['pong', 'empty', 'asteroids']) {
+            const file = join(appsDir, `${app}.lm`);
+            const result = spawnSync(
+                process.execPath,
+                [join(repoRoot, 'cli/laminar.ts'), 'check', file],
+                { encoding: 'utf8' },
+            );
+            expect({ app, status: result.status, stderr: result.stderr }).toEqual({
+                app,
+                status: 0,
+                stderr: '',
+            });
+        }
+    }, 120_000);
+});
+
 describe('game-2d platform contract diagnostics', () => {
     it('rejects an app without done', () => {
         const text = emptyText.replace(/^fn done\(.*$/m, '');

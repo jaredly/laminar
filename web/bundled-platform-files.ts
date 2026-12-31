@@ -259,8 +259,6 @@ export const bundledPlaygroundFiles: Readonly<Record<string, string>> = {
         '// hello on the portable-cli platform: the same program the native adapters print.\napp { pf: platform "../" }\nimport pf.Console\n\nfn main() {\n    Console.line("hello from Laminar — C and Go")\n}',
     '/playground/platforms/portable-cli/entry.lm':
         '// Appended to the application root by the local prototype bridge.\nplatformRun :: () ={!Console.Stdout}> Int\nfn platformRun() { Driver.run(main) }\n\n// Foreign startup explicitly roots platformRun; final-expression execution is unused.\n()\n',
-    '/playground/platforms/portable-cli/main.lm':
-        'import pf.Console\n\nfn main() {\n    Console.line("hello from Laminar — C and Go")\n}\n',
     '/playground/platforms/portable-cli/platform.json':
         '{\n    "schemaVersion": 2,\n    "id": "local:portable-cli",\n    "modules": ["Console", "Driver"],\n    "entries": ["platformRun"],\n    "linkImports": ["Driver"],\n    "adapters": {\n        "c-native": {},\n        "go-native": {},\n        "ts-node": {},\n        "wasm-direct-node": {}\n    }\n}\n',
     '/playground/platforms/portable-cli/platform.lm':

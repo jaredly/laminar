@@ -6,6 +6,8 @@ import { lowerCheckedProgram } from '../modules.ts';
 import { analyzeEditorProgram } from '../module-check.ts';
 import { freezePlatformSelection, type RuntimeAuthority } from '../runtime-services.ts';
 import type { CheckOptions, GraphOptions, SplitOptions } from '../check-options.ts';
+import { CompileError } from '../core/errors.ts';
+import { withSourceOrigins, type SourceOriginMap } from '../source-origin.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { BoundaryProfile, BindingFileInput, AssemblyInput } from '../boundary/types.ts';
 import type { TargetConfig } from '../backend/target.ts';
@@ -53,6 +55,8 @@ export type PlatformProjectInput = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
         linkStart?: number;
         /** Where compiler-appended driver code starts, when that is not `linkStart`. */
         generatedStart?: number;
+        /** Origins of linked entry text and compiler-injected imports in `root`. */
+        sourceOrigins?: SourceOriginMap;
         /** The host's cache for this project; see `CompileSession`. */
         session?: CompileSession;
     };
@@ -120,22 +124,30 @@ export function analyzePlatformProject(input: PlatformCheckInput) {
         ...context
     } = resolvePlatformCheck(input);
     const { platform } = context.resolved;
-    const { checked, split } = checkWithSlots({
-        root: input.root,
-        contract: input.contract,
-        config: input.config,
-        platform,
-        split: initial,
-        generatedStart: input.generatedStart ?? input.linkStart,
-        contractAliases,
-        compilerBindings,
-    });
-    return { checked, split, ...context };
+    let result;
+    try {
+        result = checkWithSlots({
+            root: input.root,
+            contract: input.contract,
+            config: input.config,
+            platform,
+            split: initial,
+            generatedStart: input.generatedStart ?? input.linkStart,
+            contractAliases,
+            compilerBindings,
+        });
+    } catch (error) {
+        if (error instanceof CompileError && input.sourceOrigins)
+            throw withSourceOrigins(error, input.sourceOrigins);
+        throw error;
+    }
+    return { ...result, sourceOrigins: input.sourceOrigins, ...context };
 }
 
 export function analyzePlatformProjectForEditor(input: PlatformCheckInput) {
     const { split } = resolvePlatformCheck(input);
-    return analyzeEditorProgram(input.root, split);
+    const program = analyzeEditorProgram(input.root, split);
+    return input.sourceOrigins ? { ...program, sourceOrigins: input.sourceOrigins } : program;
 }
 
 export function preparePlatformProject(input: PlatformProjectInput) {
@@ -221,6 +233,8 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         authorizedResources: resources,
         spec,
         runtimeAuthority,
+        /** Origins of linked entry text and compiler-injected imports in the application root. */
+        sourceOrigins: input.sourceOrigins,
         /** Split check options of this selection, for callers that check more source with it. */
         moduleOptions: split,
         selection: freezePlatformSelection({

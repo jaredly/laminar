@@ -107,6 +107,38 @@ is not implemented; configure the launcher path explicitly or install `laminar-l
   paired signature. The server checks for conflicting declarations and captured references and
   supplies edits for the open document version when the client supports versioned edits.
 
+## Project contexts and discovery
+
+The server resolves each document through the same context rules as `laminar check`, so a file is
+analyzed as part of the project that owns it rather than as an isolated source file:
+
+1. An explicit `application` setting wins over automatic discovery.
+2. A document with an `app` header is an application root.
+3. A document inside the nearest enclosing platform package (a directory containing both
+   `platform.json` and `platform.lm`) is checked under package authority:
+   - `platform.lm` validates the contract and manifest and reports package diagnostics, without
+     inventing an executable program.
+   - A package module (listed in `platform.json`, or any other `.lm` in the package checked as a
+     candidate) is checked as that module with its package's module visibility and authority for
+     hosted declarations, effects and resources, including compiler libraries implied by the
+     contract (such as `Schema` for a `derives schema` requirement).
+   - `entry.lm` is checked through a selecting application with the open entry text overlaid on
+     the linked application root. Diagnostics are reported only in `entry.lm`, and diagnostics and
+     query results (hover, definition, references, rename, completion, semantic tokens and inlay
+     hints) use offsets in the opened entry file. If no application selects the package, the server
+     reports a `platform/no-application` usage diagnostic.
+4. A free module loaded by nearby applications, then by applications indexed in the workspace, is
+   analyzed through its owning applications and the results are merged and deduplicated.
+5. Otherwise the document uses the standalone/default-platform behavior, including the
+   `defaultPlatform` setting.
+
+Open buffers override disk for application headers, contracts, manifests, entries and imports.
+Discovery stays within the workspace root unless `sourceRoot` or `application` selects a path
+outside it. The workspace application index is built lazily from `.lm` headers, skips hidden and
+generated directories, and is cached; watched-file changes and open/change/close events invalidate
+the affected entries. Application-root and platform-package files resolve without scanning the
+workspace.
+
 ## Protocol and unsupported requests
 
 The server speaks Content-Length-framed JSON-RPC 2.0 over stdio. Supported requests:
@@ -144,9 +176,13 @@ with null settings. Settings may be supplied directly or under a `laminar` key.
 
 - `sourceRoot`: directory that slash-path imports resolve against, relative to the workspace root.
 - `application`: explicit application root file path, relative to the workspace root. Overrides
-  automatic application discovery.
-- `profile`: select the platform adapter to use, by its profile, when checking a platform application.
-  Without it the server uses the C adapter, or the platform's first one if it has none for C.
+  automatic discovery for any file, the same way `laminar check --application <file>` does: it pins
+  a shared helper module to one owning application and selects the application used to check an
+  entry fragment. An application that does not select the entry's platform is refused with
+  `platform/no-application`.
+- `profile`: select the platform adapter to use, by its profile, when checking a platform application
+  or package module. Without it the server uses the C adapter, or the platform's first one if it has
+  none for C.
 - `defaultPlatform`: check a headerless document against the bundled default platform.
 - `inlayHints`: configure hints. `false` disables all inlay hints; defaults are on. An object can
   toggle the two groups independently with `{ "bindings": false }` or `{ "parameters": false }`.

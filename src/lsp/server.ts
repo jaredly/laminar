@@ -75,6 +75,8 @@ type Workspace = {
         overlays: readonly DocumentSnapshot[],
         settings: WorkspaceConfiguration,
     ): DocumentAnalysis;
+    /** Invalidate cached discovery after watched file changes, if the host caches it. */
+    invalidateFiles?(uris: readonly string[]): void;
     logError(context: string, error: unknown): void;
 };
 
@@ -487,7 +489,10 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         }
         applySettings(unwrapSettings(incoming));
     });
-    connection.onDidChangeWatchedFiles(invalidate);
+    connection.onDidChangeWatchedFiles(({ changes }) => {
+        workspace.invalidateFiles?.(changes.map(({ uri }) => uri));
+        invalidate();
+    });
 
     connection.onDidOpenTextDocument(({ textDocument: { uri, languageId, version, text } }) => {
         if (lifecycle !== 'running') return;

@@ -2,12 +2,18 @@ import { isAbsolute, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createConnection } from 'vscode-languageserver/node.js';
 import { ItemCache, sessionOf } from '../item-cache.ts';
-import { analyzeFileDocument, fileDocumentPath } from '../language-service/filesystem.ts';
+import {
+    analyzeFileDocument,
+    createFileAnalysisState,
+    fileDocumentPath,
+    invalidateFileAnalysisState,
+} from '../language-service/filesystem.ts';
 import { registerLanguageServer } from './server.ts';
 
 export function runStdio(): Promise<never> {
     const connection = createConnection(process.stdin, process.stdout);
     const session = sessionOf(new ItemCache());
+    const analysisState = createFileAnalysisState();
     registerLanguageServer(connection, {
         documentKey(uri) {
             const path = fileDocumentPath(uri);
@@ -28,7 +34,13 @@ export function runStdio(): Promise<never> {
             return root;
         },
         analyze: (document, overlays, settings) =>
-            analyzeFileDocument(document, overlays, settings, session),
+            analyzeFileDocument(document, overlays, settings, session, analysisState),
+        invalidateFiles: (uris) => {
+            for (const uri of uris) {
+                const path = fileDocumentPath(uri);
+                if (path) invalidateFileAnalysisState(analysisState, path);
+            }
+        },
         logError: (context, error) =>
             console.error(`Laminar language server error (${context})`, error),
     });

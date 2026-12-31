@@ -191,6 +191,8 @@ export type PlatformProjectRequest = Pick<GraphOptions, 'sourceRoot' | 'pure'> &
          * and imports go through `moduleHost`.
          */
         reads?: ReadObserver;
+        /** Overrides the package entry source text when checking an entry fragment. */
+        entryText?: string;
     };
 
 const readText = (path: string, what: string, source?: SourceUnit): string => {
@@ -351,6 +353,16 @@ export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> 
     androidApp?: ResolvedAndroidApp;
 };
 
+/** A checked platform application with no assembly host files read or derived. */
+export type CheckedPlatformProject = ReturnType<typeof preparePlatformProject> & {
+    root: SourceUnit;
+    /** Offset in `root.text` where platform-appended text (link source, prompt) begins. */
+    linkStart: number;
+    packageRoot: string;
+    profile: BoundaryProfile;
+    product: 'executable' | 'embedded';
+};
+
 function requiredStringArgument(
     request: PlatformProjectRequest,
     field: 'file' | 'sourceId' | 'target' | 'text',
@@ -365,28 +377,17 @@ function requiredStringArgument(
     return value;
 }
 
-/**
- * Check a platform application and everything it needs to assemble. The adapter is
- * selected before the target is resolved, so an unsupported selection fails before any tool runs.
- *
- * Preparation writes nothing. When `writeGeneratedSources` is not `false`, the returned project
- * records `generatedSourceRoot`, the package directory that `emitArtifact` and `buildArtifact`
- * mirror generated host files into.
- *
- * @returns A `PreparedPlatformProject` with the checked/lowered project, the linked `root` and
- *   `linkStart`, the platform `packageRoot`, the resolved `profile` and `product`, assembly
- *   `files`, and cache `fingerprints`. There is no `.ok` flag: a failure throws instead.
- * @throws {TypeError} When `request` is not an object or a required string field (`file`,
- *   `text`, `sourceId`, `target`) is missing or not a string.
- * @throws {CompileError} For platform usage errors (missing package files, an invalid manifest,
- *   contract, header or adapter; `stage: 'usage'` with `platform/*` codes), check errors
- *   (the first diagnostic's stage and code), or an invalid assembly declaration
- *   (`stage: 'build'`, code `assembly/invalid-declaration`).
- * @throws {BackendDiagnostic} When a target that probes a toolchain (`native`, `go`) is not
- *   available and no `resolveTarget` is supplied. A filesystem error (for example `ENOENT`)
- *   escapes when `file` cannot be resolved.
- */
-export function prepareProject(request: PlatformProjectRequest): PreparedPlatformProject {
+type PreparedPlatformSource = {
+    prepared: ReturnType<typeof preparePlatformProject>;
+    root: SourceUnit;
+    linkStart: number;
+    packageRoot: string;
+    /** Derive and capture the assembly host files and cache inputs for a full preparation. */
+    assemble: () => PreparedPlatformProject;
+};
+
+/** Select, check and lower a platform application, without touching its assembly host files. */
+function preparePlatformSource(request: PlatformProjectRequest): PreparedPlatformSource {
     const input: unknown = request;
     if (input === null || typeof input !== 'object')
         throw new TypeError('prepareProject: request must be an object');
@@ -421,27 +422,35 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
             onTypeErrors: request.onTypeErrors,
             session: request.session,
         });
-        return attachAssembly(
+        return {
             prepared,
-            prepared.root,
-            prepared.packageRoot,
-            prepared.packageContents,
-            undefined,
-            memoryInputMaterializer({ files: defaultPlatformHostFiles }),
-            prepared.linkStart,
-        );
+            root: prepared.root,
+            linkStart: prepared.linkStart,
+            packageRoot: prepared.packageRoot,
+            assemble: () =>
+                attachAssembly(
+                    prepared,
+                    prepared.root,
+                    prepared.packageRoot,
+                    prepared.packageContents,
+                    undefined,
+                    memoryInputMaterializer({ files: defaultPlatformHostFiles }),
+                    prepared.linkStart,
+                ),
+        };
     }
     const { reads } = request;
     const { packageRoot, contract, config, configured, linkSource } = readLocalPlatformApplication(
         application,
         reads && observedFiles(reads),
         request.session?.parse,
+        request.entryText,
     );
     const profile = profileForTarget(targetName);
     // Adapter availability is decided here, before any target probing or tool invocation.
     const adapter = selectPlatformAdapter(configured, config, profile);
     const entries = adapter.entries ?? configured.entries;
-    const { link, root, linkStart } = linkSource(entries);
+    const { link, root, linkStart, sourceOrigins } = linkSource(entries);
     // Packaging metadata is read before target selection so an explicit ABI selects its triple.
     const androidApp = profile === 'c-android' ? loadAndroidAppConfig(application.path) : undefined;
     const requestedTarget =
@@ -468,28 +477,98 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         session: request.session,
         linkedModules: configured.linkImports,
         linkStart,
+        sourceOrigins,
     });
-
-    // Another package counts in full, including the modules nothing lists. Reused host modules
-    // are captured separately by attachAssembly.
-    const dependencies = prepared.packages.all
-        .filter((one) => one !== prepared.packages.selected)
-        .map((one) => packageContents(one.root, one.contract!, one.config!, one.modules, reads));
-    return attachAssembly(
+    return {
         prepared,
         root,
-        packageRoot,
-        {
-            ...packageContents(packageRoot, contract, config, configured.modules ?? [], reads),
-            link,
-            ...(dependencies.length ? { dependencies } : {}),
-        },
-        request.writeGeneratedSources === false ? undefined : packageRoot,
-        reads && observedMaterializer(packageRoot, reads),
         linkStart,
-        reads,
-        androidApp,
-    );
+        packageRoot,
+        assemble: () => {
+            // Another package counts in full, including the modules nothing lists. Reused host
+            // modules are captured separately by attachAssembly.
+            const dependencies = prepared.packages.all
+                .filter((one) => one !== prepared.packages.selected)
+                .map((one) =>
+                    packageContents(one.root, one.contract!, one.config!, one.modules, reads),
+                );
+            return attachAssembly(
+                prepared,
+                root,
+                packageRoot,
+                {
+                    ...packageContents(
+                        packageRoot,
+                        contract,
+                        config,
+                        configured.modules ?? [],
+                        reads,
+                    ),
+                    link,
+                    ...(dependencies.length ? { dependencies } : {}),
+                },
+                request.writeGeneratedSources === false ? undefined : packageRoot,
+                reads && observedMaterializer(packageRoot, reads),
+                linkStart,
+                reads,
+                androidApp,
+            );
+        },
+    };
+}
+
+/**
+ * Check a platform application, its contract, adapter selection and profile-dependent source and
+ * boundary rules without reading or deriving assembly host files.
+ *
+ * @returns A `CheckedPlatformProject` with the checked/lowered project, the linked `root` and
+ *   `linkStart`, the platform `packageRoot`, the resolved `profile` and `product`. There is no
+ *   `.ok` flag: a failure throws instead.
+ * @throws {TypeError} When `request` is not an object or a required string field (`file`,
+ *   `text`, `sourceId`, `target`) is missing or not a string.
+ * @throws {CompileError} For platform usage errors (missing package files, an invalid manifest,
+ *   contract, header or adapter; `stage: 'usage'` with `platform/*` codes) or check errors (the
+ *   first diagnostic's stage and code).
+ * @throws {BackendDiagnostic} When a target that probes a toolchain (`native`, `go`) is not
+ *   available and no `resolveTarget` is supplied. A filesystem error (for example `ENOENT`)
+ *   escapes when `file` cannot be resolved.
+ */
+export function checkProject(request: PlatformProjectRequest): CheckedPlatformProject {
+    const source = preparePlatformSource(request);
+    const { adapter } = source.prepared;
+    return {
+        ...source.prepared,
+        root: source.root,
+        linkStart: source.linkStart,
+        packageRoot: source.packageRoot,
+        profile: adapter.profile,
+        product: adapter.product ?? defaultProduct(adapter.profile),
+    };
+}
+
+/**
+ * Check a platform application and everything it needs to assemble. The adapter is
+ * selected before the target is resolved, so an unsupported selection fails before any tool runs.
+ *
+ * Preparation writes nothing. When `writeGeneratedSources` is not `false`, the returned project
+ * records `generatedSourceRoot`, the package directory that `emitArtifact` and `buildArtifact`
+ * mirror generated host files into.
+ *
+ * @returns A `PreparedPlatformProject` with the checked/lowered project, the linked `root` and
+ *   `linkStart`, the platform `packageRoot`, the resolved `profile` and `product`, assembly
+ *   `files`, and cache `fingerprints`. There is no `.ok` flag: a failure throws instead.
+ * @throws {TypeError} When `request` is not an object or a required string field (`file`,
+ *   `text`, `sourceId`, `target`) is missing or not a string.
+ * @throws {CompileError} For platform usage errors (missing package files, an invalid manifest,
+ *   contract, header or adapter; `stage: 'usage'` with `platform/*` codes), check errors
+ *   (the first diagnostic's stage and code), or an invalid assembly declaration
+ *   (`stage: 'build'`, code `assembly/invalid-declaration`).
+ * @throws {BackendDiagnostic} When a target that probes a toolchain (`native`, `go`) is not
+ *   available and no `resolveTarget` is supplied. A filesystem error (for example `ENOENT`)
+ *   escapes when `file` cannot be resolved.
+ */
+export function prepareProject(request: PlatformProjectRequest): PreparedPlatformProject {
+    return preparePlatformSource(request).assemble();
 }
 
 /** What a package contributes to the build key. */
@@ -563,6 +642,7 @@ export function readLocalPlatformApplication(
     application: SourceUnit,
     host: PlatformFiles = platformFiles,
     parse: Parse = parseSource,
+    entryText?: string,
 ) {
     const read = (path: string, what: string): string => {
         try {
@@ -598,10 +678,15 @@ export function readLocalPlatformApplication(
     };
     const configured = loadPlatformConfig(config);
     const linkSource = (entries: readonly string[] | undefined = configured.entries) => {
-        const link = entries?.length
-            ? read(toModulePath(join(packageRoot, platformEntryFile)), 'entry source')
-            : '';
-        return { link, ...linkApplication(application, configured, app.alias.text, link, parse) };
+        const entryPath = toModulePath(join(packageRoot, platformEntryFile));
+        const link = entries?.length ? (entryText ?? read(entryPath, 'entry source')) : '';
+        const entrySource = entries?.length
+            ? { id: entryPath, path: entryPath, text: link }
+            : undefined;
+        return {
+            link,
+            ...linkApplication(application, configured, app.alias.text, link, parse, entrySource),
+        };
     };
     return { packageRoot, contract, config, configured, linkSource };
 }

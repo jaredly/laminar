@@ -33,6 +33,35 @@ A platform is a package of ordinary Laminar modules plus a manifest and host cod
 An application selects a platform with `app { pf: platform "../path" }` and imports its public
 modules as `pf.Name`. Checking needs no foreign toolchain; only building an adapter does.
 
+### Checking package files directly
+
+`laminar check <file>` discovers the project context that owns the file, so platform package files
+can be checked directly without an application or a build:
+
+- `platform.lm` validates the contract and manifest: identity, module inventory, `exposes`, `uses`,
+  entries, duplicate bindings and adapter metadata that need no application. Package diagnostics
+  point at `platform.lm`.
+- A package module such as `Draw.lm`, `Driver.lm` or `Cli.lm` is checked as a module of its package,
+  with normal package visibility and package authority for hosted declarations, effects and
+  resources. A contract requirement that derives schema supplies the `Schema` library to package
+  modules, just as it does for an application. Any other `.lm` inside the package is checked as a
+  module candidate, so an inventory mismatch is reported as a package diagnostic rather than
+  unauthorized hosted declarations. `--target` selects the adapter profile for package checking.
+- `entry.lm` is a fragment that refers to names an application supplies. `check` links it through
+  a representative application that selects its package (the first by sorted path), then reports
+  only diagnostics located in `entry.lm`, with line and offset in `entry.lm`. If no application
+  selects the package, check reports `platform/no-application`; pass `--application <app.lm>` to
+  choose a selecting application explicitly (or to pick one consumer for a shared helper library).
+- A free module outside a platform package is checked through every application whose module graph
+  loads it, with diagnostics deduplicated; `--application <app.lm>` pins it to one consumer.
+  A file with no owning application or package falls back to standalone/default-platform checking.
+
+`check` is source-only: it selects adapters and validates source and boundary rules, including
+profile-dependent ones, but it does not read or require adapter host files or derive assembly.
+`emit`, `build`, `run` and compiled `test` still validate host files and toolchains. In the
+language server, the same contexts apply, with the `application` setting as the corresponding
+override; see [the language server guide](language-server.md#project-contexts-and-discovery).
+
 ## Names come from the Laminar name
 
 A host never gets a name from `platform.json`. Every hosted operation and every entry has one
@@ -1226,6 +1255,10 @@ loader) is listed in the plan's Stage 4 findings; the phase-6 opening compiler r
   profile and prefixes each failure with `profile <profile>:`, `test` defaults to the in-process
   reference evaluator (preferring the `ts-node` adapter when declared, else the first adapter), and
   `run`, `build` and `emit` require `--target`, naming the declared targets when it is missing.
+- `check` accepts any file owned by an application or platform package and does not require adapter
+  host files; the host checks of `assembly/missing-default` belong to `emit`, `build`, `run` and
+  compiled `test`. Use `--application <app.lm>` to pin a shared module or choose the application
+  that checks an entry fragment.
 - An explicit platform's `test` command runs test blocks on the reference evaluator with the
   platform's contract and modules selected; a named `--target` selects the adapter profile that is
   checked, and a pure test block needs no target toolchain. Hosted operations reached by a test
