@@ -85,7 +85,47 @@ export function render(
                 },
                 appendLiteral(low, 'b', ':]'),
             );
-        else {
+        else if (plan.kind === 'table') {
+            const append = (text: string) => appendLiteral(low, 'b', text);
+            const key = render(
+                low,
+                shape,
+                'b',
+                'value.slots[i].key',
+                plan.key.layout,
+                plan.key.node,
+            );
+            const entry = plan.value
+                ? [
+                      append('('),
+                      ...key,
+                      append(', '),
+                      ...render(
+                          low,
+                          shape,
+                          'b',
+                          'value.slots[i].value',
+                          plan.value.layout,
+                          plan.value.node,
+                      ),
+                      append(')'),
+                  ]
+                : key;
+            body.push(
+                append(plan.value ? 'Map([' : 'Set(['),
+                'bool first = true;',
+                {
+                    head: 'for (size_t i = 0; i < value.capacity; i++)',
+                    body: [
+                        { head: 'if (!value.slots[i].occupied)', body: ['continue;'] },
+                        { head: 'if (!first)', body: [append(', ')] },
+                        'first = false;',
+                        ...entry,
+                    ],
+                },
+                append('])'),
+            );
+        } else {
             const pair = payload('rest', id, plan.cons);
             body.push(
                 appendLiteral(low, 'b', '['),

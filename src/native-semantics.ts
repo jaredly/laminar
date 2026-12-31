@@ -38,6 +38,14 @@ const semantics = (
 ): Map<string, NativeSemantics> =>
     new Map(Object.entries(entries).map(([name, entry]) => [name, { name, ...entry }]));
 
+const hashCollection = {
+    category: 'collection',
+    directCall: false,
+    mayThrow: false,
+    suspends: false,
+    hostIo: false,
+} as const;
+
 const table = semantics({
     '+': {
         category: 'arithmetic',
@@ -286,6 +294,23 @@ const table = semantics({
         suspends: false,
         hostIo: false,
     },
+    mapNew: hashCollection,
+    mapSize: hashCollection,
+    mapContains: hashCollection,
+    mapGet: hashCollection,
+    mapInsert: hashCollection,
+    mapRemove: hashCollection,
+    mapClear: hashCollection,
+    mapKeys: hashCollection,
+    mapValues: hashCollection,
+    mapEntries: hashCollection,
+    setNew: hashCollection,
+    setSize: hashCollection,
+    setContains: hashCollection,
+    setInsert: hashCollection,
+    setRemove: hashCollection,
+    setClear: hashCollection,
+    setToList: hashCollection,
     array: {
         category: 'collection',
         directCall: false,

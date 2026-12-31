@@ -138,7 +138,8 @@ export const syntax: SyntaxDescription = {
             null,
             null,
         ],
-        WhereClause: ['where_clause', 'where_clause', null, null],
+        WhereClause: ['where_clause', 'where_clause', null, null, null],
+        PredicateConstraint: ['predicate_constraint'],
         MethodConstraint: ['method_constraint', 'method_constraint', 'method_constraint'],
         FileItem: [
             'effect_declaration',
@@ -498,11 +499,14 @@ export const syntax: SyntaxDescription = {
             ),
         ],
         WhereClause: [
-            wrapper('[', list(',', many('items', 'MethodConstraint'))),
-            wrapper('[', list('\n', many('items', 'MethodConstraint'))),
-            wrapper('[', b('one', 'MethodConstraint')),
+            wrapper('[', list(',', many('items', 'WhereRequirement'))),
+            wrapper('[', list('\n', many('items', 'WhereRequirement'))),
+            wrapper('[', b('one', 'WhereRequirement')),
             wrapper('[', null),
+            b('bound', 'PredicateConstraint'),
         ],
+        WhereRequirement: [b('method', 'MethodConstraint'), b('bound', 'PredicateConstraint')],
+        PredicateConstraint: [list('', lit('Hashable'), wrapper('(', b('variable', 'id')))],
         MethodConstraint: [
             list(
                 ' ',

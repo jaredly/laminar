@@ -2,6 +2,7 @@ import type { Expr } from '@/src/backend/imperative/code.ts';
 import { lastSelf } from '@/src/backend/last-self.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
+import { copyTable } from './maps.ts';
 import type { GoLowering } from './module.ts';
 
 /**
@@ -17,6 +18,7 @@ export function duplicate(low: GoLowering, expr: Expr, id: string): Expr {
     if (!reaches(id)) return expr;
     const shared = low.reference ? { shared: true as const } : {};
     const l = layout(id);
+    if (l.kind === 'map' || l.kind === 'set') return copyTable(low, id, expr);
     if (l.kind === 'vector')
         return go`${vectorHelper('dup', id, (name) => ({
             signature: goText`func ${name}(value ${type(id)}) ${type(id)}`,

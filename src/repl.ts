@@ -654,6 +654,10 @@ function show(value: unknown, type: SemanticType | undefined, depth: number, d: 
                 ? `[${many(value, bare, item)}]`
                 : `[:${many(value, bare, item)}:]`;
         }
+        if (type?.tag === 'con' && type.name === 'Map')
+            return `Map([${many(value, bare, () => ({ tag: 'tuple', items: type.args }))}])`;
+        if (type?.tag === 'con' && type.name === 'Set')
+            return `Set([${many(value, bare, () => type.args[0])}])`;
         return `(${many(value, bare, (i) => (type?.tag === 'tuple' ? type.items[i] : undefined))})`;
     }
     const v = value as { kind?: string; name?: string; items?: unknown[] };

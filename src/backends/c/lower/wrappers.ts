@@ -1,6 +1,8 @@
 import { givesReadOnly } from '@/src/backend/lowering-frame.ts';
 import { Declaration } from '@/src/backend/reachable.ts';
 import type { ConcreteProgram, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
+import { nativeName } from '@/src/definition-names.ts';
+import { isHashCollectionNative } from '@/src/runtime-imports.ts';
 import { addHostWrapper, type BoundaryMarshal } from '../boundary-marshal.ts';
 import type { Statement } from '../syntax.ts';
 import { cText } from './code.ts';
@@ -44,7 +46,12 @@ export function addDisposers(low: CLowering): void {
 const nativeEntries = (program: ConcreteProgram): Set<string | undefined> =>
     new Set([
         ...program.wrappers
-            .filter((w) => w.kind === 'native' && program.abis.find((a) => a.id === w.abi)?.error)
+            .filter(
+                (w) =>
+                    w.kind === 'native' &&
+                    (program.abis.find((a) => a.id === w.abi)?.error ||
+                        isHashCollectionNative(nativeName(w.definition) ?? '')),
+            )
             .map((w) => w.id),
         ...program.callables
             .filter((c) => c.descriptor.kind === 'native')

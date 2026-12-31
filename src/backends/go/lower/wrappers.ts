@@ -1,6 +1,8 @@
 import { givesReadOnly } from '@/src/backend/lowering-frame.ts';
 import type { Expr } from '@/src/backend/imperative/code.ts';
 import type { ConcreteProgram, ConcreteWrapper } from '@/src/concrete-ir/concrete-ir.ts';
+import { isHashCollectionNative, requireImport } from '@/src/runtime-imports.ts';
+import { runtimeDefinition } from '@/src/runtime-services.ts';
 import { addHostWrapper, type BoundaryMarshal } from '../boundary-marshal.ts';
 import { printGoStatements, type Statement } from '../syntax.ts';
 import { goText } from './code.ts';
@@ -46,7 +48,17 @@ export function addCallables(low: GoLowering): void {
 const nativeEntries = (program: ConcreteProgram): Set<string | undefined> =>
     new Set([
         ...program.wrappers
-            .filter((w) => w.kind === 'native' && program.abis.find((a) => a.id === w.abi)?.error)
+            .filter(
+                (w) =>
+                    w.kind === 'native' &&
+                    (program.abis.find((a) => a.id === w.abi)?.error ||
+                        isHashCollectionNative(
+                            requireImport(
+                                runtimeDefinition(program.semantic.program, w.definition),
+                                'go',
+                            ).name,
+                        )),
+            )
             .map((w) => w.id),
         ...program.callables
             .filter((c) => c.descriptor.kind === 'native')

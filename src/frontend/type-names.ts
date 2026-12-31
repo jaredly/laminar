@@ -14,6 +14,8 @@ export const builtinTypeArity: Record<string, number> = {
     Handle: 0,
     Chan: 1,
     Vector: 1,
+    Map: 2,
+    Set: 1,
 };
 export const isBuiltinTypeName = (name: string) => Object.hasOwn(builtinTypeArity, name);
 

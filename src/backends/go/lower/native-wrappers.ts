@@ -15,6 +15,7 @@ import { goText } from './code.ts';
 import { equalValues } from './equality.ts';
 import { writeOutput } from './io-natives.ts';
 import { unsupported } from './layouts.ts';
+import { tableNative } from './maps.ts';
 import type { GoLowering } from './module.ts';
 import { failure, raises, recordPayload, type NativeFunction } from './native-failures.ts';
 import { simpleNative } from './natives.ts';
@@ -202,6 +203,8 @@ function nativeResult(n: NativeFunction): Expr | undefined {
     const { low, op, abi, body } = n;
     const { type } = low.names;
     const { go, zero } = low.code;
+    const table = tableNative(n);
+    if (table !== undefined) return table;
     const simple = simpleNative(
         low,
         op,

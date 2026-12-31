@@ -85,6 +85,8 @@ export class Layouts {
         const l = this.layout(id);
         const result =
             l.kind === 'vector' ||
+            l.kind === 'map' ||
+            l.kind === 'set' ||
             (l.kind === 'union' && l.fields.some((f) => f.kind === 'pointer')) ||
             l.fields.some((f) => f.kind !== 'code' && !!f.layout && this.reaches(f.layout));
         this.heapReach.set(id, result);

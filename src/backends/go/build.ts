@@ -70,7 +70,7 @@ export async function buildAndRunGo(
     const gofmt = options.gofmt ?? 'gofmt';
     const directory = await mkdtemp(join(tmpdir(), 'laminar-go-'));
     const input = join(directory, 'main.go');
-    const output = join(directory, 'program');
+    const output = join(directory, process.platform === 'win32' ? 'program.exe' : 'program');
 
     await writeFile(input, source);
 

@@ -48,7 +48,7 @@ import {
     lowerRead,
     lowerSwap,
 } from './lenses.ts';
-import { fail, type TsModule } from './module.ts';
+import { dictionaryType, fail, type TsModule } from './module.ts';
 import { bind } from './patterns.ts';
 import { actions, closeFn, passedOn, pendingEntry, slot } from './places.ts';
 import { operands, planFunction } from './plan.ts';
@@ -403,7 +403,7 @@ function returnInject(b: BlockState, i: Of<'inject'>): Outcome {
 
 function lowerClosure(f: FunctionState, i: Of<'closure'>): Outcome {
     const { m, unit, definition } = f;
-    const { options, required, annotation, asConst, type } = m;
+    const { options, required, annotation, asConst, type, dictionaryName } = m;
     const nested = unit.functions.find((v) => v.id === i.function)!;
     // A factory snapshots values, rather than closing over mutable places.
     // Dictionaries can change during a self-tail loop, so snapshot them too.
@@ -415,10 +415,11 @@ function lowerClosure(f: FunctionState, i: Of<'closure'>): Outcome {
         return `capture${k}${annotation(held)}`;
     });
     const closure = `rt.closure((${captures.join(',')})=>${functionCode(m, unit, nested)},[${i.captures.map((c) => f.name(c.value))}]${asConst},${nested.captures.some((c) => c.lens)}${shareable ? ',true' : ''})`;
-    const ds = [...(definition ? required.get(definition)! : [])];
+    const ds = definition ? required.get(definition)! : [];
     if (!ds.length) return opaque(closure);
-    const parameters = ds.map((p) => `num_${f.name(p)}${annotation(`Num<${f.name(p)}>`)}`);
-    return opaque(
-        `((${parameters.join(',')})=>${closure})(${ds.map((p) => 'num_' + f.name(p)).join(',')})`,
+    const names = ds.map(({ kind, parameter }) => dictionaryName(kind, parameter));
+    const parameters = ds.map(
+        ({ kind, parameter }, k) => names[k] + annotation(dictionaryType(kind, f.name(parameter))),
     );
+    return opaque(`((${parameters.join(',')})=>${closure})(${names.join(',')})`);
 }

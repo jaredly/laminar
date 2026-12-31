@@ -29,6 +29,7 @@ export const wasmHeaderBytes = 8;
 export const unionBox = { tag: 0, payload: 4, size: 8 } as const;
 export const vectorBox = { data: 0, length: 4, size: 8 } as const;
 export const stringBox = { bytes: 0, length: 4, size: 8 } as const;
+export const tableBox = { data: 0, capacity: 4, count: 8, size: 16 } as const;
 
 export type LayoutLookup = (id: string) => ConcreteLayout | undefined;
 
@@ -173,6 +174,16 @@ export function wasmLayout(layout: ConcreteLayout, lookup: LayoutLookup): WasmLa
             alignment: 8,
             offsets: fields.map((field) => field.offset),
             fields,
+        };
+    }
+    if (layout.kind === 'map' || layout.kind === 'set') {
+        const offsets = [tableBox.data, tableBox.capacity, tableBox.count];
+        return {
+            kind: layout.kind,
+            size: tableBox.size,
+            alignment: 8,
+            offsets,
+            fields: offsets.map((offset) => referenceField(layout.id, offset)),
         };
     }
     return { kind: layout.kind, size: wasmScalarSize, alignment: 8, offsets: [], fields: [] };

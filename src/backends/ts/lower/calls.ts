@@ -16,7 +16,7 @@ import {
 } from './block.ts';
 import type { FunctionState } from './function.ts';
 import { hostedReference } from './hosted.ts';
-import { fail, tableKey, type TsModule } from './module.ts';
+import { dictionaryType, fail, tableKey, type TsModule } from './module.ts';
 import { closeFn, finishView, pendingEntry, unwindActions, wrap } from './places.ts';
 import { endingArguments, signatureOf as typeOfCallee } from './endings.ts';
 import { effectiveUnwind } from './plan.ts';
@@ -54,9 +54,10 @@ export function globalReference(m: TsModule, i: Instance): string {
     if (!u) return fail(`Unknown definition ${i.definition}`);
     if (i.type.tag !== 'fn') return fail('Definition is not callable');
     const t = i.type;
-    const ds = [...required.get(i.definition)!].map((p) =>
-        dictionary(i.arguments.find((a) => a.parameter === p)!.type),
-    );
+    const ds = required.get(i.definition)!.map(({ kind, parameter }) => {
+        const actual = i.arguments.find((a) => a.parameter === parameter)!.type;
+        return { value: dictionary(kind, actual), type: dictionaryType(kind, type(actual)) };
+    });
     const ts = typeParameters(u.signature).map((p) =>
         type(i.arguments.find((a) => a.parameter === p)!.type),
     );
@@ -68,7 +69,7 @@ export function globalReference(m: TsModule, i: Instance): string {
     if (!ds.length) return entry + typeArgs(ts);
     const captured = ds.map((_, k) => `dict${k}`);
     const reference = `((${t.args.map((a, k) => `a${k}${annotation(flow(a))}`).join(',')}) => ${entry}${typeArgs(ts)}(${[...captured, ...t.args.map((_, k) => `a${k}`)].join(',')}))`;
-    return `((${[...required.get(i.definition)!].map((p, k) => `${captured[k]}${annotation(`Num<${type(i.arguments.find((a) => a.parameter === p)!.type)}>`)}`).join(',')})=>${reference})(${ds})`;
+    return `((${ds.map(({ type }, k) => `${captured[k]}${annotation(type)}`).join(',')})=>${reference})(${ds.map(({ value }) => value)})`;
 }
 
 function calleeText(f: FunctionState, id: string): string {
@@ -186,14 +187,17 @@ function rebindParameters(b: BlockState, i: Of<'call'>): void {
 
 function rebindDictionaries(b: BlockState, definition: string, instance: Instance): void {
     const { f } = b;
-    const { required, dictionary, cast } = f.m;
-    const ds = [...required.get(definition)!];
+    const { required, dictionary, dictionaryName, cast } = f.m;
+    const ds = required.get(definition)!;
     if (!ds.length) return;
-    const passed = ds.map((p) => {
-        const { type } = instance.arguments.find((a) => a.parameter === p)!;
-        return cast(dictionary(type), `Num<${f.name(p)}>`, true);
+    const passed = ds.map(({ kind, parameter }) => {
+        const { type } = instance.arguments.find((a) => a.parameter === parameter)!;
+        const value = dictionary(kind, type);
+        return kind === 'number'
+            ? cast(value, dictionaryType(kind, f.name(parameter)), true)
+            : value;
     });
-    b.emit(`[${ds.map((p) => 'num_' + f.name(p))}] = [${passed}];`);
+    b.emit(`[${ds.map(({ kind, parameter }) => dictionaryName(kind, parameter))}] = [${passed}];`);
 }
 
 /** The parts of a call that has work around it. */

@@ -15,6 +15,18 @@ import {
     listModulePath,
 } from './frontend/list-library.ts';
 import {
+    mapLibrarySource,
+    mapMemberSpellings,
+    mapModuleId,
+    mapModulePath,
+} from './frontend/map-library.ts';
+import {
+    setLibrarySource,
+    setMemberSpellings,
+    setModuleId,
+    setModulePath,
+} from './frontend/set-library.ts';
+import {
     charLibrarySource,
     charMemberSpellings,
     charModuleId,
@@ -65,6 +77,18 @@ type BundledLibrarySource = {
 };
 
 const librarySources: readonly BundledLibrarySource[] = [
+    {
+        id: mapModuleId,
+        path: mapModulePath,
+        source: mapLibrarySource,
+        spellings: mapMemberSpellings,
+    },
+    {
+        id: setModuleId,
+        path: setModulePath,
+        source: setLibrarySource,
+        spellings: setMemberSpellings,
+    },
     {
         id: listModuleId,
         path: listModulePath,

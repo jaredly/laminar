@@ -89,7 +89,7 @@ export function facadeFiles(): DevFile[] {
     const files = {
         'program.ts': facade,
         'runtime.ts': `${runtimeSource('.js')}\nexport ${lifecycleError}\n`,
-        ...runtimeSupportFiles(),
+        ...runtimeSupportFiles('.js'),
         'hot-runtime.ts': readFileSync(
             fileURLToPath(new URL('./hot-runtime.ts', import.meta.url)),
             'utf8',

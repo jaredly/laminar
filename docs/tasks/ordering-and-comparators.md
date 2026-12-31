@@ -11,7 +11,7 @@ generic algorithms can use. Sorting, binary search, ordered maps/sets and priori
 cannot be written generically. The [self-hosting notes](../spikes/self-hosting.md) also list
 string ordering and sorting as missing standard-library pieces.
 
-The separate [Map and Set plan](../plans/map-and-set.md) adds a `Hashable` capability for hash-table
+The separate [Map and Set plan](../done/map-and-set.md) adds a `Hashable` capability for hash-table
 keys, but a hash key does not provide an order and hash-table iteration order is not sorted order.
 
 ## Goal
@@ -72,5 +72,5 @@ sorting and ordered collections can be implemented once as generic Laminar libra
 ## Depends on
 
 - Nothing required. It should coordinate with the `Hashable` capability in
-  [`docs/plans/map-and-set.md`](../plans/map-and-set.md), but ordering and hashing are independent
+  [`docs/done/map-and-set.md`](../done/map-and-set.md), but ordering and hashing are independent
   capabilities.

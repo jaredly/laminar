@@ -22,6 +22,8 @@ import {
     Exposures,
     ConstrainedType,
     WhereClause,
+    WhereRequirement,
+    PredicateConstraint,
     MethodConstraint,
     FileItem,
     ImplItem,
@@ -278,6 +280,20 @@ grammar.add('Exposures', [
     option(wrapper('[', null), (): Exposures => []),
 ]);
 
+function constrained(ann: Type, clauses: WhereClause): ConstrainedType {
+    const constraints: MethodConstraint[] = [];
+    const predicateConstraints: PredicateConstraint[] = [];
+    for (const clause of clauses) {
+        if ('predicate' in clause) predicateConstraints.push(clause);
+        else constraints.push(clause);
+    }
+    return {
+        ann,
+        constraints,
+        ...(predicateConstraints.length ? { predicateConstraints } : {}),
+    };
+}
+
 grammar.add('ConstrainedType', [
     // ConstrainedType:1
     option(
@@ -296,8 +312,8 @@ grammar.add('ConstrainedType', [
             body: ConstrainedType;
             node: Node;
         }): ConstrainedType => ({
+            ...body,
             ann: arrow(args, body.ann, undefined, node.loc),
-            constraints: body.constraints,
         }),
     ),
     // ConstrainedType:2
@@ -319,49 +335,47 @@ grammar.add('ConstrainedType', [
             body: ConstrainedType;
             node: Node;
         }): ConstrainedType => ({
+            ...body,
             ann: arrow(args, body.ann, needs, node.loc),
-            constraints: body.constraints,
         }),
     ),
     // ConstrainedType:3
     option(
         list(' ', lit('mut'), rest('value', 'ConstrainedType', false)),
         ({ value, node }: { value: ConstrainedType; node: Node }): ConstrainedType => ({
+            ...value,
             ann: mutType(value.ann, node.loc),
-            constraints: value.constraints,
         }),
     ),
     // ConstrainedType:4
     option(
         list(' ', lit('own'), rest('value', 'ConstrainedType', false)),
         ({ value, node }: { value: ConstrainedType; node: Node }): ConstrainedType => ({
+            ...value,
             ann: ownType(value.ann, node.loc),
-            constraints: value.constraints,
         }),
     ),
     // ConstrainedType:5
     option(
         list(' ', lit('once'), rest('value', 'ConstrainedType', false)),
         ({ value }: { value: ConstrainedType }): ConstrainedType => ({
+            ...value,
             ann: kinded(value.ann, 'once'),
-            constraints: value.constraints,
         }),
     ),
     // ConstrainedType:6
     option(
         list(' ', lit('linear'), rest('value', 'ConstrainedType', false)),
         ({ value }: { value: ConstrainedType }): ConstrainedType => ({
+            ...value,
             ann: kinded(value.ann, 'linear'),
-            constraints: value.constraints,
         }),
     ),
     // ConstrainedType:7
     option(
         list(' ', b('ann', 'Type'), lit('where'), b('constraints', 'WhereClause')),
-        ({ ann, constraints }: { ann: Type; constraints: WhereClause }): ConstrainedType => ({
-            ann,
-            constraints,
-        }),
+        ({ ann, constraints }: { ann: Type; constraints: WhereClause }): ConstrainedType =>
+            constrained(ann, constraints),
     ),
     // ConstrainedType:8
     option(
@@ -383,28 +397,58 @@ grammar.add('ConstrainedType', [
             list: Id[];
             constraints: WhereClause;
             node: Node;
-        }): ConstrainedType => ({ ann: borrowing(ann, list, node.loc), constraints }),
+        }): ConstrainedType => constrained(borrowing(ann, list, node.loc), constraints),
     ),
 ]);
 
 grammar.add('WhereClause', [
     // WhereClause:1
     option(
-        wrapper('[', list(',', many('items', 'MethodConstraint'))),
-        ({ items }: { items: MethodConstraint[] }): WhereClause => items,
+        wrapper('[', list(',', many('items', 'WhereRequirement'))),
+        ({ items }: { items: WhereRequirement[] }): WhereClause => items,
     ),
     // WhereClause:2
     option(
-        wrapper('[', list('\n', many('items', 'MethodConstraint'))),
-        ({ items }: { items: MethodConstraint[] }): WhereClause => items,
+        wrapper('[', list('\n', many('items', 'WhereRequirement'))),
+        ({ items }: { items: WhereRequirement[] }): WhereClause => items,
     ),
     // WhereClause:3
     option(
-        wrapper('[', b('one', 'MethodConstraint')),
-        ({ one }: { one: MethodConstraint }): WhereClause => [one],
+        wrapper('[', b('one', 'WhereRequirement')),
+        ({ one }: { one: WhereRequirement }): WhereClause => [one],
     ),
     // WhereClause:4
     option(wrapper('[', null), (): WhereClause => []),
+    // WhereClause:5
+    option(
+        b('bound', 'PredicateConstraint'),
+        ({ bound }: { bound: PredicateConstraint }): WhereClause => [bound],
+    ),
+]);
+
+grammar.add('WhereRequirement', [
+    // WhereRequirement:1
+    option(
+        b('method', 'MethodConstraint'),
+        ({ method }: { method: MethodConstraint }): WhereRequirement => method,
+    ),
+    // WhereRequirement:2
+    option(
+        b('bound', 'PredicateConstraint'),
+        ({ bound }: { bound: PredicateConstraint }): WhereRequirement => bound,
+    ),
+]);
+
+grammar.add('PredicateConstraint', [
+    // PredicateConstraint:1
+    option(
+        list('', lit('Hashable'), wrapper('(', b('variable', 'id'))),
+        ({ variable, node }: { variable: Id; node: Node }): PredicateConstraint => ({
+            predicate: 'Hashable',
+            variable,
+            loc: node.loc,
+        }),
+    ),
 ]);
 
 grammar.add('MethodConstraint', [

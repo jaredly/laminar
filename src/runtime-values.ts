@@ -7,6 +7,7 @@ import { reportedMarker, reportingName } from './reporting.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { displayValue } from './frontend/display.ts';
 import { scalarTypes, type WordType } from './scalars.ts';
+import type { OpenTable } from './open-table.ts';
 import type { CharValue, WordValue } from './typed-ir/typed-ir.ts';
 
 /** A list is an array too, as a tuple is. Marking it lets a failed assertion show which. */
@@ -75,6 +76,7 @@ type Compound =
     | WordValue
     | { kind: 'variant'; name: string; items: unknown[] }
     | { kind: 'vector'; items: unknown[] }
+    | { kind: 'map' | 'set'; table: OpenTable<unknown, unknown> }
     | { kind: 'function' | 'native' };
 
 /** Structural equality; numbers compare as IEEE doubles, so NaN is unequal to itself. */
@@ -97,6 +99,14 @@ export const equal = (a: unknown, b: unknown): boolean => {
             return (
                 x.items.length === y.items.length && x.items.every((v, i) => equal(v, y.items[i]))
             );
+        if ((x.kind === 'map' || x.kind === 'set') && (y.kind === 'map' || y.kind === 'set')) {
+            if (x.table.size !== y.table.size) return false;
+            for (const { key, value } of x.table) {
+                const found = y.table.get(key);
+                if (!found || !equal(value, found.value)) return false;
+            }
+            return true;
+        }
         throw new BackendDiagnostic(
             'unsupported-reference-equality',
             'Callable values cannot be compared',
@@ -120,6 +130,9 @@ export function report(value: unknown): unknown {
     if (value && typeof value === 'object') {
         const v = value as Compound;
         if (v.kind === 'vector') return v.items.map(report);
+        if (v.kind === 'map')
+            return Array.from(v.table, ({ key, value }) => [report(key), report(value)]);
+        if (v.kind === 'set') return Array.from(v.table, ({ key }) => report(key));
         if (v.kind === 'variant')
             return { ...v, name: reportingName(v.name), items: v.items.map(report) };
         // Reported as compiled programs print one: a string.

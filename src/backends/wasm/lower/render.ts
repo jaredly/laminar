@@ -22,6 +22,7 @@ import {
     unsupported,
     type WasmLowering,
 } from './module.ts';
+import { eachSlot, slotKey, slotValue } from './tables.ts';
 import { loadStorageField, vectorPlan, type StoragePlan } from './storage.ts';
 
 /**
@@ -198,6 +199,26 @@ export function renderer(low: WasmLowering, shape: DisplayShape, id: string, nod
             else append(at, plan.element.node, load(address));
         });
         appendLiteral(low, b, ':]');
+    } else if (plan.kind === 'table') {
+        const comma = b.local();
+        appendLiteral(low, b, plan.value ? 'Map([' : 'Set([');
+        eachSlot(b, p, (slot) => {
+            b.emit(
+                iff(
+                    get(comma),
+                    b.into(() => appendLiteral(low, b, ', ')),
+                ),
+            );
+            b.emit(set(comma, i32(1)));
+            if (plan.value) appendLiteral(low, b, '(');
+            append(plan.key.layout, plan.key.node, slotKey(slot));
+            if (plan.value) {
+                appendLiteral(low, b, ', ');
+                append(plan.value.layout, plan.value.node, slotValue(slot));
+                appendLiteral(low, b, ')');
+            }
+        });
+        appendLiteral(low, b, '])');
     } else {
         // A loop, so a list's length is not bounded by the stack.
         const rest = b.local(),

@@ -49,21 +49,38 @@ Exposures {
 // The type of a signature that ends in a `where` clause. The clause comes after the innermost
 // result, as spaced types lex as one flat list, so this repeats the alternatives of `Type` that take
 // the rest of one. Elsewhere, and where no clause follows, `where` is an ordinary name.
+function constrained(ann: Type, clauses: WhereClause): ConstrainedType {
+    const constraints: MethodConstraint[] = []
+    const predicateConstraints: PredicateConstraint[] = []
+    for (const clause of clauses) {
+        if ("predicate" in clause) predicateConstraints.push(clause)
+        else constraints.push(clause)
+    }
+    return {ann, constraints, ...(predicateConstraints.length ? {predicateConstraints} : {})}
+}
 ConstrainedType {
-    @function_type [" " ["(," ...args:TypeParam] "=>" ...body:*ConstrainedType] -> ({ann: arrow(args, body.ann, undefined, node.loc), constraints: body.constraints})
-    @function_type [" " ["(," ...args:TypeParam] ["" "=" needs:Needs ">"] ...body:*ConstrainedType] -> ({ann: arrow(args, body.ann, needs, node.loc), constraints: body.constraints})
-    @modified_type [" " "mut" ...value:*ConstrainedType] -> ({ann: mutType(value.ann, node.loc), constraints: value.constraints})
-    @modified_type [" " "own" ...value:*ConstrainedType] -> ({ann: ownType(value.ann, node.loc), constraints: value.constraints})
-    @modified_type [" " "once" ...value:*ConstrainedType] -> ({ann: kinded(value.ann, "once"), constraints: value.constraints})
-    @modified_type [" " "linear" ...value:*ConstrainedType] -> ({ann: kinded(value.ann, "linear"), constraints: value.constraints})
-    [" " ann:Type "where" constraints:WhereClause] -> ({ann, constraints})
-    [" " ann:Type "borrows" list:BorrowList "where" constraints:WhereClause] -> ({ann: borrowing(ann, list, node.loc), constraints})
+    @function_type [" " ["(," ...args:TypeParam] "=>" ...body:*ConstrainedType] -> ({...body, ann: arrow(args, body.ann, undefined, node.loc)})
+    @function_type [" " ["(," ...args:TypeParam] ["" "=" needs:Needs ">"] ...body:*ConstrainedType] -> ({...body, ann: arrow(args, body.ann, needs, node.loc)})
+    @modified_type [" " "mut" ...value:*ConstrainedType] -> ({...value, ann: mutType(value.ann, node.loc)})
+    @modified_type [" " "own" ...value:*ConstrainedType] -> ({...value, ann: ownType(value.ann, node.loc)})
+    @modified_type [" " "once" ...value:*ConstrainedType] -> ({...value, ann: kinded(value.ann, "once")})
+    @modified_type [" " "linear" ...value:*ConstrainedType] -> ({...value, ann: kinded(value.ann, "linear")})
+    [" " ann:Type "where" constraints:WhereClause] -> constrained(ann, constraints)
+    [" " ann:Type "borrows" list:BorrowList "where" constraints:WhereClause] -> constrained(borrowing(ann, list, node.loc), constraints)
 }
 WhereClause {
-    @where_clause ["[," ...items:MethodConstraint] -> items
-    @where_clause ["[\n" ...items:MethodConstraint] -> items
-    ["[" one:MethodConstraint] -> [one]
+    @where_clause ["[," ...items:WhereRequirement] -> items
+    @where_clause ["[\n" ...items:WhereRequirement] -> items
+    ["[" one:WhereRequirement] -> [one]
     ["["] -> []
+    bound:PredicateConstraint -> [bound]
+}
+WhereRequirement {
+    method:MethodConstraint -> method
+    bound:PredicateConstraint -> bound
+}
+PredicateConstraint {
+    @predicate_constraint ["" "Hashable" ["(" variable:id]] -> ({predicate: "Hashable", variable, loc: node.loc})
 }
 MethodConstraint {
     @method_constraint [" " [":" ["" receiver:id "." member:id] ["(," ...args:TypeParam]] "=>" ...body:*Type] -> ({receiver: {type: "id", text: receiver.text, loc: receiver.loc} as Type, member, ann: arrow(args, body, undefined, node.loc), loc: node.loc})

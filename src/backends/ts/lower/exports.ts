@@ -194,9 +194,11 @@ function checkExport(
     const chosen = spec.typeArguments;
     if (chosen && chosen.length !== quantified.length)
         reject(`it takes ${quantified.length} type argument(s), not ${chosen.length}`);
-    const dictParams = [...m.required.get(unit.definition!)!];
-    if (dictParams.length && !chosen)
-        reject('it needs a numeric dictionary, so exporting it requires typeArguments');
+    const dictParams = m.required.get(unit.definition!)!;
+    if (dictParams.length && !chosen) {
+        const evidence = dictParams.some(({ kind }) => kind === 'hash') ? 'Hashable' : 'numeric';
+        reject(`it needs a ${evidence} dictionary, so exporting it requires typeArguments`);
+    }
     if (
         exportNames.has(publicName) ||
         publicName === 'main' ||
@@ -223,7 +225,7 @@ function printExport(
     const signature = unit.signature;
     const fn = signature.type as SemanticType & { tag: 'fn' };
     const chosen = spec.typeArguments;
-    const dictParams = [...m.required.get(unit.definition!)!];
+    const dictParams = m.required.get(unit.definition!)!;
     const substitution = exportSubstitution(spec, unit);
     const sub = (value: SemanticType) => mapSemantic(value, (id) => substitution.get(id));
     const subFlow = (value: SemanticFlow) => mapSemanticFlow(value, (id) => substitution.get(id));
@@ -241,7 +243,9 @@ function printExport(
         id: p,
         rigid: false,
     });
-    const dictionaries = dictParams.map((p) => dictionary(sub(variableType(p))));
+    const dictionaries = dictParams.map(({ kind, parameter }) =>
+        dictionary(kind, sub(variableType(parameter))),
+    );
     const parameters = typeParameters(signature);
     const typeArguments = parameters.length
         ? `<${parameters.map((p) => (chosen ? type(sub(variableType(p))) : name(p))).join(', ')}>`

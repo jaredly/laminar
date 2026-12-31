@@ -26,6 +26,19 @@ import {
     variantLayout,
     type WasmLowering,
 } from './module.ts';
+import {
+    capacityOf,
+    countOf,
+    disposeEntries,
+    eachSlot,
+    findSlot,
+    newSlots,
+    slotAt,
+    slotHash,
+    slotKey,
+    slotValue,
+    writeSlot,
+} from './tables.ts';
 import { loadStorageField, vectorPlan, type StoragePlan } from './storage.ts';
 
 /** Put a string on the output, one character per call. */
@@ -161,6 +174,8 @@ const printShape = (low: WasmLowering, id: string, active = new Set<string>()): 
                 );
             return key('vec', child(printShape(low, element(low, id), active)));
         }
+        if (l.kind === 'map' || l.kind === 'set')
+            return key(l.kind, ...children(low, id).map((c) => child(printShape(low, c, active))));
         return unsupported(`Printing ${l.kind}`);
     });
 };
@@ -194,6 +209,8 @@ const cloneShape = (low: WasmLowering, id: string, active = new Set<string>()): 
             if (plan) return key('vecplan', plan.stride);
             return key('vec', child(cloneShape(low, element(low, id), active)));
         }
+        if (l.kind === 'map' || l.kind === 'set')
+            return key(l.kind, ...children(low, id).map((c) => child(cloneShape(low, c, active))));
         return key('identity');
     });
 };
@@ -230,6 +247,12 @@ const equalityShape = (low: WasmLowering, id: string, active = new Set<string>()
                 );
             return key('vec', child(equalityShape(low, element(low, id), active)));
         }
+        if (l.kind === 'map' || l.kind === 'set')
+            return key(
+                l.kind,
+                id,
+                ...children(low, id).map((c) => child(equalityShape(low, c, active))),
+            );
         if (l.kind === 'string') return key('string');
         if (l.kind === 'unit') return key('unit');
         return key('scalar', scalarType(low, id));
@@ -279,6 +302,7 @@ function dropsNothing(low: WasmLowering, id: string, assumed = new Set<string>()
     const l = layout(low, id);
     if (l.kind === 'record') return children(low, id).every(free);
     if (l.kind === 'union') return l.fields.every((f) => free(variantLayout(low, id, f.name)));
+    if (l.kind === 'map' || l.kind === 'set') return children(low, id).every(free);
     return l.kind !== 'vector' || free(element(low, id));
 }
 
@@ -330,6 +354,11 @@ const disposerShape = (low: WasmLowering, id: string, active = new Set<string>()
             if (vectorPlan(low, id)) return key('noop');
             return key('vec', child(disposerShape(low, element(low, id), active)));
         }
+        if (l.kind === 'map' || l.kind === 'set')
+            return key(
+                l.kind,
+                ...children(low, id).map((c) => child(disposerShape(low, c, active))),
+            );
         return key('noop');
     });
 };
@@ -415,6 +444,22 @@ function printKind(low: WasmLowering, b: Builder, id: string, p: I): void {
             const address = add(loadField(data, p), op('i32.mul', k, i32(stride)));
             if (plan) printPlanElement(low, b, plan, address);
             else b.emit(call(printer(low, element(low, id)), load(address)));
+        });
+        emitText(b, ']');
+    } else if (l.kind === 'map' || l.kind === 'set') {
+        const [key, value] = children(low, id);
+        const comma = b.local();
+        emitText(b, '[');
+        eachSlot(b, p, (slot) => {
+            b.emit(iff(get(comma), [call('putchar', i32(44))]));
+            b.emit(set(comma, i32(1)));
+            if (value) emitText(b, '[');
+            b.emit(call(printer(low, key!), slotKey(slot)));
+            if (value) {
+                emitText(b, ',');
+                b.emit(call(printer(low, value), slotValue(slot)));
+                emitText(b, ']');
+            }
         });
         emitText(b, ']');
     } else unsupported(`Printing ${l.kind}`);
@@ -596,6 +641,21 @@ export function clone(low: WasmLowering, id: string): string {
             );
             b.emit(headerRecord(low, b, id, data, length));
         }
+    } else if (l.kind === 'map' || l.kind === 'set') {
+        const [key, value] = children(low, id);
+        const capacity = b.save(capacityOf(p));
+        const data = newSlots(b, capacity);
+        eachSlot(b, p, (slot, index) => {
+            writeSlot(
+                b,
+                slotAt(data, index),
+                call(clone(low, key!), slotKey(slot)),
+                value ? call(clone(low, value), slotValue(slot)) : i32(0),
+                slotHash(slot),
+            );
+        });
+        const copied = b.words([data, capacity, countOf(p)]);
+        b.emit(copied);
     } else b.emit(p); // Scalars and immutable strings are shared; environments are immutable capture snapshots.
     return name;
 }
@@ -673,6 +733,23 @@ export function equality(low: WasmLowering, id: string): string {
                     iff(op('i32.eqz', call(equality(low, element(low, id)), load(a), load(c))), [
                         ret(i32(0)),
                     ]),
+                );
+        });
+    } else if (l.kind === 'map' || l.kind === 'set') {
+        const [key, value] = children(low, id);
+        b.emit(iff(op('i32.ne', countOf(p), countOf(q)), [ret(i32(0))]));
+        eachSlot(b, p, (slot) => {
+            const other = findSlot(low, b, q, slotKey(slot), () => slotHash(slot), key!);
+            b.emit(iff(op('i32.eqz', other), [ret(i32(0))]));
+            if (value)
+                b.emit(
+                    iff(
+                        op(
+                            'i32.eqz',
+                            call(equality(low, value), slotValue(slot), slotValue(other)),
+                        ),
+                        [ret(i32(0))],
+                    ),
                 );
         });
     } else if (l.kind === 'string') {
@@ -801,7 +878,8 @@ export function disposer(low: WasmLowering, id: string): string {
                     ),
                 ]),
             );
-    } else if (l.kind === 'vector' && !vectorPlan(low, id)) {
+    } else if (l.kind === 'map' || l.kind === 'set') disposeEntries(low, b, id, p);
+    else if (l.kind === 'vector' && !vectorPlan(low, id)) {
         const dataField = headerField(low, id, 0),
             lengthField = headerField(low, id, 1);
         each(b, loadField(lengthField, p), (k) =>

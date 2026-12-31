@@ -3,7 +3,7 @@ import type { IRFunction, IRUnit } from '@/src/typed-ir/typed-ir.ts';
 import { localNames, type TsNames } from '../names.ts';
 import { printExpression, type Expression } from '../syntax.ts';
 import type { SymbolicView } from '../views.ts';
-import { tableKey, type TsModule } from './module.ts';
+import { dictionaryType, tableKey, type TsModule } from './module.ts';
 import { bind } from './patterns.ts';
 import type { FastReader, FunctionPlan } from './plan.ts';
 import { typeParameters } from './type-parameters.ts';
@@ -137,12 +137,15 @@ export function surround(
 }
 
 function signatureText(f: FunctionState, entryName: string | undefined): string {
-    const { annotation, flow, required, suspending, typeArgs } = f.m;
+    const { annotation, dictionaryName, flow, required, suspending, typeArgs } = f.m;
     const { fn, definition } = f;
     const ds = definition
-        ? [...required.get(definition)!].map(
-              (p) => `num_${f.name(p)}${annotation(`Num<${f.name(p)}>`)}`,
-          )
+        ? required
+              .get(definition)!
+              .map(
+                  ({ kind, parameter }) =>
+                      `${dictionaryName(kind, parameter)}${annotation(dictionaryType(kind, f.name(parameter)))}`,
+              )
         : [];
     const args = [
         ...ds,
@@ -185,10 +188,12 @@ function continuationText(m: TsModule, result: SemanticFlow): string {
 // rest of the computation to the current body with the already-rebound parameters. An
 // unchanged entry loops as usual, so the optimization is unchanged when nothing swapped.
 function dispatchText(f: FunctionState, definition: string): string {
-    const { required, suspending } = f.m;
+    const { dictionaryName, required, suspending } = f.m;
     const key = q(tableKey(f.unit));
     const args = [
-        ...[...(required.get(definition) ?? [])].map((p) => 'num_' + f.name(p)),
+        ...(required.get(definition) ?? []).map(({ kind, parameter }) =>
+            dictionaryName(kind, parameter),
+        ),
         ...f.parameterNames,
     ];
     const invoke = suspending

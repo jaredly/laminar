@@ -101,7 +101,7 @@ import {
 } from '../typed-ir/place-semantics.ts';
 import { constructorKeyOf, nativeName } from '../definition-names.ts';
 import { runtimeErrorRow } from '../runtime-errors.ts';
-import { runtimeImportErrors } from '../runtime-imports.ts';
+import { isHashCollectionNative, runtimeImportErrors } from '../runtime-imports.ts';
 import { annotateLinearTypes } from './annotate-linear-types.ts';
 import { linearConstructorId, lowerLinearSignature, lowerLinearType } from './linear-types.ts';
 
@@ -1997,6 +1997,12 @@ class Lowering {
     private global(i: Instruction & { op: 'global' }): string {
         const definition = this.runtime(i.instance.definition);
         const name = nativeName(definition);
+        if (name && isHashCollectionNative(name))
+            throw new BackendDiagnostic(
+                'unsupported-import',
+                `Runtime import ${name} has no linear implementation`,
+                i.origin,
+            );
         if (name !== undefined) {
             if (i.out.type.tag !== 'plain' || i.out.type.value.tag !== 'fn')
                 return unsupported('native constants', i.origin);
