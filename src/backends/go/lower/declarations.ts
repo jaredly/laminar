@@ -37,7 +37,21 @@ function declareLayout(low: GoLowering, l: ConcreteLayout): void {
         declare(type(l.id), goText`type ${type(l.id)} struct {\n${joinCode(fields, '\n')}\n}`);
     } else if (l.kind === 'vector')
         declare(type(l.id), goText`type ${type(l.id)} []${type(element(l.id))}`);
-    else if (l.kind === 'union') {
+    else if (l.kind === 'map' || l.kind === 'set') {
+        const [key, value] = l.fields;
+        if (key?.kind !== 'pointer' || !key.layout || (value && value.kind !== 'pointer'))
+            return unsupported('Malformed hash table layout');
+        declare(
+            type(l.id),
+            goText`type ${type(l.id)} struct { slots []${type(l.id)}Slot; length int }`,
+            [`${type(l.id)}Slot`],
+        );
+        declare(
+            `${type(l.id)}Slot`,
+            goText`type ${type(l.id)}Slot struct { occupied bool; hash uint64; key ${type(key.layout)}${value?.layout ? goText`; value ${type(value.layout)}` : ''} }`,
+            [type(key.layout), ...(value?.layout ? [type(value.layout)] : [])],
+        );
+    } else if (l.kind === 'union') {
         l.fields.forEach((_, n) =>
             declare(tagValue(l.id, n), goText`const ${tagValue(l.id, n)} uint32 = ${n}`, []),
         );

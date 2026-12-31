@@ -6,6 +6,7 @@ import { isWordStorage } from '@/src/scalars.ts';
 import type { GoFunction, Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { unsupported } from './layouts.ts';
+import { tableFields } from './maps.ts';
 import type { GoLowering } from './module.ts';
 
 /** Write a value of a layout to stdout, as the result of a test program. */
@@ -37,6 +38,33 @@ export function print(low: GoLowering, expr: Expr, id: string, body: Statement[]
         body.push(
             'fmt.Print("[")',
             { head: go`for ${i} := range ${expr}`, body: each },
+            'fmt.Print("]")',
+        );
+    } else if (l.kind === 'map' || l.kind === 'set') {
+        const [key, value] = tableFields(low, id);
+        const n = nextLoop();
+        const i = `i${n}`;
+        const first = `first${n}`;
+        const slot = go`(${expr}).slots[${i}]`;
+        const each: Statement[] = [
+            { head: go`if !${slot}.occupied`, body: ['continue'] },
+            { head: go`if !${first}`, body: ['fmt.Print(",")'] },
+            go`${first} = false`,
+        ];
+        if (value) each.push('fmt.Print("[")');
+        print(low, go`${slot}.key`, key, each);
+        if (value) {
+            each.push('fmt.Print(",")');
+            print(low, go`${slot}.value`, value, each);
+            each.push('fmt.Print("]")');
+        }
+        body.push(
+            'fmt.Print("[")',
+            go`${first} := true`,
+            {
+                head: go`for ${i} := range (${expr}).slots`,
+                body: each,
+            },
             'fmt.Print("]")',
         );
     } else if (l.fields.every((f) => f.kind === 'value' && f.name.startsWith('item'))) {

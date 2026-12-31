@@ -81,6 +81,46 @@ export function render(
                 },
                 add(':]'),
             ];
+        if (plan.kind === 'table') {
+            const key = render(
+                low,
+                shape,
+                'b',
+                'value.slots[i].key',
+                plan.key.layout,
+                plan.key.node,
+            );
+            const entry = plan.value
+                ? [
+                      add('('),
+                      ...key,
+                      add(', '),
+                      ...render(
+                          low,
+                          shape,
+                          'b',
+                          'value.slots[i].value',
+                          plan.value.layout,
+                          plan.value.node,
+                      ),
+                      add(')'),
+                  ]
+                : key;
+            return [
+                add(plan.value ? 'Map([' : 'Set(['),
+                'first := true',
+                {
+                    head: 'for i := range value.slots',
+                    body: [
+                        { head: 'if !value.slots[i].occupied', body: ['continue'] },
+                        { head: 'if !first', body: [add(', ')] },
+                        'first = false',
+                        ...entry,
+                    ],
+                },
+                add('])'),
+            ];
+        }
         const pair = payload('rest', id, plan.cons);
         const tail = dot(pair, layout(plan.pair).fields[1]!.name);
         return [

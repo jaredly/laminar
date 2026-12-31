@@ -3,6 +3,7 @@ import { isScalarStorage } from '@/src/scalars.ts';
 import type { Statement } from '../syntax.ts';
 import { goText } from './code.ts';
 import { unsupported } from './layouts.ts';
+import { equalTables } from './maps.ts';
 import type { GoLowering } from './module.ts';
 
 /** Structural equality of two values of one layout, as a Go boolean. */
@@ -11,6 +12,7 @@ export function equalValues(low: GoLowering, left: Expr, right: Expr, id: string
     const { tagValue, type } = low.names;
     const { dot, go, joinCode, payload } = low.code;
     const l = layout(id);
+    if (l.kind === 'map' || l.kind === 'set') return equalTables(low, left, right, id);
     if (isScalarStorage(l.kind) || l.kind === 'unit') return go`(${left} == ${right})`;
     const helper = (body: () => Statement[]) =>
         go`${low.registry.vectorHelper('equal', id, (name) => ({
