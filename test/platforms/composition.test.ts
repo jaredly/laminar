@@ -12,7 +12,7 @@ import type { Diagnostic } from '@/src/diagnostics.ts';
 import type { SourceRegistry } from '@/src/sources.ts';
 import { analyzeFileDocument } from '@/src/language-service/filesystem.ts';
 import { documentSnapshot } from '@/src/language-service/documents.ts';
-import { prepareProject } from '@/src/platform-project.ts';
+import { emitArtifact, prepareProject } from '@/src/platform-project.ts';
 import { contractCheckTarget } from '@/src/platform-target.ts';
 import { analyzePlatformProject, preparePlatformProject } from '@/src/platform/prepare.ts';
 import { cNativeTarget } from '../boundary/helpers.ts';
@@ -764,7 +764,21 @@ test('`check` covers the adapter of a composite as it does any other', () => {
         expect(stderr).toContain('The C name of `lm.Log.line` is `lm_log_line`, which is reserved');
         write('    one: "../fs" [File, Log, Path]');
         rmSync(join(root, 'shop/host.c'));
-        expect(cli('check', file).stderr).toContain('host.c');
+        // Check is source-only; assembly preparation for emit/build still needs the host file.
+        expect(cli('check', file)).toMatchObject({ status: 0, stderr: '' });
+        const emit = () =>
+            emitArtifact(
+                prepareProject({
+                    file,
+                    text: APP + MAIN,
+                    sourceId: file,
+                    target: 'native',
+                    typeErrors: 'strict',
+                    resolveTarget: contractCheckTarget,
+                }),
+                { destination: join(root, 'emitted'), cache: { mode: 'disabled' } },
+            );
+        expect(emit).toThrow(/host\.c/);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

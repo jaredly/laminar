@@ -101,7 +101,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 
 ## Phases
 
-### Phase 1: Separate source checking from host assembly (simple)
+### Phase 1: Separate source checking from host assembly (simple) [done]
 
 - In `src/platform-project.ts` / `src/platform/prepare.ts`, split validation of the checked application/boundary from `attachAssembly`/`deriveAssemblyFiles`. Add a check-oriented preparation path (or a request option) that runs the same contract/adapter/profile selection and source/boundary checks but skips host file defaults and assembly derivation.
 - Make `cli/laminar.ts` `check` use it while preserving lockfile/distribution handling in `cli/distribution/prepare.ts` (locked packages should still be verified; only host assembly reading is skipped).

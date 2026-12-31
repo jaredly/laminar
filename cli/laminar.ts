@@ -895,21 +895,26 @@ async function main(argv: string[]): Promise<number> {
                 onTypeErrors,
                 session,
             });
-            const { prepareApplication } = await import('./distribution/prepare.ts');
+            const { prepareApplication, checkApplication } =
+                await import('./distribution/prepare.ts');
             const prepare = (text: string, options: Partial<PlatformProjectRequest> = {}) =>
                 prepareApplication({ ...requestFor(text), ...options });
-            if (!bundled && args.command === 'check' && !hasTarget && profiles.length > 1) {
-                const failures: string[] = [];
-                for (const profile of profiles) {
-                    try {
-                        prepareApplication(requestFor(source, targetForProfile(profile)));
-                    } catch (error) {
-                        failures.push(`profile ${profile}:\n${describe(error, file, argv)}`);
+            if (args.command === 'check') {
+                if (!bundled && !hasTarget && profiles.length > 1) {
+                    const failures: string[] = [];
+                    for (const profile of profiles) {
+                        try {
+                            checkApplication(requestFor(source, targetForProfile(profile)));
+                        } catch (error) {
+                            failures.push(`profile ${profile}:\n${describe(error, file, argv)}`);
+                        }
                     }
-                }
-                if (failures.length) {
-                    console.error(failures.join('\n'));
-                    return 1;
+                    if (failures.length) {
+                        console.error(failures.join('\n'));
+                        return 1;
+                    }
+                } else {
+                    checkApplication(requestFor(source));
                 }
                 console.log(`${file}: ok`);
                 return 0;
@@ -961,10 +966,6 @@ async function main(argv: string[]): Promise<number> {
                       });
                 process.stdout.write(formatReports(reports, file));
                 return reports.some((r) => r.failure) ? 1 : 0;
-            }
-            if (args.command === 'check') {
-                console.log(`${file}: ok`);
-                return 0;
             }
             if (args.command === 'emit' && args.concrete && !directWasm) {
                 const concrete = compileConcreteBoundary(validateProject(project), {
