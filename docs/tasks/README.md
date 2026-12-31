@@ -74,6 +74,28 @@ It splits into six tasks:
   [highlighting large files](highlight-large-files.md) and
   [measuring async coloring in TypeScript](ts-async-coloring-measurement.md).
 
+## Text, ordering, and collection follow-ups
+
+Beyond the [Map and Set plan](../plans/map-and-set.md) and
+[growable vectors plan](../plans/growable-vectors.md):
+
+- [String builders and a Bytes type](string-builder-and-bytes.md): efficient mutable string
+  building and UTF-8 byte sequences; independent foundation for parsers, codecs and protocols.
+- [String access, slicing, and search](string-access-and-search.md): character/scalar and substring
+  operations without allocating a `List(Char)`, with consistent Unicode behavior across targets.
+- [Number parsing, formatting, and float bit access](number-parse-and-format.md): source-facing
+  text/number conversion and IEEE-754 bit access, coordinating with
+  [Number::toString](number-to-string-in-laminar.md).
+- [Ordering and comparators](ordering-and-comparators.md): a general ordering capability beyond
+  numeric/`Char` `<`/`>` operators; foundation for sorting and ordered structures.
+- [Map and Set iteration and entry access](map-set-iteration.md): `for`/walker integration and
+  entry lenses without materializing entry lists; depends on the Map/Set plan.
+- [Map and Set in schemas, JSON, and platform boundaries](map-set-schema-and-boundary.md): canonical
+  schema/JSON and host-boundary forms for the new collections; depends on the Map/Set plan.
+- [Collection libraries and data structures](collection-libraries-and-structures.md): bundled
+  sorting/search, List/Vector helpers, `Deque`, `PriorityQueue`, and ordered Map/Set; depends on
+  growable vectors and ordering.
+
 ## go-chat follow-ups
 
 From the [go-chat README](../../examples/platforms/go-chat/Readme.md#what-was-awkward-or-missing-in-laminar).
