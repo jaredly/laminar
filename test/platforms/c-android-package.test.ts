@@ -191,6 +191,28 @@ describe('android.json metadata and defaults (toolchain-free)', () => {
         expect(parseAndroidJson('app.lm', '{ not json').ok).toBe(false);
     });
 
+    it('prefers <app>.android.json for apps sharing a directory and falls back to android.json', () => {
+        const w = workspace({ applicationId: 'dev.laminar.shared', label: 'Shared' });
+        expect(prepareAndroid(w.app).androidApp).toMatchObject({
+            applicationId: 'dev.laminar.shared',
+            label: 'Shared',
+        });
+        const perApp = join(w.platform, 'apps/main.android.json');
+        writeFileSync(
+            perApp,
+            JSON.stringify({ applicationId: 'dev.laminar.perapp', label: 'Per app' }),
+        );
+        expect(prepareAndroid(w.app).androidApp).toMatchObject({
+            applicationId: 'dev.laminar.perapp',
+            label: 'Per app',
+        });
+        rmSync(perApp);
+        expect(prepareAndroid(w.app).androidApp).toMatchObject({
+            applicationId: 'dev.laminar.shared',
+            label: 'Shared',
+        });
+    });
+
     it('validates icon assets at load time and reports missing or malformed icons', () => {
         const w = workspace({ icon: 'res/icon.png' });
         expect(() => prepareAndroid(w.app)).toThrow(/android\.json field "icon" does not exist/);

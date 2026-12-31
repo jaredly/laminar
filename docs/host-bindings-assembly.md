@@ -104,6 +104,13 @@ field that the declaration omits takes the default of its profile (see
             "assets": [{ "source": "data/help.txt", "destination": "assets/help.txt" }]
         }
     },
+    "c-android": {
+        "assembly": {
+            "sources": ["host/android/main.c", "host/common/game_host.c"],
+            "sourceRoots": ["host/android", "host/common"],
+            "androidLibraries": ["sdl2"]
+        }
+    },
     "go-native": {
         "assembly": { "module": "host/go", "assets": [] }
     }
@@ -112,7 +119,8 @@ field that the declaration omits takes the default of its profile (see
 
 | Profile | Required         | Optional                                                                                                                          |
 | ------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| C       | `sources` (non-empty; defaults to `["host/c/main.c"]`) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`) |
+| C (`c-native`) | `sources` (non-empty; defaults to `["host/c/main.c"]`) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `pkgConfig` (default absent), `assets` (default `[]`) |
+| C Android (`c-android`) | `sources` (non-empty; defaults to `["host/android/main.c"]`) | `sourceRoots` (default: unique parent dirs of `sources`), `includeRoots` (default `[]`), `androidLibraries` (default absent; only `sdl2`), `assets` (default `[]`) |
 | Go      | `module` (defaults to `host/go`) | `assets` (default `[]`)                                                                                                           |
 
 A `ts-browser` declaration may also state `page`, an `.html` file inside `module` that the build copies beside the
@@ -123,7 +131,12 @@ The platform coordinator derives the set of host bytes from the declaration: the
 sources, the trees under `sourceRoots`/`includeRoots`, the Go, TypeScript and direct Wasm
 module trees, and asset sources. Those files are read once as immutable snapshots through the shared path policy, so
 there is no second file list to disagree. The adapter's `product` (`executable` or `embedded`) is
-the only artifact-kind field; the assembler's internal output kind remains `executable`.
+the platform manifest's only output field; the assembly driver chooses the artifact kind:
+`native-executable` for `c-native`, `android-apk` or `android-aab` for a `c-android` package,
+`library-source` for library emission, and the host-specific kinds for other profiles.
+Application-level Android metadata is not in `platform.json`: an optional `android.json` (or
+`<app-name>.android.json` for an app sharing a directory) beside the `.lm` file supplies it; see
+[the author guide](platform-author-guide.md#android-c-hosts-and-packaging-c-android).
 
 Emission writes the canonical binding map under the staged host module's `laminar_generated/`.
 The recipe's `bindings` field gives its artifact-relative path.
@@ -162,7 +175,13 @@ guide lists every field and how to convert a version 1 manifest.
 C builds use `-std=c11`, `-Wall -Wextra -Werror -pedantic`, the structured optimization/sanitizer
 options, the generated include root plus declared source/include roots, the generated
 `program.c`/`bindings.c` and all host sources, and the toolchain's `-lm`. No shell commands, raw
-flags, arbitrary libraries or external include roots are accepted.
+flags, arbitrary libraries or external include roots are accepted. An Android `c-android` build
+compiles each ABI's generated C (under `<module>/laminar_generated/<abi>/` for multi-ABI packages)
+and host sources with NDK clang directly (`--target=<triple><minSdk>`, `-std=c11`, existing
+warnings/optimization, `-fPIC -shared`, `-Wl,--no-undefined`, `-Wl,-z,max-page-size=16384`,
+`-lSDL2 -llog -lm`), copies the prepared `libSDL2.so` and SDL Java sources into the staged
+`android/` Gradle project, and invokes Gradle (`assembleDebug` for a debug APK, `bundleRelease`
+for a signed release AAB). Gradle does not compile C.
 
 Go builds use a module-root `go.mod`/`go.sum` (empty sum allowed with no dependencies),
 `package main` at the module root and the generated `laminar_generated/bindings` package inside
@@ -187,7 +206,11 @@ key.
 The default `localToolchainResolver` delegates to the selected driver's `toolchain` hook: C probes
 `clang`/`gcc --version` (and the Apple SDK on macOS), Go probes `go version` and supplies its
 environment defaults, TypeScript probes the pinned `tsc` through `process.execPath`, and direct
-Wasm is tool-free. Each records a `sha256:` fingerprint. Emission never calls it. The neutral
+Wasm is tool-free. `c-android` probes the Android SDK platform/build-tools, NDK clang, Gradle and
+pinned wrapper, Java, adb, the prepared SDL2 root (`ANDROID_SDL2_ROOT` or the documented cache),
+the Android template and any release-signing configuration; each joins a `sha256:` fingerprint.
+Its explicit preparation command is `bun run android:prepare-sdl2`; ordinary builds never fetch
+tools or SDL2. Every profile's probe records a `sha256:` fingerprint; emission never calls it. The neutral
 `sanitizeEnvironment(supplied, defaults)` keeps the allowlist and injection checks; defaults from
 the driver's `toolchain` hook are applied after scrubbing and before fingerprinting.
 
@@ -196,12 +219,16 @@ the driver's `toolchain` hook are applied after scrubbing and before fingerprint
 C, TypeScript and direct Wasm host snapshots keep their declared paths. A Go module is staged
 at `host/<module>`. The recipe's `module` field gives the staged root. For C, it is the common
 parent directory of the declared sources, or `.` when there are no sources. Generated files sit
-under `<module>/laminar_generated/`. The paths in the emitted inventory and in the recipe's
-`generated` list are relative to the artifact root.
+under `<module>/laminar_generated/` (`<module>/laminar_generated/<abi>/` per ABI on `c-android`).
+The paths in the emitted inventory and in the recipe's `generated` list are relative to the
+artifact root.
 
 Assets are staged at their declared `assets/…` destinations. The recipe is at
 `build/recipe.json`. Native executables are at `bin/program` (`bin/program.exe` for Windows
-triples).
+triples). A `c-android` artifact stages the rendered Gradle project under `android/` (generated
+native libraries under `android/app/src/main/jniLibs/<abi>/`), records the recipe's per-ABI
+`abiTargets`, template version and canonical app metadata, and copies the package to the artifact
+root as `<app>.apk` or `<app>.aab`.
 
 ```json
 {
@@ -231,8 +258,12 @@ triples).
 - `artifact.json` lists only regular files and never itself.
 - File SHA-256 values are lowercase hex; fingerprints use `sha256:`.
 - `execution` exists only for built executable artifacts; `state` is `emitted`/`built`; `kind` is
-  `native-executable`/`library-source`. Unknown versions/fields and invalid combinations are
-  rejected by `parseArtifactDescription`.
+  `native-executable`, `node-script`, `browser-module`, `library-source`, `android-apk` or
+  `android-aab`. Unknown versions/fields and invalid combinations are rejected by
+  `parseArtifactDescription`. A built `android-apk`/`android-aab` carries an `android` package
+  description (application id/label/versions/SDK bounds/orientation, ABI list and per-ABI target
+  keys and ABI fingerprints, template version, optional SDL2 version) and no `execution`
+  descriptor; it is installed or uploaded with Android tools, not `runArtifact`.
 - Emitted native inventories contain sources/bindings/recipe/assets but no executable and no
   `execution`. Built inventories add the executable and require a non-null toolchain fingerprint.
 - All paths, the command and `cwd` are artifact-relative. Copying the whole directory preserves
@@ -278,7 +309,8 @@ before reuse. Explicit build-environment injection variables (`CFLAGS`, `CPATH`,
   root) so generated imports resolve while host inputs stay under `host/`. The recipe records the
   staged module root.
 - **Emitted native inventories** use `kind: "native-executable"` with `state: "emitted"` and no
-  executable/execution; `library-source` is always emitted in this version.
+  executable/execution (a `c-android` emission uses its `c-android` recipe and becomes an
+  `android-apk` or `android-aab` at build); `library-source` is always emitted in this version.
 - **Sanitizers** apply to C only. They are validated and fingerprinted for Go but not passed to
   `go build`.
 - **Binary reproducibility** is not promised: toolchains may embed host metadata. The assembly

@@ -322,7 +322,7 @@ other C platforms can adopt `c-android` later.
   diagnostics, and release-signing failure/success paths with a temporary test keystore. Keep
   the single-ABI debug path fast and default for development.
 
-### 7. Documentation, examples and final checks (simple)
+### 7. Documentation, examples and final checks (simple) - complete
 
 - Add Android sections to `examples/platforms/game-2d/Readme.md`: `--target android` build/run,
   SDK/NDK/Gradle/SDL2 preparation, `android.json`, debug APK vs release AAB, touch modes and
@@ -346,6 +346,11 @@ other C platforms can adopt `c-android` later.
     if available, press Back, rotate, background/resume, force-stop and cold-start, and confirm
     logcat shows no fatal errors. Build and validate a multi-ABI release AAB with a temporary
     keystore. Record the pinned toolchain versions and any device/emulator caveats in the docs.
+
+Note: the implementation machine has no Android SDK/NDK/Gradle/adb or prepared SDL2, so the
+toolchain-free profile/config/recipe/fake-tool checks and desktop game-2d headless corpus ran, the
+real APK/AAB/device cases skipped visibly with `UNAVAILABLE`, and the manual device/emulator pass
+above remains to be done on a machine with the pinned Android toolchain.
 
 ## Out of scope
 

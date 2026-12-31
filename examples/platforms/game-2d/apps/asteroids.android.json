@@ -1,0 +1,6 @@
+{
+    "applicationId": "dev.laminar.asteroids",
+    "label": "Asteroids",
+    "orientation": "sensorLandscape",
+    "artifact": "apk"
+}

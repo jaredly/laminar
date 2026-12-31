@@ -40,7 +40,7 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `operations`            | The complete operation table, including operations the application never calls. Each entry has a stable `id`, an opaque `ownerId`, the checked concrete `signature: SemanticType`, and optional source `loc`/`convention`. |
 | `exports`               | Explicit wrapper definition identities (`definition`) resolved by the caller.                                                                                                                                              |
 | `bindings`              | Version-1 binding input: parsed file, raw value or text. Omitted means both maps are empty.                                                                                                                                |
-| `profile`               | `c-native` or `go-native`.                                                                                                                                                                                                 |
+| `profile`               | `c-native`, `c-android`, `go-native`, `ts-node`, `ts-browser`, `wasm-direct-node` or `wasm-direct-browser`. |
 | `target`                | Resolved `TargetConfig`. Validation checks it belongs to the profile; callers cannot override it during emission.                                                                                                          |
 | `abiVersion`            | Boundary ABI version: 1 (data), 2 (adds resource handles), or 3 (runtime values by reference, see [ABI 3](#abi-3-the-typescript-reference-interface); emitted for TypeScript, C and Go, and `boundary/unsupported-abi` on direct Wasm). |
 | `assembly`              | Assembly inputs: `{ root, profile, declaration?, bindings?, files?, assets? }`. The validator structurally validates `declaration` during validation (paths only, no I/O); `bindings` is the coordinator-assigned generated file; see [host-bindings-assembly.md](host-bindings-assembly.md). |
@@ -122,7 +122,7 @@ Plan: [platform values by reference](done/platform-retained-value-bindings.md); 
 [platform author guide](platform-author-guide.md#passing-values-by-reference-on-typescript-abi-3).
 
 Validation accepts `abiVersion: 3` on every profile but the direct Wasm ones (`abiAvailableOnProfile`), where the
-validator reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`. On `c-native` and
+validator reports `boundary/unsupported-abi` and platform adapter selection reports `abi-version`. On `c-native`, `c-android` and
 `go-native` a boundary validates by the same rules, except that an exported wrapper may throw. Both emit entries,
 hosted operations, data lenses and functions, and on Go
 [tasks](host-invariants.md#tasks-on-go). See the [plan](done/c-go-abi3-plan.md) and
@@ -260,7 +260,7 @@ its authorized platform contracts. The hook introduces no source syntax or ambie
 | `operations[].signature` | Checker-produced concrete function type                           | Authorized checked platform contract after requirement substitution |
 | `exports[].definition`   | Resolved checked definition                                       | Explicitly selected concrete wrapper definition                     |
 | `bindings`               | Parsed test JSON/text                                             | Caller-resolved identity maps from the profile manifest             |
-| `profile`, `target`      | Test constants (`c-native`, `go-native`)                          | Selected adapter/profile and resolved `TargetConfig`                |
+| `profile`, `target`      | Test constants (`c-native`, `c-android`, `go-native`)             | Selected adapter/profile and resolved `TargetConfig`                |
 | `abiVersion`             | 1                                                                 | Selected host ABI version                                           |
 | `assembly`               | Assembly declaration object and declared file bytes                                                 | Adapter assembly declaration and host input files                              |
 | `languagePolicy`         | Fixture/convenience setting                                       | Parent's ownership mode and `--type-errors` policy                                     |

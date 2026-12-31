@@ -64,7 +64,9 @@ missing SDK/NDK/Gradle/Java/adb/SDL2.
 
 ## `android.json` metadata, defaults and validation
 
-An `android.json` beside the app is optional for debug APK builds and looks like:
+An `android.json` beside the app (or `<app-name>.android.json` when several applications share
+one directory; it takes precedence over the directory-wide `android.json`) is optional for debug
+APK builds and looks like:
 
 ```json
 {
@@ -189,8 +191,9 @@ version.txt                 (pinned SDL2 version recorded in the toolchain finge
 
 ## Staging shape
 
-Generated C (`host/android/laminar_generated/`, or `host/android/laminar_generated/<abi>/` per ABI
-for multi-ABI packages), shared host core (`host/common/`) and the Android host
+Generated C under the sources' common parent (`host/android/laminar_generated/`, or
+`host/laminar_generated/` when sharing `host/common/`, with a per-ABI `<abi>/` subdirectory for
+multi-ABI packages), shared host core (`host/common/`) and the Android host
 (`host/android/main.c`) are compiled directly by NDK clang into
 `app/src/main/jniLibs/<abi>/libmain.so` with `-fPIC -shared`, `-lSDL2 -llog -lm` and
 `-Wl,-z,max-page-size=16384`. Gradle does not compile C. `libSDL2.so` and the SDL Java sources are
@@ -218,6 +221,13 @@ SDL2 root:
    canvas letterboxed with black bars at the display aspect ratio.
 6. For a release AAB, set the signing environment variables/properties above and run
    `gradle bundleRelease`; validate the resulting `.aab` with `bundletool validate --bundle=...`.
+
+## Status caveat
+
+The profile, metadata, recipe and fake-tool staging paths are covered by toolchain-free Bun tests.
+The real Android SDK/NDK/Gradle/SDL2 packaging and device/emulator pass require a machine with that
+toolchain provisioned as above; without it those tests skip visibly with `UNAVAILABLE` naming the
+missing pieces, and no emulator image is provisioned by repository CI.
 
 ## Optional touch/input device checks
 

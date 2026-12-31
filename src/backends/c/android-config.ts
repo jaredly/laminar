@@ -316,8 +316,7 @@ export function parseAndroidJson(appFile: string, text: string): AndroidConfigRe
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-function validateAndroidIconFile(appFile: string, icon: string): void {
-    const configPath = join(dirname(appFile), 'android.json');
+function validateAndroidIconFile(appFile: string, configPath: string, icon: string): void {
     const iconPath = join(dirname(appFile), ...icon.replaceAll('\\', '/').split('/'));
     const fail = (message: string): never => {
         throw new CompileError(
@@ -352,13 +351,27 @@ function validateAndroidIconFile(appFile: string, icon: string): void {
 }
 
 /**
- * Load the optional `android.json` beside an application. Missing file means development
+ * The optional Android metadata file beside an application. An application-specific
+ * `<app-name>.android.json` lets several applications share one directory; a directory-wide
+ * `android.json` is the fallback.
+ */
+function findAndroidConfigPath(appFile: string): string | undefined {
+    const directory = dirname(appFile);
+    for (const name of [`${androidAppName(appFile)}.android.json`, 'android.json']) {
+        const path = join(directory, name);
+        if (existsSync(path)) return path;
+    }
+    return undefined;
+}
+
+/**
+ * Load the optional Android metadata beside an application. Missing file means development
  * defaults; invalid content (including a missing or malformed icon) is reported as
  * `android/invalid-config`.
  */
 export function loadAndroidAppConfig(appFile: string): ResolvedAndroidApp {
-    const path = join(dirname(appFile), 'android.json');
-    if (!existsSync(path)) {
+    const path = findAndroidConfigPath(appFile);
+    if (path === undefined) {
         const defaults = resolveAndroidAppConfig(androidAppName(appFile), undefined);
         if (!defaults.ok) throw Error('Android development defaults must be valid');
         return defaults.value;
@@ -380,7 +393,7 @@ export function loadAndroidAppConfig(appFile: string): ResolvedAndroidApp {
             result.problems[0]?.code ?? 'android/invalid-config',
             `${path}: ${result.problems.map((problem) => problem.message).join('; ')}`,
         );
-    if (result.value.icon !== undefined) validateAndroidIconFile(appFile, result.value.icon);
+    if (result.value.icon !== undefined) validateAndroidIconFile(appFile, path, result.value.icon);
     return result.value;
 }
 

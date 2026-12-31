@@ -35,6 +35,11 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  *   laminar emit  <file> --target lean --definition <name> [-o <path>]
  *
  * `emit` writes C (native) or Go source without invoking a compiler. With
+ * `--target android`, `emit` writes the `c-android` C/recipe artifact, `build` compiles with NDK
+ * clang and packages a debug APK (or a signed release AAB when `android.json` sets
+ * `"artifact": "aab"`), and `run` builds, installs with adb, and launches MainActivity; see the
+ * usage text for the Android toolchain and `--serial` options.
+ * With
  * `--export`, it writes a C library exporting those definitions, and its header;
  * `--concrete` prints the verified concrete IR instead of target source.
  * By default a headerless application uses laminar:default: its top-level expressions run
@@ -155,6 +160,22 @@ const usage = `usage: laminar check <file> [--published]
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
            Assembled run passes -- <args> through.
+       --target android (c-android, platform applications only):
+           emit writes the generated C/recipe artifact; build -o <dir> compiles with NDK clang and
+           packages a debug APK (<app>.apk, kind android-apk) by default, or a signed release AAB
+           (<app>.aab, kind android-aab) when the app's android.json sets "artifact": "aab".
+           Optional android.json beside the app (or <app-name>.android.json for an app sharing a
+           directory) supplies applicationId, label, version, SDK bounds, ABI list, orientation,
+           icon and output format; development defaults derive from the app filename, and release
+           AABs require an explicit applicationId. Release signing uses ANDROID_KEYSTORE,
+           ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (or Gradle
+           properties); debug APKs use Gradle's debug keystore.
+           Needs Android SDK (ANDROID_SDK_ROOT/ANDROID_HOME), NDK r27c+ (ANDROID_NDK_HOME/
+           ANDROID_NDK_ROOT or ANDROID_NDK_CLANG), Gradle 8.11.1 (ANDROID_GRADLE or PATH), Java 17,
+           adb and a prepared SDL2 root (run \`bun run android:prepare-sdl2\` once;
+           ANDROID_SDL2_ROOT or $LAMINAR_CACHE/android-sdl2).
+           run builds a temporary debug APK, runs \`adb install -r\` and starts MainActivity; pass
+           --serial <serial> when several devices are attached. run does not accept AAB projects.
            run forwards piped stdin to a platform application:
              printf 'xyz' | laminar run app.lm --target ts
            A TTY run inherits the terminal instead.
