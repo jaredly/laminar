@@ -96,6 +96,13 @@ describe('TypeScript readability baseline', () => {
                 join(directory, 'src/runtime/errors.ts'),
                 readFileSync(join(root, 'src/runtime/errors.ts'), 'utf8'),
             );
+            for (const file of [
+                'open-table.ts',
+                'resource-limits.ts',
+                'scalars.ts',
+                'structural-hash.ts',
+            ])
+                writeFileSync(join(directory, 'src', file), readFileSync(join(root, 'src', file)));
             // Keep the exact CLI module and its relative imports. Compile with tsc
             // before Node execution so unused type imports are correctly erased.
             writeFileSync(join(directory, 'examples/generic.lm.ts'), artifact());

@@ -1551,6 +1551,9 @@ function* runTypedProgram(
                     table: new OpenTable<Data, Data>(
                         (key) => hashStructural(hashValue(key)),
                         equal,
+                        (message) => {
+                            throw new BackendDiagnostic('resource-limit', message);
+                        },
                     ),
                 };
             case 'mapSize':

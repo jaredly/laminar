@@ -1274,9 +1274,10 @@ async function main(argv: string[]): Promise<number> {
                     ints: args.ints,
                     optimizationMemo: session?.optimization,
                 });
+                const modulePath = (file: string) => join(args.runtime!, file).replaceAll('\\', '/');
                 const code =
-                    `import {${[...names].join(', ')}} from '${join(args.runtime, 'runtime.ts')}';\n` +
-                    `import {${[...nums].join(', ')}} from '${join(args.runtime, 'numeric.ts')}';\n\n` +
+                    `import {${[...names].join(', ')}} from '${modulePath('runtime.ts')}';\n` +
+                    `import {${[...nums].join(', ')}} from '${modulePath('numeric.ts')}';\n\n` +
                     (await refmtTS(lowered.code));
                 if (args.output) writeFileSync(args.output, code);
                 else process.stdout.write(code);

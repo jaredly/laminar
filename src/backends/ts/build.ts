@@ -197,7 +197,7 @@ export function buildTsPackage(options: {
     );
     const moduleLink = join(consumerDirectory, 'node_modules', ...options.packageName.split('/'));
     mkdirSync(dirname(moduleLink), { recursive: true });
-    symlinkSync(packageDirectory, moduleLink, 'dir');
+    symlinkSync(packageDirectory, moduleLink, process.platform === 'win32' ? 'junction' : 'dir');
     const commands: string[][] = [];
     const run = (command: string, args: string[]) => runCommand(directory, commands, command, args);
     run('node', [
@@ -241,13 +241,11 @@ export function numericRuntimeSource() {
     );
 }
 
-/**
- * The in-repo runtime imports its throw vocabulary from the single definition in
- * `src/runtime/errors.ts`. A generated module cannot reach that path, so the emitted runtime
- * imports a sibling `errors.ts` instead, and every place that writes generated TypeScript also
- * writes `runtimeSupportFiles()` next to it.
- */
-const inRepoErrorsImport = `'../../runtime/errors.ts'`;
+const runtimeImports = {
+    '../../runtime/errors.ts': 'errors',
+    '../../open-table.ts': 'open-table',
+    '../../structural-hash.ts': 'structural-hash',
+};
 
 let cachedErrorsSource: null | string = null;
 function errorsRuntimeSource(): string {
@@ -261,8 +259,26 @@ function errorsRuntimeSource(): string {
 }
 
 /** Files, by name relative to the generated module, that the emitted runtime imports. */
-export function runtimeSupportFiles(): Record<string, string> {
-    return { 'errors.ts': errorsRuntimeSource() };
+let cachedTableSources: Record<string, string> | undefined;
+export function runtimeSupportFiles(extension: '.ts' | '.js' = '.ts'): Record<string, string> {
+    const files = (cachedTableSources ??= Object.fromEntries(
+        ['open-table.ts', 'resource-limits.ts', 'scalars.ts', 'structural-hash.ts'].map((file) => [
+            file,
+            readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'),
+        ]),
+    ));
+    return {
+        'errors.ts': errorsRuntimeSource(),
+        ...files,
+        'open-table.ts': files['open-table.ts']!.replace(
+            "'./runtime/errors.ts'",
+            `'./errors${extension}'`,
+        ).replace("'./resource-limits.ts'", `'./resource-limits${extension}'`),
+        'structural-hash.ts': files['structural-hash.ts']!.replace(
+            "'./scalars.ts'",
+            `'./scalars${extension}'`,
+        ),
+    };
 }
 
 /** Write the runtime's support files into the directory holding a generated module. */
@@ -277,14 +293,14 @@ export function writeSupportFiles(directory: string): void {
  * `.js` for a boundary program compiled by the assembly's `tsc` alongside its `./bindings.js`.
  */
 export function runtimeSource(extension: '.ts' | '.js' = '.ts'): string {
-    const main = mainRuntimeSource();
-    if (!main.includes(inRepoErrorsImport))
-        throw new BackendDiagnostic(
-            'ts-build',
-            `TS runtime no longer imports ${inRepoErrorsImport}; update runtimeSource()`,
-        );
+    let main = mainRuntimeSource();
+    for (const [path, sibling] of Object.entries(runtimeImports)) {
+        if (!main.includes(`'${path}'`))
+            throw new BackendDiagnostic('ts-build', `TS runtime no longer imports ${path}`);
+        main = main.replace(`'${path}'`, `'./${sibling}${extension}'`);
+    }
     return (
-        main.replace(inRepoErrorsImport, `'./errors${extension}'`) +
+        main +
         '\n' +
         numericRuntimeSource().replace(/^import \{[\s\S]*?\} from '\.\/runtime\.ts';\r?\n/, '')
     );

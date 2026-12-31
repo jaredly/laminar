@@ -43,7 +43,9 @@ type Parts = {
  */
 export function assembleModule(m: TsModule, lowered: Lowered): string {
     const { options, js, library, hot } = m;
-    const { definitions, entry, wrappers, factoryExports } = lowered;
+    const { entry, wrappers, factoryExports } = lowered;
+    const hashers = m.hasherDeclarations();
+    const definitions = hashers ? hashers + '\n' + lowered.definitions : lowered.definitions;
     const expressions = mainUnits(m);
     const registration = hot ? registrationText(m) : '';
     const declarations = js

@@ -1,5 +1,5 @@
-import { BackendDiagnostic } from './core/errors.ts';
 import { maxCollectionBytes, maxCollectionLength } from './resource-limits.ts';
+import { LaminarTrap } from './runtime/errors.ts';
 
 type Slot<K, V> = Readonly<{ hash: bigint; key: K; value: V }>;
 
@@ -7,16 +7,23 @@ const firstCapacity = 8;
 // One host reference per bucket. The backing array and its payloads allocate separately.
 const maxCapacity = Math.min(maxCollectionLength, Math.floor(maxCollectionBytes / 8));
 const home = (hash: bigint, mask: number): number => Number(hash & BigInt(mask));
+const tableLimit = (message: string): never => {
+    throw new LaminarTrap('resource-limit', message);
+};
 
 /** A table owns its slots. Rehashing and shifting move slot references unchanged. */
 export class OpenTable<K, V> {
     private slots?: (Slot<K, V> | undefined)[];
     private count = 0;
+    private readonly hash: (key: K) => bigint;
+    private readonly equal: (a: K, b: K) => boolean;
+    private readonly fail: (message: string) => never;
 
-    constructor(
-        private readonly hash: (key: K) => bigint,
-        private readonly equal: (a: K, b: K) => boolean,
-    ) {}
+    constructor(hash: (key: K) => bigint, equal: (a: K, b: K) => boolean, fail = tableLimit) {
+        this.hash = hash;
+        this.equal = equal;
+        this.fail = fail;
+    }
 
     get size(): number {
         return this.count;
@@ -81,7 +88,7 @@ export class OpenTable<K, V> {
     }
 
     copy(copyKey: (key: K) => K, copyValue: (value: V) => V): OpenTable<K, V> {
-        const result = new OpenTable<K, V>(this.hash, this.equal);
+        const result = new OpenTable<K, V>(this.hash, this.equal, this.fail);
         result.slots = this.slots?.map(
             (slot) =>
                 slot && { hash: slot.hash, key: copyKey(slot.key), value: copyValue(slot.value) },
@@ -102,11 +109,7 @@ export class OpenTable<K, V> {
 
     private grow(): (Slot<K, V> | undefined)[] {
         const capacity = this.slots ? this.slots.length * 2 : firstCapacity;
-        if (capacity > maxCapacity)
-            throw new BackendDiagnostic(
-                'resource-limit',
-                'hash table exceeds the supported collection size',
-            );
+        if (capacity > maxCapacity) this.fail('hash table exceeds the supported collection size');
         const result = new Array<Slot<K, V> | undefined>(capacity);
         const mask = capacity - 1;
         for (const slot of this) {

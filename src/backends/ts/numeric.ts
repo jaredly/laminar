@@ -3,6 +3,9 @@ import {
     LaminarThrow,
     Char,
     Vector,
+    HashMap,
+    HashSet,
+    isListCell,
     reportedMarker,
     reportingName,
 } from './runtime.ts';
@@ -107,6 +110,27 @@ export const wordBits = <T extends number | bigint>(
     return (typeof a === 'bigint' ? value : Number(value)) as T;
 };
 export const scalarEqual = (a: unknown, b: unknown): boolean => {
+    // List keys may be long and separate copies of one another.
+    while (isListCell(a) && isListCell(b)) {
+        if (!scalarEqual(a.items[0], b.items[0])) return false;
+        a = a.items[1];
+        b = b.items[1];
+    }
+    if (a instanceof HashMap || b instanceof HashMap) {
+        if (!(a instanceof HashMap && b instanceof HashMap) || a.table.size !== b.table.size)
+            return false;
+        for (const { key, value } of a.table) {
+            const found = b.table.get(key);
+            if (!found || !scalarEqual(value, found.value)) return false;
+        }
+        return true;
+    }
+    if (a instanceof HashSet || b instanceof HashSet) {
+        if (!(a instanceof HashSet && b instanceof HashSet) || a.table.size !== b.table.size)
+            return false;
+        for (const { key } of a.table) if (!b.table.get(key)) return false;
+        return true;
+    }
     if (a instanceof Vector || b instanceof Vector)
         return a instanceof Vector && b instanceof Vector && scalarEqual(a.items, b.items);
     if (a === b) return true;
@@ -179,6 +203,8 @@ type DisplayNode = {
         readonly args: readonly number[];
     }[];
     readonly element?: number;
+    readonly key?: number;
+    readonly value?: number;
     readonly text?: string;
 };
 /** `value` as source would write it. `at` is its node of `shape`; -1 if that is not known. */
@@ -189,6 +215,25 @@ export const scalarDescribe = (value: unknown, shape: readonly DisplayNode[], at
     const all = (items: readonly unknown[], nodes: (k: number) => number | undefined) =>
         items.map((v, k) => scalarDescribe(v, shape, nodes(k) ?? -1)).join(', ');
     if (value instanceof Vector) return '[:' + all(value.items, () => node?.element) + ':]';
+    if (value instanceof HashMap)
+        return (
+            'Map([' +
+            Array.from(
+                value.table,
+                ({ key, value }) =>
+                    '(' + all([key, value], (k) => (k ? node?.value : node?.key)) + ')',
+            ).join(', ') +
+            '])'
+        );
+    if (value instanceof HashSet)
+        return (
+            'Set([' +
+            all(
+                Array.from(value.table, ({ key }) => key),
+                () => node?.key,
+            ) +
+            '])'
+        );
     if (value instanceof Char) {
         const char = String.fromCodePoint(value.code);
         return (
