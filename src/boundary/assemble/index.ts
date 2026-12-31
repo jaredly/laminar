@@ -39,6 +39,8 @@ export {
     serializeArtifactDescription,
 } from './artifact.ts';
 export type {
+    ArtifactAndroidPackage,
+    ArtifactAndroidTarget,
     ArtifactDescriptionV1,
     ArtifactExecution,
     ArtifactFileEntry,
@@ -90,6 +92,7 @@ export {
 } from './toolchain.ts';
 export type {
     EnvironmentProblem,
+    ResolvedAndroidToolchain,
     ResolvedLibrary,
     ResolvedPkgConfig,
     ResolvedToolchain,

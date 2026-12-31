@@ -89,6 +89,7 @@ const symbolKinds = {
 
 const profiles: readonly BoundaryProfile[] = [
     'c-native',
+    'c-android',
     'go-native',
     'ts-node',
     'ts-browser',

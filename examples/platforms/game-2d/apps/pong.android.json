@@ -1,0 +1,6 @@
+{
+    "applicationId": "dev.laminar.pong",
+    "label": "Pong",
+    "orientation": "sensorLandscape",
+    "artifact": "apk"
+}

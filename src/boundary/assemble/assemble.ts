@@ -336,6 +336,7 @@ function assembleInternal(
         target: emitted.target,
         environment: options.environment ?? process.env,
         ...(declaredPkgConfig !== undefined ? { pkgConfig: declaredPkgConfig } : {}),
+        recipe: emitted.recipe,
     });
     const environment = sanitizeEnvironment(
         options.environment,
@@ -374,6 +375,7 @@ function assembleInternal(
                 environment: environment.env,
                 driver,
                 ...(declaredPkgConfig !== undefined ? { pkgConfig: declaredPkgConfig } : {}),
+                recipe: emitted.recipe,
             });
             if (!resolved.fingerprint)
                 return failure([
@@ -577,10 +579,12 @@ function assembleInternal(
                 stage,
             );
 
-        const kind = driver.artifactKind(emitted, { browserProduct });
+        const kindContext = { browserProduct, ...(toolchain ? { toolchain } : {}) };
+        const kind = driver.artifactKind(emitted, kindContext);
+        const android = driver.artifactAndroid?.(emitted, kindContext);
         const state: ArtifactState = mode === 'build' ? 'built' : 'emitted';
         const execution: ArtifactExecution | undefined =
-            mode === 'build' && !browserProduct
+            mode === 'build' && !browserProduct && kind !== 'android-apk' && kind !== 'android-aab'
                 ? { command: emitted.recipe.executable, args: [], cwd: '.' }
                 : undefined;
         const requirements: ArtifactRequirements = {
@@ -599,6 +603,7 @@ function assembleInternal(
             abiFingerprint: emitted.abiFingerprint,
             files,
             ...(execution ? { execution } : {}),
+            ...(android ? { android } : {}),
             exports: [...emitted.exports],
             requirements,
         };

@@ -42,6 +42,8 @@ import {
     abiAvailableOnProfile,
     conventionsFor,
     DEFAULT_GENERATOR_VERSION,
+    isCAndroidProfile,
+    isCNativeProfile,
     isDirectWasmProfile,
     isReferenceAbi,
     isTsProfile,
@@ -93,12 +95,22 @@ const checkTargetProfile = (
             );
         return;
     }
-    if (profile === 'c-native') {
+    if (isCNativeProfile(profile)) {
         if (target.abi !== 'c11' || target.runtime !== 'native')
             diagnostics.push(
                 diag(
                     'boundary/profile-target',
                     `Profile c-native needs a native C11 target, not ${target.abi}/${target.runtime}`,
+                ),
+            );
+        return;
+    }
+    if (isCAndroidProfile(profile)) {
+        if (target.abi !== 'c11' || target.runtime !== 'android')
+            diagnostics.push(
+                diag(
+                    'boundary/profile-target',
+                    `Profile c-android needs an Android C11 target, not ${target.abi}/${target.runtime}`,
                 ),
             );
         return;

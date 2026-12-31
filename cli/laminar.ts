@@ -19,13 +19,13 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  *   laminar lsp [--stdio]
  *   laminar dev   <file> [--port <n>] [--page <file.html>] [--no-cache]
  *   laminar check <file> [--published]
- *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
+ *   laminar emit  <file> [--target native|android|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
  *                        [--optimize] [--sanitize]
- *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
- *                        [--ints default|exact] [--time]
+ *   laminar run   <file> [--target native|android|wasm|go|reference|js|ts] [--optimize] [--sanitize]
+ *                        [--ints default|exact] [--time] [--serial <serial> for android]
  *   laminar run   <file> --hot-reload [--target reference|ts|native|go] | --repl
  *   laminar repl  [file] [--target reference|ts|wasm|native|go]
  *   laminar attach <socket>
@@ -35,6 +35,11 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  *   laminar emit  <file> --target lean --definition <name> [-o <path>]
  *
  * `emit` writes C (native) or Go source without invoking a compiler. With
+ * `--target android`, `emit` writes the `c-android` C/recipe artifact, `build` compiles with NDK
+ * clang and packages a debug APK (or a signed release AAB when `android.json` sets
+ * `"artifact": "aab"`), and `run` builds, installs with adb, and launches MainActivity; see the
+ * usage text for the Android toolchain and `--serial` options.
+ * With
  * `--export`, it writes a C library exporting those definitions, and its header;
  * `--concrete` prints the verified concrete IR instead of target source.
  * By default a headerless application uses laminar:default: its top-level expressions run
@@ -118,10 +123,11 @@ import {
 import { compileConcreteBoundary } from '../src/boundary-targets.ts';
 
 const usage = `usage: laminar check <file> [--published]
-       laminar emit <file> [--target native|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
+       laminar emit <file> [--target native|android|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
        laminar emit <file> --target lean --definition <name> [-o <path>]
-       laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
-       laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
+       laminar run <file> [--target native|android|wasm|go|reference|js|ts] [--optimize]
+       laminar build <file> [--target native|android|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
+       laminar run <file> --target android [--serial <serial>]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar deps <file> [--target go]   fetch and vendor a Go platform's third-party modules (uses the network)
        laminar run <file> --hot-reload [--target reference|ts|native|go] [--optimize]
@@ -154,6 +160,22 @@ const usage = `usage: laminar check <file> [--published]
            Use Console.print or Console.write with a String; main returns () and is not displayed.
            emit/build use -o <artifact-directory> for assembled targets; direct Wasm and JS use files.
            Assembled run passes -- <args> through.
+       --target android (c-android, platform applications only):
+           emit writes the generated C/recipe artifact; build -o <dir> compiles with NDK clang and
+           packages a debug APK (<app>.apk, kind android-apk) by default, or a signed release AAB
+           (<app>.aab, kind android-aab) when the app's android.json sets "artifact": "aab".
+           Optional android.json beside the app (or <app-name>.android.json for an app sharing a
+           directory) supplies applicationId, label, version, SDK bounds, ABI list, orientation,
+           icon and output format; development defaults derive from the app filename, and release
+           AABs require an explicit applicationId. Release signing uses ANDROID_KEYSTORE,
+           ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (or Gradle
+           properties); debug APKs use Gradle's debug keystore.
+           Needs Android SDK (ANDROID_SDK_ROOT/ANDROID_HOME), NDK r27c+ (ANDROID_NDK_HOME/
+           ANDROID_NDK_ROOT or ANDROID_NDK_CLANG), Gradle 8.11.1 (ANDROID_GRADLE or PATH), Java 17,
+           adb and a prepared SDL2 root (run \`bun run android:prepare-sdl2\` once;
+           ANDROID_SDL2_ROOT or $LAMINAR_CACHE/android-sdl2).
+           run builds a temporary debug APK, runs \`adb install -r\` and starts MainActivity; pass
+           --serial <serial> when several devices are attached. run does not accept AAB projects.
            run forwards piped stdin to a platform application:
              printf 'xyz' | laminar run app.lm --target ts
            A TTY run inherits the terminal instead.
@@ -179,8 +201,9 @@ const usage = `usage: laminar check <file> [--published]
              features and exports without a valid signature still fail.
            strict: fail on any type error. \`check\` and \`rejects\` blocks are always strict.`;
 
-/** The command that prepares this application's Go modules, for missing-vendor diagnostics. */
+/** The command that prepares this application's dependencies, for missing-dependency diagnostics. */
 function prepareCommandOf(file: string, target: string): string {
+    if (target === 'android') return 'bun run android:prepare-sdl2';
     const quoted = /[\s"'\\]/.test(file) ? JSON.stringify(file) : file;
     return `laminar deps ${quoted} --target ${target}`;
 }
@@ -226,6 +249,7 @@ function parseArgs(argv: string[]) {
         noCache: false,
         typeErrors: undefined as TypeErrorMode | undefined,
         platform: undefined as string | undefined,
+        serial: undefined as string | undefined,
         hotReload: false,
         repl: false,
         programArgs: [] as string[],
@@ -241,6 +265,11 @@ function parseArgs(argv: string[]) {
             if (!path || path.startsWith('--'))
                 throw new CompileError('usage', 'usage', '--platform needs a platform directory');
             flags.platform = path;
+        } else if (arg === '--serial') {
+            const serial = rest[++i];
+            if (!serial || serial.startsWith('--'))
+                throw new CompileError('usage', 'usage', '--serial needs an adb device serial');
+            flags.serial = serial;
         } else if (arg === '--source-root') {
             const root = rest[++i];
             if (!root || root.startsWith('--'))
@@ -389,9 +418,19 @@ function parseArgs(argv: string[]) {
         command === 'deps'
             ? ['go']
             : command === 'test'
-              ? ['reference', 'native', 'go', 'ts', 'ts-browser', 'wasm', 'wasm-direct-browser']
+              ? [
+                    'reference',
+                    'native',
+                    'android',
+                    'go',
+                    'ts',
+                    'ts-browser',
+                    'wasm',
+                    'wasm-direct-browser',
+                ]
               : [
                     ...targetNames,
+                    'android',
                     'wasm',
                     ...(command === 'run' || command === 'emit' ? ['ts'] : []),
                     ...(command === 'run' ? ['reference', 'js'] : []),
@@ -472,6 +511,8 @@ function parseArgs(argv: string[]) {
         );
     if (flags.sanitize && (target !== 'native' || !['run', 'test', 'build'].includes(command)))
         throw new CompileError('usage', 'usage', '--sanitize needs a native run, build or test');
+    if (flags.serial !== undefined && (command !== 'run' || target !== 'android'))
+        throw new CompileError('usage', 'usage', '--serial needs run --target android');
     return { command, file, ...flags, target, targetGiven: flags.target !== undefined };
 }
 
@@ -760,6 +801,7 @@ async function main(argv: string[]): Promise<number> {
             const adapterTargets = profiles.map(targetForProfile);
             const supportedTargets = [
                 'native',
+                'android',
                 'go',
                 'ts',
                 'ts-browser',
@@ -780,7 +822,7 @@ async function main(argv: string[]): Promise<number> {
                 throw new CompileError(
                     'usage',
                     'platform/unsupported-target',
-                    `Explicit platforms support --target native, go, ts, ts-browser, wasm or wasm-direct-browser, not ${requested}`,
+                    `Explicit platforms support --target native, go, ts, ts-browser, wasm, wasm-direct-browser or android, not ${requested}`,
                 );
             };
             // The profile used for an in-process (reference) test run when no adapter is named:
@@ -928,6 +970,18 @@ async function main(argv: string[]): Promise<number> {
                     describe: (error) => describe(error, file, argv),
                 });
             }
+            // `run --target android` installs debug APKs only; reject a release AAB project
+            // before probing any Android toolchain.
+            if (!bundled && target === 'android' && args.command === 'run') {
+                const { loadAndroidAppConfig } =
+                    await import('../src/backends/c/android-config.ts');
+                if (loadAndroidAppConfig(canonical).artifact === 'aab')
+                    throw new CompileError(
+                        'usage',
+                        'android/run',
+                        `${file} sets "artifact": "aab" in android.json; \`laminar run --target android\` only installs debug APKs. Use \`laminar build --target android\` for the release AAB, or set "artifact": "apk" for an installable debug build.`,
+                    );
+            }
             // Test mode ignores top-level expressions entirely: blanks keep offsets, so the
             // project check never type-checks or runs them.
             const project = prepare(args.command === 'test' ? blankExpressions(source) : source);
@@ -1031,6 +1085,33 @@ async function main(argv: string[]): Promise<number> {
                 }
                 return 0;
             }
+            if (args.command === 'run' && target === 'android') {
+                if (project.androidApp?.artifact === 'aab')
+                    throw new CompileError(
+                        'usage',
+                        'android/run',
+                        `${file} sets "artifact": "aab" in android.json; \`laminar run --target android\` only installs debug APKs. Use \`laminar build --target android\` for the release AAB, or set "artifact": "apk" for an installable debug build.`,
+                    );
+                const { runAndroidArtifact } = await import('../src/backends/c/android-run.ts');
+                const temporary = args.output
+                    ? undefined
+                    : mkdtempSync(join(tmpdir(), 'laminar-android-run-'));
+                try {
+                    const artifact = buildArtifact(project, {
+                        optimize: args.optimize,
+                        destination: args.output ?? join(temporary!, 'artifact'),
+                        prepareCommand: prepareCommandOf(file, target),
+                    });
+                    const result = runAndroidArtifact(artifact, {
+                        ...(args.serial !== undefined ? { serial: args.serial } : {}),
+                    });
+                    process.stdout.write(result.stdout);
+                    process.stderr.write(result.stderr);
+                    return result.status;
+                } finally {
+                    if (temporary) rmSync(temporary, { recursive: true, force: true });
+                }
+            }
             if (args.command === 'run') {
                 // A terminal application (the text-game platform) must animate while it runs, so
                 // a TTY run inherits the real terminal on stdin/stdout/stderr. Otherwise the child
@@ -1083,7 +1164,11 @@ async function main(argv: string[]): Promise<number> {
                 'usage',
                 `--hot-reload --target ${args.target} needs an application`,
             );
-        if (args.target === 'ts-browser' || args.target === 'wasm-direct-browser')
+        if (
+            args.target === 'ts-browser' ||
+            args.target === 'wasm-direct-browser' ||
+            args.target === 'android'
+        )
             throw new CompileError(
                 'usage',
                 'usage',

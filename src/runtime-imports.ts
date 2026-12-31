@@ -879,6 +879,7 @@ const byName = new Map(runtimeImports.map((i) => [i.name, i]));
 /** Host capabilities each runtime profile provides. */
 export const runtimeCapabilities: Record<TargetConfig['runtime'], readonly HostCapability[]> = {
     native: ['stdout', 'stdin', 'files'],
+    android: ['stdout', 'stdin', 'files'],
     'wasm-node': ['stdout', 'stdin'],
     'wasm-browser': ['stdout'],
     // An embedded page product: its host owns all I/O through hosted operations, so a program

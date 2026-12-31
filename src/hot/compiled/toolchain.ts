@@ -15,6 +15,7 @@ export function resolveToolchain(
     environment: NodeJS.ProcessEnv,
 ): ResolvedToolchain {
     const pkgConfig = recipe.profile === 'c-native' ? recipe.pkgConfig : undefined;
+    // Only c-native links through pkg-config; c-android uses prepared androidLibraries.
     try {
         return localToolchainResolver({ profile, target, environment, driver, pkgConfig });
     } catch (error) {

@@ -4,6 +4,7 @@
 // Node-side module that knows every backend; `src/boundary/` itself imports none of them.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { cAndroidAssemblyDriver } from './backends/c/android-assembly.ts';
 import { cAssemblyDriver } from './backends/c/assembly.ts';
 import { cBoundaryTarget } from './backends/c/boundary.ts';
 import { goAssemblyDriver } from './backends/go/assembly.ts';
@@ -35,6 +36,7 @@ export const defaultBoundaryTargets: BoundaryTargets = createBoundaryTargets([
 /** The default assembly driver registry covering every shipped backend target. */
 export const defaultAssemblyDrivers: AssemblyDrivers = createAssemblyDrivers([
     cAssemblyDriver,
+    cAndroidAssemblyDriver,
     goAssemblyDriver,
     wasmAssemblyDriver,
     tsAssemblyDriver,

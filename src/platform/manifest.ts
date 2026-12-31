@@ -232,6 +232,7 @@ export function duplicateJsonKey(text: string): string | undefined {
 }
 const boundaryProfiles = [
     'c-native',
+    'c-android',
     'go-native',
     'ts-node',
     'ts-browser',

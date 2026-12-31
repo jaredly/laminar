@@ -1,4 +1,4 @@
-// The C boundary target: the files and recipe for the `c-native` profile, plus the
+// The C boundary target: the files and recipe for the `c-native` and `c-android` profiles, plus the
 // program/bindings source emitter.
 import {
     executablePathForTriple,
@@ -18,12 +18,16 @@ import type {
 } from '@/src/boundary/emit/types.ts';
 import type { BoundaryTarget, TargetEmission } from '@/src/boundary/target.ts';
 import {
+    isCAndroidProfile,
+    isCAssemblySection,
     isCProfile,
     isReferenceAbi,
-    type AssemblyCNativeSection,
+    type AndroidLibrary,
+    type AssemblyCCommonFields,
     type ValidatedBoundary,
 } from '@/src/boundary/types.ts';
 import { publishedFingerprint } from '@/src/boundary/fingerprint.ts';
+import { androidRecipeMetadata, resolveRecipeAndroidApp } from './android-config.ts';
 import { generateC, generateReferenceC } from './boundary-bindings.ts';
 import { hotHeader, hotSource } from './hot-runtime.ts';
 import { lowerC } from './lower.ts';
@@ -32,13 +36,25 @@ import { printC } from './syntax.ts';
 
 type SourceOptions = Pick<EmitOptions, 'optimization' | 'optimizationMemo' | 'hot'>;
 
-const cInputs = (section: AssemblyCNativeSection, module: string): RecipeInputs => ({
+const cInputs = (section: AssemblyCCommonFields, module: string): RecipeInputs => ({
     bindings: section.bindings,
     module,
     sources: section.sources,
     sourceRoots: section.sourceRoots,
     includeRoots: section.includeRoots,
 });
+
+/** Pinned Android packaging template identity recorded in the recipe from this phase on. */
+export const ANDROID_TEMPLATE_VERSION = 2;
+
+function cAssemblySection(assembly: ValidatedBoundary['assemblySection']):
+    | (AssemblyCCommonFields & {
+          readonly androidLibraries?: readonly AndroidLibrary[];
+          readonly pkgConfig?: readonly string[];
+      })
+    | undefined {
+    return assembly && isCAssemblySection(assembly) ? assembly.section : undefined;
+}
 
 /** Common directory of the authored C source files. */
 function hostRoot(sources: readonly string[]): string {
@@ -62,19 +78,21 @@ const hotFiles = (directory: string, hot: HotVersion | undefined): EmittedFile[]
         : [];
 
 export const cBoundaryTarget: BoundaryTarget = {
-    profiles: ['c-native'],
+    profiles: ['c-native', 'c-android'],
     emit(boundary, ctx): TargetEmission {
         const { options, sharedRecipe: shared } = ctx;
-        const assembly = boundary.assemblySection;
         const executable = executablePathForTriple(boundary.target.triple);
         const reference = isReferenceAbi(boundary.abiVersion)
             ? emitCReferenceSource(boundary, options)
             : undefined;
         const generated = reference ?? emitCBoundarySource(boundary, options);
         const abiFingerprint = reference?.abiFingerprint ?? shared.abiFingerprint;
-        const c = assembly?.profile === 'c-native' ? assembly.section : undefined;
+        const c = cAssemblySection(boundary.assemblySection);
         const module = hostRoot(c?.sources ?? []);
-        const directory = joinRelative(module, GENERATED_DIRECTORY);
+        const generatedRoot = joinRelative(module, GENERATED_DIRECTORY);
+        const directory = options.androidGeneratedSubdirectory
+            ? joinRelative(generatedRoot, options.androidGeneratedSubdirectory)
+            : generatedRoot;
         const bindings = joinRelative(directory, 'bindings.json');
         const programSource = joinRelative(directory, 'program.c');
         const bindingsSource = joinRelative(directory, 'bindings.c');
@@ -90,35 +108,86 @@ export const cBoundaryTarget: BoundaryTarget = {
             textFile(bindings, 'binding', ctx.bindingsJson),
             ...hotFiles(directory, options.hot),
         ];
-        const recipe: AssemblyRecipe = {
-            schemaVersion: shared.schemaVersion,
-            profile: 'c-native',
-            targetKey: shared.targetKey,
-            abiVersion: shared.abiVersion,
-            generatorVersion: shared.generatorVersion,
-            abiFingerprint,
-            loweringFingerprint: shared.loweringFingerprint,
-            output: 'executable',
-            module,
-            bindings,
-            executable,
-            sources: options.hot?.module
-                ? // The rest of the program is in the host that loads it.
-                  [programSource]
-                : [
-                      programSource,
-                      bindingsSource,
-                      ...(options.hot ? [joinRelative(directory, 'hot.c')] : []),
-                      ...(c?.sources ?? []),
+        const sources = options.hot?.module
+            ? // The rest of the program is in the host that loads it.
+              [programSource]
+            : [
+                  programSource,
+                  bindingsSource,
+                  ...(options.hot ? [joinRelative(directory, 'hot.c')] : []),
+                  ...(c?.sources ?? []),
+              ];
+        const sourceRoots = [directory, ...(c?.sourceRoots ?? [])];
+        const includeRoots = [directory, ...(c?.includeRoots ?? [])];
+        const appName = options.androidAppName ?? 'app';
+        const androidApp = isCAndroidProfile(boundary.profile)
+            ? resolveRecipeAndroidApp(appName, options.androidApp)
+            : undefined;
+        const recipe: AssemblyRecipe = isCAndroidProfile(boundary.profile)
+            ? {
+                  schemaVersion: shared.schemaVersion,
+                  profile: 'c-android',
+                  targetKey: shared.targetKey,
+                  abiVersion: shared.abiVersion,
+                  generatorVersion: shared.generatorVersion,
+                  abiFingerprint,
+                  loweringFingerprint: shared.loweringFingerprint,
+                  output: 'executable',
+                  module,
+                  bindings,
+                  executable: `${androidApp!.name}.${androidApp!.artifact}`,
+                  sources,
+                  sourceRoots,
+                  includeRoots,
+                  ...(c && 'androidLibraries' in c && c.androidLibraries?.length
+                      ? { androidLibraries: c.androidLibraries }
+                      : {}),
+                  abiTarget: boundary.target.triple,
+                  abiTargets: [
+                      {
+                          abi: androidApp!.abi,
+                          triple: boundary.target.triple,
+                          targetKey: shared.targetKey,
+                          abiFingerprint,
+                          loweringFingerprint: shared.loweringFingerprint,
+                          bindings,
+                          generatedDirectory: directory,
+                          sources: [...sources],
+                          sourceRoots: [...sourceRoots],
+                          includeRoots: [...includeRoots],
+                      },
                   ],
-            sourceRoots: [directory, ...(c?.sourceRoots ?? [])],
-            includeRoots: [directory, ...(c?.includeRoots ?? [])],
-            ...(c?.pkgConfig?.length ? { pkgConfig: c.pkgConfig } : {}),
-            assets: shared.assets,
-            ...(c ? { inputs: cInputs(c, module) } : {}),
-            generated: ctx.generatedInputs(files),
-            additionalFingerprints: shared.additionalFingerprints,
-        };
+                  templateVersion: ANDROID_TEMPLATE_VERSION,
+                  appName: androidApp!.name,
+                  app: androidRecipeMetadata(androidApp!),
+                  assets: shared.assets,
+                  ...(c ? { inputs: cInputs(c, module) } : {}),
+                  generated: ctx.generatedInputs(files),
+                  additionalFingerprints: shared.additionalFingerprints,
+              }
+            : {
+                  schemaVersion: shared.schemaVersion,
+                  profile: 'c-native',
+                  targetKey: shared.targetKey,
+                  abiVersion: shared.abiVersion,
+                  generatorVersion: shared.generatorVersion,
+                  abiFingerprint,
+                  loweringFingerprint: shared.loweringFingerprint,
+                  output: 'executable',
+                  module,
+                  bindings,
+                  executable,
+                  sources,
+                  sourceRoots,
+                  includeRoots,
+                  ...(c && 'pkgConfig' in c && c.pkgConfig?.length
+                      ? { pkgConfig: c.pkgConfig }
+                      : {}),
+                  assets: shared.assets,
+                  ...(c ? { inputs: cInputs(c, module) } : {}),
+                  generated: ctx.generatedInputs(files),
+                  additionalFingerprints: shared.additionalFingerprints,
+              };
         return { files, recipe, abiFingerprint };
     },
 };

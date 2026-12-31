@@ -5,6 +5,7 @@
 /** The compiler-defined profiles this project implements (stage 2 renders their bindings). */
 export type BoundaryProfile =
     | 'c-native'
+    | 'c-android'
     | 'go-native'
     | 'ts-node'
     | 'ts-browser'
@@ -33,8 +34,17 @@ export const isDirectWasmProfile = (profile: BoundaryProfile): boolean =>
 export const isTsProfile = (profile: BoundaryProfile): boolean =>
     profile === 'ts-node' || profile === 'ts-browser';
 
-/** Profiles whose foreign side is C (native executables). */
-export const isCProfile = (profile: BoundaryProfile): boolean => profile === 'c-native';
+/** The C profiles: the same emitter and reference bindings, different host products. */
+export const isCNativeProfile = (profile: BoundaryProfile): profile is 'c-native' =>
+    profile === 'c-native';
+
+export const isCAndroidProfile = (profile: BoundaryProfile): profile is 'c-android' =>
+    profile === 'c-android';
+
+/** Profiles whose foreign side is C (native executables or Android packages). */
+export const isCProfile = (profile: BoundaryProfile): profile is 'c-native' | 'c-android' =>
+    isCNativeProfile(profile) || isCAndroidProfile(profile);
+export type CProfile = 'c-native' | 'c-android';
 
 /**
  * ABI 1 is the data-only boundary; ABI 2 adds top-level resource handles and call borrows; ABI 3

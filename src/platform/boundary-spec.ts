@@ -2,7 +2,7 @@ import type { CheckedProgram } from '../modules.ts';
 import type { SourceUnit } from '../sources.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import type { CheckOptions } from '../check-options.ts';
-import { isBrowserProfile } from '../boundary/types.ts';
+import { isBrowserProfile, isCProfile } from '../boundary/types.ts';
 import type { AssemblyInput, BindingFileInput, BoundarySpec } from '../boundary/types.ts';
 import { fail, type LocalPlatform, type PlatformAdapter } from './manifest.ts';
 import type { HostedOperation } from './bindings.ts';
@@ -11,7 +11,7 @@ function checkEntryPolicy(config: SourceUnit, adapter: PlatformAdapter): void {
     if (adapter.entryPolicy !== 'repeatable') return;
     // A C or Go executable links the adapter's own main, which can drive multiple entries just
     // like an embedding host. Other executable profiles retain their single-entry policy.
-    if (adapter.profile === 'c-native' || adapter.profile === 'go-native') return;
+    if (isCProfile(adapter.profile) || adapter.profile === 'go-native') return;
     const embedded =
         adapter.product === 'embedded' ||
         (adapter.product === undefined && isBrowserProfile(adapter.profile));

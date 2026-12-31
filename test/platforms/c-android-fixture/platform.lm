@@ -1,0 +1,3 @@
+platform "local:c-android-fixture"
+requires { main :: () => () }
+exposes []

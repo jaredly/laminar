@@ -10,7 +10,12 @@ import { dirname, join } from 'node:path';
 import type { TargetConfig } from '@/src/backend/target.ts';
 import type { BoundaryDiagnostic, BoundaryProfile } from '@/src/boundary/types.ts';
 import type { EmittedBoundary } from '@/src/boundary/emit/types.ts';
-import type { ArtifactFileRole, ArtifactKind } from '@/src/boundary/assemble/artifact.ts';
+import type {
+    ArtifactAndroidPackage,
+    ArtifactFileRole,
+    ArtifactKind,
+} from '@/src/boundary/assemble/artifact.ts';
+import type { AssemblyRecipe } from '@/src/boundary/emit/types.ts';
 import type { InputMaterializer, InputProblem } from '@/src/boundary/assemble/inputs.ts';
 import {
     describeToolFailure,
@@ -231,6 +236,8 @@ export type AssemblyOutputContext = {
 export type AssemblyKindContext = {
     /** True when the recipe's product is a module imported by a host, not a runnable executable. */
     readonly browserProduct: boolean;
+    /** Resolved toolchain for built artifacts; absent during pure emission. */
+    readonly toolchain?: ResolvedToolchain;
 };
 
 export type ToolchainDriverContext = {
@@ -239,6 +246,8 @@ export type ToolchainDriverContext = {
     readonly environment: NodeJS.ProcessEnv;
     /** pkg-config modules declared by the recipe, when the profile uses them. */
     readonly pkgConfig?: readonly string[];
+    /** The emitted recipe, when a driver resolves profile-specific toolchain details from it. */
+    readonly recipe?: AssemblyRecipe;
 };
 
 export type ToolchainContribution = {
@@ -267,6 +276,11 @@ export interface AssemblyDriver {
     recordOutputs?(emitted: EmittedBoundary, ctx: AssemblyOutputContext): void;
     /** Artifact kind recorded in the description for a staged artifact. */
     artifactKind(emitted: EmittedBoundary, ctx: AssemblyKindContext): ArtifactKind;
+    /** Optional package metadata recorded in an Android artifact description. */
+    artifactAndroid?(
+        emitted: EmittedBoundary,
+        ctx: AssemblyKindContext,
+    ): ArtifactAndroidPackage | undefined;
     /** Fingerprint-visible flags; `state` carries staging facts such as Go vendoring. */
     buildFlags(
         emitted: EmittedBoundary,

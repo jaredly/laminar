@@ -9,6 +9,7 @@ import { targetKey } from '@/src/backend/target.ts';
 import type { AssemblyDriver, ToolchainDriverContext } from '@/src/backend/boundary-assemble.ts';
 import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalJson } from '../fingerprint.ts';
+import type { AssemblyRecipe } from '../emit/types.ts';
 import type { BoundaryProfile } from '../types.ts';
 
 export type ResolvedLibrary = {
@@ -27,6 +28,48 @@ export type ResolvedPkgConfig = {
     readonly libs: readonly string[];
 };
 
+/** Resolved Android SDK/NDK/Gradle/Java/SDL2 host details used by the c-android driver. */
+export type ResolvedAndroidToolchain = {
+    /** The primary ABI (first in `abis`), retained for single-ABI callers. */
+    readonly abi: string;
+    /** Every ABI in package order. */
+    readonly abis: readonly string[];
+    /** Primary ABI target triple. */
+    readonly triple: string;
+    /** Per-ABI target triples and target keys derived from the probed NDK clang version. */
+    readonly abiTargets: readonly {
+        readonly abi: string;
+        readonly triple: string;
+        readonly targetKey: string;
+    }[];
+    readonly sdkRoot: string;
+    readonly ndkRoot: string;
+    readonly ndkClang: string;
+    readonly gradle: string;
+    readonly java: string;
+    readonly adb: string;
+    readonly sdkPlatform: string;
+    readonly platformVersion: string;
+    readonly buildToolsVersion: string;
+    readonly agpVersion: string;
+    readonly gradleVersion: string;
+    readonly gradleWrapperVersion: string;
+    readonly javaVersion: string;
+    readonly adbVersion: string;
+    readonly sdl2Root: string;
+    readonly sdl2Version: string;
+    readonly sdl2IncludeDir: string;
+    /** Primary ABI SDL2 library directory, retained for single-ABI callers. */
+    readonly sdl2LibDir: string;
+    /** Per-ABI SDL2 library directories. */
+    readonly sdl2LibDirs: Readonly<Record<string, string>>;
+    readonly sdl2JavaDir: string;
+    readonly sdl2Fingerprint: string;
+    readonly templateFingerprint: string;
+    /** Release signing identity, present for `artifact: "aab"` builds. */
+    readonly releaseSigningFingerprint?: string;
+};
+
 export type ResolvedToolchain = {
     /** Stable selected-toolchain identity, e.g. `clang` or `go`. */
     /** True only when compiler/linker, SDK or Go distribution and implicit inputs are tracked. */
@@ -40,6 +83,8 @@ export type ResolvedToolchain = {
     readonly sdk?: { readonly id: string; readonly fingerprint: string | null } | null;
     /** pkg-config modules resolved for this build; absent when none were declared. */
     readonly pkgConfig?: ResolvedPkgConfig;
+    /** Android host tools and prepared SDL2 identity; absent for other profiles. */
+    readonly android?: ResolvedAndroidToolchain;
 };
 
 export type ToolchainRequest = {
@@ -50,6 +95,8 @@ export type ToolchainRequest = {
     readonly driver: AssemblyDriver;
     /** pkg-config modules declared by the recipe, when the profile uses them. */
     readonly pkgConfig?: readonly string[];
+    /** The emitted recipe, for profile-specific toolchain resolution such as Android SDK levels. */
+    readonly recipe?: AssemblyRecipe;
 };
 
 export type ToolchainResolver = (request: ToolchainRequest) => ResolvedToolchain;
@@ -69,16 +116,41 @@ export class ToolchainError extends Error {
 export const fingerprintParts = (parts: unknown): string =>
     `sha256:${stableHash(canonicalJson(parts))}`;
 
+/**
+ * Windows `.bat`/`.cmd` tools (notably Gradle) cannot be spawned directly without a shell. Wrap
+ * them in `cmd.exe /d /s /c` with quoted arguments; `shell: false` is still used so no other
+ * shell expansion happens.
+ */
+function toolInvocation(
+    command: string,
+    args: readonly string[],
+    _environment: NodeJS.ProcessEnv,
+): { command: string; args: string[]; shell: boolean } {
+    if (process.platform !== 'win32' || !/\.(?:cmd|bat)$/i.test(command))
+        return { command, args: [...args], shell: false };
+    // Windows batch launchers (Gradle's gradle.bat, test shims) are not PE executables. cmd.exe
+    // is the only way to run them; quote every argument for cmd and reject control characters.
+    const quote = (value: string): string => {
+        if (/[\r\n\0]/.test(value))
+            throw Error('Windows batch tool argument has control characters');
+        return /[\s"&|<>^()%!,;=]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+    };
+    const line = `${quote(command)} ${args.map(quote).join(' ')}`.trim();
+    return { command: line, args: [], shell: true };
+}
+
 /** Run a short toolchain probe and capture its trimmed combined output. */
 export const probe = (
     command: string,
     args: readonly string[],
     environment: NodeJS.ProcessEnv,
 ): { status: number | null; text: string } => {
-    const result = spawnSync(command, [...args], {
+    const invocation = toolInvocation(command, args, environment);
+    const result = spawnSync(invocation.command, invocation.args, {
         encoding: 'utf8',
         env: environment,
         timeout: 20000,
+        shell: invocation.shell,
     });
     return {
         status: result.status,
@@ -135,6 +207,7 @@ export const localToolchainResolver: ToolchainResolver = (request) => {
         target: request.target,
         environment: request.environment,
         ...(request.pkgConfig !== undefined ? { pkgConfig: request.pkgConfig } : {}),
+        ...(request.recipe !== undefined ? { recipe: request.recipe } : {}),
     };
     const resolve = request.driver.toolchain?.(ctx).resolve;
     if (!resolve)
@@ -276,13 +349,14 @@ export function runTool(
     args: readonly string[],
     options: { readonly cwd?: string; readonly env: NodeJS.ProcessEnv; readonly timeout?: number },
 ): ToolRunResult {
-    const result = spawnSync(command, [...args], {
+    const invocation = toolInvocation(command, args, options.env);
+    const result = spawnSync(invocation.command, invocation.args, {
         cwd: options.cwd,
         env: options.env,
         encoding: 'utf8',
         timeout: options.timeout ?? 120000,
         maxBuffer: 64 * 1024 * 1024,
-        shell: false,
+        shell: invocation.shell,
     });
     return {
         status: result.status,
