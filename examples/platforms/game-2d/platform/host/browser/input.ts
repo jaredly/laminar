@@ -1,6 +1,7 @@
 // Pure per-frame input buffering for the browser game-2d host. Physical keys and virtual keys
 // (the platform-drawn touch buttons) are separate sources whose held keys are unioned into
 // `keysDown`; press and release edges are emitted only when the union gains or loses a key.
+import { createPointerTracker } from './pointer.ts';
 import type { GameInput } from './state.ts';
 
 export type MouseButton = 'left' | 'middle' | 'right';
@@ -22,6 +23,11 @@ export type GameInputBuffer = {
     virtualKeyDown(pointerId: number, key: string): void;
     virtualKeyUp(pointerId: number): void;
     virtualKeyCancel(pointerId: number): void;
+    pointerDown(pointerId: number, pointerType: string, x: number, y: number): void;
+    pointerMove(pointerId: number, pointerType: string, x: number, y: number): void;
+    pointerUp(pointerId: number, pointerType: string, x?: number, y?: number): void;
+    pointerCancel(pointerId: number, pointerType: string): void;
+    clearTouches(): void;
     clear(): void;
     flush(): GameInput;
 };
@@ -35,6 +41,7 @@ export function createGameInputBuffer(): GameInputBuffer {
     const physicalKeys = new Map<string, string>();
     const virtualPointers = new Map<number, string>();
     const buttons = new Set<MouseButton>();
+    const pointers = createPointerTracker();
 
     let keysPressed: string[] = [];
     let keysReleased: string[] = [];
@@ -121,6 +128,21 @@ export function createGameInputBuffer(): GameInputBuffer {
         },
         virtualKeyUp: releaseVirtualPointer,
         virtualKeyCancel: releaseVirtualPointer,
+        pointerDown(pointerId, pointerType, nextX, nextY) {
+            pointers.pointerDown(pointerId, pointerType, nextX, nextY);
+        },
+        pointerMove(pointerId, pointerType, nextX, nextY) {
+            pointers.pointerMove(pointerId, pointerType, nextX, nextY);
+        },
+        pointerUp(pointerId, pointerType, nextX, nextY) {
+            pointers.pointerUp(pointerId, pointerType, nextX, nextY);
+        },
+        pointerCancel(pointerId, pointerType) {
+            pointers.pointerCancel(pointerId, pointerType);
+        },
+        clearTouches() {
+            pointers.clear();
+        },
         clear() {
             const heldKeys = keysDown();
             physicalKeys.clear();
@@ -129,8 +151,10 @@ export function createGameInputBuffer(): GameInputBuffer {
             const heldButtons = [...buttons];
             buttons.clear();
             for (const button of heldButtons) mouseReleased.push(button);
+            pointers.clear();
         },
         flush() {
+            const touches = pointers.flush();
             const input: GameInput = {
                 mouseX: x,
                 mouseY: y,
@@ -140,9 +164,9 @@ export function createGameInputBuffer(): GameInputBuffer {
                 keysDown: keysDown(),
                 keysPressed,
                 keysReleased,
-                touchesDown: [],
-                touchesPressed: [],
-                touchesReleased: [],
+                touchesDown: touches.touchesDown,
+                touchesPressed: touches.touchesPressed,
+                touchesReleased: touches.touchesReleased,
                 wheel: wheelDelta,
                 quit: quitRequested,
             };

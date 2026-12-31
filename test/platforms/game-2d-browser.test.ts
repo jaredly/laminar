@@ -1,7 +1,8 @@
-// Phase 2 of docs/plans/game-2d-touch-controls.md, in a real touch-emulated browser: Pong's
-// platform-drawn virtual keys render as accessible buttons below the canvas, holding ▲ moves the
-// left paddle, releasing it stops the paddle, and touching the controls or the Keys-mode canvas
-// produces no mouse button events.
+// Phases 2 and 4 of docs/plans/game-2d-touch-controls.md, in a real touch-emulated browser:
+// Pong's platform-drawn virtual keys render as accessible buttons below the canvas, holding ▲
+// moves the left paddle, releasing it stops the paddle, and touching the controls or the
+// Keys-mode canvas produces no mouse button events. A Native-mode app receives canvas touches
+// without emulated mouse buttons and without scrolling the page.
 //
 // Uses the built playground and the Chromium that `test/browser/chromium.ts` finds. A missing build
 // or Chromium is a visible skip; `LAMINAR_REQUIRE_BROWSER=1` and `LAMINAR_REQUIRE_BUILD=1` make
@@ -99,7 +100,85 @@ function leftPaddleMoved(args: { initial: number; direction: number }): boolean 
     return args.direction < 0 ? center < args.initial - 20 : center > args.initial + 20;
 }
 
-suite('Pong virtual keys in a touch-emulated browser', () => {
+const NATIVE_PROBE_APP = `app { pf: platform "../platform" }
+
+type State = {
+    touchDown: Bool,
+    sawPressed: Bool,
+    sawReleased: Bool,
+    sawMouse: Bool,
+    ticks: Int,
+}
+
+width :: U32
+const width = 800
+height :: U32
+const height = 600
+title :: String
+const title = "Native Touch Probe"
+fps :: U32
+const fps = 60
+touch :: Input.TouchMode
+const touch = Input.TouchMode.Native
+
+fn hasTouch(touches: List(Input.Touch)): Bool {
+    match touches {
+        [] -> false
+        [_, ...rest] -> true
+    }
+}
+
+fn init(): State {
+    State.{touchDown: false, sawPressed: false, sawReleased: false, sawMouse: false, ticks: 0}
+}
+
+fn step(mut ~state: mut ~State, input: Input) {
+    state.touchDown = hasTouch(input.touchesDown)
+    if hasTouch(input.touchesPressed) { state.sawPressed = true } else { () }
+    if hasTouch(input.touchesReleased) { state.sawReleased = true } else { () }
+    let mouse = Input.mouseHeld(input, "left") || Input.buttonPressed(input, "left") || Input.buttonReleased(input, "left")
+    if mouse { state.sawMouse = true } else { () }
+    state.ticks = state.ticks + 1
+    ()
+}
+
+fn block(on: Bool, x: Float) {
+    if on { Draw.rect(x, 20.0, 40.0, 40.0, true, Draw.white()) } else { () }
+}
+
+fn draw(~state: ~State) {
+    Draw.clear(Draw.black())
+    block(state.touchDown, 20.0)
+    block(state.sawPressed, 80.0)
+    block(state.sawReleased, 140.0)
+    block(state.sawMouse, 200.0)
+}
+
+fn done(~_state: ~State): Bool { false }
+`;
+
+type NativeProbeState = {
+    down: boolean;
+    pressed: boolean;
+    released: boolean;
+    mouse: boolean;
+};
+
+function nativeProbeState(): NativeProbeState | undefined {
+    const canvas = document.querySelector<HTMLCanvasElement>(
+        'canvas[aria-label="Native Touch Probe game screen"]',
+    );
+    if (!canvas) return undefined;
+    const context = canvas.getContext('2d');
+    if (!context) return undefined;
+    const white = (x: number) => {
+        const data = context.getImageData(x + 20, 40, 1, 1).data;
+        return data[0]! >= 250 && data[1]! >= 250 && data[2]! >= 250;
+    };
+    return { down: white(20), pressed: white(80), released: white(140), mouse: white(200) };
+}
+
+suite('game-2d touch input in a touch-emulated browser', () => {
     let server: ReturnType<typeof Bun.serve> | undefined;
     let browser: Browser | undefined;
     let context: BrowserContext | undefined;
@@ -253,5 +332,114 @@ suite('Pong virtual keys in a touch-emulated browser', () => {
             () => (window as unknown as { __game2dMouseEvents: string[] }).__game2dMouseEvents,
         );
         expect(mouseEvents).toEqual([]);
+    });
+
+    test('Native mode delivers canvas touches without mouse buttons or page scroll', async () => {
+        const base = 'examples/platforms/game-2d/apps/pong.lm';
+        await page.goto(`${origin}/`, { waitUntil: 'load' });
+        // Wait for the first document to mount and clear its unedited scratchpad before injecting
+        // a Native-mode source under the Pong example path.
+        await page.getByRole('button', { name: 'Run', exact: true }).waitFor({ timeout: 30_000 });
+        await page.waitForTimeout(100);
+        await page.evaluate(
+            ({ base, code }) => {
+                localStorage.setItem(
+                    'laminar-playground-scratchpad',
+                    JSON.stringify({ base, code }),
+                );
+            },
+            { base, code: NATIVE_PROBE_APP },
+        );
+        await page.goto(`${origin}/?example=${encodeURIComponent(base)}`, { waitUntil: 'load' });
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+
+        const canvas = page.locator('canvas[aria-label="Native Touch Probe game screen"]');
+        await canvas.waitFor({ state: 'visible', timeout: 60_000 });
+        await canvas.scrollIntoViewIfNeeded();
+        expect(
+            await page.evaluate(
+                () =>
+                    getComputedStyle(
+                        document.querySelector<HTMLCanvasElement>(
+                            'canvas[aria-label="Native Touch Probe game screen"]',
+                        )!,
+                    ).touchAction,
+            ),
+        ).toBe('none');
+
+        await page.evaluate(() => {
+            const events: string[] = [];
+            const state = window as unknown as { __game2dMouseEvents?: string[] };
+            state.__game2dMouseEvents = events;
+            const record = (event: MouseEvent) => {
+                events.push(`${event.type}:${(event.target as Element | null)?.tagName ?? '?'}`);
+            };
+            document.addEventListener('mousedown', record, true);
+            document.addEventListener('mouseup', record, true);
+            document.addEventListener(
+                'mousemove',
+                (event) => {
+                    if (event.target instanceof HTMLCanvasElement) record(event);
+                },
+                true,
+            );
+        });
+
+        const waitForProbe = async (want: Partial<NativeProbeState>) => {
+            const deadline = Date.now() + 5_000;
+            for (;;) {
+                const state = await page.evaluate(nativeProbeState);
+                if (
+                    state &&
+                    Object.entries(want).every(
+                        ([key, value]) => state[key as keyof NativeProbeState] === value,
+                    )
+                )
+                    return state;
+                if (Date.now() > deadline)
+                    throw new Error(
+                        `Native probe did not reach ${JSON.stringify(want)}: ${JSON.stringify(state)}`,
+                    );
+                await page.waitForTimeout(25);
+            }
+        };
+
+        const initial = await waitForProbe({
+            down: false,
+            pressed: false,
+            released: false,
+            mouse: false,
+        });
+        expect(initial).toEqual({ down: false, pressed: false, released: false, mouse: false });
+
+        const box = await canvas.boundingBox();
+        if (!box) throw new Error('the Native probe canvas has no layout box');
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        const scrollBefore = await page.evaluate(() => window.scrollY);
+        try {
+            await cdp.send('Input.dispatchTouchEvent', {
+                type: 'touchStart',
+                touchPoints: [{ x, y, id: 11 }],
+            });
+            await waitForProbe({ down: true, pressed: true, mouse: false });
+            await cdp.send('Input.dispatchTouchEvent', {
+                type: 'touchMove',
+                touchPoints: [{ x, y: y - 120, id: 11 }],
+            });
+            await waitForProbe({ down: true, mouse: false });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            const ended = await waitForProbe({ down: false, released: true, mouse: false });
+            expect(ended.pressed).toBe(true);
+        } finally {
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        }
+
+        expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+        expect(
+            await page.evaluate(
+                () => (window as unknown as { __game2dMouseEvents: string[] }).__game2dMouseEvents,
+            ),
+        ).toEqual([]);
     });
 });

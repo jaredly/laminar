@@ -11,11 +11,20 @@ import {
     keyAccessibleName,
     mouseButtonFor,
 } from './input.ts';
+import { isTouchPointer, logicalCanvasPoint } from './pointer.ts';
 import { gamePlatformReducer, type GameEvent, type GameState } from './state.ts';
 
 const suppressDefault = (key: string) => key === ' ' || key.startsWith('Arrow');
 const coarsePointerQuery = '(pointer: coarse), (any-pointer: coarse)';
-const pointerIsTouch = (pointerType: string) => pointerType === 'touch' || pointerType === 'pen';
+
+function touchGeneratedMouse(event: React.MouseEvent): boolean {
+    const source = (
+        event.nativeEvent as MouseEvent & {
+            sourceCapabilities?: { firesTouchEvents?: boolean };
+        }
+    ).sourceCapabilities;
+    return source?.firesTouchEvents === true;
+}
 
 function initialCoarsePointer(): boolean {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -42,6 +51,7 @@ function GameView({
     const fps = config?.fps;
     const touchKeys = config?.touch.tag === 'Keys' ? config.touch.items[0] : undefined;
     const keysMode = touchKeys !== undefined;
+    const nativeMode = config?.touch.tag === 'Native';
     const showTouchControls =
         touchKeys !== undefined && touchKeys.length > 0 && (coarsePointer || touchSeen);
 
@@ -107,13 +117,18 @@ function GameView({
             const button = mouseButtonFor(event.button);
             if (button) input.current.mouseUp(button);
         };
+        const clearHidden = () => {
+            if (document.visibilityState === 'hidden') clearHeld();
+        };
         screen.addEventListener('wheel', wheel, { passive: false });
         window.addEventListener('mouseup', releaseMouse);
         window.addEventListener('blur', clearHeld);
+        document.addEventListener('visibilitychange', clearHidden);
         return () => {
             screen.removeEventListener('wheel', wheel);
             window.removeEventListener('mouseup', releaseMouse);
             window.removeEventListener('blur', clearHeld);
+            document.removeEventListener('visibilitychange', clearHidden);
         };
     }, [active, config]);
 
@@ -121,7 +136,7 @@ function GameView({
         const screen = canvas.current;
         if (!keysMode || !screen) return;
         const ignorePointer = (event: PointerEvent) => {
-            if (pointerIsTouch(event.pointerType)) event.preventDefault();
+            if (isTouchPointer(event.pointerType)) event.preventDefault();
         };
         const ignoreTouch = (event: TouchEvent) => {
             event.preventDefault();
@@ -136,8 +151,85 @@ function GameView({
         };
     }, [keysMode, config]);
 
+    React.useEffect(() => {
+        const screen = canvas.current;
+        if (!nativeMode || !active || !screen) return;
+        const pointFor = (event: PointerEvent) => {
+            const rect = screen.getBoundingClientRect();
+            return logicalCanvasPoint(
+                event.clientX,
+                event.clientY,
+                rect,
+                screen.width,
+                screen.height,
+            );
+        };
+        const onPointerDown = (event: PointerEvent) => {
+            if (!isTouchPointer(event.pointerType)) return;
+            event.preventDefault();
+            try {
+                screen.setPointerCapture(event.pointerId);
+            } catch {
+                // A synthetic or already-ended pointer has no capture to take.
+            }
+            const point = pointFor(event);
+            if (!point) return;
+            input.current.pointerDown(event.pointerId, event.pointerType, point.x, point.y);
+            screen.focus({ preventScroll: true });
+        };
+        const onPointerMove = (event: PointerEvent) => {
+            if (!isTouchPointer(event.pointerType)) return;
+            event.preventDefault();
+            const point = pointFor(event);
+            if (!point) return;
+            input.current.pointerMove(event.pointerId, event.pointerType, point.x, point.y);
+        };
+        const onPointerUp = (event: PointerEvent) => {
+            if (!isTouchPointer(event.pointerType)) return;
+            event.preventDefault();
+            const point = pointFor(event);
+            if (point)
+                input.current.pointerUp(event.pointerId, event.pointerType, point.x, point.y);
+            else input.current.pointerUp(event.pointerId, event.pointerType);
+            try {
+                screen.releasePointerCapture(event.pointerId);
+            } catch {
+                // A synthetic or already-ended pointer has no capture to release.
+            }
+        };
+        const onPointerCancel = (event: PointerEvent) => {
+            if (!isTouchPointer(event.pointerType)) return;
+            event.preventDefault();
+            input.current.pointerCancel(event.pointerId, event.pointerType);
+        };
+        const onLostPointerCapture = (event: PointerEvent) => {
+            if (!isTouchPointer(event.pointerType)) return;
+            input.current.pointerCancel(event.pointerId, event.pointerType);
+        };
+        const onTouch = (event: TouchEvent) => {
+            event.preventDefault();
+        };
+        screen.addEventListener('pointerdown', onPointerDown, { passive: false });
+        screen.addEventListener('pointermove', onPointerMove, { passive: false });
+        screen.addEventListener('pointerup', onPointerUp, { passive: false });
+        screen.addEventListener('pointercancel', onPointerCancel, { passive: false });
+        screen.addEventListener('lostpointercapture', onLostPointerCapture);
+        screen.addEventListener('touchstart', onTouch, { passive: false });
+        screen.addEventListener('touchmove', onTouch, { passive: false });
+        return () => {
+            screen.removeEventListener('pointerdown', onPointerDown);
+            screen.removeEventListener('pointermove', onPointerMove);
+            screen.removeEventListener('pointerup', onPointerUp);
+            screen.removeEventListener('pointercancel', onPointerCancel);
+            screen.removeEventListener('lostpointercapture', onLostPointerCapture);
+            screen.removeEventListener('touchstart', onTouch);
+            screen.removeEventListener('touchmove', onTouch);
+            input.current.clearTouches();
+        };
+    }, [nativeMode, active, config]);
+
     const revealFromPointer = (event: React.PointerEvent) => {
-        if (pointerIsTouch(event.pointerType)) setTouchSeen(true);
+        if (isTouchPointer(event.pointerType)) setTouchSeen(true);
     };
 
     const pressTouchKey = (event: React.PointerEvent<HTMLButtonElement>, key: string) => {
@@ -161,12 +253,15 @@ function GameView({
 
     const updateMouse = (event: React.MouseEvent<HTMLCanvasElement>) => {
         const screen = event.currentTarget;
-        const rect = screen.getBoundingClientRect();
-        if (!rect.width || !rect.height) return;
-        input.current.mouseMove(
-            ((event.clientX - rect.left) * screen.width) / rect.width,
-            ((event.clientY - rect.top) * screen.height) / rect.height,
+        const point = logicalCanvasPoint(
+            event.clientX,
+            event.clientY,
+            screen.getBoundingClientRect(),
+            screen.width,
+            screen.height,
         );
+        if (!point) return;
+        input.current.mouseMove(point.x, point.y);
     };
 
     return (
@@ -208,8 +303,8 @@ function GameView({
                         maxWidth: '100%',
                         height: 'auto',
                         flexShrink: 0,
-                        touchAction: keysMode ? 'none' : undefined,
-                        userSelect: keysMode ? 'none' : undefined,
+                        touchAction: keysMode || nativeMode ? 'none' : undefined,
+                        userSelect: keysMode || nativeMode ? 'none' : undefined,
                     }}
                     tabIndex={0}
                     aria-label={config.title ? `${config.title} game screen` : 'Game screen'}
@@ -219,13 +314,13 @@ function GameView({
                         if (active) event.preventDefault();
                     }}
                     onMouseMove={(event) => {
-                        if (active) updateMouse(event);
+                        if (active && !touchGeneratedMouse(event)) updateMouse(event);
                     }}
                     onMouseUp={(event) => {
-                        if (active) updateMouse(event);
+                        if (active && !touchGeneratedMouse(event)) updateMouse(event);
                     }}
                     onMouseDown={(event) => {
-                        if (!active) return;
+                        if (!active || touchGeneratedMouse(event)) return;
                         event.currentTarget.focus({ preventScroll: true });
                         updateMouse(event);
                         const button = mouseButtonFor(event.button);

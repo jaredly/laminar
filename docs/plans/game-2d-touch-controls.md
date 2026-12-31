@@ -166,6 +166,8 @@ Status: complete.
 
 ### 4. Browser multitouch capture in `Native` mode (complex)
 
+Status: complete.
+
 - Add a pure pointer tracker beside the browser host. It accepts pointer down/move/up/cancel and
   clear, keeps only touch and pen pointers (mouse stays on the existing mouse path), assigns
   stable ids, stores the latest logical position, and buffers presses and releases until the
