@@ -45,3 +45,7 @@ Pass the compiler's `pure` option for playground flows that need it.
   preserve the expected document lifecycle. Check cursor and undo behavior, keyboard shortcuts,
   and focus isolation between editor and program input.
 - Run, Stop, program input and output work through the integrated editor.
+
+## Plan
+
+See [the implementation plan](../plans/playground-lsp-editor.md).

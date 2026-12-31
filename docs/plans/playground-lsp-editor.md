@@ -1,0 +1,214 @@
+# LSP editing for the web playground: implementation plan
+
+Implements the recommendation in [the editor spike](../spikes/playground-lsp-editor.md) for
+[the playground language server task](../tasks/playground-language-server.md): replace CodeJar with
+CodeMirror 6 and `@codemirror/lsp-client`, talking to the shared language server inside the
+existing checker worker.
+
+Done means: the playground shows diagnostics, hover, completion, signature help, go to definition
+(F12 and Mod-click), references, rename, formatting and inferred-type CodeLens rows that can insert
+a signature; Run, Stop, program input and output still work; CodeJar is gone; and the task's
+acceptance list passes.
+
+## Design decisions
+
+- **A second project adapter, not a virtual `node:fs`.**
+  `src/language-service/filesystem.ts` discovers projects by walking a disk (`.git`,
+  `laminar.lock.json`, sibling applications). The playground's rules are different and already
+  defined by `src/document-checker.ts`: a header selects a bundled platform, otherwise the default
+  platform, otherwise a plain file. The browser gets its own small adapter that follows those
+  rules, so that the editor and Run agree. It shares the platform input construction with the
+  checker instead of copying it.
+- **`pure` becomes a language-server setting.** `WorkspaceConfiguration` has no `pure` field today,
+  so the stdio server cannot check pure syntax. Adding it to the shared settings lets both
+  transports be given the same options, which the parity test needs.
+- **The server runs in the checker worker on its own `MessagePort`.** JSON-RPC does not share the
+  checker's request ids. Both use one `ItemCache` session.
+- **Share checked items, not whole snapshots, at first.** Inspection and Run lower the program;
+  the editor path analyzes it. Phase 3 measures what the shared cache saves. Phase 8 unifies them
+  only if the measurement says so.
+- **The checker client keeps owning the worker.** It announces each new worker, and the language
+  client reconnects. LSP requests are not watched by the checker's watchdog. A hung analysis is
+  still caught, because every edit also sends an inspection, which is watched.
+- **Definitions in bundled files open a read-only view** in the editor panel, with a way back. The
+  view has highlighting but no language features of its own.
+- **Semantic colors stay where they come from.** The `highlights` from inspection become CodeMirror
+  decorations. CodeMirror maps them through edits, so `web/shift-highlights.ts` is deleted. LSP
+  semantic tokens are not used. The `title` tooltip on names is removed because it would overlap
+  the LSP hover. This loses the sentence listing a function's effects and errors, which its type
+  in the hover still shows.
+- **One editor state per selected example.** Switching examples starts fresh undo history.
+  Revert, New and Autoformat on the same example are ordinary undoable transactions.
+- **No CodeJar fallback.** `codejar`, `web/edit-history.ts` and `react-simple-code-editor`
+  (already imported nowhere) are removed.
+
+## Out of scope
+
+Inlay hints, semantic tokens, a code action (quick fix) UI, multi-file editing, and Monaco.
+
+## Phases
+
+Phases 1 to 3 change no UI and can be merged while CodeJar is still in place. Phases 4 to 7 should
+merge together, so that `main` never has a half-migrated editor. Run only the targeted tests named
+in each phase, plus `bun run typecheck` and `bun run format:check`.
+
+### Phase 1: browser project adapter (complex)
+
+Files: new `src/language-service/virtual-project.ts`, `src/project-files.ts`,
+`src/default-platform.ts`, `src/language-service/filesystem.ts` (types only),
+`src/lsp/server.ts` (`readSettings`).
+
+- Add `pure?: boolean` to `WorkspaceConfiguration`, read it in `readSettings`, and pass it through
+  every `prepareProject` path in `filesystem.ts`, including the plain-file path, which today passes
+  only `host`, `sourceRoot` and `session` to `analyzeEditorProgram`.
+- Split `prepareBundledPlatform` into a function that builds the `PlatformCheckInput` and the
+  existing function that prepares it. Move the `SourceOriginMap` construction out of
+  `defaultPlatformInput` into a helper both use, so that bundled-platform diagnostics and spans
+  land in the authored document and not in the injected imports or entry link.
+- Write `analyzeVirtualDocument(document, { pure, session, defaultPlatform })`, returning a
+  `DocumentAnalysis` through `analyzeDocument`, with the same three-way selection as
+  `checkDocumentSource`: `analyzePlatformProject` and `analyzePlatformProjectForEditor` for bundled
+  platforms, the `analyzeDefaultPlatform*` pair for the default platform, and
+  `analyzeEditorProgram` with `defaultPlatformSelection()` otherwise.
+- The module must import nothing from `node:*`.
+
+Tests: new `test/language-service/virtual-project.test.ts`, covering a default-platform document, a
+pure document, a bundled platform with an imported module (definition lands in that module), a
+syntax error, a type error, and a missing import. For each, the diagnostic codes match what
+`checkPlaygroundSource` reports. Include a document whose top-level expressions only check as REPL
+cells, and record in the test what the editor reports for it. It should match the inspection pane.
+
+### Phase 2: worker server and transport (complex)
+
+Files: new `src/lsp/browser.ts`, `src/lsp/server.ts`, `web/checker.worker.ts`,
+`web/checker-protocol.ts`, `web/checker-client.ts`, `web/item-tiers.ts`.
+
+- `src/lsp/browser.ts` exports `serveLanguageServer(port, session, hooks)`. It uses
+  `createConnection` from `vscode-languageserver/browser` with `BrowserMessageReader` and
+  `BrowserMessageWriter`, and registers the shared handlers with a `Workspace` whose document
+  URIs are `laminar://files<virtual path>`.
+- Export the `Workspace` type and add an optional `prepare(uri): Promise<void>` to it, awaited
+  before an analysis. The browser implements it with `prepareTiers`, so that the first analysis
+  does not run cold ahead of the prebuilt cache (the server checks after 150 ms, inspection after
+  300 ms). Record the keys read (`ItemCache.recordKeys`) and commit them under a new `edit` scope.
+- Add a custom `laminar/documentContent` request returning the text of a bundled file, for the
+  read-only view.
+- The worker accepts `{ kind: 'lsp-connect' }` with a transferred port, before its existing request
+  handling, and disposes any previous connection.
+- `CheckerClient` gains `onWorker(listener)`, called for the current worker and after every
+  respawn, plus a way to post the port. `dispose()` closes the port.
+
+Tests: new `test/web-language-server.test.ts` drives the server over a `MessageChannel` in process:
+initialize, open, diagnostics, hover, completion, definition into a bundled file, document content,
+and reconnecting after a simulated restart. Extend the checker client's existing fake-worker tests
+for `onWorker`.
+
+### Phase 3: parity and measurement (simple)
+
+Files: new `test/lsp/transport-parity.test.ts`, new `scripts/bench-playground-lsp.ts`.
+
+- Run shared fixtures through `serveLanguageServer` and through the stdio server
+  (`process.execPath cli/laminar.ts lsp`, which also works on Windows), and compare diagnostics,
+  hover, completion and definition after normalizing URIs. Cover default-platform, pure, and one
+  bundled-platform example opened by its real `examples/` path on the stdio side. A difference is a
+  bug in Phase 1: report it, do not filter it out of the comparison.
+- Measure, on a small and a large bundled example: cold first analysis, warm hover and definition,
+  the check after a one-character edit, and inspection time with and without the language server
+  connected. Report item cache hits for each. Write the numbers at the bottom of this plan.
+- **Gate for Phase 8:** run it if an edit costs more than 25% extra total worker time with the
+  server connected, compared with inspection alone.
+
+### Phase 4: CodeMirror editor with no language features (complex)
+
+Files: `web/SourceEditor.tsx` (rewritten), new `web/editor/` (theme, highlighting), `web/App.tsx`,
+`web/editor.css`, `package.json`.
+
+- Add pinned versions of `@codemirror/state`, `view`, `commands`, `language`, `autocomplete`,
+  `lint` and `lsp-client` (the spike tested `lsp-client` 6.3.2, `view` 6.44.5, `state` 6.7.6).
+  Do not use `basicSetup`; list the extensions.
+- Keep the component's contract: `value`, `onChange`, `highlights`, `focusAt(offset)`. Add `onRun`
+  and `documentKey`. One `EditorView` stays mounted. An external `value` is applied only when it
+  differs from the document, as a transaction.
+- Mod-Enter is a highest-precedence keymap entry calling `onRun`. Delete the `onKeyDownCapture`
+  handler in `App.tsx`.
+- Lexical decorations come from `highlightSource`, semantic ones from `highlights`, using the
+  existing `syntax-*` and `semantic-*` classes. Line numbers come from CodeMirror; delete the
+  hand-made gutter and its styles.
+- Tab inserts four spaces (`indentWithTab`; Escape then Tab still leaves the editor).
+- CodeMirror normalizes line endings to `\n`, and `focusAt` takes offsets into `value`, so
+  normalize text where `App.tsx` loads it (scratchpad and samples).
+- Delete `web/edit-history.ts`, `web/shift-highlights.ts` and their tests, and remove `codejar`
+  and `react-simple-code-editor`. `SourceHighlights` moves to the new editor code.
+
+Tests: new `test/web-editor.test.ts` for the pure parts (decoration ranges, external value sync on
+`EditorState`). Check the rest by hand with `bun run web`: typing, undo and redo, IME input, the
+narrow-screen layout, jump links from the Types pane, Mod-Enter.
+
+### Phase 5: language client features (complex)
+
+Files: new `web/editor/language.ts`, `web/SourceEditor.tsx`, `web/App.tsx`.
+
+- Read the installed `lsp-client` type declarations and source before writing against it; the
+  method names here come from the spike and memory.
+- One `LSPClient` per page, with a `Transport` over the port from `CheckerClient.onWorker`. On a
+  new worker, disconnect, reconnect and reopen the active document.
+- Send `pure` in `initializationOptions` and by `workspace/didChangeConfiguration`.
+- Enable diagnostics, completion, hover, signature help, definition and references keymaps,
+  rename and formatting. Add Mod-click calling `jumpToDefinition` (primary button, no other
+  modifier, collapsed selection).
+- Add `dompurify` and pass it as `sanitizeHTML`, since hover renders doc comments as Markdown.
+  Highlight `laminar` code blocks with `highlightSource`.
+- **Rename needs checking first.** The server offers rename only to a client advertising
+  `documentChanges`, and answers with versioned `documentChanges`. If `lsp-client` only applies
+  `changes`, write a small rename command that applies the versioned edit and rejects a stale one.
+- `Workspace.displayFile`: for a URI other than the open document, fetch
+  `laminar/documentContent` and show it read-only with a Back button. Return no target when there
+  is no content.
+
+Tests: extend `test/web-language-server.test.ts` with the real `LSPClient` over the channel where
+it needs no DOM.
+
+### Phase 6: CodeLens and signature insertion (complex)
+
+Files: new `web/editor/code-lens.ts`, new `web/editor/server-requests.ts`.
+
+- A view plugin requests `textDocument/codeLens` after syncing, maps positions with
+  `client.withMapping`, and draws a block widget above each declaration's line, indented like it.
+  Keep old rows, mapped through edits, until the new answer arrives, so lines do not jump while
+  typing.
+- Wrap the transport to answer the two server requests the client would reject:
+  `workspace/codeLens/refresh` (refetch) and `workspace/applyEdit` (apply only if URI and version
+  match, else `{ applied: false }`; one transaction, so undo works).
+- Advertise `workspace.applyEdit`, `workspaceEdit.documentChanges` and
+  `codeLens.refreshSupport` through a client extension. The server then sends the
+  `laminar.insertInferredSignature` command; clicking a row runs it with
+  `workspace/executeCommand`. Rows with an empty command stay plain labels.
+- Show `window/showMessage` warnings, which the server sends when it cannot insert.
+
+Tests: `test/web-editor-server-requests.test.ts` for current, stale and wrong-URI edits; in
+`test/web-language-server.test.ts`, a lens then a command then the applied edit round trip.
+
+### Phase 7: production check and documentation (simple)
+
+- New `test/web-editor-browser.test.ts`, following `test/web-prebuilt-browser.test.ts` and
+  `test/browser/chromium.ts`: against a production build served statically, see a diagnostic,
+  hover, completion, a definition jump, a CodeLens row, a Run, and an example switch. Register it
+  in the test tiers as `CONTRIBUTING.md` describes.
+- Run `bun run web:build` and `bun run web:check`. Confirm the worker bundle has no `node:` or
+  `bun:` imports. `scripts/check-web-build.ts` builds paths from `URL.pathname`, which looks wrong
+  on Windows; use `fileURLToPath` if it fails there.
+- Record compressed JS size before and after, and cold startup in a production build. The budget is
+  at most 180 KB of added gzip JS in the page chunks (the spike measured 135 to 146 KB); say so
+  here if it is exceeded.
+- Check that the built page works with a restrictive Content Security Policy
+  (`script-src 'self'; worker-src 'self'`, with inline styles allowed for CodeMirror). Record any
+  other exception it needs.
+- Update `docs/language-server.md` (the browser server and the `pure` setting), mark the task done,
+  and move this plan to `docs/done/`.
+
+### Phase 8: one snapshot for editor and inspection (complex, only if Phase 3's gate trips)
+
+First find why the cache does not cover the difference (different keys, or cost outside item
+checking such as parsing and indexing). If it is keys, make the editor and inspection paths check
+under the same ones. Otherwise, have the worker keep the last checked snapshot per document and
+serve both from it. Re-run the Phase 3 benchmark and record the result.
