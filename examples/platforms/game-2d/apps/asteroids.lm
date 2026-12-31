@@ -8,8 +8,8 @@ app { pf: platform "../platform" }
 // number where it died. Ramming an asteroid costs a life.
 //
 // Controls: left/right (or a/d) turn, up (or w) thrusts, space or the left mouse button fires, Enter
-// restarts after the game
-// ends, Escape quits.
+// restarts after the game ends, Escape quits. On touch devices drag up/down on the left steering
+// pad to turn, and hold THRUST or FIRE on the right; tap after game over to restart.
 // Modes: "1" classic, "2" stress (thousands of asteroids, invulnerable ship, rapid fire).
 // In stress mode "=" doubles the number of asteroids and "-" halves it.
 //
@@ -26,6 +26,8 @@ type Bullet = {x: Float, y: Float, vx: Float, vy: Float, life: Float}
 type Spark = {x: Float, y: Float, vx: Float, vy: Float, life: Float}
 
 type Popup = {x: Float, y: Float, delta: Int, life: Float}
+
+type Controls = {turn: Float, thrust: Bool, trigger: Bool}
 
 type State = {
     seed: U32,
@@ -48,6 +50,11 @@ type State = {
     cooldown: Float,
     safe: Float,
     thrusting: Bool,
+    steerId: Int,
+    thrustId: Int,
+    fireId: Int,
+    steerStartY: Float,
+    touchUI: Bool,
     asteroids: Vector(Asteroid),
     asteroidCount: Int,
     boids: Vector(Boid),
@@ -82,10 +89,27 @@ const title = "Asteroids"
 fps :: U32
 const fps = 60
 touch :: Input.TouchMode
-const touch = Input.TouchMode.Keys(["ArrowUp", "ArrowLeft", "ArrowRight", " "])
+const touch = Input.TouchMode.Native
 
 fn widthF(): Float { 1200.0 }
 fn heightF(): Float { 800.0 }
+
+// Touch layout in game pixels, shared by hit testing and drawing.
+fn statusHeight(): Float { 60.0 }
+fn statusTop(): Float { heightF() - statusHeight() }
+fn steerPadWidth(): Float { widthF() * 0.56 }
+fn fullTurnDrag(): Float { heightF() * 0.12 }
+fn steerDeadZone(): Float { 8.0 }
+fn rightPadX(): Float { steerPadWidth() + 12.0 }
+fn rightPadWidth(): Float { widthF() - rightPadX() - 12.0 }
+fn rightPadTop(): Float { 12.0 }
+fn rightPadBottom(): Float { statusTop() - 12.0 }
+fn rightMidY(): Float { (rightPadTop() + rightPadBottom()) * 0.5 }
+fn rightGap(): Float { 16.0 }
+fn thrustTop(): Float { rightPadTop() }
+fn thrustBottom(): Float { rightMidY() - rightGap() * 0.5 }
+fn fireTop(): Float { rightMidY() + rightGap() * 0.5 }
+fn fireBottom(): Float { rightPadBottom() }
 
 fn defaultStressCount(): Int { 2000 }
 fn minStressCount(): Int { 250 }
@@ -98,6 +122,10 @@ fn absF(v: Float): Float { if v < 0.0 { 0.0 - v } else { v } }
 fn minF(a: Float, b: Float): Float { if a < b { a } else { b } }
 
 fn maxF(a: Float, b: Float): Float { if a > b { a } else { b } }
+
+fn clampF(v: Float, low: Float, high: Float): Float {
+    if v < low { low } else if v > high { high } else { v }
+}
 
 // The length of (x, y) to within a few percent, without a square root.
 fn length(x: Float, y: Float): Float {
@@ -308,6 +336,10 @@ fn reset(mut ~state: mut ~State, stress: Bool) {
     state.over = false
     state.cooldown = 0.0
     state.thrusting = false
+    state.steerId = -1
+    state.thrustId = -1
+    state.fireId = -1
+    state.steerStartY = 0.0
     state.asteroids = Vector.array(asteroidRoom, Asteroid.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, r: 0.0, size: 0, shape: 0})
     state.asteroidCount = 0
     state.boids = Vector.array(boidRoom, Boid.{x: 0.0, y: 0.0, vx: 0.0, vy: 0.0})
@@ -350,6 +382,11 @@ fn init(): State {
         cooldown: 0.0,
         safe: 0.0,
         thrusting: false,
+        steerId: -1,
+        thrustId: -1,
+        fireId: -1,
+        steerStartY: 0.0,
+        touchUI: false,
         asteroids: [::],
         asteroidCount: 0,
         boids: [::],
@@ -409,9 +446,8 @@ fn fire(mut ~state: mut ~State, spread: Float) {
     }
 }
 
-fn flyShip(mut ~state: mut ~State, left: Bool, right: Bool, thrust: Bool, trigger: Bool, dt: Float) {
-    if left { turnShip(~state, 0.0 - 4.2 * dt) } else { () }
-    if right { turnShip(~state, 4.2 * dt) } else { () }
+fn flyShip(mut ~state: mut ~State, turn: Float, thrust: Bool, trigger: Bool, dt: Float) {
+    if turn != 0.0 { turnShip(~state, 4.2 * turn * dt) } else { () }
     state.thrusting = dup(thrust)
     let push = if thrust { 340.0 * dt } else { 0.0 }
     let drag = 1.0 - 0.5 * dt
@@ -776,9 +812,9 @@ fn ramThings(mut ~state: mut ~State) {
 // ---- the frame -------------------------------------------------------------------------------
 
 // The world goes on behind the "game over" text; only the ship is gone.
-fn advance(mut ~state: mut ~State, left: Bool, right: Bool, thrust: Bool, trigger: Bool, dt: Float) {
+fn advance(mut ~state: mut ~State, turn: Float, thrust: Bool, trigger: Bool, dt: Float) {
     if not dup(~state.over) {
-        flyShip(~state, left, right, thrust, trigger, dt)
+        flyShip(~state, turn, thrust, trigger, dt)
     } else {
         ()
     }
@@ -825,12 +861,169 @@ fn chooseMode(mut ~state: mut ~State, classic: Bool, stress: Bool, more: Bool, f
     }
 }
 
+fn hasTouches(touches: List(Input.Touch)): Bool {
+    match touches {
+        [] -> false
+        [_, ...rest] -> true
+    }
+}
+
+fn touchIsDown(input: Input, id: Int): Bool {
+    match Input.touchDown(input, id) {
+        Option.Some(_) -> true
+        Option.None -> false
+    }
+}
+
+fn pressedInRegion(touches: List(Input.Touch), x0: Float, y0: Float, x1: Float, y1: Float): Int {
+    match touches {
+        [] -> -1
+        [touch, ...rest] -> {
+            let id = touch.id
+            let x = touch.x
+            let y = touch.y
+            if x >= x0 && x < x1 && y >= y0 && y < y1 {
+                id
+            } else {
+                pressedInRegion(rest, x0, y0, x1, y1)
+            }
+        }
+    }
+}
+
+fn steerTurnFor(dy: Float): Float {
+    let dead = steerDeadZone()
+    let span = fullTurnDrag() - dead
+    if dy > dead {
+        clampF((dy - dead) / span, -1.0, 1.0)
+    } else if dy < 0.0 - dead {
+        clampF((dy + dead) / span, -1.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+// Map touch contacts onto the same actions as keyboard and mouse: owners are cleared on release
+// or cancel, and new touches acquire free actions from the current frame's press list.
+fn applyTouchControls(mut ~state: mut ~State, input: Input, base: Controls): Controls {
+    if dup(~state.steerId) >= 0 && not touchIsDown(input, dup(~state.steerId)) {
+        state.steerId = -1
+        ()
+    } else {
+        ()
+    }
+    if dup(~state.thrustId) >= 0 && not touchIsDown(input, dup(~state.thrustId)) {
+        state.thrustId = -1
+        ()
+    } else {
+        ()
+    }
+    if dup(~state.fireId) >= 0 && not touchIsDown(input, dup(~state.fireId)) {
+        state.fireId = -1
+        ()
+    } else {
+        ()
+    }
+    if dup(~state.steerId) < 0 {
+        let id = pressedInRegion(input.touchesPressed, 0.0, 0.0, steerPadWidth(), statusTop())
+        if id >= 0 {
+            match Input.touchPressed(input, id) {
+                Option.Some(touch) -> {
+                    state.steerId = dup(id)
+                    state.steerStartY = dup(touch.y)
+                    ()
+                }
+                Option.None -> ()
+            }
+        } else {
+            ()
+        }
+    } else {
+        ()
+    }
+    if dup(~state.thrustId) < 0 {
+        let id = pressedInRegion(input.touchesPressed, rightPadX(), thrustTop(), rightPadX() + rightPadWidth(), thrustBottom())
+        if id >= 0 {
+            state.thrustId = dup(id)
+            ()
+        } else {
+            ()
+        }
+    } else {
+        ()
+    }
+    let mut fireEdge = false
+    if dup(~state.fireId) < 0 {
+        let id = pressedInRegion(input.touchesPressed, rightPadX(), fireTop(), rightPadX() + rightPadWidth(), fireBottom())
+        if id >= 0 {
+            state.fireId = dup(id)
+            fireEdge = true
+            ()
+        } else {
+            ()
+        }
+    } else {
+        ()
+    }
+    let {turn: baseTurn, thrust: baseThrust, trigger: baseTrigger} = base
+    let mut turn = dup(baseTurn)
+    let mut thrust = dup(baseThrust)
+    let mut trigger = dup(baseTrigger)
+    let steerId = dup(~state.steerId)
+    if steerId >= 0 {
+        match Input.touchDown(input, steerId) {
+            Option.Some(touch) -> {
+                let dy = touch.y - dup(~state.steerStartY)
+                turn = clampF(turn + steerTurnFor(dy), -1.0, 1.0)
+                ()
+            }
+            Option.None -> ()
+        }
+    } else {
+        ()
+    }
+    let thrustId = dup(~state.thrustId)
+    if thrustId >= 0 && touchIsDown(input, thrustId) {
+        thrust = true
+        ()
+    } else {
+        ()
+    }
+    let fireId = dup(~state.fireId)
+    if fireEdge || (fireId >= 0 && touchIsDown(input, fireId)) {
+        trigger = true
+        ()
+    } else {
+        ()
+    }
+    if dup(~state.steerId) >= 0 && not touchIsDown(input, dup(~state.steerId)) {
+        state.steerId = -1
+        ()
+    } else {
+        ()
+    }
+    if dup(~state.thrustId) >= 0 && not touchIsDown(input, dup(~state.thrustId)) {
+        state.thrustId = -1
+        ()
+    } else {
+        ()
+    }
+    if dup(~state.fireId) >= 0 && not touchIsDown(input, dup(~state.fireId)) {
+        state.fireId = -1
+        ()
+    } else {
+        ()
+    }
+    Controls.{turn: dup(turn), thrust: dup(thrust), trigger: dup(trigger)}
+}
+
 step :: (mut ~State, Input) ={![]}> ()
 fn step(mut ~state: mut ~State, input: Input) {
     let held = fn (key: String) { Input.held(input, key) }
     let pressed = fn (key: String) { Input.pressed(input, key) }
     let left = held("ArrowLeft") || held("a")
     let right = held("ArrowRight") || held("d")
+    let turn = (if right { 1.0 } else { 0.0 }) - (if left { 1.0 } else { 0.0 })
     let thrust = held("ArrowUp") || held("w")
     let trigger = held(" ") || pressed(" ") || Input.mouseHeld(input, "left")
     let {dt} = input
@@ -844,9 +1037,19 @@ fn step(mut ~state: mut ~State, input: Input) {
     } else {
         ()
     }
+    let anyTouch = hasTouches(input.touchesDown) || hasTouches(input.touchesPressed) || hasTouches(input.touchesReleased)
+    if anyTouch {
+        state.touchUI = true
+        ()
+    } else {
+        ()
+    }
+    let touchRestart = dup(~state.over) && hasTouches(input.touchesPressed)
     try {
-        chooseMode(~state, pressed("1"), pressed("2"), pressed("=") || pressed("+"), pressed("-"), pressed("Enter"))
-        advance(~state, left, right, thrust, trigger, tick)
+        chooseMode(~state, pressed("1"), pressed("2"), pressed("=") || pressed("+"), pressed("-"), pressed("Enter") || touchRestart)
+        let base = Controls.{turn: dup(turn), thrust: dup(thrust), trigger: dup(trigger)}
+        let controls = if touchRestart { dup(base) } else { applyTouchControls(~state, input, base) }
+        advance(~state, controls.turn, controls.thrust, controls.trigger, tick)
     } catch {
         // Every index is meant to be in range, so this counts bugs and shows them on screen.
         _ -> {
@@ -896,7 +1099,41 @@ fn draw(~state: ~State) {
     } catch {
         _ -> Draw.text(20.0, 20.0, 2.0, "DRAW ERROR", Draw.red())
     }
+    drawTouchControls(~state)
     drawText(~state)
+}
+
+// Translucent touch zones and their pressed states, shown only once a touch has been seen.
+fn drawTouchControls(~state: ~State) {
+    if not dup(~state.touchUI) {
+        ()
+    } else {
+        let padWidth = steerPadWidth()
+        let padBottom = statusTop()
+        Draw.rect(0.0, 0.0, padWidth, padBottom, true, Draw.rgba(60, 100, 190, 26))
+        Draw.rect(padWidth - 36.0, padBottom * 0.5 - fullTurnDrag(), 12.0, fullTurnDrag() * 2.0, true, Draw.rgba(90, 110, 160, 80))
+        let steering = dup(~state.steerId) >= 0
+        let thumbY = if steering { clampF(dup(~state.steerStartY), 32.0, padBottom - 32.0) } else { padBottom * 0.5 }
+        let thumbColor = if steering { Draw.rgba(220, 235, 255, 230) } else { Draw.rgba(140, 170, 240, 130) }
+        Draw.rect(padWidth - 60.0, thumbY - 28.0, 60.0, 56.0, true, thumbColor)
+        Draw.text(16.0, padBottom - 30.0, 2.0, "STEER UP / DOWN", Draw.rgba(190, 210, 255, 190))
+
+        let rightX = rightPadX()
+        let rightW = rightPadWidth()
+        let thrustHeld = dup(~state.thrustId) >= 0
+        let thrustColor = if thrustHeld { Draw.rgba(255, 175, 60, 150) } else { Draw.rgba(140, 95, 30, 46) }
+        Draw.rect(rightX, thrustTop(), rightW, thrustBottom() - thrustTop(), true, thrustColor)
+        let thrustText = "THRUST"
+        let thrustLabelColor = if thrustHeld { Draw.white() } else { Draw.rgba(255, 225, 180, 210) }
+        Draw.text(rightX + (rightW - Draw.textWidth(thrustText, 4.0)) * 0.5, (thrustTop() + thrustBottom()) * 0.5 - 16.0, 4.0, thrustText, thrustLabelColor)
+
+        let fireHeld = dup(~state.fireId) >= 0
+        let fireColor = if fireHeld { Draw.rgba(255, 90, 90, 150) } else { Draw.rgba(140, 50, 50, 46) }
+        Draw.rect(rightX, fireTop(), rightW, fireBottom() - fireTop(), true, fireColor)
+        let fireText = "FIRE"
+        let fireLabelColor = if fireHeld { Draw.white() } else { Draw.rgba(255, 205, 205, 210) }
+        Draw.text(rightX + (rightW - Draw.textWidth(fireText, 4.0)) * 0.5, (fireTop() + fireBottom()) * 0.5 - 16.0, 4.0, fireText, fireLabelColor)
+    }
 }
 
 fn drawAsteroid(~rock: ~Asteroid) {
@@ -988,7 +1225,9 @@ fn drawText(~state: ~State) {
         let ms = try { Float.floor(dup(~state.frameMs)) } catch { _ -> 0 }
         Draw.text(12.0, heightF() - 28.0, 2.0, "STRESS  ${dup(~state.asteroidCount)} ASTEROIDS  ${dup(~state.boidCount)} BOIDS  ${ms} MS/FRAME", Draw.green())
     } else {
-        Draw.text(12.0, heightF() - 28.0, 2.0, "LIVES ${dup(~state.lives)}  WAVE ${dup(~state.wave)}  BOIDS ${dup(~state.boidCount)}  [2] STRESS", Draw.green())
+        let stats = "LIVES ${dup(~state.lives)}  WAVE ${dup(~state.wave)}  BOIDS ${dup(~state.boidCount)}"
+        let line = if dup(~state.touchUI) { stats } else { "${stats}  [2] STRESS" }
+        Draw.text(12.0, heightF() - 28.0, 2.0, line, Draw.green())
     }
     if dup(~state.faults) > 0 {
         Draw.text(12.0, heightF() - 76.0, 2.0, "INTERNAL ERRORS ${dup(~state.faults)}", Draw.red())
@@ -996,7 +1235,7 @@ fn drawText(~state: ~State) {
         ()
     }
     if dup(~state.over) {
-        let over = "GAME OVER - PRESS ENTER"
+        let over = if dup(~state.touchUI) { "GAME OVER - TAP TO RESTART" } else { "GAME OVER - PRESS ENTER" }
         Draw.text((widthF() - Draw.textWidth(over, 4.0)) * 0.5, heightF() * 0.5 - 16.0, 4.0, over, Draw.white())
     } else {
         ()

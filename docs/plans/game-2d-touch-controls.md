@@ -188,6 +188,8 @@ Status: complete.
 
 ### 5. Asteroids touch-native controls (complex)
 
+Status: complete.
+
 - Add a small `Controls = {turn: Float, thrust: Bool, trigger: Bool}` layer in `asteroids.lm`.
   Read keyboard and mouse into it as today, and change `flyShip` from separate left/right booleans
   to one turn value in `-1..1`. Apply the same values in `turnShip(4.2 * turn * dt)`, so keyboard

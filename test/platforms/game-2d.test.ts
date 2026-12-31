@@ -29,6 +29,7 @@ import {
 import { runArtifact } from '@/src/boundary/index.ts';
 import { detectTarget } from '@/src/backend/host.ts';
 import { CompileError } from '@/src/frontend.ts';
+import { asteroidsTouchScenario, scenarioScript } from './game-2d-touch-scenarios.ts';
 
 setDefaultTimeout(600_000);
 
@@ -137,6 +138,68 @@ function gameEnvironment(debug: boolean): NodeJS.ProcessEnv {
     delete environment.LAMINAR_GAME2D_DEBUG;
     if (debug) environment.LAMINAR_GAME2D_DEBUG = '1';
     return environment;
+}
+
+function parseGameLog(lines: string[]): string[][] {
+    return lines.map((line, index) => {
+        const match = /^frame (\d+) done=[01] \| ?(.*)$/.exec(line);
+        if (!match) throw new Error(`unexpected headless frame line: ${line}`);
+        if (Number(match[1]) !== index) {
+            throw new Error(`expected frame ${index}, got ${match[1]}`);
+        }
+        return match[2] === '' ? [] : match[2].split('; ');
+    });
+}
+
+const WHITE_SHIP_LINE = /^line (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) 2\.000 #ffffff$/;
+
+/** Ship heading from the white ship lines in a headless draw log entry list. */
+function logHeading(entries: string[]): number | null {
+    const lines = entries.flatMap((entry) => {
+        const match = WHITE_SHIP_LINE.exec(entry);
+        return match
+            ? [
+                  {
+                      x1: Number(match[1]),
+                      y1: Number(match[2]),
+                      x2: Number(match[3]),
+                      y2: Number(match[4]),
+                  },
+              ]
+            : [];
+    });
+    if (lines.length < 3) return null;
+    const nose = lines[0]!;
+    const base = lines[2]!;
+    const baseX = (base.x1 + base.x2) / 2;
+    const baseY = (base.y1 + base.y2) / 2;
+    return Math.atan2(nose.y1 - baseY, nose.x1 - baseX);
+}
+
+const logHasThrustLine = (entries: string[]) =>
+    entries.some((entry) => entry.startsWith('line ') && entry.endsWith(' 3.000 #ff9628'));
+const logBulletCount = (entries: string[]) =>
+    entries.filter((entry) => /^rect -?[\d.]+ -?[\d.]+ 3\.000 3\.000 1 #ffff00$/.test(entry))
+        .length;
+const logHasRect = (entries: string[], hex: string) =>
+    entries.some((entry) => entry.startsWith('rect ') && entry.endsWith(` #${hex}`));
+const logTexts = (entries: string[]) =>
+    entries.flatMap((entry) => {
+        if (!entry.startsWith('text ')) return [];
+        const match = /"([^"]*)"$/.exec(entry);
+        return match ? [match[1]!] : [];
+    });
+function logHeadings(frames: string[][], range: { start: number; end: number }) {
+    const headings: number[] = [];
+    for (let frame = range.start; frame <= range.end; frame++) {
+        const heading = logHeading(frames[frame]!);
+        if (heading !== null) headings.push(heading);
+    }
+    return headings;
+}
+function expectLogStopped(headings: number[]) {
+    expect(headings.length).toBeGreaterThanOrEqual(1);
+    for (const heading of headings) expect(heading).toBeCloseTo(headings[0]!, 5);
 }
 
 function runHeadless(
@@ -984,6 +1047,134 @@ ${step}`);
         expect(stressed.status).toBe(0);
         expect(stressed.lines.at(-1)).toContain('8000 ASTEROIDS');
         expect(stressed.stdout).not.toContain('ERROR');
+    });
+
+    it('asteroids touch controls drag, hold thruster and fire, slide, cancel and tap restart', () => {
+        const artifact = buildApp(
+            'asteroids-touch',
+            readFileSync(join(appsDir, 'asteroids.lm'), 'utf8'),
+        );
+        const scenario = asteroidsTouchScenario(1 / 60);
+        const result = runHeadless(artifact, `${scenarioScript(scenario.frames)}quit\n`);
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        expect(result.lines.at(-1)).toContain(`frame ${scenario.frames.length + 1} done=1 |`);
+        const frames = parseGameLog(result.lines);
+        const m = scenario.marks;
+
+        expect(logHasRect(frames[0]!, '3c64be')).toBe(false);
+        expect(logTexts(frames[0]!)).toContain('LIVES 3  WAVE 1  BOIDS 0  [2] STRESS');
+
+        const overCommands = frames[m.restartTap - 1]!;
+        const overTexts = logTexts(overCommands);
+        expect(overTexts).toContain('GAME OVER - TAP TO RESTART');
+        expect(overTexts.join('\n')).not.toContain('PRESS ENTER');
+        expect(overTexts.some((text) => text.includes('[2] STRESS'))).toBe(false);
+        expect(logHasRect(overCommands, '3c64be')).toBe(true);
+        expect(logHasRect(overCommands, 'ffaf3c')).toBe(true);
+        expect(logHasRect(overCommands, '8c3232')).toBe(true);
+
+        const restartCommands = frames[m.restartTap]!;
+        const restartTexts = logTexts(restartCommands);
+        expect(restartTexts).toContain('SCORE 0');
+        expect(restartTexts).toContain('LIVES 3  WAVE 1  BOIDS 0');
+        expect(restartTexts.join('\n')).not.toContain('GAME OVER');
+        expect(restartTexts.join('\n')).not.toContain('[2] STRESS');
+        expect(logHasRect(restartCommands, '3c64be')).toBe(true);
+        expect(logHasRect(restartCommands, '8c5f1e')).toBe(true);
+        expect(logHasRect(restartCommands, 'ffaf3c')).toBe(false);
+
+        // Steering drags up (counter-clockwise, negative) and down (clockwise, positive), then stops.
+        const baseline = logHeadings(frames, m.steerBaseline);
+        expect(baseline.length).toBeGreaterThan(0);
+        const base = baseline.at(-1)!;
+        const up = logHeadings(frames, m.steerUp);
+        expect(up.length).toBeGreaterThan(0);
+        expect(up.at(-1)!).toBeLessThan(base - 0.15);
+        const upStop = logHeadings(frames, m.steerUpRelease);
+        expectLogStopped(upStop);
+        const down = logHeadings(frames, m.steerDown);
+        expect(down.length).toBeGreaterThan(0);
+        expect(down.at(-1)!).toBeGreaterThan(upStop.at(-1)! + 0.15);
+        expectLogStopped(logHeadings(frames, m.steerDownRelease));
+
+        // Steering, thrust and fire held together with three contacts.
+        let holdCommands: string[] | undefined;
+        for (let frame = m.holdAll.start; frame <= m.holdAll.end; frame++) {
+            const entries = frames[frame]!;
+            if (
+                logHeading(entries) !== null &&
+                logHasThrustLine(entries) &&
+                logBulletCount(entries) > 0
+            ) {
+                holdCommands = entries;
+                break;
+            }
+        }
+        expect(holdCommands).toBeDefined();
+        expect(logHeading(holdCommands!)!).toBeGreaterThan(-Math.PI / 2 + 0.1);
+        expect(logHasThrustLine(holdCommands!)).toBe(true);
+        expect(logBulletCount(holdCommands!)).toBeGreaterThanOrEqual(1);
+        expect(logHasRect(holdCommands!, 'ffaf3c')).toBe(true);
+        expect(logHasRect(holdCommands!, 'ff5a5a')).toBe(true);
+        expect(logHasRect(holdCommands!, 'dcebff')).toBe(true);
+        expect(logHasRect(holdCommands!, '8c5f1e')).toBe(false);
+
+        // Cancelling every contact clears all three actions.
+        const cancelCommands = frames[m.cancelAll]!;
+        expect(logHasRect(cancelCommands, '8c5f1e')).toBe(true);
+        expect(logHasRect(cancelCommands, '8c3232')).toBe(true);
+        expect(logHasRect(cancelCommands, '8caaf0')).toBe(true);
+        expect(logHasRect(cancelCommands, 'ffaf3c')).toBe(false);
+        expect(logHasRect(cancelCommands, 'ff5a5a')).toBe(false);
+        expect(logHasRect(cancelCommands, 'dcebff')).toBe(false);
+        let previousBullets = logBulletCount(cancelCommands);
+        for (let frame = m.afterCancel.start; frame <= m.afterCancel.end; frame++) {
+            const entries = frames[frame]!;
+            expect(logHasRect(entries, '8c5f1e')).toBe(true);
+            expect(logHasRect(entries, '8c3232')).toBe(true);
+            expect(logHasRect(entries, '8caaf0')).toBe(true);
+            expect(logHasRect(entries, 'ffaf3c')).toBe(false);
+            expect(logHasRect(entries, 'ff5a5a')).toBe(false);
+            expect(logHasRect(entries, 'dcebff')).toBe(false);
+            const bullets = logBulletCount(entries);
+            expect(bullets).toBeLessThanOrEqual(previousBullets);
+            previousBullets = bullets;
+            if (logHeading(entries) !== null) expect(logHasThrustLine(entries)).toBe(false);
+        }
+        expectLogStopped(logHeadings(frames, m.afterCancel));
+
+        // Moving owned contacts outside their zones keeps steering and thrust, and never fires.
+        const slideBefore = logHeadings(frames, m.slideBefore);
+        expect(slideBefore.length).toBeGreaterThan(0);
+        const slideOutside = logHeadings(frames, m.slideOutside);
+        expect(slideOutside.length).toBeGreaterThan(0);
+        expect(slideOutside.at(-1)!).toBeGreaterThan(slideBefore.at(-1)! + 0.15);
+        for (let frame = m.slideOutside.start; frame <= m.slideOutside.end; frame++) {
+            const entries = frames[frame]!;
+            expect(logBulletCount(entries)).toBe(0);
+            expect(logHasRect(entries, 'ffaf3c')).toBe(true);
+            expect(logHasRect(entries, 'dcebff')).toBe(true);
+            expect(logHasRect(entries, '8c3232')).toBe(true);
+            expect(logHasRect(entries, 'ff5a5a')).toBe(false);
+            if (logHeading(entries) !== null) expect(logHasThrustLine(entries)).toBe(true);
+        }
+        const slideReleaseCommands = frames[m.slideRelease]!;
+        expect(logHasRect(slideReleaseCommands, '8c5f1e')).toBe(true);
+        expect(logHasRect(slideReleaseCommands, '8caaf0')).toBe(true);
+        expect(logHasRect(slideReleaseCommands, 'ffaf3c')).toBe(false);
+        expect(logHasRect(slideReleaseCommands, 'dcebff')).toBe(false);
+
+        // A fire tap pressed and released between frames still fires once.
+        const tapCommands = frames[m.fireTap]!;
+        expect(logBulletCount(tapCommands)).toBe(1);
+        expect(logHasRect(tapCommands, '8c3232')).toBe(true);
+        expect(logHasRect(tapCommands, 'ff5a5a')).toBe(false);
+        for (let frame = m.afterFireTap.start; frame <= m.afterFireTap.end; frame++) {
+            const entries = frames[frame]!;
+            expect(logBulletCount(entries)).toBeLessThanOrEqual(1);
+            expect(logHasRect(entries, 'ff5a5a')).toBe(false);
+        }
     });
 
     it('exits 70 with a fatal status on a trap, after printing frame 0', () => {
