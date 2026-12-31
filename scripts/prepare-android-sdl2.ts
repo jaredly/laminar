@@ -244,7 +244,9 @@ async function main(): Promise<void> {
         const extract = join(work, 'src');
         mkdirSync(extract, { recursive: true });
         console.log('Extracting SDL2 source...');
-        run(tar, ['-xzf', archive, '-C', extract]);
+        // android-project-ant contains symlinks (AndroidManifest.xml and src) that Windows tar cannot
+        // create without elevated/developer-mode privileges. The script never reads that directory.
+        run(tar, ['-xzf', archive, '-C', extract, '--exclude', '*/android-project-ant']);
         const extracted = readdirSync(extract)
             .map((name) => join(extract, name))
             .find(

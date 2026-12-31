@@ -169,13 +169,23 @@ const HOST_TAG =
           ? 'darwin-x86_64'
           : 'linux-x86_64';
 
-function resolveNdkClang(lookup: EnvLookup): { clang: string; ndkRoot: string } {
+function resolveNdkClang(lookup: EnvLookup, sdkRoot: string): { clang: string; ndkRoot: string } {
     const explicitClang = lookup('ANDROID_NDK_CLANG');
-    const ndkRoot = lookup('ANDROID_NDK_HOME') ?? lookup('ANDROID_NDK_ROOT');
+    let ndkRoot = lookup('ANDROID_NDK_HOME') ?? lookup('ANDROID_NDK_ROOT');
     if (explicitClang) {
         const clang = requireFileEnv('ANDROID_NDK_CLANG', explicitClang, 'NDK clang');
         return { clang, ndkRoot: ndkRoot ?? '' };
     }
+
+    if (!ndkRoot) {
+      if (existsSync(join(sdkRoot, 'ndk'))) {
+        const options = readdirSync(join(sdkRoot, 'ndk')).sort().filter(name => statSync(join(sdkRoot, 'ndk', name)).isDirectory())
+        if (options.length) {
+          ndkRoot = join(sdkRoot, 'ndk', options[0])
+        }
+      }
+    }
+
     if (!ndkRoot)
         throw new ToolchainError(
             `c-android assembly needs the Android NDK (baseline ${ANDROID_NDK_BASELINE}): set ANDROID_NDK_HOME or ANDROID_NDK_ROOT, or ANDROID_NDK_CLANG`,
@@ -410,6 +420,30 @@ function recipeAppOf(ctx: ToolchainDriverContext): {
     return { app, recipe, abiTargets: recipeAbiTargets(app, recipe) };
 }
 
+function findSdkRoot(lookup: EnvLookup, app: ResolvedAndroidApp) {
+  let sdkRoot = lookup('ANDROID_SDK_ROOT') ?? lookup('ANDROID_HOME');
+  if (!sdkRoot) {
+    const home = lookup('HOME')
+    if (home) {
+      const defaultWindows = join(home, 'AppData', 'Local','Android', 'Sdk')
+      if (existsSync(defaultWindows) && statSync(defaultWindows).isDirectory()) {
+        sdkRoot = defaultWindows
+      }
+    }
+  }
+  if (!sdkRoot)
+      throw new ToolchainError(
+          `c-android assembly needs the Android SDK: set ANDROID_SDK_ROOT or ANDROID_HOME (platform android-${app.compileSdk}, baseline build-tools ${ANDROID_BUILD_TOOLS_BASELINE})`,
+          'assembly/tool-missing',
+      );
+  if (!existsSync(sdkRoot) || !statSync(sdkRoot).isDirectory())
+      throw new ToolchainError(
+          `Android SDK directory selected by ANDROID_SDK_ROOT/ANDROID_HOME does not exist: ${sdkRoot}`,
+          'assembly/tool-missing',
+      );
+  return sdkRoot
+}
+
 /** Resolve the Android SDK/NDK/Gradle/Java/adb and prepared SDL2 toolchain. */
 export function resolveAndroidToolchain(ctx: ToolchainDriverContext): ResolvedToolchain {
     const { target, environment } = ctx;
@@ -422,17 +456,7 @@ export function resolveAndroidToolchain(ctx: ToolchainDriverContext): ResolvedTo
             'assembly/library-missing',
         );
 
-    const sdkRoot = lookup('ANDROID_SDK_ROOT') ?? lookup('ANDROID_HOME');
-    if (!sdkRoot)
-        throw new ToolchainError(
-            `c-android assembly needs the Android SDK: set ANDROID_SDK_ROOT or ANDROID_HOME (platform android-${app.compileSdk}, baseline build-tools ${ANDROID_BUILD_TOOLS_BASELINE})`,
-            'assembly/tool-missing',
-        );
-    if (!existsSync(sdkRoot) || !statSync(sdkRoot).isDirectory())
-        throw new ToolchainError(
-            `Android SDK directory selected by ANDROID_SDK_ROOT/ANDROID_HOME does not exist: ${sdkRoot}`,
-            'assembly/tool-missing',
-        );
+    const sdkRoot = findSdkRoot(lookup, app)
 
     const platformName = `android-${app.compileSdk}`;
     const platformDir = join(sdkRoot, 'platforms', platformName);
@@ -475,7 +499,7 @@ export function resolveAndroidToolchain(ctx: ToolchainDriverContext): ResolvedTo
         );
     const buildToolsVersion = buildToolsVersions[buildToolsVersions.length - 1]!;
 
-    const { clang: ndkClang, ndkRoot } = resolveNdkClang(lookup);
+    const { clang: ndkClang, ndkRoot } = resolveNdkClang(lookup,sdkRoot);
     const clangVersion = probeRequired(
         ndkClang,
         ['--version'],
