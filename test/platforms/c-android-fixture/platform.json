@@ -1,0 +1,16 @@
+{
+    "schemaVersion": 2,
+    "id": "local:c-android-fixture",
+    "modules": [],
+    "entries": ["platformRun"],
+    "adapters": {
+        "c-android": {
+            "abiVersion": 3,
+            "entryPolicy": "repeatable",
+            "assembly": {
+                "sources": ["host/android/main.c"],
+                "androidLibraries": ["sdl2"]
+            }
+        }
+    }
+}

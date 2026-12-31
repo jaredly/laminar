@@ -19,6 +19,7 @@ import type {
 } from './types.ts';
 
 export type {
+    AndroidAppMetadata,
     AssemblyRecipe,
     EmitOptions,
     EmittedBoundary,

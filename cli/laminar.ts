@@ -389,9 +389,19 @@ function parseArgs(argv: string[]) {
         command === 'deps'
             ? ['go']
             : command === 'test'
-              ? ['reference', 'native', 'go', 'ts', 'ts-browser', 'wasm', 'wasm-direct-browser']
+              ? [
+                    'reference',
+                    'native',
+                    'android',
+                    'go',
+                    'ts',
+                    'ts-browser',
+                    'wasm',
+                    'wasm-direct-browser',
+                ]
               : [
                     ...targetNames,
+                    'android',
                     'wasm',
                     ...(command === 'run' || command === 'emit' ? ['ts'] : []),
                     ...(command === 'run' ? ['reference', 'js'] : []),
@@ -760,6 +770,7 @@ async function main(argv: string[]): Promise<number> {
             const adapterTargets = profiles.map(targetForProfile);
             const supportedTargets = [
                 'native',
+                'android',
                 'go',
                 'ts',
                 'ts-browser',
@@ -780,7 +791,7 @@ async function main(argv: string[]): Promise<number> {
                 throw new CompileError(
                     'usage',
                     'platform/unsupported-target',
-                    `Explicit platforms support --target native, go, ts, ts-browser, wasm or wasm-direct-browser, not ${requested}`,
+                    `Explicit platforms support --target native, go, ts, ts-browser, wasm, wasm-direct-browser or android, not ${requested}`,
                 );
             };
             // The profile used for an in-process (reference) test run when no adapter is named:
@@ -1083,7 +1094,11 @@ async function main(argv: string[]): Promise<number> {
                 'usage',
                 `--hot-reload --target ${args.target} needs an application`,
             );
-        if (args.target === 'ts-browser' || args.target === 'wasm-direct-browser')
+        if (
+            args.target === 'ts-browser' ||
+            args.target === 'wasm-direct-browser' ||
+            args.target === 'android'
+        )
             throw new CompileError(
                 'usage',
                 'usage',

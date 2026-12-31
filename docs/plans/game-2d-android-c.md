@@ -157,7 +157,7 @@ other C platforms can adopt `c-android` later.
 
 ## Phases
 
-### 1. The `c-android` profile and target plumbing (complex)
+### 1. The `c-android` profile and target plumbing (complex) - complete
 
 - Add `'c-android'` to `BoundaryProfile`, make `isCProfile` cover both C profiles, and add any
   helpers the rest of the compiler needs to distinguish C from non-C without special-casing

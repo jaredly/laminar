@@ -9,7 +9,12 @@ import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticEffects, SemanticType } from '../frontend/elaborated.ts';
 import type { IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 
-import { isBrowserProfile, isReferenceAbi, type BoundaryProfile } from '../abi-profiles.ts';
+import {
+    isBrowserProfile,
+    isCProfile,
+    isReferenceAbi,
+    type BoundaryProfile,
+} from '../abi-profiles.ts';
 import { pathKey } from '../keys.ts';
 
 /**
@@ -45,13 +50,15 @@ export {
     isBrowserProfile,
     isDirectWasmProfile,
     isTsProfile,
+    isCAndroidProfile,
+    isCNativeProfile,
     isCProfile,
     SUPPORTED_ABI_VERSIONS,
     REFERENCE_ABI_VERSION,
     isReferenceAbi,
     abiAvailableOnProfile,
 } from '../abi-profiles.ts';
-export type { BoundaryProfile } from '../abi-profiles.ts';
+export type { BoundaryProfile, CProfile } from '../abi-profiles.ts';
 
 /** Deferred-type-error policy is carried through; `check` remains strict elsewhere. */
 export type BoundaryLanguagePolicy = {
@@ -87,16 +94,30 @@ export type AssemblyInput = {
     assets?: readonly AssemblyAsset[];
 };
 
-/** A validated c-native assembly declaration. Paths are relative to the assembly root. */
-export type AssemblyCNativeSection = {
+/** The C host fields shared by the c-native and c-android assembly declarations. */
+export type AssemblyCCommonFields = {
     readonly sources: readonly string[];
     readonly sourceRoots: readonly string[];
     readonly includeRoots: readonly string[];
-    /** pkg-config modules linked at build; absent when none are declared. */
-    readonly pkgConfig?: readonly string[];
     /** Coordinator-assigned generated binding file, relative to the assembly root. */
     readonly bindings?: string;
     readonly assets: readonly AssemblyAsset[];
+};
+
+/** A validated c-native assembly declaration. Paths are relative to the assembly root. */
+export type AssemblyCNativeSection = AssemblyCCommonFields & {
+    /** pkg-config modules linked at build; absent when none are declared. */
+    readonly pkgConfig?: readonly string[];
+};
+
+/** The Android native libraries the first cut prepares and links. */
+export const ANDROID_LIBRARIES = ['sdl2'] as const;
+export type AndroidLibrary = (typeof ANDROID_LIBRARIES)[number];
+
+/** A validated c-android assembly declaration. Paths are relative to the assembly root. */
+export type AssemblyCAndroidSection = AssemblyCCommonFields & {
+    /** Prepared Android native libraries linked into the package; absent when none are declared. */
+    readonly androidLibraries?: readonly AndroidLibrary[];
 };
 
 /** A validated go-native assembly declaration. Paths are relative to the assembly root. */
@@ -153,11 +174,13 @@ export type AssemblyWasmDirectSection = {
 /** The validated section shape selected by each profile. */
 type AssemblySectionFor<P extends BoundaryProfile> = P extends 'c-native'
     ? AssemblyCNativeSection
-    : P extends 'go-native'
-      ? AssemblyGoNativeSection
-      : P extends 'ts-node' | 'ts-browser'
-        ? AssemblyTSSection
-        : AssemblyWasmDirectSection;
+    : P extends 'c-android'
+      ? AssemblyCAndroidSection
+      : P extends 'go-native'
+        ? AssemblyGoNativeSection
+        : P extends 'ts-node' | 'ts-browser'
+          ? AssemblyTSSection
+          : AssemblyWasmDirectSection;
 
 /**
  * The caller-selected profile's validated assembly section. Stage 1 never reads files: this is
@@ -171,6 +194,16 @@ export type ValidatedAssemblySection = {
         readonly section: AssemblySectionFor<P>;
     };
 }[BoundaryProfile];
+
+/** The validated C declaration section, whichever C profile selected it. */
+export type ValidatedCAssemblySection = Extract<
+    ValidatedAssemblySection,
+    { readonly profile: 'c-native' | 'c-android' }
+>;
+
+export const isCAssemblySection = (
+    section: ValidatedAssemblySection,
+): section is ValidatedCAssemblySection => isCProfile(section.profile);
 
 /** One authorized hosted operation: the declaration is the typing authority. */
 export type HostedOperationInput = {
@@ -357,6 +390,7 @@ const referenceVersions = (profile: BoundaryProfile): ReferenceVersions | undefi
         case 'ts-browser':
             return TS_REFERENCE_VERSIONS;
         case 'c-native':
+        case 'c-android':
             return C_REFERENCE_VERSIONS;
         case 'go-native':
             return GO_REFERENCE_VERSIONS;

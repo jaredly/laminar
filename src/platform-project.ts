@@ -9,7 +9,12 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { HotVersion } from './backend/hot.ts';
-import { detectTarget, detectTsBrowserTarget, detectTsTarget } from './backend/host.ts';
+import {
+    detectAndroidTarget,
+    detectTarget,
+    detectTsBrowserTarget,
+    detectTsTarget,
+} from './backend/host.ts';
 import { wasmTarget, type TargetConfig } from './backend/target.ts';
 import {
     assembleArtifact,
@@ -24,6 +29,7 @@ import {
     type AssemblyFile,
     type AssemblyResult,
     isBrowserProfile,
+    isCAssemblySection,
     isDirectWasmProfile,
     isReferenceAbi,
     type BoundaryProfile,
@@ -294,7 +300,7 @@ export function deriveAssemblyFiles(
             files.push({ path, bytes: file.file.bytes });
         }
     };
-    if (section.profile === 'c-native') {
+    if (isCAssemblySection(section)) {
         const c = section.section;
         for (const root of c.sourceRoots) addTree(root, `source root ${JSON.stringify(root)}`);
         for (const root of c.includeRoots) addTree(root, `include root ${JSON.stringify(root)}`);
@@ -614,6 +620,8 @@ function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
             return detectTsBrowserTarget();
         case 'c-native':
             return detectTarget('native');
+        case 'c-android':
+            return detectAndroidTarget();
         case 'go-native':
             return detectTarget('go');
         case 'wasm-direct-node':
@@ -652,6 +660,9 @@ export function defaultAssemblyDeclaration(input: {
     switch (profile) {
         case 'c-native':
             defaults.sources = ['host/c/main.c'];
+            break;
+        case 'c-android':
+            defaults.sources = ['host/android/main.c'];
             break;
         case 'go-native':
             defaults.module = 'host/go';

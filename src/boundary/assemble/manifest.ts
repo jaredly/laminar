@@ -4,7 +4,9 @@
 // validated. This module performs no filesystem access: paths are checked structurally and shared
 // with the in-memory/disk materializers in `inputs.ts`.
 import type {
+    AndroidLibrary,
     AssemblyAsset,
+    AssemblyCAndroidSection,
     AssemblyCNativeSection,
     AssemblyGoNativeSection,
     AssemblyInput,
@@ -15,7 +17,7 @@ import type {
     ValidatedAssemblySection,
     Validation,
 } from '../types.ts';
-import { invalid, isDirectWasmProfile, valid } from '../types.ts';
+import { ANDROID_LIBRARIES, invalid, isDirectWasmProfile, valid } from '../types.ts';
 import {
     findPathCollisions,
     isPathProblem,
@@ -294,24 +296,99 @@ const parsePkgConfig = (
     return modules;
 };
 
+const parseAndroidLibraries = (
+    value: JsonValue | undefined,
+    where: string,
+    diagnostics: BoundaryDiagnostic[],
+): AndroidLibrary[] | undefined => {
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value)) {
+        diagnostics.push(
+            diag(
+                'assembly/wrong-type',
+                `Field "androidLibraries" in ${where} must be an array of library names, got ${describe(value)}`,
+            ),
+        );
+        return undefined;
+    }
+    if (value.length === 0) {
+        diagnostics.push(
+            diag('assembly/wrong-type', `Field "androidLibraries" in ${where} must be non-empty`),
+        );
+        return [];
+    }
+    const libraries: AndroidLibrary[] = [];
+    const seen = new Set<string>();
+    value.forEach((entry, index) => {
+        if (typeof entry !== 'string' || entry.length === 0) {
+            diagnostics.push(
+                diag(
+                    'assembly/wrong-type',
+                    `Field "androidLibraries"[${index}] in ${where} must be a non-empty string`,
+                ),
+            );
+            return;
+        }
+        if (!(ANDROID_LIBRARIES as readonly string[]).includes(entry)) {
+            diagnostics.push(
+                diag(
+                    'assembly/wrong-type',
+                    `Field "androidLibraries"[${index}] in ${where} must name a supported Android library (${ANDROID_LIBRARIES.join(', ')}), got ${JSON.stringify(entry)}`,
+                ),
+            );
+            return;
+        }
+        if (seen.has(entry)) {
+            diagnostics.push(
+                diag(
+                    'assembly/wrong-type',
+                    `Field "androidLibraries" in ${where} lists library ${JSON.stringify(entry)} more than once`,
+                ),
+            );
+            return;
+        }
+        seen.add(entry);
+        libraries.push(entry as AndroidLibrary);
+    });
+    return libraries;
+};
+
 const cSection = (
     table: { readonly [k: string]: JsonValue },
     diagnostics: BoundaryDiagnostic[],
-): AssemblyCNativeSection => {
-    const where = 'the c-native assembly';
+    profile: 'c-native' | 'c-android',
+): AssemblyCNativeSection | AssemblyCAndroidSection => {
+    const where = `the ${profile} assembly`;
+    const android = profile === 'c-android';
     diagnostics.push(
         ...unknownFields(
             table,
-            ['sources', 'sourceRoots', 'includeRoots', 'pkgConfig', 'assets'],
+            android
+                ? ['sources', 'sourceRoots', 'includeRoots', 'androidLibraries', 'assets']
+                : ['sources', 'sourceRoots', 'includeRoots', 'pkgConfig', 'assets'],
             where,
         ),
     );
-    // A field belonging to the other profile is called out specifically.
+    // Fields belonging to the other profiles are called out specifically.
     if (Object.prototype.hasOwnProperty.call(table, 'module'))
         diagnostics.push(
             diag(
                 'assembly/profile-fields',
                 `Field "module" belongs to go-native and cannot appear in ${where}`,
+            ),
+        );
+    if (android && Object.prototype.hasOwnProperty.call(table, 'pkgConfig'))
+        diagnostics.push(
+            diag(
+                'assembly/profile-fields',
+                `Field "pkgConfig" belongs to c-native and cannot appear in ${where}`,
+            ),
+        );
+    if (!android && Object.prototype.hasOwnProperty.call(table, 'androidLibraries'))
+        diagnostics.push(
+            diag(
+                'assembly/profile-fields',
+                `Field "androidLibraries" belongs to c-android and cannot appear in ${where}`,
             ),
         );
 
@@ -343,7 +420,10 @@ const cSection = (
                   allowRoot: true,
               });
 
-    const pkgConfig = parsePkgConfig(table.pkgConfig, where, diagnostics);
+    const pkgConfig = android ? undefined : parsePkgConfig(table.pkgConfig, where, diagnostics);
+    const androidLibraries = android
+        ? parseAndroidLibraries(table.androidLibraries, where, diagnostics)
+        : undefined;
     const assets = parseAssets(table.assets, where, diagnostics);
 
     for (const source of sources) {
@@ -358,6 +438,14 @@ const cSection = (
             );
     }
 
+    if (android)
+        return {
+            sources,
+            sourceRoots,
+            includeRoots,
+            ...(androidLibraries !== undefined ? { androidLibraries } : {}),
+            assets,
+        };
     return {
         sources,
         sourceRoots,
@@ -382,6 +470,13 @@ const goSection = (
                 ),
             );
     }
+    if (Object.prototype.hasOwnProperty.call(table, 'androidLibraries'))
+        diagnostics.push(
+            diag(
+                'assembly/profile-fields',
+                `Field "androidLibraries" belongs to c-android and cannot appear in ${where}`,
+            ),
+        );
 
     const rawModule = asString(
         requireField(table, 'module', where, diagnostics),
@@ -465,6 +560,13 @@ const tsSection = (
                 ),
             );
     }
+    if (Object.prototype.hasOwnProperty.call(table, 'androidLibraries'))
+        diagnostics.push(
+            diag(
+                'assembly/profile-fields',
+                `Field "androidLibraries" belongs to c-android and cannot appear in ${where}`,
+            ),
+        );
     const rawModule = asString(
         requireField(table, 'module', where, diagnostics),
         'module',
@@ -553,7 +655,18 @@ export function validateAssemblyDeclaration(
             section = {
                 schemaVersion: 1,
                 profile,
-                section: withBindings(cSection(declaration, diagnostics)),
+                section: withBindings(
+                    cSection(declaration, diagnostics, profile) as AssemblyCNativeSection,
+                ),
+            };
+            break;
+        case 'c-android':
+            section = {
+                schemaVersion: 1,
+                profile,
+                section: withBindings(
+                    cSection(declaration, diagnostics, profile) as AssemblyCAndroidSection,
+                ),
             };
             break;
         case 'go-native':
@@ -600,6 +713,7 @@ export function defaultAssemblySection(
     const list = [...assets];
     switch (profile) {
         case 'c-native':
+        case 'c-android':
             return {
                 schemaVersion: 1,
                 profile,

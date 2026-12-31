@@ -10,6 +10,15 @@
             "entryPolicy": "repeatable",
             "assembly": { "pkgConfig": ["sdl2"] }
         },
+        "c-android": {
+            "abiVersion": 3,
+            "entryPolicy": "repeatable",
+            "assembly": {
+                "sources": ["host/android/main.c"],
+                "sourceRoots": ["host/common"],
+                "androidLibraries": ["sdl2"]
+            }
+        },
         "wasm-direct-browser": {
             "entryPolicy": "repeatable",
             "entries": ["platformConfig", "platformPlayStart", "platformPlayFrame"],

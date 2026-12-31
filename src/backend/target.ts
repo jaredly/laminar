@@ -17,6 +17,7 @@ export type TargetConfig = {
     };
     runtime:
         | 'native'
+        | 'android'
         | 'go'
         | 'js'
         | 'wasm-node'
@@ -25,6 +26,20 @@ export type TargetConfig = {
         | 'wasm-direct-browser';
     features: readonly string[];
 };
+
+/** The Android ABI targets accepted by the first cut: 64-bit only, one per build. */
+export const ANDROID_TARGET_POINTER_BITS = {
+    'aarch64-linux-android': 64,
+    'x86_64-linux-android': 64,
+} as const satisfies Record<string, 32 | 64>;
+
+export type AndroidTargetTriple = keyof typeof ANDROID_TARGET_POINTER_BITS;
+export const ANDROID_TARGET_TRIPLES = Object.keys(
+    ANDROID_TARGET_POINTER_BITS,
+) as readonly AndroidTargetTriple[];
+
+export const isAndroidTargetTriple = (triple: string): triple is AndroidTargetTriple =>
+    Object.prototype.hasOwnProperty.call(ANDROID_TARGET_POINTER_BITS, triple);
 
 /** A build host never supplies defaults for a target's physical layout. */
 export function targetConfig(config: TargetConfig): TargetConfig {
@@ -74,6 +89,26 @@ export function targetConfig(config: TargetConfig): TargetConfig {
             'invalid-target',
             'A Wasm target needs an explicit host runtime profile',
         );
+    if (config.runtime === 'android') {
+        const expectedBits = isAndroidTargetTriple(config.triple)
+            ? ANDROID_TARGET_POINTER_BITS[config.triple]
+            : undefined;
+        if (
+            config.abi !== 'c11' ||
+            config.byteOrder !== 'little' ||
+            expectedBits === undefined ||
+            config.pointerBits !== expectedBits
+        )
+            throw new BackendDiagnostic(
+                'invalid-target',
+                'Android requires a supported 64-bit little-endian C11 ABI target (aarch64-linux-android or x86_64-linux-android)',
+            );
+    } else if (isAndroidTargetTriple(config.triple)) {
+        throw new BackendDiagnostic(
+            'invalid-target',
+            'An Android ABI target needs the android runtime',
+        );
+    }
     return freezeTree({
         ...config,
         toolchain: { ...config.toolchain },
@@ -114,6 +149,27 @@ export function tsTarget(
         toolchain: { compiler: 'tsc', version: compilerVersion },
         runtime: 'js',
         features: options.features ?? [],
+    });
+}
+
+export function androidTarget(
+    compilerVersion: string,
+    options: {
+        triple?: AndroidTargetTriple;
+        pointerBits?: 32 | 64;
+        byteOrder?: 'little' | 'big';
+    } = {},
+): TargetConfig {
+    const triple = options.triple ?? 'aarch64-linux-android';
+    return targetConfig({
+        schemaVersion: 1,
+        triple,
+        pointerBits: options.pointerBits ?? ANDROID_TARGET_POINTER_BITS[triple],
+        byteOrder: options.byteOrder ?? 'little',
+        abi: 'c11',
+        toolchain: { compiler: 'clang', version: compilerVersion },
+        runtime: 'android',
+        features: [],
     });
 }
 

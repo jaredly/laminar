@@ -158,7 +158,7 @@ const adapters = {
     },
     // `wasm-direct-browser` has no bundled host: the default platform's console driver needs a
     // synchronous stdout/stdin, which a page product does not have. Use an explicit platform.
-} satisfies Record<Exclude<BoundaryProfile, 'wasm-direct-browser'>, object>;
+} satisfies Record<Exclude<BoundaryProfile, 'wasm-direct-browser' | 'c-android'>, object>;
 
 const source = (name: string, text: string): SourceUnit => {
     const path = `${defaultPlatformRoot}/${name}`;

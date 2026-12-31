@@ -4,7 +4,10 @@
 // `sealValidatedBoundary` is deliberately not exported: the branded `ValidatedBoundary` type is
 // constructible only by `validateBoundary`.
 export type {
+    AndroidLibrary,
     AssemblyAsset,
+    AssemblyCAndroidSection,
+    AssemblyCCommonFields,
     AssemblyCNativeSection,
     AssemblyFile,
     AssemblyGoNativeSection,
@@ -36,6 +39,7 @@ export type {
     ResolvedBindings,
     SourceMark,
     ValidatedAssemblySection,
+    ValidatedCAssemblySection,
     ValidatedBoundary,
     ValidatedOperation,
     ValidatedWrapper,
@@ -50,6 +54,7 @@ export type {
     WrapperExportInput,
 } from './types.ts';
 export {
+    ANDROID_LIBRARIES,
     BINDING_SCHEMA_VERSION,
     BOUNDARY_CONVENTIONS,
     C_REFERENCE_VERSIONS,
@@ -68,6 +73,9 @@ export {
     conventionsFor,
     isBrowserProfile,
     abiAvailableOnProfile,
+    isCAndroidProfile,
+    isCAssemblySection,
+    isCNativeProfile,
     isCProfile,
     isDirectWasmProfile,
     isReferenceAbi,
@@ -85,6 +93,7 @@ export type {
 } from './target.ts';
 export { createBoundaryTargets } from './target.ts';
 export type {
+    AndroidAppMetadata,
     AssemblyRecipe,
     EmitOptions,
     EmittedBoundary,

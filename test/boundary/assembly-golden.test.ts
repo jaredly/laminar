@@ -79,6 +79,12 @@ const DECLARATIONS: Record<BoundaryProfile, unknown> = {
         includeRoots: ['host/c/include'],
         assets: ASSETS,
     },
+    'c-android': {
+        sources: ['host/c/main.c'],
+        sourceRoots: ['host/c'],
+        includeRoots: ['host/c/include'],
+        assets: ASSETS,
+    },
     'go-native': {
         module: 'host/go',
         assets: ASSETS,
@@ -114,7 +120,7 @@ function assemblyFiles(profile: BoundaryProfile, bindings: string): AssemblyFile
         { path: 'host/bindings.json', bytes: bytes(bindings) },
         { path: 'data/help.txt', bytes: bytes('help from artifact') },
     ];
-    if (profile === 'c-native')
+    if (profile === 'c-native' || profile === 'c-android')
         return [
             {
                 path: 'host/c/main.c',

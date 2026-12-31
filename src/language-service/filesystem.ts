@@ -4,7 +4,7 @@ import { existsSync, readdirSync, realpathSync, readFileSync } from 'node:fs';
 import { dirname, basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CompileSession } from '../cache-types.ts';
-import type { BoundaryProfile } from '../boundary/types.ts';
+import { isCProfile, type BoundaryProfile } from '../boundary/types.ts';
 import { analyzeDefaultPlatform } from '../default-platform.ts';
 import { isHeader } from '../frontend/ast.ts';
 import { createFilesystemModuleHost } from '../module-filesystem.ts';
@@ -162,11 +162,9 @@ export function analyzeFileDocument(
                 } = readLocalPlatformApplication(root, platformFiles);
                 // An editor builds nothing, so any adapter will do: C, or the first the platform has.
                 const [first] = configured.adapters;
+                const preferred = configured.adapters.find(({ profile }) => isCProfile(profile));
                 const profile =
-                    config.profile ??
-                    (first && configured.adapters.every(({ profile }) => profile !== 'c-native')
-                        ? first.profile
-                        : 'c-native');
+                    config.profile ?? preferred?.profile ?? first?.profile ?? 'c-native';
                 const adapter = selectPlatformAdapter(configured, manifest, profile);
                 const entries = adapter.entries ?? configured.entries;
                 const linked = linkSource(entries);
