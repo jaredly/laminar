@@ -116,8 +116,8 @@ On Direct Wasm the application runs through the `wasm-direct-browser` adapter, w
 calls. `State` must therefore be transferable data on that backend: it can hold only boundary
 data, with no functions, lenses, or other host-bound values. A function value in `State` produces a
 boundary diagnostic on Direct Wasm, while the Reference interpreter and TypeScript engines still
-run it. The adapter sets `maxMemoryPages` to 8192 (512 MiB, grown on demand), which covers stress
-mode.
+run it. The adapter sets `maxMemoryPages` to 1024 (64 MiB, grown on demand), which covers classic
+and the maximum stress mode.
 
 ## FPS debug overlay
 
@@ -153,7 +153,7 @@ the host without extra flags.
   destroyed gives birth to a clump of boids, which flock and steer around the asteroids, and
   shooting (-50) or ramming (-25) a boid costs points, bursts it into outward streaks, and shows the
   lost points in red. **2** starts stress mode (2000 asteroids,
-  invulnerable ship, rapid fire), **=** and **-** double and halve the asteroids (250 to 32000), and
+  invulnerable ship, rapid fire), **=** and **-** double and halve the asteroids (250 to 16000), and
   **1** returns to the classic game. Build with `--optimize` when measuring; the debug overlay
   below shows frame times:
 
@@ -254,7 +254,7 @@ host init, usage or script error.
 | `platform/Input.lm` | The `Input` record and list predicates. |
 | `platform/Driver.lm` | `Config`, and `start` and `step`, which draw a frame and say whether it is the last. |
 | `platform/entry.lm` | `platformConfig`, `platformStart`, `platformStep`, the by-value `platformPlayStart`/`platformPlayFrame` wrappers, and `platformPlayBrowser`. |
-| `platform/platform.json` | Inventory, entries, `linkImports`, and two adapters: `c-native` (ABI 3, executable, repeatable, `pkgConfig: ["sdl2"]`) and `wasm-direct-browser` (repeatable, by-value entries, `maxMemoryPages: 8192`). |
+| `platform/platform.json` | Inventory, entries, `linkImports`, and two adapters: `c-native` (ABI 3, executable, repeatable, `pkgConfig: ["sdl2"]`) and `wasm-direct-browser` (repeatable, by-value entries, `maxMemoryPages: 1024`). |
 | `platform/host/browser/` | Web editor host, canvas rendering, input, and the Direct Wasm frame driver. |
 | `platform/host/c/main.c` | SDL2 host (window, events, frame loop, draw ops) and headless scripted mode. |
 | `apps/pong.lm` | The example game. |

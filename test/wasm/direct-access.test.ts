@@ -1,6 +1,6 @@
 /**
  * Phase 4 of docs/done/wasm-boxing-and-allocation-plan.md and Phase 2 of
- * docs/plans/reduce-asteroids-wasm-memory.md: short-lived accesses and known field paths are
+ * docs/done/reduce-asteroids-wasm-memory.md: short-lived accesses and known field paths are
  * resolved directly. These tests use the phase 1 measurement helpers for the exit checks and
  * exercise nested fields, field writes and swaps in loops, sibling updates, replaced parents,
  * overlapping slices, aliasing, shared scalar boxes, failing later arguments, restoration,

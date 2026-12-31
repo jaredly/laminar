@@ -49,7 +49,7 @@
 // The loader calls `reset` *before* allocating the argument frame from scratch. The thunk never
 // resets the arena; after copying the outcome the loader calls `reset` again. The scratch
 // high-water tracks the largest frame, not the sum of host calls, and growing it consumes
-// linear-memory pages like any other region (frames are placed below the heap in linear memory).
+// linear-memory pages like any other region (frames are placed above the heap in linear memory).
 //
 // ## Host import
 //

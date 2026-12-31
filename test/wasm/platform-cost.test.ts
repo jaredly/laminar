@@ -1,10 +1,11 @@
 /**
- * Phase 1 of docs/plans/reduce-asteroids-wasm-memory.md: the repeatable game-2d cost gate.
+ * Phase 1 of docs/done/reduce-asteroids-wasm-memory.md: the repeatable game-2d cost gate.
  *
- * Measures the bundled game-2d Asteroids app on direct Wasm for `platformPlayStart`, one stress
- * frame and one steady frame. The recorded baseline lives in game2d-cost-baseline.json; peak
- * pages are gated, allocation buckets reconcile with allocator totals and function attribution,
- * and timings remain descriptive observations only.
+ * Measures the bundled game-2d Asteroids app on direct Wasm for `platformPlayStart`, classic
+ * mode, one stress frame, one steady stress frame, and the scripted raise with "=" to the
+ * advertised 16,000 asteroid maximum. The recorded baseline lives in game2d-cost-baseline.json;
+ * peak pages are gated against the outcome table, allocation buckets reconcile with allocator
+ * totals and function attribution, and timings remain descriptive observations only.
  */
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -24,8 +25,10 @@ type Baseline = {
     gates: {
         maxMemoryPages: number;
         startMaxPages: number;
+        classicMaxPages: number;
         stressMaxPages: number;
         steadyMaxPages: number;
+        stress16000MaxPages: number;
     };
     baseline: PlatformProgramMeasurement;
 };
@@ -80,10 +83,14 @@ const gateFor = (baseline: Baseline['gates'], phase: string): number => {
     switch (phase) {
         case 'start':
             return baseline.startMaxPages;
+        case 'classic':
+            return baseline.classicMaxPages;
         case 'stress':
             return baseline.stressMaxPages;
         case 'steady':
             return baseline.steadyMaxPages;
+        case 'stress16000':
+            return baseline.stress16000MaxPages;
         default:
             throw Error(`unknown phase ${phase}`);
     }
@@ -96,12 +103,91 @@ describe('game-2d direct Wasm cost gate', () => {
         expect(baseline.schemaVersion).toBe(1);
         expect(measured.valid).toBe(true);
         expect(measured.countedMatchesOrdinary).toBe(true);
-        expect(measured.done).toEqual({ start: false, stress: false, steady: false });
+        expect(measured.done).toEqual({
+            start: false,
+            classic: false,
+            stress: false,
+            steady: false,
+            stress16000: false,
+        });
         expect(measured.verification).toBe(true);
-        expect(measured.phases.map((phase) => phase.name)).toEqual(['start', 'stress', 'steady']);
+        expect(measured.phases.map((phase) => phase.name)).toEqual([
+            'start',
+            'classic',
+            'stress',
+            'steady',
+            'stress16000',
+        ]);
+        // Classic and the scripted stress outputs stay on the expected game states, and the
+        // original start/stress/steady outcome hash is unchanged by the memory work.
+        expect(measured.outcomeHash).toBe(
+            '59ad1dbc0e2f7b9ebb033f5dfe632fac9821e6c95a13ee249a44dae7b80ee282',
+        );
+        expect(measured.observations).toEqual({
+            classic: {
+                done: false,
+                stress: false,
+                stressCount: 2000,
+                asteroidCount: 4,
+                boidCount: 0,
+                bulletCount: 0,
+                sparkCount: 0,
+                popupCount: 0,
+                score: 0,
+                lives: 3,
+                wave: 1,
+                over: false,
+                faults: 0,
+            },
+            stress: {
+                done: false,
+                stress: true,
+                stressCount: 2000,
+                asteroidCount: 2000,
+                boidCount: 600,
+                bulletCount: 0,
+                sparkCount: 0,
+                popupCount: 0,
+                score: 0,
+                lives: 3,
+                wave: 1,
+                over: false,
+                faults: 0,
+            },
+            steady: {
+                done: false,
+                stress: true,
+                stressCount: 2000,
+                asteroidCount: 2000,
+                boidCount: 600,
+                bulletCount: 0,
+                sparkCount: 0,
+                popupCount: 0,
+                score: 0,
+                lives: 3,
+                wave: 1,
+                over: false,
+                faults: 0,
+            },
+            stress16000: {
+                done: false,
+                stress: true,
+                stressCount: 16000,
+                asteroidCount: 16000,
+                boidCount: 600,
+                bulletCount: 0,
+                sparkCount: 0,
+                popupCount: 0,
+                score: 0,
+                lives: 3,
+                wave: 1,
+                over: false,
+                faults: 0,
+            },
+        });
         for (const phase of measured.phases) {
             expectReconciled(phase.counters);
-            // The stress frame must fit the instrumented build's configured adapter limit.
+            // Every mode must fit the configured adapter limit and its outcome-table gate.
             expect(phase.counters.heap.finalMemoryPages).toBeLessThanOrEqual(
                 measured.maxMemoryPages,
             );
@@ -113,7 +199,8 @@ describe('game-2d direct Wasm cost gate', () => {
             const scratch = phase.counters.scratch;
             expect(scratch).toBeDefined();
             expect(scratch!.capacityBytes).toBeGreaterThanOrEqual(scratch!.highWaterBytes);
-            expect(scratch!.highWaterBytes).toBeLessThan(1_000_000);
+            // Even the 16,000-asteroid State frame is a few MiB, far below the 64 MiB frame cap.
+            expect(scratch!.highWaterBytes).toBeLessThan(4_000_000);
             // Timings are descriptive only, never a gate.
             expect(phase.timings.runMs).toBeGreaterThanOrEqual(0);
         }
@@ -128,9 +215,19 @@ describe('game-2d direct Wasm cost gate', () => {
         ).toBeLessThanOrEqual(1024);
         expectReconciled(measured.total);
         expect(measured.total.heap.finalMemoryPages).toBe(
-            measured.phases[2]!.counters.heap.finalMemoryPages,
+            measured.phases.find((phase) => phase.name === 'stress16000')!.counters.heap
+                .finalMemoryPages,
         );
+        expect(measured.maxMemoryPages).toBe(1024);
         expect(measured.maxMemoryPages).toBeLessThanOrEqual(baseline.gates.maxMemoryPages);
+        expect(baseline.gates).toEqual({
+            maxMemoryPages: 1024,
+            startMaxPages: 128,
+            classicMaxPages: 128,
+            stressMaxPages: 896,
+            steadyMaxPages: 896,
+            stress16000MaxPages: 960,
+        });
         expect(measured.timings.compileMs).toBeGreaterThanOrEqual(0);
         expect(measured.timings.runMs).toBeGreaterThanOrEqual(0);
 

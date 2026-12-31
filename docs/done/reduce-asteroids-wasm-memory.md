@@ -1,6 +1,6 @@
 # Reduce Wasm memory for Asteroids stress mode
 
-Status: proposed (2026-12-30). Written against main `9608881d` and the
+Status: complete (2026-12-30), all eight phases. Written against main `9608881d` and the
 [game-2d playground worktree](game-2d-wasm-playground.md) at `32c575f0` with its uncommitted
 Wasm adapter emitter. This is a follow-up to that plan; the adapter is the prerequisite for the
 measurements and for the final page limit.
@@ -16,16 +16,19 @@ allocation. `MAX_BRIDGE_FRAME_BYTES` is also 64 MiB, but it caps one bridge fram
 allocate many frames and values in one entry and still exceed 64 MiB. Linear memory never
 shrinks, so the cap must cover the highest-water entry, not the final live data.
 
-| Mode | Today | Required after this plan |
-| --- | ---: | ---: |
-| Classic | about 570 KB/frame, about 4 MiB peak | no regression; at most 8 MiB |
-| Stress, 2,000 asteroids | **74.9 MiB**, 1,199 pages | at most 56 MiB, 896 pages |
-| Stress, 32,000 asteroids | about 437 MiB in the prototype | at most 60 MiB, 960 pages |
+| Mode | Before this plan | Required after this plan | Final measured (1024-page cap) |
+| --- | ---: | ---: | ---: |
+| Classic | about 570 KB/frame, about 4 MiB peak | no regression; at most 8 MiB | 4 pages (0.25 MiB); classic frame 264,840 aligned bytes |
+| Stress, 2,000 asteroids (frame 0) | **74.9 MiB**, 1,199 pages | at most 56 MiB, 896 pages | 120 pages; 7,411,712 aligned bytes (7.1 MiB high-water) |
+| Stress, 2,000 asteroids (steady) | **74.9 MiB**, 1,199 pages | at most 56 MiB, 896 pages | 120 pages; 3,769,944 aligned bytes in the frame |
+| Stress, 32,000 asteroids | about 437 MiB in the prototype | at most 60 MiB, 960 pages | **not met:** 1,573 pages, 99,314,712 aligned bytes (94.7 MiB) |
+| Stress, 16,000 asteroids (advertised max) | n/a | at most 60 MiB, 960 pages | 800 pages; 50,418,712 aligned bytes (48.1 MiB high-water) |
 
 The remaining headroom covers page rounding, static data and code pages, and the largest wire
 frame this app uses. Leaving 32,000 over the cap is not acceptable while the UI still offers it:
-pressing `=` would fail a supported mode. If 32,000 cannot meet the cap after this work, lower
-the advertised maximum instead of leaving a mode that traps at the new limit.
+pressing `=` would fail a supported mode. 32,000 needs 1,573 pages even after phases 2-7, so the
+app's advertised maximum was lowered to 16,000 (the next `=` doubling step) instead of leaving a
+mode that traps at the new limit.
 
 ## What the baseline shows
 
@@ -392,7 +395,22 @@ largest frame.
 Exit check: a stress frame with thousands of draw calls has a constant frame-scratch
 high-water, and the program's live `State` survives every reset.
 
-### Phase 8: Set the limit, document, and verify (simple)
+### Phase 8: Set the limit, document, and verify (simple) — complete
+
+Status: complete. `examples/platforms/game-2d/platform/platform.json` and its bundled playground
+copy now set `maxMemoryPages: 1024`. `emitBoundary` already folded `maxMemoryPages` into
+`loweringFingerprint` and the recipe; tests now pin that identity in
+[`test/wasm/platform.test.ts`](../../test/wasm/platform.test.ts) and an assembly-cache miss in
+[`test/platforms/wasm-direct.test.ts`](../../test/platforms/wasm-direct.test.ts). The measurement
+helper and gate in [`test/wasm/measure-platform.ts`](../../test/wasm/measure-platform.ts) and
+[`test/wasm/platform-cost.test.ts`](../../test/wasm/platform-cost.test.ts) now cover classic,
+stress 2,000 frame 0 and steady, and the scripted `=` raise to the advertised maximum. A browser
+worker stress smoke in [`test/web-repl-worker.test.ts`](../../test/web-repl-worker.test.ts) checks
+classic output and the scripted raise to 16,000 on Wasm. Because 32,000 still measures 1,573
+pages (94.7 MiB), `maxStressCount()` in `asteroids.lm` was lowered from 32,000 to 16,000 rather
+than offering a mode that traps at 1,024 pages. [`docs/wasm-backend.md`](../../docs/wasm-backend.md)
+documents inline record fields, the private direct calling convention, the bridge scratch
+region, the `maxMemoryPages`/`MAX_BRIDGE_FRAME_BYTES` distinction, and budget guidance.
 
 - Set the game-2d Wasm adapter to `maxMemoryPages: 1024` in the playground worktree, or in the
   change that lands that adapter if it has not landed yet. Do not overwrite uncommitted
@@ -415,11 +433,97 @@ Exit check: the default stress run and the 32,000-asteroid run stay within the t
 under a 1,024-page linear-memory limit, and classic mode has not regressed. If a gate fails,
 attribute the remaining category and fix that source; do not raise the limit or hide the mode.
 
+#### Phase 8 final measurements
+
+All runs use `examples/platforms/game-2d/apps/asteroids.lm` with the 1024-page adapter and the
+optimized counted build; the ordinary and counted builds agree on program output and host calls
+(`countedMatchesOrdinary`). The original start/stress/steady outcome hash is unchanged
+(`59ad1dbc0e2f7b9ebb033f5dfe632fac9821e6c95a13ee249a44dae7b80ee282`), classic output shows
+`SCORE 0` and `LIVES 3  WAVE 1  BOIDS 0  [2] STRESS`, and the scripted stress frames show the
+expected 2000, 4000, 8000 and 16000 asteroid labels with `=` at the maximum staying at 16000 and
+exiting 0. The 32,000 row was measured with a temporary higher page limit so the needed
+high-water could be recorded; it is not offered by the app.
+
+| Mode | Peak pages | Peak bytes | Entries | Requested bytes | Aligned bytes | Frame scratch high-water |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Classic (start plus one frame) | 4 | 164,536 | 2,007 | 248,706 | 264,840 | 73,221 |
+| Stress 2,000, frame 0 | 120 | 7,411,712 | 390,184 | 4,290,190 | 7,411,712 | 408,773 |
+| Stress 2,000, steady frame | 120 | 7,411,712 | 184,962 | 2,290,205 | 3,769,944 | 408,837 |
+| Stress 16,000 (advertised max) | 800 | 50,418,712 | 2,700,156 | 28,817,413 | 50,418,712 | 1,976,773 |
+| Stress 32,000 (measured, not offered) | 1,573 | 99,314,712 | 5,340,156 | 56,593,413 | 99,314,712 | 3,768,773 |
+
+Category totals (entries / requested / aligned bytes):
+
+**Classic**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 538 | 4,304 | 8,608 |
+| `placeCell` | 153 | 1,224 | 2,448 |
+| `lensDescriptor` | 418 | 10,032 | 13,376 |
+| `tuple` | 439 | 3,592 | 7,104 |
+| `vectorData` | 6 | 25,552 | 25,600 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 436 | 203,850 | 207,360 |
+| `external` | 16 | 72 | 256 |
+
+**Stress 2,000, frame 0**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 170,688 | 1,365,504 | 2,731,008 |
+| `placeCell` | 2,762 | 22,096 | 44,192 |
+| `lensDescriptor` | 33,636 | 807,264 | 1,076,352 |
+| `tuple` | 72,634 | 581,128 | 1,162,200 |
+| `vectorData` | 6 | 125,168 | 125,216 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 110,449 | 1,388,908 | 2,272,528 |
+| `external` | 8 | 42 | 128 |
+
+**Stress 2,000, steady frame**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 84,271 | 674,168 | 1,348,336 |
+| `placeCell` | 2,732 | 21,856 | 43,712 |
+| `lensDescriptor` | 15,831 | 379,944 | 506,592 |
+| `tuple` | 39,796 | 318,424 | 636,792 |
+| `vectorData` | 4 | 25,072 | 25,104 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 42,319 | 870,619 | 1,209,192 |
+| `external` | 8 | 42 | 128 |
+
+**Stress 16,000 (advertised maximum)**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 1,206,687 | 9,653,496 | 19,306,992 |
+| `placeCell` | 16,751 | 134,008 | 268,016 |
+| `lensDescriptor` | 215,630 | 5,175,120 | 6,900,160 |
+| `tuple` | 506,625 | 4,053,056 | 8,106,056 |
+| `vectorData` | 6 | 237,168 | 237,216 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 754,448 | 9,564,442 | 15,600,056 |
+| `external` | 8 | 43 | 128 |
+
+**Stress 32,000 (measured while over cap; removed from the advertised range)**
+
+| Category | Entries | Requested bytes | Aligned bytes |
+| --- | ---: | ---: | ---: |
+| `scalarBox` | 2,390,687 | 19,125,496 | 38,250,992 |
+| `placeCell` | 32,751 | 262,008 | 524,016 |
+| `lensDescriptor` | 423,630 | 10,167,120 | 13,556,160 |
+| `tuple` | 1,002,625 | 8,021,056 | 16,042,056 |
+| `vectorData` | 6 | 365,168 | 365,216 |
+| `restorationEnvironment` | 1 | 80 | 88 |
+| `unclassified` | 1,490,448 | 18,652,442 | 30,576,056 |
+| `external` | 8 | 43 | 128 |
+
 ## Related plans
 
 - [game-2d on direct Wasm in the web editor](game-2d-wasm-playground.md): the adapter, repeatable
   entry, and `maxMemoryPages` setting this plan builds on.
-- [Reduce boxing, arena growth and generated code in direct Wasm](../done/wasm-boxing-and-allocation-plan.md):
+- [Reduce boxing, arena growth and generated code in direct Wasm](wasm-boxing-and-allocation-plan.md):
   the local scalar, direct access, planned storage, and discard-region foundations.
-- [Unboxed records](unboxed-records-plan.md): the shared-layout version of inline scalar fields.
+- [Unboxed records](../plans/unboxed-records-plan.md): the shared-layout version of inline scalar fields.
   This plan's inline layout is Wasm-local and does not change C or Go layouts.

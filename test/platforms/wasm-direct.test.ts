@@ -679,6 +679,10 @@ describe('wasm-direct-node: embedded stepper product', () => {
             adapter.product = 'executable';
         });
         expect(executable).not.toBe(embeddedSingle);
+        const pages = key((adapter) => {
+            adapter.assembly = { ...adapter.assembly, maxMemoryPages: 12 };
+        });
+        expect(pages).not.toBe(executable);
     });
 
     test('emit and build are byte-reproducible', () => {

@@ -1,5 +1,5 @@
 /**
- * Phase 4 of docs/plans/reduce-asteroids-wasm-memory.md: known direct calls use a private ABI.
+ * Phase 4 of docs/done/reduce-asteroids-wasm-memory.md: known direct calls use a private ABI.
  *
  * Raw scalars cross as Wasm values, records and vectors as pointers, mutable scalar places as
  * their storage address and storage kind, and mutable aggregate placements as storage addresses.

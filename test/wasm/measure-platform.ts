@@ -1,12 +1,14 @@
 /**
  * Test-only cost measurement for a bundled platform application on direct Wasm.
  *
- * Phase 1 of docs/plans/reduce-asteroids-wasm-memory.md: build the bundled game-2d Asteroids
+ * Phase 1 of docs/done/reduce-asteroids-wasm-memory.md: build the bundled game-2d Asteroids
  * application, stub its hosted drawing operations through the private bridge codec, and run
- * `platformPlayStart`, one stress frame (`keysPressed: ['2']`) and one steady frame. The
- * ordinary and instrumented binaries run the same sequence; the instrumented copy reports the
- * allocator categories and per-function attribution from ./measure-costs.ts. Process timings are
- * observations only, never gates.
+ * `platformPlayStart`, one stress frame (`keysPressed: ['2']`), one steady frame, and the
+ * scripted raise with `=` to the advertised maximum 16,000 asteroids (32,000 needs about 99 MiB
+ * and was removed from the advertised range). A separate fresh instance measures classic mode
+ * (start plus one frame). The ordinary and instrumented binaries run the same
+ * sequence; the instrumented copy reports the allocator categories and per-function attribution
+ * from ./measure-costs.ts. Process timings are observations only, never gates.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -533,11 +535,26 @@ const subtractSnapshot = (
     };
 };
 
-export type PlatformPhaseName = 'start' | 'stress' | 'steady';
+export type PlatformPhaseName = 'start' | 'classic' | 'stress' | 'steady' | 'stress16000';
 export type PlatformPhaseMeasurement = {
     name: PlatformPhaseName;
     counters: CostSnapshot;
     timings: { runMs: number };
+};
+export type PlatformModeObservation = {
+    done: boolean;
+    stress: boolean;
+    stressCount: number;
+    asteroidCount: number;
+    boidCount: number;
+    bulletCount: number;
+    sparkCount: number;
+    popupCount: number;
+    score: number;
+    lives: number;
+    wave: number;
+    over: boolean;
+    faults: number;
 };
 export type PlatformProgramMeasurement = {
     application: string;
@@ -545,13 +562,40 @@ export type PlatformProgramMeasurement = {
     verification: boolean;
     valid: boolean;
     countedMatchesOrdinary: boolean;
-    done: { start: boolean; stress: boolean; steady: boolean };
+    done: Record<PlatformPhaseName, boolean>;
+    observations: Record<'classic' | 'stress' | 'steady' | 'stress16000', PlatformModeObservation>;
     outcomeHash: string;
     host: HostSummary;
     phases: PlatformPhaseMeasurement[];
     total: CostSnapshot;
     timings: { compileMs: number; runMs: number };
 };
+
+const observationOf = (outcome: unknown): PlatformModeObservation => {
+    const played = outcome as { state?: Record<string, unknown>; done?: unknown };
+    const state = played.state ?? {};
+    const number = (key: string): number => {
+        const value = state[key];
+        return typeof value === 'bigint' ? Number(value) : Number(value);
+    };
+    return {
+        done: Boolean(played.done),
+        stress: Boolean(state.stress),
+        stressCount: number('stressCount'),
+        asteroidCount: number('asteroidCount'),
+        boidCount: number('boidCount'),
+        bulletCount: number('bulletCount'),
+        sparkCount: number('sparkCount'),
+        popupCount: number('popupCount'),
+        score: number('score'),
+        lives: number('lives'),
+        wave: number('wave'),
+        over: Boolean(state.over),
+        faults: number('faults'),
+    };
+};
+
+type Played = { state: unknown; done: boolean };
 
 export const measureGame2dProgram = (): PlatformProgramMeasurement => {
     const plan = prepareGame2d();
@@ -563,53 +607,94 @@ export const measureGame2dProgram = (): PlatformProgramMeasurement => {
     const startIndex = entryIndex('platformPlayStart');
     const frameIndex = entryIndex('platformPlayFrame');
 
-    type SequenceResult = {
-        outcomes: { start: unknown; stress: unknown; steady: unknown };
-        host: HostSummary;
-        done: { start: boolean; stress: boolean; steady: boolean };
+    type MainPhase = 'start' | 'stress' | 'steady' | 'stress16000';
+    type SequenceCallbacks = {
+        beforePhase?: (name: MainPhase) => void;
+        afterPhase?: (name: MainPhase, runMs: number) => void;
     };
-    const runSequence = (
-        runner: Runner,
-        onPhase?: (name: PlatformPhaseName, runMs: number) => void,
-    ): SequenceResult => {
-        const timed = (name: PlatformPhaseName, run: () => unknown): unknown => {
-            const start = performance.now();
+    const runMainSequence = (runner: Runner, callbacks: SequenceCallbacks = {}) => {
+        const timed = <T>(name: MainPhase, run: () => T): T => {
+            callbacks.beforePhase?.(name);
+            const started = performance.now();
             const value = run();
-            onPhase?.(name, performance.now() - start);
+            callbacks.afterPhase?.(name, performance.now() - started);
             return value;
         };
-        const start = timed('start', () => runner.invoke(startIndex, [])) as {
-            state: unknown;
-            done: boolean;
-        };
-        const stress = timed('stress', () =>
-            runner.invoke(frameIndex, [start.state, gameInput(['2'])]),
-        ) as { state: unknown; done: boolean };
-        const steady = timed('steady', () =>
-            runner.invoke(frameIndex, [stress.state, gameInput()]),
-        ) as { state: unknown; done: boolean };
+        const start = timed('start', () => runner.invoke(startIndex, [])) as Played;
+        const stress = timed(
+            'stress',
+            () => runner.invoke(frameIndex, [start.state, gameInput(['2'])]) as Played,
+        );
+        const steady = timed(
+            'steady',
+            () => runner.invoke(frameIndex, [stress.state, gameInput()]) as Played,
+        );
+        // The UI raises stress with "=", doubling the count each time. Two setup frames reach
+        // 8,000; the third press resets to the advertised maximum of 16,000 and draws it.
+        let raised = steady.state;
+        for (let press = 0; press < 2; press++)
+            raised = (runner.invoke(frameIndex, [raised, gameInput(['='])]) as Played).state;
+        const stress16000 = timed(
+            'stress16000',
+            () => runner.invoke(frameIndex, [raised, gameInput(['='])]) as Played,
+        );
         return {
-            outcomes: { start, stress, steady },
+            outcomes: { start, stress, steady, stress16000 },
             host: runner.hostSummary(),
-            done: { start: start.done, stress: stress.done, steady: steady.done },
+            done: {
+                start: start.done,
+                stress: stress.done,
+                steady: steady.done,
+                stress16000: stress16000.done,
+            },
+        };
+    };
+
+    const runClassicSequence = (runner: Runner) => {
+        const started = performance.now();
+        const start = runner.invoke(startIndex, []) as Played;
+        const classic = runner.invoke(frameIndex, [start.state, gameInput()]) as Played;
+        return {
+            outcomes: { start, classic },
+            host: runner.hostSummary(),
+            done: { start: start.done, classic: classic.done },
+            runMs: performance.now() - started,
         };
     };
 
     const ordinary = instantiateRunner(plan.boundary, plan.ordinaryBytes);
-    const ordinaryTimings = { start: 0, stress: 0, steady: 0 };
-    const ordinaryRun = runSequence(ordinary, (name, runMs) => {
-        ordinaryTimings[name] = runMs;
+    const ordinaryTimings: Record<MainPhase, number> = {
+        start: 0,
+        stress: 0,
+        steady: 0,
+        stress16000: 0,
+    };
+    const ordinaryRun = runMainSequence(ordinary, {
+        afterPhase: (name, runMs) => {
+            ordinaryTimings[name] = runMs;
+        },
     });
     const counted = instantiateRunner(plan.boundary, plan.countedBytes, {
         countedModule: plan.module,
         functions: plan.functions,
     });
-    const countedTimings = { start: 0, stress: 0, steady: 0 };
+    const countedTimings: Record<MainPhase, number> = {
+        start: 0,
+        stress: 0,
+        steady: 0,
+        stress16000: 0,
+    };
     const initial = counted.snapshot!();
-    const phaseSnapshots: Partial<Record<PlatformPhaseName, CostSnapshot>> = {};
-    const countedRun = runSequence(counted, (name, runMs) => {
-        countedTimings[name] = runMs;
-        phaseSnapshots[name] = counted.snapshot!();
+    const phaseBefore: Partial<Record<MainPhase, CostSnapshot>> = {};
+    const phaseAfter: Partial<Record<MainPhase, CostSnapshot>> = {};
+    const countedRun = runMainSequence(counted, {
+        beforePhase: (name) => {
+            phaseBefore[name] = counted.snapshot!();
+        },
+        afterPhase: (name, runMs) => {
+            countedTimings[name] = runMs;
+            phaseAfter[name] = counted.snapshot!();
+        },
     });
 
     const ordinaryOutcome = canonicalValue(ordinaryRun.outcomes);
@@ -619,25 +704,67 @@ export const measureGame2dProgram = (): PlatformProgramMeasurement => {
         ordinaryRun.host.calls === countedRun.host.calls &&
         ordinaryRun.host.digest === countedRun.host.digest &&
         JSON.stringify(ordinaryRun.host.counts) === JSON.stringify(countedRun.host.counts);
-    const countedMatchesOrdinary = sameOutcome && sameHost;
-    const outcomeHash = sha256(JSON.stringify(ordinaryOutcome));
+
+    // Classic runs on its own fresh instances, so its peak is not masked by stress high-water.
+    const classicOrdinaryRun = runClassicSequence(
+        instantiateRunner(plan.boundary, plan.ordinaryBytes),
+    );
+    const classicCounted = instantiateRunner(plan.boundary, plan.countedBytes, {
+        countedModule: plan.module,
+        functions: plan.functions,
+    });
+    const classicInitial = classicCounted.snapshot!();
+    const classicCountedRun = runClassicSequence(classicCounted);
+    const classicAfter = classicCounted.snapshot!();
+    const classicOrdinaryOutcome = canonicalValue(classicOrdinaryRun.outcomes);
+    const classicCountedOutcome = canonicalValue(classicCountedRun.outcomes);
+    const sameClassicOutcome =
+        JSON.stringify(classicOrdinaryOutcome) === JSON.stringify(classicCountedOutcome);
+    const sameClassicHost =
+        classicOrdinaryRun.host.calls === classicCountedRun.host.calls &&
+        classicOrdinaryRun.host.digest === classicCountedRun.host.digest &&
+        JSON.stringify(classicOrdinaryRun.host.counts) ===
+            JSON.stringify(classicCountedRun.host.counts);
+
+    const countedMatchesOrdinary = sameOutcome && sameHost && sameClassicOutcome && sameClassicHost;
+    // Keep the original start/stress/steady hash so earlier behavior stays pinned.
+    const outcomeHash = sha256(
+        JSON.stringify(
+            canonicalValue({
+                start: ordinaryRun.outcomes.start,
+                stress: ordinaryRun.outcomes.stress,
+                steady: ordinaryRun.outcomes.steady,
+            }),
+        ),
+    );
     if (!countedMatchesOrdinary)
         throw Error(
-            `game-2d: counted build disagreed with ordinary build (outcome=${sameOutcome} host=${sameHost})`,
+            `game-2d: counted build disagreed with ordinary build (outcome=${sameOutcome} host=${sameHost} classicOutcome=${sameClassicOutcome} classicHost=${sameClassicHost})`,
         );
 
-    let previous = initial;
-    const phases: PlatformPhaseMeasurement[] = [];
-    for (const name of ['start', 'stress', 'steady'] as const) {
-        const current = phaseSnapshots[name]!;
-        phases.push({
-            name,
-            counters: subtractSnapshot(previous, current, plan.module.memory.min),
-            timings: { runMs: countedTimings[name] },
-        });
-        previous = current;
-    }
-    const final = previous;
+    const phase = (
+        name: PlatformPhaseName,
+        before: CostSnapshot,
+        after: CostSnapshot,
+        runMs: number,
+    ) => ({
+        name,
+        counters: subtractSnapshot(before, after, plan.module.memory.min),
+        timings: { runMs },
+    });
+    const phases: PlatformPhaseMeasurement[] = [
+        phase('start', initial, phaseAfter.start!, countedTimings.start),
+        phase('classic', classicInitial, classicAfter, classicCountedRun.runMs),
+        phase('stress', phaseAfter.start!, phaseAfter.stress!, countedTimings.stress),
+        phase('steady', phaseAfter.stress!, phaseAfter.steady!, countedTimings.steady),
+        phase(
+            'stress16000',
+            phaseBefore.stress16000!,
+            phaseAfter.stress16000!,
+            countedTimings.stress16000,
+        ),
+    ];
+    const final = phaseAfter.stress16000!;
     const total = subtractSnapshot(initial, final, plan.module.memory.min);
     const valid =
         WebAssembly.validate(plan.ordinaryBytes) && WebAssembly.validate(plan.countedBytes);
@@ -648,14 +775,28 @@ export const measureGame2dProgram = (): PlatformProgramMeasurement => {
         verification: verifyIR,
         valid,
         countedMatchesOrdinary,
-        done: ordinaryRun.done,
+        done: {
+            ...ordinaryRun.done,
+            classic: classicOrdinaryRun.done.classic,
+        },
+        observations: {
+            classic: observationOf(classicCountedRun.outcomes.classic),
+            stress: observationOf(countedRun.outcomes.stress),
+            steady: observationOf(countedRun.outcomes.steady),
+            stress16000: observationOf(countedRun.outcomes.stress16000),
+        },
         outcomeHash,
         host: ordinaryRun.host,
         phases,
         total,
         timings: {
             compileMs: plan.compileMs,
-            runMs: ordinaryTimings.start + ordinaryTimings.stress + ordinaryTimings.steady,
+            runMs:
+                ordinaryTimings.start +
+                ordinaryTimings.stress +
+                ordinaryTimings.steady +
+                ordinaryTimings.stress16000 +
+                classicOrdinaryRun.runMs,
         },
     };
 };
@@ -675,18 +816,21 @@ const main = (): void => {
     if (args.includes('--capture-baseline')) {
         const index = args.indexOf('--capture-baseline');
         const output = resolve(args[index + 1] ?? 'test/wasm/game2d-cost-baseline.json');
-        const pageGate = (name: PlatformPhaseName): number =>
-            measurement.phases.find((phase) => phase.name === name)!.counters.heap.finalMemoryPages;
         writeFileSync(
             output,
             JSON.stringify(
                 {
                     schemaVersion: 1,
+                    // The outcome-table gates: classic <= 8 MiB, stress 2,000 <= 56 MiB, and the
+                    // advertised 16,000 maximum <= 60 MiB, all under the adapter's 64 MiB
+                    // (1,024-page) linear-memory limit.
                     gates: {
                         maxMemoryPages: measurement.maxMemoryPages,
-                        startMaxPages: pageGate('start'),
-                        stressMaxPages: pageGate('stress'),
-                        steadyMaxPages: pageGate('steady'),
+                        startMaxPages: 128,
+                        classicMaxPages: 128,
+                        stressMaxPages: 896,
+                        steadyMaxPages: 896,
+                        stress16000MaxPages: 960,
                     },
                     baseline: stablePlatformMeasurement(measurement),
                 },

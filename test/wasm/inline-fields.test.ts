@@ -1,5 +1,5 @@
 /**
- * Phase 3 of docs/plans/reduce-asteroids-wasm-memory.md: fixed scalar record fields live inline in
+ * Phase 3 of docs/done/reduce-asteroids-wasm-memory.md: fixed scalar record fields live inline in
  * record bodies, at natural alignment; reference fields stay four-byte pointers. Records remain
  * pointer-valued and shareable, and generic access, direct access, printing, equality, display,
  * disposal and wire codecs all use the single physical layout from `layout.ts`.
