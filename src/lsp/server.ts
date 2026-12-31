@@ -1,5 +1,6 @@
 import {
     CodeActionKind,
+    CodeLensRefreshRequest,
     CompletionItemKind,
     DiagnosticSeverity,
     DocumentHighlightKind,
@@ -14,6 +15,7 @@ import {
     TextDocumentSyncKind,
     type CancellationToken,
     type CodeAction,
+    type CodeLens,
     type CompletionItem,
     type DocumentHighlight,
     type InlayHint,
@@ -34,6 +36,7 @@ import type { BoundaryProfile } from '../abi-profiles.ts';
 import { structureKey } from '../keys.ts';
 import { builtinInfoByTarget } from '../frontend/builtin-docs.ts';
 import type { AnalysisUnit, DocumentAnalysis } from '../language-service/analyze.ts';
+import { definitionTypes } from '../language-service/definition-types.ts';
 import { documentSnapshot, type DocumentSnapshot } from '../language-service/documents.ts';
 import type {
     InlayHintsConfiguration,
@@ -145,6 +148,23 @@ const snapshotOf = (document: TextDocument) =>
     documentSnapshot(document.uri, document.version, document.getText());
 
 const yieldToClient = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const insertSignatureCommand = 'laminar.insertInferredSignature';
+
+function hasNewDiagnostics(before: DocumentAnalysis, after: DocumentAnalysis): boolean {
+    const counts = new Map<string, number>();
+    const keyOf = ({ code, stage, message, primary }: DocumentAnalysis['diagnostics'][number]) =>
+        structureKey([code, stage, message, primary?.sourceId]);
+    for (const diagnostic of before.diagnostics) {
+        const key = keyOf(diagnostic);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return after.diagnostics.some((diagnostic) => {
+        const key = keyOf(diagnostic);
+        const count = counts.get(key) ?? 0;
+        counts.set(key, count - 1);
+        return count === 0;
+    });
+}
 
 export function registerLanguageServer(connection: Connection, workspace: Workspace): void {
     const documents = new Map<string, OpenDocument>();
@@ -163,10 +183,25 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
     let relatedInformation = false;
     let pullConfiguration = false;
     let inlayHintRefresh = false;
+    let codeLensRefresh = false;
+    let canInsertSignature = false;
     let initialConfiguration: Promise<void> = Promise.resolve();
     let initialConfigurationPending = false;
 
     const uriFor = (unit: AnalysisUnit) => unit.document?.uri ?? workspace.uriFor(unit.path);
+
+    const analyzeSnapshot = (document: DocumentSnapshot) =>
+        workspace.analyze(
+            document,
+            [...documents.values()].map(({ snapshot }) =>
+                snapshot.uri === document.uri ? document : snapshot,
+            ),
+            {
+                ...settings,
+                workspaceRoot: workspace.workspaceRoot(document.uri, folders),
+                revision: configurationRevision,
+            },
+        );
 
     function analyze(key: string): Analysis | null {
         if (analyses.has(key)) return analyses.get(key)!;
@@ -174,15 +209,7 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         if (!document) return null;
         let analysis: Analysis | null = null;
         try {
-            const result = workspace.analyze(
-                document,
-                [...documents.values()].map(({ snapshot }) => snapshot),
-                {
-                    ...settings,
-                    workspaceRoot: workspace.workspaceRoot(document.uri, folders),
-                    revision: configurationRevision,
-                },
-            );
+            const result = analyzeSnapshot(document);
             const unit = result.units.find((candidate) => candidate.document === document);
             if (!unit) throw new Error('Missing analysis unit for open document');
             analysis = { result, unit };
@@ -256,6 +283,9 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
         for (const uri of closed) {
             if (!discovered.has(uri)) closed.delete(uri);
         }
+        // An edit in an import can change a signature in another open editor.
+        if (codeLensRefresh && documents.size > 0)
+            void connection.sendRequest(CodeLensRefreshRequest.type).catch(() => {});
     }
 
     function invalidate(): void {
@@ -324,9 +354,11 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
             (params.rootUri ? [params.rootUri] : []);
         const client = params.capabilities;
         versionedEdits = client.workspace?.workspaceEdit?.documentChanges ?? false;
+        canInsertSignature = versionedEdits && (client.workspace?.applyEdit ?? false);
         const supportsFolders = client.workspace?.workspaceFolders ?? false;
         pullConfiguration = client.workspace?.configuration ?? false;
         inlayHintRefresh = client.workspace?.inlayHint?.refreshSupport ?? false;
+        codeLensRefresh = client.workspace?.codeLens?.refreshSupport ?? false;
         markdown =
             client.textDocument?.hover?.contentFormat?.includes(MarkupKind.Markdown) ?? false;
         hierarchicalSymbols =
@@ -356,6 +388,10 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
                     full: true,
                 },
                 inlayHintProvider: true,
+                codeLensProvider: {},
+                ...(canInsertSignature && {
+                    executeCommandProvider: { commands: [insertSignatureCommand] },
+                }),
                 codeActionProvider: true,
                 documentFormattingProvider: true,
                 ...(versionedEdits && {
@@ -559,6 +595,100 @@ export function registerLanguageServer(connection: Connection, workspace: Worksp
             };
         }),
     );
+
+    connection.onCodeLens(({ textDocument }, token) =>
+        query<CodeLens[]>(textDocument.uri, token, ({ result, unit }) =>
+            definitionTypes(result, unit).map(({ offset, label, signature }) => {
+                const position = unit.lines.positionAt(offset);
+                const command =
+                    canInsertSignature && signature && unit.document
+                        ? {
+                              command: insertSignatureCommand,
+                              title: label,
+                              arguments: [
+                                  textDocument.uri,
+                                  unit.document.version,
+                                  offset,
+                                  signature,
+                              ],
+                          }
+                        : { command: '', title: label };
+                return {
+                    range: { start: position, end: position },
+                    command,
+                };
+            }),
+        ),
+    );
+
+    connection.onExecuteCommand(async (params, token) => {
+        if (!canInsertSignature || params.command !== insertSignatureCommand)
+            throw new ResponseError(ErrorCodes.MethodNotFound, 'Unknown Laminar command');
+        const [uri, version, offset, shownSignature]: unknown[] = params.arguments ?? [];
+        if (
+            typeof uri !== 'string' ||
+            typeof version !== 'number' ||
+            typeof offset !== 'number' ||
+            typeof shownSignature !== 'string'
+        )
+            throw new ResponseError(
+                ErrorCodes.InvalidParams,
+                'Invalid signature command arguments',
+            );
+
+        const insertion = await query(uri, token, ({ result, unit }) => {
+            if (unit.document?.version !== version) return null;
+            const definition = definitionTypes(result, unit).find(
+                (entry) => entry.offset === offset,
+            );
+            if (!definition?.signature || definition.signature !== shownSignature) return null;
+            const at = definition.insertionOffset;
+            const position = unit.lines.positionAt(at);
+            const indent = unit.text.slice(
+                unit.lines.offsetAt({ line: position.line, character: 0 }),
+                at,
+            );
+            if (/[^\t ]/.test(indent)) return null;
+            const eol = unit.text.match(/\r\n|\n|\r/)?.[0] ?? '\n';
+            const newText = definition.signature + eol + indent;
+            const preview = analyzeSnapshot(
+                documentSnapshot(
+                    uri,
+                    version,
+                    unit.text.slice(0, at) + newText + unit.text.slice(at),
+                ),
+            );
+            if (
+                hasNewDiagnostics(result, preview) ||
+                !preview.declarations.some(
+                    (decl) =>
+                        decl.kind === 'signature' &&
+                        decl.target === definition.id &&
+                        decl.trust === 'checked',
+                )
+            )
+                return null;
+            return {
+                edit: { range: { start: position, end: position }, newText },
+                generation: revision,
+            };
+        });
+        await yieldToClient();
+        if (token.isCancellationRequested) return null;
+        if (!insertion || insertion.generation !== revision) {
+            void connection.window.showWarningMessage(
+                'Laminar could not insert this signature. It may have changed or may not be writable in source.',
+            );
+            return null;
+        }
+        const applied = await connection.workspace.applyEdit({
+            label: 'Insert inferred signature',
+            edit: {
+                documentChanges: [{ textDocument: { uri, version }, edits: [insertion.edit] }],
+            },
+        });
+        return applied.applied;
+    });
 
     connection.onDefinition(({ textDocument, position }, token) =>
         query<Location>(textDocument.uri, token, ({ result, unit }) => {

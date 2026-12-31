@@ -1,0 +1,103 @@
+{
+    "name": "laminar",
+    "displayName": "Laminar",
+    "description": "Language server and semantic highlighting for Laminar.",
+    "publisher": "laminar",
+    "version": "0.1.2",
+    "license": "ISC",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/jaredly/laminar.git",
+        "directory": "editors/vscode"
+    },
+    "type": "module",
+    "engines": {
+        "vscode": "^1.90.0"
+    },
+    "categories": ["Programming Languages"],
+    "main": "./dist/extension.cjs",
+    "scripts": {
+        "build": "bun build.ts",
+        "vscode:prepublish": "bun run build"
+    },
+    "devDependencies": {
+        "@types/vscode": "1.90.0",
+        "vscode-languageclient": "9.0.1"
+    },
+    "contributes": {
+        "languages": [
+            {
+                "id": "laminar",
+                "aliases": ["Laminar", "laminar"],
+                "extensions": [".lm"],
+                "configuration": "./language-configuration.json"
+            }
+        ],
+        "configurationDefaults": {
+            "[laminar]": {
+                "editor.semanticHighlighting.enabled": true,
+                "editor.tabSize": 4
+            }
+        },
+        "semanticTokenModifiers": [
+            { "id": "mutable", "description": "Mutable storage" },
+            { "id": "lens", "description": "Borrowed access through a lens" },
+            { "id": "owned", "description": "Owned lens" },
+            { "id": "effectful", "description": "Calling this function performs an effect" },
+            { "id": "throwing", "description": "Calling this function can throw" }
+        ],
+        "semanticTokenScopes": [
+            {
+                "language": "laminar",
+                "scopes": {
+                    "keyword": ["keyword"],
+                    "operator": ["keyword.operator"],
+                    "number": ["constant.numeric"],
+                    "string": ["string.quoted.double"],
+                    "comment": ["comment"],
+                    "comment.documentation": ["comment.line.documentation"]
+                }
+            }
+        ],
+        "configuration": {
+            "title": "Laminar",
+            "properties": {
+                "laminar.sourceRoot": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Directory for slash-path imports, relative to the workspace folder."
+                },
+                "laminar.application": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Application entry file, relative to the workspace folder. Leave empty for automatic discovery."
+                },
+                "laminar.profile": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Platform adapter profile to use when checking a Laminar application."
+                },
+                "laminar.defaultPlatform": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Check headerless files against the bundled default platform."
+                },
+                "laminar.inlayHints": {
+                    "default": true,
+                    "description": "Enable Laminar inlay hints or configure inferred bindings and call parameters separately.",
+                    "oneOf": [
+                        { "type": "boolean" },
+                        {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "bindings": { "type": "boolean", "default": true },
+                                "parameters": { "type": "boolean", "default": true }
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    }
+}

@@ -86,6 +86,9 @@ is not implemented; configure the launcher path explicitly or install `laminar-l
   parameters, and parameter names at calls to checked functions with two or more named parameters.
   Annotations already written on a parameter, pattern or shorthand bindings, arguments that repeat
   the parameter's spelling, incomplete calls, and failed or unchecked regions are skipped.
+- CodeLens shows inferred signatures for checked top-level functions and constants without a written
+  signature. In clients that support versioned workspace edits, clicking the label inserts a
+  signature that the server has checked against the current program.
 - Quick fixes come from structured, proven compiler fixes: a uniquely one-edit-away misspelled
   unbound name and an old builtin spelling moved to its qualified name. Each action carries its
   diagnostic code and matching diagnostic, and avoids emitting edits for a stale document version.
@@ -118,7 +121,9 @@ The server speaks Content-Length-framed JSON-RPC 2.0 over stdio. Supported reque
   `textDocument/completion`, `textDocument/signatureHelp`, `textDocument/references`,
   `textDocument/documentHighlight`.
 - `textDocument/semanticTokens/full`, `textDocument/inlayHint`, `textDocument/codeAction`,
-  `textDocument/formatting`.
+  `textDocument/codeLens`, `textDocument/formatting`.
+- `workspace/executeCommand` supports `laminar.insertInferredSignature` when the client advertises
+  `workspace.applyEdit` and `workspace.workspaceEdit.documentChanges`.
 - `textDocument/prepareRename` and `textDocument/rename` only when the client advertises
   `workspace.workspaceEdit.documentChanges` (the server then advertises `renameProvider`).
 
@@ -127,9 +132,9 @@ remains healthy for later requests and shutdown. This is covered by a spawned-se
 `textDocument/rangeFormatting`. Other unsupported requests include `textDocument/onTypeFormatting`,
 `textDocument/semanticTokens/range`, `textDocument/semanticTokens/full/delta`,
 `textDocument/declaration`, `textDocument/typeDefinition`, `textDocument/implementation`,
-`textDocument/codeAction/resolve`, `textDocument/completionItem/resolve`, `workspace/symbol`, and
-`workspace/executeCommand`. `textDocument/prepareRename` and `rename` answer `null` when the client
-does not support versioned document edits.
+`textDocument/codeAction/resolve`, `textDocument/completionItem/resolve`, and `workspace/symbol`.
+`textDocument/prepareRename` and `rename` answer `null` when the client does not support versioned
+document edits.
 
 ## Settings
 

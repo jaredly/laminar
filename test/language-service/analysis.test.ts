@@ -9,6 +9,7 @@ import { builtinInfoByName, builtinInfoByTarget } from '../../src/frontend/built
 import { builtinSourceBindings } from '../../src/frontend/builtin-modules.ts';
 import { ItemCache, sessionOf } from '../../src/item-cache.ts';
 import { analyzeDocument } from '../../src/language-service/analyze.ts';
+import { definitionTypes } from '../../src/language-service/definition-types.ts';
 import { documentSnapshot, LineIndex } from '../../src/language-service/documents.ts';
 import { analyzeFileDocument } from '../../src/language-service/filesystem.ts';
 import { formatDocument } from '../../src/language-service/format.ts';
@@ -60,6 +61,50 @@ describe('document positions', () => {
         expect(index.positionAt(100)).toEqual({ line: 3, character: 0 });
         expect(new LineIndex('').positionAt(0)).toEqual({ line: 0, character: 0 });
     });
+});
+
+test('exposes inferred CodeLens types only for checked, unsigned top-level values', () => {
+    const text = [
+        '/// Inferred definitions',
+        'const answer = 42',
+        'fn identity(value) {',
+        '    let copy = value',
+        '    copy',
+        '}',
+        'written :: (Int) => Int',
+        'fn written(value) { value }',
+        'type Counter = Int',
+        'impl Counter { fn make(value: Int) { Counter.(value) } }',
+        'fn broken() { missing }',
+        'fn unfinished(',
+    ].join('\r\n');
+    const analysis = standalone(text);
+    const types = definitionTypes(analysis, analysis.units[0]!);
+    expect(types).toEqual([
+        expect.objectContaining({
+            offset: text.indexOf('const answer'),
+            insertionOffset: 0,
+            label: 'answer :: Int',
+            signature: 'answer :: Int',
+        }),
+        expect.objectContaining({
+            offset: text.indexOf('fn identity'),
+            label: 'identity :: (a) ={![]}> a where Droppable(a), Copyable(a)',
+            signature: 'identity :: (a) ={![]}> a',
+        }),
+    ]);
+    for (const definition of types) {
+        const { insertionOffset, signature } = definition;
+        const annotated = standalone(
+            text.slice(0, insertionOffset) + signature + '\r\n' + text.slice(insertionOffset),
+        );
+        expect(annotated.declarations).toContainEqual(
+            expect.objectContaining({ kind: 'signature', trust: 'checked', target: definition.id }),
+        );
+        expect(annotated.diagnostics.map(({ code }) => code)).toEqual(
+            analysis.diagnostics.map(({ code }) => code),
+        );
+    }
 });
 
 test('uses exact written ranges and checked identities for forward calls and shadowed bindings', () => {

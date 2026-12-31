@@ -31,7 +31,10 @@ export type Declaration = Readonly<{
     selection: Readonly<Span>;
     /** Checked type, when one is available. */
     type?: string;
+    /** Source form of a top-level value type for an inserted signature. */
+    writableType?: string;
     documentation?: string;
+    documentationOffset?: number;
     trust?: 'checked' | 'signature-only' | 'syntax';
     /** An associated authored signature names the same symbol as its implementation. */
     target?: string;
@@ -244,6 +247,38 @@ export function sourceIndex(
                 isChecked = kind === 'type' ? checkedTypes.has(id) : !!scheme;
                 const type =
                     scheme && printType(scheme.body, scheme, undefined, undefined, displayName);
+                let writableType: string | undefined;
+                if (
+                    scheme &&
+                    prefix.length === 0 &&
+                    (item.type === 'fn' || item.type === 'const')
+                ) {
+                    const body =
+                        item.type === 'const' &&
+                        scheme.body.tag === 'fn' &&
+                        scheme.body.result.tag === 'plain'
+                            ? scheme.body.result.value
+                            : scheme.body;
+                    // Trait bounds and row exclusions are inferred again from the body. The
+                    // signature grammar only accepts explicit method constraints after `where`.
+                    const hasInferredBounds =
+                        scheme.bounds?.length || scheme.rows?.some((row) => row.lacks.length);
+                    writableType =
+                        body === scheme.body && !hasInferredBounds
+                            ? type
+                            : printType(
+                                  body,
+                                  {
+                                      ...scheme,
+                                      bounds: undefined,
+                                      rows: scheme.rows?.map((row) => ({ ...row, lacks: [] })),
+                                  },
+                                  undefined,
+                                  undefined,
+                                  displayName,
+                              );
+                }
+                const documentation = docs?.byStart.get(item.loc);
                 const semanticType =
                     definition && isElaboration(definition)
                         ? definedType(value, definition.signature.type)
@@ -268,6 +303,7 @@ export function sourceIndex(
                     span,
                     selection,
                     type,
+                    writableType,
                     trust,
                     ...(paired && { target: value }),
                     ...(semanticType &&
@@ -283,7 +319,8 @@ export function sourceIndex(
                         (name === 'main' && module?.headers.length)) && {
                         external: true,
                     }),
-                    documentation: docs?.byStart.get(item.loc)?.text,
+                    documentation: documentation?.text,
+                    documentationOffset: documentation?.span.start,
                 });
             };
             switch (item.type) {
