@@ -1,0 +1,104 @@
+// Everything a bullet or the ship can hit, what hitting it leaves behind, and the score.
+import Rng
+import ./Asteroid
+import ./Boid
+import ./Dice
+import ./Pool
+import ./Popup
+import ./Space
+import ./Spark
+
+type Field = {
+    rng: Rng,
+    score: Int,
+    rocks: Pool(Asteroid),
+    boids: Pool(Boid),
+    sparks: Pool(Spark),
+    popups: Pool(Popup),
+}
+
+impl Field {
+    fn empty(seed: Int): Field {
+        Field.{
+            rng: Rng.seeded(seed),
+            score: 0,
+            rocks: Pool.empty(),
+            boids: Pool.empty(),
+            sparks: Pool.empty(),
+            popups: Pool.empty(),
+        }
+    }
+
+    // Empty the field, with room for a new game. The generator carries on where it was.
+    fn clear(mut ~field: mut ~Field, rockRoom: Int, boidRoom: Int, sparkRoom: Int, popupRoom: Int) {
+        field.score = 0
+        field.rocks = Pool.make(rockRoom, Asteroid.{size: 0})
+        field.boids = Pool.make(boidRoom, Boid.{x: 0.0})
+        field.sparks = Pool.make(sparkRoom, Spark.{life: 0.0})
+        field.popups = Pool.make(popupRoom, Popup.{life: 0.0})
+    }
+
+    fn scatterClumps(mut ~field: mut ~Field, clumps: Int, members: Int) {
+        for _ in 0..clumps {
+            let x = Dice.between(~field.rng, 0.0, Space.width())
+            let y = Dice.between(~field.rng, 0.0, Space.height())
+            Boid.spawnClump(~field.boids, ~field.rng, x, y, members)
+        }
+    }
+
+    fn update(mut ~field: mut ~Field, mut dt: Float) {
+        Pool.retain(~field.sparks, ~dt, fn (mut ~spark, mut ~dt) { Spark.update(~spark, ~dt) })
+        Pool.retain(~field.popups, ~dt, fn (mut ~popup, mut ~dt) { Popup.update(~popup, ~dt) })
+        for mut ~rock in ~field.rocks { Asteroid.move(~rock, dt) }
+        Boid.flockAll(~field.boids, ~field.rocks, dt)
+    }
+
+    // Big asteroids split in two, and every one gives birth to a clump of boids.
+    fn destroyAsteroid(mut ~field: mut ~Field, i: Int) {
+        let x = !field.rocks.items[i].x
+        let y = !field.rocks.items[i].y
+        let r = !field.rocks.items[i].r
+        let size = !field.rocks.items[i].size
+        Pool.remove(~field.rocks, i)
+        field.score = field.score + Asteroid.points(size)
+        if size > 1 {
+            for _ in 0..2 {
+                Asteroid.spawn(~field.rocks, ~field.rng, x, y, r * 0.55, size - 1)
+            }
+        }
+        Boid.spawnClump(~field.boids, ~field.rng, x, y, 6)
+    }
+
+    // Remove a boid, burst it into streaks, and float the lost points above the spot.
+    fn killBoid(mut ~field: mut ~Field, i: Int, penalty: Int) {
+        let x = !field.boids.items[i].x
+        let y = !field.boids.items[i].y
+        Pool.remove(~field.boids, i)
+        field.score = field.score - penalty
+        Spark.burst(~field.sparks, ~field.rng, x, y)
+        Pool.add(~field.popups, Popup.show(x, y, 0 - penalty))
+    }
+
+    // A bullet at (x, y): whether it hit something, which it has then destroyed.
+    fn shot(mut ~field: mut ~Field, x: Float, y: Float): Bool {
+        let rock = Asteroid.firstAt(~field.rocks, 0, x, y, 2.0)
+        if rock >= 0 {
+            destroyAsteroid(~field, rock)
+            true
+        } else {
+            let boid = Boid.firstAt(~field.boids, 0, x, y, 6.0)
+            if boid >= 0 { killBoid(~field, boid, 50) }
+            boid >= 0
+        }
+    }
+
+    fn draw(~field: ~Field) {
+        for ~rock in ~field.rocks { Asteroid.draw(~rock) }
+        for ~boid in ~field.boids { Boid.draw(~boid) }
+    }
+
+    fn drawEffects(~field: ~Field) {
+        for ~spark in ~field.sparks { Spark.draw(~spark) }
+        for ~popup in ~field.popups { Popup.draw(~popup) }
+    }
+}

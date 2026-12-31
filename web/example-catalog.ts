@@ -1,5 +1,6 @@
 import { checkedEntry } from '../src/entry-boundary.ts';
 import { isHeader, isTypeDecl, type TopItem } from '../src/frontend/ast.ts';
+import { isSuppliedImport } from '../src/module-graph.ts';
 import { importFilename, ModuleHostError, moduleDirectory } from '../src/module-path.ts';
 import { parseSource } from '../src/parse.ts';
 import { platformEntryFile } from '../src/platform/manifest.ts';
@@ -95,6 +96,8 @@ function pickerExamples(
     const localImports = (path: string, sourceRoot: string): [string, string][] =>
         parseSource(examples[path]).items.flatMap((item) => {
             if (item.kind !== 'valid' || item.value.type !== 'import') return [];
+            // Rng and Json come with the compiler, so there is no file to mount.
+            if (isSuppliedImport(item.value.path)) return [];
             try {
                 return [[importFilename(item.value.path, path, sourceRoot), sourceRoot]];
             } catch (error) {

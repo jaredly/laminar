@@ -48,10 +48,11 @@ export function asteroidsTouchScenario(dt: number): AsteroidsTouchScenario {
         return { start, end: frames.length };
     };
 
-    // Die three times by thrusting while steering left at the start of each life. These ranges were
-    // measured against the deterministic seed so the game-over frame is predictable.
+    // Die three times by holding the thruster, steering left at the start of each life. The ranges and
+    // the restart tap were measured against the deterministic seed: the game is over well before
+    // the tap.
     const fast = dt > 1 / 45;
-    const tapFrame = fast ? 132 : 380;
+    const tapFrame = fast ? 900 : 2300;
     const steerRanges: [number, number][] = fast
         ? [
               [1, 9],

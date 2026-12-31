@@ -1,0 +1,37 @@
+// The streaks left where a boid died.
+import pf.Draw
+import Rng
+import ./Dice
+import ./Pool
+import ./Space
+
+type Spark = {x: Float = 0.0, y: Float = 0.0, vx: Float = 0.0, vy: Float = 0.0, life: Float = 0.0}
+
+impl Spark {
+    // A burst of streaks flying outward.
+    fn burst(mut ~sparks: mut ~Pool(Spark), mut ~rng: mut ~Rng, x: Float, y: Float) {
+        for _ in 0..12 {
+            let angle = Dice.between(~rng, 0.0, 6.283185307179586)
+            let speed = Dice.between(~rng, 140.0, 320.0)
+            let life = Dice.between(~rng, 0.28, 0.55)
+            Pool.add(~sparks, Spark.{x: x, y: y, vx: Float.cos(angle) * speed, vy: Float.sin(angle) * speed, life: life})
+        }
+    }
+
+    // False once the spark has burned out.
+    fn update(mut ~spark: mut ~Spark, mut ~dt: mut ~Float): Bool {
+        spark.life = spark.life - dt
+        let drag = Float.max(0.0, 1.0 - 1.8 * dt)
+        spark.x = Space.wrapX(spark.x + spark.vx * dt)
+        spark.y = Space.wrapY(spark.y + spark.vy * dt)
+        spark.vx = spark.vx * drag
+        spark.vy = spark.vy * drag
+        spark.life > 0.0
+    }
+
+    // A short streak trailing behind the spark as it flies outward.
+    fn draw(~spark: ~Spark) {
+        let tail = Float.min(spark.life * 2.0, 1.0) * 0.055
+        Draw.line(spark.x, spark.y, spark.x - spark.vx * tail, spark.y - spark.vy * tail, 2.0, Draw.rgb(255, 170, 60))
+    }
+}

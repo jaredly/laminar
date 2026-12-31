@@ -1,0 +1,11 @@
+// Ranged random floats from the seeded generator, which the game keeps in its state so that
+// headless runs repeat exactly.
+import Rng
+
+type Dice = []
+
+impl Dice {
+    fn between(mut ~rng: mut ~Rng, low: Float, high: Float): Float {
+        low + Rng.float(~rng) * (high - low)
+    }
+}

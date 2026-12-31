@@ -1,0 +1,18 @@
+import pf.Draw
+import ./Space
+
+type Bullet = {x: Float = 0.0, y: Float = 0.0, vx: Float = 0.0, vy: Float = 0.0, life: Float = 0.0}
+
+impl Bullet {
+    // False once the bullet has flown as far as it goes.
+    fn update(mut ~bullet: mut ~Bullet, mut ~dt: mut ~Float): Bool {
+        bullet.life = bullet.life - dt
+        bullet.x = Space.wrapX(bullet.x + bullet.vx * dt)
+        bullet.y = Space.wrapY(bullet.y + bullet.vy * dt)
+        bullet.life > 0.0
+    }
+
+    fn draw(~bullet: ~Bullet) {
+        Draw.rect(bullet.x - 1.5, bullet.y - 1.5, 3.0, 3.0, true, Draw.yellow())
+    }
+}

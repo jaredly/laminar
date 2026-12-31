@@ -1,0 +1,21 @@
+// A number that floats up from where points were lost or gained.
+import pf.Draw
+
+type Popup = {x: Float = 0.0, y: Float = 0.0, delta: Int = 0, life: Float = 0.0}
+
+impl Popup {
+    fn show(x: Float, y: Float, delta: Int): Popup { Popup.{x: x, y: y, delta: delta, life: 0.9} }
+
+    fn update(mut ~popup: mut ~Popup, mut ~dt: mut ~Float): Bool {
+        popup.life = popup.life - dt
+        popup.y = popup.y - 36.0 * dt
+        popup.life > 0.0
+    }
+
+    fn draw(~popup: ~Popup) {
+        let delta = popup.delta
+        let text = "${delta}"
+        let color = if delta < 0 { Draw.red() } else { Draw.green() }
+        Draw.text(popup.x - Draw.textWidth(text, 2.0) * 0.5, popup.y, 2.0, text, color)
+    }
+}

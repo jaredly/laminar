@@ -1,0 +1,29 @@
+// The playing field: its size, and arithmetic on a screen that wraps at the edges.
+type Space = []
+
+impl Space {
+    fn width(): Float { 1200.0 }
+    fn height(): Float { 800.0 }
+
+    // A coordinate that has just left [0, size), brought back in from the other side.
+    fn wrap(v: Float, size: Float): Float {
+        if v < 0.0 { v + size } else if v >= size { v - size } else { v }
+    }
+    fn wrapX(x: Float): Float { wrap(x, width()) }
+    fn wrapY(y: Float): Float { wrap(y, height()) }
+
+    // The shortest way from one coordinate to another.
+    fn across(d: Float, size: Float): Float {
+        if d > size * 0.5 { d - size } else if d < 0.0 - size * 0.5 { d + size } else { d }
+    }
+    fn acrossX(d: Float): Float { across(d, width()) }
+    fn acrossY(d: Float): Float { across(d, height()) }
+
+    fn within(ax: Float, ay: Float, bx: Float, by: Float, reach: Float): Bool {
+        let dx = acrossX(ax - bx)
+        let dy = acrossY(ay - by)
+        dx * dx + dy * dy < reach * reach
+    }
+
+    fn length(x: Float, y: Float): Float { Float.sqrt(x * x + y * y) }
+}

@@ -1,0 +1,37 @@
+// A spatial grid: a list of entity indices per cell, kept in two vectors. `head[cell]` is the first
+// entity of a cell and `next[i]` the one after entity i. -1 ends a list.
+//
+// The caller follows the list with its own recursion. A walker taking a closure would read better,
+// but on Wasm a call through a function value allocates, which adds up over thousands of neighbours.
+type Grid = {head: Vector(Int), next: Vector(Int), cell: Float, cols: Int, rows: Int}
+
+impl Grid {
+    fn make(cell: Float, cols: Int, rows: Int, entities: Int) {
+        Grid.{head: Vector.array(cols * rows, -1), next: Vector.array(entities, -1), cell: cell, cols: cols, rows: rows}
+    }
+
+    fn clamped(v: Float, size: Float, cells: Int): Int {
+        let c = try { Float.floor(v / size) } catch { _ -> 0 }
+        Int.min(Int.max(c, 0), cells - 1)
+    }
+
+    fn wrapped(c: Int, cells: Int): Int {
+        if c < 0 { c + cells } else if c >= cells { c - cells } else { c }
+    }
+
+    fn insert(mut ~grid: mut ~Grid, i: Int, x: Float, y: Float) {
+        let at = clamped(y, grid.cell, grid.rows) * grid.cols + clamped(x, grid.cell, grid.cols)
+        grid.next[i] = !grid.head[at]
+        grid.head[at] = i
+    }
+
+    // The first entity of cell k (0 to 8) of the 3 by 3 cells around (x, y), or -1.
+    fn first(~grid: ~Grid, x: Float, y: Float, k: Int): Int {
+        let col = wrapped(clamped(x, grid.cell, grid.cols) + (k % 3) - 1, grid.cols)
+        let row = wrapped(clamped(y, grid.cell, grid.rows) + k / 3 - 1, grid.rows)
+        !grid.head[row * grid.cols + col]
+    }
+
+    // The entity after `i` in its cell, or -1.
+    fn after(~grid: ~Grid, i: Int): Int { !grid.next[i] }
+}

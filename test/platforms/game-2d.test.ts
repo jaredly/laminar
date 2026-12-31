@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
 import {
     cpSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -17,7 +18,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { basename, delimiter, join } from 'node:path';
 import { HotSlots, HotVersion } from '@/src/backend/hot.ts';
 import { disagreements } from '@/src/hot/compiled/agreement.ts';
 import {
@@ -97,6 +98,10 @@ function workspace(): Workspace {
         app: (name, text) => {
             const file = join(root, 'apps', `${name}.lm`);
             writeFileSync(file, text);
+            // An app split into modules keeps them in a directory beside it, as asteroids does.
+            const modules = join(appsDir, name.replace(/-.*/, ''));
+            if (existsSync(modules))
+                cpSync(modules, join(root, 'apps', basename(modules)), { recursive: true });
             return file;
         },
     };
@@ -203,7 +208,8 @@ function logHeadings(frames: string[][], range: { start: number; end: number }) 
 }
 function expectLogStopped(headings: number[]) {
     expect(headings.length).toBeGreaterThanOrEqual(1);
-    for (const heading of headings) expect(heading).toBeCloseTo(headings[0]!, 5);
+    // The log rounds coordinates to 0.001, so an angle read from a moving ship wobbles by about 4e-5.
+    for (const heading of headings) expect(heading).toBeCloseTo(headings[0]!, 4);
 }
 
 function runHeadless(

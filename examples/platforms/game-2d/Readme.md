@@ -359,7 +359,7 @@ the host without extra flags.
   from `Input.TouchMode.Keys(["ArrowUp", "ArrowDown"])`; the right paddle follows the mouse
   Y position. The two scores are drawn with `Draw.text` and measured with `Draw.textWidth`.
   Closing the window or setting `quit` renders that frame and exits 0.
-- `apps/asteroids.lm`: asteroids with flocking space-boids, and a stress test. On touch devices it
+- `apps/asteroids.lm`, with its modules in `apps/asteroids/`: asteroids with flocking space-boids, and a stress test. On touch devices it
   uses `Input.TouchMode.Native`: drag vertically on the left side to steer, hold **THRUST** on the
   upper right or **FIRE** on the lower right (three fingers can steer, thrust and fire together),
   and tap to restart after game over. With a keyboard or mouse, **ArrowLeft/ArrowRight**
@@ -495,7 +495,7 @@ host init, usage or script error.
 | `platform/host/c/main.c` | Desktop SDL2 shell (window, events, desktop frame loop, FPS overlay) and headless scripted mode. |
 | `platform/host/android/main.c` | Android SDL2 shell (`SDL_main`/`libmain.so`, fullscreen letterboxed presentation, SDL lifecycle/input events, virtual key bar). |
 | `apps/pong.lm`, `apps/pong.android.json` | The example game and its Android package metadata. |
-| `apps/asteroids.lm`, `apps/asteroids.android.json` | The touch-native example game and its Android package metadata. |
+| `apps/asteroids.lm`, `apps/asteroids/`, `apps/asteroids.android.json` | The touch-native example game and its Android package metadata. |
 | `apps/empty.lm` | Minimal smoke app (uses the Android development defaults). |
 | `test/platforms/game-2d.test.ts` | Contract diagnostics and headless execution corpus (plus shared-core touch/virtual-key cases). |
 | `test/platforms/c-android-*.test.ts` | Android profile/recipe/assembly/package tests; real-toolchain cases skip visibly when Android tools are absent. |

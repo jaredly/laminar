@@ -1,0 +1,132 @@
+// One game: the ship, its bullets, the field they fly in, and the rules.
+import ./Asteroid
+import ./Boid
+import ./Bullet
+import ./Field
+import ./Pool
+import ./Ship
+
+type Game = {
+    stress: Bool,
+    stressCount: Int,
+    lives: Int,
+    wave: Int,
+    over: Bool,
+    time: Float,
+    ship: Ship,
+    bullets: Pool(Bullet),
+    field: Field,
+}
+
+impl Game {
+    fn defaultStressCount(): Int { 2000 }
+    fn minStressCount(): Int { 250 }
+    // The Wasm browser adapter's 64 MiB cap fits 16,000 asteroids (32,000 would need about 99 MiB).
+    fn maxStressCount(): Int { 16000 }
+
+    fn empty(seed: Int): Game {
+        Game.{
+            stress: false,
+            stressCount: defaultStressCount(),
+            lives: 3,
+            wave: 1,
+            over: false,
+            time: 0.0,
+            ship: Ship.centered(),
+            bullets: Pool.empty(),
+            field: Field.empty(seed),
+        }
+    }
+
+    fn reset(mut ~game: mut ~Game, stress: Bool) {
+        let count = game.stressCount
+        game.stress = stress
+        game.lives = 3
+        game.wave = 1
+        game.over = false
+        game.ship = Ship.centered()
+        game.bullets = Pool.make(64, Bullet.{life: 0.0})
+        if stress {
+            Field.clear(~game.field, count * 2, 3000, 2048, 128)
+            Asteroid.spawnStress(~game.field.rocks, ~game.field.rng, count)
+            Field.scatterClumps(~game.field, 30, 20)
+        } else {
+            Field.clear(~game.field, 512, 600, 512, 64)
+            Asteroid.spawnWave(~game.field.rocks, ~game.field.rng, 4)
+        }
+    }
+
+    // The mode keys. `again` restarts once the game is over. Returns whether a new game started.
+    fn choose(mut ~game: mut ~Game, classic: Bool, stress: Bool, more: Bool, fewer: Bool, again: Bool): Bool {
+        if classic {
+            reset(~game, false)
+            true
+        } else if stress {
+            reset(~game, true)
+            true
+        } else if more && game.stress && game.stressCount < maxStressCount() {
+            game.stressCount = game.stressCount * 2
+            reset(~game, true)
+            true
+        } else if fewer && game.stress && game.stressCount > minStressCount() {
+            game.stressCount = game.stressCount / 2
+            reset(~game, true)
+            true
+        } else if again && game.over {
+            reset(~game, false)
+            true
+        } else {
+            false
+        }
+    }
+
+    fn ram(mut ~game: mut ~Game) {
+        let x = game.ship.x
+        let y = game.ship.y
+        let boid = Boid.firstAt(~game.field.boids, 0, x, y, 12.0)
+        if boid >= 0 { Field.killBoid(~game.field, boid, 25) }
+        if not game.stress && game.ship.safe <= 0.0 && Asteroid.firstAt(~game.field.rocks, 0, x, y, 9.0) >= 0 {
+            game.lives = game.lives - 1
+            if game.lives <= 0 {
+                game.over = true
+            } else {
+                game.ship = Ship.centered()
+            }
+        }
+    }
+
+    // The world goes on behind the "game over" text; only the ship is gone.
+    fn advance(mut ~game: mut ~Game, controls: Ship.Controls, mut dt: Float) {
+        game.time = game.time + dt
+        if not game.over {
+            Ship.fly(~game.ship, ~game.bullets, controls, game.stress, dt)
+        }
+        Pool.retain(~game.bullets, ~dt, fn (mut ~bullet, mut ~dt) { Bullet.update(~bullet, ~dt) })
+        Field.update(~game.field, dt)
+        Pool.retain(~game.bullets, ~game.field, fn (mut ~bullet, mut ~field) {
+            not Field.shot(~field, bullet.x, bullet.y)
+        })
+        if not game.over { ram(~game) }
+        if game.field.rocks.count == 0 {
+            if game.stress {
+                Asteroid.spawnStress(~game.field.rocks, ~game.field.rng, game.stressCount)
+            } else {
+                game.wave = game.wave + 1
+                Asteroid.spawnWave(~game.field.rocks, ~game.field.rng, game.wave + 3)
+            }
+        }
+    }
+
+    // The ship blinks while it is safe, and is gone when the game is over.
+    fn shipHidden(~game: ~Game): Bool {
+        let blink = try { Float.floor(game.time * 10.0) % 2 } catch { _ -> 0 }
+        game.over || (not game.stress && game.ship.safe > 0.0 && blink == 0)
+    }
+
+    fn draw(~game: ~Game) {
+        Field.draw(~game.field)
+        for ~bullet in ~game.bullets { Bullet.draw(~bullet) }
+        if not shipHidden(~game) { Ship.draw(~game.ship) }
+        Field.drawEffects(~game.field)
+    }
+}

@@ -227,6 +227,9 @@ type GameInput = {
     keysDown: string[];
     keysPressed: string[];
     keysReleased: string[];
+    touchesDown: unknown[];
+    touchesPressed: unknown[];
+    touchesReleased: unknown[];
     wheel: number;
     quit: boolean;
 };
@@ -244,6 +247,9 @@ const gameInput = (keysPressed: string[] = []): GameInput => ({
     keysDown: [],
     keysPressed,
     keysReleased: [],
+    touchesDown: [],
+    touchesPressed: [],
+    touchesReleased: [],
     wheel: 0,
     quit: false,
 });
@@ -573,25 +579,26 @@ export type PlatformProgramMeasurement = {
 
 const observationOf = (outcome: unknown): PlatformModeObservation => {
     const played = outcome as { state?: Record<string, unknown>; done?: unknown };
-    const state = played.state ?? {};
-    const number = (key: string): number => {
-        const value = state[key];
-        return typeof value === 'bigint' ? Number(value) : Number(value);
-    };
+    type Fields = Record<string, unknown>;
+    const state = (played.state ?? {}) as Fields;
+    const game = (state.game ?? {}) as Fields;
+    const field = (game.field ?? {}) as Fields;
+    const number = (value: unknown): number => Number(value);
+    const count = (pool: unknown): number => number((pool as Fields | undefined)?.count);
     return {
         done: Boolean(played.done),
-        stress: Boolean(state.stress),
-        stressCount: number('stressCount'),
-        asteroidCount: number('asteroidCount'),
-        boidCount: number('boidCount'),
-        bulletCount: number('bulletCount'),
-        sparkCount: number('sparkCount'),
-        popupCount: number('popupCount'),
-        score: number('score'),
-        lives: number('lives'),
-        wave: number('wave'),
-        over: Boolean(state.over),
-        faults: number('faults'),
+        stress: Boolean(game.stress),
+        stressCount: number(game.stressCount),
+        asteroidCount: count(field.rocks),
+        boidCount: count(field.boids),
+        bulletCount: count(game.bullets),
+        sparkCount: count(field.sparks),
+        popupCount: count(field.popups),
+        score: number(field.score),
+        lives: number(game.lives),
+        wave: number(game.wave),
+        over: Boolean(game.over),
+        faults: number(state.faults),
     };
 };
 

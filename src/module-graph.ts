@@ -76,6 +76,11 @@ const importableLibraries: ReadonlyMap<string, SourceUnit> = new Map([
     ['Rng', { id: rngModuleId, path: rngModulePath, text: rngLibrarySource }],
 ]);
 
+/** Whether an import names a compiler-supplied module, which needs no file. */
+export function isSuppliedImport(specifier: string): boolean {
+    return importableLibraries.has(specifier);
+}
+
 const compilerModuleIds: ReadonlySet<string> = new Set([
     taskModuleId,
     schemaModuleId,
