@@ -1,6 +1,6 @@
 import { runtimeErrorRow, type RuntimeErrorName } from './runtime-errors.ts';
 import { BackendDiagnostic, type TargetConfig } from './backend/target.ts';
-import type { NumberPredicate } from './frontend/constraints.ts';
+import type { Bound } from './core/semantic.ts';
 import {
     Solver,
     ASYNC,
@@ -39,8 +39,8 @@ export type RuntimeImport = {
     arguments: readonly ImportConvention[];
     result: ImportConvention;
     capability?: HostCapability;
-    /** What the signature's first type variable must be. */
-    bound?: NumberPredicate | 'Droppable';
+    /** Predicates indexed by the signature's quantified type parameters. */
+    bounds?: readonly Bound[];
     /** The parameters that are functions it calls exactly once, which may hold linear values. */
     callsOnce?: readonly number[];
     /**
@@ -73,7 +73,7 @@ const operator = (
     },
     arguments: ['owned', 'owned'],
     result: 'owned',
-    bound,
+    bounds: [{ predicate: bound, parameter: 0 }],
     backends: all,
     semantics,
 });
@@ -91,7 +91,7 @@ const scalar = (name: string, from: Ty, to: Ty, semantics: string): RuntimeImpor
 /** A bit operation on two words of one type. */
 const bits = (name: string, semantics: string): RuntimeImport => ({
     ...operator(name, 'Numeric', semantics),
-    bound: 'Word',
+    bounds: [{ predicate: 'Word', parameter: 0 }],
 });
 
 /** A shift or rotation of a word by an `Int` number of bits. */
@@ -103,7 +103,7 @@ const shifting = (name: string, semantics: string): RuntimeImport => ({
     },
     arguments: ['owned', 'owned'],
     result: 'owned',
-    bound: 'Word',
+    bounds: [{ predicate: 'Word', parameter: 0 }],
     backends: all,
     semantics,
 });
@@ -117,7 +117,7 @@ const resizing = (name: string, to: Ty): RuntimeImport => ({
     },
     arguments: ['owned'],
     result: 'owned',
-    bound: 'Integer',
+    bounds: [{ predicate: 'Integer', parameter: 0 }],
     backends: all,
     semantics: `The ${(to as { name: string }).name} equal to a whole number modulo 2 to the power of its width. A word is zero-extended and an Int sign-extended; never traps`,
 });
@@ -135,7 +135,135 @@ const equality = (name: string, semantics: string): RuntimeImport => ({
     semantics,
 });
 
+/** One receiver-first Map/Set contract, with the key always quantified first. */
+const hashCollection = (
+    name: string,
+    owner: 'Map' | 'Set',
+    scheme: (types: {
+        key: Ty;
+        value: Ty;
+        collection: Ty;
+        read: FlowTy;
+        write: () => FlowTy;
+        option: Ty;
+    }) => [FlowTy[], Ty],
+    semantics: string,
+    valueBound?: 'Copyable' | 'Droppable',
+): RuntimeImport => {
+    const signature = (s: Solver) => {
+        const key = s.fresh(),
+            value = owner === 'Map' ? s.fresh() : tuple(),
+            collection = owner === 'Map' ? con(owner, key, value) : con(owner, key);
+        const [args, result] = scheme({
+            key,
+            value,
+            collection,
+            read: flow(collection, collection, FIXED, READ_LENS),
+            write: () => flow(collection, collection, s.fresh()),
+            option: con('Option', value),
+        });
+        return { args, result: plain(result) };
+    };
+    const { args } = signature(new Solver());
+    return {
+        name,
+        signature: (s) => {
+            const { args, result } = signature(s);
+            return fn(args, result);
+        },
+        arguments: args.map((arg) => (arg.tag === 'flow' ? 'lens' : 'owned')),
+        result: 'owned',
+        bounds: [
+            { predicate: 'Hashable', parameter: 0 },
+            ...(valueBound ? [{ predicate: valueBound, parameter: 1 }] : []),
+        ],
+        backends: ['reference'],
+        semantics,
+    };
+};
+
 const importDefinitions: readonly RuntimeImport[] = [
+    hashCollection('mapNew', 'Map', ({ collection }) => [[], collection], 'Creates an empty map.'),
+    hashCollection('mapSize', 'Map', ({ read }) => [[read], int], 'Counts the entries in the map.'),
+    hashCollection(
+        'mapContains',
+        'Map',
+        ({ key, read }) => [[read, reads(key)], bool],
+        'Tests whether the map contains the key.',
+    ),
+    hashCollection(
+        'mapGet',
+        'Map',
+        ({ key, read, option }) => [[read, reads(key)], option],
+        'Copies the value for the key, or returns None.',
+        'Copyable',
+    ),
+    hashCollection(
+        'mapInsert',
+        'Map',
+        ({ key, value, write, option }) => [[write(), plain(key), plain(value)], option],
+        'Inserts the key and value, returning the previous value if present.',
+    ),
+    hashCollection(
+        'mapRemove',
+        'Map',
+        ({ key, write, option }) => [[write(), reads(key)], option],
+        'Removes the entry for the key, returning the value if present.',
+    ),
+    hashCollection(
+        'mapClear',
+        'Map',
+        ({ write }) => [[write()], tuple()],
+        'Drops all entries.',
+        'Droppable',
+    ),
+    hashCollection(
+        'mapKeys',
+        'Map',
+        ({ key, read }) => [[read], con('List', key)],
+        'Copies the keys in table-slot order.',
+    ),
+    hashCollection(
+        'mapValues',
+        'Map',
+        ({ value, read }) => [[read], con('List', value)],
+        'Copies the values in table-slot order.',
+        'Copyable',
+    ),
+    hashCollection(
+        'mapEntries',
+        'Map',
+        ({ key, value, read }) => [[read], con('List', tuple(key, value))],
+        'Copies the key-value pairs in table-slot order.',
+        'Copyable',
+    ),
+    hashCollection('setNew', 'Set', ({ collection }) => [[], collection], 'Creates an empty set.'),
+    hashCollection('setSize', 'Set', ({ read }) => [[read], int], 'Counts the keys in the set.'),
+    hashCollection(
+        'setContains',
+        'Set',
+        ({ key, read }) => [[read, reads(key)], bool],
+        'Tests whether the set contains the key.',
+    ),
+    hashCollection(
+        'setInsert',
+        'Set',
+        ({ key, write }) => [[write(), plain(key)], bool],
+        'Inserts the key and returns whether it was new.',
+    ),
+    hashCollection(
+        'setRemove',
+        'Set',
+        ({ key, write }) => [[write(), reads(key)], bool],
+        'Removes the key and returns whether it was present.',
+    ),
+    hashCollection('setClear', 'Set', ({ write }) => [[write()], tuple()], 'Drops all keys.'),
+    hashCollection(
+        'setToList',
+        'Set',
+        ({ key, read }) => [[read], con('List', key)],
+        'Copies the keys in table-slot order.',
+    ),
     operator('+', 'Numeric', 'Addition: an Int wraps; a Float is IEEE-754 double addition'),
     operator('-', 'Numeric', 'Subtraction: an Int wraps; a Float is IEEE-754 double subtraction'),
     operator(
@@ -161,7 +289,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         },
         arguments: ['owned'],
         result: 'owned',
-        bound: 'Numeric',
+        bounds: [{ predicate: 'Numeric', parameter: 0 }],
         backends: all,
         semantics: 'Source `-x`: negation. An Int wraps; a Float changes sign, zero included',
     },
@@ -176,7 +304,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         },
         arguments: ['owned'],
         result: 'owned',
-        bound: 'Word',
+        bounds: [{ predicate: 'Word', parameter: 0 }],
         backends: all,
         semantics: 'Bitwise complement of a word, within its width',
     },
@@ -594,7 +722,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['owned'],
         result: 'owned',
         // The result of a task that is cancelled is thrown away.
-        bound: 'Droppable',
+        bounds: [{ predicate: 'Droppable', parameter: 0 }],
         callsOnce: [0],
         capability: 'threads',
         backends: ['reference', 'go', 'ts'],
@@ -1003,7 +1131,13 @@ const variables = (t: Ty | FlowTy, into = new Set<number>()): Set<number> => {
 export function checkReads(entry: RuntimeImport, type: Ty): void {
     if (type.tag !== 'fn') return;
     // A number is a scalar: reading one and giving back another keeps nothing.
-    if (entry.bound && entry.bound !== 'Droppable') return;
+    const numeric = new Set(['Numeric', 'Ordered', 'Integer', 'Word']);
+    const parameters = [...variables(type)];
+    const scalars = new Set(
+        entry.bounds
+            ?.filter((bound) => numeric.has(bound.predicate))
+            .map((bound) => parameters[bound.parameter]),
+    );
     const kept = new Set<number>();
     variables(type.result, kept);
     type.args.forEach((a) => a.tag === 'plain' && a.mode !== SHARED && variables(a, kept));
@@ -1012,7 +1146,11 @@ export function checkReads(entry: RuntimeImport, type: Ty): void {
         const read = a.tag === 'plain' && a.value.tag === 'con' ? a.value : undefined;
         const item = read?.name === 'List' ? read.args[0]! : read;
         if (item?.tag === 'con' && item.name === CHANNEL) return;
-        if (a.tag === 'plain' && a.mode === SHARED && [...variables(a)].some((v) => kept.has(v)))
+        if (
+            a.tag === 'plain' &&
+            a.mode === SHARED &&
+            [...variables(a)].some((v) => kept.has(v) && !scalars.has(v))
+        )
             throw new BackendDiagnostic(
                 'invalid-import',
                 `Runtime import ${entry.name} reads a generic argument it may keep; make that parameter owned`,

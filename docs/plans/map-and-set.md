@@ -152,7 +152,7 @@ Status: complete.
   transparent nominals) and rejected keys (Float, function, opaque without derivation, Vector,
   Chan, Map, Set). Verify `Hashable` implies equality/copy/drop in inference and diagnostics.
 
-### Phase 2: Type identities, native contracts, and the reference evaluator (complex)
+### Phase 2: Type identities, native contracts, and the reference evaluator (complex) — complete
 
 - Add `Map: 2` and `Set: 1` to `src/frontend/type-names.ts`; reserve them through the existing
   module/name checks; add type descriptions and arities to `src/frontend/builtin-docs.ts`.
