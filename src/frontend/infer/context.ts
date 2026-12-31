@@ -373,6 +373,8 @@ export interface RootEnds {
     readonly temporaries: { type: Ty; loc: number }[];
     /** The part of `type` at `path`. */
     at(type: Ty, path: Step[], loc: number): Ty;
+    /** The part at `path` that a lens has put back, in a type that may not be known yet. */
+    putBack(type: Ty, path: Step[], loc: number): Ty;
     /** `type` with the part at `path` replaced by `value`. */
     replaceAt(type: Ty, path: Step[], value: Ty, loc: number): Ty;
     /** `type` with every wrapper that has nothing `empty` under it closed again. */
