@@ -816,8 +816,8 @@ describe('ts-node lists: generated program and staging', () => {
 
 const encoder = new TextEncoder();
 
-function assemble(profile: 'ts-node' | 'ts-browser') {
-    const emitted = emitCorpus(profile);
+function assemble(profile: 'ts-node' | 'ts-browser', corpus = CORPUS) {
+    const emitted = emitCorpus(profile, true, corpus);
     const inputs = memoryInputMaterializer({
         files: [
             { path: 'host/ts/host.ts', bytes: encoder.encode(HOST) },
@@ -875,6 +875,29 @@ describe('ts-browser lists: staged build', () => {
         expect(built.appRows!([{ id: 1, name: 'a' }])).toEqual([{ id: 2, name: 'a!' }]);
         expect(built.appGrid!([[1], [2]])).toEqual([[2], [3]]);
         expect(built.appScores!([3])).toEqual({ tag: 'Found', items: [['6']] });
+    }, 120000);
+
+    it('runs Map and Set from the staged ES module', async () => {
+        const module = HOST_MODULE.replace(
+            'fn echoGrid(value) { value }',
+            `fn echoGrid(value) {
+                let mut names = Set.empty()
+                let mut lookup = Map.empty()
+                let _ = Set.insert(~names, "name")
+                let _ = Map.insert(~lookup, "name", dup(~value))
+                if Set.contains(~names, "name") {
+                    match Map.get(~lookup, "name") {
+                        Option.Some(found) -> found
+                        Option.None -> []
+                    }
+                } else { [] }
+            }`,
+        );
+        const { destination } = assemble('ts-browser', { ...CORPUS, module });
+        const built = (await import(
+            join(destination, 'dist/host/ts/laminar_generated/program.js')
+        )) as Program;
+        expect(built.echoGrid!([['Ada'], ['Lin']])).toEqual([['Ada'], ['Lin']]);
     }, 120000);
 });
 
