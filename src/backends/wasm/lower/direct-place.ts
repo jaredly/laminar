@@ -1,9 +1,12 @@
-import { wasmLayout } from '../layout.ts';
+import { loadField, storeField, type InlineField } from '../layout.ts';
 import { add, drop, load, op, store } from '../runtime.ts';
 import { call, i32, type Instruction as I } from '../syntax.ts';
 import {
     children,
     layout,
+    physicalField,
+    physicalFields,
+    physicalLayout,
     sameLayout,
     scalarKind,
     scalarRead,
@@ -50,7 +53,7 @@ export type PlaceFieldStep =
           readonly kind: 'inline-field';
           readonly fromLayout: string;
           readonly toLayout: string;
-          readonly field: StorageField;
+          readonly field: InlineField;
       };
 
 export type VectorIndexStep = {
@@ -150,18 +153,29 @@ export function placeFieldSteps(
         if (l.kind === 'record') {
             const fields = children(low, current);
             if (n >= fields.length) return undefined;
-            const offsets = wasmLayout(l).offsets;
-            const offset = offsets[n];
-            if (offset === undefined) return undefined;
+            const physical = physicalFields(low, current)[n];
+            if (!physical) return undefined;
             const to = fields[n]!;
-            steps.push({ kind: 'field', fromLayout: current, toLayout: to, offset });
+            if (physical.access === 'inline')
+                steps.push({
+                    kind: 'inline-field',
+                    fromLayout: current,
+                    toLayout: to,
+                    field: physical,
+                });
+            else
+                steps.push({
+                    kind: 'field',
+                    fromLayout: current,
+                    toLayout: to,
+                    offset: physical.offset,
+                });
             current = to;
         } else if (l.kind === 'union') {
             if (l.fields.length !== 1 || n !== 0) return undefined;
             const field = l.fields[0] as { layout?: string } | undefined;
             if (!field?.layout) return undefined;
-            const offset = wasmLayout(l).offsets[1];
-            if (offset === undefined) return undefined;
+            const offset = physicalField(low, current, 1).offset;
             steps.push({
                 kind: 'field',
                 fromLayout: current,
@@ -206,6 +220,7 @@ export function directPlaceForLens(
     layoutId: string,
     rawPath: readonly unknown[],
 ): DirectPlace | undefined {
+    if (lens.composite || lens.maybeComposite) return undefined;
     const shape = placeFieldSteps(low, layoutId, rawPath);
     if (!shape) return undefined;
     return {
@@ -284,12 +299,27 @@ function resolveDirectPlace(f: FunctionState, place: DirectPlace): ResolvedPlace
             loc = { kind: 'word-slot', layout: step.toLayout, address };
             continue;
         }
+        if (loc.kind === 'word-slot') {
+            if (!sameLayout(low, loc.layout, step.fromLayout))
+                return unsupported('Direct place inline field path mismatch');
+            loc = { kind: 'boxed', layout: loc.layout, pointer: b.save(load(loc.address)) };
+        }
+        if (!sameLayout(low, step.toLayout, step.field.layout))
+            return unsupported('Direct place inline field layout mismatch');
+        if (loc.kind === 'boxed') {
+            if (!sameLayout(low, loc.layout, step.fromLayout))
+                return unsupported('Direct place inline field path mismatch');
+            loc = {
+                kind: 'inline-field',
+                layout: step.toLayout,
+                address: loc.pointer,
+                field: step.field,
+            };
+            continue;
+        }
         if (loc.kind !== 'inline-element' || !sameLayout(low, loc.layout, step.fromLayout))
             return unsupported('Direct place inline field path mismatch');
-        if (
-            !sameLayout(low, loc.plan.layout, step.fromLayout) ||
-            !sameLayout(low, step.toLayout, step.field.layout)
-        )
+        if (!sameLayout(low, loc.plan.layout, step.fromLayout))
             return unsupported('Direct place inline field layout mismatch');
         loc = {
             kind: 'inline-field',
@@ -305,24 +335,25 @@ function resolveDirectPlace(f: FunctionState, place: DirectPlace): ResolvedPlace
 
 /** Materializes an inline element as the standard boxed value, for a conversion boundary. */
 export function materializeInline(f: FunctionState, plan: StoragePlan, address: I): I {
-    const { b } = f;
+    const { b, low } = f;
     if (plan.kind === 'scalar') {
         const field = plan.fields[0]!;
         return b.materializeScalar(
             loadStorageField(field, address),
             field.type,
-            tableIndex(f.low, disposer(f.low, field.layout)),
+            tableIndex(low, disposer(low, field.layout)),
         );
     }
-    return b.words(
-        plan.fields.map((field) =>
-            b.materializeScalar(
-                loadStorageField(field, address),
-                field.type,
-                tableIndex(f.low, disposer(f.low, field.layout)),
-            ),
-        ),
-    );
+    const physical = physicalLayout(low, plan.layout);
+    const record = b.alloc(physical.size);
+    plan.fields.forEach((field, n) => {
+        const dest = physical.fields[n];
+        if (!dest || dest.access !== 'inline')
+            return unsupported('Inline record storage field is not inline');
+        b.emit(storeField(dest, record, loadStorageField(field, address)));
+    });
+    b.disposerHeader(record, tableIndex(low, disposer(low, plan.layout)));
+    return record;
 }
 
 /** Reads each scalar field of an inline record element into a scalar local. */
@@ -369,9 +400,15 @@ export function writeInlineElement(
         return unsupported(`Cannot store a ${input.kind} value in inline scalar storage`);
     }
     if (input.kind === 'boxed' && sameLayout(low, input.layout, plan.layout)) {
+        const sourceFields = physicalFields(low, plan.layout);
         plan.fields.forEach((field, n) => {
-            const fieldPointer = load(input.pointer, n * 4);
-            b.emit(storeStorageField(field, address, scalarRead(low, field.layout, fieldPointer)));
+            const source = sourceFields[n];
+            if (!source) return unsupported('Inline record source field is missing');
+            const raw =
+                source.access === 'inline'
+                    ? loadField(source, input.pointer)
+                    : scalarRead(low, field.layout, loadField(source, input.pointer));
+            b.emit(storeStorageField(field, address, raw));
         });
         return;
     }

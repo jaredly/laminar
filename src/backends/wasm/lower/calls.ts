@@ -1,7 +1,16 @@
 import type { ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
-import { load } from '../runtime.ts';
+import { loadField } from '../layout.ts';
 import { call, f64, i32, i64, iff, ins, set, type Instruction as I } from '../syntax.ts';
-import { layout, raise, raises, scalarKind, scalarType, tableIndex, unit } from './module.ts';
+import {
+    layout,
+    physicalField,
+    raise,
+    raises,
+    scalarKind,
+    scalarType,
+    tableIndex,
+    unit,
+} from './module.ts';
 import { resolveRawNative, type RawNativeCall } from './natives.ts';
 import { lowerDirectCall } from './direct.ts';
 import { emitFailure, failureEdge, finishAll } from './failure.ts';
@@ -9,6 +18,7 @@ import {
     boxedPointer,
     defer,
     lensValue,
+    lensWriteLayout,
     pointerWord,
     readScalar,
     scalarValue,
@@ -57,6 +67,20 @@ export function lowerCall(f: FunctionState, i: CallInstruction): LoweredValue {
     // An uncaught call reports and aborts, so it traps even when the callee's
     // declared row is empty and has no error ABI to check.
     if (f.low.abis.get(i.abi)!.error || i.uncaught) failureEdge(f, i, adapters);
+    const updateLensArg = (arg: string): void => {
+        const tuple = f.lensTuples.get(arg);
+        if (tuple) {
+            tuple.forEach(updateLensArg);
+            return;
+        }
+        const slot = f.lensSlots.get(arg);
+        if (!slot || slot.path.length) return;
+        const argType = f.types.get(arg);
+        if (!argType) return;
+        const next = lensWriteLayout(f.low, argType);
+        if (next) f.placeTypes.set(slot.place, next);
+    };
+    i.args.forEach(updateLensArg);
     if (!f.lensValues.has(i.out.id)) {
         finishAll(f, adapters);
         return valueFromPointer(f.low, i.out, result);
@@ -149,10 +173,12 @@ function selfTailJump(f: FunctionState, i: CallInstruction): boolean {
 
 /** Reads a field of the callable record in the value `callee`. */
 function member(f: FunctionState, callee: string, field: string): I {
-    const { fields } = layout(f.low, f.types.get(callee)!);
-    return load(
+    const id = f.types.get(callee)!;
+    const { fields } = layout(f.low, id);
+    const index = fields.findIndex((one) => one.name === field);
+    return loadField(
+        physicalField(f.low, id, index),
         boxedPointer(value(f, callee), `callable member ${field}`),
-        fields.findIndex((one) => one.name === field) * 4,
     );
 }
 

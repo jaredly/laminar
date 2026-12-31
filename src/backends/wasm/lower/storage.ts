@@ -1,6 +1,14 @@
 import { maxCollectionBytes } from '@/src/resource-limits.ts';
-import { ins, i32, type Instruction as I, type ValueType } from '../syntax.ts';
-import { element, layout, scalarKind, type WasmLowering } from './module.ts';
+import {
+    inlineField,
+    loadField,
+    scalarAccessOf,
+    storeField,
+    wasmLayout,
+    type InlineField,
+} from '../layout.ts';
+import { ins, i32, type Instruction as I } from '../syntax.ts';
+import { element, layout, type WasmLowering } from './module.ts';
 
 /**
  * Private element storage for a vector layout.
@@ -16,21 +24,7 @@ import { element, layout, scalarKind, type WasmLowering } from './module.ts';
  * layout (records, scalars) keep the boxed representation; converting between the two is an
  * explicit materialization at the consuming edge.
  */
-export type StorageField = {
-    /** Concrete layout of the field (for a scalar plan, the element layout itself). */
-    readonly layout: string;
-    /** Concrete scalar kind (`i64`, `u8`, `f64`, ...). */
-    readonly kind: string;
-    /** Wasm value type used by the typed load and store. */
-    readonly type: ValueType;
-    readonly loadOp: string;
-    readonly storeOp: string;
-    /** Byte offset from the element start. */
-    readonly offset: number;
-    /** Width in bytes. */
-    readonly size: number;
-    readonly align: number;
-};
+export type StorageField = InlineField;
 
 export type StoragePlan = {
     readonly layout: string;
@@ -45,69 +39,15 @@ export type StoragePlan = {
     readonly dispose: false;
 };
 
-const scalarField = (
-    low: WasmLowering,
-    layoutId: string,
-): Omit<StorageField, 'offset'> | undefined => {
-    const kind = scalarKind(low, layoutId);
-    if (!kind) return undefined;
-    switch (kind) {
-        case 'u8':
-            return {
-                layout: layoutId,
-                kind,
-                type: 'i32',
-                loadOp: 'i32.load8_u',
-                storeOp: 'i32.store8',
-                size: 1,
-                align: 1,
-            };
-        case 'bool':
-        case 'u32':
-        case 'char':
-            return {
-                layout: layoutId,
-                kind,
-                type: 'i32',
-                loadOp: 'i32.load',
-                storeOp: 'i32.store',
-                size: 4,
-                align: 4,
-            };
-        case 'i64':
-        case 'u64':
-            return {
-                layout: layoutId,
-                kind,
-                type: 'i64',
-                loadOp: 'i64.load',
-                storeOp: 'i64.store',
-                size: 8,
-                align: 8,
-            };
-        case 'f64':
-            return {
-                layout: layoutId,
-                kind,
-                type: 'f64',
-                loadOp: 'f64.load',
-                storeOp: 'f64.store',
-                size: 8,
-                align: 8,
-            };
-        default:
-            return undefined;
-    }
-};
-
 /**
  * The inline storage plan for one element layout, if it is a plain-value family: a fixed scalar,
  * or a record of fixed scalars (including the sort pair and the AVL node). Recursive data,
  * closures, strings, vectors, unions and records containing owning handles return undefined.
+ * Field offsets, sizes and typed access kinds come from `layout.ts`.
  */
 export function baseElementPlan(low: WasmLowering, layoutId: string): StoragePlan | undefined {
     const l = layout(low, layoutId);
-    const scalar = scalarField(low, layoutId);
+    const scalar = scalarAccessOf(l);
     if (scalar) {
         const stride = Math.max(scalar.size, scalar.align);
         return {
@@ -116,27 +56,20 @@ export function baseElementPlan(low: WasmLowering, layoutId: string): StoragePla
             kind: 'scalar',
             stride,
             align: scalar.align,
-            fields: [{ ...scalar, offset: 0 }],
+            fields: [inlineField(scalar, 0)],
             dispose: false,
         };
     }
     if (l.kind !== 'record') return undefined;
     if (l.origin.kind !== 'data' && l.origin.kind !== 'aggregate') return undefined;
     if (l.fields.some((field) => field.kind !== 'value')) return undefined;
-    let offset = 0,
-        align = 1;
-    const fields: StorageField[] = [];
-    for (const field of l.fields) {
-        if (field.kind !== 'value') return undefined;
-        const storage = scalarField(low, field.layout);
-        if (!storage) return undefined;
-        offset = Math.ceil(offset / storage.align) * storage.align;
-        fields.push({ ...storage, offset });
-        offset += storage.size;
-        align = Math.max(align, storage.align);
-    }
-    if (!fields.length) return undefined;
-    const stride = Math.ceil(offset / align) * align;
+    const physical = wasmLayout(l, (child) => low.layouts.get(child));
+    if (!physical.fields.length || physical.fields.some((field) => field.access !== 'inline'))
+        return undefined;
+    const fields = physical.fields as readonly StorageField[];
+    const align = fields.reduce((most, field) => Math.max(most, field.align), 1);
+    const end = fields.reduce((last, field) => Math.max(last, field.offset + field.size), 0);
+    const stride = Math.ceil(end / align) * align;
     return {
         layout: layoutId,
         key: l.key,
@@ -187,11 +120,11 @@ export function planFieldPath(
 
 /** A typed load of a storage field at an address. */
 export const loadStorageField = (field: StorageField, address: I, extraOffset = 0): I =>
-    ins(field.loadOp, [address], field.offset + extraOffset);
+    loadField(field, address, extraOffset);
 
 /** A typed store of a storage field at an address. */
 export const storeStorageField = (field: StorageField, address: I, value: I): I =>
-    ins(field.storeOp, [address, value], field.offset);
+    storeField(field, address, value);
 
 /** Bytes for `count` elements, rejecting lengths whose byte count cannot fit wasm32 memory. */
 export const elementBytes = (count: I, stride: number): I =>

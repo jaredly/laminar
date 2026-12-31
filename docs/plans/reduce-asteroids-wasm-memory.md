@@ -176,7 +176,17 @@ Exit check: a direct read/write/swap loop makes no lens descriptor and no new sc
 iteration. The generated code remains valid without `LAMINAR_VERIFY_IR`; the verifier keeps
 checking the same logical instructions and cleanup metadata.
 
-### Phase 3: Put fixed scalar record fields inline (complex)
+### Phase 3: Put fixed scalar record fields inline (complex) - complete
+
+Status: complete. `src/backends/wasm/layout.ts` now owns the physical layout, aligned sizes,
+field offsets and scalar access kinds used by lens access, constructors, direct places, planned
+vector storage, clones, equality, printing, display rendering, disposal and wire codecs. Fixed
+scalar record fields are stored inline with typed loads and stores; reference fields remain
+four-byte pointers, and generic boxed consumers materialize a scalar only where needed. Tests in
+[`test/wasm/inline-fields.test.ts`](../../test/wasm/inline-fields.test.ts) cover sharing through
+records, scalar owner independence, nested and recursive records, wire round trips with unchanged
+frames and values, equality and assertion display, mixed scalar/reference record disposal, and
+allocation-flat `State`, local `Flock` and vector element field updates with no scalar boxes.
 
 Change the physical record layout used by direct Wasm so fixed scalar fields are stored in the
 record body, naturally aligned, and reference fields remain four-byte pointers. Records remain

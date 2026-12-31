@@ -29,6 +29,15 @@ import {
     type WasmBoundary,
 } from '../bridge.ts';
 import { globalSet, reborrowTarget, reborrowTargetName, runtime } from '../runtime.ts';
+import {
+    referenceField,
+    storeField,
+    stringBox,
+    wasmLayout,
+    wasmRecordSize,
+    type FieldAccess,
+    type WasmLayout,
+} from '../layout.ts';
 import { outlineFailures } from './failure-outline.ts';
 import { pruneUnreachable } from './prune.ts';
 import type { Builder } from './builder.ts';
@@ -119,6 +128,46 @@ export const unsupported = (message: string): never => {
 export const layout = (low: WasmLowering, id: string): ConcreteLayout =>
     low.layouts.get(id) ?? unsupported(`Unknown layout ${id}`);
 
+/** The physical layout of a concrete layout, from `layout.ts`. */
+export const physicalLayout = (low: WasmLowering, id: string): WasmLayout =>
+    wasmLayout(layout(low, id), (child) => low.layouts.get(child));
+
+export const physicalFields = (low: WasmLowering, id: string): readonly FieldAccess[] =>
+    physicalLayout(low, id).fields;
+
+export const physicalField = (low: WasmLowering, id: string, index: number): FieldAccess => {
+    const field = physicalFields(low, id)[index];
+    return field ?? unsupported(`Missing physical field ${index} of ${id}`);
+};
+
+/** The two-word physical header of a union, vector or string layout. */
+export const headerField = (low: WasmLowering, id: string, index: 0 | 1): FieldAccess =>
+    physicalField(low, id, index);
+
+/** Allocates a two-word runtime header using the physical layout offsets. */
+export function headerRecord(low: WasmLowering, b: Builder, id: string, first: I, second: I): I {
+    const physical = physicalLayout(low, id);
+    if (physical.fields.length < 2) unsupported(`Layout ${id} has no two-word header`);
+    const box = b.alloc(physical.size);
+    b.emit(storeField(physical.fields[0]!, box, first));
+    b.emit(storeField(physical.fields[1]!, box, second));
+    return box;
+}
+
+/** The record layout of a list's `cons` payload. */
+export const listPairLayout = (low: WasmLowering, listLayout: string): string =>
+    variantLayout(low, listLayout, 'cons');
+
+/** The payload layout of a checked error case, when its union declares it. */
+export const errorPayloadLayout = (low: WasmLowering, name: string): string | undefined => {
+    for (const l of low.layouts.values()) {
+        if (l.kind !== 'union') continue;
+        const field = l.fields.find((f) => f.name === name);
+        if (field && 'layout' in field && field.layout) return field.layout;
+    }
+    return undefined;
+};
+
 /** Two concrete layouts with the same physical shape, compared by identity and recorded origin. */
 export function sameLayout(low: WasmLowering, a: string, b: string): boolean {
     if (a === b) return true;
@@ -152,6 +201,49 @@ export function raise(low: WasmLowering, b: Builder, name: string, payload: I): 
     b.emit(globalSet('error', call('make_union', i32(constructorTag(low, name)), payload)));
 }
 
+/**
+ * Raises a checked error whose payload is a record of the given boxed field values. Inline scalar
+ * fields are read from their boxes and stored typed into the record body; reference fields keep
+ * their pointer words. A non-record payload keeps the direct reference shape.
+ */
+export function errorPayloadRecord(
+    low: WasmLowering,
+    b: Builder,
+    name: string,
+    values: readonly I[],
+): I {
+    const payloadLayout = errorPayloadLayout(low, name);
+    const payload = payloadLayout ? layout(low, payloadLayout) : undefined;
+    if (!payloadLayout || !payload || payload.kind !== 'record')
+        return values.length === 1 ? values[0]! : b.words([...values]);
+    const physical = physicalLayout(low, payloadLayout);
+    if (physical.fields.length !== values.length)
+        unsupported(
+            `Error payload ${name} has ${physical.fields.length} fields, not ${values.length}`,
+        );
+    const record = b.alloc(physical.size);
+    physical.fields.forEach((field, n) => {
+        const value = values[n]!;
+        b.emit(
+            storeField(
+                field,
+                record,
+                field.access === 'inline' ? scalarRead(low, field.layout, value) : value,
+            ),
+        );
+    });
+    return record;
+}
+
+export function raiseRecord(
+    low: WasmLowering,
+    b: Builder,
+    name: string,
+    values: readonly I[],
+): void {
+    raise(low, b, name, errorPayloadRecord(low, b, name, values));
+}
+
 /** The index of a static function in the table, from one. Slot zero is null. */
 export const table = (low: WasmLowering, name: string): number => {
     const names = low.module.table;
@@ -177,7 +269,10 @@ export const text = (low: WasmLowering, b: Builder, value: string): I => {
         offset = low.dataEnd;
     low.module.data.push({ offset, bytes });
     low.dataEnd += bytes.length;
-    return b.words([i32(offset), i32(bytes.length)]);
+    const box = b.alloc(wasmRecordSize(stringBox.size));
+    b.emit(storeField(referenceField('', stringBox.bytes), box, i32(offset)));
+    b.emit(storeField(referenceField('', stringBox.length), box, i32(bytes.length)));
+    return box;
 };
 
 /** The concrete layout kinds that a single Wasm scalar value can hold. */
@@ -268,6 +363,12 @@ export const element = (low: WasmLowering, id: string): string =>
 
 export const lensLayout = (low: WasmLowering, id: string): boolean =>
     layout(low, id).origin.kind === 'lens';
+
+/** Whether a lens layout is a composite tuple/constructor lens rather than one location. */
+export const compositeLensLayout = (low: WasmLowering, id: string): boolean => {
+    const l = layout(low, id);
+    return l.origin.kind === 'lens' && !l.fields.some((field) => field.name === 'read');
+};
 
 export const scalarType = (low: WasmLowering, id: string): ValueType =>
     ['i64', 'u64'].includes(layout(low, id).kind)

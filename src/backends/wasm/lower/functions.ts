@@ -5,14 +5,18 @@ import {
     type ConcreteInstruction,
     type ConcreteWrapper,
 } from '@/src/concrete-ir/concrete-ir.ts';
-import { drop, global, load } from '../runtime.ts';
+import { loadField } from '../layout.ts';
+import { drop, global } from '../runtime.ts';
 import { call, func, get, i32, iff, ins, set, type Instruction as I } from '../syntax.ts';
 import { analyzeDirectAccess } from './access.ts';
 import { arenaRegions } from './arena.ts';
 import { Builder } from './builder.ts';
 import { lowerBlock } from './instructions.ts';
 import {
+    compositeLensLayout,
+    layout,
     lensLayout,
+    physicalFields,
     scalarKind,
     scalarRead,
     scalarType,
@@ -143,11 +147,23 @@ function prepareTailParameters(f: FunctionState, c: ConcreteCode): TailParameter
 
 function bindParameters(f: FunctionState, c: ConcreteCode): void {
     const { borrowed } = f.low.abis.get(c.abi)!;
+    const { low } = f;
     c.parameters.forEach((p, n) => {
         const parameter = get(`p${n + 1}`);
         if (p.lensPlace) {
-            f.places.set(p.lensPlace, lensValue(parameter));
-            f.placeTypes.set(p.lensPlace, endpoint(f.low, p.layout));
+            const lens = layout(low, p.layout).origin.kind === 'lens';
+            const focused = endpoint(low, p.layout);
+            f.places.set(
+                p.lensPlace,
+                lensValue(
+                    parameter,
+                    false,
+                    false,
+                    lens && compositeLensLayout(low, p.layout),
+                    lens && layout(low, focused).kind === 'record',
+                ),
+            );
+            f.placeTypes.set(p.lensPlace, focused);
         } else bind(f, p.pattern, parameter, p.layout, borrowed?.includes(n));
     });
 }
@@ -155,18 +171,39 @@ function bindParameters(f: FunctionState, c: ConcreteCode): void {
 /** A captured lens is used as it is. Other captures are copied, since the closure may run again. */
 function bindCaptures(f: FunctionState, c: ConcreteCode): void {
     const { low, b } = f;
-    c.captures.forEach(({ place, layout }, n) => {
-        const captured = b.save(load(get('p0'), n * 4));
-        const lens = lensLayout(low, layout);
+    const fields = physicalFields(low, c.environment);
+    c.captures.forEach(({ place, layout: captureLayout }, n) => {
+        const field = fields[n];
+        if (!field) unsupported(`Missing closure capture field ${n}`);
+        const lens = lensLayout(low, captureLayout);
         if (lens) {
-            f.places.set(place, lensValue(captured));
-            f.placeTypes.set(place, endpoint(low, layout));
+            const captured = b.save(loadField(field, get('p0')));
+            const focused = endpoint(low, captureLayout);
+            f.places.set(
+                place,
+                lensValue(
+                    captured,
+                    false,
+                    false,
+                    compositeLensLayout(low, captureLayout),
+                    layout(low, focused).kind === 'record',
+                ),
+            );
+            f.placeTypes.set(place, focused);
         } else if (f.scalarCandidates.has(place)) {
             const placeLayout = f.scalarCandidates.get(place)!;
-            saveScalarPlace(f, place, placeLayout, scalarRead(low, placeLayout, captured));
+            const raw =
+                field.access === 'inline'
+                    ? loadField(field, get('p0'))
+                    : scalarRead(low, placeLayout, loadField(field, get('p0')));
+            saveScalarPlace(f, place, placeLayout, raw);
         } else {
-            f.places.set(place, lensValue(b.own(call(clone(low, layout), captured)), false, true));
-            f.placeTypes.set(place, layout);
+            const captured = b.save(loadField(field, get('p0')));
+            f.places.set(
+                place,
+                lensValue(b.own(call(clone(low, captureLayout), captured)), false, true),
+            );
+            f.placeTypes.set(place, captureLayout);
         }
     });
 }
@@ -297,9 +334,14 @@ function lowerWrapper(low: WasmLowering, w: ConcreteWrapper): void {
     if (w.kind === 'invoke') b.emit(call(low.codes.get(w.code)!, get('p0'), ...args));
     else if (w.kind === 'native') b.emit(lowerNative(low, b, w.definition, args, abi, w.display));
     else if (w.kind === 'dispose') {
-        w.captures.forEach((id, n) =>
-            b.emit(drop(call(disposer(low, id), load(get('p0'), n * 4)))),
-        );
+        const owner = [...low.callables.values()].find((callable) => callable.dispose === w.id);
+        const fields = owner ? physicalFields(low, owner.environment) : [];
+        w.captures.forEach((id, n) => {
+            const field = fields[n];
+            if (!field) unsupported(`Missing dispose capture field ${n}`);
+            if (field.access === 'inline') return;
+            b.emit(drop(call(disposer(low, id), loadField(field, get('p0')))));
+        });
         b.emit(unit);
     } else if (w.kind === 'adapt-lens-result')
         b.emit(call(low.wrappers.get(w.source)!, get('p0'), ...args));

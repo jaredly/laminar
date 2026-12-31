@@ -1,12 +1,17 @@
 import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
-import { drop, load, op } from '../runtime.ts';
+import { loadField, projectionContext, type InlineField } from '../layout.ts';
+import { drop, op } from '../runtime.ts';
 import { call, get, i32, iff, set, type Instruction as I } from '../syntax.ts';
 import {
     children,
+    headerField,
     layout,
     literal,
+    literalScalar,
+    physicalFields,
     scalarKind,
     scalarRead,
+    tableIndex,
     tag,
     text,
     unit,
@@ -28,6 +33,50 @@ import { disposer, equality } from './values.ts';
  * Puts the parts of `input`, a value of layout `id`, in the places that a pattern names. Those
  * left unnamed are disposed, unless `input` is `borrowed`: then something else holds it.
  */
+function bindInlineScalar(
+    f: FunctionState,
+    p: IRPattern,
+    base: I,
+    field: InlineField,
+    borrowed: boolean,
+): void {
+    const { low, b } = f;
+    if (p.kind === 'bind') {
+        if (p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
+            const placeLayout = f.scalarCandidates.get(p.slot.place)!;
+            saveScalarPlace(f, p.slot.place, placeLayout, loadField(field, base));
+            f.placeTypes.set(p.slot.place, placeLayout);
+        } else {
+            const box = b.materializeScalar(
+                loadField(field, base),
+                field.type,
+                tableIndex(low, disposer(low, field.layout)),
+            );
+            bind(f, p, box, field.layout, borrowed);
+        }
+    } else if (p.kind === 'others') bindInlineScalar(f, p.inner, base, field, borrowed);
+    else if (p.kind !== 'drop' && p.kind !== 'literal') unsupported(`Pattern ${p.kind}`);
+}
+
+function bindFields(
+    f: FunctionState,
+    patterns: (IRPattern | undefined)[],
+    base: I,
+    id: string,
+    borrowed: boolean,
+): void {
+    const { low } = f;
+    const fields = physicalFields(low, id);
+    const layouts = children(low, id);
+    patterns.forEach((item, n) => {
+        if (!item) return;
+        const field = fields[n];
+        if (!field) unsupported(`Missing physical field ${n} of ${id}`);
+        if (field.access === 'inline') bindInlineScalar(f, item, base, field, borrowed);
+        else bind(f, item, loadField(field, base), layouts[n]!, borrowed);
+    });
+}
+
 export function bind(f: FunctionState, p: IRPattern, input: I, id: string, borrowed = false): void {
     const { low, b } = f;
     if (p.kind === 'bind') {
@@ -39,16 +88,12 @@ export function bind(f: FunctionState, p: IRPattern, input: I, id: string, borro
             f.places.set(p.slot.place, lensValue(b.own(input), false, true));
             f.placeTypes.set(p.slot.place, id);
         }
-    } else if (p.kind === 'tuple')
-        p.items.forEach((p, n) => bind(f, p, load(input, n * 4), children(low, id)[n], borrowed));
+    } else if (p.kind === 'tuple') bindFields(f, p.items, input, id, borrowed);
     else if (p.kind === 'constructor') {
         const v = variantLayout(low, id, p.name),
-            payload = b.save(load(input, 4));
+            payload = b.save(loadField(headerField(low, id, 1), input));
         if (p.items.length === 1) bind(f, p.items[0], payload, v, borrowed);
-        else
-            p.items.forEach((p, n) =>
-                bind(f, p, load(payload, n * 4), children(low, v)[n], borrowed),
-            );
+        else bindFields(f, p.items, payload, v, borrowed);
     } else if (p.kind === 'others') bind(f, p.inner, input, id, borrowed);
     else if (p.kind === 'drop') {
         if (!borrowed && !scalarKind(low, id)) b.emit(drop(call(disposer(low, id), input)));
@@ -110,30 +155,63 @@ export function condition(f: FunctionState, p: IRPattern, input: I, id: string):
         b.emit(set(out, i32(0)));
         const side = b.into(() => {
             const v = variantLayout(low, id, p.name),
-                payload = load(input, 4);
+                payload = loadField(headerField(low, id, 1), input);
             const cond =
                 p.items.length === 1
                     ? condition(f, p.items[0], payload, v)
                     : allMatch(f, p.items, payload, v);
             b.emit(set(out, cond));
         });
-        b.emit(iff(op('i32.eq', load(input), i32(tag(low, p.name))), side));
+        b.emit(
+            iff(
+                op('i32.eq', loadField(headerField(low, id, 0), input), i32(tag(low, p.name))),
+                side,
+            ),
+        );
         return get(out);
     }
     if (p.kind === 'others')
         return p.excluded.reduce(
-            (a, n) => op('i32.and', a, op('i32.ne', load(input), i32(tag(low, n)))),
+            (a, n) =>
+                op(
+                    'i32.and',
+                    op('i32.ne', loadField(headerField(low, id, 0), input), i32(tag(low, n))),
+                    a,
+                ),
             i32(1),
         );
     return i32(1);
 }
 
+function conditionInline(
+    f: FunctionState,
+    p: IRPattern,
+    base: I,
+    field: InlineField,
+    id: string,
+): I {
+    if (p.kind === 'literal') {
+        const literal = literalScalar(f.low, id, p.value);
+        if (literal) return op(`${literal.type}.eq`, loadField(field, base), literal.value);
+        return i32(0);
+    }
+    if (p.kind === 'bind' || p.kind === 'drop' || p.kind === 'others') return i32(1);
+    return i32(1);
+}
+
 /** Whether each field of `input`, a product of layout `id`, matches the pattern at its position. */
 function allMatch(f: FunctionState, items: IRPattern[], input: I, id: string): I {
-    return items.reduce(
-        (a, p, n) => op('i32.and', a, condition(f, p, load(input, n * 4), children(f.low, id)[n])),
-        i32(1),
-    );
+    const fields = physicalFields(f.low, id);
+    const layouts = children(f.low, id);
+    return items.reduce((a, p, n) => {
+        const field = fields[n];
+        if (!field) return i32(0);
+        const cond =
+            field.access === 'inline'
+                ? conditionInline(f, p, input, field, layouts[n]!)
+                : condition(f, p, loadField(field, input), layouts[n]!);
+        return op('i32.and', a, cond);
+    }, i32(1));
 }
 
 /** The layout of what a lens of layout `id` reads. Invents a `read:` layout if there is none. */
@@ -164,22 +242,38 @@ export function endpoint(low: WasmLowering, id: string): string {
     return name;
 }
 
-/** The lens that a `case-focus` arm gives its body: a view of the parts of `lens` it borrows. */
-export function focus(f: FunctionState, p: IRPattern, lens: I): I {
-    const { b } = f;
-    if (p.kind === 'literal' || (p.kind === 'tuple' && !p.items.length)) return b.own(unit);
-    if (p.kind === 'tuple') return focusItems(f, p.items, lens);
+/** The logical endpoint layout of the focused view that `focus` builds. */
+export function focusLayout(low: WasmLowering, p: IRPattern, layoutId: string): string {
     if (p.kind === 'constructor') {
-        const payload = b.project(lens, 1);
+        const payload = variantLayout(low, layoutId, p.name);
+        return p.items.length === 1 ? focusLayout(low, p.items[0]!, payload) : payload;
+    }
+    return layoutId;
+}
+
+/** The lens that a `case-focus` arm gives its body: a view of the parts of `lens` it borrows. */
+export function focus(f: FunctionState, p: IRPattern, lens: I, layoutId: string): I {
+    const { b, low } = f;
+    if (p.kind === 'literal' || (p.kind === 'tuple' && !p.items.length)) return b.own(unit);
+    if (p.kind === 'tuple') return focusItems(f, p.items, lens, layoutId);
+    if (p.kind === 'constructor') {
+        const payload = b.project(lens, 1, projectionContext(headerField(low, layoutId, 1)));
+        const payloadLayout = variantLayout(low, layoutId, p.name);
         return p.items.length === 1
-            ? focus(f, p.items[0], payload)
-            : focusItems(f, p.items, payload);
+            ? focus(f, p.items[0], payload, payloadLayout)
+            : focusItems(f, p.items, payload, payloadLayout);
     }
     return b.reborrow(lens);
 }
 
-function focusItems(f: FunctionState, items: IRPattern[], lens: I): I {
-    const { b } = f;
-    const parts = items.map((p, n) => focus(f, p, b.project(lens, n)));
+function focusItems(f: FunctionState, items: IRPattern[], lens: I, layoutId: string): I {
+    const { b, low } = f;
+    const fields = physicalFields(low, layoutId);
+    const parts = items.map((p, n) => {
+        const field = fields[n];
+        const context = field ? projectionContext(field) : 0;
+        const next = field?.layout ?? layoutId;
+        return focus(f, p, b.project(lens, n, context), next);
+    });
     return b.lens(1, b.words(parts), items.length);
 }

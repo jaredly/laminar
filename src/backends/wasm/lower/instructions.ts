@@ -1,4 +1,5 @@
 import type { ConcreteBlock, ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
+import { storeField } from '../layout.ts';
 import { drop } from '../runtime.ts';
 import { call, get, i32, set, type Instruction as I } from '../syntax.ts';
 import { beginArenaRegion, endArenaRegion } from './arena.ts';
@@ -10,12 +11,15 @@ import {
     layout,
     literal,
     literalScalar,
+    physicalLayout,
+    sameLayout,
     scalarKind,
     tableIndex,
     tag,
     text,
     unit,
     unsupported,
+    variantLayout,
 } from './module.ts';
 import { bindLowered, endpoint } from './patterns.ts';
 import {
@@ -28,7 +32,9 @@ import {
     lensOf,
     lensValue,
     pointerWord,
+    layoutAtSlot,
     readScalar,
+    rebuildPlacePath,
     ref,
     saveValue,
     scalarValue,
@@ -161,7 +167,12 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             return valueFromPointer(
                 f.low,
                 i.out,
-                f.b.words(i.items.map((v) => pointerWord(f, value(f, v), 'tuple item'))),
+                constructRecord(
+                    f,
+                    i.out.layout,
+                    i.items.map((v) => value(f, v)),
+                    'tuple item',
+                ),
             );
         }
         case 'construct':
@@ -215,6 +226,7 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             return valueFromPointer(f.low, i.out, call('lens_get', ref(f, i.slot).pointer));
         }
         case 'acquire': {
+            f.lensSlots.set(i.out.id, i.slot);
             if (f.scalarAcquires.has(i.out.id)) return unitValue();
             if (f.allowDirect) {
                 const direct = f.directPlaces.get(i.slot.place);
@@ -243,6 +255,7 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             return valueFromPointer(f.low, i.out, f.b.reborrow(ref(f, i.slot).pointer));
         }
         case 'lens-tuple':
+            f.lensTuples.set(i.out.id, i.items);
             return valueFromPointer(f.low, i.out, lensTuple(f, i.items));
         case 'lens-construct':
             return valueFromPointer(f.low, i.out, lowerLensConstruct(f, i));
@@ -306,14 +319,44 @@ function lowerString(f: FunctionState, i: Of<'string'>): I {
     return result;
 }
 
+/** Builds one physical record from lowered field values using `layout.ts` accessors. */
+function constructRecord(
+    f: FunctionState,
+    id: string,
+    values: readonly LoweredValue[],
+    operation: string,
+): I {
+    const { low, b } = f;
+    const physical = physicalLayout(low, id);
+    if (physical.fields.length !== values.length)
+        unsupported(`Record ${id} expects ${physical.fields.length} fields, got ${values.length}`);
+    const record = b.alloc(physical.size);
+    physical.fields.forEach((field, n) => {
+        const input = values[n]!;
+        const value =
+            field.access === 'inline'
+                ? readScalar(f, input, operation)
+                : pointerWord(f, input, operation);
+        b.emit(storeField(field, record, value));
+    });
+    return record;
+}
+
 function lowerConstruct(f: FunctionState, i: Of<'construct'>): I {
+    const { low } = f;
+    const values = i.items.map((v) => value(f, v));
     const inner =
-        i.items.length === 0
+        values.length === 0
             ? unit
-            : i.items.length === 1
-              ? pointerWord(f, value(f, i.items[0]), 'constructor payload')
-              : f.b.words(i.items.map((v) => pointerWord(f, value(f, v), 'constructor payload')));
-    return call('make_union', i32(tag(f.low, i.name)), inner);
+            : values.length === 1
+              ? pointerWord(f, values[0]!, 'constructor payload')
+              : constructRecord(
+                    f,
+                    variantLayout(low, i.out.layout, i.name),
+                    values,
+                    'constructor payload',
+                );
+    return call('make_union', i32(tag(low, i.name)), inner);
 }
 
 function lowerMove(f: FunctionState, i: Of<'move'>): I {
@@ -359,11 +402,28 @@ function swapScalarPlace(f: FunctionState, i: Of<'swap'>, id: string): LoweredVa
 }
 
 function lowerSwap(f: FunctionState, i: Of<'swap'>): I {
-    const { b } = f;
+    const { b, low } = f;
     const lens = lensOf(value(f, i.lens), 'swap lens');
+    const replacement = value(f, i.value);
+    const replacementLayout = f.types.get(i.value)!;
+    const slot = f.lensSlots.get(i.lens);
+    if (slot && slot.path.length) {
+        const target = layoutAtSlot(f, slot);
+        const composite = f.places.get(slot.place)?.composite;
+        if (!composite && target && !sameLayout(low, target, replacementLayout)) {
+            const result = b.save(call('lens_get', lens.pointer));
+            if (rebuildPlacePath(f, slot, replacement, replacementLayout) === undefined)
+                b.emit(
+                    drop(call('lens_set', lens.pointer, pointerWord(f, replacement, 'swap value'))),
+                );
+            if (!lens.noFinish) b.finish(lens.pointer);
+            return result;
+        }
+    }
     const result = b.save(call('lens_get', lens.pointer));
     b.emit(drop(call('lens_set', lens.pointer, pointerWord(f, value(f, i.value), 'swap value'))));
     if (!lens.noFinish) b.finish(lens.pointer);
+    if (slot && !slot.path.length) rebuildPlacePath(f, slot, replacement, replacementLayout);
     return result;
 }
 
@@ -401,18 +461,25 @@ function lowerAsLens(f: FunctionState, i: Of<'aslens'>): LensValue {
 function lowerMakeCallable(f: FunctionState, i: Of<'make-callable'>): I {
     const { low, b } = f;
     const callable = low.callables.get(i.callable)!;
-    const env = b.words(
-        i.captures.map((c) => pointerWord(f, value(f, c.value), 'closure capture')),
+    const env = constructRecord(
+        f,
+        callable.environment,
+        i.captures.map((c) => value(f, c.value)),
+        'closure capture',
     );
-    return b.words(
-        layout(low, callable.layout).fields.map((field) => {
-            if (field.name === 'environment') return env;
-            if (field.name === 'dispose')
-                return tableIndex(low, low.wrappers.get(callable.dispose)!);
-            // A member that never escapes is only called directly; its
-            // indirect-call slots are empty, as in C and Go (0 is null).
-            const entry = callable.entries.find((e) => e.field === field.name);
-            return entry?.wrapper ? tableIndex(low, low.wrappers.get(entry.wrapper)!) : i32(0);
-        }),
-    );
+    const physical = physicalLayout(low, callable.layout);
+    const values = layout(low, callable.layout).fields.map((field) => {
+        if (field.name === 'environment') return env;
+        if (field.name === 'dispose') return tableIndex(low, low.wrappers.get(callable.dispose)!);
+        // A member that never escapes is only called directly; its
+        // indirect-call slots are empty, as in C and Go (0 is null).
+        const entry = callable.entries.find((e) => e.field === field.name);
+        return entry?.wrapper ? tableIndex(low, low.wrappers.get(entry.wrapper)!) : i32(0);
+    });
+    const record = b.alloc(physical.size);
+    physical.fields.forEach((field, n) => {
+        if (field.access === 'inline') unsupported('Callable record field cannot be inline');
+        b.emit(storeField(field, record, values[n]!));
+    });
+    return record;
 }

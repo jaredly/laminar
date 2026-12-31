@@ -1,4 +1,5 @@
 import type { ConcreteInstruction } from '@/src/concrete-ir/concrete-ir.ts';
+import { loadField } from '../layout.ts';
 import { add, load, op, store } from '../runtime.ts';
 import { call, get, i32, i64, iff, set, type Instruction as I } from '../syntax.ts';
 import {
@@ -22,7 +23,7 @@ import {
     type DirectPlace,
 } from './direct-place.ts';
 import { emitFailure, finishAll } from './failure.ts';
-import { layout, raise, sameLayout, scalarKind, unsupported } from './module.ts';
+import { headerField, layout, raiseRecord, sameLayout, scalarKind, unsupported } from './module.ts';
 import { endpoint } from './patterns.ts';
 import {
     lensOf,
@@ -91,6 +92,7 @@ function lowerDirectIndex(
         return unsupported('Invalid direct index plan');
     const storage = vectorPlan(low, plan.vectorLayout);
     const stride = storage?.stride ?? 4;
+    const lengthField = headerField(low, plan.vectorLayout, 1);
     // Keep the original i64 unsigned comparison against the zero-extended length, including
     // negative indices, before narrowing the index for the address computation.
     const index = b.save(readScalar(f, value(f, plan.index), 'index operand'), 'i64');
@@ -98,11 +100,11 @@ function lowerDirectIndex(
     const vector = parentToken
         ? b.save(readDirectPlacePointer(f, parentToken, plan.vectorLayout, 'index parent'))
         : b.save(call('lens_get', lensOf(value(f, plan.parent), 'index parent').pointer));
-    const length = (): I => op('i64.extend_i32_u', load(vector, 4));
+    const length = (): I => op('i64.extend_i32_u', loadField(lengthField, vector));
     const failure = b.into(() => {
         const count = b.scalar(length(), 'i64');
         const indexPointer = pointerWord(f, value(f, plan.index), 'index payload');
-        raise(low, b, 'IndexOutOfBounds', b.words([indexPointer, count]));
+        raiseRecord(low, b, 'IndexOutOfBounds', [indexPointer, count]);
         emitFailure(f, i, [...plan.adapters]);
     });
     b.emit(iff(op('i64.ge_u', index, length()), failure));
@@ -179,11 +181,13 @@ function lowerVectorFieldReader(
     const parentToken = f.directValues.get(i.args[1]!);
     const field = reader.field,
         stride = reader.plan.stride;
+    const dataField = headerField(low, reader.vectorLayout, 0),
+        lengthField = headerField(low, reader.vectorLayout, 1);
     const readField = (): I => {
         const header = parentToken
             ? b.save(readDirectPlacePointer(f, parentToken, reader.vectorLayout, 'reader vector'))
             : b.save(call('lens_get', lensOf(value(f, i.args[1]!), 'reader lens').pointer));
-        const length = (): I => op('i64.extend_i32_u', load(header, 4));
+        const length = (): I => op('i64.extend_i32_u', loadField(lengthField, header));
         const failure = b.into(() => {
             const count = b.scalar(length(), 'i64');
             const indexPointer = pointerWord(
@@ -191,11 +195,14 @@ function lowerVectorFieldReader(
                 scalarValue(reader.indexLayout, 'i64', index),
                 'reader index payload',
             );
-            raise(low, b, 'IndexOutOfBounds', b.words([indexPointer, count]));
+            raiseRecord(low, b, 'IndexOutOfBounds', [indexPointer, count]);
             emitFailure(f, i, [...adapters]);
         });
         b.emit(iff(op('i64.ge_u', index, length()), failure));
-        const address = add(load(header), op('i32.mul', op('i32.wrap_i64', index), i32(stride)));
+        const address = add(
+            loadField(dataField, header),
+            op('i32.mul', op('i32.wrap_i64', index), i32(stride)),
+        );
         return loadStorageField(field, address);
     };
     if (reader.guard) {
@@ -219,7 +226,10 @@ function lowerDirectSize(f: FunctionState, i: CallInstruction): LoweredValue {
     const vector = token
         ? b.save(readDirectPlacePointer(f, token, vectorLayout, 'size vector'))
         : b.save(call('lens_get', lensOf(value(f, argId), 'size lens').pointer));
-    const length = b.save(op('i64.extend_i32_u', load(vector, 4)), 'i64');
+    const length = b.save(
+        op('i64.extend_i32_u', loadField(headerField(low, vectorLayout, 1), vector)),
+        'i64',
+    );
     finishAll(f, adaptersOf(f, i));
     return scalarValue(i.out.layout, 'i64', length);
 }
@@ -238,21 +248,26 @@ function lowerDirectSwapElements(f: FunctionState, i: CallInstruction): LoweredV
         : b.save(call('lens_get', lensOf(value(f, lensId), 'swapElements lens').pointer));
     const storage = vectorPlan(low, vectorLayout);
     const stride = storage?.stride ?? 4;
+    const dataField = headerField(low, vectorLayout, 0),
+        lengthField = headerField(low, vectorLayout, 1);
     const adapters = adaptersOf(f, i);
-    const length = (): I => op('i64.extend_i32_u', load(vector, 4));
+    const length = (): I => op('i64.extend_i32_u', loadField(lengthField, vector));
     const failAt = (argId: string): I[] =>
         b.into(() => {
             const count = b.scalar(length(), 'i64');
             const index = pointerWord(f, value(f, argId), 'swap index payload');
-            raise(f.low, b, 'IndexOutOfBounds', b.words([index, count]));
+            raiseRecord(f.low, b, 'IndexOutOfBounds', [index, count]);
             emitFailure(f, i, [...adapters]);
         });
     b.emit(iff(op('i64.ge_u', first, length()), failAt(firstId)));
     const address = b.save(
-        add(load(vector), op('i32.mul', op('i32.wrap_i64', first), i32(stride))),
+        add(loadField(dataField, vector), op('i32.mul', op('i32.wrap_i64', first), i32(stride))),
     );
     b.emit(iff(op('i64.ge_u', second, length()), failAt(secondId)));
-    const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', second), i32(stride)));
+    const other = add(
+        loadField(dataField, vector),
+        op('i32.mul', op('i32.wrap_i64', second), i32(stride)),
+    );
     if (storage) {
         const pairs = storage.fields.map((field) => {
             const a = b.save(loadStorageField(field, address), field.type);

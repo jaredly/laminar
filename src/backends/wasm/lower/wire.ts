@@ -26,25 +26,25 @@ import {
     type Instruction as I,
     type ValueType,
 } from '../syntax.ts';
+import { loadField, storeField, type FieldAccess } from '../layout.ts';
 import { add, global, globalSet, load, op, ret, store, trap } from '../runtime.ts';
 import { Builder, each, eachCons } from './builder.ts';
 import {
     type BridgeHelpers,
     type WasmLowering,
     constructorTag,
+    headerField,
+    headerRecord,
+    listPairLayout,
+    physicalFields,
+    physicalLayout,
     scalarRead,
     tableIndex,
     tag,
     unit,
     unsupported,
 } from './module.ts';
-import {
-    loadStorageField,
-    storeStorageField,
-    vectorPlan,
-    type StorageField,
-    type StoragePlan,
-} from './storage.ts';
+import { loadStorageField, storeStorageField, vectorPlan, type StoragePlan } from './storage.ts';
 import { disposer } from './values.ts';
 
 type VectorWire = Extract<WasmWireValue, { readonly tag: 'vector' }>;
@@ -177,20 +177,39 @@ function requireBridgeBytes(b: Builder, bytes: I): void {
     );
 }
 
-/** The positional payload references of a union box `p`, for a case with `count` payloads. */
-const unionItems = (p: I, count: number): I[] =>
-    count === 0
-        ? []
-        : count === 1
-          ? [load(p, 4)]
-          : Array.from({ length: count }, (_, n) => load(load(p, 4), n * 4));
-
 /**
  * The field tuple of a record value. A nominal record is a one-case union box `[tag, tuple]`
  * (its concrete constructor is `wire.nominal`); any other record is the tuple itself.
  */
-const recordFields = (wire: WasmWireRecord, p: I): I =>
-    wire.nominal !== undefined ? load(p, 4) : p;
+const recordFields = (low: WasmLowering, wire: WasmWireRecord, p: I): I =>
+    wire.nominal !== undefined ? loadField(headerField(low, wire.layout, 1), p) : p;
+
+/** The physical payload layout of one union case, by its wire (reporting) name. */
+const wireCaseLayout = (
+    low: WasmLowering,
+    wire: WasmWireUnion,
+    name: string,
+): string | undefined => {
+    const l = low.layouts.get(wire.layout);
+    if (!l || l.kind !== 'union') return undefined;
+    const concrete = low.tagNames[constructorTag(low, name) - 1];
+    const field = l.fields.find((f) => f.name === concrete);
+    return field && 'layout' in field && field.layout ? field.layout : undefined;
+};
+
+/** The concrete record layout of a wire record (unwrapping a nominal one-case union). */
+const wireRecordLayout = (low: WasmLowering, wire: WasmWireRecord): string => {
+    if (wire.nominal !== undefined) {
+        const l = low.layouts.get(wire.layout);
+        if (l?.kind === 'union') {
+            const only = l.fields[0];
+            const inner =
+                only && only.kind !== 'code' && only.kind !== 'tag' ? only.layout : undefined;
+            if (inner) return inner;
+        }
+    }
+    return wire.layout;
+};
 
 /** The private element plan of a wire position's concrete vector layout, if any. */
 const wireVectorPlan = (low: WasmLowering, wire: WasmWireValue): StoragePlan | undefined =>
@@ -199,8 +218,8 @@ const wireVectorPlan = (low: WasmLowering, wire: WasmWireValue): StoragePlan | u
 const wireScalarKind = (kind: string): string | undefined =>
     ({ int: 'i64', u64: 'u64', float: 'f64', bool: 'bool', u8: 'u8', u32: 'u32' })[kind];
 
-const wireMatchesField = (low: WasmLowering, wire: WasmWireValue, field: StorageField): boolean => {
-    if (wire.tag !== 'scalar') return false;
+const wireMatchesField = (low: WasmLowering, wire: WasmWireValue, field: FieldAccess): boolean => {
+    if (wire.tag !== 'scalar' || field.access !== 'inline') return false;
     if (wireScalarKind(wire.scalar) !== field.kind) return false;
     if (!wire.layout || wire.layout === field.layout) return true;
     const concrete = low.layouts.get(wire.layout);
@@ -251,11 +270,16 @@ function storeWirePlanElement(
         b.emit(storeStorageField(field, address, scalarRead(low, plan.layout, pointer)));
         return;
     }
-    plan.fields.forEach((field, n) =>
-        b.emit(
-            storeStorageField(field, address, scalarRead(low, field.layout, load(pointer, n * 4))),
-        ),
-    );
+    const sourceFields = physicalFields(low, plan.layout);
+    plan.fields.forEach((field, n) => {
+        const source = sourceFields[n];
+        if (!source) return unsupported('Inline record source field is missing');
+        const raw =
+            source.access === 'inline'
+                ? loadField(source, pointer)
+                : scalarRead(low, field.layout, loadField(source, pointer));
+        b.emit(storeStorageField(field, address, raw));
+    });
 }
 
 function materializeWirePlanElement(
@@ -272,17 +296,36 @@ function materializeWirePlanElement(
             tableIndex(low, disposer(low, field.layout)),
         );
     }
-    const record = b.words(
-        plan.fields.map((field) =>
-            b.materializeScalar(
-                loadStorageField(field, address),
-                field.type,
-                tableIndex(low, disposer(low, field.layout)),
-            ),
-        ),
-    );
+    const physical = physicalLayout(low, plan.layout);
+    const record = b.alloc(physical.size);
+    plan.fields.forEach((field, n) => {
+        const dest = physical.fields[n];
+        if (!dest || dest.access !== 'inline')
+            return unsupported('Inline record storage field is not inline');
+        b.emit(storeField(dest, record, loadStorageField(field, address)));
+    });
     b.disposerHeader(record, tableIndex(low, disposer(low, plan.layout)));
     return record;
+}
+
+function growWireField(
+    low: WasmLowering,
+    b: Builder,
+    wireValue: WasmWireValue,
+    field: FieldAccess | undefined,
+    record: I,
+    total: string,
+    depth: I,
+): void {
+    if (field?.access === 'inline' && wireMatchesField(low, wireValue, field)) {
+        const width = fixedWidth(wireValue);
+        if (width !== undefined) {
+            grow(b, total, i64(BigInt(width)));
+            return;
+        }
+    }
+    const value = field && field.access === 'reference' ? loadField(field, record) : record;
+    grow(b, total, bridgeSizeOf(low, wireValue, value, depth));
 }
 
 /** Encoded size (an i64 expression) of one boxed value. */
@@ -316,9 +359,11 @@ function bridgeSize(low: WasmLowering, reference: WasmWireValue): string {
             b.emit(i64(BigInt(fixedWidth(wire)!)));
             return name;
         case 'string':
-        case 'bytes':
-            b.emit(op('i64.add', u32Wide(load(p, 4)), i64(4n)));
+        case 'bytes': {
+            const length = loadField(headerField(low, wire.layout, 1), p);
+            b.emit(op('i64.add', u32Wide(length), i64(4n)));
             return name;
+        }
         case 'vector':
             sizeVector(low, b, wire, p, d, total);
             break;
@@ -343,19 +388,25 @@ function sizeVector(
     total: string,
 ): void {
     b.emit(set(total, i64(4n)));
-    if (wire.container === 'list')
-        eachCons(b, tag(low, 'cons'), p, (pair) =>
-            grow(b, total, bridgeSizeOf(low, wire.element, load(pair), d)),
+    if (wire.container === 'list') {
+        const pairFields = physicalFields(low, listPairLayout(low, wire.layout));
+        const headField = pairFields[0]!,
+            tailField = pairFields[1]!;
+        eachCons(b, tag(low, 'cons'), p, headField, tailField, (pair, head) =>
+            growWireField(low, b, wire.element, head, pair, total, d),
         );
-    else {
+    } else {
+        const dataField = headerField(low, wire.layout, 0),
+            lengthField = headerField(low, wire.layout, 1),
+            length = loadField(lengthField, p);
         const plan = wireVectorPlan(low, wire);
         if (plan) {
             const width = inlineWireWidth(low, wire.element, plan);
             if (width !== undefined) {
-                grow(b, total, op('i64.mul', u32Wide(load(p, 4)), i64(BigInt(width))));
+                grow(b, total, op('i64.mul', u32Wide(length), i64(BigInt(width))));
                 return;
             }
-            each(b, load(p, 4), (k) =>
+            each(b, length, (k) =>
                 grow(
                     b,
                     total,
@@ -366,21 +417,21 @@ function sizeVector(
                             low,
                             b,
                             plan,
-                            add(load(p), op('i32.mul', k, i32(plan.stride))),
+                            add(loadField(dataField, p), op('i32.mul', k, i32(plan.stride))),
                         ),
                         d,
                     ),
                 ),
             );
         } else
-            each(b, load(p, 4), (k) =>
+            each(b, length, (k) =>
                 grow(
                     b,
                     total,
                     bridgeSizeOf(
                         low,
                         wire.element,
-                        load(add(load(p), op('i32.mul', k, i32(4)))),
+                        load(add(loadField(dataField, p), op('i32.mul', k, i32(4)))),
                         d,
                     ),
                 ),
@@ -397,8 +448,10 @@ function sizeRecord(
     total: string,
 ): void {
     b.emit(set(total, i64(0n)));
+    const fields = physicalFields(low, wireRecordLayout(low, wire));
+    const record = recordFields(low, wire, p);
     wire.fields.forEach((field, n) =>
-        grow(b, total, bridgeSizeOf(low, field.type, load(recordFields(wire, p), n * 4), d)),
+        growWireField(low, b, field.type, fields[n], record, total, d),
     );
 }
 
@@ -411,15 +464,27 @@ function sizeUnion(
     d: I,
     total: string,
 ): void {
+    const tagField = headerField(low, wire.layout, 0),
+        payloadField = headerField(low, wire.layout, 1);
     for (const entry of wire.cases) {
         const side = b.into(() => {
             b.emit(set(total, i64(4n)));
-            unionItems(p, entry.payload.length).forEach((item, n) =>
-                grow(b, total, bridgeSizeOf(low, entry.payload[n]!, item, d)),
-            );
+            if (entry.payload.length === 1) {
+                const item = loadField(payloadField, p);
+                grow(b, total, bridgeSizeOf(low, entry.payload[0]!, item, d));
+            } else if (entry.payload.length > 1) {
+                const caseLayout = wireCaseLayout(low, wire, entry.name);
+                const fields = caseLayout ? physicalFields(low, caseLayout) : [];
+                const payload = b.save(loadField(payloadField, p));
+                entry.payload.forEach((field, n) =>
+                    growWireField(low, b, field, fields[n], payload, total, d),
+                );
+            }
             b.emit(ret(get(total)));
         });
-        b.emit(iff(op('i32.eq', load(p), i32(constructorTag(low, entry.name))), side));
+        b.emit(
+            iff(op('i32.eq', loadField(tagField, p), i32(constructorTag(low, entry.name))), side),
+        );
     }
     b.trap(4);
 }
@@ -444,7 +509,7 @@ function bridgeWrite(low: WasmLowering, reference: WasmWireValue): string {
             writeScalar(b, wire, p);
             break;
         case 'string':
-            writeString(b, p);
+            writeString(low, b, wire, p);
             break;
         case 'bytes':
             writeBytes(low, b, wire, p);
@@ -512,6 +577,22 @@ function writeScalarRaw(b: Builder, wire: ScalarWire, value: I): void {
     }
 }
 
+function writeWireField(
+    low: WasmLowering,
+    b: Builder,
+    wireValue: WasmWireValue,
+    field: FieldAccess | undefined,
+    record: I,
+    depth: I,
+): void {
+    if (field?.access === 'inline' && wireMatchesField(low, wireValue, field)) {
+        writeScalarRaw(b, wireValue as ScalarWire, loadField(field, record));
+        return;
+    }
+    const value = field && field.access === 'reference' ? loadField(field, record) : record;
+    b.emit(bridgeWriteOf(low, wireValue, value, depth));
+}
+
 function writeInlineWireElement(
     low: WasmLowering,
     b: Builder,
@@ -539,20 +620,30 @@ function writeInlineWireElement(
     b.emit(bridgeWriteOf(low, wire, materializeWirePlanElement(low, b, plan, address), d));
 }
 
-function writeString(b: Builder, p: I): void {
-    const length = b.save(load(p, 4));
+function writeString(
+    low: WasmLowering,
+    b: Builder,
+    wire: Extract<WasmWireValue, { readonly tag: 'string' }>,
+    p: I,
+): void {
+    const bytesField = headerField(low, wire.layout, 0),
+        lengthField = headerField(low, wire.layout, 1);
+    const length = b.save(loadField(lengthField, p));
     b.emit(store(bridgeCursor(), length));
-    b.emit(ins('memory.copy', [add(bridgeCursor(), i32(4)), load(p), length]));
+    b.emit(ins('memory.copy', [add(bridgeCursor(), i32(4)), loadField(bytesField, p), length]));
     b.emit(bridgeAdvance(add(i32(4), length)));
 }
 
 function writeBytes(low: WasmLowering, b: Builder, wire: WasmWireValue, p: I): void {
-    const count = b.save(load(p, 4));
+    const dataField = headerField(low, wire.layout, 0),
+        lengthField = headerField(low, wire.layout, 1);
+    const count = b.save(loadField(lengthField, p));
     b.emit(store(bridgeCursor(), count));
     b.emit(bridgeAdvance(i32(4)));
     const plan = wireVectorPlan(low, wire);
+    const data = loadField(dataField, p);
     if (plan?.kind === 'scalar' && plan.fields[0]?.kind === 'u8' && plan.stride === 1) {
-        b.emit(ins('memory.copy', [bridgeCursor(), load(p), count]));
+        b.emit(ins('memory.copy', [bridgeCursor(), data, count]));
         b.emit(bridgeAdvance(count));
         return;
     }
@@ -560,7 +651,7 @@ function writeBytes(low: WasmLowering, b: Builder, wire: WasmWireValue, p: I): v
         b.emit(
             ins('i32.store8', [
                 add(bridgeCursor(), k),
-                load(load(add(load(p), op('i32.mul', k, i32(4))))),
+                load(load(add(data, op('i32.mul', k, i32(4))))),
             ]),
         ),
     );
@@ -569,21 +660,27 @@ function writeBytes(low: WasmLowering, b: Builder, wire: WasmWireValue, p: I): v
 
 function writeVector(low: WasmLowering, b: Builder, wire: VectorWire, p: I, d: I): void {
     if (wire.container === 'list') {
+        const pairFields = physicalFields(low, listPairLayout(low, wire.layout));
+        const headField = pairFields[0]!,
+            tailField = pairFields[1]!;
         // The count prefix comes first on the wire, so count the chain, then write it.
         const count = b.local();
         b.emit(set(count, i32(0)));
-        eachCons(b, tag(low, 'cons'), p, () => b.emit(set(count, add(get(count), i32(1)))));
+        eachCons(b, tag(low, 'cons'), p, headField, tailField, () =>
+            b.emit(set(count, add(get(count), i32(1)))),
+        );
         b.emit(store(bridgeCursor(), get(count)));
         b.emit(bridgeAdvance(i32(4)));
-        eachCons(b, tag(low, 'cons'), p, (pair) =>
-            b.emit(bridgeWriteOf(low, wire.element, load(pair), d)),
+        eachCons(b, tag(low, 'cons'), p, headField, tailField, (pair, head) =>
+            writeWireField(low, b, wire.element, head, pair, d),
         );
         return;
     }
-    const count = b.save(load(p, 4));
+    const count = b.save(loadField(headerField(low, wire.layout, 1), p));
     b.emit(store(bridgeCursor(), count));
     b.emit(bridgeAdvance(i32(4)));
     const plan = wireVectorPlan(low, wire);
+    const dataField = headerField(low, wire.layout, 0);
     if (plan) {
         each(b, count, (k) =>
             writeInlineWireElement(
@@ -591,34 +688,52 @@ function writeVector(low: WasmLowering, b: Builder, wire: VectorWire, p: I, d: I
                 b,
                 wire.element,
                 plan,
-                add(load(p), op('i32.mul', k, i32(plan.stride))),
+                add(loadField(dataField, p), op('i32.mul', k, i32(plan.stride))),
                 d,
             ),
         );
         return;
     }
     each(b, count, (k) =>
-        b.emit(bridgeWriteOf(low, wire.element, load(add(load(p), op('i32.mul', k, i32(4)))), d)),
+        b.emit(
+            bridgeWriteOf(
+                low,
+                wire.element,
+                load(add(loadField(dataField, p), op('i32.mul', k, i32(4)))),
+                d,
+            ),
+        ),
     );
 }
 
 function writeRecord(low: WasmLowering, b: Builder, wire: WasmWireRecord, p: I, d: I): void {
-    wire.fields.forEach((field, n) =>
-        b.emit(bridgeWriteOf(low, field.type, load(recordFields(wire, p), n * 4), d)),
-    );
+    const fields = physicalFields(low, wireRecordLayout(low, wire));
+    const record = recordFields(low, wire, p);
+    wire.fields.forEach((field, n) => writeWireField(low, b, field.type, fields[n], record, d));
 }
 
 function writeUnion(low: WasmLowering, b: Builder, wire: WasmWireUnion, p: I, d: I): void {
+    const tagField = headerField(low, wire.layout, 0),
+        payloadField = headerField(low, wire.layout, 1);
     for (const entry of wire.cases) {
         const side = b.into(() => {
             b.emit(store(bridgeCursor(), i32(entry.discriminator)));
             b.emit(bridgeAdvance(i32(4)));
-            unionItems(p, entry.payload.length).forEach((item, n) =>
-                b.emit(bridgeWriteOf(low, entry.payload[n]!, item, d)),
-            );
+            if (entry.payload.length === 1) {
+                b.emit(bridgeWriteOf(low, entry.payload[0]!, loadField(payloadField, p), d));
+            } else if (entry.payload.length > 1) {
+                const caseLayout = wireCaseLayout(low, wire, entry.name);
+                const fields = caseLayout ? physicalFields(low, caseLayout) : [];
+                const payload = b.save(loadField(payloadField, p));
+                entry.payload.forEach((field, n) =>
+                    writeWireField(low, b, field, fields[n], payload, d),
+                );
+            }
             b.emit(ins('return'));
         });
-        b.emit(iff(op('i32.eq', load(p), i32(constructorTag(low, entry.name))), side));
+        b.emit(
+            iff(op('i32.eq', loadField(tagField, p), i32(constructorTag(low, entry.name))), side),
+        );
     }
     b.trap(4);
 }
@@ -646,7 +761,7 @@ function bridgeRead(low: WasmLowering, reference: WasmWireValue): string {
             readScalar(b, wire);
             break;
         case 'string':
-            readString(b);
+            readString(low, b, wire);
             break;
         case 'bytes':
             readBytes(low, b, wire);
@@ -693,14 +808,18 @@ function readScalar(b: Builder, wire: ScalarWire): void {
     }
 }
 
-function readString(b: Builder): void {
+function readString(
+    low: WasmLowering,
+    b: Builder,
+    wire: Extract<WasmWireValue, { readonly tag: 'string' }>,
+): void {
     requireBridgeBytes(b, i32(4));
     const length = b.save(load(bridgeCursor()));
     b.emit(bridgeAdvance(i32(4)));
     requireBridgeBytes(b, length);
     const bytes = b.save(call('allocate', length));
     // The result is built first: its words come out before the copy and the advance.
-    const packed = b.words([bytes, length]);
+    const packed = headerRecord(low, b, wire.layout, bytes, length);
     b.emit(ins('memory.copy', [bytes, bridgeCursor(), length]));
     b.emit(bridgeAdvance(length));
     b.emit(packed);
@@ -715,7 +834,7 @@ function readBytes(low: WasmLowering, b: Builder, wire: WasmWireValue): void {
     if (plan?.kind === 'scalar' && plan.fields[0]?.kind === 'u8' && plan.stride === 1) {
         const data = b.save(call('allocate', count));
         b.emit(ins('memory.copy', [data, bridgeCursor(), count]));
-        const packed = b.words([data, count]);
+        const packed = headerRecord(low, b, wire.layout, data, count);
         b.emit(bridgeAdvance(count));
         b.emit(packed);
         return;
@@ -727,7 +846,7 @@ function readBytes(low: WasmLowering, b: Builder, wire: WasmWireValue): void {
         b.emit(store(add(data, op('i32.mul', k, i32(4))), box));
     });
     // As for a string, the result is built before the advance.
-    const packed = b.words([data, count]);
+    const packed = headerRecord(low, b, wire.layout, data, count);
     b.emit(bridgeAdvance(count));
     b.emit(packed);
 }
@@ -797,15 +916,26 @@ function readVector(low: WasmLowering, b: Builder, wire: VectorWire, d: I): void
         // Build the chain front to back: each new cell is linked through the previous
         // cell's tail slot, so a list of any length decodes in O(1) stack. The tail
         // slot starts at the root and ends holding a fresh `nil`.
+        const pairLayout = listPairLayout(low, wire.layout);
+        const pairFields = physicalFields(low, pairLayout);
+        const headField = pairFields[0]!,
+            tailField = pairFields[1]!,
+            pairSize = physicalLayout(low, pairLayout).size;
         const root = b.words([i32(0)]);
         const tail = b.local();
         b.emit(set(tail, root));
         each(b, count, () => {
-            const head = bridgeReadOf(low, b, wire.element, d);
-            const pair = b.words([head, i32(0)]);
+            const inlineHead =
+                headField.access === 'inline' && wireMatchesField(low, wire.element, headField);
+            const head = inlineHead
+                ? readScalarRaw(b, wire.element as ScalarWire, headField.type)
+                : bridgeReadOf(low, b, wire.element, d);
+            const pair = b.alloc(pairSize);
+            b.emit(storeField(headField, pair, head));
+            b.emit(storeField(tailField, pair, i32(0)));
             const cell = b.save(call('make_union', i32(tag(low, 'cons')), pair));
             b.emit(store(get(tail), cell));
-            b.emit(set(tail, add(pair, i32(4))));
+            b.emit(set(tail, add(pair, i32(tailField.offset))));
         });
         b.emit(store(get(tail), call('make_union', i32(tag(low, 'nil')), unit)));
         b.emit(load(root));
@@ -827,7 +957,7 @@ function readVector(low: WasmLowering, b: Builder, wire: VectorWire, d: I): void
                 d,
             ),
         );
-        b.emit(b.words([data, count]));
+        b.emit(headerRecord(low, b, wire.layout, data, count));
         return;
     }
     const data = b.save(call('allocate', op('i32.mul', count, i32(4))));
@@ -835,12 +965,48 @@ function readVector(low: WasmLowering, b: Builder, wire: VectorWire, d: I): void
         const item = bridgeReadOf(low, b, wire.element, d);
         b.emit(store(add(data, op('i32.mul', k, i32(4))), item));
     });
-    b.emit(b.words([data, count]));
+    b.emit(headerRecord(low, b, wire.layout, data, count));
+}
+
+function readRecordValues(
+    low: WasmLowering,
+    b: Builder,
+    wireValues: readonly WasmWireValue[],
+    layoutId: string,
+    d: I,
+): I {
+    const physical = physicalLayout(low, layoutId);
+    if (physical.fields.length !== wireValues.length)
+        unsupported(
+            `Wire record ${layoutId} has ${physical.fields.length} fields, not ${wireValues.length}`,
+        );
+    const values = wireValues.map((wireValue, n) => {
+        const field = physical.fields[n]!;
+        if (field.access === 'inline' && wireMatchesField(low, wireValue, field))
+            return {
+                field,
+                inline: true as const,
+                raw: readScalarRaw(b, wireValue as ScalarWire, field.type),
+            };
+        return { field, inline: false as const, value: bridgeReadOf(low, b, wireValue, d) };
+    });
+    const record = b.alloc(physical.size);
+    for (const item of values)
+        b.emit(storeField(item.field, record, item.inline ? item.raw : item.value));
+    return record;
 }
 
 function readRecord(low: WasmLowering, b: Builder, wire: WasmWireRecord, d: I): void {
-    const fields = wire.fields.map((field) => bridgeReadOf(low, b, field.type, d));
-    const tuple = fields.length ? b.words(fields) : unit;
+    const tuple =
+        wire.fields.length === 0
+            ? unit
+            : readRecordValues(
+                  low,
+                  b,
+                  wire.fields.map((field) => field.type),
+                  wireRecordLayout(low, wire),
+                  d,
+              );
     // A nominal record wraps its tuple in the one-case union box.
     b.emit(
         wire.nominal !== undefined ? call('make_union', i32(tag(low, wire.nominal)), tuple) : tuple,
@@ -853,9 +1019,18 @@ function readUnion(low: WasmLowering, b: Builder, wire: WasmWireUnion, d: I): vo
     b.emit(bridgeAdvance(i32(4)));
     for (const entry of wire.cases) {
         const side = b.into(() => {
-            const items = entry.payload.map((payload) => bridgeReadOf(low, b, payload, d));
-            const reference =
-                items.length === 0 ? unit : items.length === 1 ? items[0]! : b.words(items);
+            let reference: I;
+            if (entry.payload.length === 0) reference = unit;
+            else if (entry.payload.length === 1)
+                reference = bridgeReadOf(low, b, entry.payload[0]!, d);
+            else {
+                const caseLayout = wireCaseLayout(low, wire, entry.name);
+                if (caseLayout) reference = readRecordValues(low, b, entry.payload, caseLayout, d);
+                else {
+                    const items = entry.payload.map((payload) => bridgeReadOf(low, b, payload, d));
+                    reference = b.words(items);
+                }
+            }
             const made = b.save(
                 call('make_union', i32(constructorTag(low, entry.name)), reference),
             );

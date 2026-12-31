@@ -17,6 +17,7 @@ import {
     element,
     layout,
     literalScalar,
+    compositeLensLayout,
     sameLayout,
     scalarKind,
     type WasmLowering,
@@ -315,6 +316,7 @@ export function vectorFieldReaderCall(
             scalarKind(low, indexLayout) !== 'i64' ||
             !lensLayout ||
             layout(low, lensLayout).origin.kind !== 'lens' ||
+            compositeLensLayout(low, lensLayout) ||
             !sameLayout(low, endpoint(low, lensLayout), reader.vectorLayout)
         )
             return undefined;
@@ -346,6 +348,7 @@ export function scalarReaderCall(
     if (layoutOf) {
         const argLayout = layoutOf(i.args[0]!);
         if (!argLayout || layout(low, argLayout).origin.kind !== 'lens') return undefined;
+        if (compositeLensLayout(low, argLayout)) return undefined;
         if (!sameLayout(low, endpoint(low, argLayout), reader.paramReadLayout)) return undefined;
     }
     return reader;
@@ -372,8 +375,8 @@ export function staticPath(
     if (!shape) return undefined;
     const offsets: number[] = [];
     for (const step of shape.steps) {
-        if (step.kind !== 'field') return undefined;
-        offsets.push(step.offset);
+        if (step.kind === 'field') offsets.push(step.offset);
+        else offsets.push(step.field.offset);
     }
     return { offsets, layout: shape.layout };
 }
