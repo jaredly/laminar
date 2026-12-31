@@ -157,7 +157,21 @@ static lm_status draw_clear(void *context, lm_Draw_Color a0, lm_draw_clear_outco
         return LM_STATUS_OK;
     }
     set_draw_color(host->renderer, c);
-    (void)SDL_RenderClear(host->renderer);
+    /* SDL_RenderClear ignores the viewport. When a logical size is set (the Android shell
+     * letterboxes the app), fill the logical canvas so the bars outside the viewport stay black. */
+    int logical_w = 0;
+    int logical_h = 0;
+    SDL_RenderGetLogicalSize(host->renderer, &logical_w, &logical_h);
+    if (logical_w > 0 && logical_h > 0) {
+        SDL_Rect canvas;
+        canvas.x = 0;
+        canvas.y = 0;
+        canvas.w = logical_w;
+        canvas.h = logical_h;
+        (void)SDL_RenderFillRect(host->renderer, &canvas);
+    } else {
+        (void)SDL_RenderClear(host->renderer);
+    }
     return LM_STATUS_OK;
 }
 

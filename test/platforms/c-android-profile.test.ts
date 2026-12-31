@@ -404,3 +404,65 @@ it('stages the shared game-2d host core in c-native assembly', () => {
         expect(emitted.recipe.includeRoots).toEqual(['host/laminar_generated']);
     }
 });
+
+it('stages the Android host and shared core with Android recipe metadata', () => {
+    for (const name of ['empty', 'pong']) {
+        const app = join(repoRoot, `examples/platforms/game-2d/apps/${name}.lm`);
+        const project = prepareProject({
+            file: app,
+            text: readFileSync(app, 'utf8'),
+            sourceId: app,
+            target: 'android',
+            typeErrors: 'strict',
+            writeGeneratedSources: false,
+            resolveTarget: () => contractCheckTarget('c-android'),
+        });
+        const paths = project.files.map((file) => file.path);
+        expect(paths).toContain('host/android/main.c');
+        expect(paths).toContain('host/common/game_host.c');
+        expect(paths).toContain('host/common/game_host.h');
+        const hostSource = project.files.find((file) => file.path === 'host/android/main.c');
+        expect(hostSource).toBeDefined();
+        const source = new TextDecoder().decode(hostSource!.bytes);
+        expect(source).toContain('#include <SDL_main.h>');
+        expect(source).toContain('SDL_RenderSetLogicalSize');
+        expect(source).toContain('SDL_APP_WILLENTERBACKGROUND');
+        expect(source).toContain('SDL_APP_WILLENTERFOREGROUND');
+        expect(source).toContain('__android_log_print');
+        expect(source).toContain('SDL_RenderClear');
+
+        const emitted = emitProject(project);
+        const emittedPaths = emitted.files.map((file) => file.path);
+        expect(emittedPaths).toContain('host/laminar_generated/bindings.h');
+        expect(emittedPaths).toContain('host/laminar_generated/bindings.c');
+        expect(emittedPaths).toContain('host/laminar_generated/program.c');
+        expect(emittedPaths).toContain('build/recipe.json');
+        expect(emitted.profile).toBe('c-android');
+        expect(emitted.target.runtime).toBe('android');
+        expect(emitted.recipe).toMatchObject({
+            schemaVersion: 1,
+            profile: 'c-android',
+            output: 'executable',
+            module: 'host',
+            sourceRoots: ['host/laminar_generated', 'host/android', 'host/common'],
+            includeRoots: ['host/laminar_generated'],
+            androidLibraries: ['sdl2'],
+            abiTarget: 'aarch64-linux-android',
+            templateVersion: 1,
+        });
+        if (emitted.recipe.profile === 'c-android') {
+            expect(emitted.recipe.sources).toEqual([
+                'host/laminar_generated/program.c',
+                'host/laminar_generated/bindings.c',
+                'host/android/main.c',
+                'host/common/game_host.c',
+            ]);
+            expect(emitted.recipe.inputs?.sources).toEqual([
+                'host/android/main.c',
+                'host/common/game_host.c',
+            ]);
+            expect(emitted.recipe.inputs?.sourceRoots).toEqual(['host/android', 'host/common']);
+            expect(emitted.recipe.inputs?.module).toBe('host');
+        }
+    }
+});

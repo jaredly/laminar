@@ -205,7 +205,7 @@ other C platforms can adopt `c-android` later.
   `test/platforms/game-2d.test.ts` headless corpus and a window smoke if a display is available;
   this refactor should not change a single log line or exit code.
 
-### 3. Android host entry and rendering slice (complex)
+### 3. Android host entry and rendering slice (complex) - complete
 
 - Add `platform/host/android/main.c` (and a small Android header/source if useful) using the
   shared core. On Android, compile as a shared library exporting SDL's main entry
