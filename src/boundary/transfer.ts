@@ -544,6 +544,11 @@ function resolveValue(
                     'boundary/resource',
                     'channel/handle resources cannot cross the foreign boundary',
                 );
+            if (name === 'Map' || name === 'Set')
+                return fail(
+                    'boundary/unsupported-type',
+                    `${name} cannot cross the foreign boundary`,
+                );
             if (name === 'Vector') {
                 const [element] = type.args;
                 if (

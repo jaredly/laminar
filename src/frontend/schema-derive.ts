@@ -289,6 +289,8 @@ class Shaper {
                 const name = type.name.text;
                 const full = this.context.resolve(name);
                 const args = type.args ?? [];
+                if (full === 'Map' || full === 'Set')
+                    return this.unsupported(type.loc, path, `the built-in type \`${full}\``);
                 if (baseName(full) === 'Option' && !hasPrefix(full)) {
                     if (args.length !== 1)
                         return new TypeDiagnostic(

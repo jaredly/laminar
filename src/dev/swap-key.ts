@@ -66,6 +66,8 @@ export function swapKey({ boundary, suspending, files }: SwapKeyInput): string {
 /** Types whose values only the runtime makes and reads, by how many arguments each takes. */
 const RUNTIME_TYPES: ReadonlyMap<string, number> = new Map([
     ['Vector', 1],
+    ['Map', 2],
+    ['Set', 1],
     [CHANNEL, 1],
     // Not types of values: whether the whole value of a lens can be replaced.
     [REPLACEABLE_NAME, 0],
