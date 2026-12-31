@@ -100,7 +100,7 @@ describe('phase 4 direct accesses', () => {
             bothOptimizations(`{
   let mut v = [:1, 2, 3, 4:]
   let r = try {
-    let s = ~Vector.slice(1, 3, ~v)
+    let s = ~Vector.slice(~v, 1, 3)
     let x = dup(~s[0])
     s[1] = 99
     (x, dup(~s[1]), Vector.size(~s))
@@ -123,11 +123,11 @@ describe('phase 4 direct accesses', () => {
     (x, 0)
   } catch { mut IndexOutOfBounds({index, length}) -> (index, length) }
   let swapPayload = try {
-    Vector.swapElements(0, -1, ~v)
+    Vector.swapElements(~v, 0, -1)
     (0, 0)
   } catch { mut IndexOutOfBounds({index, length}) -> (index, length) }
   let mut w = [:3, 4:]
-  try { Vector.swapElements(1, 1, ~w) } catch { mut IndexOutOfBounds(_) -> () }
+  try { Vector.swapElements(~w, 1, 1) } catch { mut IndexOutOfBounds(_) -> () }
   (readPayload, swapPayload, v, w)
 }`),
         ).toEqual([
@@ -145,7 +145,7 @@ describe('phase 4 direct accesses', () => {
   let mut v = [:1, 2:]
   let result = try {
     combine(try {
-      Vector.swapElements(0, 1, ~v)
+      Vector.swapElements(~v, 0, 1)
       10
     } catch { mut IndexOutOfBounds(_) -> 0 }, dup(~v[7]))
   } catch { mut IndexOutOfBounds(_) -> 0 }

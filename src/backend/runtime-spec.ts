@@ -199,28 +199,28 @@ export const runtimeHelpers: readonly HelperSpec[] = [
     {
         name: 'vector-swap',
         native: 'swapElements',
-        arguments: [scalar('Int'), scalar('Int'), vector(element)],
+        arguments: [vector(element), scalar('Int'), scalar('Int')],
         result: scalar('Unit'),
         vectors: [
             ok(
                 'exchanges two elements',
-                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(0, 2, ~v)\n v}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(~v, 0, 2)\n v}',
                 [3, 2, 1],
             ),
             ok(
                 'equal indexes leave the vector as it was',
-                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(1, 1, ~v)\n v}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(~v, 1, 1)\n v}',
                 [1, 2, 3],
             ),
             fails(
                 'index past the end',
-                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(0, 3, ~v)}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(~v, 0, 3)}',
                 'IndexOutOfBounds',
                 [[3, 3]],
             ),
             fails(
                 'negative index',
-                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(0 - 1, 1, ~v)}',
+                '{let mut v = [:1, 2, 3:]\n Vector.swapElements(~v, 0 - 1, 1)}',
                 'IndexOutOfBounds',
                 [[-1, 3]],
             ),
@@ -229,39 +229,39 @@ export const runtimeHelpers: readonly HelperSpec[] = [
     {
         name: 'vector-slice',
         native: 'slice',
-        arguments: [scalar('Int'), scalar('Int'), vector(element)],
+        arguments: [vector(element), scalar('Int'), scalar('Int')],
         result: vector(element),
         vectors: [
             ok(
                 'size of a slice',
-                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 3, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(~v, 1, 3))}',
                 2,
             ),
             ok(
                 'an empty slice at the end',
-                '{let mut v = [:1, 2, 3:]\n dup(~Vector.slice(3, 3, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n dup(~Vector.slice(~v, 3, 3))}',
                 [],
             ),
             ok(
                 'writes through the view',
-                'fn bump(mut ~w) {w[0] := 9\n ()}\n{let mut v = [:1, 2, 3:]\n bump(~Vector.slice(1, 3, ~v))\n v}',
+                'fn bump(mut ~w) {w[0] := 9\n ()}\n{let mut v = [:1, 2, 3:]\n bump(~Vector.slice(~v, 1, 3))\n v}',
                 [1, 9, 3],
             ),
             fails(
                 'end past the size',
-                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(1, 4, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(~v, 1, 4))}',
                 'InvalidSlice',
                 [[4, 3, 1]],
             ),
             fails(
                 'start after end',
-                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(2, 1, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(~v, 2, 1))}',
                 'InvalidSlice',
                 [[1, 3, 2]],
             ),
             fails(
                 'negative start',
-                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(0 - 1, 1, ~v))}',
+                '{let mut v = [:1, 2, 3:]\n Vector.size(~Vector.slice(~v, 0 - 1, 1))}',
                 'InvalidSlice',
                 [[1, 3, -1]],
             ),

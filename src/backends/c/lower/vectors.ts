@@ -31,7 +31,7 @@ export function vectorSlice(low: CLowering, id: string): string {
     );
 }
 
-/** `swapElements(i, j, ~v)`: moves two elements, writing through the shared buffer. */
+/** `swapElements(~v, i, j)`: moves two elements, writing through the shared buffer. */
 export function swapElements(low: CLowering, id: string, result: string): string {
     const { element } = low.layouts;
     const { type } = low.names;

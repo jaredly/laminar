@@ -163,7 +163,7 @@ export function createRuntime(host: JsHost = {}) {
                 return vector;
             });
         },
-        slice: (from, to, vector) => {
+        slice: (vector, from, to) => {
             const { items } = vector as Vector;
             const start = from as bigint,
                 end = to as bigint;
@@ -190,7 +190,7 @@ export function createRuntime(host: JsHost = {}) {
             });
         },
         size: (vector) => [BigInt((vector as Vector).items.length), vector],
-        swapElements: (first, second, vector) => {
+        swapElements: (vector, first, second) => {
             const { items } = vector as Vector;
             for (const index of [first, second] as bigint[])
                 if (outside(index, items.length))

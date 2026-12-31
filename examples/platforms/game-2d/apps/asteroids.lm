@@ -821,7 +821,7 @@ fn advance(mut ~state: mut ~State, turn: Float, thrust: Bool, trigger: Bool, dt:
     moveBullets(~state.bullets, ~state.bulletCount, 0, dt)
     moveSparks(~state.sparks, ~state.sparkCount, 0, dt)
     movePopups(~state.popups, ~state.popupCount, 0, dt)
-    for mut ~rock in ~Vector.slice(0, state.asteroidCount, ~state.asteroids) {
+    for mut ~rock in ~Vector.slice(~state.asteroids, 0, state.asteroidCount) {
         moveAsteroid(~rock, dt)
     }
     flock(~state.asteroids, dup(~state.asteroidCount), ~state.boids, dup(~state.boidCount), dt)

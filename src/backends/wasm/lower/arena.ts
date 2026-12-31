@@ -406,7 +406,7 @@ function nativeEffect(
         return;
     }
     if (name === 'swapElements') {
-        const arg = args[2];
+        const arg = args[0];
         if (arg) {
             const taint = taintOfValue(state, arg);
             markWrite(state, taint);

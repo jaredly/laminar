@@ -423,7 +423,7 @@ fn both(b: Bag) { for x in b { if x > 1 { throw Stop(x) } else { () } } }
 fn needy(t: Tree) { let mut n = 0
  for x in t { n = #get() + x }
  n }
-fn slices(mut ~v: mut ~Vector(Int)) { for mut ~x in ~Vector.slice(0, 1, ~v) { x = 0 } }
+fn slices(mut ~v: mut ~Vector(Int)) { for mut ~x in ~Vector.slice(~v, 0, 1) { x = 0 } }
 `);
         expect(checked.quiet).toBe('(Vector(Int)) ={![]}> mut ()');
         expect(checked.body).toBe('(Tree) ={[Stop(Int)], ![]}> mut ()');

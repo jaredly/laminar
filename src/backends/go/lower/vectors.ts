@@ -18,7 +18,7 @@ export function vectorSlice(low: GoLowering, id: string): string {
     }));
 }
 
-/** `swapElements(i, j, ~v)`: moves two elements, writing through the shared array. */
+/** `swapElements(~v, i, j)`: moves two elements, writing through the shared array. */
 export function swapElements(low: GoLowering, id: string): string {
     const { type } = low.names;
     return low.registry.vectorHelper('swap', id, (name) => ({

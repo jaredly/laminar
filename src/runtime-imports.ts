@@ -367,9 +367,9 @@ const importDefinitions: readonly RuntimeImport[] = [
         name: 'swapElements',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([reads(int), reads(int), flow(v, v, s.fresh())], plain(tuple()));
+            return fn([flow(v, v, s.fresh()), reads(int), reads(int)], plain(tuple()));
         },
-        arguments: ['owned', 'owned', 'lens'],
+        arguments: ['lens', 'owned', 'owned'],
         result: 'owned',
         backends: all,
         semantics:
@@ -379,9 +379,9 @@ const importDefinitions: readonly RuntimeImport[] = [
         name: 'slice',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([reads(int), reads(int), flow(v, v, s.fresh())], flow(v, v, FIXED));
+            return fn([flow(v, v, s.fresh()), reads(int), reads(int)], flow(v, v, FIXED));
         },
-        arguments: ['owned', 'owned', 'lens'],
+        arguments: ['lens', 'owned', 'owned'],
         result: 'lens',
         backends: all,
         semantics:

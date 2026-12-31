@@ -172,16 +172,16 @@ function checkArrayLength(n: NativeFunction): void {
 
 function checkIndexes(n: NativeFunction): void {
     const { op, low } = n;
-    const { source } = vectorArgument(n, op === '[]' ? 1 : 2);
+    const { source } = vectorArgument(n, op === '[]' ? 1 : 0);
     const length = low.code.go`int64(len(${source}))`;
     if (op === 'slice')
         return check(
             n,
-            goText`arg0 < 0 || arg1 < arg0 || arg1 > ${length}`,
+            goText`arg1 < 0 || arg2 < arg1 || arg2 > ${length}`,
             'InvalidSlice',
-            recordPayload(n, 'InvalidSlice', ['arg1', length, 'arg0']),
+            recordPayload(n, 'InvalidSlice', ['arg2', length, 'arg1']),
         );
-    for (const index of op === '[]' ? ['arg0'] : ['arg0', 'arg1'])
+    for (const index of op === '[]' ? ['arg0'] : ['arg1', 'arg2'])
         check(
             n,
             goText`${index} < 0 || ${index} >= ${length}`,
@@ -215,13 +215,13 @@ function nativeResult(n: NativeFunction): Expr | undefined {
             body.push(go`at := &(${vectorArgument(n, 1).source})[arg0]`);
             return go`${type(abi.result)}{read: at${hasReplacement(n) ? ', replacement: at' : ''}}`;
         case 'slice': {
-            const { vector, source } = vectorArgument(n, 2);
-            body.push(go`header := ${vectorSlice(low, vector)}(${source}, arg0, arg1)`);
+            const { vector, source } = vectorArgument(n, 0);
+            body.push(go`header := ${vectorSlice(low, vector)}(${source}, arg1, arg2)`);
             return go`${type(abi.result)}{read: &header${hasReplacement(n) ? ', replacement: &header' : ''}}`;
         }
         case 'swapElements': {
-            const { vector, source } = vectorArgument(n, 2);
-            body.push(go`${swapElements(low, vector)}(${source}, arg0, arg1)`);
+            const { vector, source } = vectorArgument(n, 0);
+            body.push(go`${swapElements(low, vector)}(${source}, arg1, arg2)`);
             return zero(abi.result);
         }
         case 'size':

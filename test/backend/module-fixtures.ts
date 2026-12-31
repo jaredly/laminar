@@ -100,11 +100,11 @@ try {
  let mut words = makeWords(2, "word")
  let measure = Vector.size
  let n = { let cut = Vector.slice
-   let s = ~cut(1, 3, ~v)
+   let s = ~cut(~v, 1, 3)
    s[0] = 9
-   Vector.swapElements(0, 1, ~s)
+   Vector.swapElements(~s, 0, 1)
    measure(~s) }
- try { Vector.swapElements(0, 9, ~v) } catch { IndexOutOfBounds(_) -> () }
+ try { Vector.swapElements(~v, 0, 9) } catch { IndexOutOfBounds(_) -> () }
  (v, n, Right.count(~words), Right.letters("a😀"),
   Char.code(Char.fromCode(128512)), Float.fromInt(2),
   Float.round(2.5), Float.floor(2.5), Float.ceil(2.5), Float.trunc(2.5),
@@ -119,9 +119,9 @@ moduleSamples.push({
     files: { '/app/Ticket.lm': 'type linear Ticket = Int' },
     source: `import Ticket
 { let mut v = [:Ticket.(1), Ticket.(2):]
- try { let s = ~Vector.slice(0, 2, ~v)
-   Vector.swapElements(0, 1, ~s)
-   Vector.swapElements(0, 8, ~s)
+ try { let s = ~Vector.slice(~v, 0, 2)
+   Vector.swapElements(~s, 0, 1)
+   Vector.swapElements(~s, 0, 8)
  } catch { _ -> () }
  v }`,
     expected: [2, 1].map((n) => ({

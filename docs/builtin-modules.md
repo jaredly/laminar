@@ -32,7 +32,7 @@ try {
 
 Argument order, lens positions, polymorphism, ownership, bounds, checked errors and target
 support follow the original native contracts. `Vector.size(~items)` explicitly borrows the
-vector, and a dot call `items.size()` borrows the same place; `Vector.slice(start, end, ~items)`
+vector, and a dot call `items.size()` borrows the same place; `Vector.slice(~items, start, end)`
 returns a fixed lens. `Vector.slice`, `Vector.swapElements` and `fst` need a writable lens
 (`mut ~items`); `Vector.size` takes a read-only one. `Vector.array` requires a copyable
 initializer. `fromInteger` retains the generic `Integer` bound and truncation/sign-extension

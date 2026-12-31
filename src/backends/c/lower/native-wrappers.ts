@@ -168,16 +168,16 @@ function checkArrayLength(n: NativeFunction): void {
 function checkIndexes(n: NativeFunction): void {
     const { op, low } = n;
     const { cc, dot } = low.code;
-    const { source } = vectorArgument(n, op === '[]' ? 1 : 2);
+    const { source } = vectorArgument(n, op === '[]' ? 1 : 0);
     const length = cc`(int64_t)${dot(source, 'length')}`;
     if (op === 'slice')
         return check(
             n,
-            cText`arg0 < 0 || arg1 < arg0 || arg1 > ${length}`,
+            cText`arg1 < 0 || arg2 < arg1 || arg2 > ${length}`,
             'InvalidSlice',
-            recordPayload(n, 'InvalidSlice', ['arg1', length, 'arg0']),
+            recordPayload(n, 'InvalidSlice', ['arg2', length, 'arg1']),
         );
-    for (const index of op === '[]' ? ['arg0'] : ['arg0', 'arg1'])
+    for (const index of op === '[]' ? ['arg0'] : ['arg1', 'arg2'])
         check(
             n,
             cText`${index} < 0 || ${index} >= ${length}`,
@@ -217,8 +217,8 @@ function nativeResult(n: NativeFunction): Expr | undefined {
         case 'slice':
             return slice(n);
         case 'swapElements': {
-            const { vector, source } = vectorArgument(n, 2);
-            return cc`${swapElements(low, vector, abi.result)}(${source}, arg0, arg1)`;
+            const { vector, source } = vectorArgument(n, 0);
+            return cc`${swapElements(low, vector, abi.result)}(${source}, arg1, arg2)`;
         }
         case 'size':
             return cc`(int64_t)${dot(vectorArgument(n, 0).source, 'length')}`;
@@ -241,7 +241,7 @@ function slice(n: NativeFunction): Expr {
     const { cc, zero } = low.code;
     const { declarations, helpers } = low.registry;
     const { unit } = low.layouts;
-    const { vector, source } = vectorArgument(n, 2);
+    const { vector, source } = vectorArgument(n, 0);
     const restore = cText`restore_${name}`;
     refs.within(restore, () => {
         const signature = cText`${type(unit.id)} ${restore}(void *opaque, ${type(vector)} replacement)`;
@@ -259,7 +259,7 @@ function slice(n: NativeFunction): Expr {
     use(restore);
     body.push(
         cc`${type(vector)} *header = ${use('allocate_context')}(sizeof *header);`,
-        cc`*header = ${vectorSlice(low, vector)}(${source}, arg0, arg1);`,
+        cc`*header = ${vectorSlice(low, vector)}(${source}, arg1, arg2);`,
     );
     return cc`(${type(abi.result)}){.read=header, .restore=${restore}, .context=header${hasReplacement(n) ? ', .replacement=header' : ''}}`;
 }

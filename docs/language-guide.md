@@ -832,7 +832,7 @@ sumAndDouble([:1, 2, 3:])
 
 `Vector` and `List` take all four headers, and a [range](#ranges) the two without `~`. A lens loop also
 takes a slice of `mut` storage. Its bounds are checked once, before the loop:
-`for mut ~x in ~Vector.slice(0, count, ~xs)`. A loop over one of these is a real loop on every compiled
+`for mut ~x in ~Vector.slice(~xs, 0, count)`. A loop over one of these is a real loop on every compiled
 target. It makes no function, and uses no stack for each element. A lens loop over a vector cannot throw
 `IndexOutOfBounds`, as `~xs[i]` can.
 
@@ -1053,8 +1053,8 @@ try {
 ```
 
 Use `Vector.array(length, initializer)` for repeated initialization; the initializer must be
-copyable. Other builtin members are `Vector.swapElements(i, j, ~v)` and
-`Vector.slice(start, end, ~v)`. A slice is a fixed lens: its elements can be updated but its whole
+copyable. Other builtin members are `Vector.swapElements(~v, i, j)` and
+`Vector.slice(~v, start, end)`. A slice is a fixed lens: its elements can be updated but its whole
 vector cannot be replaced. `Vector.slice`, `fst` and `Vector.swapElements` take a writable lens, so
 code that only has a read-only one (`~A`) projects a field or an element, or destructures a pair,
 instead: `~v[i]`, `~r.x`, `let (a, b) = ~pair`. Bind a vector you will update with `let mut`; a

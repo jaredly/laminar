@@ -326,10 +326,10 @@ fn f(~r: ~T) { T.bump(~r) }`,
             'fn f(~s: ~Int) { let w = fn (mut ~t: mut ~Int) { t := 1 }\n  w(~s) }',
         ],
         ['to `fst`, which gives a writable lens', 'fn f(~p: ~(Int, Int)) { dup(~fst(~p)) }'],
-        ['to `Vector.swapElements`', 'fn f(~v: ~Vector(Int)) { Vector.swapElements(0, 1, ~v) }'],
+        ['to `Vector.swapElements`', 'fn f(~v: ~Vector(Int)) { Vector.swapElements(~v, 0, 1) }'],
         [
             'to `Vector.slice`, which gives a writable lens',
-            'fn f(~v: ~Vector(Int)) { dup(~Vector.slice(0, 1, ~v)) }',
+            'fn f(~v: ~Vector(Int)) { dup(~Vector.slice(~v, 0, 1)) }',
         ],
     ];
     for (const [name, body] of rejected)

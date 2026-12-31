@@ -439,9 +439,9 @@ export function directSwapElementsCall(
     if (nativeCallName(low, i) !== 'swapElements') return false;
     if (i.args.length !== 3) return false;
     const out = layoutOf(i.out.id),
-        first = layoutOf(i.args[0]!),
-        second = layoutOf(i.args[1]!),
-        vectorLens = layoutOf(i.args[2]!);
+        vectorLens = layoutOf(i.args[0]!),
+        first = layoutOf(i.args[1]!),
+        second = layoutOf(i.args[2]!);
     if (!out || !first || !second || !vectorLens) return false;
     if (layout(low, out).kind !== 'unit') return false;
     if (layout(low, first).kind !== 'i64' || layout(low, second).kind !== 'i64') return false;

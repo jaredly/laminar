@@ -148,11 +148,11 @@ describe('phase 5 inline vector storage plans', () => {
         const source = `{ try {
   let mut v = [:(1, 10), (2, 20), (3, 30), (1, 40), (2, 50):]
   v[2] = dup(~v[4])
-  Vector.swapElements(0, 3, ~v)
+  Vector.swapElements(~v, 0, 3)
   let (k0, p0) = dup(~v[0])
   let mut copy = dup(~v)
   copy[1] = (99, 98)
-  { let s = ~Vector.slice(1, 4, ~v)
+  { let s = ~Vector.slice(~v, 1, 4)
     s[0] := (7, 70) }
   let (k1, p1) = dup(~v[1])
   let (c1, d1) = dup(~copy[1])
@@ -170,12 +170,12 @@ describe('phase 5 inline vector storage plans', () => {
   let mut odd = Vector.array(7, (0, 0))
   odd[6] = (6, 60)
   let mut same = dup(~odd)
-  Vector.swapElements(3, 3, ~same)
+  Vector.swapElements(~same, 3, 3)
   let readPayload = try { let x = dup(~odd[7])
     (0, 0) } catch { mut IndexOutOfBounds({index, length}) -> (index, length) }
-  let swapPayload = try { Vector.swapElements(0, 7, ~odd)
+  let swapPayload = try { Vector.swapElements(~odd, 0, 7)
     (0, 0) } catch { mut IndexOutOfBounds({index, length}) -> (index, length) }
-  let slicePayload = try { let s = ~Vector.slice(5, 3, ~odd)
+  let slicePayload = try { let s = ~Vector.slice(~odd, 5, 3)
     Vector.size(~s) } catch { mut InvalidSlice({start, end, length}) -> start * 10000 + end * 100 + length }
   let (k, p) = dup(~odd[6])
   let pushed = [:(0, 0):]
@@ -203,8 +203,8 @@ describe('phase 5 inline vector storage plans', () => {
   let mut v = [:U8.fromInteger(1), U8.fromInteger(255), U8.fromInteger(300):]
   v[1] = U8.fromInteger(0)
   let mut w = dup(~v)
-  Vector.swapElements(0, 2, ~w)
-  { let s = ~Vector.slice(1, 3, ~w)
+  Vector.swapElements(~w, 0, 2)
+  { let s = ~Vector.slice(~w, 1, 3)
     s[0] := U8.fromInteger(9) }
   let n = Vector.size(~v)
   let eq = v == dup(~w)

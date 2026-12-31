@@ -76,7 +76,7 @@ ${repeat('acc + grow(r)', rounds)}`,
         source: (n, rounds) => `
 fn turn(r: Int, mut v: Vector(Int)) {
     if r == 0 { dup(~v[0]) } else {
-        Vector.swapElements(0, r % ${n}, ~v)
+        Vector.swapElements(~v, 0, r % ${n})
         turn(r - 1, v)
     }
 }

@@ -846,9 +846,9 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
     const read = <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek());
     const slice = <T>(
+        parent: Lens<Vector<T>>,
         start: number | bigint,
         end: number | bigint,
-        parent: Lens<Vector<T>>,
         exact: boolean,
     ): Lens<Vector<T>> => {
         const original = read(parent);
@@ -1490,9 +1490,9 @@ export function createRuntime(options: RuntimeOptions = {}) {
             return result;
         },
         swapElements: <T>(
+            parent: Lens<Vector<T>>,
             i: number | bigint,
             j: number | bigint,
-            parent: Lens<Vector<T>>,
             exact: boolean,
         ): null => {
             const v = read(parent),

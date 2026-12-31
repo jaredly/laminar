@@ -1,6 +1,6 @@
 # Plan: growable vectors
 
-Status: phase 1 complete; later phases not started.
+Status: phases 1 and 2 complete; later phases not started.
 
 ## Goal
 
@@ -112,7 +112,7 @@ Each phase ends with `bun run typecheck`, `bun run format:check` and the named t
   completions.
 - Tests: `test/method-calls.test.ts`, with `Vector.size` and user members.
 
-### Phase 2: receiver-first `swapElements` and `slice` (simple)
+### Phase 2: receiver-first `swapElements` and `slice` (simple) — complete
 
 - Change the signatures in `src/runtime-imports.ts`, then every argument-position assumption: the
   evaluator, concrete lowering, representation inference, the four emitters, `vector-access.ts`,

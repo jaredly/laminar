@@ -161,7 +161,7 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
   name it in the body.
 - The body may read and assign outer `mut` bindings: `for x in xs { sum = sum + x }`. An outer value it moves
   must be put back before the pass ends (`loop-state`). The body's value is dropped.
-- Loop to a live count: `for mut ~x in ~Vector.slice(0, count, ~xs)`, or `for i in 0..count { f(~xs[i]) }`.
+- Loop to a live count: `for mut ~x in ~Vector.slice(~xs, 0, count)`, or `for i in 0..count { f(~xs[i]) }`.
 - Early exit, two sources in step, removing while walking: write a recursive function.
 - Own type: `impl T` members `walkShared(t, ...)`, `walkOwned(mut t, ...)`, `walk(~t, ...)`,
   `walkMut(mut ~t, ...)`, one for each header in order. Each then takes `mut ~env, ~view, visit`, calls
@@ -176,8 +176,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 - `&&` / `||` short-circuit. Low → high: `..`, `||`, `&&`, equality, order, `%`, `+ -`, `* /`.
   `%` binds LESS tightly than `+`. Parenthesize. `not a == b` = `not (a == b)`.
 - Bit ops: `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `bitShiftLeft/Right`, `bitRotateLeft/Right`.
-- `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(i, j, ~v)`,
-  `Vector.slice(start, end, ~v)`; initializer copyable; slice fixed. `Vector.slice`,
+- `Vector.array(n, init)`, `Vector.size(~v)`, `Vector.swapElements(~v, i, j)`,
+  `Vector.slice(~v, start, end)`; initializer copyable; slice fixed. `Vector.slice`,
   `Vector.swapElements` and `fst` need `mut ~v`; read-only code uses `~v[i]` or destructuring.
 - `String.charList(s)`, `String.charCount(s)`, `String.byteCount(s)`, `String.split(s, sep)`,
   `String.join(parts, sep)`, `String.stripPrefix(s, prefix)`; `Char.code(c)`, `Char.fromCode(i)`,

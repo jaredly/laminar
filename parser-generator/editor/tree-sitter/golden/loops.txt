@@ -58,7 +58,7 @@ for ~x in ~values[0].items { x }
 ===
 a writable lens over a call
 ===
-for mut ~rock in ~Vector.slice(0, count, ~rocks) {
+for mut ~rock in ~Vector.slice(~rocks, 0, count) {
     rock = 1
 }
 ---
@@ -69,10 +69,10 @@ for mut ~rock in ~Vector.slice(0, count, ~rocks) {
     lens: (call_expression
       of: (upper_identifier "Vector")
       name: (lower_identifier "slice")
-      args: (decimal "0")
-      args: (lower_identifier "count")
       args: (lens_expression
-        lens: (lower_identifier "rocks")))
+        lens: (lower_identifier "rocks"))
+      args: (decimal "0")
+      args: (lower_identifier "count"))
     body: (block
       items: (assignment_expression
         lens: (lower_identifier "rock")

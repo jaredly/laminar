@@ -672,32 +672,40 @@ function index(n: NativeCall): I {
     return b.lens(0, b.words([clone]));
 }
 
-/** `swapElements(i, j, vector)`: exchanges the two elements. */
+/** `swapElements(~v, i, j)`: exchanges the two elements. */
 function swapElements(n: NativeCall): I {
-    const { low, b, a, c, x, y, args, argLayouts } = n;
-    const { vector, length } = vectorAt(b, args[2]);
-    const plan = vectorPlan(low, endpoint(low, argLayouts[2]!)),
+    const { low, b, args, argLayouts } = n;
+    const first = args[1]!,
+        second = args[2]!,
+        x = scalarRead(low, argLayouts[1]!, first),
+        y = scalarRead(low, argLayouts[2]!, second);
+    const { vector, length } = vectorAt(b, args[0]);
+    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!)),
         stride = plan?.stride ?? 4;
-    checkIndex(n, x, a, length);
+    checkIndex(n, x, first, length);
     const address = add(load(vector), op('i32.mul', op('i32.wrap_i64', x), i32(stride)));
-    checkIndex(n, y, c, length);
+    checkIndex(n, y, second, length);
     const other = add(load(vector), op('i32.mul', op('i32.wrap_i64', y), i32(stride)));
     exchange(b, plan, address, other);
     return unit;
 }
 
-/** `slice(from, to, vector)`: a borrow of the elements from `from` up to `to`. */
+/** `slice(~v, from, to)`: a borrow of the elements from `from` up to `to`. */
 function slice(n: NativeCall): I {
-    const { low, b, a, c, x, y, args, argLayouts, checked } = n;
-    const { vector, length } = vectorAt(b, args[2]);
+    const { low, b, args, argLayouts, checked } = n;
+    const start = args[1]!,
+        end = args[2]!,
+        x = scalarRead(low, argLayouts[1]!, start),
+        y = scalarRead(low, argLayouts[2]!, end);
+    const { vector, length } = vectorAt(b, args[0]);
     checked(op('i32.or', op('i64.gt_u', x, y), op('i64.gt_u', y, length)), 'InvalidSlice', () => {
         const count = b.scalar(length, 'i64');
-        return b.words([c, count, a]);
+        return b.words([end, count, start]);
     });
-    const plan = vectorPlan(low, endpoint(low, argLayouts[2]!)),
+    const plan = vectorPlan(low, endpoint(low, argLayouts[0]!)),
         stride = plan?.stride ?? 4;
-    const start = op('i32.mul', op('i32.wrap_i64', x), i32(stride));
-    return b.own(b.words([add(load(vector), start), op('i32.wrap_i64', op('i64.sub', y, x))]));
+    const at = op('i32.mul', op('i32.wrap_i64', x), i32(stride));
+    return b.own(b.words([add(load(vector), at), op('i32.wrap_i64', op('i64.sub', y, x))]));
 }
 
 function dup({ low, result, a }: NativeCall): I {

@@ -325,9 +325,9 @@ function lowerDirectSize(f: FunctionState, i: CallInstruction): LoweredValue {
 
 function lowerDirectSwapElements(f: FunctionState, i: CallInstruction): LoweredValue {
     const { low, b } = f;
-    const firstId = i.args[0]!,
-        secondId = i.args[1]!,
-        lensId = i.args[2]!;
+    const lensId = i.args[0]!,
+        firstId = i.args[1]!,
+        secondId = i.args[2]!;
     const first = b.save(readScalar(f, value(f, firstId), 'swap index'), 'i64');
     const second = b.save(readScalar(f, value(f, secondId), 'swap index'), 'i64');
     const lens = lensOf(value(f, lensId), 'swapElements lens');
