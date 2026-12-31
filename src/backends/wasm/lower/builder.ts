@@ -64,6 +64,14 @@ export class Builder {
         this.emit(set(name, value));
         return get(name);
     }
+    /** A point that `rollback` can restore if an attempted lowering proves unsupported. */
+    checkpoint(): { readonly body: number; readonly locals: number } {
+        return { body: this.body.length, locals: this.fn.locals.length };
+    }
+    rollback(point: { readonly body: number; readonly locals: number }): void {
+        this.body.length = point.body;
+        this.fn.locals.length = point.locals;
+    }
     alloc(size: number): I {
         return this.save(call('allocate', i32(Math.max(size, 8))));
     }

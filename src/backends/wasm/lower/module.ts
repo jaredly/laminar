@@ -114,6 +114,8 @@ export type WasmLowering = {
     readonly constants: { reader: string; build: string; pool: string }[];
     /** Private inline element storage plans, selected per whole program before lowering. */
     storagePlans: Map<string, StoragePlan>;
+    /** The private direct ABI of each concrete code, classified before lowering. */
+    directPlans: Map<string, import('./direct-abi.ts').DirectCodePlan>;
 };
 
 /** The helpers for one wire type. A missing name is made the first time the helper is needed. */
@@ -519,6 +521,7 @@ export function startModule(
         bridges: new Map(),
         constants: [],
         storagePlans: new Map(),
+        directPlans: new Map(),
     };
 }
 

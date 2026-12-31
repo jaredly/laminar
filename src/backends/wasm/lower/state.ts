@@ -5,7 +5,7 @@ import type {
 } from '@/src/concrete-ir/concrete-ir.ts';
 import { positions, type Cleanup, type SlotRef, type UnwindStep } from '@/src/typed-ir/typed-ir.ts';
 import { loadField, projectionContext, storeField } from '../layout.ts';
-import { drop, load } from '../runtime.ts';
+import { drop, load, store } from '../runtime.ts';
 import {
     call,
     func,
@@ -24,6 +24,7 @@ import {
     children,
     headerField,
     layout,
+    scalarKind,
     physicalField,
     physicalFields,
     physicalLayout,
@@ -300,6 +301,21 @@ export type TailParameter =
           readonly type: ValueType;
       };
 
+/** Direct-variant tail loop metadata: the direct plan and its physical parameter locals. */
+export type DirectTail = {
+    readonly plan: import('./direct-abi.ts').DirectCodePlan;
+    readonly locals: readonly { readonly name: string; readonly type: ValueType }[];
+};
+
+/** A stable direct cell allocated once per invocation for an addressed local place. */
+export type StableCell = {
+    readonly layout: string;
+    readonly kind: 'scalar' | 'aggregate';
+    /** The Wasm local holding the cell address (typed scalar storage or word slot). */
+    readonly address: string;
+    readonly place: DirectAccess;
+};
+
 /** The loop that a self tail call jumps back to. */
 export type TailLoop = {
     /** The loop's branch label. */
@@ -308,6 +324,8 @@ export type TailLoop = {
     readonly parameters: readonly TailParameter[];
     /** The output ids of the self calls that become jumps. Any other self call stays a call. */
     readonly calls: ReadonlySet<string>;
+    /** Present in the direct variant: arguments update the physical parameter locals directly. */
+    readonly direct?: DirectTail;
 };
 
 export type { DirectAccess };
@@ -354,6 +372,12 @@ export class FunctionState {
     scalarWrittenPlaces: ReadonlySet<string> = new Set();
     /** Acquires that lower to nothing, since the swap they are for sets the local of the place. */
     scalarAcquires: ReadonlyMap<string, string> = new Map();
+    /** Root acquires of typed scalar locals passed read-only as a direct scalar argument. */
+    scalarValueAcquires: ReadonlyMap<string, string> = new Map();
+    /** Local places that have a stable direct cell for this function invocation. */
+    readonly stableCells = new Map<string, StableCell>();
+    /** Direct invoke sites chosen for this code variant. */
+    directCalls: ReadonlySet<string> = new Set();
     /** Scalar loop parameters that the self-tail jump updates directly. */
     readonly loopScalarPlaces = new Set<string>();
     /** Definitions omitted because they only feed a rewritten self tail call or direct call. */
@@ -443,18 +467,22 @@ export class FunctionState {
      * `values`, so forgetting those would change its environments.
      */
     withArms<Arm>(arms: readonly Arm[], run: (arm: Arm) => void): void {
-        const { places, loans, placeTypes, scalarPlaces } = this;
+        const { places, loans, placeTypes, scalarPlaces, directPlaces, directLoans } = this;
         for (const arm of arms) {
             this.places = new Map(places);
             this.loans = new Map(loans);
             this.placeTypes = new Map(placeTypes);
             this.scalarPlaces = new Map(scalarPlaces);
+            this.directPlaces = new Map(directPlaces);
+            this.directLoans = new Map(directLoans);
             run(arm);
         }
         this.places = places;
         this.loans = loans;
         this.placeTypes = placeTypes;
         this.scalarPlaces = scalarPlaces;
+        this.directPlaces = directPlaces;
+        this.directLoans = directLoans;
     }
 }
 
@@ -845,6 +873,31 @@ function refType(f: FunctionState, slot: SlotRef): string | undefined {
     return id;
 }
 
+/** Drops and clears a direct place whose storage is known without a lens descriptor. */
+function cleanDirectPlace(f: FunctionState, place: string, hasPath: boolean): boolean {
+    if (hasPath) return false;
+    const { low, b } = f;
+    const token = f.directPlaces.get(place);
+    if (!token || token.path.length) return false;
+    if (scalarKind(low, token.layout) !== undefined) return true;
+    if (layout(low, token.layout).kind === 'unit') return true;
+    const dispose = tableIndex(low, disposer(low, token.layout));
+    const base = token.base;
+    if (base.kind === 'word-slot') {
+        const pointer = b.save(load(base.address));
+        b.emit(drop(call('drop_value', pointer, dispose)));
+        b.emit(store(base.address, unit));
+        return true;
+    }
+    if (base.kind === 'boxed') {
+        const pointer = b.save(base.pointer);
+        b.emit(drop(call('drop_value', pointer, dispose)));
+        if (base.ownedLocal) b.emit(set(base.ownedLocal, unit));
+        return true;
+    }
+    return false;
+}
+
 export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)[]): void {
     const { low, b } = f;
     for (const c of cleanup) {
@@ -857,6 +910,7 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
             if (lens && !lens.noFinish) b.finish(lens.pointer);
         } else if (c.kind === 'drop-place') {
             if (c.slot.path.length === 0 && f.scalarPlaceLayouts.has(c.slot.place)) continue;
+            if (cleanDirectPlace(f, c.slot.place, c.slot.path.length > 0)) continue;
             const lens = ref(f, c.slot),
                 type = refType(f, c.slot);
             b.emit(
@@ -870,7 +924,13 @@ export function clean(f: FunctionState, cleanup: readonly (Cleanup | UnwindStep)
             );
             b.emit(drop(call('lens_set', lens.pointer, unit)));
         } else if (c.kind === 'discard') {
-            if (f.directValues.has(c.value) || f.scalarAcquires.has(c.value)) continue;
+            if (
+                f.directValues.has(c.value) ||
+                f.scalarAcquires.has(c.value) ||
+                f.scalarValueAcquires.has(c.value) ||
+                f.stableCells.has(c.value)
+            )
+                continue;
             if (f.lensValues.has(c.value)) {
                 const lens = lensPointer(value(f, c.value), 'discard lens');
                 const held = value(f, c.value);

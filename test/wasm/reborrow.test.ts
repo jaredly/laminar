@@ -342,6 +342,10 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
  * Phase 3 stores fixed scalar record fields inline, so returning the result tuple no longer
  * materializes scalar boxes for its two scalar fields (-2 optimized allocations, -1
  * unoptimized allocation per execution).
+ * Direct-call ABI lowering makes `count` a direct recursive call with the Int loop index and
+ * vector passed directly: the optimized run makes no lens calls and its allocations are flat
+ * across N. The unoptimized run still keeps the unoptimized concrete body's element reads, but
+ * avoids the boxed callable and call-boundary descriptors and finishes no lenses.
  *
  * Pre-Phase-4 baselines (same fixture) for the historical record:
  *   optimized    N=64 {lens_get: 649, lens_set: 257, lens_finish: 391, allocate: 924}
@@ -360,16 +364,16 @@ const countRun = (source: string, optimize = true): { results: unknown[]; counte
  * The pre-reborrow-flattening record (revision 67ff554) had a quadratic lens_get ratio near 3.8.
  */
 const INCREMENT_COUNTS: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 131, lens_set: 1, lens_finish: 0, allocate: 16 },
-    '128': { lens_get: 259, lens_set: 1, lens_finish: 0, allocate: 16 },
-    '256': { lens_get: 515, lens_set: 1, lens_finish: 0, allocate: 16 },
+    '64': { lens_get: 0, lens_set: 0, lens_finish: 0, allocate: 11 },
+    '128': { lens_get: 0, lens_set: 0, lens_finish: 0, allocate: 11 },
+    '256': { lens_get: 0, lens_set: 0, lens_finish: 0, allocate: 11 },
 };
 
 /** The same fixture with optimization disabled, for a mode-independent record. */
 const INCREMENT_COUNTS_UNOPTIMIZED: Record<'64' | '128' | '256', Counters> = {
-    '64': { lens_get: 585, lens_set: 67, lens_finish: 194, allocate: 2150 },
-    '128': { lens_get: 1161, lens_set: 131, lens_finish: 386, allocate: 4262 },
-    '256': { lens_get: 2313, lens_set: 259, lens_finish: 770, allocate: 8486 },
+    '64': { lens_get: 131, lens_set: 1, lens_finish: 0, allocate: 1757 },
+    '128': { lens_get: 259, lens_set: 1, lens_finish: 0, allocate: 3485 },
+    '256': { lens_get: 515, lens_set: 1, lens_finish: 0, allocate: 6941 },
 };
 
 describe('increment loop work after reborrow flattening', () => {
@@ -737,13 +741,16 @@ describe('reborrow work growth on Wasm', () => {
     for (const optimize of OPTIMIZATIONS)
         it(`grows linearly, not quadratically (${optimize ? 'optimized' : 'unoptimized'})`, () => {
             const { reads, writes } = steps(optimize);
-            // Linear work doubles when the iteration count doubles; a forwarding chain approaches 4.
-            // The optimized loop writes its element directly, so no pass calls `lens_set`.
-            if (optimize) expect(writes).toEqual({ small: 0, large: 0 });
-            for (const delta of optimize ? [reads] : [reads, writes]) {
-                expect(delta.small).toBeGreaterThan(0);
-                expect(delta.large).toBeGreaterThan(0);
-                expect(delta.large / delta.small).toBeLessThan(3);
+            // The direct call ABI keeps the vector and index out of descriptors. The optimized loop
+            // makes no lens ops; the unoptimized concrete body still reads its element through the
+            // generic path, with linear growth (a forwarding chain approaches a ratio of 4).
+            expect(writes).toEqual({ small: 0, large: 0 });
+            if (optimize) {
+                expect(reads).toEqual({ small: 0, large: 0 });
+            } else {
+                expect(reads.small).toBeGreaterThan(0);
+                expect(reads.large).toBeGreaterThan(0);
+                expect(reads.large / reads.small).toBeLessThan(3);
             }
         });
 });

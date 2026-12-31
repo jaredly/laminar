@@ -210,7 +210,26 @@ display, disposal of mixed scalar/reference records, and nested records.
 Exit check: updating `State`, a local `Flock`, and a vector element's scalar fields allocates
 no scalar boxes for the fields. The wire format and host-visible values are unchanged.
 
-### Phase 4: Give known direct calls a private direct ABI (complex)
+### Phase 4: Give known direct calls a private direct ABI (complex) - complete
+
+Status: complete. `src/backends/wasm/lower/direct-abi.ts` classifies each concrete function's
+private direct parameters and result from the specialized concrete body, and
+`direct-call.ts` binds known invoke sites to the `_direct` variant with a checkpointed boxed
+fallback. Raw scalars cross as Wasm values; records and vectors as pointers or storage
+addresses; mutable scalar places as a storage address plus a layout-derived storage kind;
+strings, callables, unions and options stay boxed. Self and mutual recursive calls bind direct
+variants, self tail calls keep their loop form, unreferenced boxed variants are pruned by
+reachability, and boxes remain reachable through host entries, closures, indirect calls and
+escaping uses. Addressed locals get one stable cell per invocation, while unaddressed scalar
+locals stay Wasm locals and recursive callees reuse the caller's cell. The focused tests in
+[`test/wasm/direct-calls.test.ts`](../../test/wasm/direct-calls.test.ts) cover raw scalars,
+records and vectors by address, mutable scalar fields and stable cells, recursion, self tails,
+throwing callees with restoration cleanup, boxed closure/indirect adapters, mixed direct and
+escaping callers, and allocation-flat loops. In the Asteroids measurement,
+`lookAtBoids`/`lookAtAsteroids`/`feelBoid` have no call-boundary allocations and `steerBoid`
+passes the grid vectors, element records, and local `Flock` directly; the refreshed baseline is
+in [`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json) (stress
+frame 682,812 allocations, 214 pages; start frame 6 pages).
 
 Use the specialized concrete program to classify calls and parameter forms. Every concrete
 function can have one internal direct variant alongside its existing boxed form.

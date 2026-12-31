@@ -107,13 +107,11 @@ const functionAttributions = (
         concrete.wrappers.map((wrapper) => [wrapper.id, wrapperLabel(wrapper)]),
     );
     return module.functions.map((fn: WasmFunction) => {
-        const code = /^code(\d+)$/.exec(fn.name);
+        const code = /^code(\d+)(_direct)?$/.exec(fn.name);
         if (code) {
             const concreteCode = concrete.code[Number(code[1])];
-            return {
-                name: fn.name,
-                origin: (concreteCode && codeLabels.get(concreteCode.id)) ?? `code:${code[1]}`,
-            };
+            const label = (concreteCode && codeLabels.get(concreteCode.id)) ?? `code:${code[1]}`;
+            return { name: fn.name, origin: `${label}${code[2] ? '#direct' : ''}` };
         }
         const wrapper = /^wrapper(\d+)$/.exec(fn.name);
         if (wrapper) {

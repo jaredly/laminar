@@ -1,6 +1,13 @@
 import type { IRPattern } from '@/src/typed-ir/typed-ir.ts';
-import { loadField, projectionContext, type InlineField } from '../layout.ts';
-import { drop, op } from '../runtime.ts';
+import {
+    inlineField,
+    loadField,
+    projectionContext,
+    scalarAccessOf,
+    storeField,
+    type InlineField,
+} from '../layout.ts';
+import { drop, op, store } from '../runtime.ts';
 import { call, get, i32, iff, set, type Instruction as I } from '../syntax.ts';
 import {
     children,
@@ -26,8 +33,40 @@ import {
     saveScalarPlace,
     type FunctionState,
     type LoweredValue,
+    type StableCell,
 } from './state.ts';
 import { disposer, equality } from './values.ts';
+
+function storeStableRaw(f: FunctionState, cell: StableCell, raw: I): void {
+    const scalar = scalarAccessOf(layout(f.low, cell.layout));
+    if (!scalar) return unsupported('Stable scalar cell is not a scalar layout');
+    f.b.emit(storeField(inlineField(scalar, 0), get(cell.address), raw));
+}
+
+function bindStablePointer(f: FunctionState, place: string, cell: StableCell, pointer: I): void {
+    if (cell.kind === 'scalar') {
+        storeStableRaw(f, cell, scalarRead(f.low, cell.layout, pointer));
+    } else {
+        f.b.emit(store(get(cell.address), pointer));
+    }
+    f.directPlaces.set(place, cell.place);
+    f.placeTypes.set(place, cell.layout);
+}
+
+function bindStableValue(
+    f: FunctionState,
+    place: string,
+    cell: StableCell,
+    input: LoweredValue,
+): void {
+    if (cell.kind === 'scalar') {
+        storeStableRaw(f, cell, readScalar(f, input, 'stable cell binding'));
+    } else {
+        f.b.emit(store(get(cell.address), pointerWord(f, input, 'stable cell binding')));
+    }
+    f.directPlaces.set(place, cell.place);
+    f.placeTypes.set(place, cell.layout);
+}
 
 /**
  * Puts the parts of `input`, a value of layout `id`, in the places that a pattern names. Those
@@ -42,7 +81,12 @@ function bindInlineScalar(
 ): void {
     const { low, b } = f;
     if (p.kind === 'bind') {
-        if (p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
+        const stable = p.slot.path.length === 0 ? f.stableCells.get(p.slot.place) : undefined;
+        if (stable && stable.kind === 'scalar') {
+            storeStableRaw(f, stable, loadField(field, base));
+            f.directPlaces.set(p.slot.place, stable.place);
+            f.placeTypes.set(p.slot.place, stable.layout);
+        } else if (p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
             const placeLayout = f.scalarCandidates.get(p.slot.place)!;
             saveScalarPlace(f, p.slot.place, placeLayout, loadField(field, base));
             f.placeTypes.set(p.slot.place, placeLayout);
@@ -80,7 +124,10 @@ function bindFields(
 export function bind(f: FunctionState, p: IRPattern, input: I, id: string, borrowed = false): void {
     const { low, b } = f;
     if (p.kind === 'bind') {
-        if (p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
+        const stable = p.slot.path.length === 0 ? f.stableCells.get(p.slot.place) : undefined;
+        if (stable) {
+            bindStablePointer(f, p.slot.place, stable, input);
+        } else if (p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
             const placeLayout = f.scalarCandidates.get(p.slot.place)!;
             saveScalarPlace(f, p.slot.place, placeLayout, scalarRead(low, placeLayout, input));
             f.placeTypes.set(p.slot.place, placeLayout);
@@ -106,6 +153,13 @@ export function bind(f: FunctionState, p: IRPattern, input: I, id: string, borro
  * the value at this consuming edge as before.
  */
 export function bindLowered(f: FunctionState, p: IRPattern, input: LoweredValue, id: string): void {
+    if (p.kind === 'bind' && p.slot.path.length === 0) {
+        const stable = f.stableCells.get(p.slot.place);
+        if (stable) {
+            bindStableValue(f, p.slot.place, stable, input);
+            return;
+        }
+    }
     if (p.kind === 'bind' && p.slot.path.length === 0 && f.scalarCandidates.has(p.slot.place)) {
         const placeLayout = f.scalarCandidates.get(p.slot.place)!;
         saveScalarPlace(

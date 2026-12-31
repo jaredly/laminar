@@ -17,6 +17,7 @@ import {
     directPlaceForLens,
     dupDirectPlace,
     extendDirectPlace,
+    moveDirectPlace,
     readDirectPlacePointer,
     readDirectPlaceScalar,
     swapDirectPlace,
@@ -328,6 +329,21 @@ export function directCopyRead(
     const place = readableDirectPlace(f, i.slot);
     if (!place || !sameLayout(low, place.layout, outLayout)) return undefined;
     return copyReadDirectPlace(f, place, outLayout);
+}
+
+/** Moves out of a direct place token, clearing the location when a `move` consumes it. */
+export function directMoveToken(
+    f: FunctionState,
+    i: Extract<ConcreteInstruction, { op: 'move' }>,
+): LoweredValue | undefined {
+    if (!f.allowDirect) return undefined;
+    const root = f.directPlaces.get(i.slot.place);
+    if (!root) return undefined;
+    const token = extendDirectPlace(f.low, root, i.slot.path);
+    if (!token) return unsupported('Direct move leaves its place path');
+    const moved = moveDirectPlace(f, token, i.out.layout);
+    if (!i.slot.path.length) f.placeTypes.delete(i.slot.place);
+    return moved;
 }
 
 /** Writes one scalar or aggregate into a proven direct location, preserving the old value. */

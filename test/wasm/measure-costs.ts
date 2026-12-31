@@ -693,7 +693,7 @@ const runtimeFunctionNames = new Set([
 ]);
 
 const codeCategory = (name: string): CodeCategory => {
-    if (/^code\d+$/.test(name)) return 'generated';
+    if (/^code\d+(?:_direct)?$/.test(name)) return 'generated';
     if (/^code\d+_build$/.test(name)) return 'constantBuild';
     if (/^wrapper\d+$/.test(name)) return 'wrapper';
     if (/^print\d+$/.test(name)) return 'printer';
@@ -1083,23 +1083,25 @@ const prepareWorkload = (workload: Workload): WorkloadBuild => {
     try {
         const benchRoot = join(repoRoot, 'bench/algorithms');
         const platformRoot = join(benchRoot, 'platform');
-        const text = (name: string) => readFileSync(join(platformRoot, name), 'utf8');
+        // Source line endings and paths must not change the captured baseline.
+        const readText = (path: string) => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+        const text = (name: string) => readText(join(platformRoot, name));
         const source = checkedEntry(
-            readFileSync(join(benchRoot, 'laminar/io.lm'), 'utf8') +
+            readText(join(benchRoot, 'laminar/io.lm')) +
                 '\n' +
-                readFileSync(join(benchRoot, `laminar/${workload}.lm`), 'utf8'),
+                readText(join(benchRoot, `laminar/${workload}.lm`)),
         );
         // The order of the compiled functions follows the module paths, so the paths that the compiler
         // sees must not depend on where the repository is checked out.
         const virtualRoot = '/laminar/bench/algorithms';
-        const virtualPlatform = join(virtualRoot, 'platform');
-        const contractPath = join(virtualPlatform, 'platform.lm');
-        const configPath = join(virtualPlatform, 'platform.json');
-        const applicationPath = join(virtualRoot, 'laminar', `${workload}.lm`);
+        const virtualPlatform = `${virtualRoot}/platform`;
+        const contractPath = `${virtualPlatform}/platform.lm`;
+        const configPath = `${virtualPlatform}/platform.json`;
+        const applicationPath = `${virtualRoot}/laminar/${workload}.lm`;
         const host = new MemoryModuleHost({
             [contractPath]: text('platform.lm'),
             [configPath]: text('platform.json'),
-            [join(virtualPlatform, 'Console.lm')]: text('Console.lm'),
+            [`${virtualPlatform}/Console.lm`]: text('Console.lm'),
         });
         const compileStart = performance.now();
         const project = preparePlatformProject({

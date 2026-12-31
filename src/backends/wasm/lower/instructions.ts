@@ -5,8 +5,8 @@ import { call, get, i32, set, type Instruction as I } from '../syntax.ts';
 import { beginArenaRegion, endArenaRegion } from './arena.ts';
 import { lowerCase, lowerLoop, lowerThrow, lowerTry } from './branches.ts';
 import { lowerCall } from './calls.ts';
-import { directCopyRead, directScalarRead, directSwapToken } from './direct.ts';
-import { directPlaceForLens, extendDirectPlace } from './direct-place.ts';
+import { directCopyRead, directMoveToken, directScalarRead, directSwapToken } from './direct.ts';
+import { directPlaceForLens, extendDirectPlace, readDirectPlacePointer } from './direct-place.ts';
 import {
     layout,
     literal,
@@ -186,6 +186,8 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
                     get(place.local),
                     place.box !== undefined ? get(place.box) : undefined,
                 );
+            const direct = directMoveToken(f, i);
+            if (direct) return direct;
             return valueFromPointer(f.low, i.out, lowerMove(f, i));
         }
         case 'scalar-read':
@@ -200,7 +202,7 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
                         place.box !== undefined ? get(place.box) : undefined,
                     );
             }
-            const direct = i.op === 'copy-read' ? directCopyRead(f, i) : directScalarRead(f, i);
+            const direct = directCopyRead(f, i);
             if (direct) return direct;
             const slot = ref(f, i.slot);
             return valueFromPointer(
@@ -223,11 +225,37 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
                 const direct = directScalarRead(f, i);
                 if (direct) return direct;
             }
+            const rootToken = f.allowDirect ? f.directPlaces.get(i.slot.place) : undefined;
+            if (rootToken) {
+                const token = extendDirectPlace(f.low, rootToken, i.slot.path);
+                if (token && sameLayout(f.low, token.layout, i.out.layout))
+                    return valueFromPointer(
+                        f.low,
+                        i.out,
+                        readDirectPlacePointer(f, token, i.out.layout, 'borrow-read'),
+                    );
+            }
             return valueFromPointer(f.low, i.out, call('lens_get', ref(f, i.slot).pointer));
         }
         case 'acquire': {
             f.lensSlots.set(i.out.id, i.slot);
             if (f.scalarAcquires.has(i.out.id)) return unitValue();
+            const scalarValuePlace = f.scalarValueAcquires.get(i.out.id);
+            if (scalarValuePlace !== undefined) {
+                const scalar = f.scalarPlaces.get(scalarValuePlace);
+                if (scalar && i.slot.path.length === 0) {
+                    f.directValues.set(i.out.id, {
+                        layout: scalar.layout,
+                        base: {
+                            kind: 'scalar-value',
+                            layout: scalar.layout,
+                            value: get(scalar.local),
+                        },
+                        path: [],
+                    });
+                    return unitValue();
+                }
+            }
             if (f.allowDirect) {
                 const direct = f.directPlaces.get(i.slot.place);
                 if (direct) {
@@ -272,6 +300,8 @@ function lowerInstruction(f: FunctionState, i: ValueInstruction): LoweredValue {
             return lowerLoop(f, i, lowerBlock);
         case 'scope': {
             const result = lowerBlock(f, i.body);
+            const token = f.directValues.get(i.body.result);
+            if (token && !f.directValues.has(i.out.id)) f.directValues.set(i.out.id, token);
             // A diverging block has no result value; keep the nominal output representation
             // so its dead definition matches the old pointer path without a raw scalar.
             return i.body.diverges ? valueFromPointer(f.low, i.out, unit) : result;
