@@ -1274,7 +1274,8 @@ async function main(argv: string[]): Promise<number> {
                     ints: args.ints,
                     optimizationMemo: session?.optimization,
                 });
-                const modulePath = (file: string) => join(args.runtime!, file).replaceAll('\\', '/');
+                const modulePath = (file: string) =>
+                    join(args.runtime!, file).replaceAll('\\', '/');
                 const code =
                     `import {${[...names].join(', ')}} from '${modulePath('runtime.ts')}';\n` +
                     `import {${[...nums].join(', ')}} from '${modulePath('numeric.ts')}';\n\n` +
