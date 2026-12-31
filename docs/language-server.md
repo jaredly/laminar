@@ -46,9 +46,8 @@ is not implemented; configure the launcher path explicitly or install `laminar-l
 
 - **Node:** v24.13.1 verified for the bundled launcher (the bundle targets Node ESM).
 - **Bun:** 1.4.2 tested for development, building, and the `cli/laminar` launcher.
-- **Zed:** 1.33.0 installed locally; the extension uses `zed_extension_api` 0.1.0 and builds for
-  `wasm32-wasip2`. Its command selection is unit-tested; interactive verification in Zed remains
-  a manual step.
+- **Zed:** The [dev extension](../editors/zed/README.md) uses `zed_extension_api` 0.7.0 and
+  targets `wasm32-wasip2`.
 - **Vim:** Vim 9.1, patches 1–1752, with
   [yegappan/lsp](https://github.com/yegappan/lsp) commit
   `f3651dfd73f870e20b3b95d960f8771d0d78b575` (2026-12-22). The client needs Vim 9.0.1629 or newer
@@ -173,56 +172,10 @@ is provided, the filesystem adapter discovers an ancestor `.git` or `laminar.loc
 
 ## Zed
 
-The extension in the sibling `zed/zed-gleam` repository registers `laminar` for `.lm` files and
-launches the language server. Its command resolution order is:
-
-1. `lsp.laminar.binary.path` from Zed settings (with `lsp.laminar.binary.arguments` if given),
-2. `laminar-lsp` on `PATH` (launched with `--stdio`),
-3. `laminar` on `PATH` (launched with `lsp --stdio`).
-
-It does not download an unreleased binary. Without a configured or installed command, Zed reports
-the extension's setup error. Install the sibling `zed-gleam` checkout as a dev extension from Zed's
-Extensions page. Reinstall the dev extension if you already have a build from before the language
-server changes. Point `binary.path` at the bundled launcher or the compiler checkout's dev
-launcher; for a [bundled launcher](#bundled-node-server):
-
-```json
-{
-  "languages": { "Laminar": { "language_servers": ["laminar"] } },
-  "lsp": {
-    "laminar": {
-      "binary": { "path": "/path/to/laminar-ts/dist/lsp/laminar-lsp" },
-      "settings": { "sourceRoot": "a" }
-    }
-  }
-}
-```
-
-For the development launcher instead use:
-
-```json
-"binary": {
-  "path": "/path/to/laminar-ts/cli/laminar",
-  "arguments": ["lsp", "--stdio"]
-}
-```
-
-Add `settings` under `lsp.laminar` to override workspace defaults. Use `initialization_options` for
-values supplied at startup. Supported settings are `application`, `sourceRoot`, `profile`,
-`defaultPlatform`, and `inlayHints`. Restart the language server from Zed's command palette after
-changing these settings. The extension forwards `settings` for `workspace/configuration` and
-`initialization_options` on startup. The grammar and queries are the generated ones from the
-tree-sitter workflow; see [tree-sitter-workflow.md](tree-sitter-workflow.md).
-
-The checked-in `extension.toml` pins the publishable grammar repository
-`https://github.com/laminar-lang/tree-sitter-laminar` and commit
-`8d98925708fc406c9e9ae5cf6135be32debe5dd8`. Development against a local grammar checkout
-temporarily uses a `file://` URL in `extension.toml` and reinstalls the dev extension; the local
-grammar repository is not pushed automatically. **Manual publish step still open:** the sibling
-`tree-sitter-laminar` and `zed-gleam` repositories still have upstream Gleam `origin` remotes;
-publishing their local commits to Laminar-owned repositories is required for a fresh-machine Zed
-install from the pinned URL. Do not push them to the current upstream remotes. See the sibling
-`zed-gleam/README.md`.
+[Install the Laminar dev extension](../editors/zed/README.md) to register `.lm` files and launch
+the shared server. Zed uses the configured `lsp.laminar.binary.path` first, then looks for
+`laminar-lsp` and `laminar` on `PATH`. The extension passes `settings` for
+`workspace/configuration` and `initialization_options` on startup.
 
 ## Vim
 

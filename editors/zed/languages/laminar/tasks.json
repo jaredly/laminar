@@ -1,0 +1,13 @@
+[
+    {
+        "label": "Run Laminar test",
+        "command": "laminar",
+        "args": ["test", "$ZED_FILE", "--filter", "$ZED_CUSTOM_name"],
+        "tags": ["laminar-test"]
+    },
+    {
+        "label": "Run Laminar tests in file",
+        "command": "laminar",
+        "args": ["test", "$ZED_FILE"]
+    }
+]

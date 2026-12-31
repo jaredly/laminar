@@ -1,0 +1,15 @@
+id = "laminar"
+name = "Laminar"
+description = "Tree-sitter and language server support for Laminar."
+version = "0.1.0"
+schema_version = 1
+authors = ["Jared Forsyth"]
+repository = "https://github.com/jaredly/laminar"
+
+[language_servers.laminar]
+languages = ["Laminar"]
+
+[language_servers.laminar.language_ids]
+Laminar = "laminar"
+
+# prepare.ts adds the grammar revision to the dev build.
