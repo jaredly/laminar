@@ -15,7 +15,12 @@ import {
     detectTsBrowserTarget,
     detectTsTarget,
 } from './backend/host.ts';
-import { wasmTarget, type TargetConfig } from './backend/target.ts';
+import { androidTarget, wasmTarget, type TargetConfig } from './backend/target.ts';
+import {
+    androidRecipeMetadata,
+    loadAndroidAppConfig,
+    type ResolvedAndroidApp,
+} from './backends/c/android-config.ts';
 import {
     assembleArtifact,
     canonicalJson,
@@ -337,6 +342,8 @@ export type PreparedPlatformProject = ReturnType<typeof preparePlatformProject> 
     reusedTsOperations: readonly ReusedTsOperations[];
     /** Fingerprints of every package input not otherwise visible in the generated code. */
     fingerprints: readonly { id: string; fingerprint: string }[];
+    /** Resolved `android.json` metadata for `c-android` applications. */
+    androidApp?: ResolvedAndroidApp;
 };
 
 function requiredStringArgument(
@@ -430,7 +437,16 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
     const adapter = selectPlatformAdapter(configured, config, profile);
     const entries = adapter.entries ?? configured.entries;
     const { link, root, linkStart } = linkSource(entries);
-    const target = request.resolveTarget?.(profile) ?? resolveProfileTarget(profile);
+    // Packaging metadata is read before target selection so an explicit ABI selects its triple.
+    const androidApp = profile === 'c-android' ? loadAndroidAppConfig(application.path) : undefined;
+    const requestedTarget =
+        request.resolveTarget?.(profile) ?? resolveProfileTarget(profile, androidApp);
+    const target =
+        androidApp &&
+        requestedTarget.runtime === 'android' &&
+        requestedTarget.triple !== androidApp.triple
+            ? androidTarget(requestedTarget.toolchain.version, { triple: androidApp.triple })
+            : requestedTarget;
     const prepared = preparePlatformProject({
         root,
         contract,
@@ -467,6 +483,7 @@ export function prepareProject(request: PlatformProjectRequest): PreparedPlatfor
         reads && observedMaterializer(packageRoot, reads),
         linkStart,
         reads,
+        androidApp,
     );
 }
 
@@ -612,7 +629,10 @@ export function platformApplicationAdapters(
     }
 }
 
-function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
+function resolveProfileTarget(
+    profile: BoundaryProfile,
+    androidApp?: ResolvedAndroidApp,
+): TargetConfig {
     switch (profile) {
         case 'ts-node':
             return detectTsTarget();
@@ -621,7 +641,7 @@ function resolveProfileTarget(profile: BoundaryProfile): TargetConfig {
         case 'c-native':
             return detectTarget('native');
         case 'c-android':
-            return detectAndroidTarget();
+            return detectAndroidTarget(androidApp?.triple);
         case 'go-native':
             return detectTarget('go');
         case 'wasm-direct-node':
@@ -733,6 +753,7 @@ function attachAssembly(
     materializer?: ReturnType<typeof diskInputMaterializer>,
     linkStart: number = root.text.length,
     reads?: ReadObserver,
+    androidApp?: ResolvedAndroidApp,
 ): PreparedPlatformProject {
     const { adapter } = prepared;
     const { profile } = adapter;
@@ -815,6 +836,7 @@ function attachAssembly(
         files,
         reusedTsOperations,
         fingerprints,
+        ...(androidApp ? { androidApp } : {}),
     };
 }
 
@@ -914,6 +936,12 @@ export function emitProject(
         schemaArtifacts: schemaArtifactFiles(project.profile, project.resolvedSchemas),
         reusedTsOperations: project.reusedTsOperations,
         hostInterpreterSource,
+        ...(project.androidApp
+            ? {
+                  androidAppName: project.androidApp.name,
+                  androidApp: androidRecipeMetadata(project.androidApp),
+              }
+            : {}),
     });
 }
 
@@ -962,6 +990,8 @@ export type PlatformArtifactOptions = {
     hot?: HotVersion;
     cache?: CachePolicy;
     resolver?: ToolchainResolver;
+    /** Explicit environment for toolchain probing and foreign tools (defaults to process.env). */
+    environment?: NodeJS.ProcessEnv;
     /** Command that prepares missing dependencies for this application, for diagnostics. */
     prepareCommand?: string;
 };
@@ -1022,6 +1052,7 @@ export function buildArtifact(project: PreparedPlatformProject, options: Platfor
             resolver: options.resolver ?? cachingToolchainResolver,
             optimization: options.optimize ? 2 : 0,
             cache: options.cache ?? assemblyCachePolicy(),
+            ...(options.environment ? { environment: options.environment } : {}),
             ...(options.prepareCommand ? { prepareCommand: options.prepareCommand } : {}),
         },
         defaultAssemblyDrivers,

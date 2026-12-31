@@ -23,7 +23,7 @@ const tool = (command: string, args: string[]) => {
     if (result.error || result.status !== 0)
         throw new BackendDiagnostic(
             'missing-toolchain',
-            `${command} is required for this target but could not be run`,
+            `${command} is required for this target but could not be run; for Android set ANDROID_NDK_HOME/ANDROID_NDK_ROOT or ANDROID_NDK_CLANG`,
         );
     return result.stdout.trim() || result.stderr.trim();
 };

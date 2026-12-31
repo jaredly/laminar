@@ -19,13 +19,13 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  *   laminar lsp [--stdio]
  *   laminar dev   <file> [--port <n>] [--page <file.html>] [--no-cache]
  *   laminar check <file> [--published]
- *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
+ *   laminar emit  <file> [--target native|android|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
  *                        [--optimize] [--sanitize]
- *   laminar run   <file> [--target native|wasm|go|reference|js|ts] [--optimize] [--sanitize]
- *                        [--ints default|exact] [--time]
+ *   laminar run   <file> [--target native|android|wasm|go|reference|js|ts] [--optimize] [--sanitize]
+ *                        [--ints default|exact] [--time] [--serial <serial> for android]
  *   laminar run   <file> --hot-reload [--target reference|ts|native|go] | --repl
  *   laminar repl  [file] [--target reference|ts|wasm|native|go]
  *   laminar attach <socket>
@@ -118,10 +118,11 @@ import {
 import { compileConcreteBoundary } from '../src/boundary-targets.ts';
 
 const usage = `usage: laminar check <file> [--published]
-       laminar emit <file> [--target native|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
+       laminar emit <file> [--target native|android|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
        laminar emit <file> --target lean --definition <name> [-o <path>]
-       laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
-       laminar build <file> [--target native|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
+       laminar run <file> [--target native|android|wasm|go|reference|js|ts] [--optimize]
+       laminar build <file> [--target native|android|wasm|go|js|ts|ts-browser|wasm-direct-browser] -o <path> [--optimize]
+       laminar run <file> --target android [--serial <serial>]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--dependencies]
        laminar deps <file> [--target go]   fetch and vendor a Go platform's third-party modules (uses the network)
        laminar run <file> --hot-reload [--target reference|ts|native|go] [--optimize]
@@ -179,8 +180,9 @@ const usage = `usage: laminar check <file> [--published]
              features and exports without a valid signature still fail.
            strict: fail on any type error. \`check\` and \`rejects\` blocks are always strict.`;
 
-/** The command that prepares this application's Go modules, for missing-vendor diagnostics. */
+/** The command that prepares this application's dependencies, for missing-dependency diagnostics. */
 function prepareCommandOf(file: string, target: string): string {
+    if (target === 'android') return 'bun run android:prepare-sdl2';
     const quoted = /[\s"'\\]/.test(file) ? JSON.stringify(file) : file;
     return `laminar deps ${quoted} --target ${target}`;
 }
@@ -226,6 +228,7 @@ function parseArgs(argv: string[]) {
         noCache: false,
         typeErrors: undefined as TypeErrorMode | undefined,
         platform: undefined as string | undefined,
+        serial: undefined as string | undefined,
         hotReload: false,
         repl: false,
         programArgs: [] as string[],
@@ -241,6 +244,11 @@ function parseArgs(argv: string[]) {
             if (!path || path.startsWith('--'))
                 throw new CompileError('usage', 'usage', '--platform needs a platform directory');
             flags.platform = path;
+        } else if (arg === '--serial') {
+            const serial = rest[++i];
+            if (!serial || serial.startsWith('--'))
+                throw new CompileError('usage', 'usage', '--serial needs an adb device serial');
+            flags.serial = serial;
         } else if (arg === '--source-root') {
             const root = rest[++i];
             if (!root || root.startsWith('--'))
@@ -482,6 +490,8 @@ function parseArgs(argv: string[]) {
         );
     if (flags.sanitize && (target !== 'native' || !['run', 'test', 'build'].includes(command)))
         throw new CompileError('usage', 'usage', '--sanitize needs a native run, build or test');
+    if (flags.serial !== undefined && (command !== 'run' || target !== 'android'))
+        throw new CompileError('usage', 'usage', '--serial needs run --target android');
     return { command, file, ...flags, target, targetGiven: flags.target !== undefined };
 }
 
@@ -1041,6 +1051,27 @@ async function main(argv: string[]): Promise<number> {
                     writeFileSync(args.output, compiled.bytes);
                 }
                 return 0;
+            }
+            if (args.command === 'run' && target === 'android') {
+                const { runAndroidArtifact } = await import('../src/backends/c/android-run.ts');
+                const temporary = args.output
+                    ? undefined
+                    : mkdtempSync(join(tmpdir(), 'laminar-android-run-'));
+                try {
+                    const artifact = buildArtifact(project, {
+                        optimize: args.optimize,
+                        destination: args.output ?? join(temporary!, 'artifact'),
+                        prepareCommand: prepareCommandOf(file, target),
+                    });
+                    const result = runAndroidArtifact(artifact, {
+                        ...(args.serial !== undefined ? { serial: args.serial } : {}),
+                    });
+                    process.stdout.write(result.stdout);
+                    process.stderr.write(result.stderr);
+                    return result.status;
+                } finally {
+                    if (temporary) rmSync(temporary, { recursive: true, force: true });
+                }
             }
             if (args.command === 'run') {
                 // A terminal application (the text-game platform) must animate while it runs, so

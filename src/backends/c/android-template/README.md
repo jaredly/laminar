@@ -1,9 +1,76 @@
 # Generic Android Gradle template
 
-This directory is the pinned Gradle/AGP debug-packaging fixture introduced in phase 3 of
-`docs/plans/game-2d-android-c.md`. Phase 5 turns it into the compiler's generated template; keep
-it generic (no game-2d content) and bump `ANDROID_TEMPLATE_VERSION` in
-`src/backends/c/boundary.ts` when its layout changes.
+This directory is the pinned Gradle/AGP debug-packaging template introduced in phase 3 of
+`docs/plans/game-2d-android-c.md` and used by the automated `c-android` assembly driver in phase 5.
+Keep it generic (no game-2d content), keep `icon`/resources/`MainActivity` minimal, and bump
+`ANDROID_TEMPLATE_VERSION` in `src/backends/c/boundary.ts` when its layout changes. The template
+files' SHA-256 tree fingerprint and the pinned template version both join the toolchain/build
+fingerprint.
+
+## Pinned toolchain baseline
+
+The first cut is tested against this pinned Android baseline (also recorded in
+`src/backends/c/android-baseline.ts`):
+
+| Component | Baseline |
+| --- | --- |
+| Android SDK platform | `android-35` (compileSdk/targetSdk default 35, minSdk default 24) |
+| Android SDK build-tools | `35.0.0` (any installed build-tools version is probed and fingerprinted) |
+| Android NDK | r27c (`27.2.12479018`) or newer: 16 KB page-size support required |
+| JDK | 17 |
+| Gradle / Gradle wrapper | `8.11.1` (pinned in `gradle/wrapper/gradle-wrapper.properties`) |
+| Android Gradle Plugin | `8.7.3` (pinned in `build.gradle.kts`) |
+| SDL2 Android source/artifacts | `2.30.10` |
+
+The build resolves tools from explicit environment variables and probes every version into the
+toolchain fingerprint:
+
+- SDK: `ANDROID_SDK_ROOT` or `ANDROID_HOME` (must contain `platforms/android-<compileSdk>` and
+  `build-tools/<version>`).
+- NDK: `ANDROID_NDK_HOME` or `ANDROID_NDK_ROOT` (NDK layout), or `ANDROID_NDK_CLANG` for an
+  explicit clang executable.
+- Gradle: `ANDROID_GRADLE`/`GRADLE` or `gradle` on `PATH`. The pinned wrapper version from the
+  template is also fingerprinted.
+- Java: `ANDROID_JAVA`, `ANDROID_JAVA_HOME`/`JAVA_HOME`'s `bin/java`, or `java` on `PATH`.
+- adb: `ANDROID_ADB`, `<sdk>/platform-tools/adb`, or `adb` on `PATH`.
+- Prepared SDL2 root: `ANDROID_SDL2_ROOT`, otherwise the documented cache location
+  `$LAMINAR_CACHE/android-sdl2` (or `~/.cache/laminar/android-sdl2`).
+
+Missing tools are `assembly/tool-missing` diagnostics naming the missing tool or environment
+variable; a missing prepared SDL2 root is `assembly/library-missing` with the preparation command.
+
+## Prepare SDL2 once per machine / CI
+
+Ordinary builds never download anything. Prepare the pinned SDL2 Android root once:
+
+```sh
+bun run android:prepare-sdl2
+# or: bun run android:prepare-sdl2 --root /opt/laminar/android-sdl2
+# then: export ANDROID_SDL2_ROOT=/opt/laminar/android-sdl2
+```
+
+The command downloads the pinned SDL2 release (or accepts `--archive <file>` for an offline copy),
+copies headers and `SDLActivity` Java sources, cross-compiles `libSDL2.so` for `arm64-v8a` and/or
+`x86_64` with the NDK CMake toolchain (requires `cmake`, `ninja`, `tar`), and records the version
+in `version.txt`. Re-running it with the same version is a no-op; after preparation builds work
+offline. CI provisioning should install JDK 17, Android command-line tools, then accept licenses and
+install `platforms;android-35`, `build-tools;35.0.0`, `platform-tools`, and NDK `27.2.12479018`,
+place Gradle 8.11.1 on `PATH` (or `ANDROID_GRADLE`), set `ANDROID_SDK_ROOT`/`ANDROID_HOME` and
+`ANDROID_NDK_HOME`, and run `bun run android:prepare-sdl2` (or cache the prepared root and set
+`ANDROID_SDL2_ROOT`). CI can then run the guarded `test/platforms/c-android-package.test.ts`
+integration suite; without the toolchain those cases skip visibly with `UNAVAILABLE` naming the
+missing SDK/NDK/Gradle/Java/adb/SDL2.
+
+## Deterministic build and cache separation
+
+Laminar compiles the generated C, host C and shared core with NDK clang directly (`--target=<triple><minSdk>`,
+`-std=c11`, the existing C warnings/optimization, `-fPIC -shared`, `-lSDL2 -llog -lm`,
+`-Wl,--no-undefined`, `-Wl,-z,max-page-size=16384`) and copies `libSDL2.so` and `libmain.so` into
+`app/src/main/jniLibs/<abi>/`. Gradle only packages the staged project (`assembleDebug`). The APK is
+copied to the artifact root as `<appName>.apk` and recorded with the `android-apk` kind and Android
+package metadata. The native compile is cached separately from `android.json`/recipe metadata, so a
+packaging-only change reruns Gradle without recompiling C; unchanged inputs reuse the complete
+artifact cache.
 
 ## Placeholders
 

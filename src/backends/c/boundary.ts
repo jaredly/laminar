@@ -27,6 +27,7 @@ import {
     type ValidatedBoundary,
 } from '@/src/boundary/types.ts';
 import { publishedFingerprint } from '@/src/boundary/fingerprint.ts';
+import { androidRecipeMetadata, resolveRecipeAndroidApp } from './android-config.ts';
 import { generateC, generateReferenceC } from './boundary-bindings.ts';
 import { hotHeader, hotSource } from './hot-runtime.ts';
 import { lowerC } from './lower.ts';
@@ -115,6 +116,10 @@ export const cBoundaryTarget: BoundaryTarget = {
               ];
         const sourceRoots = [directory, ...(c?.sourceRoots ?? [])];
         const includeRoots = [directory, ...(c?.includeRoots ?? [])];
+        const appName = options.androidAppName ?? 'app';
+        const androidApp = isCAndroidProfile(boundary.profile)
+            ? resolveRecipeAndroidApp(appName, options.androidApp)
+            : undefined;
         const recipe: AssemblyRecipe = isCAndroidProfile(boundary.profile)
             ? {
                   schemaVersion: shared.schemaVersion,
@@ -127,7 +132,7 @@ export const cBoundaryTarget: BoundaryTarget = {
                   output: 'executable',
                   module,
                   bindings,
-                  executable,
+                  executable: `${androidApp!.name}.apk`,
                   sources,
                   sourceRoots,
                   includeRoots,
@@ -136,6 +141,8 @@ export const cBoundaryTarget: BoundaryTarget = {
                       : {}),
                   abiTarget: boundary.target.triple,
                   templateVersion: ANDROID_TEMPLATE_VERSION,
+                  appName: androidApp!.name,
+                  app: androidRecipeMetadata(androidApp!),
                   assets: shared.assets,
                   ...(c ? { inputs: cInputs(c, module) } : {}),
                   generated: ctx.generatedInputs(files),

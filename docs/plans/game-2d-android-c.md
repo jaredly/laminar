@@ -264,7 +264,7 @@ other C platforms can adopt `c-android` later.
   simultaneous fingers, a slide out of a region, and Back restarting/quitting as the app's
   `Escape` path expects.
 
-### 5. Automated `c-android` assembly driver and debug APK packaging (complex)
+### 5. Automated `c-android` assembly driver and debug APK packaging (complex) - complete
 
 - Add a `c-android` assembly driver (sharing helpers with `src/backends/c/assembly.ts` where
   sensible rather than duplicating include scanning/fingerprinting) and register it in

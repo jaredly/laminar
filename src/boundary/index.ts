@@ -161,6 +161,7 @@ export {
     writeLibrarySourceArtifact,
 } from './assemble/index.ts';
 export type {
+    ArtifactAndroidPackage,
     ArtifactDescriptionV1,
     ArtifactExecution,
     ArtifactFileEntry,
@@ -202,6 +203,7 @@ export type {
     MaterializedTree,
     PathCollision,
     PathProblem,
+    ResolvedAndroidToolchain,
     ResolvedLibrary,
     ResolvedPkgConfig,
     ResolvedToolchain,

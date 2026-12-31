@@ -63,6 +63,10 @@ export type EmitOptions = {
      * can do so. The emitter records in it which functions this version has.
      */
     readonly hot?: HotVersion;
+    /** Application filename stem for `c-android` development defaults (project/APK name). */
+    readonly androidAppName?: string;
+    /** Resolved `android.json` packaging metadata for `c-android` (canonical, defaults applied). */
+    readonly androidApp?: AndroidAppMetadata;
 };
 
 /** Every emitted regular file carries one of the plan's inventory roles. */
@@ -171,7 +175,9 @@ type CAndroidRecipeFields = {
     readonly abiTarget: string;
     /** Pinned Android packaging template version. */
     readonly templateVersion: number;
-    /** App identity from `android.json`; defaults are supplied by the build driver. */
+    /** Application filename stem; the project name and stable APK filename stem. */
+    readonly appName: string;
+    /** Canonical app identity from `android.json` with development defaults applied. */
     readonly app?: AndroidAppMetadata;
 };
 
