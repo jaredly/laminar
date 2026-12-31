@@ -346,30 +346,12 @@ const rewriteAllocateInFunction = (
     for (const instruction of body) rewriteInstruction(instruction);
 };
 
-const instrumentAllocate = (module: WasmModule): void => {
-    const fn = module.functions.find((candidate) => candidate.name === 'allocate');
-    if (!fn) throw Error('Missing runtime function allocate');
+const instrumentGrowth = (fn: WasmFunction): void => {
     const temp = '__cost_tmp';
     const grow = '__cost_grow';
     fn.locals.push({ name: temp, type: 'i32' }, { name: grow, type: 'i32' });
-    fn.body.unshift(
-        ...incrementOne(COUNTERS.allocEntries),
-        ...addToGlobal(COUNTERS.allocRequested, get('p0'), temp),
-    );
-    const endIndex = fn.body.findIndex(
-        (instruction) => instruction.op === 'local.set' && instruction.immediate === 'end',
-    );
-    if (endIndex < 0) throw Error('allocate has no end assignment');
-    fn.body.splice(
-        endIndex + 1,
-        0,
-        ...addToGlobal(COUNTERS.allocAligned, ins('i32.sub', [get('end'), get('old')]), temp),
-        iff(ins('i32.gt_u', [get('end'), globalGet(COUNTERS.peakHeap)]), [
-            globalSet(COUNTERS.peakHeap, get('end')),
-        ]),
-    );
     const growIndex = fn.body.findIndex((instruction) => containsOp(instruction, 'memory.grow'));
-    if (growIndex < 0) throw Error('allocate has no memory.grow');
+    if (growIndex < 0) throw Error(`${fn.name} has no memory.grow`);
     fn.body.splice(
         growIndex,
         1,
@@ -386,6 +368,32 @@ const instrumentAllocate = (module: WasmModule): void => {
             ...addToGlobal(COUNTERS.growthPages, get(grow), temp),
         ]),
     );
+};
+
+const instrumentAllocate = (module: WasmModule): void => {
+    const fn = module.functions.find((candidate) => candidate.name === 'allocate');
+    if (!fn) throw Error('Missing runtime function allocate');
+    const temp = '__cost_tmp';
+    fn.locals.push({ name: temp, type: 'i32' });
+    fn.body.unshift(
+        ...incrementOne(COUNTERS.allocEntries),
+        ...addToGlobal(COUNTERS.allocRequested, get('p0'), temp),
+    );
+    const endIndex = fn.body.findIndex(
+        (instruction) => instruction.op === 'local.set' && instruction.immediate === 'end',
+    );
+    if (endIndex < 0) throw Error('allocate has no end assignment');
+    fn.body.splice(
+        endIndex + 1,
+        0,
+        ...addToGlobal(COUNTERS.allocAligned, ins('i32.sub', [get('end'), get('old')]), temp),
+        iff(ins('i32.gt_u', [get('end'), globalGet(COUNTERS.peakHeap)]), [
+            globalSet(COUNTERS.peakHeap, get('end')),
+        ]),
+    );
+    instrumentGrowth(fn);
+    const scratch = module.functions.find((candidate) => candidate.name === 'scratch_allocate');
+    if (scratch) instrumentGrowth(scratch);
 };
 
 const categoryWrapperFunction = (category: AllocationCategory): WasmFunction => {
@@ -526,6 +534,8 @@ export type CostSnapshot = {
         finalMemoryBytes: number;
         finalMemoryPages: number;
     };
+    /** Present when the module exposes the private bridge scratch globals. */
+    scratch?: { capacityBytes: number; highWaterBytes: number };
     lensOps: { get: number; set: number; finish: number };
     dynamicCalls: { wrapper: number; restoration: number; disposer: number };
     overflow: boolean;
@@ -583,6 +593,15 @@ export const readCostCounters = (
     const memory = exports.memory as WebAssembly.Memory;
     const finalMemoryBytes = memory.buffer.byteLength;
     const finalMemoryPages = finalMemoryBytes / 65536;
+    const scratchCapacity = exports.scratch_capacity as WebAssembly.Global | undefined;
+    const scratchHighWater = exports.scratch_high_water as WebAssembly.Global | undefined;
+    const scratch =
+        scratchCapacity && scratchHighWater
+            ? {
+                  capacityBytes: Number(scratchCapacity.value) >>> 0,
+                  highWaterBytes: Number(scratchHighWater.value) >>> 0,
+              }
+            : undefined;
     let attributed: FunctionCost[] | undefined;
     if (functions) {
         attributed = [];
@@ -617,6 +636,7 @@ export const readCostCounters = (
             finalMemoryBytes,
             finalMemoryPages,
         },
+        ...(scratch ? { scratch } : {}),
         lensOps: {
             get: read(COUNTERS.lensGet),
             set: read(COUNTERS.lensSet),
@@ -690,6 +710,9 @@ const runtimeFunctionNames = new Set([
     'make_union',
     'drop_value',
     'reborrow_target',
+    'relocate_scratch',
+    'scratch_reset',
+    'scratch_allocate',
 ]);
 
 const codeCategory = (name: string): CodeCategory => {

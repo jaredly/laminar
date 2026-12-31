@@ -61,7 +61,7 @@ type ScalarWire = Extract<WasmWireValue, { readonly tag: 'scalar' }>;
 // Every distinct wire type (structure plus concrete layout ids) gets a lazily generated trio
 // of helpers `bridge_size_N`, `bridge_write_N` and `bridge_read_N`. The frame cursor and end
 // live in two private mutable globals so the helpers recurse without multi-value returns.
-// Encoding is size-then-write into one arena frame.
+// Encoding is size-then-write into one scratch frame; decoded values allocate in the normal arena.
 
 /** A vector of zero-width elements is capped at this many elements (mirrors `bridge.ts`). */
 const ZERO_WIDTH_ELEMENT_CAP = 2 ** 24;
@@ -1107,7 +1107,7 @@ export const requireBridgeCap = (b: Builder, length: I): void => {
 };
 
 /**
- * A hosted wrapper: encode the boxed arguments into an arena argument frame, call the private
+ * A hosted wrapper: encode the boxed arguments into a scratch argument frame, call the private
  * import, then decode its outcome. Status 0 returns a fresh boxed result; status 1 maps the
  * one-based canonical discriminator to the concrete union tag by case name and sets `error`.
  * The caller owns the wrapper's arguments, so they are not disposed here.
@@ -1130,13 +1130,18 @@ export function lowerHostWrapper(
         b,
         host.parameters.map((wire, index) => bridgeSizeOf(low, wire, args[index]!, i32(0))),
     );
-    const frame = b.save(call('allocate', frameLength));
+    b.emit(globalSet('scratch_cursor', global('scratch_base')));
+    const frame = b.save(call('scratch_allocate', frameLength));
     b.emit(globalSet('bridge_cursor', frame));
     host.parameters.forEach((wire, index) =>
         b.emit(bridgeWriteOf(low, wire, args[index]!, i32(0))),
     );
 
-    const response = b.save(call(HOST_IMPORT_NAME, i32(host.operationId), frame, frameLength));
+    // Encoding a value temporary may have grown the heap and moved the scratch region, so pass
+    // the frame's current base rather than the pre-write local.
+    const response = b.save(
+        call(HOST_IMPORT_NAME, i32(host.operationId), global('scratch_base'), frameLength),
+    );
     guardBridgeFrame(b, response, i32(HEADER_BYTES));
     const payloadLength = b.save(load(response));
     const status = b.save(load(response, 4));
@@ -1148,6 +1153,8 @@ export function lowerHostWrapper(
         bridgeFrame(b, payload, payloadLength);
         const result = b.save(bridgeReadOf(low, b, host.result, i32(0)));
         requireBridgeConsumed(b);
+        // The result is an ordinary value now; release the response bytes.
+        b.emit(globalSet('scratch_cursor', global('scratch_base')));
         b.emit(ret(result));
     });
     b.emit(iff(op('i32.eq', status, i32(STATUS_OK)), ok));
@@ -1160,6 +1167,7 @@ export function lowerHostWrapper(
             const error = b.save(bridgeReadOf(low, b, host.errors, i32(0)));
             requireBridgeConsumed(b);
             b.emit(globalSet('error', error));
+            b.emit(globalSet('scratch_cursor', global('scratch_base')));
             b.emit(ret(unit));
         } else b.trap(7);
     });

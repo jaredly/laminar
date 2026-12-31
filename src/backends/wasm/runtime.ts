@@ -1,3 +1,4 @@
+import { MAX_BRIDGE_FRAME_BYTES } from './bridge.ts';
 import { lensDescriptor, stringBox, unionBox, wasmHeaderBytes, wasmScalarSize } from './layout.ts';
 import {
     call,
@@ -214,22 +215,56 @@ function listStep(): WasmFunction {
 }
 
 export function runtime(module: WasmModule): void {
+    // Boundary modules reserve a reusable scratch region at the top of linear memory. The heap
+    // grows up from the arena start and the scratch region sits at the top, moving up when the
+    // heap needs more pages. Pages are shared: an allocation must leave room for the scratch
+    // capacity above the heap.
+    const scratch = module.globals.some((entry) => entry.name === 'scratch_capacity');
+    const maxBytes = module.memory.max * 65536;
     // An execution-scoped arena. Every pointer is aligned to eight bytes; address 8 is unit.
     const allocate = func('allocate', 1);
-    allocate.locals = ['old', 'end', 'pages'].map((name) => ({ name, type: 'i32' }));
+    const i32Locals = (names: readonly string[]) =>
+        names.map((name) => ({ name, type: 'i32' as const }));
+    allocate.locals = [
+        ...i32Locals(['old', 'end', 'pages']),
+        ...(scratch ? i32Locals(['oldBase', 'newBase']) : []),
+    ];
     allocate.body = [
         set('old', global('heap')),
-        iff(op('i32.gt_u', get('p0'), i32(module.memory.max * 65536)), trap(1)),
+        iff(op('i32.gt_u', get('p0'), i32(maxBytes)), trap(1)),
         set('end', op('i32.and', add(add(get('old'), get('p0')), i32(15)), i32(-8))),
-        iff(
-            op(
-                'i32.or',
-                op('i32.lt_u', get('end'), get('old')),
-                op('i32.gt_u', get('end'), i32(module.memory.max * 65536)),
-            ),
-            trap(1),
-        ),
-        set('pages', op('i32.shr_u', add(get('end'), i32(65535)), i32(16))),
+        ...(scratch
+            ? [
+                  iff(op('i32.lt_u', get('end'), get('old')), trap(1)),
+                  iff(
+                      op(
+                          'i32.gt_u',
+                          get('end'),
+                          op('i32.sub', i32(maxBytes), global('scratch_capacity')),
+                      ),
+                      trap(1),
+                  ),
+                  set('oldBase', global('scratch_base')),
+                  set(
+                      'pages',
+                      op(
+                          'i32.shr_u',
+                          add(add(get('end'), global('scratch_capacity')), i32(65535)),
+                          i32(16),
+                      ),
+                  ),
+              ]
+            : [
+                  iff(
+                      op(
+                          'i32.or',
+                          op('i32.lt_u', get('end'), get('old')),
+                          op('i32.gt_u', get('end'), i32(maxBytes)),
+                      ),
+                      trap(1),
+                  ),
+                  set('pages', op('i32.shr_u', add(get('end'), i32(65535)), i32(16))),
+              ]),
         iff(op('i32.gt_u', get('pages'), ins('memory.size')), [
             iff(
                 op(
@@ -240,6 +275,29 @@ export function runtime(module: WasmModule): void {
                 trap(1),
             ),
         ]),
+        ...(scratch
+            ? [
+                  iff(global('scratch_capacity'), [
+                      set(
+                          'newBase',
+                          op(
+                              'i32.sub',
+                              op('i32.shl', ins('memory.size'), i32(16)),
+                              global('scratch_capacity'),
+                          ),
+                      ),
+                      iff(op('i32.ne', get('newBase'), get('oldBase')), [
+                          call(
+                              'relocate_scratch',
+                              get('oldBase'),
+                              get('newBase'),
+                              op('i32.sub', global('scratch_cursor'), get('oldBase')),
+                              global('scratch_capacity'),
+                          ),
+                      ]),
+                  ]),
+              ]
+            : []),
         globalSet('heap', get('end')),
         store(get('old'), i32(0)),
         store(get('old'), i32(0), wasmHeaderBytes / 2),
@@ -579,6 +637,102 @@ export function runtime(module: WasmModule): void {
         union,
         dispose,
     );
+    if (scratch) module.functions.push(...scratchRuntime(module, maxBytes));
+}
+
+/**
+ * The reusable bridge scratch region. It occupies the top of linear memory, below which the heap
+ * grows; frame bytes are not program values and never go through `allocate`. `scratch_allocate`
+ * bumps the scratch cursor for one frame at a time, growing the region (and moving it to the new
+ * top) when a frame is larger than the current capacity. `scratch_high_water` tracks the largest
+ * single frame, not the sum of crossings.
+ */
+function scratchRuntime(module: WasmModule, maxBytes: number): WasmFunction[] {
+    const relocate = func('relocate_scratch', 4, []);
+    relocate.locals = ['delta', 'oldEnd', 'ptr'].map((name) => ({ name, type: 'i32' }));
+    relocate.body = [
+        set('delta', op('i32.sub', get('p1'), get('p0'))),
+        iff(get('p2'), [ins('memory.copy', [get('p1'), get('p0'), get('p2')])]),
+        iff(get('p3'), [
+            set('oldEnd', add(get('p0'), get('p3'))),
+            set('ptr', global('bridge_cursor')),
+            iff(
+                op(
+                    'i32.and',
+                    op('i32.ge_u', get('ptr'), get('p0')),
+                    op('i32.le_u', get('ptr'), get('oldEnd')),
+                ),
+                [globalSet('bridge_cursor', add(get('ptr'), get('delta')))],
+            ),
+            set('ptr', global('bridge_end')),
+            iff(
+                op(
+                    'i32.and',
+                    op('i32.ge_u', get('ptr'), get('p0')),
+                    op('i32.le_u', get('ptr'), get('oldEnd')),
+                ),
+                [globalSet('bridge_end', add(get('ptr'), get('delta')))],
+            ),
+        ]),
+        globalSet('scratch_base', get('p1')),
+        globalSet('scratch_cursor', add(get('p1'), get('p2'))),
+    ];
+
+    const reset = func('scratch_reset', 0, []);
+    reset.body = [globalSet('scratch_cursor', global('scratch_base'))];
+
+    const allocate = func('scratch_allocate', 1);
+    allocate.locals = [
+        'used',
+        'advance',
+        'need',
+        'newCap',
+        'oldBase',
+        'oldCap',
+        'newBase',
+        'pages',
+        'ptr',
+    ].map((name) => ({ name, type: 'i32' }));
+    allocate.body = [
+        iff(op('i32.gt_u', get('p0'), i32(MAX_BRIDGE_FRAME_BYTES)), trap(8)),
+        set('advance', op('i32.and', add(get('p0'), i32(7)), i32(-8))),
+        set('oldBase', global('scratch_base')),
+        set('oldCap', global('scratch_capacity')),
+        set('used', op('i32.sub', global('scratch_cursor'), get('oldBase'))),
+        set('need', add(get('used'), get('advance'))),
+        set('newCap', global('scratch_capacity')),
+        iff(op('i32.lt_u', get('newCap'), get('need')), [set('newCap', get('need'))]),
+        iff(op('i32.lt_u', get('newCap'), i32(8)), [set('newCap', i32(8))]),
+        set('pages', op('i32.shr_u', add(add(global('heap'), get('newCap')), i32(65535)), i32(16))),
+        iff(op('i32.gt_u', get('pages'), i32(module.memory.max)), trap(1)),
+        iff(op('i32.gt_u', get('pages'), ins('memory.size')), [
+            iff(
+                op(
+                    'i32.eq',
+                    ins('memory.grow', [op('i32.sub', get('pages'), ins('memory.size'))]),
+                    i32(-1),
+                ),
+                trap(1),
+            ),
+        ]),
+        iff(op('i32.gt_u', get('newCap'), get('oldCap')), [
+            set(
+                'newBase',
+                op('i32.sub', op('i32.shl', ins('memory.size'), i32(16)), get('newCap')),
+            ),
+            iff(op('i32.lt_u', get('newBase'), global('heap')), trap(1)),
+            iff(op('i32.gt_u', get('newBase'), i32(maxBytes)), trap(1)),
+            call('relocate_scratch', get('oldBase'), get('newBase'), get('used'), get('oldCap')),
+            globalSet('scratch_capacity', get('newCap')),
+        ]),
+        set('ptr', global('scratch_cursor')),
+        globalSet('scratch_cursor', add(get('ptr'), get('advance'))),
+        iff(op('i32.gt_u', get('p0'), global('scratch_high_water')), [
+            globalSet('scratch_high_water', get('p0')),
+        ]),
+        get('ptr'),
+    ];
+    return [relocate, reset, allocate];
 }
 /**
  * Canonicalize a transparent borrow's target in one hop. Reads and writes through a

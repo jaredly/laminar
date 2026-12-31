@@ -108,9 +108,24 @@ describe('game-2d direct Wasm cost gate', () => {
             expect(phase.counters.heap.finalMemoryPages).toBeLessThanOrEqual(
                 gateFor(baseline.gates, phase.name),
             );
+            // Bridge frames live in the scratch region; its peak is one frame, not the sum of
+            // the thousands of hosted calls in a frame.
+            const scratch = phase.counters.scratch;
+            expect(scratch).toBeDefined();
+            expect(scratch!.capacityBytes).toBeGreaterThanOrEqual(scratch!.highWaterBytes);
+            expect(scratch!.highWaterBytes).toBeLessThan(1_000_000);
             // Timings are descriptive only, never a gate.
             expect(phase.timings.runMs).toBeGreaterThanOrEqual(0);
         }
+        const stressScratch = measured.phases.find((phase) => phase.name === 'stress')!.counters
+            .scratch!;
+        const steadyScratch = measured.phases.find((phase) => phase.name === 'steady')!.counters
+            .scratch!;
+        // The frame scratch high-water stays constant across the stress and steady frames (the
+        // exact values are pinned by the baseline: a slightly larger live State is one frame).
+        expect(
+            Math.abs(steadyScratch.highWaterBytes - stressScratch.highWaterBytes),
+        ).toBeLessThanOrEqual(1024);
         expectReconciled(measured.total);
         expect(measured.total.heap.finalMemoryPages).toBe(
             measured.phases[2]!.counters.heap.finalMemoryPages,

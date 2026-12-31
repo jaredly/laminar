@@ -327,7 +327,10 @@ const instantiateRunner = (
         hostDigest.update(JSON.stringify(canonicalValue(values)));
         hostDigest.update('\n');
         const response = writeOutcomeFrame(host.result, hostResult(host.symbol), scope);
-        const pointer = allocate(response.length);
+        (instance.exports.scratch_reset as () => void)();
+        const pointer = (instance.exports.scratch_allocate as (size: number) => number)(
+            response.length,
+        );
         region(pointer, response.length).set(response);
         return pointer;
     };
@@ -376,7 +379,9 @@ const instantiateRunner = (
             if (!entry) throw Error(`Unknown entry index ${index}`);
             (instance.exports.reset as () => void)();
             const frame = writeArgumentFrame(entry.parameters, args, scope);
-            const pointer = allocate(frame.length);
+            const pointer = (instance.exports.scratch_allocate as (size: number) => number)(
+                frame.length,
+            );
             if (frame.length) region(pointer, frame.length).set(frame);
             const outcomePointer = (
                 instance.exports[`entry_${index}`] as (pointer: number, length: number) => number
@@ -507,6 +512,7 @@ const subtractSnapshot = (
             finalMemoryBytes: after.heap.finalMemoryBytes,
             finalMemoryPages: after.heap.finalMemoryPages,
         },
+        ...(after.scratch ? { scratch: after.scratch } : {}),
         lensOps: {
             get: after.lensOps.get - before.lensOps.get,
             set: after.lensOps.set - before.lensOps.set,

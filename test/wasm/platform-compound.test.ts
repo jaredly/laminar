@@ -52,7 +52,7 @@ type HostOutcome =
 
 type HostImpl = (name: string, values: readonly WireJsValue[]) => HostOutcome;
 
-const HOSTED = ['echoRow', 'ints', 'sum', 'pick', 'pair', 'bytes', 'failing'] as const;
+const HOSTED = ['echoRow', 'ints', 'sum', 'pick', 'pair', 'bytes', 'failing', 'note'] as const;
 
 // Emitting is the slow part of a test instance; one compiled module serves every instance of the
 // same plan and arena size.
@@ -109,7 +109,10 @@ function instantiate(
         else if (outcome.status === 'declared-error')
             response = writeErrorOutcomeFrame(hostPlan.errors!, outcome.error, plan.boundary);
         else response = outcome.bytes;
-        const ptr = allocate(Math.max(response.length, 1));
+        (instance.exports.scratch_reset as () => void)();
+        const ptr = (instance.exports.scratch_allocate as (size: number) => number)(
+            response.length,
+        );
         region(ptr, response.length).set(response);
         return ptr;
     };
@@ -149,7 +152,7 @@ function instantiate(
         const entry = plan.boundary.entries[n]!;
         (instance.exports.reset as () => void)();
         const frame = rawFrame ?? writeArgumentFrame(entry.parameters, values, plan.boundary);
-        const ptr = allocate(Math.max(frame.length, 1));
+        const ptr = (instance.exports.scratch_allocate as (size: number) => number)(frame.length);
         region(ptr, frame.length).set(frame);
         const outcomePtr = (instance.exports[`entry_${n}`] as (p: number, n: number) => number)(
             ptr,
@@ -167,9 +170,26 @@ function instantiate(
         (instance.exports.reset as () => void)();
         return outcome;
     };
+    const global = (name: string): number =>
+        Number((instance.exports[name] as WebAssembly.Global).value) >>> 0;
+    const scratch = () => ({
+        base: global('scratch_base'),
+        capacity: global('scratch_capacity'),
+        cursor: global('scratch_cursor'),
+        highWater: global('scratch_high_water'),
+    });
     // Linear memory never shrinks, so the current size is the peak.
     const pages = (): number => memory.buffer.byteLength / 65536;
-    return { call, lastTrap: () => trapCode, pages };
+    return {
+        call,
+        lastTrap: () => trapCode,
+        pages,
+        heap: () => global('heap'),
+        scratch,
+        exports: instance.exports,
+        memory,
+        entryIndex: index,
+    };
 }
 
 function accepted(
@@ -222,6 +242,8 @@ impl Lookup {
     fn bytes(mut value) { value }
     failing :: (mut Int) ={HostError}> mut Int
     fn failing(mut n) { n }
+    note :: (String) => ()
+    fn note(text) { () }
 }
 
 echo_row :: (mut ${ROW}) => mut ${ROW}
@@ -289,6 +311,30 @@ fn run_cleanup(mut n) {
     let mut second = try { Lookup.failing(10) } catch { _ -> 0 - 2 }
     first + second
 }
+run_many_notes :: (Int, String) => Int
+fn run_many_notes(n, text) {
+    let operation = Lookup.note
+    for i in 0..n {
+        operation(text)
+    }
+    n - n
+}
+run_two_ints :: (mut Int) => mut Int
+fn run_two_ints(mut n) {
+    let mut first = Lookup.ints(n)
+    let mut second = Lookup.ints(n)
+    Vector.size(~first) * 10000 + Vector.size(~second)
+}
+run_many_failing :: (Int, Int) => Int
+fn run_many_failing(n, acc) {
+    if n == 0 {
+        let mut tail = Lookup.failing(4)
+        acc + tail
+    } else {
+        let mut value = try { Lookup.failing(-1) } catch { _ -> 7 }
+        run_many_failing(n - 1, acc + value)
+    }
+}
 `;
 
 const EXPORT_NAMES = [
@@ -309,6 +355,9 @@ const EXPORT_NAMES = [
     'run_caught',
     'run_propagate',
     'run_cleanup',
+    'run_many_notes',
+    'run_two_ints',
+    'run_many_failing',
 ];
 
 const planFor = (optimize: boolean): WasmPlan =>
@@ -357,6 +406,8 @@ const echoHost: HostImpl = (name, values) => {
             };
         case 'failing':
             return failing(values[0] as bigint);
+        case 'note':
+            return { status: 'ok', value: null };
         default:
             return { status: 'ok', value: values[0] };
     }
@@ -465,6 +516,119 @@ for (const optimize of [false, true]) {
             // The failing update restores `m`, the handler runs, and a later hosted call works.
             expect(loader.call('run_cleanup', [-2n])).toEqual({ status: 0, value: 10n });
             expect(loader.call('run_cleanup', [4n])).toEqual({ status: 0, value: 16n });
+        });
+
+        it('reuses one scratch frame across many host calls without moving the arena', () => {
+            let loader!: ReturnType<typeof instantiate>;
+            const heaps: number[] = [];
+            let noteCalls = 0;
+            loader = instantiate(plan, (name, values) => {
+                if (name === 'note') {
+                    noteCalls++;
+                    heaps.push(loader.heap());
+                    return { status: 'ok', value: null };
+                }
+                return echoHost(name, values);
+            });
+            const text = '0123456789abcdef0123456789abcdef';
+            expect(loader.call('run_many_notes', [2000n, text])).toEqual({ status: 0, value: 0n });
+            expect(noteCalls).toBe(2000);
+            // Every host crossing sees the same arena heap: frames did not allocate there. With
+            // optimization off the callable value itself is materialized per invocation, so the
+            // frame isolation assertion is meaningful on the optimized lowering.
+            if (optimize) expect(new Set(heaps).size).toBe(1);
+            const note = plan.boundary.hosts[HOSTED.indexOf('note')]!;
+            const entry = plan.boundary.entries.find((e) => e.symbol === 'run_many_notes')!;
+            const frames = [
+                writeArgumentFrame(entry.parameters, [2000n, text], plan.boundary).length,
+                writeOutcomeFrame(entry.result, 0n, plan.boundary).length,
+                writeArgumentFrame(note.parameters, [text], plan.boundary).length,
+                writeOutcomeFrame(note.result, null, plan.boundary).length,
+            ];
+            const scratch = loader.scratch();
+            expect(scratch.highWater).toBe(Math.max(...frames));
+            expect(scratch.capacity).toBeGreaterThanOrEqual(scratch.highWater);
+            expect(scratch.cursor).toBe(scratch.base);
+        });
+
+        it('decodes large host responses into live arena values before resetting scratch', () => {
+            const loader = make();
+            const n = 500n;
+            expect(loader.call('run_two_ints', [n])).toEqual({
+                status: 0,
+                value: 5_000_500n,
+            });
+            const ints = plan.boundary.hosts[HOSTED.indexOf('ints')]!;
+            const entry = plan.boundary.entries.find((e) => e.symbol === 'run_two_ints')!;
+            const values = Array.from({ length: Number(n) }, (_, k) => BigInt(k));
+            const response = writeOutcomeFrame(ints.result, values, plan.boundary);
+            const scratch = loader.scratch();
+            expect(scratch.highWater).toBe(
+                Math.max(
+                    writeArgumentFrame(entry.parameters, [n], plan.boundary).length,
+                    writeOutcomeFrame(entry.result, 5_000_500n, plan.boundary).length,
+                    writeArgumentFrame(ints.parameters, [n], plan.boundary).length,
+                    response.length,
+                ),
+            );
+        });
+
+        it('resets scratch around caught declared errors and continues in one entry', () => {
+            const loader = make();
+            expect(loader.call('run_many_failing', [50n, 0n])).toEqual({
+                status: 0,
+                value: 355n,
+            });
+            const failingHost = plan.boundary.hosts[HOSTED.indexOf('failing')]!;
+            const entry = plan.boundary.entries.find((e) => e.symbol === 'run_many_failing')!;
+            const errorFrame = writeErrorOutcomeFrame(
+                failingHost.errors!,
+                { tag: 'Plain' },
+                plan.boundary,
+            );
+            const okFrame = writeOutcomeFrame(failingHost.result, 5n, plan.boundary);
+            const scratch = loader.scratch();
+            expect(scratch.highWater).toBe(
+                Math.max(
+                    writeArgumentFrame(entry.parameters, [50n, 0n], plan.boundary).length,
+                    writeOutcomeFrame(entry.result, 355n, plan.boundary).length,
+                    writeArgumentFrame(failingHost.parameters, [-1n], plan.boundary).length,
+                    errorFrame.length,
+                    okFrame.length,
+                ),
+            );
+            expect(scratch.cursor).toBe(scratch.base);
+        });
+
+        it('reads an output frame from scratch after the entry returns', () => {
+            const loader = make();
+            const n = loader.entryIndex('echo_row');
+            const entry = plan.boundary.entries[n]!;
+            const frame = writeArgumentFrame(entry.parameters, [row], plan.boundary);
+            (loader.exports.reset as () => void)();
+            const ptr = (loader.exports.scratch_allocate as (size: number) => number)(frame.length);
+            new Uint8Array(loader.memory.buffer, ptr, frame.length).set(frame);
+            const outcomePtr = (loader.exports[`entry_${n}`] as (p: number, len: number) => number)(
+                ptr,
+                frame.length,
+            );
+            const scratch = loader.scratch();
+            expect(outcomePtr).toBe(scratch.base);
+            const outcome = readOutcomeFrame(
+                entry.result,
+                entry.errors,
+                new DataView(loader.memory.buffer),
+                outcomePtr,
+                undefined,
+                plan.boundary,
+            );
+            expect(outcome).toEqual({ status: 0, value: row });
+            const payloadLength = new DataView(loader.memory.buffer).getUint32(outcomePtr, true);
+            const outputLength = 8 + payloadLength;
+            expect(scratch.cursor).toBe(scratch.base + ((outputLength + 7) & ~7));
+            expect(scratch.highWater).toBe(Math.max(frame.length, outputLength));
+            (loader.exports.reset as () => void)();
+            expect(loader.call('echo_row', [row])).toEqual({ status: 0, value: row });
         });
 
         it('traps 7 on malformed compound host responses', () => {

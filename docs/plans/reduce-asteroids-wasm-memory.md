@@ -342,7 +342,26 @@ and per-element update or draw work no longer allocates a record or scalar box f
 If an application still has a genuine generic escape, keep that layout boxed and record the
 remaining cost rather than weakening the plan.
 
-### Phase 7: Separate bridge frames from the value arena (complex)
+### Phase 7: Separate bridge frames from the value arena (complex) — complete
+
+Status: complete. `src/backends/wasm/runtime.ts` now owns a reusable scratch region at the
+top of linear memory with `scratch_reset`/`scratch_allocate` exports and `scratch_cursor`/
+`scratch_capacity`/`scratch_high_water` globals. Guest argument and entry input/output frames
+are allocated there; decoded values still allocate in the ordinary arena, and the scratch cursor
+is reset at each crossing (success, caught declared error, normal return) without touching the
+arena. Growing the scratch region grows and moves its pages above the heap; the 64 MiB per-frame
+cap and malformed-frame bounds checks are unchanged. The private bridge protocol is now version
+4, and the generated loader uses the scratch exports for argument and response frames.
+`test/wasm/platform-compound.test.ts`, `test/wasm/platform-lowering.test.ts`, and
+`test/wasm/platform-repeatable.test.ts` cover many host calls in one entry, large live responses,
+caught declared errors that continue, output frames read after entry return, and frames over the
+cap; they assert that repeated host calls leave the arena heap constant and that scratch
+high-water equals the largest frame. The refreshed Asteroids baseline in
+[`test/wasm/game2d-cost-baseline.json`](../../test/wasm/game2d-cost-baseline.json) drops the
+stress frame from 423,400 allocations, 9,094,216 aligned bytes and 139 pages to 390,184
+allocations, 7,411,712 aligned bytes and 120 pages; the steady frame is 184,962 allocations,
+3,769,944 aligned bytes and 120 pages. Across the 33,250 hosted calls the scratch high-water is
+408,837 bytes (one frame), and the live `State` survives every crossing.
 
 Move serialized wire frames out of the ordinary allocation arena. In
 `src/backends/wasm/lower/wire.ts`, `runtime.ts`, `bridge.ts`, and the generated loader, give

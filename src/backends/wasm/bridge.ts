@@ -30,18 +30,26 @@
 // `payloadLength` excludes the eight-byte header. Status 0 means ok and the payload is the
 // encoded result. Status 1 means a declared error and the payload is the encoded error-row
 // union value (one-based canonical discriminator, then the case's positional payloads); the
-// concrete union tag is found by case name, not by the discriminator number. The loader
-// services a host import by allocating the response frame through the guest's `exports.allocate`.
+// concrete union tag is found by case name, not by the discriminator number. Wire frames are not
+// program values: they live in a reusable bridge scratch region rather than the ordinary
+// allocation arena. The guest decodes them into ordinary values and resets the scratch cursor once
+// the bytes are consumed. The loader services a host import by resetting the scratch cursor and
+// allocating the response frame through the guest's `exports.scratch_allocate`.
 //
 // ## Guest exports in boundary mode
 //
 //     allocate, memory, heap, rng
-//     reset () -> ()                  sets heap to the arena start and error to 0
+//     reset () -> ()                  sets heap to the arena start, error to 0, and scratch cursor to its base
+//     scratch_reset () -> ()          resets the scratch cursor without touching the arena
+//     scratch_allocate(size i32) -> ptr i32
+//     scratch_cursor, scratch_capacity, scratch_high_water (globals)
 //     bridge_version (global)         exactly BRIDGE_VERSION
 //     entry_<n>(argsPtr i32, argsLen i32) -> outcomePtr i32
 //
-// The loader calls `reset` *before* allocating the argument frame. The thunk never resets the
-// arena; after copying the outcome the loader calls `reset` again.
+// The loader calls `reset` *before* allocating the argument frame from scratch. The thunk never
+// resets the arena; after copying the outcome the loader calls `reset` again. The scratch
+// high-water tracks the largest frame, not the sum of host calls, and growing it consumes
+// linear-memory pages like any other region (frames are placed below the heap in linear memory).
 //
 // ## Host import
 //
@@ -52,6 +60,12 @@
 // than the wire depth cap (`WasmBoundary.maxDepth`, `LM_WIRE_MAX_DEPTH` levels of recursive
 // nominal, see `ref` below); the loader reports it as `invalid-value`. Codes 1-6 keep their
 // existing meanings.
+//
+// ## Bridge version 4: scratch frames
+//
+// Version 4 moved wire frames out of the ordinary allocation arena into a separate reusable
+// scratch region with `scratch_reset`/`scratch_allocate` exports and a scratch high-water global.
+// The wire encoding and status codes are unchanged.
 //
 // ## Recursive nominals (bridge version 3)
 //
@@ -67,7 +81,7 @@
 
 import { LM_WIRE_MAX_DEPTH } from '@/src/backend/boundary-wire.ts';
 
-export const BRIDGE_VERSION = 3;
+export const BRIDGE_VERSION = 4;
 /** Largest argument or outcome payload; the generated loader enforces the same 64 MiB cap. */
 export const MAX_BRIDGE_FRAME_BYTES = 64 * 1024 * 1024;
 /**

@@ -3,8 +3,8 @@
   "gates": {
     "maxMemoryPages": 8192,
     "startMaxPages": 4,
-    "stressMaxPages": 139,
-    "steadyMaxPages": 139
+    "stressMaxPages": 120,
+    "steadyMaxPages": 120
   },
   "baseline": {
     "application": "examples/platforms/game-2d/apps/asteroids.lm",
@@ -31,9 +31,9 @@
     },
     "total": {
       "allocations": {
-        "entries": 642600,
-        "requestedBytes": 9849810,
-        "alignedBytes": 15122544,
+        "entries": 576094,
+        "requestedBytes": 6737308,
+        "alignedBytes": 11346192,
         "byCategory": {
           "scalarBox": {
             "entries": 255281,
@@ -66,27 +66,31 @@
             "alignedBytes": 176
           },
           "unclassified": {
-            "entries": 186271,
-            "requestedBytes": 4751411,
-            "alignedBytes": 6373432
+            "entries": 153018,
+            "requestedBytes": 2386972,
+            "alignedBytes": 3611176
           }
         },
         "external": {
-          "entries": 33277,
-          "requestedBytes": 748183,
-          "alignedBytes": 1014480
+          "entries": 24,
+          "requestedBytes": 120,
+          "alignedBytes": 384
         }
       },
       "heap": {
         "startOffset": 696,
-        "peakOffset": 9094912,
-        "highWaterBytes": 9094216,
-        "cumulativeBytes": 15122544,
-        "growthEvents": 131,
-        "growthPages": 138,
-        "growthBytes": 9043968,
-        "finalMemoryBytes": 9109504,
-        "finalMemoryPages": 139
+        "peakOffset": 7412408,
+        "highWaterBytes": 7411712,
+        "cumulativeBytes": 11346192,
+        "growthEvents": 113,
+        "growthPages": 119,
+        "growthBytes": 7798784,
+        "finalMemoryBytes": 7864320,
+        "finalMemoryPages": 120
+      },
+      "scratch": {
+        "capacityBytes": 408840,
+        "highWaterBytes": 408837
       },
       "lensOps": {
         "get": 138722,
@@ -108,22 +112,10 @@
           "alignedBytes": 4036032
         },
         {
-          "origin": "wrapper:host:Draw.lm:Draw.line#407df1332194eabd6a56533ae580a725e422439d262fce887c831c9da39eaddc",
-          "entries": 32038,
-          "requestedBytes": 1409672,
-          "alignedBytes": 1794128
-        },
-        {
           "origin": "asteroids.lm:between",
           "entries": 52320,
           "requestedBytes": 627840,
           "alignedBytes": 1046400
-        },
-        {
-          "origin": "entry:platformPlayFrame",
-          "entries": 2,
-          "requestedBytes": 817546,
-          "alignedBytes": 817568
         },
         {
           "origin": "make_union",
@@ -238,18 +230,6 @@
           "entries": 5219,
           "requestedBytes": 41752,
           "alignedBytes": 83504
-        },
-        {
-          "origin": "wrapper:host:Draw.lm:Draw.triangle#66d5d3f1bc0c3c8d769006fd312c148446ec472c7701810c8587b2067a02d453",
-          "entries": 1200,
-          "requestedBytes": 63600,
-          "alignedBytes": 76800
-        },
-        {
-          "origin": "entry:platformPlayStart",
-          "entries": 1,
-          "requestedBytes": 73157,
-          "alignedBytes": 73168
         },
         {
           "origin": "wrapper:native:native/array#2b1a788de4e95b2f46c0169ddf66d9b80b4c63b7ded6743c2ee79e0b73afcf8f",
@@ -432,12 +412,6 @@
           "alignedBytes": 440
         },
         {
-          "origin": "wrapper:host:Draw.lm:Draw.text#24d3ebb325014e9f6b18d976528df1cfb4b5e57d085c91d7cd6da3213ea57ade",
-          "entries": 6,
-          "requestedBytes": 341,
-          "alignedBytes": 400
-        },
-        {
           "origin": "Driver.lm:Driver.start#direct",
           "entries": 13,
           "requestedBytes": 216,
@@ -498,12 +472,6 @@
           "alignedBytes": 160
         },
         {
-          "origin": "wrapper:host:Draw.lm:Draw.rect#12fe3bf9434973f522ede3b9b6c1033ccbe2fad0abea3aef79d9dc50a477605a",
-          "entries": 3,
-          "requestedBytes": 111,
-          "alignedBytes": 144
-        },
-        {
           "origin": "wrapper:native:native/==#ed135344cff2a76a6a738c0f09e831622d1ef6b48abdcc60a8df388051f182e7",
           "entries": 8,
           "requestedBytes": 64,
@@ -531,12 +499,6 @@
           "origin": "Draw.lm:Draw.rgba#direct",
           "entries": 3,
           "requestedBytes": 24,
-          "alignedBytes": 48
-        },
-        {
-          "origin": "wrapper:host:Draw.lm:Draw.clear#2a05492850d7cc06eb1b34827e5b5d5ea3912a90a91b47650c7452b3724f62aa",
-          "entries": 3,
-          "requestedBytes": 12,
           "alignedBytes": 48
         },
         {
@@ -582,9 +544,9 @@
         "name": "start",
         "counters": {
           "allocations": {
-            "entries": 1022,
-            "requestedBytes": 231914,
-            "alignedBytes": 240272,
+            "entries": 948,
+            "requestedBytes": 156913,
+            "alignedBytes": 164536,
             "byCategory": {
               "scalarBox": {
                 "entries": 322,
@@ -617,27 +579,31 @@
                 "alignedBytes": 0
               },
               "unclassified": {
-                "entries": 287,
-                "requestedBytes": 202158,
-                "alignedBytes": 204608
+                "entries": 250,
+                "requestedBytes": 127445,
+                "alignedBytes": 129456
               }
             },
             "external": {
-              "entries": 45,
-              "requestedBytes": 324,
-              "alignedBytes": 712
+              "entries": 8,
+              "requestedBytes": 36,
+              "alignedBytes": 128
             }
           },
           "heap": {
             "startOffset": 696,
-            "peakOffset": 240968,
-            "highWaterBytes": 240272,
-            "cumulativeBytes": 240272,
+            "peakOffset": 165232,
+            "highWaterBytes": 164536,
+            "cumulativeBytes": 164536,
             "growthEvents": 3,
             "growthPages": 3,
             "growthBytes": 196608,
             "finalMemoryBytes": 262144,
             "finalMemoryPages": 4
+          },
+          "scratch": {
+            "capacityBytes": 73160,
+            "highWaterBytes": 73157
           },
           "lensOps": {
             "get": 237,
@@ -652,12 +618,6 @@
           "overflow": false,
           "reconciled": true,
           "functions": [
-            {
-              "origin": "entry:platformPlayStart",
-              "entries": 1,
-              "requestedBytes": 73157,
-              "alignedBytes": 73168
-            },
             {
               "origin": "copy7",
               "entries": 2,
@@ -717,12 +677,6 @@
               "entries": 2,
               "requestedBytes": 2056,
               "alignedBytes": 2072
-            },
-            {
-              "origin": "wrapper:host:Draw.lm:Draw.line#407df1332194eabd6a56533ae580a725e422439d262fce887c831c9da39eaddc",
-              "entries": 32,
-              "requestedBytes": 1408,
-              "alignedBytes": 1792
             },
             {
               "origin": "asteroids.lm:between",
@@ -821,12 +775,6 @@
               "alignedBytes": 232
             },
             {
-              "origin": "wrapper:host:Draw.lm:Draw.text#24d3ebb325014e9f6b18d976528df1cfb4b5e57d085c91d7cd6da3213ea57ade",
-              "entries": 2,
-              "requestedBytes": 107,
-              "alignedBytes": 128
-            },
-            {
               "origin": "Draw.lm:Draw.rgb#direct",
               "entries": 7,
               "requestedBytes": 56,
@@ -839,12 +787,6 @@
               "alignedBytes": 64
             },
             {
-              "origin": "wrapper:host:Draw.lm:Draw.rect#12fe3bf9434973f522ede3b9b6c1033ccbe2fad0abea3aef79d9dc50a477605a",
-              "entries": 1,
-              "requestedBytes": 37,
-              "alignedBytes": 48
-            },
-            {
               "origin": "asteroids.lm:done",
               "entries": 1,
               "requestedBytes": 8,
@@ -854,12 +796,6 @@
               "origin": "Draw.lm:Draw.rgba#direct",
               "entries": 1,
               "requestedBytes": 8,
-              "alignedBytes": 16
-            },
-            {
-              "origin": "wrapper:host:Draw.lm:Draw.clear#2a05492850d7cc06eb1b34827e5b5d5ea3912a90a91b47650c7452b3724f62aa",
-              "entries": 1,
-              "requestedBytes": 4,
               "alignedBytes": 16
             },
             {
@@ -899,9 +835,9 @@
         "name": "stress",
         "counters": {
           "allocations": {
-            "entries": 423400,
-            "requestedBytes": 5641135,
-            "alignedBytes": 9094216,
+            "entries": 390184,
+            "requestedBytes": 4290190,
+            "alignedBytes": 7411712,
             "byCategory": {
               "scalarBox": {
                 "entries": 170688,
@@ -934,27 +870,31 @@
                 "alignedBytes": 88
               },
               "unclassified": {
-                "entries": 127057,
-                "requestedBytes": 2533771,
-                "alignedBytes": 3616080
+                "entries": 110449,
+                "requestedBytes": 1388908,
+                "alignedBytes": 2272528
               }
             },
             "external": {
-              "entries": 16616,
-              "requestedBytes": 206124,
-              "alignedBytes": 339080
+              "entries": 8,
+              "requestedBytes": 42,
+              "alignedBytes": 128
             }
           },
           "heap": {
             "startOffset": 696,
-            "peakOffset": 9094912,
-            "highWaterBytes": 9094216,
-            "cumulativeBytes": 9094216,
-            "growthEvents": 128,
-            "growthPages": 135,
-            "growthBytes": 8847360,
-            "finalMemoryBytes": 9109504,
-            "finalMemoryPages": 139
+            "peakOffset": 7412408,
+            "highWaterBytes": 7411712,
+            "cumulativeBytes": 7411712,
+            "growthEvents": 110,
+            "growthPages": 116,
+            "growthBytes": 7602176,
+            "finalMemoryBytes": 7864320,
+            "finalMemoryPages": 120
+          },
+          "scratch": {
+            "capacityBytes": 408776,
+            "highWaterBytes": 408773
           },
           "lensOps": {
             "get": 109800,
@@ -982,12 +922,6 @@
               "alignedBytes": 1044800
             },
             {
-              "origin": "wrapper:host:Draw.lm:Draw.line#407df1332194eabd6a56533ae580a725e422439d262fce887c831c9da39eaddc",
-              "entries": 16003,
-              "requestedBytes": 704132,
-              "alignedBytes": 896168
-            },
-            {
               "origin": "lens_get",
               "entries": 35344,
               "requestedBytes": 282752,
@@ -1010,12 +944,6 @@
               "entries": 26000,
               "requestedBytes": 208000,
               "alignedBytes": 416000
-            },
-            {
-              "origin": "entry:platformPlayFrame",
-              "entries": 1,
-              "requestedBytes": 408773,
-              "alignedBytes": 408784
             },
             {
               "origin": "make_union",
@@ -1088,12 +1016,6 @@
               "entries": 2606,
               "requestedBytes": 20848,
               "alignedBytes": 41696
-            },
-            {
-              "origin": "wrapper:host:Draw.lm:Draw.triangle#66d5d3f1bc0c3c8d769006fd312c148446ec472c7701810c8587b2067a02d453",
-              "entries": 600,
-              "requestedBytes": 31800,
-              "alignedBytes": 38400
             },
             {
               "origin": "bridge_read_7",
@@ -1276,12 +1198,6 @@
               "alignedBytes": 232
             },
             {
-              "origin": "wrapper:host:Draw.lm:Draw.text#24d3ebb325014e9f6b18d976528df1cfb4b5e57d085c91d7cd6da3213ea57ade",
-              "entries": 2,
-              "requestedBytes": 117,
-              "alignedBytes": 136
-            },
-            {
               "origin": "wrapper:native:native/==#ed135344cff2a76a6a738c0f09e831622d1ef6b48abdcc60a8df388051f182e7",
               "entries": 8,
               "requestedBytes": 64,
@@ -1324,12 +1240,6 @@
               "alignedBytes": 48
             },
             {
-              "origin": "wrapper:host:Draw.lm:Draw.rect#12fe3bf9434973f522ede3b9b6c1033ccbe2fad0abea3aef79d9dc50a477605a",
-              "entries": 1,
-              "requestedBytes": 37,
-              "alignedBytes": 48
-            },
-            {
               "origin": "bridge_read_3",
               "entries": 2,
               "requestedBytes": 9,
@@ -1346,12 +1256,6 @@
               "entries": 1,
               "requestedBytes": 8,
               "alignedBytes": 16
-            },
-            {
-              "origin": "wrapper:host:Draw.lm:Draw.clear#2a05492850d7cc06eb1b34827e5b5d5ea3912a90a91b47650c7452b3724f62aa",
-              "entries": 1,
-              "requestedBytes": 4,
-              "alignedBytes": 16
             }
           ]
         }
@@ -1360,9 +1264,9 @@
         "name": "steady",
         "counters": {
           "allocations": {
-            "entries": 218178,
-            "requestedBytes": 3976761,
-            "alignedBytes": 5788056,
+            "entries": 184962,
+            "requestedBytes": 2290205,
+            "alignedBytes": 3769944,
             "byCategory": {
               "scalarBox": {
                 "entries": 84271,
@@ -1395,27 +1299,31 @@
                 "alignedBytes": 88
               },
               "unclassified": {
-                "entries": 58927,
-                "requestedBytes": 2015482,
-                "alignedBytes": 2552744
+                "entries": 42319,
+                "requestedBytes": 870619,
+                "alignedBytes": 1209192
               }
             },
             "external": {
-              "entries": 16616,
-              "requestedBytes": 541735,
-              "alignedBytes": 674688
+              "entries": 8,
+              "requestedBytes": 42,
+              "alignedBytes": 128
             }
           },
           "heap": {
             "startOffset": 696,
-            "peakOffset": 9094912,
-            "highWaterBytes": 9094216,
-            "cumulativeBytes": 5788056,
+            "peakOffset": 7412408,
+            "highWaterBytes": 7411712,
+            "cumulativeBytes": 3769944,
             "growthEvents": 0,
             "growthPages": 0,
             "growthBytes": 0,
-            "finalMemoryBytes": 9109504,
-            "finalMemoryPages": 139
+            "finalMemoryBytes": 7864320,
+            "finalMemoryPages": 120
+          },
+          "scratch": {
+            "capacityBytes": 408840,
+            "highWaterBytes": 408837
           },
           "lensOps": {
             "get": 28685,
@@ -1435,18 +1343,6 @@
               "entries": 120000,
               "requestedBytes": 1056000,
               "alignedBytes": 2016000
-            },
-            {
-              "origin": "wrapper:host:Draw.lm:Draw.line#407df1332194eabd6a56533ae580a725e422439d262fce887c831c9da39eaddc",
-              "entries": 16003,
-              "requestedBytes": 704132,
-              "alignedBytes": 896168
-            },
-            {
-              "origin": "entry:platformPlayFrame",
-              "entries": 1,
-              "requestedBytes": 408773,
-              "alignedBytes": 408784
             },
             {
               "origin": "make_union",
@@ -1507,12 +1403,6 @@
               "entries": 2606,
               "requestedBytes": 20848,
               "alignedBytes": 41696
-            },
-            {
-              "origin": "wrapper:host:Draw.lm:Draw.triangle#66d5d3f1bc0c3c8d769006fd312c148446ec472c7701810c8587b2067a02d453",
-              "entries": 600,
-              "requestedBytes": 31800,
-              "alignedBytes": 38400
             },
             {
               "origin": "wrapper:native:native/array#2b1a788de4e95b2f46c0169ddf66d9b80b4c63b7ded6743c2ee79e0b73afcf8f",
@@ -1647,12 +1537,6 @@
               "alignedBytes": 192
             },
             {
-              "origin": "wrapper:host:Draw.lm:Draw.text#24d3ebb325014e9f6b18d976528df1cfb4b5e57d085c91d7cd6da3213ea57ade",
-              "entries": 2,
-              "requestedBytes": 117,
-              "alignedBytes": 136
-            },
-            {
               "origin": "asteroids.lm:platformPlayFrame",
               "entries": 5,
               "requestedBytes": 72,
@@ -1689,12 +1573,6 @@
               "alignedBytes": 48
             },
             {
-              "origin": "wrapper:host:Draw.lm:Draw.rect#12fe3bf9434973f522ede3b9b6c1033ccbe2fad0abea3aef79d9dc50a477605a",
-              "entries": 1,
-              "requestedBytes": 37,
-              "alignedBytes": 48
-            },
-            {
               "origin": "asteroids.lm:done",
               "entries": 1,
               "requestedBytes": 8,
@@ -1704,12 +1582,6 @@
               "origin": "Draw.lm:Draw.rgba#direct",
               "entries": 1,
               "requestedBytes": 8,
-              "alignedBytes": 16
-            },
-            {
-              "origin": "wrapper:host:Draw.lm:Draw.clear#2a05492850d7cc06eb1b34827e5b5d5ea3912a90a91b47650c7452b3724f62aa",
-              "entries": 1,
-              "requestedBytes": 4,
               "alignedBytes": 16
             }
           ]

@@ -476,10 +476,20 @@ export function startModule(
             { name: 'bridge_version', value: BRIDGE_VERSION, mutable: false },
             { name: 'bridge_cursor', value: 0, mutable: true },
             { name: 'bridge_end', value: 0, mutable: true },
+            { name: 'scratch_base', value: 0, mutable: true },
+            { name: 'scratch_capacity', value: 0, mutable: true },
+            { name: 'scratch_cursor', value: 0, mutable: true },
+            { name: 'scratch_high_water', value: 0, mutable: true },
         );
         module.exports.push(
             { name: 'bridge_version', kind: 'global', value: 'bridge_version' },
             { name: 'reset', kind: 'function', value: 'reset' },
+            { name: 'scratch_reset', kind: 'function', value: 'scratch_reset' },
+            { name: 'scratch_allocate', kind: 'function', value: 'scratch_allocate' },
+            { name: 'scratch_base', kind: 'global', value: 'scratch_base' },
+            { name: 'scratch_capacity', kind: 'global', value: 'scratch_capacity' },
+            { name: 'scratch_cursor', kind: 'global', value: 'scratch_cursor' },
+            { name: 'scratch_high_water', kind: 'global', value: 'scratch_high_water' },
         );
         if (boundary.hosts.length)
             module.imports.push({

@@ -317,7 +317,7 @@ describe('wasm-direct-node: emitted inventory', () => {
         expect(emitted.recipe.operations).toBe('host.mjs');
         expect(emitted.recipe.executable).toBe('host/wasm/driver.mjs');
         expect(emitted.recipe.bindings).toBe('host/wasm/laminar_generated/program-bindings.json');
-        expect(emitted.recipe.bridgeVersion).toBe(3);
+        expect(emitted.recipe.bridgeVersion).toBe(4);
         expect(emitted.recipe.inputs).toEqual({ module: 'host/wasm' });
 
         const bindings = JSON.parse(
@@ -330,7 +330,7 @@ describe('wasm-direct-node: emitted inventory', () => {
             exports: { symbol: string; thunk: string; entry: number }[];
         };
         expect(bindings.abiVersion).toBe(1);
-        expect(bindings.bridgeVersion).toBe(3);
+        expect(bindings.bridgeVersion).toBe(4);
         expect(bindings.exports[0]).toEqual({ symbol: 'answer', thunk: 'entry_0', entry: 0 });
 
         const declarations = emitted.files.find(
