@@ -18,7 +18,7 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  *
  *   laminar lsp [--stdio]
  *   laminar dev   <file> [--port <n>] [--page <file.html>] [--no-cache]
- *   laminar check <file> [--published]
+ *   laminar check <file> [--published] [--application <file>]
  *   laminar emit  <file> [--target native|wasm|go|ts|ts-browser|wasm-direct-browser] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
@@ -52,6 +52,8 @@ import { typeIdentifier, toModulePath } from '../src/module-path.ts';
  * `printf 'xyz' | laminar run app.lm --target ts`); a terminal run inherits the terminal instead.
  * `check --published` checks each type module as a published library, whose exports must
  * state every part of their types.
+ * `check --application <file>` checks a file in the context of the named application root, to
+ * pin an ambiguous shared library.
  * `--type-errors defer`, the default of `run`, `build`, `emit` and `test`, reports type errors
  * on stderr and compiles anyway; reaching invalid code is then a fatal trap. In defer mode a
  * top-level expression and a platform `main` may throw beyond their declared rows; the error
@@ -117,7 +119,7 @@ import {
 } from '../src/platform-project.ts';
 import { compileConcreteBoundary } from '../src/boundary-targets.ts';
 
-const usage = `usage: laminar check <file> [--published]
+const usage = `usage: laminar check <file> [--published] [--application <file>]
        laminar emit <file> [--target native|wasm|go|linear|js|ts|ts-browser|wasm-direct-browser] [-o <path>]
        laminar emit <file> --target lean --definition <name> [-o <path>]
        laminar run <file> [--target native|wasm|go|reference|js|ts] [--optimize]
@@ -157,6 +159,8 @@ const usage = `usage: laminar check <file> [--published]
            run forwards piped stdin to a platform application:
              printf 'xyz' | laminar run app.lm --target ts
            A TTY run inherits the terminal instead.
+       --application <file>: check a file in the context of this application root (check only);
+           pins an ambiguous shared library to its owning application.
        --platform <directory>: the platform compiler parameter for a headerless file
            (default: laminar:default). Compiler commands (check --published, emit --export,
            emit --concrete, emit --target ts --runtime <directory>) use its compiler authority;
@@ -223,6 +227,7 @@ function parseArgs(argv: string[]) {
         runtime: undefined as string | undefined,
         time: undefined as true | undefined,
         published: false,
+        application: undefined as string | undefined,
         noCache: false,
         typeErrors: undefined as TypeErrorMode | undefined,
         platform: undefined as string | undefined,
@@ -284,6 +289,11 @@ function parseArgs(argv: string[]) {
             flags.runtime = path;
         } else if (arg === '--published') {
             flags.published = true;
+        } else if (arg === '--application') {
+            const application = rest[++i];
+            if (!application || application.startsWith('--'))
+                throw new CompileError('usage', 'usage', '--application needs an application file');
+            flags.application = resolve(application);
         } else if (arg === '--no-cache') {
             flags.noCache = true;
         } else if (arg === '--time') {
@@ -334,6 +344,7 @@ function parseArgs(argv: string[]) {
             flags.runtime !== undefined && '--runtime',
             flags.time && '--time',
             flags.published && '--published',
+            flags.application !== undefined && '--application',
             flags.noCache && '--no-cache',
             flags.typeErrors !== undefined && '--type-errors',
             flags.platform !== undefined && '--platform',
@@ -363,6 +374,7 @@ function parseArgs(argv: string[]) {
             inProcess && flags.sourceRoot !== undefined && '--source-root',
             !inProcess && flags.specializeLenses.length > 0 && '--specialize-lenses',
             flags.published && '--published',
+            flags.application !== undefined && '--application',
             flags.dependencies && '--dependencies',
             flags.filter !== undefined && '--filter',
             flags.exports.length > 0 && '--export',
@@ -381,6 +393,8 @@ function parseArgs(argv: string[]) {
         throw new CompileError('usage', 'usage', `check is always strict\n${usage}`);
     if (flags.published && command !== 'check')
         throw new CompileError('usage', 'usage', `--published needs check\n${usage}`);
+    if (flags.application !== undefined && command !== 'check')
+        throw new CompileError('usage', 'usage', `--application needs check\n${usage}`);
     if (flags.dependencies && command !== 'test')
         throw new CompileError('usage', 'usage', '--dependencies needs test');
     if (flags.filter !== undefined && command !== 'test')

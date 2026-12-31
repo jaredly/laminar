@@ -120,7 +120,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Add the minimal graph option needed for selection-supplied compiler libraries rather than duplicating module-graph logic.
 - Tests: `Draw.lm`, `Driver.lm` and `Input.lm` check; `platform.lm` validates; `image-draw/Cli.lm` and `tea-ui/platform/{Driver,Snapshot}.lm` resolve `Schema`; a hosted/effect/resource declaration in a non-package library is still rejected; private platform modules stay private; package contract errors point at `platform.lm`.
 
-### Phase 3: Shared file context discovery (complex)
+### Phase 3: Shared file context discovery (complex) [done]
 
 - Add a shared context resolver with a small filesystem interface (`exists`, `read`, `readdir`, `realpath`), canonical paths, an overlay map for open documents, and optional workspace root and explicit application path.
 - Implement the context union and precedence from the design decisions: explicit application, app-header root, enclosing platform package role, owning application search, standalone fallback.
