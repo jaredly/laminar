@@ -77,6 +77,8 @@ export type AnalysisInput = {
     /** Maps a checker source unit to the editor-facing identity for the same authored file. */
     displaySourceId?: (source: SourceUnit) => string;
     prepareProject?: (root: SourceUnit, parse: ParseReport) => ProjectCheck | undefined;
+    /** Build declarations, occurrences and visible names; diagnostics-only callers may skip it. */
+    includeIndex?: boolean;
 };
 
 const diagnosticKey = (diagnostic: Diagnostic) =>
@@ -117,10 +119,11 @@ type AuthoredUnit = {
 
 /** Inspect compiler results without making an executable program or exposing checker state. */
 export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
+    const parse = input.session?.parse ?? parseSource;
     const source = { ...input.source, text: input.document.text };
     const root =
         input.application && input.application.id !== source.id ? input.application : source;
-    const rootParse = parseSource(root.text);
+    const rootParse = parse(root.text);
     let checked: EditorProgram | undefined;
     let project: ProjectCheck | undefined;
     let origins: SourceOriginMap | undefined;
@@ -243,7 +246,7 @@ export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
         ) ??
             false);
     if (!sourceInProject) {
-        const extra = parseSource(source.text);
+        const extra = parse(source.text);
         diagnostics = [
             ...diagnostics,
             ...extra.diagnostics.map((diagnostic) => ({
@@ -342,10 +345,10 @@ export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
             authoredSource.id === source.id
                 ? input.document
                 : input.documentForSource?.(authoredSource);
-        const parse =
-            authoredSource.id === displayedRoot.id ? rootParse : parseSource(authoredSource.text);
+        const unitParse =
+            authoredSource.id === displayedRoot.id ? rootParse : parse(authoredSource.text);
         const module = checked?.graph.units.get(unit.checkerId);
-        const status: AnalysisUnit['status'] = parse.diagnostics.length
+        const status: AnalysisUnit['status'] = unitParse.diagnostics.length
             ? 'syntax-error'
             : diagnostics.some(
                     (diagnostic) =>
@@ -367,19 +370,22 @@ export function analyzeDocument(input: AnalysisInput): DocumentAnalysis {
                 text: authoredSource.text,
                 document,
                 lines: document?.lines ?? new LineIndex(authoredSource.text),
-                parse,
+                parse: unitParse,
                 loaded: loaded.has(authoredSource.id) && unit.loaded,
                 status,
             },
             source: authoredSource,
-            parse,
+            parse: unitParse,
             insertion: unit.insertion,
             generated: unit.generated,
             checkerId: unit.checkerId,
             origins: unit.origins,
         };
     });
-    const { declarations, occurrences, visible } = sourceIndex(analyzed, checked);
+    const { declarations, occurrences, visible } =
+        input.includeIndex === false
+            ? { declarations: [], occurrences: [], visible: [] }
+            : sourceIndex(analyzed, checked);
     return freezeTree({
         document: input.document,
         configurationRevision: input.configurationRevision ?? 0,

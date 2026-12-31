@@ -352,8 +352,8 @@ function makeInputs(directory: string): Input[] {
     if (generatedOffset < 0) throw new Error('generated example has no f398 call');
     const malformedOffset = malformedText.indexOf('fn ok0()');
     if (malformedOffset < 0) throw new Error('malformed example has no ok0');
-    const smallOffset = smallText.lastIndexOf('main(');
-    if (smallOffset < 0) throw new Error('small example has no main call');
+    const smallOffset = smallText.lastIndexOf('person');
+    if (smallOffset < 0) throw new Error('small example has no person expression');
 
     return [
         {

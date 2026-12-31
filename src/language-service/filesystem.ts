@@ -11,7 +11,7 @@ import { isHeader } from '../frontend/ast.ts';
 import { packageSourceId } from '../frontend/identity.ts';
 import { structureKey } from '../keys.ts';
 import { createFilesystemModuleHost } from '../module-filesystem.ts';
-import { toModulePath } from '../module-path.ts';
+import { toModulePath, typeIdentifier } from '../module-path.ts';
 import { packageLoader, readLocalPlatformApplication } from '../platform-project.ts';
 import { analyzePlatformProject } from '../platform/prepare.ts';
 import {
@@ -269,13 +269,13 @@ function mergeAnalyses(results: readonly DocumentAnalysis[]): DocumentAnalysis {
     };
 }
 
-/** Node adapter for full reanalysis against the immutable set of open files supplied by the editor. */
-export function analyzeFileDocument(
+function analyzeFileDocumentWith(
     document: DocumentSnapshot,
-    openDocuments: readonly DocumentSnapshot[] = [],
-    config: WorkspaceConfiguration = {},
-    session?: CompileSession,
-    state: FileAnalysisState = createFileAnalysisState(),
+    openDocuments: readonly DocumentSnapshot[],
+    config: WorkspaceConfiguration,
+    session: CompileSession | undefined,
+    state: FileAnalysisState,
+    includeIndex: boolean,
 ): DocumentAnalysis {
     const path = fileDocumentPath(document.uri);
     if (!path) throw new TypeError('The filesystem adapter requires a file URI');
@@ -316,14 +316,24 @@ export function analyzeFileDocument(
         readFile: (file) => environment.read(file),
         realpath: canonical,
     });
-    const overlayKey = [...files.entries()]
+    // Open documents that match disk do not change the effective filesystem; keeping them out of
+    // the resolver overlay lets repeated clean-document analyses reuse the context index.
+    const overlay = new Map<string, string>();
+    for (const [file, snapshot] of files) {
+        let disk: string | undefined;
+        try {
+            disk = readFileSync(file, 'utf8');
+        } catch {
+            disk = undefined;
+        }
+        if (disk !== snapshot.text) overlay.set(file, snapshot.text);
+    }
+    const overlayKey = [...overlay.entries()]
         .sort(([left], [right]) => left.localeCompare(right))
-        .map(([file, snapshot]) => `${file}\0${snapshot.text}`)
+        .map(([file, text]) => `${file}\0${text}`)
         .join('\0');
     if (entry.overlayKey !== overlayKey) {
-        entry.resolver.setOverlay(
-            new Map([...files.entries()].map(([file, snapshot]) => [file, snapshot.text])),
-        );
+        entry.resolver.setOverlay(overlay);
         entry.overlayKey = overlayKey;
     }
     const resolver = entry.resolver;
@@ -347,6 +357,7 @@ export function analyzeFileDocument(
             sourceRoot,
             session,
             host,
+            includeIndex,
             documentForSource: (source) =>
                 files.get(canonical(source.path)) ?? files.get(canonical(source.id)),
             displaySourceId: (unit) => {
@@ -378,6 +389,7 @@ export function analyzeFileDocument(
             header?.path === defaultPlatformId ||
             (!header &&
                 config.defaultPlatform &&
+                !typeIdentifier.test(basename(path, '.lm')) &&
                 !parse.items.some((item) => item.kind === 'valid' && isHeader(item.value)))
         ) {
             const options = { host, sourceRoot, session, profile: config.profile };
@@ -550,4 +562,26 @@ export function analyzeFileDocument(
         return mergeAnalyses(results);
     }
     return analyze(prepareLocalApp);
+}
+
+/** Node adapter for full reanalysis against the immutable set of open files supplied by the editor. */
+export function analyzeFileDocument(
+    document: DocumentSnapshot,
+    openDocuments: readonly DocumentSnapshot[] = [],
+    config: WorkspaceConfiguration = {},
+    session?: CompileSession,
+    state: FileAnalysisState = createFileAnalysisState(),
+): DocumentAnalysis {
+    return analyzeFileDocumentWith(document, openDocuments, config, session, state, true);
+}
+
+/** Reanalysis for diagnostics-only consumers, skipping declaration/occurrence indexing. */
+export function analyzeFileDocumentDiagnostics(
+    document: DocumentSnapshot,
+    openDocuments: readonly DocumentSnapshot[] = [],
+    config: WorkspaceConfiguration = {},
+    session?: CompileSession,
+    state: FileAnalysisState = createFileAnalysisState(),
+): DocumentAnalysis {
+    return analyzeFileDocumentWith(document, openDocuments, config, session, state, false);
 }

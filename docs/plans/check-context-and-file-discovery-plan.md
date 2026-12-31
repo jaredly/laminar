@@ -150,7 +150,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Keep existing settings (`application`, `sourceRoot`, `profile`, `defaultPlatform`) working; `profile` selects the adapter for package/application checking where relevant.
 - Tests: `analyzeFileDocument` on a platform module (`Draw.lm`), contract, entry fragment, and helper module yields matching diagnostics; diagnostics in an open entry file land on entry offsets; hover/definition/references work in platform modules and entries; unsaved overlays in app/contract/entry are honored; changing an owner app rechecks an open helper; no full workspace scan for app/package-local files.
 
-### Phase 6: Examples corpus gate and example repairs (simple)
+### Phase 6: Examples corpus gate and example repairs (simple) [done]
 
 - Add `test/support/example-check-expectations.ts` with explicit entries for pure-mode examples, expected-error fixtures with their expected codes, and explicit application anchors for ambiguous shared files. Keep it data-only; the compiler does not interpret comments or table entries.
 - Add a corpus check (`test/examples-check.test.ts` and/or `scripts/check-examples.ts`, exposed as `bun run examples:check`) that walks every `examples/**/*.lm`, resolves its context and checks it. Default is plain strict check; use the expectation table for mode/negative/anchor entries. Assert that every file is either a passing check or listed with its expected failure and that every expectation names an existing file.

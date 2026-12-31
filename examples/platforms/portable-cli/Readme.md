@@ -23,7 +23,7 @@ checking; the default is `defer`.
 
 ## Checked contract and startup
 
-- `main.lm` supplies the fixed application name `main`. Its checked callback type is
+- `apps/hello.lm` supplies the fixed application name `main`. Its checked callback type is
   `() ={Console.OutputError, !Console.Stdout}> ()` (a pure function also fits).
 - `Console.lm` supplies the public type module, the `OutputError = [OutputFailed]` checked error
   and the `line :: (String) ={OutputError, !Console.Stdout}> ()` operation.
@@ -66,7 +66,7 @@ needs no filesystem, C compiler or Go toolchain. Normal CLI integration and host
 invalidation are implemented in the normal commands (see below).
 
 The example linker supplies the application's `app { pf: platform "./platform" }` header and
-`pf.Driver` import, then appends the ordinary Laminar `entry.lm` wrapper. `main.lm` imports
+`pf.Driver` import, then appends the ordinary Laminar `entry.lm` wrapper. `apps/hello.lm` imports
 `pf.Console`. Driver is explicitly exposed for this small linking example. Other package modules
 are private unless exposed. Slash imports cannot cross package boundaries or impersonate a package
 alias; canonical paths returned by the host are checked too. Compiler identities combine the
@@ -159,5 +159,5 @@ Builds and runs use the assembly cache; set `LAMINAR_BUILD_CACHE=0` to disable i
 `host.ts` maps `Console.line` to stdout and publishes the exit status like the default console host,
 and `view.tsx` is the shared `DefaultConsoleView` under the label `Portable CLI` (no `state.ts`, so
 the shared console reducer is used). Engines are `reference` and `ts`. The runnable application is
-`apps/hello.lm` (the package root's `main.lm` cannot be an app); open it in the playground and pick
+`apps/hello.lm`; open it in the playground and pick
 either backend — it prints `hello from Laminar — C and Go` and exits 0.

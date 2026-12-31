@@ -4,19 +4,10 @@
 // only the adapters read files.
 import type { BoundaryProfile } from './boundary/types.ts';
 import type { CompileSession } from './cache-types.ts';
-import { analyzeDefaultPlatformForEditor } from './default-platform.ts';
 import { ModuleHostError, type ModuleHost, type ImportRequest } from './module-graph.ts';
 import { importFilename, normalizeModulePath, toModulePath } from './module-path.ts';
 import { parseSource, type Parse, type ParseReport } from './parse.ts';
-import { linkApplication } from './platform/link.ts';
-import {
-    defaultPlatformId,
-    loadPlatformConfig,
-    platformEntryFile,
-    selectPlatformAdapter,
-} from './platform/manifest.ts';
-import { analyzePlatformProjectForEditor } from './platform/prepare.ts';
-import type { LoadPackage, PackageSource } from './platform/packages.ts';
+import { defaultPlatformId, platformEntryFile } from './platform/manifest.ts';
 import type { SourceUnit } from './sources.ts';
 
 /** The small filesystem surface context discovery may touch. Paths are slash-separated. */
@@ -351,85 +342,6 @@ export class FileContextResolver {
         }
     }
 
-    private loadPackage: LoadPackage = (directory) => {
-        const root = this.canonicalPath(directory);
-        const contractText = this.effectiveRead(joinPath(root, 'platform.lm'));
-        const configText = this.effectiveRead(joinPath(root, 'platform.json'));
-        if (contractText === undefined || configText === undefined) return undefined;
-        const contractPath = joinPath(root, 'platform.lm');
-        const configPath = joinPath(root, 'platform.json');
-        const packageSource: PackageSource = {
-            contract: { id: contractPath, path: contractPath, text: contractText },
-            config: { id: configPath, path: configPath, text: configText },
-        };
-        return packageSource;
-    };
-
-    private loadedSetOf(program: {
-        graph: { sources: { list(): readonly SourceUnit[] } };
-    }): Set<string> {
-        const loaded = new Set<string>();
-        for (const unit of program.graph.sources.list()) {
-            loaded.add(normalizePath(unit.path));
-            loaded.add(normalizePath(unit.id));
-        }
-        return loaded;
-    }
-
-    private analyzeLocalApplication(
-        application: SourceUnit,
-        header: { path: string; alias: string },
-    ): { graph: { sources: { list(): readonly SourceUnit[] } } } | undefined {
-        if (!header.path.startsWith('./') && !header.path.startsWith('../')) return undefined;
-        const lexicalRoot = resolveRelative(dirname(application.path), header.path);
-        if (!this.effectiveExists(lexicalRoot)) return undefined;
-        const packageRoot = this.canonicalPath(lexicalRoot);
-        const contractPath = joinPath(packageRoot, 'platform.lm');
-        const configPath = joinPath(packageRoot, 'platform.json');
-        const contractText = this.effectiveRead(contractPath);
-        const configText = this.effectiveRead(configPath);
-        if (contractText === undefined || configText === undefined) return undefined;
-        const contract: SourceUnit = { id: contractPath, path: contractPath, text: contractText };
-        const config: SourceUnit = { id: configPath, path: configPath, text: configText };
-        const configured = loadPlatformConfig(config);
-        const entryText = configured.entries?.length
-            ? this.effectiveRead(joinPath(packageRoot, platformEntryFile))
-            : '';
-        if (entryText === undefined) return undefined;
-        const entryPath = joinPath(packageRoot, platformEntryFile);
-        const entrySource = configured.entries?.length
-            ? { id: entryPath, path: entryPath, text: entryText }
-            : undefined;
-        const linked = linkApplication(
-            application,
-            configured,
-            header.alias,
-            entryText,
-            this.parse,
-            entrySource,
-        );
-        const [first] = configured.adapters;
-        const profile =
-            this.profile ??
-            (first && configured.adapters.every(({ profile }) => profile !== 'c-native')
-                ? first.profile
-                : 'c-native');
-        const adapter = selectPlatformAdapter(configured, config, profile);
-        return analyzePlatformProjectForEditor({
-            root: linked.root,
-            contract,
-            config,
-            host: this.moduleHost(),
-            loadPackage: this.loadPackage,
-            sourceRoot: this.sourceRoot,
-            session: this.session,
-            profile: adapter.profile,
-            linkedModules: configured.linkImports,
-            linkStart: linked.linkStart,
-            sourceOrigins: linked.sourceOrigins,
-        });
-    }
-
     private moduleHost(): ModuleHost {
         return (this.host ??= {
             load: (request: ImportRequest): SourceUnit => {
@@ -467,29 +379,48 @@ export class FileContextResolver {
         });
     }
 
-    /** Whether a candidate application's checked module graph contains `filePath`. */
+    /**
+     * The modules a candidate application's static import graph loads. Discovery only needs the
+     * file set, so imports are parsed and resolved without type checking the application.
+     */
     private applicationLoads(appPath: string): ReadonlySet<string> {
         const cached = this.loadedByApp.get(appPath);
         if (cached) return cached;
         const loaded = new Set<string>();
-        try {
-            const text = this.effectiveRead(appPath);
-            const header = text === undefined ? undefined : appHeader(text, this.parse);
-            if (text !== undefined && header) {
-                const application: SourceUnit = { id: appPath, path: appPath, text };
-                const program =
-                    header.path === defaultPlatformId
-                        ? analyzeDefaultPlatformForEditor(application, {
-                              host: this.moduleHost(),
-                              sourceRoot: this.sourceRoot,
-                              session: this.session,
-                              profile: this.profile,
-                          })
-                        : this.analyzeLocalApplication(application, header);
-                if (program) for (const path of this.loadedSetOf(program)) loaded.add(path);
+        const sourceRoot = this.sourceRoot ?? dirname(appPath);
+        const visited = new Set<string>();
+        const queue: SourceUnit[] = [];
+        const text = this.effectiveRead(appPath);
+        const header = text === undefined ? undefined : appHeader(text, this.parse);
+        if (text !== undefined && header) {
+            const application: SourceUnit = { id: appPath, path: appPath, text };
+            loaded.add(appPath);
+            visited.add(appPath);
+            queue.push(application);
+        }
+        while (queue.length) {
+            const source = queue.shift()!;
+            const report = this.parse(source.text);
+            for (const item of report.items) {
+                if (item.kind !== 'valid' || item.value.type !== 'import') continue;
+                let dependency: SourceUnit;
+                try {
+                    dependency = this.moduleHost().load({
+                        path: item.value.path,
+                        importer: source,
+                        sourceRoot,
+                    });
+                } catch (error) {
+                    // Qualified platform imports and broken fixtures do not name workspace modules.
+                    if (error instanceof ModuleHostError) continue;
+                    throw error;
+                }
+                loaded.add(normalizePath(dependency.path));
+                loaded.add(normalizePath(dependency.id));
+                if (visited.has(dependency.path)) continue;
+                visited.add(dependency.path);
+                queue.push(dependency);
             }
-        } catch {
-            // A file that cannot be checked as an application does not own any module.
         }
         this.loadedByApp.set(appPath, loaded);
         return loaded;

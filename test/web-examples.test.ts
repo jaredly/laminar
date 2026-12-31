@@ -44,7 +44,7 @@ it('keeps repository applications verbatim at stable picker IDs, even without a 
         'server.lm',
         'guess-my-number.lm',
         'unions.lm',
-        'platforms/portable-cli/main.lm',
+        'platforms/portable-cli/apps/hello.lm',
     ]) {
         expect(catalog[`examples/${filename}`]).toMatchObject({
             source: examples[`../examples/${filename}`],
