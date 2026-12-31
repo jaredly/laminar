@@ -108,7 +108,7 @@ A scan of the 331 `.lm` files under `examples/` with the current CLI fails on 19
 - Remove the stale expectation in `test/platforms/composition.test.ts` that `check` reports a missing `host.c`; assert `emit` or `build` reports it instead.
 - Add regression tests: `laminar check` succeeds on `examples/platforms/game-2d/apps/{pong,empty,asteroids}.lm` even though the `wasm-direct-browser` adapter has no standalone host; a profile-specific source/boundary error still fails check.
 
-### Phase 2: Platform package checking API (complex)
+### Phase 2: Platform package checking API (complex) [done]
 
 - Extract package-only contract validation from `src/platform/contract.ts` so a package directory can be validated without an application header or `root`: identity, manifest inventory, `exposes`, `uses`, entries, duplicate bindings and adapter metadata that do not need an application.
 - Add `src/platform/check-package.ts` (or an equivalent module) with `validatePlatformPackage`, `analyzePlatformPackage`, and an editor variant. It uses `platformModuleOptions`/package loading so:

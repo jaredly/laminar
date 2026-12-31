@@ -621,7 +621,7 @@ export function loadModuleGraph(
         const text = taskLibrarySource;
         supply({ id: taskModuleId, path: taskModulePath, text }, taskTypeName, true);
     }
-    if (schemaDerive)
+    if (schemaDerive || options.compilerLibraries?.includes('Schema'))
         supply(
             { id: schemaModuleId, path: schemaModulePath, text: schemaLibrarySource(ints) },
             'Schema',
