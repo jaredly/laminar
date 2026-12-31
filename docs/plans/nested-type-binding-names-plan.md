@@ -31,7 +31,7 @@ Implements [Readable generated names for nested boundary types](../tasks/nested-
   (`F_6b6579`) and error-row helper spelling beyond the type itself are out of scope unless the
   table makes them trivial.
 
-## Phase 1 — Shared source-name table in boundary plans (complex)
+## Phase 1 — Shared source-name table in boundary plans (complex) — complete
 
 - Extend the boundary plan's input with source names per wire fingerprint (from nominal shapes,
   type aliases and type declarations in the checked graph), and add canonical-name selection and a
@@ -42,6 +42,11 @@ Implements [Readable generated names for nested boundary types](../tasks/nested-
 - Unit-test the naming table: nested record/union, alias of a structural shape, recursive types,
   identical shapes with different names, module collisions, keywords and reserved helper names.
 - Add a snapshot test proving wire fingerprints and layouts for existing fixtures are unchanged.
+
+Delivered: `ValidatedBoundary.sourceNames` (`src/boundary/source-names.ts`), `sourceNames` on
+record, union and error plans, and `claimTypeNames` in `src/backend/boundary-wire.ts`. Emitters
+do not use them yet. Generic nominals get no name of their own (an alias of one instantiation
+does), and an error row whose name a union or record holds is `<Name>Row`.
 
 ## Phase 2 — Go emitter and go-chat host (complex)
 

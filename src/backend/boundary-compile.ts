@@ -303,7 +303,7 @@ export function compileBoundary(
         options.optimizationMemo,
         !!options.hot,
     );
-    const wires = new WirePlans(boundary.wireTypes);
+    const wires = new WirePlans(boundary.wireTypes, boundary.sourceNames);
     const errors = new Map<string, BoundaryErrorPlan>();
     const rememberError = (plan: BoundaryErrorPlan) => errors.set(plan.fingerprint, plan);
 

@@ -54,7 +54,7 @@ import {
 export function planTsBoundary(boundary: ValidatedBoundary): TsBoundaryOptions {
     if (isReferenceAbi(boundary.abiVersion))
         throw Error('Boundary ABI 3 passes runtime values by reference; use planReferenceBoundary');
-    const wires = new WirePlans(boundary.wireTypes);
+    const wires = new WirePlans(boundary.wireTypes, boundary.sourceNames);
     const taken = new Set<string>();
     const exports = boundary.roots.map((root) => ({
         symbol: root.binding.symbol,

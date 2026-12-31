@@ -6,6 +6,7 @@
 import type {
     EntryPolicy,
     ErrorRow,
+    SourceName,
     WireSignature,
     WireTypeGraph,
     WireTypeId,
@@ -67,6 +68,8 @@ export type WireRecordPlan = {
      * holds `{tag: <name>, items: [record]}`) converts through that box.
      */
     readonly nominal?: string;
+    /** The source names of this type, canonical first (`BoundarySourceNames`). */
+    readonly sourceNames?: readonly SourceName[];
     /** Ordered exactly as the generated wire struct declares them. */
     readonly fields: readonly WireFieldPlan[];
 };
@@ -77,6 +80,8 @@ export type WireUnionPlan = {
     readonly fingerprint: string;
     /** True when the union lies on a type cycle: forward-declared, and a possible `ref` target. */
     readonly recursive?: true;
+    /** The source names of this type, canonical first (`BoundarySourceNames`). */
+    readonly sourceNames?: readonly SourceName[];
     /**
      * Ordered by discriminator. Map a case to concrete storage by NAME (`mapConcreteCase`); the
      * public discriminator and the compiler's internal tag numbering are unrelated.
@@ -169,6 +174,8 @@ export type BoundaryErrorCasePlan = {
 export type BoundaryErrorPlan = {
     readonly fingerprint: string;
     readonly cases: readonly BoundaryErrorCasePlan[];
+    /** The source aliases of this row, canonical first. */
+    readonly sourceNames?: readonly SourceName[];
 };
 
 export type BoundarySignaturePlan = {

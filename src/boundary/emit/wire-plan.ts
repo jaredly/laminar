@@ -7,6 +7,7 @@ import { stableHash } from '@/src/stable-hash.ts';
 import { canonicalJson } from '../fingerprint.ts';
 import { listContainerKey } from '../types.ts';
 import type {
+    BoundarySourceNames,
     ErrorRow,
     ListContainers,
     ValidatedBoundary,
@@ -138,7 +139,10 @@ export class WirePlans {
      */
     private readonly definitions = new Map<string, WireRecordPlan | WireUnionPlan>();
     private readonly pending: PendingDefinition[] = [];
-    constructor(private readonly graph: ValidatedBoundary['wireTypes']) {
+    constructor(
+        private readonly graph: ValidatedBoundary['wireTypes'],
+        readonly sourceNames?: BoundarySourceNames,
+    ) {
         // A copy plan cannot describe the reference interface's shapes (tuples, vectors, opaque
         // nominals, functions); `planReferenceBoundary` is the plan for an ABI 3 boundary.
         for (const node of graph.nodes.values())
@@ -198,6 +202,8 @@ export class WirePlans {
         if (cached && (site === undefined || !positional(cached))) return cached;
         const recursive = this.graph.cyclic.has(id);
         const inside = recursive && this.isNominal(id) ? new Set([...open, id]) : open;
+        const sourceNames = this.sourceNames?.types.get(fingerprint);
+        const named = sourceNames ? { sourceNames } : {};
         const child = (...segments: string[]): PlanSite | undefined =>
             site && { path: [...site.path, ...segments], containers: site.containers };
         let value: WireValuePlan;
@@ -215,6 +221,7 @@ export class WirePlans {
             value = {
                 kind: 'union',
                 fingerprint,
+                ...named,
                 ...(recursive ? { recursive: true as const } : {}),
                 cases: node.shape.cases.map((entry) => ({
                     name: entry.name,
@@ -255,6 +262,7 @@ export class WirePlans {
             value = {
                 kind: 'record',
                 fingerprint,
+                ...named,
                 ...(recursive ? { recursive: true as const } : {}),
                 ...(node.shape.tag === 'record' && node.shape.nominalId !== undefined
                     ? { nominal: node.shape.nominalId }
@@ -336,17 +344,20 @@ export class WirePlans {
     }
 }
 
-const errorFingerprint = (cases: readonly BoundaryErrorCasePlan[]): string =>
+/** The identity of a checked-error row: its cases and the wire types of their payloads. */
+export const errorRowFingerprint = (
+    cases: readonly {
+        readonly name: string;
+        readonly discriminator: number;
+        readonly payload: readonly { readonly kind: string; readonly fingerprint: string }[];
+    }[],
+): string =>
     stableHash(
         canonicalJson({
             cases: cases.map((entry) => ({
                 name: entry.name,
                 discriminator: entry.discriminator,
-                payload: entry.payload.map((payload) =>
-                    payload.kind === 'record'
-                        ? { kind: 'record', fingerprint: payload.fingerprint }
-                        : { kind: payload.kind, fingerprint: payload.fingerprint },
-                ),
+                payload: entry.payload.map(({ kind, fingerprint }) => ({ kind, fingerprint })),
             })),
         }),
     );
@@ -370,7 +381,9 @@ function errorPlan(
             }),
         ),
     }));
-    return { fingerprint: errorFingerprint(cases), cases };
+    const fingerprint = errorRowFingerprint(cases);
+    const sourceNames = wires.sourceNames?.errors.get(fingerprint);
+    return { fingerprint, cases, ...(sourceNames ? { sourceNames } : {}) };
 }
 
 export function signaturePlan(

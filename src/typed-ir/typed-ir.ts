@@ -722,8 +722,12 @@ export type IRNominalType = {
 };
 export type TypedProgram = {
     runtimeAuthority?: import('../runtime-services.ts').RuntimeAuthority;
-    /** Source aliases for target presentation; never consulted by semantic checking. */
-    typeAliases?: { name: string; type: SemanticType }[];
+    /**
+     * Source aliases for target presentation; never consulted by semantic checking. `name` is the
+     * qualified source name and `identity` the declaration identity. Covers union aliases, and
+     * non-generic record and nominal aliases without functions.
+     */
+    typeAliases?: { name: string; identity: string; type: SemanticType }[];
     schemaVersion: 1;
     /**
      * What the program promises. `checked`: it is what lowering made of the checker's output, so

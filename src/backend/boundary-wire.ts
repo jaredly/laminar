@@ -6,7 +6,15 @@
 // concrete union layouts number their cases independently, so a backend must locate a case in a
 // concrete layout BY NAME (`mapConcreteCase`), never by comparing positions or numbers.
 import type { ConcreteField, ConcreteLayout } from '../concrete-ir/concrete-ir.ts';
-import type { WireCasePlan, WireUnionPlan, WireValuePlan } from './boundary-plan.ts';
+import type { SourceName } from '../boundary/types.ts';
+import { compareCodePoints } from '../core/text.ts';
+import type {
+    BoundaryErrorPlan,
+    WireAggregatePlan,
+    WireCasePlan,
+    WireUnionPlan,
+    WireValuePlan,
+} from './boundary-plan.ts';
 
 /**
  * Encode a case name as an identifier fragment. ASCII letters and digits are kept; every other
@@ -128,6 +136,260 @@ export function goUnionNames(
             fields: entry.payload.map((_, item) => `C${entry.discriminator}V${item}`),
         })),
     };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Readable type names. A record, union or checked-error row that has a source name is declared
+// under an identifier made from it; anything else keeps its fingerprint name.
+// ---------------------------------------------------------------------------------------------
+
+export type TypeNameBackend = 'c' | 'go' | 'ts';
+
+/** One type's identifiers: the declaration that owns its helpers, and plain aliases of it. */
+export type ClaimedTypeName = {
+    readonly name: string;
+    /** Further language-level type aliases of `name`; they have no helpers of their own. */
+    readonly aliases: readonly string[];
+};
+
+/** By fingerprint, so a `ref` plan finds its target's name. A type without one is absent. */
+export type ClaimedTypeNames = {
+    readonly records: ReadonlyMap<string, ClaimedTypeName>;
+    readonly unions: ReadonlyMap<string, ClaimedTypeName>;
+    readonly errors: ReadonlyMap<string, ClaimedTypeName>;
+};
+
+/**
+ * Exported names that generated code or its language already uses. Source names are capitalized,
+ * so they cannot be Go or TypeScript keywords, and C names carry an `lm_` prefix.
+ */
+const RESERVED_TYPE_NAMES: Record<TypeNameBackend, readonly string[]> = {
+    c: [],
+    go: [
+        'Fatal',
+        'Host',
+        'HotBox',
+        'HotHost',
+        'HotHosting',
+        'HotInstance',
+        'HotInterrupted',
+        'HotLeaveTask',
+        'HotProceed',
+        'HotReturned',
+        'HotShared',
+        'HotUnbox',
+        'HotWork',
+        'Instance',
+        'LmAbiFingerprint',
+        'New',
+        'Outcome',
+        'Status',
+        'StatusCancelled',
+        'StatusDeclaredError',
+        'StatusFatal',
+        'StatusLifecycleError',
+        'StatusOk',
+    ],
+    ts: [
+        'Array',
+        'ArrayBuffer',
+        'BigInt',
+        'Boolean',
+        'DataView',
+        'Date',
+        'Error',
+        'Exclude',
+        'Extract',
+        'Function',
+        'Generator',
+        'Iterable',
+        'Iterator',
+        'JSON',
+        'Map',
+        'Math',
+        'Number',
+        'Object',
+        'Omit',
+        'Partial',
+        'Pick',
+        'Promise',
+        'Readonly',
+        'ReadonlyArray',
+        'Record',
+        'RegExp',
+        'Set',
+        'String',
+        'Symbol',
+        'Uint8Array',
+    ],
+};
+
+/**
+ * `Json.Member` as `JsonMember`: an ASCII identifier that starts with a capital and holds no `_`,
+ * so it stays apart from fingerprint names and from the `_`-joined helper families.
+ */
+export function sourceTypeIdentifier(qualified: string): string {
+    const out = qualified
+        .split(/[._]+/)
+        .map((part) => {
+            const safe = part.replace(
+                /[^A-Za-z0-9]/gu,
+                (char) => `U${char.codePointAt(0)!.toString(16)}`,
+            );
+            return safe.charAt(0).toUpperCase() + safe.slice(1);
+        })
+        .join('');
+    return /^[A-Z]/.test(out) ? out : `T${out}`;
+}
+
+/** The module part of a collision suffix: `package/app/Db.lm` is `Db`. */
+const moduleLabel = (sourceId: string): string => {
+    const file = sourceId.slice(sourceId.lastIndexOf('/') + 1).replace(/\.lm$/, '');
+    return file ? sourceTypeIdentifier(file) : '';
+};
+
+type NamedKind = 'record' | 'union' | 'error';
+type NameRequest = {
+    readonly kind: NamedKind;
+    readonly fingerprint: string;
+    readonly canonical: SourceName;
+    readonly others: readonly SourceName[];
+    /** Every identifier that declaring the type under `name` introduces. */
+    readonly derived: (name: string) => readonly string[];
+};
+
+const typeSpelling = (backend: TypeNameBackend, kind: NamedKind, identifier: string): string =>
+    backend === 'c'
+        ? `lm_${{ record: 't', union: 'u', error: 'e' }[kind]}_${identifier}`
+        : identifier;
+
+const unionIdentifiers = (backend: TypeNameBackend, plan: WireUnionPlan, name: string) => {
+    if (backend === 'ts') {
+        const names = tsUnionNames(plan, name);
+        return [names.name, names.is, names.tags];
+    }
+    const names = backend === 'c' ? cUnionNames(plan, name) : goUnionNames(plan, name);
+    return [
+        names.type,
+        ...names.cases.flatMap((entry) => [entry.tag, entry.constructor, entry.is, entry.get]),
+    ];
+};
+
+/**
+ * Claim one backend's readable names, adding every identifier taken to `reserved` (which holds
+ * what the emitter already uses). The result depends only on the set of types and `reserved`,
+ * never on the order of the plans:
+ *
+ * - a type takes its canonical source name (`Json.Member` is `JsonMember`, in C
+ *   `lm_t_JsonMember`);
+ * - an error row whose name a record or union holds takes `<Name>Row`;
+ * - types that want one name, or whose name or helpers are reserved, all take `<Name><Module>`,
+ *   then `<Name><Module>2`, `3`, ...;
+ * - the other source names of a type are claimed afterwards as plain aliases.
+ */
+export function claimTypeNames(
+    backend: TypeNameBackend,
+    plans: {
+        readonly aggregates: readonly WireAggregatePlan[];
+        readonly errors: readonly BoundaryErrorPlan[];
+    },
+    reserved: Set<string>,
+): ClaimedTypeNames {
+    for (const name of RESERVED_TYPE_NAMES[backend]) reserved.add(name);
+
+    const requests = new Map<string, NameRequest>();
+    const request = (
+        kind: NamedKind,
+        fingerprint: string,
+        sourceNames: readonly SourceName[] | undefined,
+        derived: NameRequest['derived'],
+    ) => {
+        const [canonical, ...others] = sourceNames ?? [];
+        if (canonical)
+            requests.set(`${kind} ${fingerprint}`, {
+                kind,
+                fingerprint,
+                canonical,
+                others,
+                derived,
+            });
+    };
+    for (const plan of plans.aggregates)
+        if (plan.kind === 'record')
+            request('record', plan.fingerprint, plan.sourceNames, (name) => [name]);
+        else if (plan.kind === 'union')
+            request('union', plan.fingerprint, plan.sourceNames, (name) =>
+                unionIdentifiers(backend, plan, name),
+            );
+    for (const row of plans.errors)
+        request('error', row.fingerprint, row.sourceNames, (name) => [name]);
+
+    const ordered = [...requests.values()].sort(
+        (a, b) =>
+            Number(a.kind === 'error') - Number(b.kind === 'error') ||
+            compareCodePoints(a.canonical.name, b.canonical.name) ||
+            compareCodePoints(a.canonical.sourceId, b.canonical.sourceId) ||
+            compareCodePoints(a.fingerprint, b.fingerprint),
+    );
+    const wantedBy = (entry: NameRequest): string =>
+        `${entry.kind === 'error'} ${sourceTypeIdentifier(entry.canonical.name)}`;
+    const wanted = new Map<string, number>();
+    for (const entry of ordered)
+        wanted.set(wantedBy(entry), (wanted.get(wantedBy(entry)) ?? 0) + 1);
+
+    const take = (names: readonly string[]): boolean => {
+        if (names.some((name) => reserved.has(name))) return false;
+        for (const name of names) reserved.add(name);
+        return true;
+    };
+    const qualified = (
+        kind: NamedKind,
+        source: SourceName,
+        derived: NameRequest['derived'],
+    ): string => {
+        const stem = sourceTypeIdentifier(source.name) + moduleLabel(source.sourceId);
+        for (let n = 1; ; n++) {
+            if (n === 1 && !moduleLabel(source.sourceId)) continue;
+            const name = typeSpelling(backend, kind, n === 1 ? stem : `${stem}${n}`);
+            if (take(derived(name))) return name;
+        }
+    };
+
+    const claimed = new Map<NameRequest, string>();
+    // Uncontested names first, so no module-qualified spelling can take one of them.
+    for (const entry of ordered) {
+        if (wanted.get(wantedBy(entry))! > 1) continue;
+        const identifier = sourceTypeIdentifier(entry.canonical.name);
+        const candidates = entry.kind === 'error' ? [identifier, `${identifier}Row`] : [identifier];
+        const name = candidates
+            .map((candidate) => typeSpelling(backend, entry.kind, candidate))
+            .find((candidate) => take(entry.derived(candidate)));
+        if (name !== undefined) claimed.set(entry, name);
+    }
+    for (const entry of ordered)
+        if (!claimed.has(entry))
+            claimed.set(entry, qualified(entry.kind, entry.canonical, entry.derived));
+
+    const out = {
+        records: new Map<string, ClaimedTypeName>(),
+        unions: new Map<string, ClaimedTypeName>(),
+        errors: new Map<string, ClaimedTypeName>(),
+    };
+    const tables = { record: out.records, union: out.unions, error: out.errors };
+    for (const entry of ordered) {
+        const name = claimed.get(entry)!;
+        // Two modules may declare one name for one shape; it is declared once.
+        const spelled = new Set([sourceTypeIdentifier(entry.canonical.name)]);
+        const aliases = entry.others.flatMap((source) => {
+            const identifier = sourceTypeIdentifier(source.name);
+            if (spelled.has(identifier)) return [];
+            spelled.add(identifier);
+            const plain = typeSpelling(backend, entry.kind, identifier);
+            return [take([plain]) ? plain : qualified(entry.kind, source, (alias) => [alias])];
+        });
+        tables[entry.kind].set(entry.fingerprint, { name, aliases });
+    }
+    return out;
 }
 
 /** An object-literal / property-access key for a source name. */
