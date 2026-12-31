@@ -44,7 +44,7 @@ const descriptions: Readonly<Record<string, string>> = {
     bitRotateRight: 'Rotates a word right by a count modulo its width.',
     // Qualified members.
     array: 'Builds a vector of the given length, each element a copy of the consumed value.',
-    size: 'Number of elements in the focused vector, which is restored unchanged.',
+    size: 'Number of elements in the focused vector, which is restored unchanged. A dot call like `items.size()` lends the vector for the call.',
     swapElements: 'Exchanges two elements of a vector focus by moving them.',
     slice: 'Focuses the elements in `[start, end)` of a vector without copying.',
     charList: 'Consumes a string and returns its Unicode code points as a list.',

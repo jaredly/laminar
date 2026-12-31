@@ -968,6 +968,11 @@ export function lowerTypedUnit(
         b: IRBlock,
         lensBody: boolean,
     ): IRValue => {
+        // A dot call that borrowed its receiver skipped the shared receiver copy.
+        if (n.receiverCopy && n.body.type === 'apply') {
+            const selected = e.methodCalls?.find((m) => m.node === id(n.body));
+            if (selected?.lens) return lensBody ? lens(n.body as Lens, b) : linear(n.body, b);
+        }
         const nested = block(n);
         if (n.value.type === 'lens') {
             const loan = e.borrows.find((loan) => loan.node === id(n));

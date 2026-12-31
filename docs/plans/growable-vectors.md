@@ -1,6 +1,6 @@
 # Plan: growable vectors
 
-Status: not started.
+Status: phase 1 complete; later phases not started.
 
 ## Goal
 
@@ -95,7 +95,7 @@ length counts as 0. `truncate` and `clear` drop elements, so they do not take li
 
 Each phase ends with `bun run typecheck`, `bun run format:check` and the named tests.
 
-### Phase 1: dot calls borrow lens receivers (complex)
+### Phase 1: dot calls borrow lens receivers (complex) — complete
 
 - In `src/frontend/methods.ts` and inference, allow a `~` first parameter on a known nominal
   receiver, and elaborate the call as the qualified call with `~receiver`. Reuse what `where` clause

@@ -91,10 +91,39 @@ export function normalizeVectors(source: Linear): Linear {
     // produces a Lens target, which is recorded before children are rewritten.
     const lenses = new WeakSet<object>();
     const isLens = (n: object) => lenses.has(n);
+    // A dot call's receiver is a place when it is lent to a lens receiver. Its index steps are
+    // lens syntax even though the field path around them is not.
+    const markReceiverIndices = (n: unknown): void => {
+        if (!n || typeof n !== 'object') return;
+        const node = n as {
+            type?: string;
+            target?: unknown;
+            fn?: { type?: string; text?: string };
+            args?: { type?: string; lens?: unknown }[];
+        };
+        if (node.type === 'index') lenses.add(node);
+        if (node.type === 'field' || node.type === 'index') markReceiverIndices(node.target);
+        else if (
+            node.type === 'apply' &&
+            node.fn?.type === 'id' &&
+            node.fn.text === 'dup' &&
+            node.args?.[0]?.type === 'lens'
+        )
+            markReceiverIndices(node.args[0].lens);
+    };
     const mark = (n: unknown, lens: boolean): void => {
         if (!n || typeof n !== 'object') return;
         if (Array.isArray(n)) return n.forEach((v) => mark(v, lens));
         const node = n as { type?: string } & Record<string, unknown>;
+        if (
+            node.type === 'apply' &&
+            node.method &&
+            (node.fn as { type?: string } | undefined)?.type === 'field'
+        ) {
+            markReceiverIndices((node.fn as { target: unknown }).target);
+            const lensPlace = (node.method as { lensPlace?: unknown }).lensPlace;
+            if (lensPlace) markReceiverIndices(lensPlace);
+        }
         if (lens) lenses.add(node);
         for (const [key, value] of Object.entries(node)) mark(value, childIsLens(node, key, lens));
     };

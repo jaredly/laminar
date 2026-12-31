@@ -310,29 +310,22 @@ export function desugarPlain(
             const target = n.fn.target,
                 root = rootOf(target);
             if (root && scope.get(root.text) === 'plain') {
-                if (lensMembers.has(n.method.name))
-                    return {
-                        ...n,
-                        method: { ...n.method, copied: true },
-                        fn: {
-                            ...n.fn,
-                            // Marked as a lens of a shared place, unlike the copies that reads make.
-                            target: unshared(
-                                copyOf(lens(target as Lens, scope), target.loc),
-                            ) as Linear,
-                        },
-                        args: n.args.map((a) => term(a, scope)),
-                    };
                 const temporary = `$recv${fresh++}`,
                     receiver = { type: 'id' as const, text: temporary, loc: target.loc };
                 const body = {
                     ...n,
                     fn: { ...n.fn, target: receiver },
+                    ...(lensMembers.has(n.method.name) && {
+                        // The original shared place, marked as a lens of it. A lens-receiver method
+                        // borrows this place and lowering skips the copy below.
+                        method: { ...n.method, lensPlace: lens(target as Lens, scope) },
+                    }),
                     args: n.args.map((a) => term(a, scope)),
                 } as T;
                 return {
                     type: 'let',
                     mut: true,
+                    ...(lensMembers.has(n.method.name) && { receiverCopy: true as const }),
                     pat: { type: 'id', text: temporary, loc: n.loc },
                     // An owned copy, which the call may read or move as its receiver.
                     value: unshared(copyOf(placeOf(target, scope), n.loc)) as Linear,

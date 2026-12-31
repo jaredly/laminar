@@ -1234,9 +1234,12 @@ Counter.zero().add(3).value()
 ```
 
 When a receiver already has a known nominal type, `receiver.member(args)` calls
-`Type.member(receiver, args)`. There is no automatic borrowing on a known type: a
-lens-first member needs an explicit qualified call, such as `Vector.size(~v)`, rather than
-`v.size()`.
+`Type.member(receiver, args)`. If the member takes a borrowed lens first (`~T` or `mut ~T`),
+the dot call lends the receiver: `v.size()` means `Vector.size(~v)`, and `x.grow(2)` lends
+`mut ~x` when the member takes `mut ~`. The receiver must be a variable, field path or index
+place, such as `grid[i].push(x)`. A member that writes needs a `mut` binding or a `mut ~`
+lens; calling it on a shared value is `plain-lens`, and calling it on a temporary is
+`method-receiver`. An owned lens receiver (`own ~`) cannot be called as a method.
 `~receiver.member(...)` requests the call's returned lens, not a borrowed receiver.
 
 An unresolved or structural receiver may instead call a function stored in a record field.
@@ -1269,9 +1272,10 @@ A type that occurs only in the clause is determined by the member that is found,
 The receiver may be `mut`, as in `(mut a) => Int where [a.close : (mut a) => Int]`. The call then
 consumes it, so it may be linear. A method that only shares its receiver also fits such a clause.
 
-The receiver may also be a lens, `~a` or `mut ~a`. Here alone a dot call borrows: `x.grow(2)` below
-is given `~x`, because the clause says so. The receiver has to be a variable or a field of one, and
-one that the method writes must be `mut` or a `mut ~` lens:
+The receiver may also be a lens, `~a` or `mut ~a`. A dot call then borrows its receiver as it does
+for a known nominal type: `x.grow(2)` below is given a lens on `x`, because the clause says so. The
+receiver has to be a variable, field or index place, and one that the method writes must be `mut`
+or a `mut ~` lens:
 
 ```laminar
 twice :: (mut ~a) => mut () where [a.grow : (mut ~a, Int) => mut ()]
@@ -2128,7 +2132,9 @@ are converted by a checked decimal-to-binary64 conversion; overflowing/non-finit
   `if condition { yes } else { no }`. Both branches need braces, `then` is not syntax, and
   `else`/`else if` may start on the next line after `}`.
 - **Relying on contextual constructors too early:** qualify the constructor or provide a signature.
-- **Calling a lens-first member as a method:** use `Vector.size(~v)`, not `v.size()`.
+- **Calling a lens-first method on a temporary or a shared value it writes:** bind the receiver to a
+  variable, field or index place (`method-receiver`), and declare a writing receiver `mut`
+  (`plain-lens`).
 - **Ignoring fallible restoration:** never leave borrowed storage empty across a throwing call.
 - **Losing a `mut` collection to a loop:** `for x in xs` reads `xs`, so a `mut xs` is consumed. Use
   `for ~x in ~xs`, or loop over `dup(~xs)`.

@@ -314,6 +314,8 @@ export type Lens =
           evaluated?: true;
           /** The binding of a constant's value that name resolution makes a lens of it from. */
           constant?: true;
+          /** A shared dot-call receiver copy, skipped when a lens-receiver method borrows the place. */
+          receiverCopy?: true;
       }
     | {
           type: 'apply';
@@ -410,27 +412,50 @@ export type MethodCandidate = {
     loc: Loc;
     resolved?: string;
     /**
-     * Set by the binding-mode desugar where the receiver is a `dup` of a shared place. A method
-     * that takes its receiver as a lens is given one on that place, and nothing is copied.
+     * The original place when the binding-mode desugar copied a shared receiver into a temporary:
+     * a method that takes its receiver as a lens borrows this place instead of the copy.
      */
-    copied?: true;
+    lensPlace?: Lens;
 };
 
 /**
+ * Whether `n` is the normalized index lens `[](index, ~vector)` that `normalizeVectors` makes
+ * from `v[i]` in lens position.
+ */
+export function isVectorIndexLens(n: unknown): boolean {
+    const node = n as { type?: string; fn?: { type?: string; text?: string }; args?: unknown[] };
+    return (
+        node?.type === 'apply' &&
+        node.fn?.type === 'id' &&
+        node.fn.text === '[]' &&
+        Array.isArray(node.args) &&
+        node.args.length === 2 &&
+        (node.args[1] as { type?: string } | undefined)?.type === 'lens'
+    );
+}
+
+/** Whether `n` is a place a lens-first method receiver may name. */
+function isReceiverPlace(n: unknown): boolean {
+    const node = n as { type?: string; target?: unknown; args?: unknown[] } | undefined;
+    if (!node || typeof node !== 'object') return false;
+    if (node.type === 'id') return true;
+    if (node.type === 'field') return isReceiverPlace(node.target);
+    if (isVectorIndexLens(node)) {
+        const lens = (node.args![1] as { type: 'lens'; lens: unknown }).lens;
+        return isReceiverPlace(lens);
+    }
+    return false;
+}
+
+/**
  * The place that the receiver of a dot call names, as the lens a method with a lens receiver
- * takes: a variable or a field path, or what the binding-mode desugar copied from a shared one.
+ * takes: a variable, a field path or an index place, or what the binding-mode desugar copied
+ * from a shared one.
  */
 export function receiverPlace(n: (Linear | Lens) & { type: 'apply' }): Lens | undefined {
     if (!n.method || n.fn.type !== 'field') return undefined;
-    let place: Linear | Lens = n.fn.target;
-    if (n.method.copied) {
-        const copied = place.type === 'apply' ? place.args[0] : undefined;
-        if (copied?.type !== 'lens') return undefined;
-        place = copied.lens;
-    }
-    let root = place;
-    while (root.type === 'field') root = root.target;
-    return root.type === 'id' ? (place as Lens) : undefined;
+    const place = n.method.lensPlace ?? n.fn.target;
+    return isReceiverPlace(place) ? (place as Lens) : undefined;
 }
 
 export type Linear =
@@ -475,6 +500,11 @@ export type Linear =
            * the place that will hold it, whose type is what the value is expected to be.
            */
           assigns?: AssignedPlace;
+          /**
+           * Set by the binding-mode desugar on the copy it makes of a shared dot-call receiver.
+           * A lens-receiver method borrows the original place, so lowering skips this copy.
+           */
+          receiverCopy?: true;
       }
     | {
           type: 'fn';

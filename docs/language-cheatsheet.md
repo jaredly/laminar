@@ -200,7 +200,8 @@ qualify to avoid order dependence. Existing structural variables never auto-wrap
 
 - `impl T { fn ...; const ...; type ... }` (prefer newline items). One impl per local nominal
   type; none for aliases, imports, builtins, or prelude types. Members call each other by plain name.
-- Known nominal `r.m(a)` = `T.m(r, a)`; NO auto-borrow. Use `Vector.size(~v)`, NOT `v.size()`.
+- Known nominal `r.m(a)` = `T.m(r, a)`. A lens-first member borrows its receiver: `v.size()` =
+  `Vector.size(~v)`; a writing receiver needs `mut` or `mut ~`; temporaries are `method-receiver`.
 - `r.m` alone is a field, not a bound method. `T.m` obtains member value; `(r.m)(args)` calls field.
 - `collections/Stack.lm` must declare `type Stack ... = ...`. Public = matching type + impl
   members recursively; all other definitions private; no top-level executable expressions.
