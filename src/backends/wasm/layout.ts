@@ -12,7 +12,8 @@ export function wasmLayout(layout: ConcreteLayout): {
     offsets: number[];
 } {
     const lens = layout.origin.kind === 'lens';
-    const words = lens ? 6 : layout.kind === 'record' ? layout.fields.length : 2;
+    const table = layout.kind === 'map' || layout.kind === 'set';
+    const words = lens ? 6 : table ? 3 : layout.kind === 'record' ? layout.fields.length : 2;
     return {
         size: wasmRecordSize(words),
         alignment: 8,
@@ -20,11 +21,13 @@ export function wasmLayout(layout: ConcreteLayout): {
             {
                 length: lens
                     ? 6
-                    : layout.kind === 'union' ||
-                        layout.kind === 'vector' ||
-                        layout.kind === 'string'
-                      ? 2
-                      : layout.fields.length,
+                    : table
+                      ? 3
+                      : layout.kind === 'union' ||
+                          layout.kind === 'vector' ||
+                          layout.kind === 'string'
+                        ? 2
+                        : layout.fields.length,
             },
             (_, n) => n * 4,
         ),

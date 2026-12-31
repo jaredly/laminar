@@ -237,7 +237,7 @@ Status: complete.
 - Run the phase-2/3 behavior suite through Go, including `assertEqual`, growth/deletion traces,
   first-class natives, records/strings as keys, and linear values.
 
-### Phase 7: Direct Wasm backend (complex)
+### Phase 7: Direct Wasm backend (complex) — complete
 
 - Add map/set concrete layouts to `src/backends/wasm/layout.ts`, `lower/state.ts`,
   `lower/storage.ts`, `lower/wire.ts`, `loader.ts`, and the layout/printing/equality/clone/drop
